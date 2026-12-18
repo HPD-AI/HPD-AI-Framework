@@ -11,14 +11,17 @@ public sealed record SubAgentRunDefaults
     public List<HarnessRunOverride> Harnesses { get; init; } = [];
     [JsonConverter(typeof(RunSettingsJsonConverter<ToolOutputSettings>))]
     public ToolOutputSettings? ToolOutputs { get; init; }
-    public AgentContextRunConfig? Context { get; init; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<AgentContextSettings>))]
+    public AgentContextSettings? Context { get; init; }
     [JsonConverter(typeof(RunSettingsJsonConverter<CollapsingSettings>))]
     public CollapsingSettings? Collapsing { get; init; }
-    public ToolGraphRunPolicy? ToolGraph { get; init; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<ToolGraphSettings>))]
+    public ToolGraphSettings? ToolGraph { get; init; }
     [JsonConverter(typeof(RunSettingsJsonConverter<CompactionSettings>))]
     public CompactionSettings? Compaction { get; init; }
     public CompactionSpecification? HandoffCompaction { get; init; }
-    public AgentSecurityRunConfig Security { get; init; } = new();
+    [JsonConverter(typeof(RunSettingsJsonConverter<AgentSecuritySettings>))]
+    public AgentSecuritySettings? Security { get; init; }
 
     internal SubAgentRunDefaults Snapshot()
     {
@@ -41,8 +44,8 @@ public sealed record SubAgentRunDefaults
             DescendantDefaults = copy
         };
         // Defaults that chose no security must not stop a descendant inheriting its parent's.
-        if (!SubAgentRuntime.IsDefaultSecurity(copy.Security))
-            run.Security = copy.Security;
+        if (copy.Security is { } security && security.IsChosen())
+            run.Security = security;
         return run;
     }
 }

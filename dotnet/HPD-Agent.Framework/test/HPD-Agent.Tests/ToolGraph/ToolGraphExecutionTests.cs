@@ -43,7 +43,7 @@ internal static class PlanRun
     {
         var scope = new FakePlanScope(answer ?? Default);
         var plan = ToolGraphCompilerHarness.Plan(steps, tail);
-        var errors = ToolGraphPlanChecker.Check(plan, ToolGraphCompilerCatalog.Instance, options?.Compile.Config ?? new ToolGraphConfig(), ToolGraphPlanChecker.DefaultExcluded);
+        var errors = ToolGraphPlanChecker.Check(plan, ToolGraphCompilerCatalog.Instance, options?.Compile.Config ?? new ToolGraphSettings(), ToolGraphPlanChecker.DefaultExcluded);
         Assert.True(errors.Count == 0, string.Join("; ", errors.Select(static e => $"{e.Path}: {e.Message}")));
         var result = await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, scope, (options ?? new ToolGraphRunOptions()) with { PlanId = "plan-1" }, cancellationToken);
         return (result, scope);
@@ -459,7 +459,7 @@ public sealed class ToolGraphExecutionTests
                 }
                 return await PlanRun.Default(call, token);
             },
-            options: new ToolGraphRunOptions { Compile = new ToolGraphCompileOptions { Config = new ToolGraphConfig { Timeout = TimeSpan.FromMilliseconds(300) } } });
+            options: new ToolGraphRunOptions { Compile = new ToolGraphCompileOptions { Config = new ToolGraphSettings { Timeout = TimeSpan.FromMilliseconds(300) } } });
 
         Assert.True(cancelled);
         Assert.Equal("failed", result.GetProperty("status").GetString());

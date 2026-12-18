@@ -10,6 +10,9 @@ public sealed class ToolGraphConfigTests
     private const string ResultShapesMessage =
         "ToolOutputs.ShowResultShape is false, but ToolGraph needs result shapes: a plan references fields of results before those tools run. Remove the setting or set it to true.";
 
+    private static ToolGraphSettings Resolved(ToolGraphSettings agent, ToolGraphSettings run) =>
+        RunSections.ToolGraph.Resolve(agent, new AgentRunConfig { ToolGraph = run });
+
     // ── Effective value ──────────────────────────────────────────────────────
 
     [Theory]
@@ -82,7 +85,7 @@ public sealed class ToolGraphConfigTests
             .WithToolGraph(g => g with { MaxSteps = 32 })
             .WithToolGraph(g => g with { MaxConcurrency = 2 });
 
-        Assert.Equal(new ToolGraphConfig { MaxSteps = 32, MaxConcurrency = 2 }, config.ToolGraph);
+        Assert.Equal(new ToolGraphSettings { MaxSteps = 32, MaxConcurrency = 2 }, config.ToolGraph);
         Assert.Equal(config.ToolGraph, config.WithToolGraph().ToolGraph);
         var refused = Assert.Throws<InvalidOperationException>(() => new AgentConfig().WithToolGraph(_ => null!));
         Assert.Equal(
@@ -111,7 +114,7 @@ public sealed class ToolGraphConfigTests
 
         var written = HpdAgentConfigSerializer.Deserialize(
             """{ "name": "a", "toolGraph": { "maxSteps": 16, "timeout": "00:01:00" }, "toolOutputs": { "showResultShape": false } }""")!;
-        Assert.Equal(new ToolGraphConfig { MaxSteps = 16, Timeout = TimeSpan.FromMinutes(1) }, written.ToolGraph);
+        Assert.Equal(new ToolGraphSettings { MaxSteps = 16, Timeout = TimeSpan.FromMinutes(1) }, written.ToolGraph);
         Assert.False(written.ToolOutputs.ShowResultShape);
         Assert.Null(HpdAgentConfigSerializer.Deserialize("""{ "name": "a" }""")!.ToolOutputs.ShowResultShape);
     }
@@ -119,7 +122,7 @@ public sealed class ToolGraphConfigTests
     [Fact]
     public void AllowBackground_DefaultsToTrue_RoundTripsThroughJson_AndSurvivesARunOverride()
     {
-        Assert.True(new ToolGraphConfig().AllowBackground);
+        Assert.True(new ToolGraphSettings().AllowBackground);
 
         var off = new AgentConfig { Name = "a" }.WithToolGraph(g => g with { AllowBackground = false });
         var json = HpdAgentConfigSerializer.Serialize(off);
@@ -129,8 +132,8 @@ public sealed class ToolGraphConfigTests
         Assert.False(HpdAgentConfigSerializer.Deserialize("""{ "name": "a", "toolGraph": { "allowBackground": false } }""")!.ToolGraph!.AllowBackground);
 
         // A run overrides limits only; the tool's definition (background or not) is the agent's.
-        Assert.False(new ToolGraphRunPolicy { MaxSteps = 2 }.Resolve(off.ToolGraph!).AllowBackground);
-        Assert.True(new ToolGraphRunPolicy { MaxSteps = 2 }.Resolve(new ToolGraphConfig()).AllowBackground);
+        Assert.False(Resolved(off.ToolGraph!, new ToolGraphSettings { MaxSteps = 2 }).AllowBackground);
+        Assert.True(Resolved(new ToolGraphSettings(), new ToolGraphSettings { MaxSteps = 2 }).AllowBackground);
     }
 
     [Fact]
@@ -138,7 +141,7 @@ public sealed class ToolGraphConfigTests
     {
         var run = new AgentRunConfig
         {
-            ToolGraph = new ToolGraphRunPolicy { MaxConcurrency = 1 },
+            ToolGraph = new ToolGraphSettings { MaxConcurrency = 1 },
             ToolOutputs = new ToolOutputSettings { ShowResultShape = true }
         };
 
@@ -154,28 +157,30 @@ public sealed class ToolGraphConfigTests
     public void RunOverride_LayersAndIsCaptured_AndResolvesOverTheAgentSettings()
     {
         var layered = AgentRunConfig.Layer(
-            new AgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 10 } },
+            new AgentRunConfig { ToolGraph = new ToolGraphSettings { MaxSteps = 10 } },
             new AgentRunConfig(),
-            new AgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxConcurrency = 1 } });
+            new AgentRunConfig { ToolGraph = new ToolGraphSettings { MaxConcurrency = 1 } });
 
-        Assert.Equal(new ToolGraphRunPolicy { MaxConcurrency = 1 }, layered.ToolGraph);
-        Assert.Equal(new ToolGraphRunPolicy { MaxSteps = 10 },
-            AgentRunConfig.Layer(new AgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 10 } }, new AgentRunConfig()).ToolGraph);
+        // Layering is per member: the later layer sets MaxConcurrency, the earlier MaxSteps stays.
+        Assert.Equal(new ToolGraphSettings { MaxSteps = 10, MaxConcurrency = 1 }, layered.ToolGraph);
+        Assert.Equal(new ToolGraphSettings { MaxSteps = 10 },
+            AgentRunConfig.Layer(new AgentRunConfig { ToolGraph = new ToolGraphSettings { MaxSteps = 10 } }, new AgentRunConfig()).ToolGraph);
 
         var snapshot = AgentRunConfigSnapshot.Capture(layered, composition: null)!;
         Assert.Equal(layered.ToolGraph, snapshot.ToolGraph);
         Assert.Equal(layered.ToolGraph, AgentRunConfigSnapshot.Promote(snapshot).ToolGraph);
 
-        Assert.Equal(
-            new ToolGraphConfig { MaxSteps = 64, MaxConcurrency = 1, Timeout = TimeSpan.FromMinutes(30) },
-            layered.ToolGraph!.Resolve(new ToolGraphConfig()));
+        var resolved = Resolved(new ToolGraphSettings(), layered.ToolGraph!);
+        Assert.Equal(10, resolved.MaxSteps);
+        Assert.Equal(1, resolved.MaxConcurrency);
+        Assert.Equal(TimeSpan.FromMinutes(30), resolved.Timeout);
     }
 
     [Fact]
     public void RunOverride_WithANonPositiveValue_IsRefusedAtCapture()
     {
         var refused = Assert.Throws<InvalidOperationException>(() => AgentRunConfigSnapshot.Capture(
-            new AgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 0, Timeout = TimeSpan.Zero } },
+            new AgentRunConfig { ToolGraph = new ToolGraphSettings { MaxSteps = 0, Timeout = TimeSpan.Zero } },
             composition: null));
 
         Assert.Contains("ToolGraph.MaxSteps must be positive.", refused.Message, StringComparison.Ordinal);
@@ -307,7 +312,7 @@ public sealed class ToolGraphConfigTests
         await using var runtime = TestAgentFactory.Create(Definition(), client);
 
         var refused = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
-            runtime.RunAsync("hello", runConfig: new AgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 8 } }));
+            runtime.RunAsync("hello", runConfig: new AgentRunConfig { ToolGraph = new ToolGraphSettings { MaxSteps = 8 } }));
 
         Assert.Equal("toolgraph_not_configured", refused.Code);
         Assert.Equal("RunConfig.ToolGraph", refused.Path);
@@ -326,7 +331,7 @@ public sealed class ToolGraphConfigTests
         var builder = Builder(client).AddAgent("assistant", TestAgentFactory.CreateDefinition(Definition().WithToolGraph(), client));
         await using var runtime = await builder.BuildAsync();
 
-        await runtime.RunAsync("plan", runConfig: new AgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 8 } });
+        await runtime.RunAsync("plan", runConfig: new AgentRunConfig { ToolGraph = new ToolGraphSettings { MaxSteps = 8 } });
 
         Assert.Single(client.CapturedRequestSnapshots);
     }

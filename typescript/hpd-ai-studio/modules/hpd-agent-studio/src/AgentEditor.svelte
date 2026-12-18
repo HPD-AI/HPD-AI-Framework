@@ -37,9 +37,9 @@
     { id: "model", label: "Model", summary: "Provider, model, endpoint, and sampling.", roots: ["clients", "providerProfiles", "providerDefaults"] },
     { id: "runtime", label: "Runtime", summary: "Loop limits, subagents, and history.",
       roots: ["maxAgenticIterations", "maxSubAgentDepth", "agenticLoop", "enableParentCommunication",
-        "allowUserQuestions", "includeReasoningInModelHistory", "coalesceDeltas"] },
+        "allowUserQuestions", "includeReasoningInModelHistory", "streaming"] },
     { id: "capabilities", label: "Capabilities", summary: "Harnesses, middleware, collapsing, skills, and tool output.",
-      roots: ["toolHarnesses", "middlewares", "collapsing", "toolSelection", "toolOutputs", "skills", "mcp"] },
+      roots: ["toolHarnesses", "middlewares", "collapsing", "tools", "toolOutputs", "skills", "mcp"] },
     { id: "reliability", label: "Reliability", summary: "Validation, retries, Goals, retention, and shutdown.",
       roots: ["validation", "errorHandling", "resilience", "goals", "backgroundResponses", "operationRetention", "shutdown"] },
     { id: "advanced", label: "Advanced", summary: "Every other section, with typed controls.", roots: [] },
@@ -301,8 +301,8 @@
               {@render fieldErrors("name")}
             </label>
             <label class="grid gap-1"><span class="studio-label">Instructions</span>
-              <textarea class="studio-input min-h-64" value={text(draft.systemInstructions)} maxlength="65536" aria-invalid={at("systemInstructions").length > 0}
-                oninput={event => set("systemInstructions", event.currentTarget.value)}></textarea>
+              <textarea class="studio-input min-h-64" value={text(get("systemInstructions.text"))} maxlength="65536" aria-invalid={at("systemInstructions").length > 0}
+                oninput={event => set("systemInstructions.text", event.currentTarget.value)}></textarea>
               <span class="text-meta text-studio-muted">Saved as <code>systemInstructions</code>.</span>
               {@render fieldErrors("systemInstructions")}
             </label>
@@ -405,8 +405,8 @@
               onchange={event => set("allowUserQuestions", event.currentTarget.checked)} />Let the agent ask the user questions</label>
             <label class="flex items-center gap-2 text-body-sm"><input type="checkbox" checked={draft.includeReasoningInModelHistory === true}
               onchange={event => set("includeReasoningInModelHistory", event.currentTarget.checked)} />Include prior reasoning in model history</label>
-            <label class="flex items-center gap-2 text-body-sm"><input type="checkbox" checked={draft.coalesceDeltas === true}
-              onchange={event => set("coalesceDeltas", event.currentTarget.checked)} />Coalesce streaming deltas</label>
+            <label class="flex items-center gap-2 text-body-sm"><input type="checkbox" checked={get("streaming.coalesceDeltas") === true}
+              onchange={event => set("streaming.coalesceDeltas", event.currentTarget.checked)} />Coalesce streaming deltas</label>
             <label class="flex items-center gap-2 text-body-sm"><input type="checkbox" checked={get("agenticLoop.terminateOnUnknownCalls") === true}
               onchange={event => set("agenticLoop.terminateOnUnknownCalls", event.currentTarget.checked)} />Stop on unknown function calls</label>
           </div>
@@ -475,20 +475,20 @@
             <label class="flex items-center gap-2 text-body-sm"><input type="checkbox" checked={get("collapsing.hideToolHarnessInteractionsWithinTurn") !== false}
               onchange={event => set("collapsing.hideToolHarnessInteractionsWithinTurn", event.currentTarget.checked)} />Hide container interactions within the turn</label>
             <label class="grid gap-1"><span class="studio-label">Tool selection mode</span>
-              <select class="studio-input" value={text(get("toolSelection.toolMode")) || "Auto"}
-                onchange={event => set("toolSelection.toolMode", event.currentTarget.value)}>
+              <select class="studio-input" value={text(get("tools.toolMode")) || "Auto"}
+                onchange={event => set("tools.toolMode", event.currentTarget.value)}>
                 {#each ["Auto", "None", "RequireAny", "RequireSpecific"] as option (option)}<option value={option}>{option}</option>{/each}
               </select>
             </label>
-            {#if get("toolSelection.toolMode") === "RequireSpecific"}
+            {#if get("tools.toolMode") === "RequireSpecific"}
               <label class="grid gap-1"><span class="studio-label">Required function</span>
-                <input class="studio-input font-mono" value={text(get("toolSelection.requiredFunctionName"))}
-                  oninput={event => set("toolSelection.requiredFunctionName", event.currentTarget.value)} />
+                <input class="studio-input font-mono" value={text(get("tools.requiredFunctionName"))}
+                  oninput={event => set("tools.requiredFunctionName", event.currentTarget.value)} />
               </label>
             {/if}
           </div>
           {@render fieldErrors("collapsing")}
-          {@render fieldErrors("toolSelection")}
+          {@render fieldErrors("tools")}
         </StudioPanel>
         <StudioPanel title="Tool output and skills">
           <div class="grid gap-3 sm:grid-cols-2">

@@ -191,7 +191,7 @@ public sealed class ToolGraphSchemaTests
     {
         Assert.True(MiniJsonSchema.IsValid(Compose(), "expression", expression), expression);
         using var document = JsonDocument.Parse("{\"steps\":[{\"id\":\"a\",\"value\":1},{\"call\":\"Raw\",\"when\":" + expression + "}]}");
-        var errors = ToolGraphPlanChecker.Check(document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new ToolGraphConfig(), ToolGraphPlanChecker.DefaultExcluded, null);
+        var errors = ToolGraphPlanChecker.Check(document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new ToolGraphSettings(), ToolGraphPlanChecker.DefaultExcluded, null);
         Assert.Contains(errors, error => error.Code == "arity");
     }
 

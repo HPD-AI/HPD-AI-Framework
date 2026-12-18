@@ -290,18 +290,18 @@ public sealed class ToolGraphToolTests
     [Fact]
     public void ConfigFieldsHaveTheirDefaults_AndRoundTripThroughJson()
     {
-        var config = new ToolGraphConfig();
+        var config = new ToolGraphSettings();
         Assert.False(config.FullSchema);
         Assert.False(config.IncludeMathOperators);
-        Assert.Null(config.ExcludedTools);
-        Assert.Equal(ToolGraphConfig.DefaultTimeout, config.Timeout);
-        Assert.Equal(TimeSpan.FromMinutes(30), ToolGraphConfig.DefaultTimeout);
+        Assert.Empty(config.ExcludedTools);
+        Assert.Equal(ToolGraphSettings.DefaultTimeout, config.Timeout);
+        Assert.Equal(TimeSpan.FromMinutes(30), ToolGraphSettings.DefaultTimeout);
 
         var set = config with { FullSchema = true, IncludeMathOperators = true, ExcludedTools = ["Danger"] };
-        var run = new ToolGraphRunPolicy { MaxSteps = 3 }.Resolve(set);
+        var run = RunSections.ToolGraph.Resolve(set, new AgentRunConfig { ToolGraph = new ToolGraphSettings { MaxSteps = 3 } });
         Assert.True(run.FullSchema);
         Assert.True(run.IncludeMathOperators);
-        Assert.Equal(["Danger"], run.ExcludedTools);
+        Assert.Equal(["Danger"], run.ExcludedTools.ToArray());
         Assert.Equal(3, run.MaxSteps);
         Assert.Contains(
             "ExcludedTools",

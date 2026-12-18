@@ -84,7 +84,7 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
     [Fact]
     public async Task CallerPermissionOverride_DoesNotLetGuardedToolRunWithoutAsking()
     {
-        var outcome = await SubmitAsync(GuardedAgent, Security(new AgentSecurityRunConfig
+        var outcome = await SubmitAsync(GuardedAgent, Security(new AgentSecuritySettings
         {
             PermissionOverrides = [new(new PermissionOverrideSelector(GuardedTool), RequiresPermission: false)]
         }));
@@ -169,7 +169,7 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
     [Fact]
     public async Task CallerTighteningOverride_IsAccepted()
     {
-        var outcome = await SubmitAsync(GuardedAgent, Security(new AgentSecurityRunConfig
+        var outcome = await SubmitAsync(GuardedAgent, Security(new AgentSecuritySettings
         {
             PermissionOverrides = [new(new PermissionOverrideSelector(GuardedTool), RequiresPermission: true)]
         }));
@@ -222,16 +222,16 @@ public sealed class RunConfigTrustBoundaryTests : IDisposable
     private static AgentConfig Delegating(string name)
     {
         var config = TestAgentDefinitions.Create(name);
-        config.Permissions = new AgentPermissionsConfig
+        config.Security = new AgentSecuritySettings
         {
-            Overrides = [new(new PermissionOverrideSelector("SubAgents"), RequiresPermission: false)]
+            PermissionOverrides = [new(new PermissionOverrideSelector("SubAgents"), RequiresPermission: false)]
         };
         return config;
     }
 
-    private static AgentSecurityRunConfig AutoApprove => new() { Approval = AgentApprovalPolicy.AutoApprove };
+    private static AgentSecuritySettings AutoApprove => new() { Approval = AgentApprovalPolicy.AutoApprove };
 
-    private static AgentRunConfig Security(AgentSecurityRunConfig security) => new() { Security = security };
+    private static AgentRunConfig Security(AgentSecuritySettings security) => new() { Security = security };
 
     /// <summary>
     /// Sends one message to <paramref name="agentId"/>. Each agent in the chain of <paramref name="subAgentCalls"/>

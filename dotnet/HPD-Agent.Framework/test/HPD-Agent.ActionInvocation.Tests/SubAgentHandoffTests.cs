@@ -160,7 +160,7 @@ public class SubAgentHandoffTests
     {
         var run = new SubAgentRunConfig { DescendantDefaults = new()
         {
-            Context = new() { Properties = new Dictionary<string, object> { ["workspace"] = "workspace-json" } },
+            Context = new() { Properties = System.Collections.Immutable.ImmutableDictionary<string, object>.Empty.Add("workspace", "workspace-json") },
             Collapsing = new() { EnableErrorRecovery = true }
         } };
         var codec = new AgentInputCodec(HPD.Agent.Providers.ProviderComposition.Create([]));

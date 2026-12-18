@@ -33,7 +33,7 @@ public sealed class DefinitionServiceTests : IClassFixture<RemoteServerFixture>
         var updated = await _server.Remote.Agents.UpdateAgentAsync(
             "stored-1", new UpdateAgentRequest(new AgentConfigUpdate { SystemInstructions = "be brief" }));
         updated.Status.Should().Be(AgentServiceStatus.Success);
-        updated.Value!.Config.SystemInstructions.Should().Be("be brief");
+        updated.Value!.Config.SystemInstructions.Text.Should().Be("be brief");
 
         (await _server.Remote.Agents.DeleteAgentAsync("stored-1")).Status.Should().Be(AgentServiceStatus.Success);
         (await _server.InProcess.Agents.GetAgentAsync("stored-1")).Should().BeNull();

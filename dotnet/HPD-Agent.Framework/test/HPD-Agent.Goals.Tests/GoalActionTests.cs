@@ -31,7 +31,7 @@ public class GoalActionTests
     [Fact]
     public void ParallelMutationUsesObservedRevisionAndCannotOverwriteNewerObjective()
     {
-        var config = new GoalConfig();
+        var config = new GoalSettings();
         var now = DateTimeOffset.UtcNow;
         var state = GoalTransitions.Create(new(), "Original", config, "g1", now);
         var edit = new GoalToolMutation(new EditGoalAction("Revised"), "g1", 1);
@@ -44,7 +44,7 @@ public class GoalActionTests
     [Fact]
     public void ClearDoesNotReportCompletionAndAllowsNewIdentity()
     {
-        var config = new GoalConfig();
+        var config = new GoalSettings();
         var now = DateTimeOffset.UtcNow;
         var state = GoalTransitions.Create(new(), "Original", config, "g1", now);
         var cleared = GoalActionTransition.Apply(state, new(new ClearGoalAction(), "g1", 1), config, "e1", now);
@@ -57,7 +57,7 @@ public class GoalActionTests
     [Fact]
     public void ModelCreationDisabledDoesNotDisableDeterministicTransition()
     {
-        var config = new GoalConfig { AllowModelCreatedGoals = false };
+        var config = new GoalSettings { AllowModelCreatedGoals = false };
         Assert.Throws<InvalidOperationException>(() => GoalActionTransition.Apply(new(),
             new(new CreateGoalAction("Outcome"), null, null), config, "e1", DateTimeOffset.UtcNow));
         Assert.NotNull(GoalTransitions.Create(new(), "Outcome", config, "g1", DateTimeOffset.UtcNow).Current);

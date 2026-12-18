@@ -171,9 +171,9 @@ public class ToolOutputSettingsTests
     public void Reset_Errors_NameTheFullPath()
     {
         var agent = new ToolOutputSettings();
-        var unknownSection = Fails(() => Resolve(agent, new AgentRunConfig { Resets = R("/security/deniedTools") }));
+        var unknownSection = Fails(() => Resolve(agent, new AgentRunConfig { Resets = R("/nonexistent/deniedTools") }));
         Assert.Equal("override_reset_unknown", unknownSection.Code); Assert.Equal("run.resets", unknownSection.Path);
-        Assert.Contains("'/security/deniedTools'", unknownSection.Message);
+        Assert.Contains("'/nonexistent/deniedTools'", unknownSection.Message);
         Assert.Contains("toolOutputs", unknownSection.Message);
 
         var unknownMember = Fails(() => Resolve(agent, new AgentRunConfig { Resets = R("/toolOutputs/nope") }));

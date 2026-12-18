@@ -321,10 +321,21 @@ internal sealed class WorkflowExecution(
         CancellationToken cancellationToken)
     {
         var settings = runSettings.Nodes[plan.NodeId];
+        var answer = shape.RunConfig();
+        var handoff = answer?.SystemInstructions?.Append;
+        if (answer is not null) answer.SystemInstructions = null;   // Append is a replaced setting: the handoff text joins the caller's below.
         var config = AgentRunConfig.Layer(
             settings.Config,
             new AgentRunConfig { FeatureRunConfigs = runSettings.Inherited },
-            shape.RunConfig());
+            answer);
+        if (!string.IsNullOrEmpty(handoff))
+        {
+            var instructions = config.SystemInstructions ?? new SystemInstructionsSettings();
+            config.SystemInstructions = instructions with
+            {
+                Append = string.IsNullOrEmpty(instructions.Append) ? handoff : instructions.Append + "\n\n" + handoff
+            };
+        }
         // Workflow settings reach every node; a node whose agent does not use ToolGraph has no limits to override.
         if (config.ToolGraph is not null &&
             (await context.Runtime.Agents.GetAsync(plan.AgentId, cancellationToken).ConfigureAwait(false))?.Config.ToolGraph is null)

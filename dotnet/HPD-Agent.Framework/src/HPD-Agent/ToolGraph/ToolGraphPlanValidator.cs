@@ -35,7 +35,7 @@ internal static class ToolGraphPlanValidator
         JsonElement rawPlan,
         IToolGraphCatalog catalog,
         IToolGraphActivation activation,
-        ToolGraphConfig config,
+        ToolGraphSettings config,
         IReadOnlySet<string> excluded,
         CancellationToken cancellationToken,
         ExpressionRegistry? registry = null,

@@ -21,7 +21,7 @@ public sealed class ToolGraphReferenceTypeTests
         steps = steps.Replace("@open", Open).Replace("@work", Work).Replace("@raw", Raw);
         using var document = JsonDocument.Parse("{\"steps\":[" + steps + "]}");
         return ToolGraphPlanChecker.Check(
-            document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new ToolGraphConfig(), ToolGraphPlanChecker.DefaultExcluded);
+            document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new ToolGraphSettings(), ToolGraphPlanChecker.DefaultExcluded);
     }
 
     [Theory]

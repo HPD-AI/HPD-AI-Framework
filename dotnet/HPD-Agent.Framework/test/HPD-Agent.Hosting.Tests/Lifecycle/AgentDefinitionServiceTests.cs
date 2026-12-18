@@ -83,9 +83,9 @@ public class AgentDefinitionServiceTests : IDisposable
         var set = await _definitions.UpdateAgentAsync("stored", new UpdateAgentRequest(new AgentConfigUpdate
         {
             PlanMode = new HPD.Agent.Planning.PlanModeConfig { CustomInstructions = "Plan first." },
-            Permissions = new AgentPermissionsConfig
+            Security = new AgentSecuritySettings
             {
-                Overrides = [new HPD.Agent.Permissions.PermissionOverride(
+                PermissionOverrides = [new HPD.Agent.Permissions.PermissionOverride(
                     new HPD.Agent.Permissions.PermissionOverrideSelector { FunctionName = "Search" }, true)]
             },
             ImageHandling = new HPD.Agent.Middleware.Image.ImageHandlingConfig()
@@ -93,17 +93,16 @@ public class AgentDefinitionServiceTests : IDisposable
 
         set.Status.Should().Be(AgentServiceStatus.Success);
         set.Value!.Config.PlanMode!.CustomInstructions.Should().Be("Plan first.");
-        set.Value.Config.Permissions!.Overrides.Should().ContainSingle();
+        set.Value.Config.Security.PermissionOverrides.Should().ContainSingle();
         set.Value.Config.ImageHandling.Should().NotBeNull();
 
         var cleared = await _definitions.UpdateAgentAsync("stored", new UpdateAgentRequest(new AgentConfigUpdate
         {
-            Clear = ["planMode", "permissions", "imageHandling"]
+            Clear = ["planMode", "imageHandling"]
         }));
 
         cleared.Status.Should().Be(AgentServiceStatus.Success);
         cleared.Value!.Config.PlanMode.Should().BeNull();
-        cleared.Value.Config.Permissions.Should().BeNull();
         cleared.Value.Config.ImageHandling.Should().BeNull();
         cleared.Value.Config.Name.Should().Be("Stored");
     }

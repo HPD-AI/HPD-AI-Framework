@@ -45,6 +45,15 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
         [typeof(RealtimeTranscriptionSettings)] = static () => HPD.Agent.Settings.DescribeValue<RealtimeTranscriptionSettings>(),
         [typeof(ImageSizeSettings)] = static () => HPD.Agent.Settings.DescribeValue<ImageSizeSettings>(),
         [typeof(HPD.Agent.ReasoningOptions)] = static () => HPD.Agent.Settings.DescribeValue<HPD.Agent.ReasoningOptions>(),
+        [typeof(SystemInstructionsSettings)] = static () => HPD.Agent.Settings.Describe<SystemInstructionsSettings>(),
+        [typeof(AgentToolsSettings)] = static () => HPD.Agent.Settings.Describe<AgentToolsSettings>(),
+        [typeof(AgentContextSettings)] = static () => HPD.Agent.Settings.Describe<AgentContextSettings>(),
+        [typeof(StreamingSettings)] = static () => HPD.Agent.Settings.Describe<StreamingSettings>(),
+        [typeof(AgentSecuritySettings)] = static () => HPD.Agent.Settings.Describe<AgentSecuritySettings>(),
+        [typeof(AgentSandboxSettings)] = static () => HPD.Agent.Settings.Describe<AgentSandboxSettings>(),
+        [typeof(HPD.Agent.Goals.GoalSettings)] = static () => HPD.Agent.Settings.Describe<HPD.Agent.Goals.GoalSettings>(),
+        [typeof(HPD.Agent.Goals.GoalPolicySettings)] = static () => HPD.Agent.Settings.Describe<HPD.Agent.Goals.GoalPolicySettings>(),
+        [typeof(ToolGraphSettings)] = static () => HPD.Agent.Settings.Describe<ToolGraphSettings>(),
     };
 
     public async Task TransformAsync(
@@ -107,6 +116,17 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
                 continue;
             var resolved = await context.GetOrCreateSchemaAsync(type, null, cancellationToken).ConfigureAwait(false);
             var memberJson = holderJson["properties"]?[name];
+            // A list of whole values is an array whose items are the record's own schema.
+            var isList = memberJson?["type"] is JsonValue listType && listType.TryGetValue<string>(out var listName) && listName == "array";
+            if (isList)
+            {
+                var list = new OpenApiSchema { Type = JsonSchemaType.Array, Items = resolved };
+                foreach (var (key, value) in memberJson!.AsObject())
+                    if (key.StartsWith("x-", StringComparison.Ordinal) && value is not null)
+                        (list.Extensions ??= new Dictionary<string, IOpenApiExtension>())[key] = new JsonNodeExtension(value.DeepClone());
+                holder.Properties[name] = list;
+                continue;
+            }
             var nullable = memberJson?["type"] is JsonArray types && types.Any(static item => item?.GetValue<string>() == "null");
             if (nullable)
             {

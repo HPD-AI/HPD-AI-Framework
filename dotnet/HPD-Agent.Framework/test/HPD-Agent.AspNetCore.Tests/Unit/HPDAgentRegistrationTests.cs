@@ -130,7 +130,7 @@ public sealed class HPDAgentRegistrationTests
         var path = Path.Combine(Path.GetTempPath(), $"hpd-host-agent-{Guid.NewGuid():N}.yaml");
         File.WriteAllText(path, """
         name: Hosted YAML Agent
-        systemInstructions: Run from hosting config.
+        systemInstructions: { text: Run from hosting config. }
         maxAgenticIterations: 7
         """);
         try
@@ -160,7 +160,7 @@ public sealed class HPDAgentRegistrationTests
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["agent:name"] = "Hosted IConfiguration Agent",
-                ["agent:systemInstructions"] = "Run from IConfiguration."
+                ["agent:systemInstructions:text"] = "Run from IConfiguration."
             })
             .Build();
         await using var provider = BuildProvider(services => services.AddHPDAgentRuntime(

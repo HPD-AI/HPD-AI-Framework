@@ -5,9 +5,9 @@ public sealed class SubAgentBoundaryInheritanceTests
     private static AgentRunConfig Parent() => new()
     {
         Workspace = new AgentWorkspaceReference("review"),
-        Security = new AgentSecurityRunConfig
+        Security = new AgentSecuritySettings
         {
-            Sandbox = new AgentSandboxRunConfig { Escape = AgentSandboxEscapePolicy.Deny }
+            Sandbox = new AgentSandboxSettings { Escape = AgentSandboxEscapePolicy.Deny }
         }
     };
 
@@ -29,7 +29,7 @@ public sealed class SubAgentBoundaryInheritanceTests
         var child = new AgentRunConfig
         {
             Workspace = new AgentWorkspaceReference("build"),
-            Security = new AgentSecurityRunConfig()
+            Security = new AgentSecuritySettings { Sandbox = new AgentSandboxSettings { Escape = AgentSandboxEscapePolicy.Ask } }
         };
 
         SubAgentRuntime.InheritControllerBoundary(child, Parent());

@@ -154,7 +154,7 @@ public sealed class WorkflowSessionObservationTests : IDisposable
                         sessionId,
                         runConfig: new AgentRunConfig
                         {
-                            Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
+                            Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove }
                         }).WaitAsync(Wait);
                     workflowDone = true;
                 });

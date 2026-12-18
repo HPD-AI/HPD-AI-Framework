@@ -41,7 +41,7 @@ internal sealed record ToolGraphPlanRecord
     /// <summary>The plan as the tool body ran it (JSON).</summary>
     public required string Plan { get; init; }
 
-    /// <summary>The effective <see cref="ToolGraphConfig"/> of the run (JSON): limits, schema flags, <c>CountApprovalWaits</c>.</summary>
+    /// <summary>The effective <see cref="ToolGraphSettings"/> of the run (JSON): limits, schema flags, <c>CountApprovalWaits</c>.</summary>
     public required string Policy { get; init; }
 
     /// <summary>When the plan started: expressions that read the time read this on every resume.</summary>
@@ -61,10 +61,10 @@ internal sealed record ToolGraphPlanRecord
     public required string GroupId { get; init; }
     public int GroupOrder { get; init; }
 
-    public ToolGraphConfig ReadPolicy() =>
-        JsonSerializer.Deserialize(Policy, HPDJsonContext.Default.ToolGraphConfig) ?? new ToolGraphConfig();
+    public ToolGraphSettings ReadPolicy() =>
+        JsonSerializer.Deserialize(Policy, HPDJsonContext.Default.ToolGraphSettings) ?? new ToolGraphSettings();
 
-    public static string WritePolicy(ToolGraphConfig config) => JsonSerializer.Serialize(config, HPDJsonContext.Default.ToolGraphConfig);
+    public static string WritePolicy(ToolGraphSettings config) => JsonSerializer.Serialize(config, HPDJsonContext.Default.ToolGraphSettings);
 
     internal Dictionary<string, string> ToMetadata()
     {

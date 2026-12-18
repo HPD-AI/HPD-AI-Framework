@@ -95,7 +95,7 @@ internal static class NodeRunConfigs
             foreach (var config in configs)
             {
                 if (config.RuntimeMiddleware is { Count: > 0 } || config.FeatureRunConfigs is { Count: > 0 } ||
-                    config.Evaluations is not null || config.Tools?.Additional is { Count: > 0 })
+                    config.Evaluations is not null || config.Tools?.Additional is { Length: > 0 })
                     return null;
                 written.Add(JsonNode.Parse(providers is null
                     ? HpdAgentConfigSerializer.Serialize(config)
@@ -141,7 +141,7 @@ internal static class NodeRunConfigs
     internal static JsonObject? TryWrite(AgentRunConfig config, ProviderComposition? providers)
     {
         if (config.RuntimeMiddleware is { Count: > 0 } || config.FeatureRunConfigs is { Count: > 0 } ||
-            config.Evaluations is not null || config.Tools?.Additional is { Count: > 0 })
+            config.Evaluations is not null || config.Tools?.Additional is { Length: > 0 })
             return null;
         try
         {
@@ -169,8 +169,8 @@ internal static class NodeRunConfigs
     // Whether layering the configuration over a looser one tightens it, which only chosen security does.
     internal static bool ChoosesSecurity(AgentRunConfig config) =>
         AgentRunConfig.Layer(
-            new AgentRunConfig { Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove } },
-            config).Security.Approval != AgentApprovalPolicy.AutoApprove;
+            new AgentRunConfig { Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove } },
+            config).Security?.Approval != AgentApprovalPolicy.AutoApprove;
 
     private static void Prune(JsonObject written, JsonObject untouched)
     {

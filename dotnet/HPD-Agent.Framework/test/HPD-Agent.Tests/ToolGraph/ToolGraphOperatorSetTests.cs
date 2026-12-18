@@ -104,7 +104,7 @@ public sealed class ToolGraphOperatorSetTests
     private static IReadOnlyList<ToolGraphPlanError> Check(string when, ToolGraphOperatorSet operators = default)
     {
         using var document = JsonDocument.Parse("{\"steps\":[{\"id\":\"a\",\"call\":\"SearchIssues\",\"args\":{\"query\":\"x\"}},{\"call\":\"Raw\",\"when\":" + when + "}]}");
-        return ToolGraphPlanChecker.Check(document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new ToolGraphConfig(),
+        return ToolGraphPlanChecker.Check(document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new ToolGraphSettings(),
             ToolGraphPlanChecker.DefaultExcluded, null, operators);
     }
 
@@ -168,8 +168,8 @@ public sealed class ToolGraphOperatorSetTests
         var plan = document.RootElement.Clone();
         var activation = new NoActivation();
 
-        var off = await ToolGraphPlanValidator.ValidateAsync(plan, ToolGraphTestCatalog.Instance, activation, new ToolGraphConfig(), ToolGraphPlanChecker.DefaultExcluded, default);
-        var on = await ToolGraphPlanValidator.ValidateAsync(plan, ToolGraphTestCatalog.Instance, activation, new ToolGraphConfig(), ToolGraphPlanChecker.DefaultExcluded, default,
+        var off = await ToolGraphPlanValidator.ValidateAsync(plan, ToolGraphTestCatalog.Instance, activation, new ToolGraphSettings(), ToolGraphPlanChecker.DefaultExcluded, default);
+        var on = await ToolGraphPlanValidator.ValidateAsync(plan, ToolGraphTestCatalog.Instance, activation, new ToolGraphSettings(), ToolGraphPlanChecker.DefaultExcluded, default,
             operators: ToolGraphOperatorSet.WithMathExtras);
 
         Assert.Equal("unknown_operator", Assert.Single(off.Errors).Code);

@@ -53,7 +53,7 @@
 
 <div class="grid gap-10">
   <StudioSection title="Instructions">
-    <p class="max-w-[72ch] whitespace-pre-wrap rounded-studio-sm bg-studio-panel-soft px-4 py-3 text-body text-studio-ink-soft studio-text-safe">{config.systemInstructions || "No instructions."}</p>
+    <p class="max-w-[72ch] whitespace-pre-wrap rounded-studio-sm bg-studio-panel-soft px-4 py-3 text-body text-studio-ink-soft studio-text-safe">{config.systemInstructions?.text || "No instructions."}</p>
   </StudioSection>
 
   <StudioSection title="Settings" description={stored ? "Everything here is stored as written." : "What the definition says in data: what a duplicate copies and what the API returns."}>

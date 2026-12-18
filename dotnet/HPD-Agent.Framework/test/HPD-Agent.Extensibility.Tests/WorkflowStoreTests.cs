@@ -47,7 +47,7 @@ public sealed class WorkflowStoreTests
         """);
 
     private static string Agent(string instructions) =>
-        $$"""{ name: writer, systemInstructions: {{instructions}}, clients: { chat: { provider: { key: test }, modelName: m } } }""";
+        $$"""{ name: writer, systemInstructions: { text: {{instructions}} }, clients: { chat: { provider: { key: test }, modelName: m } } }""";
 
     private static GraphConfig Registered(string agent = "worker") => Config($$"""
         graphId: one
@@ -210,7 +210,7 @@ public sealed class WorkflowStoreTests
             (await runtime.CreateSessionAsync()).SessionId,
             runConfig: new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
+                Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove }
             }).WaitAsync(Wait);
 
         var result = lead.Calls.ElementAt(1).Messages.SelectMany(message => message.Contents)

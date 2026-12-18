@@ -281,7 +281,7 @@ public class ConfigSerializationTests
         var json = """
             {
               "name": "ResearchAgent",
-              "systemInstructions": "You are a research assistant.",
+              "systemInstructions": { "text": "You are a research assistant." },
               "toolHarnesses": [
                 "MathToolHarness",
                 { "name": "SearchToolHarness" },

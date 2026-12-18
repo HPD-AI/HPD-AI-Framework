@@ -85,7 +85,7 @@ public class AgentRuntimeAgentStoreDxTests
         var agent = await runtime.GetAgentAsync(agentId);
 
         agent.Config!.Name.Should().Be("Stored Agent");
-        agent.Config.SystemInstructions.Should().Be("Stored instructions");
+        agent.Config.SystemInstructions.Text.Should().Be("Stored instructions");
         store.SaveCount.Should().Be(0);
     }
 
@@ -108,7 +108,7 @@ public class AgentRuntimeAgentStoreDxTests
 
         // The code definition owns the id; the stored definition of the same id is neither merged nor run.
         agent.Config!.Name.Should().Be("Code Override");
-        agent.Config.SystemInstructions.Should().Be("Stored instructions");
+        agent.Config.SystemInstructions.Text.Should().Be("Stored instructions");
         var update = () => runtime.Agents.UpdateAsync(agentId, CreateConfig("Edited"));
         await update.Should().ThrowAsync<AgentDefinitionReadOnlyException>();
     }

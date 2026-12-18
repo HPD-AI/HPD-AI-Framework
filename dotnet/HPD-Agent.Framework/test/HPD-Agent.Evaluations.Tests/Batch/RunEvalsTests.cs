@@ -34,10 +34,9 @@ public sealed class RunEvalsTests
                 Override = ClientOverride<IChatClient>.Borrow(agent.Client),
                 ModelName = "gpt-test"
             } },
-            Context = new AgentContextRunConfig
+            Context = new AgentContextSettings
             {
-                Properties = new Dictionary<string, object> { ["tenant"] = "alpha" }
-            },
+                Properties = System.Collections.Immutable.ImmutableDictionary.CreateRange(new Dictionary<string, object> { ["tenant"] = "alpha" }) },
         };
 
         var report = await RunEvals.ExecuteAsync(

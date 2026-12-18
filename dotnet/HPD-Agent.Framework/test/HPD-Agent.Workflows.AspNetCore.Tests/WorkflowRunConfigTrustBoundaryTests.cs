@@ -64,7 +64,7 @@ public sealed class WorkflowRunConfigTrustBoundaryTests
         {
             ["run"] = Run(new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
+                Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove }
             })
         }));
 
@@ -80,7 +80,7 @@ public sealed class WorkflowRunConfigTrustBoundaryTests
             ["node"] = "clean",
             ["run"] = Run(new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig
+                Security = new AgentSecuritySettings
                 {
                     PermissionOverrides = [new(new PermissionOverrideSelector(GuardedTool), RequiresPermission: false)]
                 }

@@ -1,49 +1,88 @@
+using System.Collections.Immutable;
 using System.Text.Json.Serialization;
+using HPD.Agent.ClientTools;
 using HPD.Events;
 using Microsoft.Extensions.AI;
 
 namespace HPD.Agent;
 
-/// <summary>Per-run system-instruction replacement and append behavior.</summary>
-public sealed class SystemInstructionsRunConfig
+/// <summary>
+/// The system instructions of an agent. One type serves the agent definition (<see cref="AgentConfig.SystemInstructions"/>) and a run
+/// (<see cref="AgentRunConfig.SystemInstructions"/>): a run that sets <see cref="Text"/> replaces the agent's instructions, and a run that
+/// sets <see cref="Append"/> adds text after the effective instructions. A member a run leaves unset inherits the layer beneath.
+/// </summary>
+/// <remarks>
+/// <see cref="Append"/> is combined by replacement like every text member, so a later layer's appended text replaces an earlier layer's
+/// instead of being joined to it. A string converts implicitly to settings that set <see cref="Text"/>.
+/// </remarks>
+[AgentConfig(Section = "systemInstructions")]
+[JsonConverter(typeof(SettingsJsonConverter<SystemInstructionsSettings>))]
+public sealed partial record SystemInstructionsSettings
 {
-    /// <summary>Gets or sets a complete replacement for the agent default instructions.</summary>
-    public string? Override { get; set; }
+    /// <summary>Gets the instructions. In a run, a complete replacement for the agent's instructions.</summary>
+    [RunConfig(Combine.Replace)] public partial string Text { get; init; } = "You are a helpful assistant.";
 
-    /// <summary>Gets or sets instructions appended after the effective base instructions.</summary>
-    public string? Append { get; set; }
+    /// <summary>Gets instructions appended after the effective base instructions.</summary>
+    [RunConfig(Combine.Replace)] public partial string? Append { get; init; }
+
+    /// <summary>The instructions as the model sees them: <see cref="Text"/>, then <see cref="Append"/> after a blank line when it has text.</summary>
+    internal string Combined() => string.IsNullOrEmpty(Append) ? Text : string.IsNullOrEmpty(Text) ? Append : $"{Text}\n\n{Append}";
+
+    /// <summary>Settings that set <see cref="Text"/> to the given instructions.</summary>
+    /// <param name="text">The instructions.</param>
+    public static implicit operator SystemInstructionsSettings(string text)
+        => new() { Text = text ?? throw new ArgumentNullException(nameof(text)) };
 }
 
-/// <summary>Per-run tool exposure and client-tool configuration.</summary>
-public sealed class AgentToolsRunConfig
+/// <summary>
+/// How an agent exposes tools, and the client tools of one run. One type serves the agent definition (<see cref="AgentConfig.Tools"/>) and a
+/// run (<see cref="AgentRunConfig.Tools"/>); a run can change exactly the <see cref="RunConfigAttribute"/> members. A member a run leaves
+/// unset inherits the layer beneath.
+/// </summary>
+/// <remarks>
+/// <see cref="ToolMode"/> and <see cref="RequiredFunctionName"/> are the agent's definition of its tool selection and are not part of a run
+/// document; a run chooses a tool mode in code through <see cref="Mode"/>, which is not written to the wire.
+/// </remarks>
+[AgentConfig(Section = "tools")]
+[JsonConverter(typeof(SettingsJsonConverter<AgentToolsSettings>))]
+public sealed partial record AgentToolsSettings
 {
-    /// <summary>Gets or sets the tool-mode override.</summary>
-    [JsonIgnore]
-    public ChatToolMode? Mode { get; set; }
+    /// <summary>Gets the tool mode of the agent: <c>Auto</c>, <c>None</c>, <c>RequireAny</c> or <c>RequireSpecific</c>. Default: <c>Auto</c>.</summary>
+    public partial string ToolMode { get; init; } = "Auto";
 
-    /// <summary>Gets or sets additional functions exposed for this run.</summary>
-    [JsonIgnore]
-    public IReadOnlyList<AIFunction>? Additional { get; set; }
+    /// <summary>Gets the function the model must call when <see cref="ToolMode"/> is <c>RequireSpecific</c>.</summary>
+    public partial string? RequiredFunctionName { get; init; }
 
-    /// <summary>Gets or sets client tool input for this run.</summary>
-    public ClientTools.AgentClientInput? ClientInput { get; set; }
+    /// <summary>Gets the tool-mode override of one run. Process-local: a tool mode is not part of the run document.</summary>
+    [RunConfig(Combine.Replace), SettingsLocal] public partial ChatToolMode? Mode { get; init; }
 
-    /// <summary>Gets or sets connected client-app providers selected for this run.</summary>
-    [JsonIgnore]
-    public IReadOnlyList<ClientTools.ClientAppProviderReference>? ClientAppProviders { get; set; }
+    /// <summary>Gets the additional functions exposed for one run. Process-local; a later layer's functions replace an earlier layer's.</summary>
+    [RunConfig(Combine.Replace), SettingsLocal] public partial ImmutableArray<AIFunction> Additional { get; init; }
+
+    /// <summary>Gets the client tool input for one run, replaced as a whole.</summary>
+    [RunConfig(Combine.Replace)] public partial AgentClientInput? ClientInput { get; init; }
+
+    /// <summary>Gets the connected client-app providers selected for one run. Process-local.</summary>
+    [RunConfig(Combine.Replace), SettingsLocal] public partial ImmutableArray<ClientAppProviderReference> ClientAppProviders { get; init; }
 }
 
-/// <summary>Per-run middleware properties.</summary>
-public sealed class AgentContextRunConfig
+/// <summary>Properties of one run that middleware can read. A run-only setting: the agent definition has none.</summary>
+[AgentConfig(Section = "context")]
+[JsonConverter(typeof(SettingsJsonConverter<AgentContextSettings>))]
+public sealed partial record AgentContextSettings
 {
-    /// <summary>Gets or sets properties exposed to middleware. Data is recursively captured;
-    /// custom values must implement <see cref="IAgentContextSnapshotValue"/> or be explicitly shared.</summary>
-    public IDictionary<string, object>? Properties { get; set; }
+    /// <summary>
+    /// Gets the properties exposed to middleware, replaced as a whole. Data is recursively captured; custom values must implement
+    /// <see cref="IAgentContextSnapshotValue"/> or be explicitly shared. A document carries JSON values; a value that is a live object has no
+    /// wire form.
+    /// </summary>
+    [RunConfig(Combine.Replace)] public partial ImmutableDictionary<string, object>? Properties { get; init; }
 
-    /// <summary>Host-owned property keys deliberately shared across captures. Values must be
-    /// concurrency-safe and must not contain mutable per-node authority. The host owns disposal.</summary>
-    [JsonIgnore]
-    public IReadOnlySet<string>? SharedProperties { get; set; }
+    /// <summary>
+    /// Gets the host-owned property keys deliberately shared across captures. Values must be concurrency-safe and must not contain mutable
+    /// per-node authority. The host owns disposal. Process-local.
+    /// </summary>
+    [RunConfig(Combine.Replace), SettingsLocal] public partial IReadOnlySet<string>? SharedProperties { get; init; }
 }
 
 /// <summary>A custom context data value with explicit capture ownership.</summary>
@@ -61,13 +100,21 @@ public interface IAgentContextSnapshotValue
 /// Read-only collection interfaces and records alone do not establish this guarantee.</remarks>
 public interface IAgentImmutableContextValue { }
 
-/// <summary>Per-run streaming behavior.</summary>
-public sealed class StreamingRunConfig
+/// <summary>
+/// Streaming behavior. One type serves the agent definition (<see cref="AgentConfig.Streaming"/>) and a run
+/// (<see cref="AgentRunConfig.Streaming"/>).
+/// </summary>
+[AgentConfig(Section = "streaming")]
+[JsonConverter(typeof(SettingsJsonConverter<StreamingSettings>))]
+public sealed partial record StreamingSettings
 {
-    /// <summary>Gets or sets whether streaming deltas are coalesced.</summary>
-    public bool? CoalesceDeltas { get; set; }
+    /// <summary>
+    /// Gets whether streaming text and reasoning deltas are coalesced into single complete events: without it a chunk is one
+    /// <c>TextDeltaEvent</c> each (lower latency, progressive rendering); with it one event carries the complete text (fewer events, higher latency).
+    /// Tool calls, message boundaries and other events are unaffected. Default: false.
+    /// </summary>
+    [RunConfig(Combine.Replace)] public partial bool CoalesceDeltas { get; init; }
 
-    /// <summary>Gets or sets a runtime-only stream callback.</summary>
-    [JsonIgnore]
-    public Func<AgentEvent, Task>? Callback { get; set; }
+    /// <summary>Gets a callback that receives each event of the run. Process-local: a callback is a delegate in this process.</summary>
+    [RunConfig(Combine.Replace), SettingsLocal] public partial Func<AgentEvent, Task>? Callback { get; init; }
 }

@@ -55,12 +55,12 @@ public sealed class WorkflowRunSettingsTests
         var workflow = Chain(node => node.WithRunConfig(new AgentRunConfig
             {
                 Clients = new ClientsSettings { Chat = new ChatClientSettings { Temperature = 0.2 } },
-                SystemInstructions = new SystemInstructionsRunConfig { Append = "Write plainly." }
+                SystemInstructions = new SystemInstructionsSettings { Append = "Write plainly." }
             }))
             .WithRunConfig(new AgentRunConfig
             {
                 Clients = new ClientsSettings { Chat = new ChatClientSettings { Temperature = 0.9, TopP = 0.5 } },
-                SystemInstructions = new SystemInstructionsRunConfig { Append = "Be brief." }
+                SystemInstructions = new SystemInstructionsSettings { Append = "Be brief." }
             });
         await using var runtime = await Builder(("researcher", researcher), ("writer", writer))
             .AddWorkflow("report", workflow)
@@ -73,7 +73,7 @@ public sealed class WorkflowRunSettingsTests
                 {
                     Target = WorkflowTarget.Node("write"),
                     Clients = new ClientsSettings { Chat = new ChatClientSettings { Seed = 7 } },
-                    SystemInstructions = new SystemInstructionsRunConfig { Append = "Today only." }
+                    SystemInstructions = new SystemInstructionsSettings { Append = "Today only." }
                 }
             ]).Completion.WaitAsync(Wait);
 
@@ -88,14 +88,15 @@ public sealed class WorkflowRunSettingsTests
         Assert.Equal(0.5f, write.Options.TopP);
         Assert.Equal(100, write.Options.MaxOutputTokens);
         Assert.Equal(7, write.Options.Seed);
-        // The agent's own instructions come first, then each layer's.
+        // The agent's own instructions come first. Append is a replaced setting (059): the most specific layer's text wins,
+        // the less specific layers' text is not joined to it.
         var instructions = write.Instructions!;
-        var order = new[] { "You are writer.", "Be brief.", "Write plainly.", "Today only." }
-            .Select(text => instructions.IndexOf(text, StringComparison.Ordinal))
-            .ToList();
-        Assert.All(order, position => Assert.True(position >= 0, instructions));
-        Assert.Equal(order.Order(), order);
+        Assert.True(instructions.IndexOf("You are writer.", StringComparison.Ordinal) >= 0, instructions);
+        Assert.True(instructions.IndexOf("Today only.", StringComparison.Ordinal) > instructions.IndexOf("You are writer.", StringComparison.Ordinal), instructions);
+        Assert.DoesNotContain("Be brief.", instructions);
+        Assert.DoesNotContain("Write plainly.", instructions);
         Assert.DoesNotContain("Today only.", research.Instructions);
+        Assert.Contains("Be brief.", research.Instructions);
     }
 
     [Fact]
@@ -115,7 +116,7 @@ public sealed class WorkflowRunSettingsTests
             .BuildAsync();
 
         var result = await runtime.RunWorkflowAsync("report", "go", runConfigs:
-            [new WorkflowRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 8 } }]).Completion.WaitAsync(Wait);
+            [new WorkflowRunConfig { ToolGraph = new ToolGraphSettings { MaxSteps = 8 } }]).Completion.WaitAsync(Wait);
 
         Assert.True(result.Success, result.Error);
         Assert.Single(researcher.Calls);
@@ -128,14 +129,16 @@ public sealed class WorkflowRunSettingsTests
 
     [Theory]
     [InlineData("{}")]
-    [InlineData("{\"permissionOverrides\":[]}")]
+    [InlineData("{\"permissionOverrides\":[{\"selector\":{\"functionName\":\"write\"},\"requiresPermission\":true},{\"selector\":{\"functionName\":\"publish\"},\"requiresPermission\":true}]}")]
     public async Task WorkflowRunSecurityPreservesDefinitionAndEarlierEntryRestrictions(string security)
     {
+        // permissionOverrides is Narrow: an entry that sets the list restates the definition's overrides and may add to them.
         var probe = new SettingsProbe();
         var definitionPermission = new HPD.Agent.Permissions.PermissionOverride(new(FunctionName: "write"), true);
         using var json = System.Text.Json.JsonDocument.Parse($$"""
             [
               { "run": { "security": { "permissionOverrides": [
+                { "selector": { "functionName": "write" }, "requiresPermission": true },
                 { "selector": { "functionName": "publish" }, "requiresPermission": true }
               ] } } },
               { "node": "write", "run": { "security": {{security}} } }
@@ -146,9 +149,9 @@ public sealed class WorkflowRunSettingsTests
             .WithMiddleware(probe)
             .AddWorkflow("report", Chain(node => node.WithRunConfig(new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig
+                Security = new AgentSecuritySettings
                 {
-                    Sandbox = new AgentSandboxRunConfig { Escape = AgentSandboxEscapePolicy.Deny },
+                    Sandbox = new AgentSandboxSettings { Escape = AgentSandboxEscapePolicy.Deny },
                     PermissionOverrides = [definitionPermission]
                 }
             })))
@@ -158,15 +161,41 @@ public sealed class WorkflowRunSettingsTests
             runConfigs: WorkflowRunConfig.Read(json.RootElement)).Completion.WaitAsync(Wait);
 
         Assert.True(result.Success, result.Error);
-        var applied = probe.Seen.Last().RunConfig.Security;
+        var applied = probe.Seen.Last().RunConfig.Security!;
         Assert.Equal(AgentSandboxEscapePolicy.Deny, applied.Sandbox.Escape);
-        Assert.Collection(applied.PermissionOverrides!,
+        Assert.Collection(applied.PermissionOverrides,
             permission => Assert.Equal(definitionPermission, permission),
             permission =>
             {
                 Assert.True(permission.RequiresPermission);
                 Assert.Equal("publish", permission.Selector.FunctionName);
             });
+    }
+
+    [Theory]
+    [InlineData("{\"permissionOverrides\":[]}")]
+    [InlineData("{\"permissionOverrides\":[{\"selector\":{\"functionName\":\"publish\"},\"requiresPermission\":true}]}")]
+    public async Task WorkflowRunSecurity_ThatDropsAnEarlierEntrysOverride_IsRefused(string security)
+    {
+        using var json = System.Text.Json.JsonDocument.Parse($$"""
+            [
+              { "run": { "security": { "permissionOverrides": [
+                { "selector": { "functionName": "write" }, "requiresPermission": true }
+              ] } } },
+              { "node": "write", "run": { "security": {{security}} } }
+            ]
+            """);
+        await using var runtime = await Builder(
+                ("researcher", ContentClient.Text("facts")), ("writer", ContentClient.Text("report")))
+            .AddWorkflow("report", Chain())
+            .BuildAsync();
+
+        await Assert.ThrowsAnyAsync<Exception>(async () =>
+        {
+            var result = await runtime.RunWorkflowAsync("report", "go",
+                runConfigs: WorkflowRunConfig.Read(json.RootElement)).Completion.WaitAsync(Wait);
+            if (!result.Success) throw new InvalidOperationException(result.Error);
+        });
     }
 
     // An entry that auto-approves (from code, or from a caller a host's authorizer let through) chooses the approval
@@ -181,9 +210,9 @@ public sealed class WorkflowRunSettingsTests
             .WithMiddleware(probe)
             .AddWorkflow("report", Chain(node => node.WithRunConfig(new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig
+                Security = new AgentSecuritySettings
                 {
-                    Sandbox = new AgentSandboxRunConfig { Escape = AgentSandboxEscapePolicy.Deny },
+                    Sandbox = new AgentSandboxSettings { Escape = AgentSandboxEscapePolicy.Deny },
                     PermissionOverrides = [definitionPermission]
                 }
             })))
@@ -194,15 +223,15 @@ public sealed class WorkflowRunSettingsTests
                 new WorkflowRunConfig
                 {
                     Target = WorkflowTarget.Node("write"),
-                    Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove }
+                    Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove }
                 }
             ]).Completion.WaitAsync(Wait);
 
         Assert.True(result.Success, result.Error);
-        var applied = probe.Seen.Last().RunConfig.Security;
+        var applied = probe.Seen.Last().RunConfig.Security!;
         Assert.Equal(AgentApprovalPolicy.AutoApprove, applied.Approval);
         Assert.Equal(AgentSandboxEscapePolicy.Deny, applied.Sandbox.Escape);
-        Assert.Equal([definitionPermission], applied.PermissionOverrides!);
+        Assert.Equal([definitionPermission], applied.PermissionOverrides.ToArray());
     }
 
     [Fact]
@@ -218,21 +247,21 @@ public sealed class WorkflowRunSettingsTests
             [
                 new WorkflowRunConfig
                 {
-                    Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },
+                    Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove },
                     AllowUserQuestions = false,
                     RuntimeMiddleware = [probe]
                 },
                 new WorkflowRunConfig
                 {
                     Target = WorkflowTarget.Node("write"),
-                    Security = new AgentSecurityRunConfig()
+                    Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.ReviewProtectedActions }
                 }
             ]).Completion.WaitAsync(Wait);
 
         Assert.True(result.Success, result.Error);
         var turns = probe.Seen.ToList();
-        Assert.Equal(AgentApprovalPolicy.AutoApprove, turns[0].RunConfig.Security.Approval);
-        Assert.Equal(AgentApprovalPolicy.ReviewProtectedActions, turns[1].RunConfig.Security.Approval);
+        Assert.Equal(AgentApprovalPolicy.AutoApprove, turns[0].RunConfig.Security!.Approval);
+        Assert.Equal(AgentApprovalPolicy.ReviewProtectedActions, turns[1].RunConfig.Security!.Approval);
         Assert.All(turns, turn => Assert.False(turn.RunConfig.AllowUserQuestions));
     }
 
@@ -280,8 +309,8 @@ public sealed class WorkflowRunSettingsTests
             [
                 new WorkflowRunConfig
                 {
-                    Tools = new AgentToolsRunConfig { Mode = ChatToolMode.None },
-                    SystemInstructions = new SystemInstructionsRunConfig { Append = "Be kind." }
+                    Tools = new AgentToolsSettings { Mode = ChatToolMode.None },
+                    SystemInstructions = new SystemInstructionsSettings { Append = "Be kind." }
                 }
             ]).Completion.WaitAsync(Wait);
 
@@ -338,7 +367,7 @@ public sealed class WorkflowRunSettingsTests
                   write:
                     agentId: writer
                     run:
-                      security: { approval: 1 }   # AutoApprove, written as core writes it
+                      security: { approval: autoApprove }
                       allowUserQuestions: false
                       clients: { chat: { temperature: 0.1 } }
                 """))
@@ -399,19 +428,19 @@ public sealed class WorkflowRunSettingsTests
         {
             AllowUserQuestions = true,
             EnableParentCommunication = true,
-            Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },
-            SystemInstructions = new SystemInstructionsRunConfig { Override = "base", Append = "one" },
+            Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove },
+            SystemInstructions = new SystemInstructionsSettings { Text = "base", Append = "one" },
             Clients = new ClientsSettings { Chat = new ChatClientSettings { Temperature = 0.3 } }
         };
 
         var layered = AgentRunConfig.Layer(
-            lower, new AgentRunConfig { SystemInstructions = new SystemInstructionsRunConfig { Append = "two" } });
+            lower, new AgentRunConfig { SystemInstructions = new SystemInstructionsSettings { Append = "two" } });
 
         Assert.True(layered.AllowUserQuestions);
         Assert.True(layered.EnableParentCommunication);
         Assert.Equal(AgentApprovalPolicy.AutoApprove, layered.Security.Approval);
-        Assert.Equal("base", layered.SystemInstructions!.Override);
-        Assert.Equal("one\ntwo", layered.SystemInstructions.Append);
+        Assert.Equal("base", layered.SystemInstructions!.Text);
+        Assert.Equal("two", layered.SystemInstructions.Append);
         Assert.Equal(0.3, layered.Clients.Chat!.Temperature);
         Assert.Equal("one", lower.SystemInstructions.Append);
         Assert.NotSame(lower.Clients, layered.Clients);

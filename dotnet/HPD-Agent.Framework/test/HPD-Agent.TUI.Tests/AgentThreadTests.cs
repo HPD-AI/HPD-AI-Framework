@@ -308,7 +308,7 @@ public abstract class AgentThreadScenarios(HostMode mode)
         await using var host = await CreateHostAsync();
         var (thread, transcript) = await OpenMappedAsync(host, ThreadTarget.Draft(AgentTestHost.AgentId));
         await using var _ = thread;
-        thread.Actions.RunConfig = new AgentRunConfig { AllowUserQuestions = true, Streaming = new StreamingRunConfig() };
+        thread.Actions.RunConfig = new AgentRunConfig { AllowUserQuestions = true, Streaming = new StreamingSettings() };
 
         var submitted = await thread.Actions.SubmitAsync("one", new AgentRunConfig { AllowUserQuestions = false });
         Assert.Equal(AgentServiceStatus.Success, submitted.Status);

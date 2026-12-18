@@ -92,7 +92,7 @@ public sealed class ToolGraphRunTests
     {
         var scope = new FakePlanScope(answer ?? Default);
         var plan = ToolGraphCompilerHarness.Plan(steps, tail);
-        var errors = ToolGraphPlanChecker.Check(plan, ToolGraphCompilerCatalog.Instance, new ToolGraphConfig(), ToolGraphPlanChecker.DefaultExcluded);
+        var errors = ToolGraphPlanChecker.Check(plan, ToolGraphCompilerCatalog.Instance, new ToolGraphSettings(), ToolGraphPlanChecker.DefaultExcluded);
         Assert.True(errors.Count == 0, string.Join("; ", errors.Select(static e => $"{e.Path}: {e.Message}")));
         var result = await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, scope, new ToolGraphRunOptions { PlanId = "plan-1" });
         return (result.ToJson(), scope);

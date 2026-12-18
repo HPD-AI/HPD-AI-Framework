@@ -19,10 +19,10 @@ public sealed class NonPortableRunConfigTests
                 ignored.Add(Camel(property.Name));
             else if (property.PropertyType.IsClass
                      && property.PropertyType.Namespace == typeof(AgentRunConfig).Namespace
-                     && property.PropertyType.Name.EndsWith("RunConfig", StringComparison.Ordinal))
+                     && property.PropertyType.Name.EndsWith("Settings", StringComparison.Ordinal))
             {
                 foreach (var nested in PublicProperties(property.PropertyType))
-                    if (IsIgnored(nested))
+                    if (IsIgnored(nested) || nested.GetCustomAttribute<SettingsLocalAttribute>() is not null)
                         ignored.Add($"{Camel(property.Name)}.{Camel(nested.Name)}");
             }
         }
@@ -46,7 +46,7 @@ public sealed class NonPortableRunConfigTests
             Messages = [new ChatMessage(ChatRole.User, "hi")],
             RunConfig = new AgentRunConfig
             {
-                Streaming = new StreamingRunConfig { Callback = static _ => Task.CompletedTask }
+                Streaming = new StreamingSettings { Callback = static _ => Task.CompletedTask }
             }
         };
 
@@ -67,7 +67,7 @@ public sealed class NonPortableRunConfigTests
                 new SubAgentRunConfig
                 {
                     Target = SubAgentTarget.All,
-                    Context = new AgentContextRunConfig { SharedProperties = new HashSet<string> { "x" } }
+                    Context = new AgentContextSettings { SharedProperties = new HashSet<string> { "x" } }
                 }
             ]
         };
@@ -84,7 +84,7 @@ public sealed class NonPortableRunConfigTests
         var input = new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "hi")],
-            RunConfig = new AgentRunConfig { Streaming = new StreamingRunConfig() }
+            RunConfig = new AgentRunConfig { Streaming = new StreamingSettings() }
         };
 
         Assert.Contains("\"runConfig\"", codec.Serialize(input));

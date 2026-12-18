@@ -24,7 +24,7 @@ public sealed partial class AgentStudioLifecycleCommandTests
         const string json = """
         {
           "name": "New Agent",
-          "systemInstructions": "You are a helpful assistant.",
+          "systemInstructions": { "text": "You are a helpful assistant." },
           "maxAgenticIterations": 10,
           "maxSubAgentDepth": 4,
           "allowUserQuestions": false,

@@ -2,10 +2,10 @@ using HPD.Agent.Permissions;
 
 namespace HPD.Agent;
 
-/// <summary>Methods that write an agent definition's per-function permission decisions (<see cref="AgentConfig.Permissions"/>).</summary>
+/// <summary>Methods that write an agent definition's per-function permission decisions (<see cref="AgentConfig.Security"/>).</summary>
 /// <remarks>
 /// The decisions are definition data read by the permission middleware from the calling agent's definition, so they
-/// apply to this agent only. A run's <see cref="AgentSecurityRunConfig.PermissionOverrides"/> take precedence.
+/// apply to this agent only. A run's <see cref="AgentSecuritySettings.PermissionOverrides"/> must keep them and can add to them.
 /// </remarks>
 public static class AgentConfigPermissionExtensions
 {
@@ -19,8 +19,7 @@ public static class AgentConfigPermissionExtensions
     public static AgentConfig RequirePermissionFor(this AgentConfig config, string functionName)
     {
         ArgumentNullException.ThrowIfNull(config);
-        (config.Permissions ??= new AgentPermissionsConfig())
-            .Set(new PermissionOverrideSelector(functionName), requiresPermission: true);
+        config.Security = config.Security.WithPermission(new PermissionOverrideSelector(functionName), requiresPermission: true);
         return config;
     }
 
@@ -31,8 +30,7 @@ public static class AgentConfigPermissionExtensions
     public static AgentConfig DisablePermissionFor(this AgentConfig config, string functionName)
     {
         ArgumentNullException.ThrowIfNull(config);
-        (config.Permissions ??= new AgentPermissionsConfig())
-            .Set(new PermissionOverrideSelector(functionName), requiresPermission: false);
+        config.Security = config.Security.WithPermission(new PermissionOverrideSelector(functionName), requiresPermission: false);
         return config;
     }
 
@@ -43,7 +41,7 @@ public static class AgentConfigPermissionExtensions
     public static AgentConfig ClearPermissionOverride(this AgentConfig config, string functionName)
     {
         ArgumentNullException.ThrowIfNull(config);
-        config.Permissions?.Clear(new PermissionOverrideSelector(functionName));
+        config.Security = config.Security.WithoutPermission(new PermissionOverrideSelector(functionName));
         return config;
     }
 }

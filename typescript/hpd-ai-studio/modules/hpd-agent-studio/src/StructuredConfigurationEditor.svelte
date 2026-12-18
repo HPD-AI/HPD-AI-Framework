@@ -258,7 +258,7 @@
       ],
     },
     {
-      key: "toolSelection",
+      key: "tools",
       title: "Tool selection",
       description: "Controls whether the model may decide, must call a function, or receives no tools.",
       fields: [

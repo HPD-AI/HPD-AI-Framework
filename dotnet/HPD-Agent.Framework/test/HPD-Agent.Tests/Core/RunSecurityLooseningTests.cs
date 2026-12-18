@@ -7,7 +7,7 @@ public sealed class RunSecurityLooseningTests
     [Fact]
     public void FindsLooseningAtEveryLevel()
     {
-        var loose = new AgentSecurityRunConfig
+        var loose = new AgentSecuritySettings
         {
             Approval = AgentApprovalPolicy.AutoApprove,
             PermissionOverrides =
@@ -38,9 +38,9 @@ public sealed class RunSecurityLooseningTests
     [Fact]
     public void StricterSettingsAreNotLoosening()
     {
-        var strict = new AgentSecurityRunConfig
+        var strict = new AgentSecuritySettings
         {
-            Sandbox = new AgentSandboxRunConfig { Escape = AgentSandboxEscapePolicy.Deny },
+            Sandbox = new AgentSandboxSettings { Escape = AgentSandboxEscapePolicy.Deny },
             PermissionOverrides = [new(new PermissionOverrideSelector("Tool"), RequiresPermission: true)]
         };
 

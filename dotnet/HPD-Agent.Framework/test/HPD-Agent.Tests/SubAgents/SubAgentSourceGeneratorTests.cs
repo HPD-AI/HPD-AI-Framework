@@ -107,7 +107,7 @@ public class SubAgentSourceGeneratorTests
         Assert.NotNull(subAgent);
         var config = ConfigOf(subAgent);
         Assert.NotNull(config.SystemInstructions);
-        Assert.Contains("You are a test agent", config.SystemInstructions);
+        Assert.Contains("You are a test agent", config.SystemInstructions.Text);
     }
 
     [Fact]

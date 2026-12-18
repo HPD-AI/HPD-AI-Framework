@@ -55,7 +55,7 @@ public sealed class AgentContextSnapshotTests
     {
         var service = new object();
         var source = Config(service);
-        source.Context!.SharedProperties = new HashSet<string> { "value" };
+        source.Context = source.Context! with { SharedProperties = new HashSet<string> { "value" } };
         var first = AgentRunConfigSnapshot.Capture(source, null)!;
         var second = AgentRunConfigSnapshot.Capture(first, null)!;
         Assert.Same(service, second.Context!.Properties!["value"]);
@@ -112,7 +112,7 @@ public sealed class AgentContextSnapshotTests
 
     private static AgentRunConfig Config(object value) => new()
     {
-        Context = new() { Properties = new Dictionary<string, object> { ["value"] = value } }
+        Context = new() { Properties = System.Collections.Immutable.ImmutableDictionary.CreateRange(new Dictionary<string, object> { ["value"] = value }) }
     };
 
     private sealed class InvalidSnapshot : IAgentContextSnapshotValue

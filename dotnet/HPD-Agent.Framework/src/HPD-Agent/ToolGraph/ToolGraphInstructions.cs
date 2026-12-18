@@ -54,7 +54,7 @@ internal static class ToolGraphInstructions
     /// <param name="operators">The enabled operators.</param>
     /// <param name="hostFunctions">The host expression functions.</param>
     /// <param name="allowBackground">Whether the tool takes the invocation envelope; off, the description says to send the plan itself and drops the background sentence, as the input schema is then the plain plan.</param>
-    /// <param name="maxSteps">The agent's <see cref="ToolGraphConfig.MaxSteps"/>, shown as the step limit; the default gives the diagram's text unchanged.</param>
+    /// <param name="maxSteps">The agent's <see cref="ToolGraphSettings.MaxSteps"/>, shown as the step limit; the default gives the diagram's text unchanged.</param>
     public static string Render(
         ToolGraphOperatorSet operators, IReadOnlyCollection<IGraphFunction>? hostFunctions = null, bool allowBackground = true, int maxSteps = 64)
     {

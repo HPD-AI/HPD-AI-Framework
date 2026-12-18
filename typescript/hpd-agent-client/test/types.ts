@@ -121,7 +121,7 @@ void [invalidHarness, invalidMiddleware];
 
 const config = {
   name: "Support Assistant",
-  systemInstructions: "Resolve support requests.",
+  systemInstructions: { text: "Resolve support requests." },
   clients: {
     chat: model("openai", "gpt-5-mini"),
   },
@@ -143,7 +143,7 @@ const invalidMiddlewareConfig = {
 void [invalidHarnessConfig, invalidMiddlewareConfig];
 
 const patch = {
-  systemInstructions: "Escalate ambiguous requests.",
+  systemInstructions: { text: "Escalate ambiguous requests." },
   toolHarnesses: [],
   clear: ["validation"],
 } satisfies AgentConfigUpdate;

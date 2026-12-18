@@ -100,7 +100,6 @@ internal static class AgentRunConfigSnapshot
             HarnessOverrideLayers = CloneHarnessOverrideLayers(core.HarnessOverrideLayers),
             HarnessOverridePath = core.HarnessOverridePath,
             Security = core.Security,
-            SecurityAssigned = core.SecurityAssigned,
             Clients = core.Clients,
             SystemInstructions = core.SystemInstructions,
             Tools = core.Tools,
@@ -132,39 +131,18 @@ internal static class AgentRunConfigSnapshot
         HarnessOverrideLayers = CloneHarnessOverrideLayers(source.HarnessOverrideLayers),
         HarnessOverridePath = source.HarnessOverridePath,
         HarnessConfiguration = source.HarnessConfiguration,
-        Security = source.Security with
-        {
-            PermissionOverrides = source.Security.PermissionOverrides?.Select(static value => value with
-            {
-                Selector = value.Selector with { }
-            }).ToArray()
-        },
-        SecurityAssigned = source.SecurityAssigned,
-        SystemInstructions = source.SystemInstructions is null ? null : new SystemInstructionsRunConfig
-        {
-            Override = source.SystemInstructions.Override,
-            Append = source.SystemInstructions.Append
-        },
-        Tools = source.Tools is null ? null : new AgentToolsRunConfig
-        {
-            ClientInput = source.Tools.ClientInput,
-            ClientAppProviders = source.Tools.ClientAppProviders?.ToArray(),
-            Additional = source.Tools.Additional?.ToArray(),
-            Mode = source.Tools.Mode
-        },
+        Security = source.Security,
+        SystemInstructions = source.SystemInstructions,
+        Tools = source.Tools,
         Context = AgentContextSnapshot.Capture(source.Context),
         Workspace = source.Workspace,
-        Streaming = source.Streaming is null ? null : new StreamingRunConfig
-        {
-            CoalesceDeltas = source.Streaming.CoalesceDeltas,
-            Callback = source.Streaming.Callback
-        },
+        Streaming = source.Streaming,
         FeatureRunConfigs = source.FeatureRunConfigs?.ToArray(),
         RuntimeMiddleware = source.RuntimeMiddleware?.ToArray(),
         UploadStrategy = source.UploadStrategy,
         Voice = source.Voice,
         Compaction = CloneCompaction(source.Compaction, composition),
-        Goals = source.Goals?.Snapshot(),
+        Goals = source.Goals,
         AllowUserQuestions = source.AllowUserQuestions,
         EnableParentCommunication = source.EnableParentCommunication,
         SubAgentCatalogPin = source.SubAgentCatalogPin,

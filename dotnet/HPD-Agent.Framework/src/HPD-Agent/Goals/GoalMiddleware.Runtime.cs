@@ -20,7 +20,7 @@ internal sealed partial class GoalMiddleware
                 var facts = new GoalPolicyContext(goal, sourceExecution, MessageTurnUsageSummary.Empty,
                     false, false, true, false, goal.ConsecutiveNoProgressExecutions,
                     _config.RequiredConsecutiveBlockerExecutions, _config.MaximumConsecutiveNoProgressExecutions) { IsRecovery = true };
-                var decision = await _policies.Resolve(runConfig?.Goals).Continuation.EvaluateAsync(facts, CancellationToken.None).ConfigureAwait(false);
+                var decision = await _policies.Resolve(runConfig).Continuation.EvaluateAsync(facts, CancellationToken.None).ConfigureAwait(false);
                 if (decision.Disposition != GoalPolicyDisposition.Continue)
                 {
                     if (decision.Disposition == GoalPolicyDisposition.Rejected) return;
@@ -139,7 +139,7 @@ internal sealed partial class GoalMiddleware
                 : terminal is MessageTurnErrorEvent { Category: ErrorHandling.ErrorCategory.RateLimitTerminal } ? GoalExecutionClosure.UsageLimited
                 : cancellation?.Cause == AgentInputCancellationCause.Unknown ? GoalExecutionClosure.Interrupted
                 : succeeded && terminal is MessageTurnFinishedEvent ? GoalExecutionClosure.Succeeded : GoalExecutionClosure.Failed;
-            var policies = _policies.Resolve(runConfig?.Goals);
+            var policies = _policies.Resolve(runConfig);
             if (terminal is MessageTurnErrorEvent { ErrorType: "runtime_restart_recovery" })
                 policies = policies with { Accounting = new RecoveryAccountingPolicy(policies.Accounting) };
             var facts = new GoalPolicyContext(snapshot.Goal.Current ?? pending.GoalSnapshot, pending.ThreadExecutionId,

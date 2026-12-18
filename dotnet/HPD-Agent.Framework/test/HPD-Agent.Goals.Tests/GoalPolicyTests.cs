@@ -97,12 +97,11 @@ public class GoalPolicyTests
         var services = new ServiceCollection();
         services.AddKeyedSingleton<IGoalAccountingPolicy>("custom", DefaultGoalPolicies.Instance);
         using var provider = services.BuildServiceProvider();
-        var config = new GoalConfig { Policies = new() { Accounting = "custom" } };
+        var config = new GoalSettings { Policies = new() { Accounting = "custom" } };
         var resolver = new GoalPolicyResolver(config, provider);
-        config.Policies.Completion = "mutated-after-build";
-        Assert.Same(DefaultGoalPolicies.Instance, resolver.Resolve(new() { ToolAccess = GoalToolAccess.ReadOnly }).Accounting);
-        var error = Assert.Throws<AgentRunConfigurationException>(() => resolver.Resolve(new() { Policies = new() { Blocker = "unknown" } }));
+        Assert.Same(DefaultGoalPolicies.Instance, resolver.Resolve(new() { Goals = new() { ToolAccess = GoalToolAccess.ReadOnly } }).Accounting);
+        var error = Assert.Throws<AgentRunConfigurationException>(() => resolver.Resolve(new() { Goals = new() { Policies = new() { Blocker = "unknown" } } }));
         Assert.Equal("Goals.Policies.Blocker", error.Path);
-        Assert.Throws<AgentRunConfigurationException>(() => resolver.Resolve(new() { ToolAccess = (GoalToolAccess)999 }));
+        Assert.Throws<AgentRunConfigurationException>(() => resolver.Resolve(new() { Goals = new() { ToolAccess = (GoalToolAccess)999 } }));
     }
 }

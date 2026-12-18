@@ -6,7 +6,7 @@ namespace HPD.Agent.Goals;
 
 internal sealed partial class GoalMiddleware : IAgentMiddleware
 {
-    private readonly GoalConfig _config;
+    private readonly GoalSettings _config;
     private readonly GoalPolicyResolver _policies;
     private string _activationOwner = Guid.NewGuid().ToString("N");
 
@@ -16,9 +16,9 @@ internal sealed partial class GoalMiddleware : IAgentMiddleware
         return Task.CompletedTask;
     }
 
-    internal GoalMiddleware(GoalConfig config, IServiceProvider? services)
+    internal GoalMiddleware(GoalSettings config, IServiceProvider? services)
     {
-        _config = config.Snapshot();
+        _config = config;
         _policies = new(_config, services);
     }
 
@@ -26,7 +26,7 @@ internal sealed partial class GoalMiddleware : IAgentMiddleware
         => function.Name == "goal" && function.AdditionalProperties.TryGetValue("ToolHarnessName", out var owner)
             && owner is string name && name == nameof(AgentGoalToolHarness);
 
-    internal void ValidateRunConfig(GoalRunConfig? config) => _ = _policies.Resolve(config);
+    internal void ValidateRunConfig(AgentRunConfig? config) => _ = _policies.Resolve(config);
 
     public Task BeforeThreadForkCommitAsync(BeforeThreadForkCommitContext context, CancellationToken cancellationToken)
     {
@@ -50,7 +50,7 @@ internal sealed partial class GoalMiddleware : IAgentMiddleware
 
     public async Task BeforeMessageTurnAsync(BeforeMessageTurnContext context, CancellationToken cancellationToken)
     {
-        _ = _policies.Resolve(context.RunConfig.Goals);
+        _ = _policies.Resolve(context.RunConfig);
         if (context.Thread is not { } thread)
         {
             if (context.SourceInput is CreateGoalInputEvent) throw new InvalidOperationException("goal_thread_required");
@@ -99,7 +99,7 @@ internal sealed partial class GoalMiddleware : IAgentMiddleware
 
     public Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
     {
-        var access = context.Thread is null ? GoalToolAccess.Hidden : _policies.Resolve(context.RunConfig.Goals).ToolAccess;
+        var access = context.Thread is null ? GoalToolAccess.Hidden : _policies.Resolve(context.RunConfig).ToolAccess;
         if (context.Options.Tools is not { } tools) return Task.CompletedTask;
         for (var i = tools.Count - 1; i >= 0; i--)
         {
@@ -122,7 +122,7 @@ internal sealed partial class GoalMiddleware : IAgentMiddleware
     public Task BeforeFunctionAsync(BeforeFunctionContext context, CancellationToken cancellationToken)
     {
         if (context.Function is not { } function || !IsGoalFunction(function)) return Task.CompletedTask;
-        var access = _policies.Resolve(context.RunConfig.Goals).ToolAccess;
+        var access = _policies.Resolve(context.RunConfig).ToolAccess;
         var action = context.InvocationMode?.Action;
         if (access == GoalToolAccess.Hidden || (access == GoalToolAccess.ReadOnly && action != "get") ||
             (!_config.AllowModelCreatedGoals && action == "create"))
@@ -165,7 +165,7 @@ internal sealed partial class GoalMiddleware : IAgentMiddleware
     {
         if (context.Exception is not null || !context.ResultMetadata.TryGet<GoalToolMutation>(
             AgentGoalToolHarness.MutationKey, out var mutation)) return;
-        AgentGoalToolHarness.CheckAccess(mutation.Action, _policies.Resolve(context.RunConfig.Goals).ToolAccess);
+        AgentGoalToolHarness.CheckAccess(mutation.Action, _policies.Resolve(context.RunConfig).ToolAccess);
         if (mutation.Action is CreateGoalAction or PauseGoalAction or ResumeGoalAction or EditGoalAction or ClearGoalAction)
         {
             // Runtime notifications and continuations cannot originate new user control intent.

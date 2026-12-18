@@ -26,14 +26,14 @@ public sealed class WorkflowFileTests : IDisposable
         .AddAgent("host", new AgentConfig { Name = "host" }.WithChatClient(new EchoClient(_ => "host")), isDefault: true);
 
     private static string Agent(string name) =>
-        $$"""{ name: {{name}}, systemInstructions: "You are {{name}}.", clients: { chat: { provider: { key: test }, modelName: m } } }""";
+        $$"""{ name: {{name}}, systemInstructions: { text: "You are {{name}}." }, clients: { chat: { provider: { key: test }, modelName: m } } }""";
 
     [Fact]
     public async Task AFileDefinesItsOwnAgents_InlineOrInFilesBesideIt()
     {
         Write("agents/editor.yaml", """
             name: editor
-            systemInstructions: You are the editor.
+            systemInstructions: { text: You are the editor. }
             clients: { chat: { provider: { key: test }, modelName: m } }
             """);
         var file = Write("post.yaml", $$"""
@@ -111,7 +111,7 @@ public sealed class WorkflowFileTests : IDisposable
     {
         var agent = Write("agents/editor.yaml", """
             name: editor
-            systemInstructions: You are the editor.
+            systemInstructions: { text: You are the editor. }
             clients: { chat: { provider: { key: test }, modelName: m } }
             """);
         var file = Write("saved.yaml", """

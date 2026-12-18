@@ -36,8 +36,8 @@ public sealed class ToolGraphPlanValidatorTests
         return document.RootElement.Clone();
     }
 
-    private static Task<ToolGraphValidation> Validate(string steps, IToolGraphActivation activation, ToolGraphConfig? config = null) =>
-        ToolGraphPlanValidator.ValidateAsync(Plan(steps), ToolGraphTestCatalog.Instance, activation, config ?? new ToolGraphConfig(), Excluded, CancellationToken.None);
+    private static Task<ToolGraphValidation> Validate(string steps, IToolGraphActivation activation, ToolGraphSettings? config = null) =>
+        ToolGraphPlanValidator.ValidateAsync(Plan(steps), ToolGraphTestCatalog.Instance, activation, config ?? new ToolGraphSettings(), Excluded, CancellationToken.None);
 
     // ---- repair ----
 
@@ -48,7 +48,7 @@ public sealed class ToolGraphPlanValidatorTests
         using var example = JsonDocument.Parse(ToolGraphPlanSchemaTests.Example);
 
         var result = await ToolGraphPlanValidator.ValidateAsync(
-            example.RootElement.Clone(), ToolGraphTestCatalog.Instance, activation, new ToolGraphConfig(), Excluded, CancellationToken.None);
+            example.RootElement.Clone(), ToolGraphTestCatalog.Instance, activation, new ToolGraphSettings(), Excluded, CancellationToken.None);
 
         Assert.True(result.IsValid);
         Assert.Null(result.Corrected);
@@ -72,7 +72,7 @@ public sealed class ToolGraphPlanValidatorTests
         Assert.Contains("value_1", result.Corrected.Value.GetRawText());
         Assert.NotEmpty(result.Repairs);
         // The correction is a valid plan and is the same on the next round (idempotent), but it was not itself accepted.
-        Assert.Empty(ToolGraphPlanChecker.Check(result.Corrected.Value, ToolGraphTestCatalog.Instance, new ToolGraphConfig(), Excluded));
+        Assert.Empty(ToolGraphPlanChecker.Check(result.Corrected.Value, ToolGraphTestCatalog.Instance, new ToolGraphSettings(), Excluded));
         Assert.Empty(activation.Calls);
     }
 
@@ -135,7 +135,7 @@ public sealed class ToolGraphPlanValidatorTests
         var catalog = new OnlyCatalog();
         var result = await ToolGraphPlanValidator.ValidateAsync(
             Plan("""{"call":"execute_tool_graph","args":{}},{"call":"Parent"},{"call":"Secret"}"""),
-            catalog, activation, new ToolGraphConfig(), Excluded, CancellationToken.None);
+            catalog, activation, new ToolGraphSettings(), Excluded, CancellationToken.None);
 
         Assert.Empty(activation.Calls);
         Assert.All(result.Errors, error => Assert.Equal(ToolGraphPlanError.ExcludedTool, error.Code));
@@ -150,7 +150,7 @@ public sealed class ToolGraphPlanValidatorTests
 
         var result = await ToolGraphPlanValidator.ValidateAsync(
             Plan("""{"call":"Parent"},{"call":"Hidden"},{"call":"execute_tool_graph"}"""),
-            catalog, activation, new ToolGraphConfig(), Excluded, CancellationToken.None);
+            catalog, activation, new ToolGraphSettings(), Excluded, CancellationToken.None);
 
         Assert.Equal([["Hidden"]], activation.Calls);
         Assert.Equal(ToolGraphPlanError.ReplanRequired, Assert.Single(result.Errors).Code);
@@ -273,7 +273,7 @@ public sealed class ToolGraphPlanValidatorTests
             for (var attempt = 0; attempt < 2; attempt++)
                 results.Add(await ToolGraphPlanValidator.ValidateAsync(
                     Plan("""{"id":"a","call":"Add"},{"call":"Subtract","after":["a"]}"""),
-                    catalog, activation, new ToolGraphConfig(), Excluded, CancellationToken.None));
+                    catalog, activation, new ToolGraphSettings(), Excluded, CancellationToken.None));
         });
 
         // Turn one: the members are hidden behind the collapsed capability.

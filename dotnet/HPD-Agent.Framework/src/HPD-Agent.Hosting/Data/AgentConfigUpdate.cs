@@ -16,7 +16,7 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string Name { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string SystemInstructions { get; init; } = null!;
+    public SystemInstructionsSettings SystemInstructions { get; init; } = null!;
     public int? MaxAgenticIterations { get; init; }
     public int? MaxSubAgentDepth { get; init; }
     public AgentBusyBehavior? WhenBusy { get; init; }
@@ -41,13 +41,13 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CompactionSettings Compaction { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ToolGraphConfig ToolGraph { get; init; } = null!;
+    public ToolGraphSettings ToolGraph { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public Goals.GoalConfig Goals { get; init; } = null!;
+    public Goals.GoalSettings Goals { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Planning.PlanModeConfig PlanMode { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public AgentPermissionsConfig Permissions { get; init; } = null!;
+    public AgentSecuritySettings Security { get; init; } = null!;
     public bool? EnableParentCommunication { get; init; }
     public bool? AllowUserQuestions { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -55,7 +55,7 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AgentMessagesConfig Messages { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ToolSelectionConfig ToolSelection { get; init; } = null!;
+    public AgentToolsSettings Tools { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CollapsingSettings Collapsing { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -75,13 +75,14 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Middleware.Image.ImageHandlingConfig ImageHandling { get; init; } = null!;
     public bool? IncludeReasoningInModelHistory { get; init; }
-    public bool? CoalesceDeltas { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StreamingSettings Streaming { get; init; } = null!;
 
     /// <summary>
     /// Clears nullable sections by JSON property name.
     /// Supported names are <c>validation</c>, <c>errorHandling</c>,
     /// <c>resilience</c>, <c>privacy</c>, <c>compaction</c>, <c>goals</c>, <c>planMode</c>,
-    /// <c>permissions</c>, <c>enableParentCommunication</c>, <c>agenticLoop</c>, <c>toolSelection</c>,
+    /// <c>enableParentCommunication</c>, <c>agenticLoop</c>,
     /// <c>mcp</c>, <c>observability</c>, <c>backgroundResponses</c>, <c>audio</c>, <c>voice</c>, and <c>imageHandling</c>.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -100,11 +101,9 @@ public sealed class AgentConfigUpdate
         AddClear(clear, "toolGraph", config.ToolGraph);
         AddClear(clear, "goals", config.Goals);
         AddClear(clear, "planMode", config.PlanMode);
-        AddClear(clear, "permissions", config.Permissions);
         if (config.EnableParentCommunication is null)
             clear.Add("enableParentCommunication");
         AddClear(clear, "agenticLoop", config.AgenticLoop);
-        AddClear(clear, "toolSelection", config.ToolSelection);
         AddClear(clear, "mcp", config.Mcp);
         AddClear(clear, "observability", config.Observability);
         AddClear(clear, "voice", config.Voice);
@@ -130,12 +129,12 @@ public sealed class AgentConfigUpdate
             ToolGraph = config.ToolGraph!,
             Goals = config.Goals!,
             PlanMode = config.PlanMode!,
-            Permissions = config.Permissions!,
+            Security = config.Security,
             EnableParentCommunication = config.EnableParentCommunication,
             AllowUserQuestions = config.AllowUserQuestions,
             AgenticLoop = config.AgenticLoop!,
             Messages = config.Messages,
-            ToolSelection = config.ToolSelection!,
+            Tools = config.Tools,
             Collapsing = config.Collapsing,
             Skills = config.Skills,
             ToolOutputs = config.ToolOutputs,
@@ -146,7 +145,7 @@ public sealed class AgentConfigUpdate
             Voice = config.Voice!,
             ImageHandling = config.ImageHandling!,
             IncludeReasoningInModelHistory = config.IncludeReasoningInModelHistory,
-            CoalesceDeltas = config.CoalesceDeltas,
+            Streaming = config.Streaming,
             Clear = clear
         };
     }
@@ -167,10 +166,8 @@ public sealed class AgentConfigUpdate
                 case "toolGraph": config.ToolGraph = null; break;
                 case "goals": config.Goals = null; break;
                 case "planMode": config.PlanMode = null; break;
-                case "permissions": config.Permissions = null; break;
                 case "enableParentCommunication": config.EnableParentCommunication = null; break;
                 case "agenticLoop": config.AgenticLoop = null; break;
-                case "toolSelection": config.ToolSelection = null; break;
                 case "mcp": config.Mcp = null; break;
                 case "observability": config.Observability = null; break;
                 case "voice": config.Voice = null; break;
@@ -202,14 +199,14 @@ public sealed class AgentConfigUpdate
         if (ToolGraph is not null) config.ToolGraph = ToolGraph;
         if (Goals is not null) config.Goals = Goals;
         if (PlanMode is not null) config.PlanMode = PlanMode;
-        if (Permissions is not null) config.Permissions = Permissions;
+        if (Security is not null) config.Security = Security;
         if (EnableParentCommunication is { } enableParentCommunication)
             config.EnableParentCommunication = enableParentCommunication;
         if (AllowUserQuestions is { } allowUserQuestions)
             config.AllowUserQuestions = allowUserQuestions;
         if (AgenticLoop is not null) config.AgenticLoop = AgenticLoop;
         if (Messages is not null) config.Messages = Messages;
-        if (ToolSelection is not null) config.ToolSelection = ToolSelection;
+        if (Tools is not null) config.Tools = Tools;
         if (Collapsing is not null) config.Collapsing = Collapsing;
         if (Skills is not null) config.Skills = Skills;
         if (ToolOutputs is not null) config.ToolOutputs = ToolOutputs;
@@ -221,8 +218,7 @@ public sealed class AgentConfigUpdate
         if (ImageHandling is not null) config.ImageHandling = ImageHandling;
         if (IncludeReasoningInModelHistory is { } includeReasoning)
             config.IncludeReasoningInModelHistory = includeReasoning;
-        if (CoalesceDeltas is { } coalesceDeltas)
-            config.CoalesceDeltas = coalesceDeltas;
+        if (Streaming is not null) config.Streaming = Streaming;
 
         return config;
     }

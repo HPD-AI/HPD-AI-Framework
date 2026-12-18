@@ -11,7 +11,8 @@ namespace HPD.Agent.ClientTools;
 /// Tools are always registered via ToolHarnesses (containers), matching HPD's C# ToolHarness model.
 /// For "standalone" tools without grouping, use a default ToolHarness with StartCollapsed=false.
 /// </summary>
-public record AgentClientInput
+[SettingsJson]
+public sealed record AgentClientInput
 {
     /// <summary>
     /// Client ToolHarness containers to register for this message turn.

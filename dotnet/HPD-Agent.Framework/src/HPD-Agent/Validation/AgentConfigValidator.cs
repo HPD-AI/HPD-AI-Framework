@@ -286,13 +286,12 @@ public static class AgentConfigValidator
 
     private static void ValidatePermissions(AgentConfig config, List<string> errors)
     {
-        if (config.Permissions is not { } permissions)
-            return;
+        var permissionOverrides = config.Security.PermissionOverrides;
         var seen = new HashSet<Permissions.PermissionOverrideSelector>();
-        for (var index = 0; index < permissions.Overrides.Count; index++)
+        for (var index = 0; index < permissionOverrides.Length; index++)
         {
-            var path = $"permissions.overrides[{index}]";
-            if (permissions.Overrides[index]?.Selector is not { } selector)
+            var path = $"security.permissionOverrides[{index}]";
+            if (permissionOverrides[index]?.Selector is not { } selector)
             {
                 errors.Add($"{path}.selector is required.");
                 continue;

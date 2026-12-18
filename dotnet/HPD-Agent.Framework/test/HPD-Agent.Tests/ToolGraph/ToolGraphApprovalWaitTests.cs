@@ -11,7 +11,7 @@ namespace HPD.Agent.Tests.ToolGraph;
 
 /// <summary>
 /// 048 step 6.7b: the plan's deadline does not run while a call of the plan waits for an approval (unless
-/// <see cref="ToolGraphConfig.CountApprovalWaits"/>), several concurrent waits pause it once, the calls' own timeouts are not
+/// <see cref="ToolGraphSettings.CountApprovalWaits"/>), several concurrent waits pause it once, the calls' own timeouts are not
 /// affected, and a background plan shows <c>InputRequired</c> while it waits.
 /// </summary>
 public sealed class ToolGraphApprovalWaitTests
@@ -77,7 +77,7 @@ public sealed class ToolGraphApprovalWaitTests
         FakePlanScope scope = null!;
         scope = new FakePlanScope((call, token) => answer(scope, call, token));
         var plan = ToolGraphCompilerHarness.Plan(steps, tail);
-        var config = new ToolGraphConfig { CountApprovalWaits = countWaits };
+        var config = new ToolGraphSettings { CountApprovalWaits = countWaits };
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var result = await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, scope,
             new ToolGraphRunOptions { PlanId = PlanId, Compile = new ToolGraphCompileOptions { Config = config } }).WaitAsync(Limit);
@@ -350,7 +350,7 @@ public sealed class ToolGraphApprovalWaitTests
         var plan = ToolGraphCompilerHarness.Plan(
             """{"id":"a","call":"GetBuildStatus","args":{"buildId":"a"}},{"id":"b","call":"GetTestResults","args":{"buildId":"b"}}""",
             how == "deadline" ? ",\"timeout\":\"1s\"" : "");
-        var config = new ToolGraphConfig { CountApprovalWaits = how == "deadline" };
+        var config = new ToolGraphSettings { CountApprovalWaits = how == "deadline" };
 
         var result = await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, scope,
             new ToolGraphRunOptions { PlanId = PlanId, Compile = new ToolGraphCompileOptions { Config = config } }, caller.Token).WaitAsync(Limit);
@@ -382,7 +382,7 @@ public sealed class ToolGraphApprovalWaitTests
         var plan = ToolGraphCompilerHarness.Plan(
             """{"id":"a","call":"GetBuildStatus","args":{"buildId":"a"}},{"id":"b","call":"GetTestResults","args":{"buildId":"b"}}""",
             how == "deadline" ? ",\"timeout\":\"1s\"" : "");
-        var config = new ToolGraphConfig { CountApprovalWaits = how == "deadline" };
+        var config = new ToolGraphSettings { CountApprovalWaits = how == "deadline" };
 
         var result = (await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, scope,
             new ToolGraphRunOptions { PlanId = PlanId, Compile = new ToolGraphCompileOptions { Config = config } }, caller.Token).WaitAsync(Limit)).ToJson();

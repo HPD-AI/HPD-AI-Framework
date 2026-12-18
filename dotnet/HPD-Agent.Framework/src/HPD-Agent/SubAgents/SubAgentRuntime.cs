@@ -1030,7 +1030,7 @@ internal static class SubAgentRuntime
         if (parent is null)
             return;
         child.Workspace ??= parent.Workspace;
-        if (!child.SecurityAssigned)
+        if (child.Security is not { } security || !security.IsChosen())
             child.Security = parent.Security;
     }
 
@@ -1807,11 +1807,6 @@ internal static class SubAgentRuntime
         config.Clients.GetFamilyConfig(family) is not null ||
         runConfig?.Clients.GetFamilyConfig(family) is not null ||
         config.ProviderDefaults.Any(value => value.Family == family);
-
-    internal static bool IsDefaultSecurity(AgentSecurityRunConfig value) =>
-        value.Approval == AgentApprovalPolicy.ReviewProtectedActions &&
-        value.PermissionOverrides is null or { Count: 0 } &&
-        value.Sandbox.Escape == AgentSandboxEscapePolicy.Ask;
 
     /// <summary>Returns how far an explicit Chat selection still reaches past the direct child, or null.</summary>
     private static SubAgentClientPropagation? ResolvePropagation(SubAgentRunConfig runConfig)

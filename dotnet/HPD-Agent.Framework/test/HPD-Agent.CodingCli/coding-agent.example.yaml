@@ -1,5 +1,6 @@
 name: Coding CLI YAML Agent
-systemInstructions: You are a concise coding assistant for CLI smoke testing.
+systemInstructions:
+  text: You are a concise coding assistant for CLI smoke testing.
 maxAgenticIterations: 1
 clients:
   chat:

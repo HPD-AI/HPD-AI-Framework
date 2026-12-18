@@ -29,7 +29,7 @@ public class CoalesceDeltasTests : AgentTestBase
         var agent = CreateAgent(client: fakeClient);
         var options = new AgentRunConfig
         {
-            Streaming = new StreamingRunConfig { CoalesceDeltas = false } // Explicit, though this is default
+            Streaming = new StreamingSettings { CoalesceDeltas = false } // Explicit, though this is default
         };
 
         // Act: Collect all events
@@ -66,7 +66,7 @@ public class CoalesceDeltasTests : AgentTestBase
         var agent = CreateAgent(client: fakeClient);
         var options = new AgentRunConfig
         {
-            Streaming = new StreamingRunConfig { CoalesceDeltas = true }
+            Streaming = new StreamingSettings { CoalesceDeltas = true }
         };
 
         // Act: Collect all events
@@ -96,7 +96,7 @@ public class CoalesceDeltasTests : AgentTestBase
         fakeClient.EnqueueStreamingResponse("Test", " ", "message");
 
         var agent = CreateAgent(client: fakeClient);
-        var options = new AgentRunConfig { Streaming = new StreamingRunConfig { CoalesceDeltas = true } };
+        var options = new AgentRunConfig { Streaming = new StreamingSettings { CoalesceDeltas = true } };
 
         // Act
         var events = new ConcurrentQueue<AgentEvent>();
@@ -129,7 +129,7 @@ public class CoalesceDeltasTests : AgentTestBase
     {
         // Arrange: Create config with CoalesceDeltas = true
         var config = DefaultConfig();
-        config.CoalesceDeltas = true;
+        config.Streaming = new StreamingSettings { CoalesceDeltas = true };
 
         var fakeClient = new FakeChatClient();
         fakeClient.EnqueueStreamingResponse("Config", " ", "default");
@@ -160,7 +160,7 @@ public class CoalesceDeltasTests : AgentTestBase
     {
         // Arrange: Config says coalesce=true, but run options says false
         var config = DefaultConfig();
-        config.CoalesceDeltas = true;  // Config wants coalescing
+        config.Streaming = new StreamingSettings { CoalesceDeltas = true };  // Config wants coalescing
 
         var fakeClient = new FakeChatClient();
         fakeClient.EnqueueStreamingResponse("Override", " ", "test");
@@ -168,7 +168,7 @@ public class CoalesceDeltasTests : AgentTestBase
         var agent = CreateAgent(config: config, client: fakeClient);
         var options = new AgentRunConfig
         {
-            Streaming = new StreamingRunConfig { CoalesceDeltas = false }  // Run options overrides to false
+            Streaming = new StreamingSettings { CoalesceDeltas = false }  // Run options overrides to false
         };
 
         // Act

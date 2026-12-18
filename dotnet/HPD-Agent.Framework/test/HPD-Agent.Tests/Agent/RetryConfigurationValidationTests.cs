@@ -89,9 +89,9 @@ public sealed class RetryConfigurationValidationTests
         var config = new AgentConfig
         {
             Name = "Permission Validation",
-            Permissions = new AgentPermissionsConfig
+            Security = new AgentSecuritySettings
             {
-                Overrides =
+                PermissionOverrides =
                 [
                     new(new HPD.Agent.Permissions.PermissionOverrideSelector(), true),
                     new(new HPD.Agent.Permissions.PermissionOverrideSelector("Delete"), true),
@@ -102,10 +102,10 @@ public sealed class RetryConfigurationValidationTests
 
         var errors = AgentConfigValidator.Validate(config);
 
-        Assert.Contains(errors, error => error.StartsWith("permissions.overrides[0].selector", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.StartsWith("security.permissionOverrides[0].selector", StringComparison.Ordinal));
         Assert.Contains(errors, error =>
-            error.StartsWith("permissions.overrides[2].selector", StringComparison.Ordinal) &&
+            error.StartsWith("security.permissionOverrides[2].selector", StringComparison.Ordinal) &&
             error.Contains("duplicates", StringComparison.Ordinal));
-        Assert.DoesNotContain(errors, error => error.StartsWith("permissions.overrides[1]", StringComparison.Ordinal));
+        Assert.DoesNotContain(errors, error => error.StartsWith("security.permissionOverrides[1]", StringComparison.Ordinal));
     }
 }

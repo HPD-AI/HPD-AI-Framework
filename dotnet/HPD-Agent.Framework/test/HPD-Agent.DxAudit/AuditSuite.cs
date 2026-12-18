@@ -306,7 +306,7 @@ internal static class AuditSuite
                 Name = "DX Config",
                 SystemInstructions = "Be useful.",
                 MaxAgenticIterations = 7,
-                CoalesceDeltas = true
+                Streaming = new StreamingSettings { CoalesceDeltas = true }
             };
 
             foreach (var format in new[] { HpdConfigFormat.Json, HpdConfigFormat.Yaml })
@@ -316,13 +316,13 @@ internal static class AuditSuite
                     ?? throw new AuditRequirementException($"{format} deserialization returned null.");
                 Require(restored.Name == config.Name, $"{format} did not retain Name.");
                 Require(
-                    restored.SystemInstructions == config.SystemInstructions,
+                    restored.SystemInstructions.Text == config.SystemInstructions.Text,
                     $"{format} did not retain SystemInstructions.");
                 Require(
                     restored.MaxAgenticIterations == config.MaxAgenticIterations,
                     $"{format} did not retain MaxAgenticIterations.");
                 Require(
-                    restored.CoalesceDeltas == config.CoalesceDeltas,
+                    restored.Streaming.CoalesceDeltas == config.Streaming.CoalesceDeltas,
                     $"{format} did not retain CoalesceDeltas.");
             }
 

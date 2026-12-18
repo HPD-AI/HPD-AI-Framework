@@ -281,8 +281,8 @@ public sealed class AgentInputCodec
         ("runtimeMiddleware", "middleware instances run in this process", static c => c.RuntimeMiddleware is { Count: > 0 }),
         ("evaluations", "evaluation configuration holds live evaluators", static c => c.Evaluations is not null),
         ("tools.mode", "the tool mode is not written to the wire", static c => c.Tools?.Mode is not null),
-        ("tools.additional", "additional functions run in this process", static c => c.Tools?.Additional is { Count: > 0 }),
-        ("tools.clientAppProviders", "client app providers are resolved in this process", static c => c.Tools?.ClientAppProviders is { Count: > 0 }),
+        ("tools.additional", "additional functions run in this process", static c => c.Tools?.Additional is { Length: > 0 }),
+        ("tools.clientAppProviders", "client app providers are resolved in this process", static c => c.Tools?.ClientAppProviders is { Length: > 0 }),
         ("context.sharedProperties", "shared properties are read from this process's context", static c => c.Context?.SharedProperties is { Count: > 0 }),
         ("streaming.callback", "a callback is a delegate in this process", static c => c.Streaming?.Callback is not null),
     ];

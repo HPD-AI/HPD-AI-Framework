@@ -70,21 +70,19 @@ public static class RunSecurityLoosenings
         return found;
     }
 
-    private static void AddSecurity(AgentSecurityRunConfig? security, string path, List<RunSecurityLoosening> found)
+    private static void AddSecurity(AgentSecuritySettings? security, string path, List<RunSecurityLoosening> found)
     {
         if (security is null)
             return;
         if (security.Approval != AgentApprovalPolicy.ReviewProtectedActions)
             found.Add(new($"{path}.approval", $"approval policy '{security.Approval}'"));
-        if (security.PermissionOverrides is { } overrides)
+        var overrides = security.PermissionOverrides;
+        for (var index = 0; index < overrides.Length; index++)
         {
-            for (var index = 0; index < overrides.Count; index++)
-            {
-                if (overrides[index] is { RequiresPermission: false } value)
-                    found.Add(new(
-                        $"{path}.permissionOverrides[{index}]",
-                        $"a permission override that switches off the permission check for '{value.Selector.FunctionName ?? value.Selector.Authority}'"));
-            }
+            if (overrides[index] is { RequiresPermission: false } value)
+                found.Add(new(
+                    $"{path}.permissionOverrides[{index}]",
+                    $"a permission override that switches off the permission check for '{value.Selector.FunctionName ?? value.Selector.Authority}'"));
         }
     }
 

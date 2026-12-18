@@ -45,7 +45,7 @@ public sealed class RuntimeCatalogTests
             Messages = [new ChatMessage(ChatRole.User, "Please escalate this.")],
             SessionId = sessionId,
             ThreadId = first.ThreadId,
-            RunConfig = new AgentRunConfig { Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove } }
+            RunConfig = new AgentRunConfig { Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove } }
         });
 
         var parentEvents = await agent.SessionStore.CollectThreadEventsAsync(first);

@@ -152,12 +152,12 @@ internal sealed record EffectiveGoalPolicies(GoalToolAccess ToolAccess, IGoalCom
 
 internal sealed class GoalPolicyResolver
 {
-    private readonly GoalConfig _config;
+    private readonly GoalSettings _config;
     private readonly IServiceProvider? _services;
 
-    internal GoalPolicyResolver(GoalConfig config, IServiceProvider? services)
+    internal GoalPolicyResolver(GoalSettings config, IServiceProvider? services)
     {
-        _config = config.Snapshot();
+        _config = config;
         _services = services;
         var errors = _config.Validate().ToArray();
         if (errors.Length != 0) throw new ArgumentException(string.Join(" ", errors), nameof(config));
@@ -167,16 +167,18 @@ internal sealed class GoalPolicyResolver
 
     internal IGoalForkPolicy Fork { get; }
 
-    internal EffectiveGoalPolicies Resolve(GoalRunConfig? run)
+    /// <summary>The Goal policies in force: the agent's settings layered with the run's Goal section and resets.</summary>
+    internal EffectiveGoalPolicies Resolve(AgentRunConfig? run)
     {
-        var access = run?.ToolAccess ?? GoalToolAccess.All;
+        var effective = RunSections.Goals.Resolve(_config, run);
+        var access = effective.ToolAccess;
         if (!Enum.IsDefined(access))
             throw new AgentRunConfigurationException("goal_access_invalid", "Goals.ToolAccess", "Unknown Goal tool access.");
         return new(access,
-            ResolveKey<IGoalCompletionPolicy>(run?.Policies?.Completion ?? _config.Policies.Completion, "Goals.Policies.Completion"),
-            ResolveKey<IGoalBlockerPolicy>(run?.Policies?.Blocker ?? _config.Policies.Blocker, "Goals.Policies.Blocker"),
-            ResolveKey<IGoalContinuationPolicy>(run?.Policies?.Continuation ?? _config.Policies.Continuation, "Goals.Policies.Continuation"),
-            ResolveKey<IGoalAccountingPolicy>(run?.Policies?.Accounting ?? _config.Policies.Accounting, "Goals.Policies.Accounting"));
+            ResolveKey<IGoalCompletionPolicy>(effective.Policies.Completion, "Goals.Policies.Completion"),
+            ResolveKey<IGoalBlockerPolicy>(effective.Policies.Blocker, "Goals.Policies.Blocker"),
+            ResolveKey<IGoalContinuationPolicy>(effective.Policies.Continuation, "Goals.Policies.Continuation"),
+            ResolveKey<IGoalAccountingPolicy>(effective.Policies.Accounting, "Goals.Policies.Accounting"));
     }
 
     private T ResolveKey<T>(string key, string path) where T : class

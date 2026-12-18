@@ -306,20 +306,10 @@ export interface AgentCapabilitiesDto {
   standalone: StandaloneCapabilitiesDto;
 }
 
-export interface AgentClientInput {
-  clientToolHarnesses?: Array<InlineAgentClientInputClientToolHarnessesItem> | null;
-  expandedContainers?: Array<string> | null;
-  hiddenTools?: Array<string> | null;
-  context?: Array<InlineAgentClientInputContextItem> | null;
-  state?: unknown;
-  metadata?: unknown;
-  resetClientState?: boolean | null;
-}
-
 export interface AgentConfig {
-  permissions?: null | AgentPermissionsConfig;
+  security?: AgentSecuritySettings | null;
   name?: string | null;
-  systemInstructions?: string | null;
+  systemInstructions?: SystemInstructionsSettings | null;
   maxAgenticIterations?: number | null;
   maxSubAgentDepth?: number | null;
   shutdown?: AgentShutdownOptions | null;
@@ -333,14 +323,14 @@ export interface AgentConfig {
   resilience?: null | ResilienceConfig;
   privacy?: null | PrivacyConfig;
   compaction?: null | CompactionSettings;
-  toolGraph?: null | ToolGraphConfig;
-  goals?: null | GoalConfig;
+  toolGraph?: null | ToolGraphSettings;
+  goals?: null | GoalSettings;
   planMode?: null | PlanModeConfig;
   enableParentCommunication?: boolean | null;
   allowUserQuestions?: boolean | null;
   agenticLoop?: null | AgenticLoopConfig;
   messages?: AgentMessagesConfig | null;
-  toolSelection?: null | ToolSelectionConfig;
+  tools?: AgentToolsSettings | null;
   collapsing?: CollapsingSettings | null;
   skills?: SkillRuntimeOptions | null;
   toolOutputs?: ToolOutputSettings | null;
@@ -351,12 +341,12 @@ export interface AgentConfig {
   voice?: null | VoiceSettings;
   imageHandling?: null | ImageHandlingConfig;
   includeReasoningInModelHistory?: boolean | null;
-  coalesceDeltas?: boolean | null;
+  streaming?: StreamingSettings | null;
 }
 
 export interface AgentConfigUpdate {
   name?: string | null;
-  systemInstructions?: string | null;
+  systemInstructions?: SystemInstructionsSettings | null;
   maxAgenticIterations?: number | null;
   maxSubAgentDepth?: number | null;
   whenBusy?: null | number;
@@ -370,15 +360,15 @@ export interface AgentConfigUpdate {
   resilience?: ResilienceConfig | null;
   privacy?: PrivacyConfig | null;
   compaction?: CompactionSettings | null;
-  toolGraph?: ToolGraphConfig | null;
-  goals?: GoalConfig | null;
+  toolGraph?: ToolGraphSettings | null;
+  goals?: GoalSettings | null;
   planMode?: PlanModeConfig | null;
-  permissions?: AgentPermissionsConfig | null;
+  security?: AgentSecuritySettings | null;
   enableParentCommunication?: boolean | null;
   allowUserQuestions?: boolean | null;
   agenticLoop?: AgenticLoopConfig | null;
   messages?: AgentMessagesConfig | null;
-  toolSelection?: ToolSelectionConfig | null;
+  tools?: AgentToolsSettings | null;
   collapsing?: CollapsingSettings | null;
   skills?: SkillRuntimeOptions | null;
   toolOutputs?: ToolOutputSettings | null;
@@ -389,12 +379,12 @@ export interface AgentConfigUpdate {
   voice?: VoiceSettings | null;
   imageHandling?: ImageHandlingConfig | null;
   includeReasoningInModelHistory?: boolean | null;
-  coalesceDeltas?: boolean | null;
+  streaming?: StreamingSettings | null;
   clear?: Array<string> | null;
 }
 
-export interface AgentContextRunConfig {
-  properties?: unknown;
+export interface AgentContextSettings {
+  properties?: Record<string, unknown> | null;
 }
 
 export interface AgentDefinitionDto {
@@ -444,10 +434,6 @@ export interface AgentOperationRetentionPolicy {
   maximumTerminalOperationsPerThread?: number | null;
 }
 
-export interface AgentPermissionsConfig {
-  overrides?: Array<PermissionOverride> | null;
-}
-
 export interface AgentProviderBackendProfile {
   providerKey: string;
   backendKey: string;
@@ -467,30 +453,26 @@ export interface AgentRunConfig {
   resets?: Array<string | null> | null;
   allowUserQuestions?: boolean | null;
   enableParentCommunication?: boolean | null;
-  security?: AgentSecurityRunConfig | null;
+  security?: AgentSecuritySettings | null;
   clients?: ClientsSettings | null;
-  systemInstructions?: null | SystemInstructionsRunConfig;
-  tools?: null | AgentToolsRunConfig;
-  context?: null | AgentContextRunConfig;
+  systemInstructions?: SystemInstructionsSettings | null;
+  tools?: AgentToolsSettings | null;
+  context?: AgentContextSettings | null;
   workspace?: null | AgentWorkspaceReference;
-  streaming?: null | StreamingRunConfig;
+  streaming?: StreamingSettings | null;
   uploadStrategy?: number | null;
   voice?: VoiceSettings | null;
   compaction?: CompactionSettings | null;
-  goals?: null | GoalRunConfig;
+  goals?: GoalSettings | null;
   collapsing?: CollapsingSettings | null;
-  toolGraph?: null | ToolGraphRunPolicy;
+  toolGraph?: ToolGraphSettings | null;
   structuredOutput?: null | StructuredOutputOptions;
 }
 
-export interface AgentSandboxRunConfig {
-  escape?: number | null;
-}
-
-export interface AgentSecurityRunConfig {
-  approval?: number | null;
-  sandbox?: InlineAgentSecurityRunConfigSandbox | null;
-  permissionOverrides?: Array<InlineAgentSecurityRunConfigPermissionOverridesItem> | null;
+export interface AgentSecuritySettings {
+  approval?: "reviewProtectedActions" | "autoApprove" | null;
+  sandbox?: InlineAgentSecuritySettingsSandbox | null;
+  permissionOverrides?: Array<InlineAgentSecuritySettingsPermissionOverridesItem> | null;
 }
 
 export interface AgentShutdownOptions {
@@ -500,8 +482,10 @@ export interface AgentShutdownOptions {
   leaseLeaks?: number | null;
 }
 
-export interface AgentToolsRunConfig {
-  clientInput?: InlineAgentToolsRunConfigClientInput | null;
+export interface AgentToolsSettings {
+  toolMode?: string | null;
+  requiredFunctionName?: string | null;
+  clientInput?: null | InlineAgentToolsSettingsClientInputAnyOf1;
 }
 
 export interface AgentWorkspaceReference {
@@ -609,7 +593,7 @@ export interface ClientSkillDefinition {
   description: string;
   instructions: string;
   reinforcement?: string | null;
-  references?: Array<InlineClientSkillDefinitionReferencesItem> | null;
+  references?: Array<ClientSkillReference> | null;
 }
 
 export interface ClientSkillReference {
@@ -621,24 +605,24 @@ export interface ClientToolDefinition {
   name: string;
   description: string;
   parametersSchema: unknown;
-  defaultPolicy?: InlineClientToolDefinitionDefaultPolicy | null;
-  operationContract?: InlineClientToolDefinitionOperationContract | null;
+  defaultPolicy?: ClientToolPolicy | null;
+  operationContract?: null | ClientToolOperationContract;
   metadata?: unknown;
 }
 
 export interface ClientToolOperationContract {
   discriminator: string;
-  actions: Record<string, InlineClientToolOperationContractActionsAdditionalProperty>;
+  actions: Record<string, ClientToolPolicy>;
 }
 
 export interface ClientToolPolicy {
-  permission?: InlineClientToolPolicyPermission | null;
+  permission?: null | AIFunctionPermissionDeclaration;
   mutatesState?: boolean | null;
   requiresFreshContext?: boolean | null;
   destructive?: boolean | null;
   idempotent?: boolean | null;
-  invocationModePolicy?: unknown;
-  operationNotification?: InlineClientToolPolicyOperationNotification | null;
+  invocationModePolicy?: null | unknown;
+  operationNotification?: null | AgentOperationNotificationPolicy;
 }
 
 export interface ClientToolProviderBindingLease {
@@ -825,14 +809,6 @@ export interface ContentDto {
   contentType: string;
   sizeBytes: number;
   createdAt: string;
-}
-
-export interface ContextItem {
-  description: string;
-  value: unknown;
-  key?: string | null;
-  effectiveKey?: string | null;
-  valueText?: string | null;
 }
 
 export interface CreateAgentRequest {
@@ -1044,33 +1020,14 @@ export interface FunctionRetryConfig {
   maxRetriesByCategory?: Record<string, number> | null;
 }
 
-export interface GoalConfig {
+export interface GoalSettings {
   enabled?: boolean | null;
   allowModelCreatedGoals?: boolean | null;
   maximumObjectiveLength?: number | null;
   requiredConsecutiveBlockerExecutions?: number | null;
   maximumConsecutiveNoProgressExecutions?: number | null;
-  policies?: GoalPolicySelectionConfig | null;
-}
-
-export interface GoalPolicyOverrideConfig {
-  completion?: string | null;
-  blocker?: string | null;
-  continuation?: string | null;
-  accounting?: string | null;
-}
-
-export interface GoalPolicySelectionConfig {
-  completion?: string | null;
-  blocker?: string | null;
-  continuation?: string | null;
-  accounting?: string | null;
-  fork?: string | null;
-}
-
-export interface GoalRunConfig {
+  policies?: InlineGoalSettingsPolicies | null;
   toolAccess?: "all" | "readOnly" | "hidden" | null;
-  policies?: InlineGoalRunConfigPolicies | null;
 }
 
 export interface HPDAgentAgentCapabilityRefreshPublishedEvent {
@@ -4525,169 +4482,74 @@ export interface ImageMiddlewareOptions {
   processingStrategy?: string | null;
 }
 
-export interface InlineAgentClientInputClientToolHarnessesItem {
-  name: string;
-  description: string | null;
-  tools: Array<InlineAgentClientInputClientToolHarnessesItemToolsItem>;
-  skills?: Array<InlineAgentClientInputClientToolHarnessesItemSkillsItem> | null;
-  functionResult?: string | null;
-  systemPrompt?: string | null;
-  startCollapsed?: boolean | null;
-}
-
-export interface InlineAgentClientInputClientToolHarnessesItemSkillsItem {
-  name: string;
-  description: string;
-  instructions: string;
-  reinforcement?: string | null;
-  references?: Array<InlineAgentClientInputClientToolHarnessesItemSkillsItemReferencesItem> | null;
-}
-
-export interface InlineAgentClientInputClientToolHarnessesItemSkillsItemReferencesItem {
-  toolName: string;
-  toolsetName?: string | null;
-}
-
-export interface InlineAgentClientInputClientToolHarnessesItemToolsItem {
-  name: string;
-  description: string;
-  parametersSchema: unknown;
-  defaultPolicy?: InlineAgentClientInputClientToolHarnessesItemToolsItemDefaultPolicy | null;
-  operationContract?: InlineAgentClientInputClientToolHarnessesItemToolsItemOperationContract | null;
-  metadata?: unknown;
-}
-
-export interface InlineAgentClientInputClientToolHarnessesItemToolsItemDefaultPolicy {
-  permission?: InlineAgentClientInputClientToolHarnessesItemToolsItemDefaultPolicyPermission | null;
-  mutatesState?: boolean | null;
-  requiresFreshContext?: boolean | null;
-  destructive?: boolean | null;
-  idempotent?: boolean | null;
-  invocationModePolicy?: unknown;
-  operationNotification?: InlineAgentClientInputClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification | null;
-}
-
-export interface InlineAgentClientInputClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification {
-  includeInputRequired?: boolean | null;
-  includeProgress?: boolean | null;
-  includeTerminal?: boolean | null;
-  deduplicationKey?: string | null;
-  minimumInterval?: string | null;
-}
-
-export interface InlineAgentClientInputClientToolHarnessesItemToolsItemDefaultPolicyPermission {
-  requiresPermission: boolean;
-  authority: string;
-  policyDescriptorId?: string | null;
-  source: number;
-}
-
-export interface InlineAgentClientInputClientToolHarnessesItemToolsItemOperationContract {
-  discriminator: string;
-  actions: Record<string, InlineAgentClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty>;
-}
-
-export interface InlineAgentClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty {
-  permission?: InlineAgentClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission | null;
-  mutatesState?: boolean | null;
-  requiresFreshContext?: boolean | null;
-  destructive?: boolean | null;
-  idempotent?: boolean | null;
-  invocationModePolicy?: unknown;
-  operationNotification?: InlineAgentClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification | null;
-}
-
-export interface InlineAgentClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification {
-  includeInputRequired?: boolean | null;
-  includeProgress?: boolean | null;
-  includeTerminal?: boolean | null;
-  deduplicationKey?: string | null;
-  minimumInterval?: string | null;
-}
-
-export interface InlineAgentClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission {
-  requiresPermission: boolean;
-  authority: string;
-  policyDescriptorId?: string | null;
-  source: number;
-}
-
-export interface InlineAgentClientInputContextItem {
-  description: string;
-  value: unknown;
-  key?: string | null;
-  effectiveKey?: string | null;
-  valueText?: string | null;
-}
-
-export interface InlineAgentSecurityRunConfigPermissionOverridesItem {
-  selector: InlineAgentSecurityRunConfigPermissionOverridesItemSelector;
+export interface InlineAgentSecuritySettingsPermissionOverridesItem {
+  selector: InlineAgentSecuritySettingsPermissionOverridesItemSelector;
   requiresPermission: boolean;
 }
 
-export interface InlineAgentSecurityRunConfigPermissionOverridesItemSelector {
+export interface InlineAgentSecuritySettingsPermissionOverridesItemSelector {
   functionName?: string | null;
   action?: string | null;
   authority?: string | null;
 }
 
-export interface InlineAgentSecurityRunConfigSandbox {
-  escape?: number | null;
+export interface InlineAgentSecuritySettingsSandbox {
+  escape?: "ask" | "deny" | null;
 }
 
-export interface InlineAgentToolsRunConfigClientInput {
-  clientToolHarnesses?: Array<InlineAgentToolsRunConfigClientInputClientToolHarnessesItem> | null;
+export interface InlineAgentToolsSettingsClientInputAnyOf1 {
+  clientToolHarnesses?: Array<InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItem> | null;
   expandedContainers?: Array<string> | null;
   hiddenTools?: Array<string> | null;
-  context?: Array<InlineAgentToolsRunConfigClientInputContextItem> | null;
+  context?: Array<InlineAgentToolsSettingsClientInputAnyOf1ContextItem> | null;
   state?: unknown;
   metadata?: unknown;
   resetClientState?: boolean | null;
 }
 
-export interface InlineAgentToolsRunConfigClientInputClientToolHarnessesItem {
+export interface InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItem {
   name: string;
   description: string | null;
-  tools: Array<InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItem>;
-  skills?: Array<InlineAgentToolsRunConfigClientInputClientToolHarnessesItemSkillsItem> | null;
+  tools: Array<InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItem>;
+  skills?: Array<InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemSkillsItem> | null;
   functionResult?: string | null;
   systemPrompt?: string | null;
   startCollapsed?: boolean | null;
 }
 
-export interface InlineAgentToolsRunConfigClientInputClientToolHarnessesItemSkillsItem {
+export interface InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemSkillsItem {
   name: string;
   description: string;
   instructions: string;
   reinforcement?: string | null;
-  references?: Array<InlineAgentToolsRunConfigClientInputClientToolHarnessesItemSkillsItemReferencesItem> | null;
+  references?: Array<InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemSkillsItemReferencesItem> | null;
 }
 
-export interface InlineAgentToolsRunConfigClientInputClientToolHarnessesItemSkillsItemReferencesItem {
+export interface InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemSkillsItemReferencesItem {
   toolName: string;
   toolsetName?: string | null;
 }
 
-export interface InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItem {
+export interface InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItem {
   name: string;
   description: string;
   parametersSchema: unknown;
-  defaultPolicy?: InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItemDefaultPolicy | null;
-  operationContract?: InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItemOperationContract | null;
+  defaultPolicy?: InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicy | null;
+  operationContract?: InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContract | null;
   metadata?: unknown;
 }
 
-export interface InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItemDefaultPolicy {
-  permission?: InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItemDefaultPolicyPermission | null;
+export interface InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicy {
+  permission?: InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicyPermission | null;
   mutatesState?: boolean | null;
   requiresFreshContext?: boolean | null;
   destructive?: boolean | null;
   idempotent?: boolean | null;
   invocationModePolicy?: unknown;
-  operationNotification?: InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification | null;
+  operationNotification?: InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification | null;
 }
 
-export interface InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification {
+export interface InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification {
   includeInputRequired?: boolean | null;
   includeProgress?: boolean | null;
   includeTerminal?: boolean | null;
@@ -4695,29 +4557,29 @@ export interface InlineAgentToolsRunConfigClientInputClientToolHarnessesItemTool
   minimumInterval?: string | null;
 }
 
-export interface InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItemDefaultPolicyPermission {
+export interface InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicyPermission {
   requiresPermission: boolean;
   authority: string;
   policyDescriptorId?: string | null;
   source: number;
 }
 
-export interface InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItemOperationContract {
+export interface InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContract {
   discriminator: string;
-  actions: Record<string, InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty>;
+  actions: Record<string, InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty>;
 }
 
-export interface InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty {
-  permission?: InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission | null;
+export interface InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty {
+  permission?: InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission | null;
   mutatesState?: boolean | null;
   requiresFreshContext?: boolean | null;
   destructive?: boolean | null;
   idempotent?: boolean | null;
   invocationModePolicy?: unknown;
-  operationNotification?: InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification | null;
+  operationNotification?: InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification | null;
 }
 
-export interface InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification {
+export interface InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification {
   includeInputRequired?: boolean | null;
   includeProgress?: boolean | null;
   includeTerminal?: boolean | null;
@@ -4725,119 +4587,19 @@ export interface InlineAgentToolsRunConfigClientInputClientToolHarnessesItemTool
   minimumInterval?: string | null;
 }
 
-export interface InlineAgentToolsRunConfigClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission {
+export interface InlineAgentToolsSettingsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission {
   requiresPermission: boolean;
   authority: string;
   policyDescriptorId?: string | null;
   source: number;
 }
 
-export interface InlineAgentToolsRunConfigClientInputContextItem {
+export interface InlineAgentToolsSettingsClientInputAnyOf1ContextItem {
   description: string;
   value: unknown;
   key?: string | null;
   effectiveKey?: string | null;
   valueText?: string | null;
-}
-
-export interface InlineClientSkillDefinitionReferencesItem {
-  toolName: string;
-  toolsetName?: string | null;
-}
-
-export interface InlineClientToolDefinitionDefaultPolicy {
-  permission?: InlineClientToolDefinitionDefaultPolicyPermission | null;
-  mutatesState?: boolean | null;
-  requiresFreshContext?: boolean | null;
-  destructive?: boolean | null;
-  idempotent?: boolean | null;
-  invocationModePolicy?: unknown;
-  operationNotification?: InlineClientToolDefinitionDefaultPolicyOperationNotification | null;
-}
-
-export interface InlineClientToolDefinitionDefaultPolicyOperationNotification {
-  includeInputRequired?: boolean | null;
-  includeProgress?: boolean | null;
-  includeTerminal?: boolean | null;
-  deduplicationKey?: string | null;
-  minimumInterval?: string | null;
-}
-
-export interface InlineClientToolDefinitionDefaultPolicyPermission {
-  requiresPermission: boolean;
-  authority: string;
-  policyDescriptorId?: string | null;
-  source: number;
-}
-
-export interface InlineClientToolDefinitionOperationContract {
-  discriminator: string;
-  actions: Record<string, InlineClientToolDefinitionOperationContractActionsAdditionalProperty>;
-}
-
-export interface InlineClientToolDefinitionOperationContractActionsAdditionalProperty {
-  permission?: InlineClientToolDefinitionOperationContractActionsAdditionalPropertyPermission | null;
-  mutatesState?: boolean | null;
-  requiresFreshContext?: boolean | null;
-  destructive?: boolean | null;
-  idempotent?: boolean | null;
-  invocationModePolicy?: unknown;
-  operationNotification?: InlineClientToolDefinitionOperationContractActionsAdditionalPropertyOperationNotification | null;
-}
-
-export interface InlineClientToolDefinitionOperationContractActionsAdditionalPropertyOperationNotification {
-  includeInputRequired?: boolean | null;
-  includeProgress?: boolean | null;
-  includeTerminal?: boolean | null;
-  deduplicationKey?: string | null;
-  minimumInterval?: string | null;
-}
-
-export interface InlineClientToolDefinitionOperationContractActionsAdditionalPropertyPermission {
-  requiresPermission: boolean;
-  authority: string;
-  policyDescriptorId?: string | null;
-  source: number;
-}
-
-export interface InlineClientToolOperationContractActionsAdditionalProperty {
-  permission?: InlineClientToolOperationContractActionsAdditionalPropertyPermission | null;
-  mutatesState?: boolean | null;
-  requiresFreshContext?: boolean | null;
-  destructive?: boolean | null;
-  idempotent?: boolean | null;
-  invocationModePolicy?: unknown;
-  operationNotification?: InlineClientToolOperationContractActionsAdditionalPropertyOperationNotification | null;
-}
-
-export interface InlineClientToolOperationContractActionsAdditionalPropertyOperationNotification {
-  includeInputRequired?: boolean | null;
-  includeProgress?: boolean | null;
-  includeTerminal?: boolean | null;
-  deduplicationKey?: string | null;
-  minimumInterval?: string | null;
-}
-
-export interface InlineClientToolOperationContractActionsAdditionalPropertyPermission {
-  requiresPermission: boolean;
-  authority: string;
-  policyDescriptorId?: string | null;
-  source: number;
-}
-
-export interface InlineClientToolPolicyOperationNotification {
-  includeInputRequired?: boolean | null;
-  includeProgress?: boolean | null;
-  includeTerminal?: boolean | null;
-  deduplicationKey?: string | null;
-  minimumInterval?: string | null;
-}
-
-export interface InlineClientToolPolicyPermission {
-  requiresPermission: boolean;
-  authority: string;
-  policyDescriptorId?: string | null;
-  source: number;
 }
 
 export interface InlineClientsSettingsChat {
@@ -5559,11 +5321,12 @@ export interface InlineCompactionSettingsForkCompactionAnyOf1ToolResults {
   maxResultTokens?: number | null;
 }
 
-export interface InlineGoalRunConfigPolicies {
+export interface InlineGoalSettingsPolicies {
   completion?: string | null;
   blocker?: string | null;
   continuation?: string | null;
   accounting?: string | null;
+  fork?: string | null;
 }
 
 export interface InlineHPDAgentAgentOperationNotificationInputEventNotificationsItem {
@@ -18562,12 +18325,6 @@ export interface InlineMiddlewareReferenceOneOf1 {
   config?: Record<string, unknown> | null;
 }
 
-export interface InlinePermissionOverrideSelector {
-  functionName?: string | null;
-  action?: string | null;
-  authority?: string | null;
-}
-
 export interface InlineSubAgentRunConfigCollectionItem {
   target?: InlineSubAgentRunConfigCollectionItemTargetAnyOf0 | InlineSubAgentRunConfigCollectionItemTargetAnyOf1 | InlineSubAgentRunConfigCollectionItemTargetAnyOf2 | null;
   handoffCompaction?: InlineSubAgentRunConfigCollectionItemHandoffCompaction | null;
@@ -19378,7 +19135,7 @@ export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAn
 }
 
 export interface InlineSubAgentRunConfigCollectionItemContext {
-  properties?: unknown;
+  properties?: Record<string, unknown> | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaults {
@@ -19695,7 +19452,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext {
-  properties?: unknown;
+  properties?: Record<string, unknown> | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompaction {
@@ -19824,7 +19581,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHarnesse
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurity {
-  approval?: number | null;
+  approval?: "reviewProtectedActions" | "autoApprove" | null;
   sandbox?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandbox | null;
   permissionOverrides?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurityPermissionOverridesItem> | null;
 }
@@ -19841,13 +19598,18 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurity
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandbox {
-  escape?: number | null;
+  escape?: "ask" | "deny" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolGraph {
   maxSteps?: number | null;
   maxConcurrency?: number | null;
   timeout?: string | null;
+  countApprovalWaits?: boolean | null;
+  allowBackground?: boolean | null;
+  fullSchema?: boolean | null;
+  includeMathOperators?: boolean | null;
+  excludedTools?: Array<string> | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputs {
@@ -19868,8 +19630,13 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutp
 }
 
 export interface InlineSubAgentRunConfigCollectionItemGoals {
-  toolAccess?: "all" | "readOnly" | "hidden" | null;
+  enabled?: boolean | null;
+  allowModelCreatedGoals?: boolean | null;
+  maximumObjectiveLength?: number | null;
+  requiredConsecutiveBlockerExecutions?: number | null;
+  maximumConsecutiveNoProgressExecutions?: number | null;
   policies?: InlineSubAgentRunConfigCollectionItemGoalsPolicies | null;
+  toolAccess?: "all" | "readOnly" | "hidden" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemGoalsPolicies {
@@ -19877,6 +19644,7 @@ export interface InlineSubAgentRunConfigCollectionItemGoalsPolicies {
   blocker?: string | null;
   continuation?: string | null;
   accounting?: string | null;
+  fork?: string | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemHandoffCompaction {
@@ -20078,7 +19846,7 @@ export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemRemai
 }
 
 export interface InlineSubAgentRunConfigCollectionItemSecurity {
-  approval?: number | null;
+  approval?: "reviewProtectedActions" | "autoApprove" | null;
   sandbox?: InlineSubAgentRunConfigCollectionItemSecuritySandbox | null;
   permissionOverrides?: Array<InlineSubAgentRunConfigCollectionItemSecurityPermissionOverridesItem> | null;
 }
@@ -20095,7 +19863,7 @@ export interface InlineSubAgentRunConfigCollectionItemSecurityPermissionOverride
 }
 
 export interface InlineSubAgentRunConfigCollectionItemSecuritySandbox {
-  escape?: number | null;
+  escape?: "ask" | "deny" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemStreaming {
@@ -20113,7 +19881,7 @@ export interface InlineSubAgentRunConfigCollectionItemStructuredOutput {
 }
 
 export interface InlineSubAgentRunConfigCollectionItemSystemInstructions {
-  override?: string | null;
+  text?: string | null;
   append?: string | null;
 }
 
@@ -20136,6 +19904,11 @@ export interface InlineSubAgentRunConfigCollectionItemToolGraph {
   maxSteps?: number | null;
   maxConcurrency?: number | null;
   timeout?: string | null;
+  countApprovalWaits?: boolean | null;
+  allowBackground?: boolean | null;
+  fullSchema?: boolean | null;
+  includeMathOperators?: boolean | null;
+  excludedTools?: Array<string> | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemToolOutputs {
@@ -20156,62 +19929,64 @@ export interface InlineSubAgentRunConfigCollectionItemToolOutputsRetrievalLimits
 }
 
 export interface InlineSubAgentRunConfigCollectionItemTools {
-  clientInput?: InlineSubAgentRunConfigCollectionItemToolsClientInput | null;
+  toolMode?: string | null;
+  requiredFunctionName?: string | null;
+  clientInput?: null | InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemToolsClientInput {
-  clientToolHarnesses?: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItem> | null;
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1 {
+  clientToolHarnesses?: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItem> | null;
   expandedContainers?: Array<string> | null;
   hiddenTools?: Array<string> | null;
-  context?: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputContextItem> | null;
+  context?: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ContextItem> | null;
   state?: unknown;
   metadata?: unknown;
   resetClientState?: boolean | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItem {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItem {
   name: string;
   description: string | null;
-  tools: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItem>;
-  skills?: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemSkillsItem> | null;
+  tools: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItem>;
+  skills?: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemSkillsItem> | null;
   functionResult?: string | null;
   systemPrompt?: string | null;
   startCollapsed?: boolean | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemSkillsItem {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemSkillsItem {
   name: string;
   description: string;
   instructions: string;
   reinforcement?: string | null;
-  references?: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemSkillsItemReferencesItem> | null;
+  references?: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemSkillsItemReferencesItem> | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemSkillsItemReferencesItem {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemSkillsItemReferencesItem {
   toolName: string;
   toolsetName?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItem {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItem {
   name: string;
   description: string;
   parametersSchema: unknown;
-  defaultPolicy?: InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicy | null;
-  operationContract?: InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContract | null;
+  defaultPolicy?: InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicy | null;
+  operationContract?: InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContract | null;
   metadata?: unknown;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicy {
-  permission?: InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicyPermission | null;
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicy {
+  permission?: InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicyPermission | null;
   mutatesState?: boolean | null;
   requiresFreshContext?: boolean | null;
   destructive?: boolean | null;
   idempotent?: boolean | null;
   invocationModePolicy?: unknown;
-  operationNotification?: InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification | null;
+  operationNotification?: InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification {
   includeInputRequired?: boolean | null;
   includeProgress?: boolean | null;
   includeTerminal?: boolean | null;
@@ -20219,29 +19994,29 @@ export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientTool
   minimumInterval?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicyPermission {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicyPermission {
   requiresPermission: boolean;
   authority: string;
   policyDescriptorId?: string | null;
   source: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContract {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContract {
   discriminator: string;
-  actions: Record<string, InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty>;
+  actions: Record<string, InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty>;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty {
-  permission?: InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission | null;
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty {
+  permission?: InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission | null;
   mutatesState?: boolean | null;
   requiresFreshContext?: boolean | null;
   destructive?: boolean | null;
   idempotent?: boolean | null;
   invocationModePolicy?: unknown;
-  operationNotification?: InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification | null;
+  operationNotification?: InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification {
   includeInputRequired?: boolean | null;
   includeProgress?: boolean | null;
   includeTerminal?: boolean | null;
@@ -20249,14 +20024,14 @@ export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientTool
   minimumInterval?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission {
   requiresPermission: boolean;
   authority: string;
   policyDescriptorId?: string | null;
   source: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemToolsClientInputContextItem {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputAnyOf1ContextItem {
   description: string;
   value: unknown;
   key?: string | null;
@@ -20382,83 +20157,6 @@ export interface InlineVoiceSettingsTurnPreemptive {
 
 export interface InlineVoiceSettingsUploads {
   handling?: "transcribe" | "referenceOnly" | "reject" | "sendToModel" | null;
-}
-
-export interface InlineClientToolHarnessDefinitionSkillsItem {
-  name: string;
-  description: string;
-  instructions: string;
-  reinforcement?: string | null;
-  references?: Array<InlineClientToolHarnessDefinitionSkillsItemReferencesItem> | null;
-}
-
-export interface InlineClientToolHarnessDefinitionSkillsItemReferencesItem {
-  toolName: string;
-  toolsetName?: string | null;
-}
-
-export interface InlineClientToolHarnessDefinitionToolsItem {
-  name: string;
-  description: string;
-  parametersSchema: unknown;
-  defaultPolicy?: InlineClientToolHarnessDefinitionToolsItemDefaultPolicy | null;
-  operationContract?: InlineClientToolHarnessDefinitionToolsItemOperationContract | null;
-  metadata?: unknown;
-}
-
-export interface InlineClientToolHarnessDefinitionToolsItemDefaultPolicy {
-  permission?: InlineClientToolHarnessDefinitionToolsItemDefaultPolicyPermission | null;
-  mutatesState?: boolean | null;
-  requiresFreshContext?: boolean | null;
-  destructive?: boolean | null;
-  idempotent?: boolean | null;
-  invocationModePolicy?: unknown;
-  operationNotification?: InlineClientToolHarnessDefinitionToolsItemDefaultPolicyOperationNotification | null;
-}
-
-export interface InlineClientToolHarnessDefinitionToolsItemDefaultPolicyOperationNotification {
-  includeInputRequired?: boolean | null;
-  includeProgress?: boolean | null;
-  includeTerminal?: boolean | null;
-  deduplicationKey?: string | null;
-  minimumInterval?: string | null;
-}
-
-export interface InlineClientToolHarnessDefinitionToolsItemDefaultPolicyPermission {
-  requiresPermission: boolean;
-  authority: string;
-  policyDescriptorId?: string | null;
-  source: number;
-}
-
-export interface InlineClientToolHarnessDefinitionToolsItemOperationContract {
-  discriminator: string;
-  actions: Record<string, InlineClientToolHarnessDefinitionToolsItemOperationContractActionsAdditionalProperty>;
-}
-
-export interface InlineClientToolHarnessDefinitionToolsItemOperationContractActionsAdditionalProperty {
-  permission?: InlineClientToolHarnessDefinitionToolsItemOperationContractActionsAdditionalPropertyPermission | null;
-  mutatesState?: boolean | null;
-  requiresFreshContext?: boolean | null;
-  destructive?: boolean | null;
-  idempotent?: boolean | null;
-  invocationModePolicy?: unknown;
-  operationNotification?: InlineClientToolHarnessDefinitionToolsItemOperationContractActionsAdditionalPropertyOperationNotification | null;
-}
-
-export interface InlineClientToolHarnessDefinitionToolsItemOperationContractActionsAdditionalPropertyOperationNotification {
-  includeInputRequired?: boolean | null;
-  includeProgress?: boolean | null;
-  includeTerminal?: boolean | null;
-  deduplicationKey?: string | null;
-  minimumInterval?: string | null;
-}
-
-export interface InlineClientToolHarnessDefinitionToolsItemOperationContractActionsAdditionalPropertyPermission {
-  requiresPermission: boolean;
-  authority: string;
-  policyDescriptorId?: string | null;
-  source: number;
 }
 
 export interface InlineRuntimeExtensionCatalogGetResponse200ApplicationJson {
@@ -21235,17 +20933,6 @@ export interface PIIProtectionPolicy {
   customDetectors?: Array<DeclarativePIIDetector> | null;
 }
 
-export interface PermissionOverride {
-  selector: InlinePermissionOverrideSelector;
-  requiresPermission: boolean;
-}
-
-export interface PermissionOverrideSelector {
-  functionName?: string | null;
-  action?: string | null;
-  authority?: string | null;
-}
-
 export interface PlanModeConfig {
   enabled?: boolean | null;
   customInstructions?: string | null;
@@ -21571,7 +21258,7 @@ export interface StandaloneCapabilitiesDto {
   subAgents: Array<CapabilityFunctionDto>;
 }
 
-export interface StreamingRunConfig {
+export interface StreamingSettings {
   coalesceDeltas?: boolean | null;
 }
 
@@ -21616,8 +21303,8 @@ export interface StructuredOutputOptions {
   partialDebounceMs?: number | null;
 }
 
-export interface SystemInstructionsRunConfig {
-  override?: string | null;
+export interface SystemInstructionsSettings {
+  text?: string | null;
   append?: string | null;
 }
 
@@ -21803,7 +21490,7 @@ export interface ToolCallContentWebSearchToolCallContent {
   additionalProperties?: unknown;
 }
 
-export interface ToolGraphConfig {
+export interface ToolGraphSettings {
   maxSteps?: number | null;
   maxConcurrency?: number | null;
   timeout?: string | null;
@@ -21812,12 +21499,6 @@ export interface ToolGraphConfig {
   fullSchema?: boolean | null;
   includeMathOperators?: boolean | null;
   excludedTools?: Array<string> | null;
-}
-
-export interface ToolGraphRunPolicy {
-  maxSteps?: number | null;
-  maxConcurrency?: number | null;
-  timeout?: string | null;
 }
 
 export interface ToolHarnessCapabilitiesDto {
@@ -21858,11 +21539,6 @@ export interface ToolOutputSettings {
 export interface ToolResultReduction {
   recentToolCallGroups?: number | null;
   maxResultTokens?: number | null;
-}
-
-export interface ToolSelectionConfig {
-  toolMode?: string | null;
-  requiredFunctionName?: string | null;
 }
 
 export interface ToolUsageSummary {
@@ -21941,8 +21617,8 @@ export interface WriteScoreRequest {
 export interface ClientToolHarnessDefinition {
   name: string;
   description: string | null;
-  tools: Array<InlineClientToolHarnessDefinitionToolsItem>;
-  skills?: Array<InlineClientToolHarnessDefinitionSkillsItem> | null;
+  tools: Array<ClientToolDefinition>;
+  skills?: Array<ClientSkillDefinition> | null;
   functionResult?: string | null;
   systemPrompt?: string | null;
   startCollapsed?: boolean | null;

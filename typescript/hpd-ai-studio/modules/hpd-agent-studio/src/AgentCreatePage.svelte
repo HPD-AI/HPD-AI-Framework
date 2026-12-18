@@ -13,12 +13,12 @@
   // The defaults the composer starts from; Studio.Tests checks that they are a valid AgentConfig.
   const defaults: AgentConfig = {
     name: "New Agent",
-    systemInstructions: "You are a helpful assistant.",
+    systemInstructions: { text: "You are a helpful assistant." },
     maxAgenticIterations: 10,
     maxSubAgentDepth: 4,
     allowUserQuestions: false,
     includeReasoningInModelHistory: false,
-    coalesceDeltas: false,
+    streaming: { coalesceDeltas: false },
     clients: { transport: 0 },
     collapsing: {
       enabled: true,

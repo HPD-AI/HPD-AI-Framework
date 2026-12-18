@@ -89,8 +89,37 @@ internal static class RunSections
     internal static RunSection<ClientsSettings> Clients { get; } =
         new("clients", static run => run.Clients, static (run, value) => run.Clients = value ?? new ClientsSettings());
 
+    /// <summary>The system-instruction section (<c>/systemInstructions/text</c>, <c>/systemInstructions/append</c>).</summary>
+    internal static RunSection<SystemInstructionsSettings> SystemInstructions { get; } =
+        new("systemInstructions", static run => run.SystemInstructions, static (run, value) => run.SystemInstructions = value);
+
+    /// <summary>The tool section.</summary>
+    internal static RunSection<AgentToolsSettings> Tools { get; } =
+        new("tools", static run => run.Tools, static (run, value) => run.Tools = value);
+
+    /// <summary>The run context section. Run-only: the agent definition has none.</summary>
+    internal static RunSection<AgentContextSettings> Context { get; } =
+        new("context", static run => run.Context, static (run, value) => run.Context = value);
+
+    /// <summary>The streaming section.</summary>
+    internal static RunSection<StreamingSettings> Streaming { get; } =
+        new("streaming", static run => run.Streaming, static (run, value) => run.Streaming = value);
+
+    /// <summary>The security section; the sandbox is a nested group (<c>/security/sandbox/escape</c>). Narrowing members cannot be reset below a lower layer.</summary>
+    internal static RunSection<AgentSecuritySettings> Security { get; } =
+        new("security", static run => run.Security, static (run, value) => run.Security = value);
+
+    /// <summary>The Goal section; the policy keys are a nested group (<c>/goals/policies/completion</c>).</summary>
+    internal static RunSection<Goals.GoalSettings> Goals { get; } =
+        new("goals", static run => run.Goals, static (run, value) => run.Goals = value);
+
+    /// <summary>The ToolGraph section.</summary>
+    internal static RunSection<ToolGraphSettings> ToolGraph { get; } =
+        new("toolGraph", static run => run.ToolGraph, static (run, value) => run.ToolGraph = value);
+
     /// <summary>Every registered section, looked up by name. A later setting adds one entry here.</summary>
-    internal static IReadOnlyList<RunSection> All { get; } = [ToolOutputs, Voice, Compaction, Collapsing, Clients];
+    internal static IReadOnlyList<RunSection> All { get; } =
+        [ToolOutputs, Voice, Compaction, Collapsing, Clients, SystemInstructions, Tools, Context, Streaming, Security, Goals, ToolGraph];
 
     /// <summary>Splits absolute reset pointers by section; an unregistered first segment is an <c>override_reset_unknown</c> error.</summary>
     internal static Dictionary<string, ImmutableArray<string>> Split(IEnumerable<string>? resets)

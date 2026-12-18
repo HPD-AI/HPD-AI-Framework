@@ -20,7 +20,7 @@ public sealed class ToolGraphOperandAndShapeTests
     {
         steps = steps.Replace("@open", Open).Replace("@build", Build).Replace("@work", Work);
         using var document = JsonDocument.Parse("{\"steps\":[" + steps + "]}");
-        return ToolGraphPlanChecker.Check(document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new ToolGraphConfig { MaxSteps = 20 }, Excluded);
+        return ToolGraphPlanChecker.Check(document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new ToolGraphSettings { MaxSteps = 20 }, Excluded);
     }
 
     private static void Reports(string steps, string code, string path)
@@ -267,7 +267,7 @@ public sealed class ToolGraphOperandAndShapeTests
         steps = steps.Replace("@open", Open).Replace("@work", Work);
         using var document = JsonDocument.Parse("{\"steps\":[" + steps + "]}");
         return await ToolGraphPlanValidator.ValidateAsync(
-            document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new NoActivation(), new ToolGraphConfig(), Excluded, CancellationToken.None);
+            document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new NoActivation(), new ToolGraphSettings(), Excluded, CancellationToken.None);
     }
 
     private sealed class NoActivation : IToolGraphActivation
@@ -289,7 +289,7 @@ public sealed class ToolGraphOperandAndShapeTests
         Assert.NotNull(error.Corrected);
         Assert.Contains(result.Repairs, repair => repair.Path == path);
         Assert.Contains("${item.", result.Corrected!.Value.GetRawText(), StringComparison.Ordinal);
-        Assert.Empty(ToolGraphPlanChecker.Check(result.Corrected.Value, ToolGraphTestCatalog.Instance, new ToolGraphConfig(), Excluded));
+        Assert.Empty(ToolGraphPlanChecker.Check(result.Corrected.Value, ToolGraphTestCatalog.Instance, new ToolGraphSettings(), Excluded));
     }
 
     [Theory]

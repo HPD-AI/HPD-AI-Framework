@@ -23,17 +23,20 @@ internal static class PermissionBindingResolver
             value is true;
     }
 
-    internal static ResolvedFunction Resolve(AIFunction function, ResolvedFunctionInvocation? invocation, AgentRunConfig runConfig, IEnumerable<PermissionOverride>? definitionOverrides)
+    internal static ResolvedFunction Resolve(AIFunction function, ResolvedFunctionInvocation? invocation, AgentRunConfig runConfig, AgentSecuritySettings? definitionSecurity)
     {
         if (function is not HPDAIFunctionFactory.HPDAIFunction hpd)
             throw new InvalidOperationException("UnsupportedFunctionPermissionStatus: register a normalized function.");
         var declaration = ResolveDeclaration(hpd, invocation?.Action);
         var authority = declaration?.Authority ?? $"function/{Uri.EscapeDataString(hpd.Name)}";
         var selector = new PermissionOverrideSelector(hpd.Name, invocation?.Action, authority);
-        var runOverride = PermissionOverrideRegistry.Resolve(runConfig.Security.PermissionOverrides, selector);
-        var builderOverride = PermissionOverrideRegistry.Resolve(definitionOverrides, selector);
-        var required = runOverride ?? builderOverride ?? declaration?.RequiresPermission == true;
-        var source = runOverride is not null ? PermissionBindingSource.RunOverride : builderOverride is not null
+        // One decision list: the definition's decisions with the run's layered over them (a run keeps every definition decision and may add
+        // more). A decision the definition already holds is the agent's; any other is the run's.
+        var effective = RunSections.Security.Resolve(definitionSecurity, runConfig).PermissionOverrides;
+        var match = PermissionOverrideRegistry.ResolveMatch(effective, selector);
+        var fromRun = match is not null && !(definitionSecurity?.PermissionOverrides.Contains(match) ?? false);
+        var required = match?.RequiresPermission ?? declaration?.RequiresPermission == true;
+        var source = fromRun ? PermissionBindingSource.RunOverride : match is not null
             ? PermissionBindingSource.Builder : invocation?.Action is null ? PermissionBindingSource.Function : PermissionBindingSource.Action;
         return new(hpd, required ? new AIFunctionPermissionBinding(
             declaration?.Authority ?? $"function/{Uri.EscapeDataString(hpd.Name)}",

@@ -317,7 +317,7 @@ public sealed class ToolGraphCompilerTests
 
         // The checker rejects a plan above the host limits; the compiler clamps defensively when it is given one anyway.
         using var document = JsonDocument.Parse("""{"steps":[{"call":"SearchIssues","args":{"query":"q"},"timeout":"9m"}],"maxConcurrency":99,"timeout":"1h"}""");
-        var clamped = ToolGraphCompiler.Compile(document.RootElement, ToolGraphCompilerCatalog.Instance, new ToolGraphCompileOptions { Config = new ToolGraphConfig { MaxConcurrency = 3, Timeout = TimeSpan.FromMinutes(5) } });
+        var clamped = ToolGraphCompiler.Compile(document.RootElement, ToolGraphCompilerCatalog.Instance, new ToolGraphCompileOptions { Config = new ToolGraphSettings { MaxConcurrency = 3, Timeout = TimeSpan.FromMinutes(5) } });
         Assert.Equal(TimeSpan.FromMinutes(5), clamped.Graph.ExecutionTimeout);
         Assert.Equal(3, clamped.Graph.MaxParallelExecutions);
         Assert.Equal(TimeSpan.FromMinutes(5), clamped.Graph.Nodes["steps[0]"].Timeout);
@@ -328,9 +328,9 @@ public sealed class ToolGraphCompilerTests
 
         // No plan timeout: the default is 5 minutes, and the host's ceiling caps the default as it caps a plan's own value.
         Assert.Equal(TimeSpan.FromMinutes(5), ToolGraphCompileOptions.DefaultTimeout);
-        var roomy = ToolGraphCompilerHarness.Compile("""{"call":"SearchIssues","args":{"query":"q"}}""", config: new ToolGraphConfig { Timeout = TimeSpan.FromMinutes(30) }).Graph;
+        var roomy = ToolGraphCompilerHarness.Compile("""{"call":"SearchIssues","args":{"query":"q"}}""", config: new ToolGraphSettings { Timeout = TimeSpan.FromMinutes(30) }).Graph;
         Assert.Equal(TimeSpan.FromMinutes(5), roomy.ExecutionTimeout);
-        var tight = ToolGraphCompilerHarness.Compile("""{"call":"SearchIssues","args":{"query":"q"}}""", config: new ToolGraphConfig { Timeout = TimeSpan.FromMinutes(1) }).Graph;
+        var tight = ToolGraphCompilerHarness.Compile("""{"call":"SearchIssues","args":{"query":"q"}}""", config: new ToolGraphSettings { Timeout = TimeSpan.FromMinutes(1) }).Graph;
         Assert.Equal(TimeSpan.FromMinutes(1), tight.ExecutionTimeout);
     }
 

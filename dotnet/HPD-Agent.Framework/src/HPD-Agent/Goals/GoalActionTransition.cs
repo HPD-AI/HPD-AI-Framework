@@ -7,7 +7,7 @@ internal sealed record GoalActionResult(GoalPersistentState State, AgentEvent Ev
 internal static class GoalActionTransition
 {
     internal static GoalActionResult Apply(GoalPersistentState state, GoalToolMutation mutation,
-        GoalConfig config, string executionId, DateTimeOffset now)
+        GoalSettings config, string executionId, DateTimeOffset now)
     {
         if (state.Current?.GoalId != mutation.GoalId || state.Current?.Revision != mutation.Revision)
             throw new InvalidOperationException("goal_revision_conflict");

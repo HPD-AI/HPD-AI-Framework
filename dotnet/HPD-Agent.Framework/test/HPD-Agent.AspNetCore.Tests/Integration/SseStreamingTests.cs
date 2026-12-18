@@ -121,8 +121,8 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
                 Temperature = 0.7,
                 MaxOutputTokens = 1000
             } },
-            SystemInstructions = new SystemInstructionsRunConfig { Append = "Be concise" },
-            Streaming = new StreamingRunConfig { CoalesceDeltas = true }
+            SystemInstructions = new SystemInstructionsSettings { Append = "Be concise" },
+            Streaming = new StreamingSettings { CoalesceDeltas = true }
         }));
 
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);

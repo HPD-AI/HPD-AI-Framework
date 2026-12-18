@@ -543,10 +543,10 @@ public static class AgentConfigToolGraphExtensions
     /// </param>
     /// <returns>The same definition.</returns>
     /// <exception cref="InvalidOperationException"><paramref name="configure"/> returned null.</exception>
-    public static AgentConfig WithToolGraph(this AgentConfig config, Func<ToolGraphConfig, ToolGraphConfig>? configure = null)
+    public static AgentConfig WithToolGraph(this AgentConfig config, Func<ToolGraphSettings, ToolGraphSettings>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(config);
-        var toolGraph = config.ToolGraph ?? new ToolGraphConfig();
+        var toolGraph = config.ToolGraph ?? new ToolGraphSettings();
         config.ToolGraph = configure is null
             ? toolGraph
             : configure(toolGraph) ?? throw new InvalidOperationException(

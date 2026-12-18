@@ -75,35 +75,6 @@ public enum AgentSandboxEscapePolicy
 }
 
 /// <summary>
-/// Independent security controls applied to one agent run.
-/// </summary>
-public sealed record AgentSecurityRunConfig
-{
-    /// <summary>Gets the protected-operation approval policy.</summary>
-    public AgentApprovalPolicy Approval { get; init; } = AgentApprovalPolicy.ReviewProtectedActions;
-
-    /// <summary>Gets how this run treats the host sandbox boundary.</summary>
-    // A document that leaves it out reads as null, which means the default.
-    public AgentSandboxRunConfig Sandbox
-    {
-        get => _sandbox;
-        init => _sandbox = value ?? new();
-    }
-
-    private readonly AgentSandboxRunConfig _sandbox = new();
-
-    /// <summary>Gets per-tool permission decisions for this run.</summary>
-    public IReadOnlyList<PermissionOverride>? PermissionOverrides { get; init; }
-}
-
-/// <summary>How one agent run treats the host sandbox. The host decides what the sandbox allows.</summary>
-public sealed record AgentSandboxRunConfig
-{
-    /// <summary>Gets the behavior when an operation needs more than the sandbox allows.</summary>
-    public AgentSandboxEscapePolicy Escape { get; init; } = AgentSandboxEscapePolicy.Ask;
-}
-
-/// <summary>
 /// The single C# options surface for one agent invocation.
 /// </summary>
 /// <remarks>
@@ -126,7 +97,7 @@ public sealed record AgentSandboxRunConfig
 /// <para>
 /// <b>Priority Rules:</b>
 /// - Clients.Chat.Override > runtime Clients.Chat selection > agent Clients.Chat defaults
-/// - SystemInstructions > Config.SystemInstructions (complete replacement)
+/// - SystemInstructions.Text > Config.SystemInstructions.Text (complete replacement)
 /// - SystemInstructions.Append appends to resolved instructions
 /// - ContextInstances > Builder-time contexts > Default context
 /// </para>
@@ -149,7 +120,7 @@ public partial class AgentRunConfig
     /// <summary>
     /// Gets or sets absolute RFC 6901 pointers that return run settings to the agent's value, for example
     /// <c>/toolOutputs/maxInlineResultBytes</c> or <c>/voice/turn/completeSilence</c>. The first segment names a setting section
-    /// (<c>toolOutputs</c>, <c>voice</c>, <c>compaction</c> or <c>collapsing</c>) and the rest names a member, at any depth of nested groups, or a
+    /// (<c>toolOutputs</c>, <c>voice</c>, <c>compaction</c>, <c>collapsing</c>, <c>clients</c>, <c>systemInstructions</c>, <c>tools</c>, <c>context</c>, <c>streaming</c>, <c>security</c>, <c>goals</c> or <c>toolGraph</c>) and the rest names a member, at any depth of nested groups, or a
     /// whole group. A reset undoes any value a lower run layer set for that member; a layer cannot both set and reset one.
     /// </summary>
     public List<string>? Resets { get; set; }
@@ -180,22 +151,13 @@ public partial class AgentRunConfig
     public bool? EnableParentCommunication { get; set; }
 
     /// <summary>
-    /// Security controls for this run.
+    /// This run's security controls. A member left unset inherits the agent's <see cref="AgentConfig.Security"/>; a set member replaces it
+    /// (<see cref="AgentSecuritySettings.Approval"/>) or may only narrow it (the sandbox escape policy and the permission decisions).
+    /// Whether a run from outside the host may loosen security is decided where the run enters, by <see cref="IRunSecurityLooseningAuthorizer"/>.
+    /// <see cref="Resets"/> returns a member (<c>/security/approval</c>) to the agent's value, except a member that only narrows.
     /// </summary>
-    public AgentSecurityRunConfig Security
-    {
-        get => _security;
-        set
-        {
-            _security = value;
-            SecurityAssigned = true;
-        }
-    }
-
-    private AgentSecurityRunConfig _security = new();
-
-    // Tells Layer whether security was chosen or is only the default.
-    internal bool SecurityAssigned;
+    [JsonConverter(typeof(RunSettingsJsonConverter<AgentSecuritySettings>))]
+    public AgentSecuritySettings? Security { get; set; }
 
     /// <summary>
     /// This run's provider client-family settings. A member left unset inherits the agent's <see cref="AgentConfig.Clients"/>; a set member
@@ -210,20 +172,27 @@ public partial class AgentRunConfig
     [JsonIgnore]
     internal SubAgentDeclarationCatalogPin? SubAgentCatalogPin { get; set; }
 
-    /// <summary>Gets or sets per-run system-instruction behavior.</summary>
-    public SystemInstructionsRunConfig? SystemInstructions { get; set; }
+    /// <summary>
+    /// Gets or sets this run's system instructions. <see cref="SystemInstructionsSettings.Text"/> replaces the agent's
+    /// <see cref="AgentConfig.SystemInstructions"/>; <see cref="SystemInstructionsSettings.Append"/> adds text after the effective ones.
+    /// </summary>
+    [JsonConverter(typeof(RunSettingsJsonConverter<SystemInstructionsSettings>))]
+    public SystemInstructionsSettings? SystemInstructions { get; set; }
 
-    /// <summary>Gets or sets per-run tool behavior.</summary>
-    public AgentToolsRunConfig? Tools { get; set; }
+    /// <summary>Gets or sets this run's tool settings (client tools, tool mode, additional functions); a member left unset inherits the agent's <see cref="AgentConfig.Tools"/>.</summary>
+    [JsonConverter(typeof(RunSettingsJsonConverter<AgentToolsSettings>))]
+    public AgentToolsSettings? Tools { get; set; }
 
-    /// <summary>Gets or sets per-run context values.</summary>
-    public AgentContextRunConfig? Context { get; set; }
+    /// <summary>Gets or sets this run's context values. A run-only setting: the agent definition has none.</summary>
+    [JsonConverter(typeof(RunSettingsJsonConverter<AgentContextSettings>))]
+    public AgentContextSettings? Context { get; set; }
 
     /// <summary>Opaque workspace selection resolved and authorized by the host.</summary>
     public AgentWorkspaceReference? Workspace { get; set; }
 
-    /// <summary>Gets or sets per-run streaming behavior.</summary>
-    public StreamingRunConfig? Streaming { get; set; }
+    /// <summary>Gets or sets this run's streaming behavior; a member left unset inherits the agent's <see cref="AgentConfig.Streaming"/>.</summary>
+    [JsonConverter(typeof(RunSettingsJsonConverter<StreamingSettings>))]
+    public StreamingSettings? Streaming { get; set; }
 
     /// <summary>
     /// Settings for packages whose tools run during this run. They stay in this process: a serialized run config does
@@ -304,8 +273,12 @@ public partial class AgentRunConfig
     [JsonConverter(typeof(RunSettingsJsonConverter<CompactionSettings>))]
     public CompactionSettings? Compaction { get; set; }
 
-    /// <summary>Optional Goal action restrictions and policy overrides for this execution.</summary>
-    public Goals.GoalRunConfig? Goals { get; set; }
+    /// <summary>
+    /// Optional Goal action restrictions and policy overrides for this execution. A member left unset inherits the agent's
+    /// <see cref="AgentConfig.Goals"/>; only the tool access and the completion, blocker, continuation and accounting policy keys can be set in a run.
+    /// </summary>
+    [JsonConverter(typeof(RunSettingsJsonConverter<Goals.GoalSettings>))]
+    public Goals.GoalSettings? Goals { get; set; }
 
     #endregion
 
@@ -324,10 +297,11 @@ public partial class AgentRunConfig
     #region ToolGraph
 
     /// <summary>
-    /// Gets or sets per-run overrides of the agent's ToolGraph limits. Null means use the agent's
+    /// Gets or sets per-run overrides of the agent's ToolGraph limits. A member left unset inherits the agent's
     /// <see cref="AgentConfig.ToolGraph"/>; a run of an agent that does not use ToolGraph cannot set it.
     /// </summary>
-    public ToolGraphRunPolicy? ToolGraph { get; set; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<ToolGraphSettings>))]
+    public ToolGraphSettings? ToolGraph { get; set; }
 
     #endregion
 

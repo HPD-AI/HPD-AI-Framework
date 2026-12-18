@@ -12,7 +12,7 @@ namespace HPD.Agent.ToolGraph;
 /// <see cref="AgentConfig.ToolGraph"/>. Its body checks the plan (<see cref="ToolGraphPlanValidator"/>), compiles and runs it
 /// through the invocation handle of its own call (<see cref="ToolGraphRun"/>), so every step is an ordinary child call under the
 /// same hooks and permissions, and returns the run result. The model may run it in the background (invocation mode
-/// <c>ModelChoice</c>, unless <see cref="ToolGraphConfig.AllowBackground"/> is off): the handle is then the operation's own, which ends with the operation.
+/// <c>ModelChoice</c>, unless <see cref="ToolGraphSettings.AllowBackground"/> is off): the handle is then the operation's own, which ends with the operation.
 /// </summary>
 internal static class ToolGraphTool
 {
@@ -29,7 +29,7 @@ internal static class ToolGraphTool
     /// </summary>
     /// <param name="config">The agent's ToolGraph settings; a run's <see cref="AgentRunConfig.ToolGraph"/> overrides its limits.</param>
     /// <param name="hostFunctions">The expression functions the runtime registered (<see cref="AgentRuntimeBuilder.WithToolGraphFunction"/>).</param>
-    public static AIFunction Create(ToolGraphConfig config, IReadOnlyList<IGraphFunction> hostFunctions)
+    public static AIFunction Create(ToolGraphSettings config, IReadOnlyList<IGraphFunction> hostFunctions)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(hostFunctions);
@@ -77,7 +77,7 @@ internal static class ToolGraphTool
         hostFunctions.Count == 0 ? ExpressionRegistry.BuiltIn : ExpressionRegistry.Create(hostFunctions);
 
     private static async Task<object?> RunAsync(
-        ToolGraphConfig agentConfig,
+        ToolGraphSettings agentConfig,
         ToolGraphOperatorSet operators,
         ExpressionRegistry registry,
         AIFunctionArguments arguments,
@@ -86,10 +86,10 @@ internal static class ToolGraphTool
     {
         var scope = context.BodyInvocations
             ?? throw new InvalidOperationException("execute_tool_graph runs only as a call of an agent turn.");
-        var config = context.RunConfig?.ToolGraph is { } policy ? policy.Resolve(agentConfig) : agentConfig;
+        var config = RunSections.ToolGraph.Resolve(agentConfig, context.RunConfig);
         var plan = arguments.GetJson();
         var catalog = new BodyToolGraphCatalog(scope);
-        var excluded = config.ExcludedTools is { Count: > 0 } extra
+        var excluded = config.ExcludedTools is { Length: > 0 } extra
             ? new HashSet<string>(AlwaysExcluded.Concat(extra), StringComparer.Ordinal)
             : new HashSet<string>(AlwaysExcluded, StringComparer.Ordinal);
 
@@ -115,7 +115,7 @@ internal static class ToolGraphTool
 
     // The journals and the record of a plan that runs as an operation of a thread: nothing for a plan of a turn's call (it ends with the turn).
     private static async Task<ToolGraphDurability?> DurabilityOfAsync(
-        BodyInvocationScope scope, FunctionExecutionContext context, JsonElement plan, ToolGraphConfig config, CancellationToken cancellationToken)
+        BodyInvocationScope scope, FunctionExecutionContext context, JsonElement plan, ToolGraphSettings config, CancellationToken cancellationToken)
     {
         if (scope.OperationId is not { } operationId || scope.SessionStore is not { } sessions || context.SessionId is not { } sessionId || context.ThreadId is not { } threadId)
             return null;

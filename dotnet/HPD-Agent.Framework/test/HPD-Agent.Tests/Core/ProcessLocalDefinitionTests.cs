@@ -43,8 +43,7 @@ public sealed class ProcessLocalDefinitionTests
         Assert.Same(source.Privacy!.ExternalPIIDetector, copy.Privacy!.ExternalPIIDetector);
         Assert.NotSame(source.Collapsing, copy.Collapsing);
         Assert.Contains("Kept", copy.Collapsing.NeverCollapse);
-        Assert.Equal(source.Permissions!.Overrides, copy.Permissions!.Overrides);
-        Assert.NotSame(source.Permissions.Overrides, copy.Permissions.Overrides);
+        Assert.Equal(source.Security.PermissionOverrides.ToArray(), copy.Security.PermissionOverrides.ToArray());
     }
 
     public static TheoryData<string, Action<AgentConfig>> ProcessLocalMembers() => new()
@@ -283,7 +282,7 @@ public sealed class ProcessLocalDefinitionTests
         Assert.Same(permissions, planner.Middlewares.OfType<PermissionMiddleware>().Single());
         Assert.NotNull(permissions.ResolveFunction(sensitive, null, new AgentRunConfig(), (await root.GetAgentAsync()).Config).Permission);
         Assert.Null(permissions.ResolveFunction(sensitive, null, new AgentRunConfig(), planner.Config).Permission);
-        Assert.Null(planner.Config!.Permissions);
+        Assert.Empty(planner.Config!.Security.PermissionOverrides);
     }
 
     [Fact]
@@ -294,21 +293,21 @@ public sealed class ProcessLocalDefinitionTests
             .DisablePermissionFor("Read")
             .RequirePermissionFor("Write")
             .ClearPermissionOverride("Write");
-        config.Permissions!.Set(new PermissionOverrideSelector("Portfolio", "submit", "function/Portfolio/action/submit"), true);
+        config.Security = config.Security.WithPermission(new PermissionOverrideSelector("Portfolio", "submit", "function/Portfolio/action/submit"), true);
 
         var json = HpdAgentConfigSerializer.Serialize(config);
         var restored = HpdAgentConfigSerializer.Deserialize(json)!;
 
-        Assert.Contains("\"permissions\"", json, StringComparison.Ordinal);
-        Assert.Equal(config.Permissions.Overrides, restored.Permissions!.Overrides);
-        Assert.Equal(3, restored.Permissions.Overrides.Count);
+        Assert.Contains("\"permissionOverrides\"", json, StringComparison.Ordinal);
+        Assert.Equal(config.Security.PermissionOverrides.ToArray(), restored.Security.PermissionOverrides.ToArray());
+        Assert.Equal(3, restored.Security.PermissionOverrides.Length);
         Assert.Equal(
             true,
-            PermissionOverrideRegistry.Resolve(restored.Permissions.Overrides, new PermissionOverrideSelector("Delete", null, "function/Delete")));
+            PermissionOverrideRegistry.Resolve(restored.Security.PermissionOverrides, new PermissionOverrideSelector("Delete", null, "function/Delete")));
         Assert.Equal(
             false,
-            PermissionOverrideRegistry.Resolve(restored.Permissions.Overrides, new PermissionOverrideSelector("Read", null, "function/Read")));
-        Assert.Null(PermissionOverrideRegistry.Resolve(restored.Permissions.Overrides, new PermissionOverrideSelector("Write", null, "function/Write")));
+            PermissionOverrideRegistry.Resolve(restored.Security.PermissionOverrides, new PermissionOverrideSelector("Read", null, "function/Read")));
+        Assert.Null(PermissionOverrideRegistry.Resolve(restored.Security.PermissionOverrides, new PermissionOverrideSelector("Write", null, "function/Write")));
     }
 
     [Fact]

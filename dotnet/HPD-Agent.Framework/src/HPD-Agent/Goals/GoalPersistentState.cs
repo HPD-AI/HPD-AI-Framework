@@ -146,7 +146,7 @@ internal static class GoalTransitions
     internal static bool IsTerminal(GoalStatus status) => status is GoalStatus.Completed or GoalStatus.Faulted;
 
     internal static GoalPersistentState Create(GoalPersistentState state, string objective,
-        GoalConfig config, string goalId, DateTimeOffset now)
+        GoalSettings config, string goalId, DateTimeOffset now)
     {
         if (state.Current is { } current)
         {

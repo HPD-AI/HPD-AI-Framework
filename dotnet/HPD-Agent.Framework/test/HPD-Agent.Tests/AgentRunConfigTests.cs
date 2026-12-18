@@ -11,8 +11,10 @@ public class AgentRunConfigTests
     {
         var runConfig = new AgentRunConfig();
 
-        Assert.Equal(AgentApprovalPolicy.ReviewProtectedActions, runConfig.Security.Approval);
-        Assert.Equal(AgentSandboxEscapePolicy.Ask, runConfig.Security.Sandbox.Escape);
+        Assert.Null(runConfig.Security);   // a run that says nothing inherits the agent
+        var effective = RunSections.Security.Resolve(new AgentSecuritySettings(), runConfig);
+        Assert.Equal(AgentApprovalPolicy.ReviewProtectedActions, effective.Approval);
+        Assert.Equal(AgentSandboxEscapePolicy.Ask, effective.Sandbox.Escape);
     }
 
     [Fact]
@@ -20,10 +22,10 @@ public class AgentRunConfigTests
     {
         var runConfig = new AgentRunConfig
         {
-            Security = new AgentSecurityRunConfig
+            Security = new AgentSecuritySettings
             {
                 Approval = AgentApprovalPolicy.AutoApprove,
-                Sandbox = new AgentSandboxRunConfig
+                Sandbox = new AgentSandboxSettings
                 {
                     Escape = AgentSandboxEscapePolicy.Deny
                 }

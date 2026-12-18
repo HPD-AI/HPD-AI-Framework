@@ -255,7 +255,7 @@ public class SubAgentRuntimeTests
             Messages = [new ChatMessage(ChatRole.User, "Review work.")],
             SessionId = "parent-session",
             ThreadId = first.ThreadId,
-            SubAgentRunConfigs = [new SubAgentRunConfig { ToolGraph = new ToolGraphRunPolicy { MaxSteps = 8 } }]
+            SubAgentRunConfigs = [new SubAgentRunConfig { ToolGraph = new ToolGraphSettings { MaxSteps = 8 } }]
         }, timeout.Token);
 
         result.Should().NotBeNull();

@@ -189,7 +189,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
                 "PermissionPersistenceUnavailable: reusable approval is unavailable.",
                 PermissionDeniedBehavior.ReturnToModel).ConfigureAwait(false);
         }
-        if (runConfig.Security.Approval == AgentApprovalPolicy.AutoApprove)
+        if (RunSections.Security.Resolve(context.AgentConfig?.Security, runConfig).Approval == AgentApprovalPolicy.AutoApprove)
             return await Resolve(PermissionDecisionKind.Allow, null, PermissionGrantSource.HostAutoApprove).ConfigureAwait(false);
         PermissionChoice selected;
         PermissionDeniedBehavior? deniedBehaviorOverride = null;
@@ -287,7 +287,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
         ResolvedFunctionInvocation? invocation,
         AgentRunConfig config,
         AgentConfig? agentConfig) =>
-        PermissionBindingResolver.Resolve(function, invocation, config, agentConfig?.Permissions?.Overrides);
+        PermissionBindingResolver.Resolve(function, invocation, config, agentConfig?.Security);
 
     private static AIFunctionPermissionDeclaration? ResolveDeclaration(AIFunction function, string? action) =>
         PermissionBindingResolver.ResolveDeclaration(function, action);

@@ -363,16 +363,16 @@ public class DtoSerializationTests
                     Temperature = 0.7,
                     MaxOutputTokens = 4000
                 } },
-                SystemInstructions = new SystemInstructionsRunConfig { Append = "Be concise" },
-                Context = new AgentContextRunConfig
+                SystemInstructions = new SystemInstructionsSettings { Append = "Be concise" },
+                Context = new AgentContextSettings
                 {
-                    Properties = new Dictionary<string, object> { ["key"] = "value" }
+                    Properties = System.Collections.Immutable.ImmutableDictionary.CreateRange(new Dictionary<string, object> { ["key"] = "value" })
                 },
-                Security = new AgentSecurityRunConfig
+                Security = new AgentSecuritySettings
                 {
                     PermissionOverrides = [new(new("file_write"), RequiresPermission: true)]
                 },
-                Streaming = new StreamingRunConfig { CoalesceDeltas = true }
+                Streaming = new StreamingSettings { CoalesceDeltas = true }
             }
         };
 

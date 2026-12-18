@@ -689,7 +689,7 @@ public partial class CodingToolHarness
         string failureSummary,
         CancellationToken cancellationToken)
     {
-        if (context.RunConfig.Security.Sandbox.Escape == AgentSandboxEscapePolicy.Deny)
+        if (context.EffectiveSecurity.Sandbox.Escape == AgentSandboxEscapePolicy.Deny)
             return false;
 
         return await SandboxCapabilityPermission.RequestAsync(

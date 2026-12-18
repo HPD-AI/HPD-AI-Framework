@@ -192,6 +192,22 @@ public static class SettingsMember
             (x, y) => MapEquals(x, y),
             x => { if (x is null) return 0; var hash = 0; foreach (var pair in x) hash ^= HashCode.Combine(pair.Key, pair.Value); return hash; });
 
+    /// <summary>A nullable <see cref="ImmutableDictionary{TKey, TValue}"/> of string to object entry combined by replacement.</summary>
+    public static SettingsMember<T> ObjectMap<T>(string name, string property, bool run, ulong bit, Func<T, ImmutableDictionary<string, object>?> get,
+        Func<T, ImmutableDictionary<string, object>?, T> set, Func<T, T> clear, Func<T, bool> isSet) where T : class
+        => new TypedMember<T, ImmutableDictionary<string, object>?>(name, property, run, Combine.Replace, true, get, set, clear, isSet, SettingsCodecs.ObjectMap, null,
+            (x, y) => ObjectMapEquals(x, y),
+            x => { if (x is null) return 0; var hash = 0; foreach (var pair in x) hash ^= HashCode.Combine(pair.Key, pair.Value); return hash; });
+
+    private static bool ObjectMapEquals(ImmutableDictionary<string, object>? x, ImmutableDictionary<string, object>? y)
+    {
+        if (ReferenceEquals(x, y)) return true;
+        if (x is null || y is null || x.Count != y.Count) return false;
+        foreach (var pair in x)
+            if (!y.TryGetValue(pair.Key, out var other) || !Equals(pair.Value, other)) return false;
+        return true;
+    }
+
     private static bool MapEquals(ImmutableDictionary<string, string>? x, ImmutableDictionary<string, string>? y)
     {
         if (ReferenceEquals(x, y)) return true;

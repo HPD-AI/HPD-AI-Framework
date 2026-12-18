@@ -11,13 +11,13 @@ public sealed class ToolGraphPlanCheckerTests
     private const string Raw = """{"id":"raw","call":"Raw"}""";
     private const string Top = """{"id":"top","from":"${open.items}","take":5}""";
 
-    private static IReadOnlyList<ToolGraphPlanError> Check(string steps, ToolGraphConfig? config = null, string tail = "", params string[] excluded)
+    private static IReadOnlyList<ToolGraphPlanError> Check(string steps, ToolGraphSettings? config = null, string tail = "", params string[] excluded)
     {
         steps = steps.Replace("@open", Open).Replace("@build", Build).Replace("@raw", Raw).Replace("@top", Top);
         using var document = JsonDocument.Parse("{\"steps\":[" + steps + "]" + tail + "}");
         var names = new HashSet<string>(ToolGraphPlanChecker.DefaultExcluded, StringComparer.Ordinal);
         names.UnionWith(excluded);
-        return ToolGraphPlanChecker.Check(document.RootElement.Clone(), ToolGraphTestCatalog.Instance, config ?? new ToolGraphConfig(), names);
+        return ToolGraphPlanChecker.Check(document.RootElement.Clone(), ToolGraphTestCatalog.Instance, config ?? new ToolGraphSettings(), names);
     }
 
     [Fact]
@@ -25,7 +25,7 @@ public sealed class ToolGraphPlanCheckerTests
     {
         using var document = JsonDocument.Parse(ToolGraphPlanSchemaTests.Example);
 
-        Assert.Empty(ToolGraphPlanChecker.Check(document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new ToolGraphConfig(), ToolGraphPlanChecker.DefaultExcluded));
+        Assert.Empty(ToolGraphPlanChecker.Check(document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new ToolGraphSettings(), ToolGraphPlanChecker.DefaultExcluded));
     }
 
     [Theory]
@@ -141,7 +141,7 @@ public sealed class ToolGraphPlanCheckerTests
     [InlineData("""{"call":"Raw","repeat":{"until":{"isTrue":[true]},"max":2,"delay":"later"}}""", "invalid_plan", "steps[0].repeat.delay")]
     public void Matrix_ReportsTheCodeAtThePath(string steps, string code, string path)
     {
-        var errors = Check(steps, new ToolGraphConfig { MaxSteps = 2 }, null, "Secret");
+        var errors = Check(steps, new ToolGraphSettings { MaxSteps = 2 }, null, "Secret");
 
         var error = Assert.Single(errors, e => e.Code == code && e.Path == path);
         Assert.NotEmpty(error.Message);
@@ -163,7 +163,7 @@ public sealed class ToolGraphPlanCheckerTests
     [Fact]
     public void LimitsFollowTheConfig()
     {
-        var config = new ToolGraphConfig { MaxSteps = 5, MaxConcurrency = 8, Timeout = TimeSpan.FromMinutes(10) };
+        var config = new ToolGraphSettings { MaxSteps = 5, MaxConcurrency = 8, Timeout = TimeSpan.FromMinutes(10) };
 
         Assert.Empty(Check("""{"call":"Raw","timeout":"10m","maxConcurrency":8},{"steps":[{"call":"Raw"},{"call":"Raw"}]},{"call":"Raw"}""", config, ",\"timeout\":\"600s\",\"maxConcurrency\":8"));
         Assert.Contains(Check("""{"call":"Raw"},{"steps":[{"call":"Raw"},{"call":"Raw"}]},{"call":"Raw"}""", config with { MaxSteps = 4 }), e => e.Code == "limit_exceeded" && e.Path == "steps");

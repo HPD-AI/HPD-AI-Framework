@@ -94,7 +94,7 @@ internal sealed class ToolGraphDeadline : IDisposable
 /// <summary>
 /// The approval waits of the calls of one plan, as the permission middleware reports them (<see cref="IPlanInvocationScope.WatchApprovalWaits"/>).
 /// The clock of the plan's deadline does not run while ANY wait of the plan is open (several concurrent waits pause it once, and it
-/// starts again when the last one ends); with <see cref="ToolGraphConfig.CountApprovalWaits"/> it never pauses. When the plan runs as a
+/// starts again when the last one ends); with <see cref="ToolGraphSettings.CountApprovalWaits"/> it never pauses. When the plan runs as a
 /// background operation the operation shows <c>InputRequired</c> while a wait is open (the same transition a parent question makes).
 /// </summary>
 internal sealed class ToolGraphApprovalWaits(ToolGraphDeadline? pausable, Func<bool, ValueTask>? waiting)

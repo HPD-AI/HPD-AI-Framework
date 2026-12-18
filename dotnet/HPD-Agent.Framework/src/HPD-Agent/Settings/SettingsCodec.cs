@@ -130,5 +130,39 @@ public static class SettingsCodecs
             return builder.ToImmutable();
         },
         (w, v) => { w.WriteStartArray(); foreach (var value in v.IsDefault ? ImmutableArray<U>.Empty : v) item.Write(w, value); w.WriteEndArray(); },
-        () => new JsonObject { ["type"] = "array", ["items"] = item.Schema() });
+        () => new JsonObject { ["type"] = "array", ["items"] = item.Schema() }, item.WholeValueType);
+
+    /// <summary>
+    /// A string-to-value map written as a JSON object. Values are read as JSON values (<see cref="JsonElement"/>) and written as the JSON they
+    /// are, or through the agent configuration context when they are objects.
+    /// </summary>
+    public static SettingsCodec<ImmutableDictionary<string, object>?> ObjectMap { get; } = new(
+        (e, path) =>
+        {
+            if (e.ValueKind != JsonValueKind.Object) throw Invalid(path);
+            var builder = ImmutableDictionary.CreateBuilder<string, object>(StringComparer.Ordinal);
+            foreach (var property in e.EnumerateObject())
+                if (!builder.TryAdd(property.Name, property.Value.Clone()))
+                    throw Settings.Error("override_duplicate_member", $"{path}.{property.Name}", $"{path}.{property.Name} is given more than once.");
+            return builder.ToImmutable();
+        },
+        (w, v) =>
+        {
+            w.WriteStartObject();
+            if (v is not null)
+                foreach (var pair in v)
+                {
+                    w.WritePropertyName(pair.Key);
+                    switch (pair.Value)
+                    {
+                        case null: w.WriteNullValue(); break;
+                        case JsonElement element: element.WriteTo(w); break;
+                        case string text: w.WriteStringValue(text); break;
+                        case bool flag: w.WriteBooleanValue(flag); break;
+                        default: JsonSerializer.Serialize(w, pair.Value, HPDJsonContext.Default.Options.GetTypeInfo(pair.Value.GetType())); break;
+                    }
+                }
+            w.WriteEndObject();
+        },
+        () => new JsonObject { ["type"] = "object", ["additionalProperties"] = new JsonObject() });
 }

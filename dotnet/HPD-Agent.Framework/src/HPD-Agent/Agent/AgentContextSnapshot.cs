@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -6,20 +7,25 @@ namespace HPD.Agent;
 /// <summary>One ownership boundary for direct Agent and workflow invocation context.</summary>
 internal static class AgentContextSnapshot
 {
-    internal static AgentContextRunConfig? Capture(AgentContextRunConfig? source)
+    internal static AgentContextSettings? Capture(AgentContextSettings? source)
     {
         if (source is null) return null;
         var active = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        return new AgentContextRunConfig
-        {
-            Properties = source.Properties?.ToDictionary(
-                pair => pair.Key,
-                pair => source.SharedProperties?.Contains(pair.Key) == true
-                    ? pair.Value
-                    : Copy(pair.Value, "Context.Properties[" + pair.Key + "]", active)!,
-                source.Properties is Dictionary<string, object> properties ? properties.Comparer : StringComparer.Ordinal),
-            SharedProperties = source.SharedProperties is null ? null : new HashSet<string>(source.SharedProperties, StringComparer.Ordinal)
-        };
+        // Only a member the source set is rewritten, so an unset member stays unset (inherit) and an explicit null stays null.
+        var result = source;
+        if (source.Properties is { } properties)
+            result = result with
+            {
+                Properties = properties.ToImmutableDictionary(
+                    pair => pair.Key,
+                    pair => source.SharedProperties?.Contains(pair.Key) == true
+                        ? pair.Value
+                        : Copy(pair.Value, "Context.Properties[" + pair.Key + "]", active)!,
+                    properties.KeyComparer)
+            };
+        if (source.SharedProperties is { } shared)
+            result = result with { SharedProperties = new HashSet<string>(shared, StringComparer.Ordinal) };
+        return result;
     }
 
     private static object? Copy(object? value, string path, HashSet<object> active)

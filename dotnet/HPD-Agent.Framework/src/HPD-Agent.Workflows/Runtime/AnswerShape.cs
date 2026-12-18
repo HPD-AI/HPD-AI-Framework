@@ -55,11 +55,11 @@ internal sealed class AnswerShape
         var config = new AgentRunConfig
         {
             // The agent may use its own tools first, but must end by calling one of these.
-            Tools = new AgentToolsRunConfig { Additional = _functions, Mode = ChatToolMode.RequireAny }
+            Tools = new AgentToolsSettings { Additional = [.. _functions], Mode = ChatToolMode.RequireAny }
         };
         if (_output?.Handoff is { } targets)
         {
-            config.SystemInstructions = new SystemInstructionsRunConfig
+            config.SystemInstructions = new SystemInstructionsSettings
             {
                 Append = HandoffInstructions(
                     targets.ToDictionary(pair => pair.Key, pair => pair.Value))

@@ -167,19 +167,11 @@ internal static class SubAgentRunConfigurations
         RunSections.Compose(merged, exact);
         merged.AllowUserQuestions = exact.AllowUserQuestions ?? merged.AllowUserQuestions;
         merged.EnableParentCommunication = exact.EnableParentCommunication ?? merged.EnableParentCommunication;
-        if (!SubAgentRuntime.IsDefaultSecurity(exact.Security))
-            merged.Security = exact.Security;
-        merged.SystemInstructions = exact.SystemInstructions ?? merged.SystemInstructions;
-        merged.Tools = exact.Tools ?? merged.Tools;
-        merged.Context = exact.Context ?? merged.Context;
         merged.Workspace = exact.Workspace ?? merged.Workspace;
-        merged.Streaming = exact.Streaming ?? merged.Streaming;
         merged.UploadStrategy = exact.UploadStrategy != UploadStrategy.Auto
             ? exact.UploadStrategy
             : merged.UploadStrategy;
         merged.FeatureRunConfigs = exact.FeatureRunConfigs ?? merged.FeatureRunConfigs;
-        merged.Goals = exact.Goals ?? merged.Goals;
-        merged.ToolGraph = exact.ToolGraph ?? merged.ToolGraph;
         merged.StructuredOutput = exact.StructuredOutput ?? merged.StructuredOutput;
         merged.HandoffCompaction = exact.HandoffCompaction ?? merged.HandoffCompaction;
         merged.DescendantDefaults = MergeDescendantDefaults(
@@ -239,14 +231,12 @@ internal static class SubAgentRunConfigurations
                 .Concat(exactSnapshot.Harnesses.Select(static value => value.Capture()))
                 .ToList(),
             ToolOutputs = LayerSetting(sharedSnapshot.ToolOutputs, exactSnapshot.ToolOutputs, "ToolOutputs"),
-            Context = exactSnapshot.Context ?? sharedSnapshot.Context,
+            Context = LayerSetting(sharedSnapshot.Context, exactSnapshot.Context, "Context"),
             Collapsing = LayerSetting(sharedSnapshot.Collapsing, exactSnapshot.Collapsing, "Collapsing"),
-            ToolGraph = exactSnapshot.ToolGraph ?? sharedSnapshot.ToolGraph,
+            ToolGraph = LayerSetting(sharedSnapshot.ToolGraph, exactSnapshot.ToolGraph, "ToolGraph"),
             Compaction = LayerSetting(sharedSnapshot.Compaction, exactSnapshot.Compaction, "Compaction"),
             HandoffCompaction = exactSnapshot.HandoffCompaction ?? sharedSnapshot.HandoffCompaction,
-            Security = SubAgentRuntime.IsDefaultSecurity(exactSnapshot.Security)
-                ? sharedSnapshot.Security
-                : exactSnapshot.Security
+            Security = LayerSetting(sharedSnapshot.Security, exactSnapshot.Security, "Security")
         };
     }
 

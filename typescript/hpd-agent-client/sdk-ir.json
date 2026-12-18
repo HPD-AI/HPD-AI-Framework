@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:93b18aaf4606790f7f51bf50bc462543c4f99141d51f36e7961c87da5877c8bd",
+  "sourceOpenApiSha256": "sha256:416154ab92a8511b919624419999e1751aca20d141c16749cd3368a7e077d072",
   "eventDigest": "65bb3943ffa6c2495b81d28ea510a128829f6449547ca43c710920e1878d5ca8",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
@@ -1942,7 +1942,7 @@
       "componentId": "AIFunctionPermissionDeclaration",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "requiresPermission",
@@ -1975,9 +1975,9 @@
             "name": "source",
             "required": true,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": false
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/PermissionDeclarationSource"
             }
           }
         ],
@@ -2086,117 +2086,18 @@
       }
     },
     {
-      "componentId": "AgentClientInput",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "clientToolHarnesses",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/Inline_AgentClientInput_clientToolHarnesses_Item"
-              }
-            }
-          },
-          {
-            "name": "expandedContainers",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "primitive",
-                "primitive": "string",
-                "nullable": false
-              }
-            }
-          },
-          {
-            "name": "hiddenTools",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "primitive",
-                "primitive": "string",
-                "nullable": false
-              }
-            }
-          },
-          {
-            "name": "context",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/Inline_AgentClientInput_context_Item"
-              }
-            }
-          },
-          {
-            "name": "state",
-            "required": false,
-            "type": {
-              "kind": "any-json",
-              "nullable": true
-            }
-          },
-          {
-            "name": "metadata",
-            "required": false,
-            "type": {
-              "kind": "any-json",
-              "nullable": true
-            }
-          },
-          {
-            "name": "resetClientState",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
       "componentId": "AgentConfig",
       "schema": {
         "kind": "object",
         "nullable": false,
         "properties": [
           {
-            "name": "permissions",
+            "name": "security",
             "required": false,
             "type": {
-              "kind": "union",
+              "kind": "reference",
               "nullable": true,
-              "composition": "oneOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/AgentPermissionsConfig"
-                }
-              ]
+              "reference": "#/components/schemas/AgentSecuritySettings"
             }
           },
           {
@@ -2212,9 +2113,9 @@
             "name": "systemInstructions",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/SystemInstructionsSettings"
             }
           },
           {
@@ -2426,7 +2327,7 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/ToolGraphConfig"
+                  "reference": "#/components/schemas/ToolGraphSettings"
                 }
               ]
             }
@@ -2447,7 +2348,7 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/GoalConfig"
+                  "reference": "#/components/schemas/GoalSettings"
                 }
               ]
             }
@@ -2522,24 +2423,12 @@
             }
           },
           {
-            "name": "toolSelection",
+            "name": "tools",
             "required": false,
             "type": {
-              "kind": "union",
+              "kind": "reference",
               "nullable": true,
-              "composition": "oneOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/ToolSelectionConfig"
-                }
-              ]
+              "reference": "#/components/schemas/AgentToolsSettings"
             }
           },
           {
@@ -2681,12 +2570,12 @@
             }
           },
           {
-            "name": "coalesceDeltas",
+            "name": "streaming",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/StreamingSettings"
             }
           }
         ],
@@ -2712,9 +2601,9 @@
             "name": "systemInstructions",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/SystemInstructionsSettings"
             }
           },
           {
@@ -2868,7 +2757,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/ToolGraphConfig"
+              "reference": "#/components/schemas/ToolGraphSettings"
             }
           },
           {
@@ -2877,7 +2766,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/GoalConfig"
+              "reference": "#/components/schemas/GoalSettings"
             }
           },
           {
@@ -2890,12 +2779,12 @@
             }
           },
           {
-            "name": "permissions",
+            "name": "security",
             "required": false,
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/AgentPermissionsConfig"
+              "reference": "#/components/schemas/AgentSecuritySettings"
             }
           },
           {
@@ -2935,12 +2824,12 @@
             }
           },
           {
-            "name": "toolSelection",
+            "name": "tools",
             "required": false,
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/ToolSelectionConfig"
+              "reference": "#/components/schemas/AgentToolsSettings"
             }
           },
           {
@@ -3034,12 +2923,12 @@
             }
           },
           {
-            "name": "coalesceDeltas",
+            "name": "streaming",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/StreamingSettings"
             }
           },
           {
@@ -3060,7 +2949,7 @@
       }
     },
     {
-      "componentId": "AgentContextRunConfig",
+      "componentId": "AgentContextSettings",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -3069,9 +2958,17 @@
             "name": "properties",
             "required": false,
             "type": {
-              "kind": "object",
+              "kind": "map",
               "nullable": true,
-              "objectModel": true
+              "valueType": {
+                "kind": "any-json",
+                "nullable": false
+              },
+              "objectModel": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           }
         ],
@@ -3371,7 +3268,7 @@
       "componentId": "AgentOperationNotificationPolicy",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "includeInputRequired",
@@ -3465,29 +3362,6 @@
               "nullable": true,
               "annotations": {
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "AgentPermissionsConfig",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "overrides",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/PermissionOverride"
               }
             }
           }
@@ -3689,7 +3563,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/AgentSecurityRunConfig"
+              "reference": "#/components/schemas/AgentSecuritySettings"
             }
           },
           {
@@ -3705,63 +3579,27 @@
             "name": "systemInstructions",
             "required": false,
             "type": {
-              "kind": "union",
+              "kind": "reference",
               "nullable": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/SystemInstructionsRunConfig"
-                }
-              ]
+              "reference": "#/components/schemas/SystemInstructionsSettings"
             }
           },
           {
             "name": "tools",
             "required": false,
             "type": {
-              "kind": "union",
+              "kind": "reference",
               "nullable": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/AgentToolsRunConfig"
-                }
-              ]
+              "reference": "#/components/schemas/AgentToolsSettings"
             }
           },
           {
             "name": "context",
             "required": false,
             "type": {
-              "kind": "union",
+              "kind": "reference",
               "nullable": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/AgentContextRunConfig"
-                }
-              ]
+              "reference": "#/components/schemas/AgentContextSettings"
             }
           },
           {
@@ -3789,21 +3627,9 @@
             "name": "streaming",
             "required": false,
             "type": {
-              "kind": "union",
+              "kind": "reference",
               "nullable": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/StreamingRunConfig"
-                }
-              ]
+              "reference": "#/components/schemas/StreamingSettings"
             }
           },
           {
@@ -3837,21 +3663,9 @@
             "name": "goals",
             "required": false,
             "type": {
-              "kind": "union",
+              "kind": "reference",
               "nullable": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/GoalRunConfig"
-                }
-              ]
+              "reference": "#/components/schemas/GoalSettings"
             }
           },
           {
@@ -3867,21 +3681,9 @@
             "name": "toolGraph",
             "required": false,
             "type": {
-              "kind": "union",
+              "kind": "reference",
               "nullable": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/ToolGraphRunPolicy"
-                }
-              ]
+              "reference": "#/components/schemas/ToolGraphSettings"
             }
           },
           {
@@ -3910,26 +3712,7 @@
       }
     },
     {
-      "componentId": "AgentSandboxRunConfig",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "escape",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "AgentSecurityRunConfig",
+      "componentId": "AgentSecuritySettings",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -3938,9 +3721,16 @@
             "name": "approval",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "reviewProtectedActions",
+                "autoApprove"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -3949,7 +3739,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentSecurityRunConfig_sandbox"
+              "reference": "#/components/schemas/Inline_AgentSecuritySettings_sandbox"
             }
           },
           {
@@ -3961,7 +3751,11 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_AgentSecurityRunConfig_permissionOverrides_Item"
+                "reference": "#/components/schemas/Inline_AgentSecuritySettings_permissionOverrides_Item"
+              },
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
               }
             }
           }
@@ -4022,18 +3816,58 @@
       }
     },
     {
-      "componentId": "AgentToolsRunConfig",
+      "componentId": "AgentToolsSettings",
       "schema": {
         "kind": "object",
         "nullable": false,
         "properties": [
           {
+            "name": "toolMode",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "requiredFunctionName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
             "name": "clientInput",
             "required": false,
             "type": {
-              "kind": "reference",
+              "kind": "union",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentToolsRunConfig_clientInput"
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_AgentToolsSettings_clientInput_anyOf_1"
+                }
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           }
         ],
@@ -5005,7 +4839,7 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_ClientSkillDefinition_references_Item"
+                "reference": "#/components/schemas/ClientSkillReference"
               }
             }
           }
@@ -5077,8 +4911,9 @@
             "name": "parametersSchema",
             "required": true,
             "type": {
-              "kind": "any-json",
-              "nullable": false
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/JsonElement"
             }
           },
           {
@@ -5087,16 +4922,28 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_ClientToolDefinition_defaultPolicy"
+              "reference": "#/components/schemas/ClientToolPolicy"
             }
           },
           {
             "name": "operationContract",
             "required": false,
             "type": {
-              "kind": "reference",
+              "kind": "union",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_ClientToolDefinition_operationContract"
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/ClientToolOperationContract"
+                }
+              ]
             }
           },
           {
@@ -5121,7 +4968,7 @@
       "componentId": "ClientToolOperationContract",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "discriminator",
@@ -5141,7 +4988,7 @@
               "valueType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_ClientToolOperationContract_actions_AdditionalProperty"
+                "reference": "#/components/schemas/ClientToolPolicy"
               },
               "objectModel": true
             }
@@ -5164,9 +5011,21 @@
             "name": "permission",
             "required": false,
             "type": {
-              "kind": "reference",
+              "kind": "union",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_ClientToolPolicy_permission"
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/AIFunctionPermissionDeclaration"
+                }
+              ]
             }
           },
           {
@@ -5209,17 +5068,42 @@
             "name": "invocationModePolicy",
             "required": false,
             "type": {
-              "kind": "any-json",
-              "nullable": true
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/AgentInvocationModePolicy"
+                }
+              ]
             }
           },
           {
             "name": "operationNotification",
             "required": false,
             "type": {
-              "kind": "reference",
+              "kind": "union",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_ClientToolPolicy_operationNotification"
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/AgentOperationNotificationPolicy"
+                }
+              ]
             }
           }
         ],
@@ -6960,64 +6844,6 @@
           "createdAt",
           "sizeBytes",
           "version"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "ContextItem",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "description",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "value",
-            "required": true,
-            "type": {
-              "kind": "any-json",
-              "nullable": false
-            }
-          },
-          {
-            "name": "key",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "effectiveKey",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "valueText",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          }
-        ],
-        "requiredProperties": [
-          "description",
-          "value"
         ],
         "objectModel": true
       }
@@ -8935,10 +8761,10 @@
       }
     },
     {
-      "componentId": "GoalConfig",
+      "componentId": "GoalSettings",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "enabled",
@@ -8946,7 +8772,10 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
             }
           },
           {
@@ -8955,7 +8784,10 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
             }
           },
           {
@@ -8964,10 +8796,9 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+                "x-runSettable": false
               }
             }
           },
@@ -8977,10 +8808,9 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+                "x-runSettable": false
               }
             }
           },
@@ -8990,10 +8820,9 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+                "x-runSettable": false
               }
             }
           },
@@ -9003,120 +8832,9 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/GoalPolicySelectionConfig"
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "GoalPolicyOverrideConfig",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "completion",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
+              "reference": "#/components/schemas/Inline_GoalSettings_policies"
             }
           },
-          {
-            "name": "blocker",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "continuation",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "accounting",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "GoalPolicySelectionConfig",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "completion",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "blocker",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "continuation",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "accounting",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "fork",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "GoalRunConfig",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
           {
             "name": "toolAccess",
             "required": false,
@@ -9127,16 +8845,11 @@
                 "all",
                 "readOnly",
                 "hidden"
-              ]
-            }
-          },
-          {
-            "name": "policies",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_GoalRunConfig_policies"
+              ],
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
+              }
             }
           }
         ],
@@ -42549,716 +42262,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentClientInput_clientToolHarnesses_Item",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "name",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "description",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "tools",
-            "required": true,
-            "type": {
-              "kind": "array",
-              "nullable": false,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item"
-              }
-            }
-          },
-          {
-            "name": "skills",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/Inline_AgentClientInput_clientToolHarnesses_Item_skills_Item"
-              }
-            }
-          },
-          {
-            "name": "functionResult",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "systemPrompt",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "startCollapsed",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true,
-              "annotations": {
-                "default": true
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "description",
-          "name",
-          "tools"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_AgentClientInput_clientToolHarnesses_Item_skills_Item",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "name",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "description",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "instructions",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "reinforcement",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "references",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/Inline_AgentClientInput_clientToolHarnesses_Item_skills_Item_references_Item"
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "description",
-          "instructions",
-          "name"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_AgentClientInput_clientToolHarnesses_Item_skills_Item_references_Item",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "toolName",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "toolsetName",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          }
-        ],
-        "requiredProperties": [
-          "toolName"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "name",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "description",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "parametersSchema",
-            "required": true,
-            "type": {
-              "kind": "any-json",
-              "nullable": false
-            }
-          },
-          {
-            "name": "defaultPolicy",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy"
-            }
-          },
-          {
-            "name": "operationContract",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item_operationContract"
-            }
-          },
-          {
-            "name": "metadata",
-            "required": false,
-            "type": {
-              "kind": "object",
-              "nullable": true,
-              "objectModel": true
-            }
-          }
-        ],
-        "requiredProperties": [
-          "description",
-          "name",
-          "parametersSchema"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "permission",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy_permission"
-            }
-          },
-          {
-            "name": "mutatesState",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "requiresFreshContext",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "destructive",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "idempotent",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "invocationModePolicy",
-            "required": false,
-            "type": {
-              "kind": "any-json",
-              "nullable": true
-            }
-          },
-          {
-            "name": "operationNotification",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy_operationNotification"
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy_operationNotification",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "includeInputRequired",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeProgress",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeTerminal",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "deduplicationKey",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "minimumInterval",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy_permission",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "requiresPermission",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": false
-            }
-          },
-          {
-            "name": "authority",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "policyDescriptorId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "source",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "authority",
-          "requiresPermission",
-          "source"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item_operationContract",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "discriminator",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "actions",
-            "required": true,
-            "type": {
-              "kind": "map",
-              "nullable": false,
-              "valueType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty"
-              },
-              "objectModel": true
-            }
-          }
-        ],
-        "requiredProperties": [
-          "actions",
-          "discriminator"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "permission",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_permission"
-            }
-          },
-          {
-            "name": "mutatesState",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "requiresFreshContext",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "destructive",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "idempotent",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "invocationModePolicy",
-            "required": false,
-            "type": {
-              "kind": "any-json",
-              "nullable": true
-            }
-          },
-          {
-            "name": "operationNotification",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_operationNotification"
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_operationNotification",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "includeInputRequired",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeProgress",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeTerminal",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "deduplicationKey",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "minimumInterval",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_AgentClientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_permission",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "requiresPermission",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": false
-            }
-          },
-          {
-            "name": "authority",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "policyDescriptorId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "source",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "authority",
-          "requiresPermission",
-          "source"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_AgentClientInput_context_Item",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "description",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "value",
-            "required": true,
-            "type": {
-              "kind": "any-json",
-              "nullable": false
-            }
-          },
-          {
-            "name": "key",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "effectiveKey",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "valueText",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          }
-        ],
-        "requiredProperties": [
-          "description",
-          "value"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_AgentSecurityRunConfig_permissionOverrides_Item",
+      "componentId": "Inline_AgentSecuritySettings_permissionOverrides_Item",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -43269,7 +42273,7 @@
             "type": {
               "kind": "reference",
               "nullable": false,
-              "reference": "#/components/schemas/Inline_AgentSecurityRunConfig_permissionOverrides_Item_selector"
+              "reference": "#/components/schemas/Inline_AgentSecuritySettings_permissionOverrides_Item_selector"
             }
           },
           {
@@ -43290,7 +42294,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentSecurityRunConfig_permissionOverrides_Item_selector",
+      "componentId": "Inline_AgentSecuritySettings_permissionOverrides_Item_selector",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -43327,7 +42331,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentSecurityRunConfig_sandbox",
+      "componentId": "Inline_AgentSecuritySettings_sandbox",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -43336,20 +42340,30 @@
             "name": "escape",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "ask",
+                "deny"
+              ],
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
+              }
             }
           }
         ],
-        "objectModel": true
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
       }
     },
     {
-      "componentId": "Inline_AgentToolsRunConfig_clientInput",
+      "componentId": "Inline_AgentToolsSettings_clientInput_anyOf_1",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "clientToolHarnesses",
@@ -43360,7 +42374,7 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item"
+                "reference": "#/components/schemas/Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item"
               }
             }
           },
@@ -43399,7 +42413,7 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_AgentToolsRunConfig_clientInput_context_Item"
+                "reference": "#/components/schemas/Inline_AgentToolsSettings_clientInput_anyOf_1_context_Item"
               }
             }
           },
@@ -43433,7 +42447,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item",
+      "componentId": "Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -43465,7 +42479,7 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item"
+                "reference": "#/components/schemas/Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item"
               }
             }
           },
@@ -43478,7 +42492,7 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_skills_Item"
+                "reference": "#/components/schemas/Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_skills_Item"
               }
             }
           },
@@ -43522,7 +42536,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_skills_Item",
+      "componentId": "Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_skills_Item",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -43572,7 +42586,7 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_skills_Item_references_Item"
+                "reference": "#/components/schemas/Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_skills_Item_references_Item"
               }
             }
           }
@@ -43586,7 +42600,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_skills_Item_references_Item",
+      "componentId": "Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_skills_Item_references_Item",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -43617,7 +42631,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item",
+      "componentId": "Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -43654,7 +42668,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy"
+              "reference": "#/components/schemas/Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy"
             }
           },
           {
@@ -43663,7 +42677,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item_operationContract"
+              "reference": "#/components/schemas/Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract"
             }
           },
           {
@@ -43685,7 +42699,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy",
+      "componentId": "Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -43696,7 +42710,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy_permission"
+              "reference": "#/components/schemas/Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy_permission"
             }
           },
           {
@@ -43749,7 +42763,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy_operationNotification"
+              "reference": "#/components/schemas/Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy_operationNotification"
             }
           }
         ],
@@ -43757,7 +42771,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy_operationNotification",
+      "componentId": "Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy_operationNotification",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -43815,7 +42829,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy_permission",
+      "componentId": "Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy_permission",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -43866,7 +42880,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item_operationContract",
+      "componentId": "Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -43889,7 +42903,7 @@
               "valueType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty"
+                "reference": "#/components/schemas/Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty"
               },
               "objectModel": true
             }
@@ -43903,7 +42917,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty",
+      "componentId": "Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -43914,7 +42928,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_permission"
+              "reference": "#/components/schemas/Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_permission"
             }
           },
           {
@@ -43967,7 +42981,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_operationNotification"
+              "reference": "#/components/schemas/Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_operationNotification"
             }
           }
         ],
@@ -43975,7 +42989,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_operationNotification",
+      "componentId": "Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_operationNotification",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -44033,7 +43047,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentToolsRunConfig_clientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_permission",
+      "componentId": "Inline_AgentToolsSettings_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_permission",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -44084,7 +43098,7 @@
       }
     },
     {
-      "componentId": "Inline_AgentToolsRunConfig_clientInput_context_Item",
+      "componentId": "Inline_AgentToolsSettings_clientInput_anyOf_1_context_Item",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -44137,726 +43151,6 @@
         "requiredProperties": [
           "description",
           "value"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_ClientSkillDefinition_references_Item",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "toolName",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "toolsetName",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          }
-        ],
-        "requiredProperties": [
-          "toolName"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_ClientToolDefinition_defaultPolicy",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "permission",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_ClientToolDefinition_defaultPolicy_permission"
-            }
-          },
-          {
-            "name": "mutatesState",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "requiresFreshContext",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "destructive",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "idempotent",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "invocationModePolicy",
-            "required": false,
-            "type": {
-              "kind": "any-json",
-              "nullable": true
-            }
-          },
-          {
-            "name": "operationNotification",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_ClientToolDefinition_defaultPolicy_operationNotification"
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_ClientToolDefinition_defaultPolicy_operationNotification",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "includeInputRequired",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeProgress",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeTerminal",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "deduplicationKey",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "minimumInterval",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_ClientToolDefinition_defaultPolicy_permission",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "requiresPermission",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": false
-            }
-          },
-          {
-            "name": "authority",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "policyDescriptorId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "source",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "authority",
-          "requiresPermission",
-          "source"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_ClientToolDefinition_operationContract",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "discriminator",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "actions",
-            "required": true,
-            "type": {
-              "kind": "map",
-              "nullable": false,
-              "valueType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/Inline_ClientToolDefinition_operationContract_actions_AdditionalProperty"
-              },
-              "objectModel": true
-            }
-          }
-        ],
-        "requiredProperties": [
-          "actions",
-          "discriminator"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_ClientToolDefinition_operationContract_actions_AdditionalProperty",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "permission",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_ClientToolDefinition_operationContract_actions_AdditionalProperty_permission"
-            }
-          },
-          {
-            "name": "mutatesState",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "requiresFreshContext",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "destructive",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "idempotent",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "invocationModePolicy",
-            "required": false,
-            "type": {
-              "kind": "any-json",
-              "nullable": true
-            }
-          },
-          {
-            "name": "operationNotification",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_ClientToolDefinition_operationContract_actions_AdditionalProperty_operationNotification"
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_ClientToolDefinition_operationContract_actions_AdditionalProperty_operationNotification",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "includeInputRequired",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeProgress",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeTerminal",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "deduplicationKey",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "minimumInterval",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_ClientToolDefinition_operationContract_actions_AdditionalProperty_permission",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "requiresPermission",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": false
-            }
-          },
-          {
-            "name": "authority",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "policyDescriptorId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "source",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "authority",
-          "requiresPermission",
-          "source"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_ClientToolOperationContract_actions_AdditionalProperty",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "permission",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_ClientToolOperationContract_actions_AdditionalProperty_permission"
-            }
-          },
-          {
-            "name": "mutatesState",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "requiresFreshContext",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "destructive",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "idempotent",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "invocationModePolicy",
-            "required": false,
-            "type": {
-              "kind": "any-json",
-              "nullable": true
-            }
-          },
-          {
-            "name": "operationNotification",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_ClientToolOperationContract_actions_AdditionalProperty_operationNotification"
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_ClientToolOperationContract_actions_AdditionalProperty_operationNotification",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "includeInputRequired",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeProgress",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeTerminal",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "deduplicationKey",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "minimumInterval",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_ClientToolOperationContract_actions_AdditionalProperty_permission",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "requiresPermission",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": false
-            }
-          },
-          {
-            "name": "authority",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "policyDescriptorId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "source",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "authority",
-          "requiresPermission",
-          "source"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_ClientToolPolicy_operationNotification",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "includeInputRequired",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeProgress",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeTerminal",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "deduplicationKey",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "minimumInterval",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_ClientToolPolicy_permission",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "requiresPermission",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": false
-            }
-          },
-          {
-            "name": "authority",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "policyDescriptorId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "source",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "authority",
-          "requiresPermission",
-          "source"
         ],
         "objectModel": true
       }
@@ -51424,10 +49718,10 @@
       }
     },
     {
-      "componentId": "Inline_GoalRunConfig_policies",
+      "componentId": "Inline_GoalSettings_policies",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "completion",
@@ -51435,7 +49729,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -51444,7 +49742,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -51453,7 +49755,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -51462,11 +49768,30 @@
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "fork",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
             }
           }
         ],
-        "objectModel": true
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
       }
     },
     {
@@ -159939,43 +158264,6 @@
       }
     },
     {
-      "componentId": "Inline_PermissionOverride_selector",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "functionName",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "action",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "authority",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
       "componentId": "Inline_SubAgentRunConfigCollection_Item",
       "schema": {
         "kind": "object",
@@ -167397,9 +165685,17 @@
             "name": "properties",
             "required": false,
             "type": {
-              "kind": "object",
+              "kind": "map",
               "nullable": true,
-              "objectModel": true
+              "valueType": {
+                "kind": "any-json",
+                "nullable": false
+              },
+              "objectModel": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           }
         ],
@@ -170261,9 +168557,17 @@
             "name": "properties",
             "required": false,
             "type": {
-              "kind": "object",
+              "kind": "map",
               "nullable": true,
-              "objectModel": true
+              "valueType": {
+                "kind": "any-json",
+                "nullable": false
+              },
+              "objectModel": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           }
         ],
@@ -171379,15 +169683,22 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_security",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "approval",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "reviewProtectedActions",
+                "autoApprove"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -171409,6 +169720,10 @@
                 "kind": "reference",
                 "nullable": false,
                 "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_security_permissionOverrides_Item"
+              },
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
               }
             }
           }
@@ -171495,13 +169810,23 @@
             "name": "escape",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "ask",
+                "deny"
+              ],
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
+              }
             }
           }
         ],
-        "objectModel": true
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
       }
     },
     {
@@ -171516,10 +169841,10 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+                "x-combine": "replace",
+                "x-runSettable": true
               }
             }
           },
@@ -171529,10 +169854,10 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+                "x-combine": "replace",
+                "x-runSettable": true
               }
             }
           },
@@ -171542,9 +169867,77 @@
             "type": {
               "kind": "primitive",
               "primitive": "string",
+              "format": "duration",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "countApprovalWaits",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "allowBackground",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "fullSchema",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "includeMathOperators",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "excludedTools",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
               }
             }
           }
@@ -171701,16 +170094,63 @@
         "nullable": true,
         "properties": [
           {
-            "name": "toolAccess",
+            "name": "enabled",
             "required": false,
             "type": {
-              "kind": "enum",
+              "kind": "primitive",
+              "primitive": "boolean",
               "nullable": true,
-              "enumValues": [
-                "all",
-                "readOnly",
-                "hidden"
-              ]
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "allowModelCreatedGoals",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "maximumObjectiveLength",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "requiredConsecutiveBlockerExecutions",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "maximumConsecutiveNoProgressExecutions",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
             }
           },
           {
@@ -171721,6 +170161,23 @@
               "nullable": true,
               "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_goals_policies"
             }
+          },
+          {
+            "name": "toolAccess",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "all",
+                "readOnly",
+                "hidden"
+              ],
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
+              }
+            }
           }
         ],
         "objectModel": true
@@ -171730,7 +170187,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_goals_policies",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "completion",
@@ -171738,7 +170195,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -171747,7 +170208,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -171756,7 +170221,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -171765,11 +170234,30 @@
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "fork",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
             }
           }
         ],
-        "objectModel": true
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
       }
     },
     {
@@ -173541,15 +172029,22 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_security",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "approval",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "reviewProtectedActions",
+                "autoApprove"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -173571,6 +172066,10 @@
                 "kind": "reference",
                 "nullable": false,
                 "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_security_permissionOverrides_Item"
+              },
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
               }
             }
           }
@@ -173657,13 +172156,23 @@
             "name": "escape",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "ask",
+                "deny"
+              ],
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
+              }
             }
           }
         ],
-        "objectModel": true
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
       }
     },
     {
@@ -173678,7 +172187,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           }
         ],
@@ -173768,12 +172281,16 @@
         "nullable": true,
         "properties": [
           {
-            "name": "override",
+            "name": "text",
             "required": false,
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -173782,7 +172299,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           }
         ],
@@ -173898,10 +172419,10 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+                "x-combine": "replace",
+                "x-runSettable": true
               }
             }
           },
@@ -173911,10 +172432,10 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+                "x-combine": "replace",
+                "x-runSettable": true
               }
             }
           },
@@ -173924,9 +172445,77 @@
             "type": {
               "kind": "primitive",
               "primitive": "string",
+              "format": "duration",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "countApprovalWaits",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "allowBackground",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "fullSchema",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "includeMathOperators",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "excludedTools",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
               }
             }
           }
@@ -174083,12 +172672,52 @@
         "nullable": true,
         "properties": [
           {
+            "name": "toolMode",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "requiredFunctionName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
             "name": "clientInput",
             "required": false,
             "type": {
-              "kind": "reference",
+              "kind": "union",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput"
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1"
+                }
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           }
         ],
@@ -174096,10 +172725,10 @@
       }
     },
     {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput",
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "clientToolHarnesses",
@@ -174110,7 +172739,7 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item"
+                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item"
               }
             }
           },
@@ -174149,7 +172778,7 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_context_Item"
+                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_context_Item"
               }
             }
           },
@@ -174183,7 +172812,7 @@
       }
     },
     {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item",
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -174215,7 +172844,7 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item"
+                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item"
               }
             }
           },
@@ -174228,7 +172857,7 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_skills_Item"
+                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_skills_Item"
               }
             }
           },
@@ -174272,7 +172901,7 @@
       }
     },
     {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_skills_Item",
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_skills_Item",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -174322,7 +172951,7 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_skills_Item_references_Item"
+                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_skills_Item_references_Item"
               }
             }
           }
@@ -174336,7 +172965,7 @@
       }
     },
     {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_skills_Item_references_Item",
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_skills_Item_references_Item",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -174367,7 +172996,7 @@
       }
     },
     {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item",
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -174404,7 +173033,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy"
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy"
             }
           },
           {
@@ -174413,7 +173042,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item_operationContract"
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract"
             }
           },
           {
@@ -174435,7 +173064,7 @@
       }
     },
     {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy",
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -174446,7 +173075,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy_permission"
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy_permission"
             }
           },
           {
@@ -174499,7 +173128,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy_operationNotification"
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy_operationNotification"
             }
           }
         ],
@@ -174507,7 +173136,7 @@
       }
     },
     {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy_operationNotification",
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy_operationNotification",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -174565,7 +173194,7 @@
       }
     },
     {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item_defaultPolicy_permission",
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy_permission",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -174616,7 +173245,7 @@
       }
     },
     {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item_operationContract",
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -174639,7 +173268,7 @@
               "valueType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty"
+                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty"
               },
               "objectModel": true
             }
@@ -174653,7 +173282,7 @@
       }
     },
     {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty",
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -174664,7 +173293,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_permission"
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_permission"
             }
           },
           {
@@ -174717,7 +173346,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_operationNotification"
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_operationNotification"
             }
           }
         ],
@@ -174725,7 +173354,7 @@
       }
     },
     {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_operationNotification",
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_operationNotification",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -174783,7 +173412,7 @@
       }
     },
     {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_permission",
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_permission",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -174834,7 +173463,7 @@
       }
     },
     {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_context_Item",
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_tools_clientInput_anyOf_1_context_Item",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -175991,568 +174620,6 @@
         "annotations": {
           "x-runSettable": true
         }
-      }
-    },
-    {
-      "componentId": "Inline_clientToolHarnessDefinition_skills_Item",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "name",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "description",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "instructions",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "reinforcement",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "references",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/Inline_clientToolHarnessDefinition_skills_Item_references_Item"
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "description",
-          "instructions",
-          "name"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_clientToolHarnessDefinition_skills_Item_references_Item",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "toolName",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "toolsetName",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          }
-        ],
-        "requiredProperties": [
-          "toolName"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_clientToolHarnessDefinition_tools_Item",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "name",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "description",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "parametersSchema",
-            "required": true,
-            "type": {
-              "kind": "any-json",
-              "nullable": false
-            }
-          },
-          {
-            "name": "defaultPolicy",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_clientToolHarnessDefinition_tools_Item_defaultPolicy"
-            }
-          },
-          {
-            "name": "operationContract",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_clientToolHarnessDefinition_tools_Item_operationContract"
-            }
-          },
-          {
-            "name": "metadata",
-            "required": false,
-            "type": {
-              "kind": "object",
-              "nullable": true,
-              "objectModel": true
-            }
-          }
-        ],
-        "requiredProperties": [
-          "description",
-          "name",
-          "parametersSchema"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_clientToolHarnessDefinition_tools_Item_defaultPolicy",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "permission",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_clientToolHarnessDefinition_tools_Item_defaultPolicy_permission"
-            }
-          },
-          {
-            "name": "mutatesState",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "requiresFreshContext",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "destructive",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "idempotent",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "invocationModePolicy",
-            "required": false,
-            "type": {
-              "kind": "any-json",
-              "nullable": true
-            }
-          },
-          {
-            "name": "operationNotification",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_clientToolHarnessDefinition_tools_Item_defaultPolicy_operationNotification"
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_clientToolHarnessDefinition_tools_Item_defaultPolicy_operationNotification",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "includeInputRequired",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeProgress",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeTerminal",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "deduplicationKey",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "minimumInterval",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_clientToolHarnessDefinition_tools_Item_defaultPolicy_permission",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "requiresPermission",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": false
-            }
-          },
-          {
-            "name": "authority",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "policyDescriptorId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "source",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "authority",
-          "requiresPermission",
-          "source"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_clientToolHarnessDefinition_tools_Item_operationContract",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "discriminator",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "actions",
-            "required": true,
-            "type": {
-              "kind": "map",
-              "nullable": false,
-              "valueType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/Inline_clientToolHarnessDefinition_tools_Item_operationContract_actions_AdditionalProperty"
-              },
-              "objectModel": true
-            }
-          }
-        ],
-        "requiredProperties": [
-          "actions",
-          "discriminator"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_clientToolHarnessDefinition_tools_Item_operationContract_actions_AdditionalProperty",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "permission",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_clientToolHarnessDefinition_tools_Item_operationContract_actions_AdditionalProperty_permission"
-            }
-          },
-          {
-            "name": "mutatesState",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "requiresFreshContext",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "destructive",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "idempotent",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "invocationModePolicy",
-            "required": false,
-            "type": {
-              "kind": "any-json",
-              "nullable": true
-            }
-          },
-          {
-            "name": "operationNotification",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_clientToolHarnessDefinition_tools_Item_operationContract_actions_AdditionalProperty_operationNotification"
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_clientToolHarnessDefinition_tools_Item_operationContract_actions_AdditionalProperty_operationNotification",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "includeInputRequired",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeProgress",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "includeTerminal",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "deduplicationKey",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "minimumInterval",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_clientToolHarnessDefinition_tools_Item_operationContract_actions_AdditionalProperty_permission",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "requiresPermission",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": false
-            }
-          },
-          {
-            "name": "authority",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "policyDescriptorId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "source",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "authority",
-          "requiresPermission",
-          "source"
-        ],
-        "objectModel": true
       }
     },
     {
@@ -183727,72 +181794,11 @@
       }
     },
     {
-      "componentId": "PermissionOverride",
+      "componentId": "PermissionDeclarationSource",
       "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "selector",
-            "required": true,
-            "type": {
-              "kind": "reference",
-              "nullable": false,
-              "reference": "#/components/schemas/Inline_PermissionOverride_selector"
-            }
-          },
-          {
-            "name": "requiresPermission",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "requiresPermission",
-          "selector"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "PermissionOverrideSelector",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "functionName",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "action",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "authority",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          }
-        ],
-        "objectModel": true
+        "kind": "primitive",
+        "primitive": "integer",
+        "nullable": false
       }
     },
     {
@@ -186767,7 +184773,7 @@
       }
     },
     {
-      "componentId": "StreamingRunConfig",
+      "componentId": "StreamingSettings",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -186778,7 +184784,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           }
         ],
@@ -187103,25 +185113,22 @@
       }
     },
     {
-      "componentId": "System.Object",
-      "schema": {
-        "kind": "any-json",
-        "nullable": false
-      }
-    },
-    {
-      "componentId": "SystemInstructionsRunConfig",
+      "componentId": "SystemInstructionsSettings",
       "schema": {
         "kind": "object",
         "nullable": false,
         "properties": [
           {
-            "name": "override",
+            "name": "text",
             "required": false,
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -187130,7 +185137,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           }
         ],
@@ -188787,10 +186798,10 @@
       }
     },
     {
-      "componentId": "ToolGraphConfig",
+      "componentId": "ToolGraphSettings",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "maxSteps",
@@ -188798,10 +186809,10 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+                "x-combine": "replace",
+                "x-runSettable": true
               }
             }
           },
@@ -188811,10 +186822,10 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+                "x-combine": "replace",
+                "x-runSettable": true
               }
             }
           },
@@ -188824,9 +186835,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "string",
+              "format": "duration",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+                "x-combine": "replace",
+                "x-runSettable": true
               }
             }
           },
@@ -188836,7 +186849,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -188845,7 +186862,10 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
             }
           },
           {
@@ -188854,7 +186874,10 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
             }
           },
           {
@@ -188863,7 +186886,10 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
             }
           },
           {
@@ -188876,54 +186902,10 @@
                 "kind": "primitive",
                 "primitive": "string",
                 "nullable": false
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "ToolGraphRunPolicy",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "maxSteps",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
+              },
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "maxConcurrency",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "timeout",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+                "x-combine": "narrow",
+                "x-runSettable": true
               }
             }
           }
@@ -189313,34 +187295,6 @@
               "annotations": {
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "ToolSelectionConfig",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "toolMode",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "requiredFunctionName",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
             }
           }
         ],
@@ -189999,7 +187953,7 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_clientToolHarnessDefinition_tools_Item"
+                "reference": "#/components/schemas/ClientToolDefinition"
               }
             }
           },
@@ -190012,7 +187966,7 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_clientToolHarnessDefinition_skills_Item"
+                "reference": "#/components/schemas/ClientSkillDefinition"
               }
             }
           },

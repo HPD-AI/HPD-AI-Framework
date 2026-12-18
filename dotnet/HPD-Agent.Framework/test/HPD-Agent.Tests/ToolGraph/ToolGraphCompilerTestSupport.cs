@@ -67,9 +67,9 @@ internal static class ToolGraphCompilerHarness
     }
 
     /// <summary>Checks the plan (it must be valid) and compiles it.</summary>
-    public static ToolGraphCompilation Compile(string steps, string tail = "", ToolGraphConfig? config = null)
+    public static ToolGraphCompilation Compile(string steps, string tail = "", ToolGraphSettings? config = null)
     {
-        config ??= new ToolGraphConfig();
+        config ??= new ToolGraphSettings();
         var plan = Plan(steps, tail);
         var errors = ToolGraphPlanChecker.Check(plan, ToolGraphCompilerCatalog.Instance, config, ToolGraphPlanChecker.DefaultExcluded);
         Assert.True(errors.Count == 0, "The plan does not check: " + string.Join("; ", errors.Select(static e => $"{e.Path}: {e.Message}")));

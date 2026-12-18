@@ -105,10 +105,9 @@ public sealed class GoalContractTests
     public void ConfigHelperMutatesOnlyTheAuthoritativeObject()
     {
         var definition = new AgentConfig();
-        definition.WithGoals(config => config.MaximumObjectiveLength = 512);
+        definition.WithGoals(config => config with { MaximumObjectiveLength = 512 });
+        definition.WithGoals(value => value with { AllowModelCreatedGoals = false });
         var config = definition.Goals;
-        definition.WithGoals(value => value.AllowModelCreatedGoals = false);
-        Assert.Same(config, definition.Goals);
         Assert.Equal(512, config!.MaximumObjectiveLength);
         Assert.False(config.AllowModelCreatedGoals);
         // Writing the definition adds no middleware anywhere: the Goal middleware is derived when an agent is built.
@@ -128,7 +127,7 @@ public sealed class GoalContractTests
         var composition = ProviderComposition.Create([]);
         var restoredRun = HpdAgentConfigSerializer.DeserializeRunConfig(HpdAgentConfigSerializer.Serialize(run, composition, format), composition, format)!;
         Assert.Equal(GoalToolAccess.ReadOnly, restoredRun.Goals!.ToolAccess);
-        Assert.Null(restoredRun.Goals.Policies!.Completion);
+        Assert.Equal("default", restoredRun.Goals.Policies.Completion);   // not written by the run: the member keeps its default
         Assert.Equal("strict", restoredRun.Goals.Policies.Blocker);
     }
 
@@ -137,8 +136,7 @@ public sealed class GoalContractTests
     {
         var source = new AgentRunConfig { Goals = new() { ToolAccess = GoalToolAccess.ReadOnly, Policies = new() { Completion = "verified" } } };
         var snapshot = AgentRunConfigSnapshot.Capture(source, null)!;
-        source.Goals.ToolAccess = GoalToolAccess.All;
-        source.Goals.Policies!.Completion = "other";
+        source.Goals = new GoalSettings { ToolAccess = GoalToolAccess.All, Policies = new() { Completion = "other" } };
         Assert.Equal(GoalToolAccess.ReadOnly, snapshot.Goals!.ToolAccess);
         Assert.Equal("verified", snapshot.Goals.Policies!.Completion);
         Assert.Contains(nameof(AgentRunConfig.Goals), AgentRunConfigSnapshot.CapturedPropertyNames);
@@ -178,7 +176,7 @@ public sealed class GoalContractTests
         }
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize(
             "{\"action\":\"replaceEverything\"}", GoalJsonContext.Default.GoalAction));
-        var configJson = JsonSerializer.Serialize(new GoalRunConfig { ToolAccess = GoalToolAccess.ReadOnly }, GoalJsonContext.Default.GoalRunConfig);
+        var configJson = JsonSerializer.Serialize(new GoalSettings { ToolAccess = GoalToolAccess.ReadOnly }, GoalJsonContext.Default.GoalSettings);
         Assert.Contains("\"toolAccess\":\"readOnly\"", configJson);
     }
 

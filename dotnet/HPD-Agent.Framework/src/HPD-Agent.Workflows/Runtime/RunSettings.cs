@@ -175,28 +175,10 @@ internal sealed record WorkflowRunSettings(
         AgentRunConfig? node,
         IReadOnlyList<NodeRunSettings> entries)
     {
-        var defaults = AgentRunConfig.Layer(workflow, node);
+        // The security section is layered like every other: an entry's approval policy wins, but it can never lift a sandbox denial
+        // or drop the permission decisions beneath it (the entry must state them again), or the layering is refused.
         var overrides = AgentRunConfig.Layer([.. entries.Select(entry => entry.Config)]);
         var config = AgentRunConfig.Layer(workflow, node, overrides);
-        var security = defaults.Security;
-        foreach (var entry in entries)
-        {
-            // Every entry that assigns security merges, auto-approval included: an entry's approval policy wins, but
-            // it never lifts a sandbox denial or drops the permission overrides beneath it.
-            if (!entry.Config.SecurityAssigned)
-                continue;
-
-            var next = entry.Config.Security;
-            security = next with
-            {
-                Sandbox = security.Sandbox.Escape == AgentSandboxEscapePolicy.Deny ? security.Sandbox : next.Sandbox,
-                PermissionOverrides = next.PermissionOverrides is { Count: > 0 } permissions
-                    ? [.. (security.PermissionOverrides ?? []), .. permissions]
-                    : security.PermissionOverrides
-            };
-            config.Security = security;
-        }
-
         return config;
     }
 }

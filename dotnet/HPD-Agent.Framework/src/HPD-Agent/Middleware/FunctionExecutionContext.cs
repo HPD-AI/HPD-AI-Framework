@@ -374,6 +374,13 @@ public sealed partial class FunctionExecutionContext : IConfigContext
             ? clients.GetModelAsync(family, modelName, cancellationToken)
             : ValueTask.FromResult<HPD.Agent.Providers.ModelDescriptor?>(null);
     internal AgentConfig? ParentConfig => _parentConfig;
+
+    /// <summary>
+    /// Gets the security controls in force for this call: the calling agent's <see cref="AgentConfig.Security"/> layered with the run's
+    /// <see cref="AgentRunConfig.Security"/> and its resets. Read this, not <see cref="RunConfig"/>, to learn what the call may do.
+    /// </summary>
+    public AgentSecuritySettings EffectiveSecurity => RunSections.Security.Resolve(_parentConfig?.Security, RunConfig);
+
     internal Providers.ProviderComposition? ProviderComposition => _providerComposition;
     internal ToolHarnessExecutionScope? ToolHarnessExecutionScope => _toolHarnessExecutionScope;
 

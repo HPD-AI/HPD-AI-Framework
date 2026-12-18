@@ -21,7 +21,8 @@ public sealed class AgentConfigSerializationTests
         var path = Path.Combine(Path.GetTempPath(), $"hpd-agent-config-{Guid.NewGuid():N}.yaml");
         File.WriteAllText(path, """
         name: YAML Agent
-        systemInstructions: Answer carefully.
+        systemInstructions:
+          text: Answer carefully.
         maxAgenticIterations: 4
         """);
 
@@ -31,7 +32,7 @@ public sealed class AgentConfigSerializationTests
 
             config.Should().NotBeNull();
             config!.Name.Should().Be("YAML Agent");
-            config.SystemInstructions.Should().Be("Answer carefully.");
+            config.SystemInstructions.Text.Should().Be("Answer carefully.");
             config.MaxAgenticIterations.Should().Be(4);
         }
         finally
@@ -75,7 +76,8 @@ public sealed class AgentConfigSerializationTests
         var path = Path.Combine(Path.GetTempPath(), $"hpd-agent-builder-{Guid.NewGuid():N}.yaml");
         File.WriteAllText(path, """
         name: Builder YAML Agent
-        systemInstructions: Build from the obvious API.
+        systemInstructions:
+          text: Build from the obvious API.
         maxAgenticIterations: 3
         """);
 
@@ -84,7 +86,7 @@ public sealed class AgentConfigSerializationTests
             var loaded = HpdAgentConfigSerializer.ReadFileWithSource(path)!;
 
             loaded.Config.Name.Should().Be("Builder YAML Agent");
-            loaded.Config.SystemInstructions.Should().Be("Build from the obvious API.");
+            loaded.Config.SystemInstructions.Text.Should().Be("Build from the obvious API.");
             loaded.Config.MaxAgenticIterations.Should().Be(3);
             loaded.SourceDirectory.Should().Be(Path.GetDirectoryName(Path.GetFullPath(path)));
         }
@@ -106,7 +108,7 @@ public sealed class AgentConfigSerializationTests
         var yaml = HpdAgentConfigSerializer.Serialize(config, HpdConfigFormat.Yaml);
 
         yaml.Should().Contain("name: Exported Agent");
-        yaml.Should().Contain("systemInstructions: Export me.");
+        yaml.Should().Contain("text: Export me.");
     }
 
     [Theory]
@@ -176,7 +178,7 @@ public sealed class AgentConfigSerializationTests
         var json = """
         {
           "name": "Strict Agent",
-          "systemInstructions": "No stale config.",
+          "systemInstructions": { "text": "No stale config." },
           "oldProvider": "openai"
         }
         """;

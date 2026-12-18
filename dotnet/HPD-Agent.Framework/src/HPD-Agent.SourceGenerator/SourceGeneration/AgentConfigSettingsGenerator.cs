@@ -30,7 +30,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor TooManyMembers = new("HPDCFG014", "Too many [AgentConfig] members",
         "'{0}' declares {1} settings; presence tracking supports at most 64", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor UnsupportedType = new("HPDCFG015", "Unsupported [AgentConfig] member type",
-        "'{0}' has type '{1}', which a settings record cannot read from JSON; use a bool, number, string, enum, TimeSpan, a nullable of those, ImmutableArray<T> of one, ImmutableDictionary<string, string>?, a sealed record marked [SettingsValue] (a whole value), a sealed record marked [SettingsJson], or a sealed record marked [AgentConfig] (a nested group)", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
+        "'{0}' has type '{1}', which a settings record cannot read from JSON; use a bool, number, string, enum, TimeSpan, a nullable of those, ImmutableArray<T> of one, ImmutableDictionary<string, string>? or ImmutableDictionary<string, object>?, ImmutableArray<T> of a sealed record marked [SettingsJson], a sealed record marked [SettingsValue] (a whole value), a sealed record marked [SettingsJson], or a sealed record marked [AgentConfig] (a nested group)", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
 
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -100,7 +100,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         public override int GetHashCode() => HintName.GetHashCode() ^ (Source?.GetHashCode() ?? 0);
     }
 
-    private enum Kind { Value, List, Enum, Group, Map, Local }
+    private enum Kind { Value, List, Enum, Group, Map, ObjectMap, Local }
 
     private sealed class Member
     {
@@ -305,6 +305,8 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
             var item = list.TypeArguments[0];
             if (item.NullableAnnotation == NullableAnnotation.Annotated || item is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }) return null;
             var codec = ScalarCodec(item);
+            // A list may also hold [SettingsJson] records (a list of permission decisions); each item is read and written by System.Text.Json.
+            if (codec is null && IsSettingsJson(item)) codec = $"global::HPD.Agent.SettingsCodecs.Json<{item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>()";
             if (codec is null) return null;
             member.Kind = Kind.List; member.TypeText = member.PropertyType; member.ItemTypeText = item.ToDisplayString(TypeFormat); member.Codec = codec;
             return member;
@@ -313,6 +315,13 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         {
             member.Kind = Kind.Group; member.GroupType = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             member.GroupRun = GroupHasRun((INamedTypeSymbol)type); member.TypeText = member.PropertyType;
+            return member;
+        }
+        if (type is INamedTypeSymbol { OriginalDefinition: { Name: "ImmutableDictionary", ContainingNamespace: { Name: "Immutable" } }, TypeArguments.Length: 2 } objectMap
+            && objectMap.TypeArguments[0].SpecialType == SpecialType.System_String && objectMap.TypeArguments[1].SpecialType == SpecialType.System_Object)
+        {
+            if (type.NullableAnnotation != NullableAnnotation.Annotated) return null;
+            member.Kind = Kind.ObjectMap; member.Nullable = true; member.TypeText = member.PropertyType;
             return member;
         }
         if (type is INamedTypeSymbol { OriginalDefinition: { Name: "ImmutableDictionary", ContainingNamespace: { Name: "Immutable" } }, TypeArguments.Length: 2 } map
@@ -400,6 +409,8 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
                     call = $"global::HPD.Agent.SettingsMember.Local<{self}, {m.TypeText}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {(m.Nullable ? "true" : "false")}, {get}, {set}, {clear}, {isSet})"; break;
                 case Kind.Map:
                     call = $"global::HPD.Agent.SettingsMember.Map<{self}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {get}, {set}, {clear}, {isSet})"; break;
+                case Kind.ObjectMap:
+                    call = $"global::HPD.Agent.SettingsMember.ObjectMap<{self}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {get}, {set}, {clear}, {isSet})"; break;
                 case Kind.List:
                     call = $"global::HPD.Agent.SettingsMember.List<{self}, {m.ItemTypeText}>(\"{m.Camel}\", \"{m.Name}\", {run}, {combine}, {bit}, {get}, {set}, {clear}, {isSet}, {m.Codec})"; break;
                 case Kind.Enum:

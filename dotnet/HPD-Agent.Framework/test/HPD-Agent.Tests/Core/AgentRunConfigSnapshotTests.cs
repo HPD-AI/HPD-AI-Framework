@@ -83,9 +83,9 @@ public sealed class AgentRunConfigSnapshotTests
                     StopSequences = ["stop"]
                 }
             },
-            Context = new AgentContextRunConfig
+            Context = new AgentContextSettings
             {
-                Properties = new Dictionary<string, object> { ["opaque"] = opaque },
+                Properties = System.Collections.Immutable.ImmutableDictionary.CreateRange(new Dictionary<string, object> { ["opaque"] = opaque }),
                 SharedProperties = new HashSet<string> { "opaque" }
             },
             StructuredOutput = new StructuredOutputOptions { UnionTypes = [typeof(string)] },

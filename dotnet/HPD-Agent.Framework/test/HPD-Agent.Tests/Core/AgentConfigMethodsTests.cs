@@ -39,7 +39,7 @@ public sealed class AgentConfigMethodsTests
             .WithCompaction(compaction => compaction with { Automatic = null })
             .WithParentCommunication()
             .WithUserQuestions()
-            .WithGoals(goals => goals.Enabled = true)
+            .WithGoals(goals => goals with { Enabled = true })
             .WithPlanMode()
             .WithProvider("test", "test-model")
             .WithImageHandling(new ImageMiddlewareOptions())
@@ -55,7 +55,7 @@ public sealed class AgentConfigMethodsTests
             .WithCompaction(compaction => compaction with { Automatic = null })
             .WithParentCommunication()
             .WithUserQuestions()
-            .WithGoals(goals => goals.Enabled = true)
+            .WithGoals(goals => goals with { Enabled = true })
             .WithPlanMode()
             .WithProvider("test", "test-model")
             .WithImageHandling(new ImageMiddlewareOptions())
@@ -124,7 +124,7 @@ public sealed class AgentConfigMethodsTests
             .ClearPermissionOverride("Temporary");
 
         AssertSamePortablePart(builder, config);
-        Assert.Equal(2, config.Permissions!.Overrides.Count);
+        Assert.Equal(2, config.Security.PermissionOverrides.Length);
     }
 
     [Fact]

@@ -63,11 +63,19 @@ public class AgentConfig
     [JsonIgnore]
     internal object? McpOptions { get; set; }
 
-    /// <summary>Permission decisions that belong to this agent.</summary>
-    public AgentPermissionsConfig? Permissions { get; set; }
+    /// <summary>
+    /// Security controls of this agent: the approval policy, the sandbox escape policy and its per-function permission decisions. A run
+    /// changes them through <see cref="AgentRunConfig.Security"/>, and can only narrow the escape policy and the permission decisions.
+    /// </summary>
+    public AgentSecuritySettings Security { get; set; } = new();
 
     public string Name { get; set; } = "HPD-Agent";
-    public string SystemInstructions { get; set; } = "You are a helpful assistant.";
+
+    /// <summary>
+    /// The system instructions of this agent. A string converts implicitly (<c>SystemInstructions = "You are..."</c>); a run replaces them or
+    /// appends to them through <see cref="AgentRunConfig.SystemInstructions"/>.
+    /// </summary>
+    public SystemInstructionsSettings SystemInstructions { get; set; } = new();
 
     /// <summary>
     /// Maximum number of turns the agent can take to call functions before the turn ends.
@@ -166,10 +174,10 @@ public class AgentConfig
     /// <summary>
     /// Configuration for ToolGraph plans. Null means the agent does not use ToolGraph.
     /// </summary>
-    public ToolGraphConfig? ToolGraph { get; set; }
+    public ToolGraphSettings? ToolGraph { get; set; }
 
     /// <summary>Optional persistent Goal capability and default policies.</summary>
-    public Goals.GoalConfig? Goals { get; set; }
+    public Goals.GoalSettings? Goals { get; set; }
 
     /// <summary>Optional plan mode: plan-tracking tools and plan instructions for this agent.</summary>
     public Planning.PlanModeConfig? PlanMode { get; set; }
@@ -201,9 +209,10 @@ public class AgentConfig
     public AgentMessagesConfig Messages { get; set; } = new();
 
     /// <summary>
-    /// Configuration for tool selection behavior (how the LLM chooses which tools to use).
+    /// Tool settings of this agent: how the LLM chooses which tools to use (<see cref="AgentToolsSettings.ToolMode"/>). A run changes the
+    /// client tools and in-code tool mode through <see cref="AgentRunConfig.Tools"/>.
     /// </summary>
-    public ToolSelectionConfig? ToolSelection { get; set; }
+    public AgentToolsSettings Tools { get; set; } = new();
 
     /// <summary>
     /// Configuration for harness collapsing, which organizes functions hierarchically to reduce token usage.
@@ -340,34 +349,11 @@ public class AgentConfig
     }
 
     /// <summary>
-    /// When true, coalesces streaming text and reasoning deltas into single complete events.
-    /// - Without: Emits multiple TextDeltaEvent for each chunk ("Hello", " ", "world")
-    /// - With: Emits single TextDeltaEvent with complete text ("Hello world")
-    /// Reduces event count and simplifies processing at the cost of increased latency.
-    /// Can be overridden per-run via AgentRunConfig.CoalesceDeltas.
-    /// Default: false (immediate streaming for progressive rendering)
+    /// Streaming behavior of this agent. <see cref="StreamingSettings.CoalesceDeltas"/> coalesces streaming text and reasoning deltas into
+    /// single complete events (reduces event count at the cost of latency). A run changes it through <see cref="AgentRunConfig.Streaming"/>.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <b>Trade-offs:</b>
-    /// - false (default): Lower latency, progressive rendering - events stream as they arrive
-    /// - true: Higher latency, complete events - all deltas buffered until completion
-    /// </para>
-    /// <para>
-    /// <b>When to enable:</b>
-    /// - UIs that prefer complete responses over progressive rendering
-    /// - Testing scenarios where complete text is easier to assert
-    /// - Batch processing where event count matters more than latency
-    /// - Logging/analytics where complete messages are cleaner
-    /// </para>
-    /// <para>
-    /// <b>What gets coalesced:</b>
-    /// - Text deltas: Multiple TextDeltaEvent → Single complete TextDeltaEvent
-    /// - Reasoning deltas: Multiple ReasoningDeltaEvent → Single complete ReasoningDeltaEvent
-    /// - Tool calls, message boundaries, and other events are unaffected
-    /// </para>
-    /// </remarks>
-    public bool CoalesceDeltas { get; set; } = false;
+    public StreamingSettings Streaming { get; set; } = new();
+
 
 }
 
@@ -787,25 +773,6 @@ public class AgenticLoopConfig
     /// </para>
     /// </remarks>
     public bool TerminateOnUnknownCalls { get; set; } = false;
-}
-
-/// <summary>
-/// Configuration for tool selection behavior.
-/// FFI-friendly: Uses primitives (strings) instead of complex types for cross-language compatibility.
-/// </summary>
-public class ToolSelectionConfig
-{
-    /// <summary>
-    /// Tool selection mode: "Auto" (LLM decides), "None" (no tools), "RequireAny" (must call at least one), or "RequireSpecific" (must call the named function).
-    /// Default is "Auto".
-    /// </summary>
-    public string ToolMode { get; set; } = "Auto";
-
-    /// <summary>
-    /// Required function name when ToolMode = "RequireSpecific".
-    /// Ignored for other modes.
-    /// </summary>
-    public string? RequiredFunctionName { get; set; }
 }
 
 /// <summary>

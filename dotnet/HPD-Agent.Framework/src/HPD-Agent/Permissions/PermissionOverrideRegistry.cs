@@ -2,17 +2,18 @@ namespace HPD.Agent.Permissions;
 
 /// <summary>
 /// Resolves and validates permission overrides: an agent definition's
-/// (<see cref="AgentConfig.Permissions"/>) and a run's (<see cref="AgentSecurityRunConfig.PermissionOverrides"/>).
+/// (<see cref="AgentConfig.Security"/>) and a run's (<see cref="AgentRunConfig.Security"/>).
 /// </summary>
 internal static class PermissionOverrideRegistry
 {
-    /// <summary>Gets the most specific override matching <paramref name="call"/>, or null when none matches.</summary>
-    internal static bool? Resolve(IEnumerable<PermissionOverride>? overrides, PermissionOverrideSelector call)
-    {
-        var match = overrides?.Where(value => value.Selector.Matches(call))
+    /// <summary>Gets the most specific override matching <paramref name="call"/>, or null when none matches. A later entry wins a tie.</summary>
+    internal static PermissionOverride? ResolveMatch(IEnumerable<PermissionOverride>? overrides, PermissionOverrideSelector call)
+        => overrides?.Where(value => value.Selector.Matches(call))
             .OrderBy(value => value.Selector.Specificity).LastOrDefault();
-        return match?.RequiresPermission;
-    }
+
+    /// <summary>Gets the decision of the most specific override matching <paramref name="call"/>, or null when none matches.</summary>
+    internal static bool? Resolve(IEnumerable<PermissionOverride>? overrides, PermissionOverrideSelector call)
+        => ResolveMatch(overrides, call)?.RequiresPermission;
 
     /// <summary>Throws when an override selects no function, action, or authority the agent declares.</summary>
     internal static void ValidateFunctions(
@@ -60,4 +61,5 @@ public sealed record PermissionOverrideSelector(string? FunctionName = null, str
 }
 
 /// <summary>Pairs one typed override selector with its required/not-required decision.</summary>
+[SettingsJson]
 public sealed record PermissionOverride(PermissionOverrideSelector Selector, bool RequiresPermission);

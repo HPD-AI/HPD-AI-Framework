@@ -287,7 +287,7 @@ public class PlanModeTests
 
         // Simulate the RunConfig being reused / instructions already present
         var ctx2 = CreateContext();
-        ctx2.RunConfig.SystemInstructions = new SystemInstructionsRunConfig { Append = ctx1.RunConfig.SystemInstructions?.Append };
+        ctx2.RunConfig.SystemInstructions = new SystemInstructionsSettings { Append = ctx1.RunConfig.SystemInstructions?.Append };
         await middleware.BeforeMessageTurnAsync(ctx2, CancellationToken.None);
 
         // [PLAN MODE ENABLED] marker should appear exactly once

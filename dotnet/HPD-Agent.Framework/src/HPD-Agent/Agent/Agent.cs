@@ -492,7 +492,7 @@ internal sealed partial class Agent : IAsyncDisposable
 
         // Plan mode instructions now injected by AgentPlanAgentMiddleware (middleware-based)
         _messageProcessor = new MessageProcessor(
-            config.SystemInstructions, // Use base instructions; middleware adds plan mode guidance
+            config.SystemInstructions.Combined(), // Use base instructions; middleware adds plan mode guidance
             mergedOptions ?? (chatConfig as ChatClientSettings)?.ToMicrosoftChatOptions());
         _functionExecutionCore = new FunctionExecutionCore(
             _middlewarePipeline,
@@ -543,7 +543,7 @@ internal sealed partial class Agent : IAsyncDisposable
     /// <summary>
     /// System instructions/persona
     /// </summary>
-    public string? SystemInstructions => Config?.SystemInstructions ?? _messageProcessor.SystemInstructions;
+    public string? SystemInstructions => Config?.SystemInstructions.Combined() ?? _messageProcessor.SystemInstructions;
 
     /// <summary>
     /// Default chat options
@@ -3462,7 +3462,7 @@ internal sealed partial class Agent : IAsyncDisposable
 
     private AgentInputEvent CaptureInput(AgentInputEvent input)
     {
-        if (input.RunConfig?.Goals is { } goalRunConfig)
+        if (input.RunConfig is { } goalRunConfig && (goalRunConfig.Goals is not null || RunSections.LocalResets(goalRunConfig, "goals").Any()))
         {
             var goals = _middlewarePipeline.Middlewares.OfType<Goals.GoalMiddleware>().SingleOrDefault()
                 ?? throw new AgentRunConfigurationException("goals_not_enabled", "Goals", "Run configuration cannot enable an uninstalled Goal capability.");
@@ -3491,6 +3491,10 @@ internal sealed partial class Agent : IAsyncDisposable
                 $"Input '{input.GetType().Name}' cannot invoke model tools and does not accept subagent run configuration.");
         }
         var runConfig = AgentRunConfigSnapshot.Capture(input.RunConfig, _chatClientResolver.Composition) ?? new AgentRunConfig();
+        // A run that would widen what the agent narrowed (drop a permission decision, lift a sandbox denial, drop an excluded tool) is
+        // refused when the run is captured, not when the setting is first read.
+        _ = RunSections.Security.Resolve(Config?.Security, runConfig);
+        _ = RunSections.ToolGraph.Resolve(Config?.ToolGraph, runConfig);
         if (input.ResponseFormat is { } responseFormat)
         {
             runConfig.Clients = runConfig.Clients with { Chat = runConfig.Clients.Chat with { RuntimeResponseFormat = responseFormat } };
@@ -4352,7 +4356,7 @@ internal sealed partial class Agent : IAsyncDisposable
                         }
 
                         // Check if we should coalesce deltas (run options override config default)
-                        bool coalesceDeltas = effectiveRunConfig.Streaming?.CoalesceDeltas ?? Config?.CoalesceDeltas ?? false;
+                        bool coalesceDeltas = RunSections.Streaming.Resolve(Config?.Streaming, effectiveRunConfig).CoalesceDeltas;
 
                         static ChatResponseUpdate? ToChatResponseUpdate(Middleware.AgentModelUpdate modelUpdate)
                         {
@@ -7328,17 +7332,18 @@ internal sealed partial class Agent : IAsyncDisposable
     /// <returns>Resolved system instructions</returns>
     private string? ResolveSystemInstructions(AgentRunConfig? options)
     {
-        // Use override if provided, otherwise fall back to config
-        var instructions = options?.SystemInstructions?.Override
-            ?? Config?.SystemInstructions
-            ?? _messageProcessor.SystemInstructions;
+        // The agent's instructions layered with the run's: a run's Text replaces the agent's, its Append follows the effective text.
+        var effective = RunSections.SystemInstructions.Resolve(Config?.SystemInstructions, options);
+        var instructions = Config is null && !Settings.IsSet(effective, "text")
+            ? _messageProcessor.SystemInstructions
+            : effective.Text;
 
         // Append additional instructions if provided
-        if (!string.IsNullOrEmpty(options?.SystemInstructions?.Append))
+        if (!string.IsNullOrEmpty(effective.Append))
         {
             instructions = string.IsNullOrEmpty(instructions)
-                ? options.SystemInstructions.Append
-                : $"{instructions}\n\n{options.SystemInstructions.Append}";
+                ? effective.Append
+                : $"{instructions}\n\n{effective.Append}";
         }
 
         return instructions;
@@ -7357,7 +7362,8 @@ internal sealed partial class Agent : IAsyncDisposable
     {
         // If no overrides, return as-is
         if (runConfig == null ||
-            (string.IsNullOrEmpty(runConfig.SystemInstructions?.Override) &&
+            (RunSections.LocalResets(runConfig, "systemInstructions").IsDefaultOrEmpty &&
+             (runConfig.SystemInstructions is not { } run || !Settings.IsSet(run, "text") || string.IsNullOrEmpty(run.Text)) &&
              string.IsNullOrEmpty(runConfig.SystemInstructions?.Append)))
         {
             return chatOptions;

@@ -16,7 +16,7 @@ public sealed class ToolGraphExpressionCheckTests
     {
         using var document = JsonDocument.Parse("{\"steps\":[" + steps.Replace("@open", Open) + "]}");
         return ToolGraphPlanChecker.Check(
-            document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new ToolGraphConfig(), ToolGraphPlanChecker.DefaultExcluded, registry);
+            document.RootElement.Clone(), ToolGraphTestCatalog.Instance, new ToolGraphSettings(), ToolGraphPlanChecker.DefaultExcluded, registry);
     }
 
     private static (string Code, string Path) Single(string steps, ExpressionRegistry? registry = null)

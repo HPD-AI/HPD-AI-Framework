@@ -42,10 +42,10 @@ internal sealed class DurablePlan
 
     public async Task<ToolGraphRunResult> StartAsync(
         string steps, Func<FunctionCallContent, CancellationToken, Task<ToolInvocationResult>> answer, string tail = "",
-        CancellationToken crash = default, ToolGraphConfig? config = null, Action<FakePlanScope>? scope = null, string operation = Operation,
+        CancellationToken crash = default, ToolGraphSettings? config = null, Action<FakePlanScope>? scope = null, string operation = Operation,
         CancellationToken cancellationToken = default)
     {
-        config ??= new ToolGraphConfig();
+        config ??= new ToolGraphSettings();
         var plan = ToolGraphCompilerHarness.Plan(steps, tail);
         var errors = ToolGraphPlanChecker.Check(plan, ToolGraphCompilerCatalog.Instance, config, ToolGraphPlanChecker.DefaultExcluded);
         Assert.True(errors.Count == 0, string.Join("; ", errors.Select(static e => $"{e.Path}: {e.Message}")));

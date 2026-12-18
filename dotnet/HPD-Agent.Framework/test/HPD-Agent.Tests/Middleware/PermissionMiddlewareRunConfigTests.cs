@@ -23,7 +23,7 @@ public class PermissionMiddlewareRunConfigTests
             function,
             new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig
+                Security = new AgentSecuritySettings
                 {
                     Approval = AgentApprovalPolicy.AutoApprove
                 }
@@ -44,7 +44,7 @@ public class PermissionMiddlewareRunConfigTests
             function,
             new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig { PermissionOverrides =
+                Security = new AgentSecuritySettings { PermissionOverrides =
                     [new(new("SensitiveTool"), RequiresPermission: false)] }
             });
 
@@ -57,26 +57,26 @@ public class PermissionMiddlewareRunConfigTests
     }
 
     [Fact]
-    public async Task BeforeFunction_RunConfigOverride_WinsOverDefinitionOverride()
+    public async Task BeforeFunction_RunConfigOverride_CannotWaiveWhatTheAgentRequires()
     {
-        var definition = new AgentConfig { Permissions = new AgentPermissionsConfig() };
-        definition.Permissions.Set(new PermissionOverrideSelector("NormallyRequiredByBuilder"), requiresPermission: true);
+        // Security: PermissionOverrides is Narrow. A run may add requirements, never remove one the agent set.
+        var definition = new AgentConfig
+        {
+            Security = new AgentSecuritySettings().WithPermission(new PermissionOverrideSelector("NormallyRequiredByBuilder"), requiresPermission: true)
+        };
         var middleware = new PermissionMiddleware();
         var function = CreateFunction("NormallyRequiredByBuilder", requiresPermission: false);
         var context = CreateBeforeFunctionContext(
             function,
             new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig { PermissionOverrides =
+                Security = new AgentSecuritySettings { PermissionOverrides =
                     [new(new("NormallyRequiredByBuilder"), RequiresPermission: false)] }
             });
 
-        context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig, agentConfig: definition);
-        await middleware.BeforeFunctionAsync(context, CancellationToken.None);
-
-        context.IsBlocked.Should().BeFalse();
-        context.BlockOutcome.Should().BeNull();
-        context.BlockResult.Should().BeNull();
+        var act = () => middleware.ResolveFunction(function, null, context.RunConfig, agentConfig: definition);
+        act.Should().Throw<Exception>().Which.Message.Should().Contain("ermission");
+        await Task.CompletedTask;
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public class PermissionMiddlewareRunConfigTests
             function,
             new AgentRunConfig
             {
-                Security = new AgentSecurityRunConfig { PermissionOverrides =
+                Security = new AgentSecuritySettings { PermissionOverrides =
                     [new(new("MissingTool"), RequiresPermission: true)] }
             });
 

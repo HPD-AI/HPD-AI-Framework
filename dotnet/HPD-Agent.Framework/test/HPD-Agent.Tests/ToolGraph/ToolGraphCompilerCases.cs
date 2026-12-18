@@ -9,7 +9,7 @@ internal static class ToolGraphCompilerCases
     private const string Build = """{"id":"build","call":"GetBuildStatus","args":{"buildId":"build-42"},"show":["status"]}""";
     private const string Write = """{"call":"AddComment","args":{"id":"a","text":"t"}}""";
 
-    internal sealed record Case(string Steps, string Tail = "", ToolGraphConfig? Config = null);
+    internal sealed record Case(string Steps, string Tail = "", ToolGraphSettings? Config = null);
 
     public static IReadOnlyDictionary<string, Case> All { get; } = new SortedDictionary<string, Case>(StringComparer.Ordinal)
     {
@@ -26,7 +26,7 @@ internal static class ToolGraphCompilerCases
         ["each_read_only_lowered"] = new(Open + "," + """{"each":"${open.items}","maxConcurrency":2,"call":"GetBuildStatus","args":{"buildId":"${item.id}"}}"""),
         ["each_state_changing"] = new(Open + "," + """{"id":"c","each":"${open.items}","as":"issue","call":"AddComment","args":{"id":"${issue.id}","text":"${issue.title}"}}"""),
         ["each_state_changing_opt_in"] = new(Open + "," + """{"each":"${open.items}","as":"issue","maxConcurrency":3,"call":"AddComment","args":{"id":"${issue.id}","text":"t"}}"""),
-        ["each_host_cap"] = new(Open + "," + """{"each":"${open.items}","call":"GetBuildStatus","args":{"buildId":"${item.id}"}}""", Config: new ToolGraphConfig { MaxConcurrency = 2 }),
+        ["each_host_cap"] = new(Open + "," + """{"each":"${open.items}","call":"GetBuildStatus","args":{"buildId":"${item.id}"}}""", Config: new ToolGraphSettings { MaxConcurrency = 2 }),
         ["each_results_are_read"] = new(Open + ","
             + """{"id":"many","each":"${open.items}","call":"GetBuildStatus","args":{"buildId":"${item.id}"}},"""
             + """{"id":"ok","from":"${many}","take":2},{"call":"AddComment","args":{"id":"${many.0.url}","text":"t"},"when":{"equals":["${many.0.status}","Succeeded"]}}"""),

@@ -58,7 +58,7 @@ public class ClientToolMiddleware : IAgentMiddleware
 
         var providerReferences = context.RunConfig.Tools?.ClientAppProviders;
         if (clientinput == null &&
-            (providerReferences is null || providerReferences.Count == 0))
+            (providerReferences is null || providerReferences.Value.IsDefaultOrEmpty))
         {
             return;
         }
@@ -164,8 +164,8 @@ public class ClientToolMiddleware : IAgentMiddleware
         List<clientToolHarnessDefinition> pendingToolHarnesses,
         CancellationToken cancellationToken)
     {
-        var references = context.RunConfig.Tools?.ClientAppProviders;
-        if (references is null || references.Count == 0)
+        var references = context.RunConfig.Tools?.ClientAppProviders ?? default;
+        if (references.IsDefaultOrEmpty)
             return state;
 
         var registry = context.Services?.GetService<IClientToolProviderRegistry>();

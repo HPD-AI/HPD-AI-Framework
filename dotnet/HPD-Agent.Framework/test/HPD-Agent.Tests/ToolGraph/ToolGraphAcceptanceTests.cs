@@ -364,7 +364,7 @@ public sealed class ToolGraphAcceptanceTests
         var plan = ToolGraphCompilerHarness.Plan("""{"id":"needs","call":"AddComment","args":{"id":"1","text":"t"}}""", ",\"timeout\":\"1s\"");
 
         var result = (await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, scope,
-            new ToolGraphRunOptions { PlanId = "plan-1", Compile = new ToolGraphCompileOptions { Config = new ToolGraphConfig { CountApprovalWaits = true } } })).ToJson();
+            new ToolGraphRunOptions { PlanId = "plan-1", Compile = new ToolGraphCompileOptions { Config = new ToolGraphSettings { CountApprovalWaits = true } } })).ToJson();
 
         Assert.Equal("timeout", result.GetProperty("reason").GetString());
         var step = PlanRun.Step(result, "needs");

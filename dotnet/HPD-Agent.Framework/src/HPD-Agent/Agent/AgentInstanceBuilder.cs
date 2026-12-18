@@ -1349,7 +1349,7 @@ internal sealed partial class AgentInstanceBuilder
                 $"Function names must uniquely identify registered capabilities: {string.Join(", ", duplicateNames)}.");
         if (_middlewares.OfType<PermissionMiddleware>().Count() > 1)
             throw new InvalidOperationException("Duplicate permission enforcement middleware.");
-        HPD.Agent.Permissions.PermissionOverrideRegistry.ValidateFunctions(_config.Permissions?.Overrides, functions);
+        HPD.Agent.Permissions.PermissionOverrideRegistry.ValidateFunctions(_config.Security.PermissionOverrides, functions);
         var governed = tools
             .OfType<HPDAIFunctionFactory.HPDAIFunction>()
             .Any(static function =>
@@ -2424,8 +2424,8 @@ internal sealed partial class AgentInstanceBuilder
         }
         allTools.AddRange(toolFunctions);
 
-        // Translate ToolSelectionConfig to ChatToolMode (FFI-friendly → M.E.AI)
-        var toolMode = TranslateToolMode(_config.ToolSelection);
+        // Translate the tool settings' tool mode to ChatToolMode (FFI-friendly → M.E.AI)
+        var toolMode = TranslateToolMode(_config.Tools);
 
         options.Tools = allTools;
         options.ToolMode = toolMode;
@@ -2433,10 +2433,10 @@ internal sealed partial class AgentInstanceBuilder
     }
 
     /// <summary>
-    /// Translates FFI-friendly ToolSelectionConfig to Microsoft.Extensions.AI ChatToolMode.
+    /// Translates the FFI-friendly tool mode of the tool settings to Microsoft.Extensions.AI ChatToolMode.
     /// This keeps foreign language bindings (Python, JS, etc.) free from M.E.AI dependencies.
     /// </summary>
-    private static ChatToolMode TranslateToolMode(ToolSelectionConfig? toolSelection)
+    private static ChatToolMode TranslateToolMode(AgentToolsSettings? toolSelection)
     {
         if (toolSelection == null)
             return ChatToolMode.Auto;

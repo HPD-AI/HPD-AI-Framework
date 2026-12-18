@@ -61,12 +61,12 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
                 },
                 ModelName = "model-1"
             } },
-            Context = new AgentContextRunConfig
+            Context = new AgentContextSettings
             {
-                Properties = new Dictionary<string, object>
+                Properties = System.Collections.Immutable.ImmutableDictionary.CreateRange(new Dictionary<string, object>
                 {
                     ["workspace"] = workspaceOverride
-                }
+                })
             }
         };
         var input = new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, "run tests")],

@@ -27,7 +27,7 @@ internal sealed class ToolGraphPlanChecker
     public static IReadOnlySet<string> DefaultExcluded { get; } = new HashSet<string>(StringComparer.Ordinal) { "execute_tool_graph", "Parent" };
 
     private readonly IToolGraphCatalog _catalog;
-    private readonly ToolGraphConfig _config;
+    private readonly ToolGraphSettings _config;
     private readonly IReadOnlySet<string> _excluded;
     private readonly ExpressionRegistry _registry;
     private readonly ToolGraphOperatorSet _operators;
@@ -37,7 +37,7 @@ internal sealed class ToolGraphPlanChecker
     private int _quiet;
     private readonly Dictionary<string, Node> _ids = new(StringComparer.Ordinal);
 
-    private ToolGraphPlanChecker(IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry registry, ToolGraphOperatorSet operators)
+    private ToolGraphPlanChecker(IToolGraphCatalog catalog, ToolGraphSettings config, IReadOnlySet<string> excluded, ExpressionRegistry registry, ToolGraphOperatorSet operators)
     {
         _catalog = catalog;
         _config = config;
@@ -53,13 +53,13 @@ internal sealed class ToolGraphPlanChecker
     /// <c>unknown_operator</c>.
     /// </summary>
     public static IReadOnlyList<ToolGraphPlanError> Check(
-        JsonElement plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null,
+        JsonElement plan, IToolGraphCatalog catalog, ToolGraphSettings config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null,
         ToolGraphOperatorSet operators = default) =>
         Analyze(plan, catalog, config, excluded, registry, operators).Errors;
 
     /// <summary>Checks a plan and also returns the fixes the checker can offer (a bare field name that should read the item).</summary>
     public static (IReadOnlyList<ToolGraphPlanError> Errors, IReadOnlyList<ToolGraphFix> Fixes) Analyze(
-        JsonElement plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null,
+        JsonElement plan, IToolGraphCatalog catalog, ToolGraphSettings config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null,
         ToolGraphOperatorSet operators = default)
     {
         var bound = ToolGraphPlan.AIContract.Bind(plan);
@@ -70,12 +70,12 @@ internal sealed class ToolGraphPlanChecker
 
     /// <summary>Checks a bound plan.</summary>
     public static IReadOnlyList<ToolGraphPlanError> Check(
-        ToolGraphPlan plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null,
+        ToolGraphPlan plan, IToolGraphCatalog catalog, ToolGraphSettings config, IReadOnlySet<string> excluded, ExpressionRegistry? registry = null,
         ToolGraphOperatorSet operators = default) =>
         Analyze(plan, catalog, config, excluded, registry, operators).Errors;
 
     private static (IReadOnlyList<ToolGraphPlanError> Errors, IReadOnlyList<ToolGraphFix> Fixes) Analyze(
-        ToolGraphPlan plan, IToolGraphCatalog catalog, ToolGraphConfig config, IReadOnlySet<string> excluded, ExpressionRegistry? registry,
+        ToolGraphPlan plan, IToolGraphCatalog catalog, ToolGraphSettings config, IReadOnlySet<string> excluded, ExpressionRegistry? registry,
         ToolGraphOperatorSet operators)
     {
         ArgumentNullException.ThrowIfNull(plan);

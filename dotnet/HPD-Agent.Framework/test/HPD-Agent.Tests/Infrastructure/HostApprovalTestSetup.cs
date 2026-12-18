@@ -12,7 +12,7 @@ internal static class HostApprovalTestSetup
     {
         public Task BeforeMessageTurnAsync(BeforeMessageTurnContext context, CancellationToken cancellationToken)
         {
-            context.RunConfig.Security = context.RunConfig.Security with { Approval = AgentApprovalPolicy.AutoApprove };
+            context.RunConfig.Security = (context.RunConfig.Security ?? new AgentSecuritySettings()) with { Approval = AgentApprovalPolicy.AutoApprove };
             return Task.CompletedTask;
         }
     }
