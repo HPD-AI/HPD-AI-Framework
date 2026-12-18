@@ -29,6 +29,7 @@
     <Project Path="test/HPD-Agent.Goals.AotSmoke/HPD-Agent.Goals.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.Voice.SileroAotSmoke/HPD-Agent.Voice.SileroAotSmoke.csproj" />
     <Project Path="test/HPD-Agent.ProviderAuthentication.AotSmoke/HPD-Agent.ProviderAuthentication.AotSmoke.csproj" />
+    <Project Path="test/HPD-Agent.Settings.AotSmoke/HPD-Agent.Settings.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.Skills.AotSmoke/HPD-Agent.Skills.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.ToolHarness.AotFixture/HPD-Agent.ToolHarness.AotFixture.csproj" />
     <Project Path="test/HPD-Agent.ToolHarness.AotSmoke/HPD-Agent.ToolHarness.AotSmoke.csproj" />

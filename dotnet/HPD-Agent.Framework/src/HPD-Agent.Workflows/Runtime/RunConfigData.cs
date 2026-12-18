@@ -34,7 +34,7 @@ internal static class RunConfigData
 
             if (entry.ClientInheritance is { } inheritance)
                 item["clientInheritance"] = Write(inheritance);
-            written.Add(item);
+            written.Add((JsonNode)item);
         }
 
         return written.ToJsonString();
