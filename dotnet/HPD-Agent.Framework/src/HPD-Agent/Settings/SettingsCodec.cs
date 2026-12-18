@@ -1,0 +1,86 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace HPD.Agent;
+
+/// <summary>Reads, writes and describes one member value without reflection.</summary>
+public sealed class SettingsCodec<V>
+{
+    /// <summary>Creates a codec.</summary>
+    public SettingsCodec(Func<JsonElement, string, V> read, Action<Utf8JsonWriter, V> write, Func<JsonObject> schema)
+    {
+        Read = read; Write = write; Schema = schema;
+    }
+
+    /// <summary>Reads a value, throwing <see cref="AgentRunConfigurationException"/> with the given path when the JSON does not fit.</summary>
+    public Func<JsonElement, string, V> Read { get; }
+
+    /// <summary>Writes a value.</summary>
+    public Action<Utf8JsonWriter, V> Write { get; }
+
+    /// <summary>Creates a fresh JSON schema fragment.</summary>
+    public Func<JsonObject> Schema { get; }
+}
+
+/// <summary>Built-in codecs the generated <c>Members</c> table refers to.</summary>
+public static class SettingsCodecs
+{
+    private static AgentRunConfigurationException Invalid(string path) =>
+        Settings.Error("override_invalid_value", path, $"{path}: the value does not have the expected type.");
+
+    private static SettingsCodec<V> Number<V>(Func<JsonElement, (bool, V)> read, Action<Utf8JsonWriter, V> write, string type = "integer") => new(
+        (e, path) => { if (e.ValueKind == JsonValueKind.Number) { var (ok, v) = read(e); if (ok) return v; } throw Invalid(path); },
+        write, () => new JsonObject { ["type"] = type });
+
+    public static SettingsCodec<bool> Boolean { get; } = new(
+        (e, path) => e.ValueKind switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => throw Invalid(path) },
+        (w, v) => w.WriteBooleanValue(v), () => new JsonObject { ["type"] = "boolean" });
+    public static SettingsCodec<byte> Byte { get; } = Number<byte>(e => (e.TryGetByte(out var v), v), (w, v) => w.WriteNumberValue(v));
+    public static SettingsCodec<sbyte> SByte { get; } = Number<sbyte>(e => (e.TryGetSByte(out var v), v), (w, v) => w.WriteNumberValue(v));
+    public static SettingsCodec<short> Int16 { get; } = Number<short>(e => (e.TryGetInt16(out var v), v), (w, v) => w.WriteNumberValue(v));
+    public static SettingsCodec<ushort> UInt16 { get; } = Number<ushort>(e => (e.TryGetUInt16(out var v), v), (w, v) => w.WriteNumberValue(v));
+    public static SettingsCodec<int> Int32 { get; } = Number<int>(e => (e.TryGetInt32(out var v), v), (w, v) => w.WriteNumberValue(v));
+    public static SettingsCodec<uint> UInt32 { get; } = Number<uint>(e => (e.TryGetUInt32(out var v), v), (w, v) => w.WriteNumberValue(v));
+    public static SettingsCodec<long> Int64 { get; } = Number<long>(e => (e.TryGetInt64(out var v), v), (w, v) => w.WriteNumberValue(v));
+    public static SettingsCodec<ulong> UInt64 { get; } = Number<ulong>(e => (e.TryGetUInt64(out var v), v), (w, v) => w.WriteNumberValue(v));
+    public static SettingsCodec<float> Single { get; } = Number<float>(e => (e.TryGetSingle(out var v), v), (w, v) => w.WriteNumberValue(v), "number");
+    public static SettingsCodec<double> Double { get; } = Number<double>(e => (e.TryGetDouble(out var v), v), (w, v) => w.WriteNumberValue(v), "number");
+    public static SettingsCodec<decimal> Decimal { get; } = Number<decimal>(e => (e.TryGetDecimal(out var v), v), (w, v) => w.WriteNumberValue(v), "number");
+
+    public static SettingsCodec<string> String { get; } = new(
+        (e, path) => e.ValueKind == JsonValueKind.String ? e.GetString()! : throw Invalid(path),
+        (w, v) => w.WriteStringValue(v), () => new JsonObject { ["type"] = "string" });
+
+    /// <summary>A duration written as an invariant "c" string such as <c>00:01:30</c>.</summary>
+    public static SettingsCodec<TimeSpan> TimeSpan { get; } = new(
+        (e, path) => e.ValueKind == JsonValueKind.String && System.TimeSpan.TryParseExact(e.GetString(), "c", CultureInfo.InvariantCulture, out var v) ? v : throw Invalid(path),
+        (w, v) => w.WriteStringValue(v.ToString("c", CultureInfo.InvariantCulture)), () => new JsonObject { ["type"] = "string", ["format"] = "duration" });
+
+    /// <summary>An enum written by camel-case member name; numbers are refused and names match in any letter case.</summary>
+    public static SettingsCodec<E> Enum<E>() where E : struct, Enum => new(
+        (e, path) => e.ValueKind == JsonValueKind.String && System.Enum.TryParse<E>(e.GetString(), true, out var v) && System.Enum.IsDefined(v) ? v : throw Invalid(path),
+        (w, v) => w.WriteStringValue(EnumName(v)),
+        () => { var values = new JsonArray(); foreach (var name in System.Enum.GetNames<E>()) values.Add((JsonNode?)JsonValue.Create(JsonNamingPolicy.CamelCase.ConvertName(name))); return new JsonObject { ["type"] = "string", ["enum"] = values }; });
+
+    internal static string EnumName<E>(E value) where E : struct, Enum => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
+
+    /// <summary>Wraps a value codec for a <c>V?</c> member; JSON <c>null</c> is handled by the member before the codec runs.</summary>
+    public static SettingsCodec<V?> Nullable<V>(SettingsCodec<V> inner) where V : struct => new(
+        (e, path) => inner.Read(e, path),
+        (w, v) => { if (v is null) w.WriteNullValue(); else inner.Write(w, v.Value); },
+        inner.Schema);
+
+    /// <summary>An <see cref="ImmutableArray{T}"/> written as a JSON array.</summary>
+    public static SettingsCodec<ImmutableArray<U>> List<U>(SettingsCodec<U> item) => new(
+        (e, path) =>
+        {
+            if (e.ValueKind != JsonValueKind.Array) throw Invalid(path);
+            var builder = ImmutableArray.CreateBuilder<U>(); var index = 0;
+            foreach (var element in e.EnumerateArray()) builder.Add(item.Read(element, $"{path}[{index++}]"));
+            return builder.ToImmutable();
+        },
+        (w, v) => { w.WriteStartArray(); foreach (var value in v.IsDefault ? ImmutableArray<U>.Empty : v) item.Write(w, value); w.WriteEndArray(); },
+        () => new JsonObject { ["type"] = "array", ["items"] = item.Schema() });
+}

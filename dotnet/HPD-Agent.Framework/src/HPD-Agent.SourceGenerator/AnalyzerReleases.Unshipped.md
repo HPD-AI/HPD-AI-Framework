@@ -6,6 +6,12 @@ HPDAI010 | HPD.Agent.SourceGenerator.AIContracts | Error | Key-discriminated AI 
 HPDAI011 | HPD.Agent.SourceGenerator.AIContracts | Error | Opaque JSON value member validation
 HPDAI012 | HPD.Agent.SourceGenerator.AIContracts | Error | Recursive AI contract depth-limit validation
 HPDAI013 | HPD.Agent.SourceGenerator.AIContracts | Info | AI function output contract availability
+HPDCFG010 | HPD.Agent.Config | Error | [AgentConfig] record declaration validation
+HPDCFG011 | HPD.Agent.Config | Error | [RunConfig] requires an [AgentConfig] record
+HPDCFG012 | HPD.Agent.Config | Error | [RunConfig] Combine rule validation
+HPDCFG013 | HPD.Agent.Config | Error | [AgentConfig] member declaration validation
+HPDCFG014 | HPD.Agent.Config | Error | [AgentConfig] presence limit (64 members)
+HPDCFG015 | HPD.Agent.Config | Error | [AgentConfig] member type validation
 HPDHIN009 | HPD.Activation | Error | ToolHarness construction validation
 HPDHIN010 | HPD.Activation | Error | ToolHarness construction validation
 HPDHIN011 | HPD.Activation | Error | ToolHarness construction validation
