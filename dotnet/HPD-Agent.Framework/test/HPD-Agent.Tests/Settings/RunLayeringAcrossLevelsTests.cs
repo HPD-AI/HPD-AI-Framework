@@ -260,7 +260,7 @@ public class RunLayeringAcrossLevelsTests
     {
         var row = RowOf(name);
         var json = HpdAgentConfigSerializer.Serialize(row.Reset());
-        var read = WorkflowRunConfig.Read(JsonDocument.Parse($$"""[{ "run": {{json}} }]""").RootElement).Single();
+        var read = WorkflowRunConfig.Read(JsonDocument.Parse($$"""[{ "node": "n", "run": {{json}} }]""").RootElement).Single();
         Assert.Equal([row.Pointer], read.Resets);
         Assert.Equal(row.Code(0), row.Effective(AgentRunConfig.Layer(row.Run(1), row.Run(2), read)));
     }
