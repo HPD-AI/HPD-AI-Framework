@@ -8,7 +8,7 @@ using Xunit;
 namespace HPD.Agent.Tests.AgentConfigSettings;
 
 /// <summary>
-/// Proposal 059 slice 2C: the run sections that carry security. A run may tighten what the agent set; it may never widen it.
+/// The run sections that carry security. A run may tighten what the agent set; it may never widen it.
 /// Narrow members: security.permissionOverrides, security.sandbox.escape, goals.toolAccess, toolGraph.excludedTools.
 /// Replace members that are policed by the host authorizer instead: security.approval.
 /// </summary>

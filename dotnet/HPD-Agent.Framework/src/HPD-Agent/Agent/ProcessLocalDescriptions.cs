@@ -28,7 +28,7 @@ internal static class ProcessLocalDescriptions
     /// Describes a process-local member of a settings section: a function as a function, a list item by item (<c>tools.additional[0]</c>),
     /// a delegate by its method, and anything else by its type.
     /// </summary>
-    internal static IEnumerable<ProcessLocalPart> SettingsMember(SettingsLocalValue local)
+    internal static IEnumerable<ProcessLocalPart> SettingsMember(ProcessLocalValue local)
     {
         if (local.Value is null)
             yield break;
@@ -42,7 +42,7 @@ internal static class ProcessLocalDescriptions
         yield return SettingsItem(local.Path, local, local.Value);
     }
 
-    private static ProcessLocalPart SettingsItem(string path, SettingsLocalValue local, object item) => item switch
+    private static ProcessLocalPart SettingsItem(string path, ProcessLocalValue local, object item) => item switch
     {
         AIFunction function => Function(path, function),
         Delegate value => DelegatePart(path, ProcessLocalPartKinds.SettingsMember, $"Run setting '{local.Path}'", value),

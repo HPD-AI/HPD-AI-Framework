@@ -64,7 +64,7 @@ public abstract class SettingsMember<T> where T : class
     internal virtual T ClearProcessLocal(T value) => value;
 
     /// <summary>Adds each process-local member <paramref name="value"/> sets, by wire path; a nested group contributes the ones inside it.</summary>
-    internal virtual void CollectProcessLocal(T value, string prefix, ICollection<SettingsLocalValue> into) { }
+    internal virtual void CollectProcessLocal(T value, string prefix, ICollection<ProcessLocalValue> into) { }
 
     internal abstract T Clear(T target);
     internal abstract T CopyFrom(T target, T source);
@@ -291,7 +291,7 @@ public static class SettingsMember
 
         internal override T CopyOffWire(T target, T source) => _set(target, Settings.CopyOffWire(_get(target), _get(source)));
         internal override T ClearProcessLocal(T value) => _set(value, Settings.ClearProcessLocal(_get(value)));
-        internal override void CollectProcessLocal(T value, string prefix, ICollection<SettingsLocalValue> into)
+        internal override void CollectProcessLocal(T value, string prefix, ICollection<ProcessLocalValue> into)
         {
             foreach (var member in G.Members) member.CollectProcessLocal(_get(value), prefix + Name + ".", into);
         }
@@ -317,9 +317,9 @@ public static class SettingsMember
         public override bool OutOfBand => _outOfBand;
         internal override T CopyOffWire(T target, T source) => _isSet(source) ? _set(target, _get(source)) : target;
         internal override T ClearProcessLocal(T value) => !_outOfBand && _isSet(value) ? _clear(value) : value;
-        internal override void CollectProcessLocal(T value, string prefix, ICollection<SettingsLocalValue> into)
+        internal override void CollectProcessLocal(T value, string prefix, ICollection<ProcessLocalValue> into)
         {
-            if (!_outOfBand && _isSet(value)) into.Add(new SettingsLocalValue(prefix + Name, PropertyName, _get(value)));
+            if (!_outOfBand && _isSet(value)) into.Add(new ProcessLocalValue(prefix + Name, PropertyName, _get(value)));
         }
 
         public override Type? WholeValueType => null;
@@ -377,4 +377,4 @@ public static class SettingsMember
 }
 
 /// <summary>A process-local member a settings value sets: its wire-style path, its C# name, and the live value.</summary>
-internal readonly record struct SettingsLocalValue(string Path, string Member, object? Value);
+internal readonly record struct ProcessLocalValue(string Path, string Member, object? Value);

@@ -11,7 +11,7 @@ using Xunit;
 namespace HPD.Agent.Tests.AgentConfigSettings;
 
 /// <summary>
-/// Proposal 059 slice 2D: every section registered in <see cref="RunSections.All"/> layers the same way at every level: the agent
+/// Every section registered in <see cref="RunSections.All"/> layers the same way at every level: the agent
 /// definition, then sub-agent defaults, the parent run, the workflow's settings, the node's settings and the invocation. One table row per
 /// section drives each test, so a section added to the registry without a row fails <see cref="Table_CoversEveryRegisteredSection"/>.
 /// </summary>

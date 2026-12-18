@@ -1213,7 +1213,7 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
     /// <summary>Gets <c>T</c> when the parameter is <c>IConfig&lt;T&gt;</c>.</summary>
     internal static INamedTypeSymbol? ConfigType(IParameterSymbol parameter) => HarnessConfigurationEmitter.ParameterConfig(parameter);
 
-    private static DiagnosticDescriptor PlainWithRunMembers => new("HPDCFG020", "Component takes a settings record with run members plainly",
+    private static readonly DiagnosticDescriptor PlainWithRunMembers = new("HPDCFG020", "Component takes a settings record with run members plainly",
         "{0}", "HPD.Configuration", DiagnosticSeverity.Error, true);
 
     /// <summary>Gets the declared identity, resolving constants through the semantic model.</summary>

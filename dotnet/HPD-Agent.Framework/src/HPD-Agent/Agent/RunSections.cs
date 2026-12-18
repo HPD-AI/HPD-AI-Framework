@@ -44,7 +44,7 @@ internal abstract class RunSection
     internal abstract string? LocalSetInDefaults(SubAgentRunDefaults defaults);
 
     /// <summary>Lists the process-local members of this section that <paramref name="run"/> sets, by <c>section.member</c> path.</summary>
-    internal abstract IReadOnlyList<SettingsLocalValue> LocalSet(AgentRunConfig run);
+    internal abstract IReadOnlyList<ProcessLocalValue> LocalSet(AgentRunConfig run);
 }
 
 /// <summary>A section backed by one settings record held on <see cref="AgentRunConfig"/>.</summary>
@@ -88,7 +88,7 @@ internal sealed class RunSection<T> : RunSection where T : class, ISettings<T>, 
     internal override string? LocalSetInDefaults(SubAgentRunDefaults defaults)
         => _getDefaults?.Invoke(defaults) is { } value ? Settings.FirstProcessLocalSet(value) : null;
 
-    internal override IReadOnlyList<SettingsLocalValue> LocalSet(AgentRunConfig run)
+    internal override IReadOnlyList<ProcessLocalValue> LocalSet(AgentRunConfig run)
         => _get(run) is { } value ? Settings.ProcessLocalValues(value, Name) : [];
 
     internal override void Capture(AgentRunConfig run, ProviderComposition? composition)

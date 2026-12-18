@@ -58,7 +58,7 @@ internal static class AgentConfigCopies
 
     private abstract class SectionAccess
     {
-        internal abstract IEnumerable<SettingsLocalValue> Local(AgentConfig config);
+        internal abstract IEnumerable<ProcessLocalValue> Local(AgentConfig config);
         internal abstract void Restore(AgentConfig copy, AgentConfig source);
         internal abstract void Clear(AgentConfig copy);
     }
@@ -66,7 +66,7 @@ internal static class AgentConfigCopies
     private sealed class SectionAccess<T>(string name, Func<AgentConfig, T?> get, Action<AgentConfig, T?> set) : SectionAccess
         where T : class, ISettings<T>
     {
-        internal override IEnumerable<SettingsLocalValue> Local(AgentConfig config) =>
+        internal override IEnumerable<ProcessLocalValue> Local(AgentConfig config) =>
             get(config) is { } value ? Settings.ProcessLocalValues(value, name) : [];
 
         internal override void Restore(AgentConfig copy, AgentConfig source)

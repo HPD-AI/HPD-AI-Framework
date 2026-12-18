@@ -105,9 +105,9 @@ public static class Settings
     }
 
     /// <summary>Lists each process-local member the instance sets, at any depth of nested groups, by <c>path.member</c>; out-of-band members are not listed.</summary>
-    internal static IReadOnlyList<SettingsLocalValue> ProcessLocalValues<T>(T settings, string path) where T : class, ISettings<T>
+    internal static IReadOnlyList<ProcessLocalValue> ProcessLocalValues<T>(T settings, string path) where T : class, ISettings<T>
     {
-        var found = new List<SettingsLocalValue>();
+        var found = new List<ProcessLocalValue>();
         foreach (var member in T.Members) member.CollectProcessLocal(settings, path + ".", found);
         return found;
     }

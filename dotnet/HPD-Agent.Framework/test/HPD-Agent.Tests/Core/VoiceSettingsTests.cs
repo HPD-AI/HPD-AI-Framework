@@ -308,7 +308,7 @@ public sealed class VoiceSettingsTests
     [Fact]
     public void RunOverride_LayersTheTurnGroupMemberByMember_IncludingTheCommitSettings()
     {
-        // A group is no longer replaced as a whole: the higher layer changes only the members it sets (059 nested settings).
+        // A group is no longer replaced as a whole: the higher layer changes only the members it sets.
         var run = Settings.Layer(
             new VoiceSettings { Turn = new VoiceTurnSettings { CommitTimeout = TimeSpan.FromSeconds(2) } },
             new VoiceSettings { Turn = new VoiceTurnSettings { Commits = VoiceTranscriptCommits.Provider } });

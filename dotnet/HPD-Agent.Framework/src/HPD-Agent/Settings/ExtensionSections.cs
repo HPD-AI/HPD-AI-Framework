@@ -30,7 +30,7 @@ internal abstract class ExtensionSection
     internal abstract JsonElement Write(object value);
 
     /// <summary>Lists the process-local members the value sets, by <c>section.member</c> path.</summary>
-    internal abstract IReadOnlyList<SettingsLocalValue> Local(object value);
+    internal abstract IReadOnlyList<ProcessLocalValue> Local(object value);
 
     /// <summary>Returns the value without its process-local members.</summary>
     internal abstract object ClearLocal(object value);
@@ -61,7 +61,7 @@ internal sealed class ExtensionSection<T> : ExtensionSection where T : class, IS
 
     internal override JsonElement Write(object value) => Settings.ToJson((T)value);
 
-    internal override IReadOnlyList<SettingsLocalValue> Local(object value) => Settings.ProcessLocalValues((T)value, Name);
+    internal override IReadOnlyList<ProcessLocalValue> Local(object value) => Settings.ProcessLocalValues((T)value, Name);
 
     internal override object ClearLocal(object value) => Settings.ClearProcessLocal((T)value);
 
