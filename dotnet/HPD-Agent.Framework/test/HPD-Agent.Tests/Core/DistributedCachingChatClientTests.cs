@@ -51,11 +51,11 @@ public sealed class DistributedCachingChatClientTests
             Name = "caching-test",
             SystemInstructions = "Answer tersely."
         };
-        config.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.Borrow(
+        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(
             innerClient,
             "test",
             "local",
-            "test.chat");
+            "test.chat") });
 
         await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)

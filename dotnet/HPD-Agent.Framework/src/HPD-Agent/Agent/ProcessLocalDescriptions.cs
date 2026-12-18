@@ -104,39 +104,39 @@ internal static class ProcessLocalDescriptions
     }
 
     /// <summary>Describes a family's client override, or returns null when the family has none.</summary>
-    internal static ProcessLocalPart? Client(string path, ProviderClientFamily family, ProviderClientConfig config) =>
+    internal static ProcessLocalPart? Client(string path, ProviderClientFamily family, IProviderClientSettings config) =>
         config switch
         {
-            ChatClientConfig { Override: { } value } => Client(path, family, value,
+            ChatClientSettings { Override: { } value } => Client(path, family, value,
                 static client => client.GetService<ChatClientMetadata>() is { } metadata
                     ? new(metadata.ProviderName, metadata.ProviderUri, metadata.DefaultModelId)
                     : null),
-            RealtimeClientConfig { Override: { } value } => Client(path, family, value, static _ => null),
-            ImageGenerationClientConfig { Override: { } value } => Client(path, family, value,
+            RealtimeClientSettings { Override: { } value } => Client(path, family, value, static _ => null),
+            ImageGenerationClientSettings { Override: { } value } => Client(path, family, value,
                 static client => client.GetService<ImageGeneratorMetadata>() is { } metadata
                     ? new(metadata.ProviderName, metadata.ProviderUri, metadata.DefaultModelId)
                     : null),
-            EmbeddingsClientConfig { Override: { } value } => Client(path, family, value,
+            EmbeddingsClientSettings { Override: { } value } => Client(path, family, value,
                 static client => client.GetService<EmbeddingGeneratorMetadata>() is { } metadata
                     ? new(metadata.ProviderName, metadata.ProviderUri, metadata.DefaultModelId)
                     : null),
-            TextToSpeechClientConfig { Override: { } value } => Client(path, family, value,
+            TextToSpeechClientSettings { Override: { } value } => Client(path, family, value,
                 static client => client.GetService<TextToSpeechClientMetadata>() is { } metadata
                     ? new(metadata.ProviderName, metadata.ProviderUri, metadata.DefaultModelId)
                     : null),
-            SpeechToTextClientConfig { Override: { } value } => Client(path, family, value,
+            SpeechToTextClientSettings { Override: { } value } => Client(path, family, value,
                 static client => client.GetService<SpeechToTextClientMetadata>() is { } metadata
                     ? new(metadata.ProviderName, metadata.ProviderUri, metadata.DefaultModelId)
                     : null),
-            HostedFilesClientConfig { Override: { } value } => Client(path, family, value,
+            HostedFilesClientSettings { Override: { } value } => Client(path, family, value,
                 static client => client.GetService<HostedFileClientMetadata>() is { } metadata
                     ? new(metadata.ProviderName, metadata.ProviderUri, null)
                     : null),
-            DecisionClientConfig { Override: { } value } => Client(path, family, value,
+            DecisionClientSettings { Override: { } value } => Client(path, family, value,
                 static client => client.GetService<DecisionClientMetadata>() is { } metadata
                     ? new(metadata.ProviderName, metadata.ProviderUri, metadata.DefaultModelId)
                     : null),
-            ModelCatalogClientConfig { Override: { } value } => Client(path, family, value, static _ => null),
+            ModelCatalogClientSettings { Override: { } value } => Client(path, family, value, static _ => null),
             _ => null
         };
 

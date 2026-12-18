@@ -1,4 +1,4 @@
-import type { ChatClientConfig } from './generated/models.js';
+import type { ChatClientSettings } from './generated/models.js';
 
 /**
  * Creates a generated Chat client configuration fragment for one provider.
@@ -6,8 +6,8 @@ import type { ChatClientConfig } from './generated/models.js';
 export function model(
   provider: string,
   modelName: string,
-  options: Omit<ChatClientConfig, 'provider' | 'modelName'> = {},
-): ChatClientConfig {
+  options: Omit<ChatClientSettings, 'provider' | 'modelName'> = {},
+): ChatClientSettings {
   const normalizedProvider = provider.trim();
   const normalizedModel = modelName.trim();
   if (normalizedProvider.length === 0)

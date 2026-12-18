@@ -45,9 +45,9 @@ public sealed class ProviderAuthenticationContractTests
     {
         var config = new AgentConfig
         {
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new ProviderReference
                     {

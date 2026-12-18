@@ -15,7 +15,7 @@ public sealed class EvaluationJudgeRunConfig
         ClientFamilyInheritanceMode.InheritResolved;
 
     /// <summary>Gets the optional judge-specific Chat configuration.</summary>
-    public ChatClientConfig? Chat { get; init; }
+    public ChatClientSettings? Chat { get; init; }
 
     /// <summary>Gets the maximum duration of one judge call.</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
@@ -23,7 +23,7 @@ public sealed class EvaluationJudgeRunConfig
     internal EvaluationJudgeRunConfig Snapshot() => new()
     {
         Inheritance = Inheritance,
-        Chat = Chat is null ? null : (ChatClientConfig)ProviderClientConfigSnapshot.Clone(Chat),
+        Chat = Chat is null ? null : (ChatClientSettings)ProviderClientConfigSnapshot.Clone(Chat),
         Timeout = Timeout
     };
 }

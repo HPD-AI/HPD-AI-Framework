@@ -13,7 +13,7 @@ namespace HPD.Agent;
 /// Behavior only. Which speech-to-text, text-to-speech, realtime, voice-activity and end-of-turn providers the agent
 /// uses, and which voice it speaks in, are its <see cref="AgentConfig.Clients"/>. Whether a call runs on speech-to-text
 /// and text-to-speech or on a realtime model follows the run's resolved transport
-/// (<see cref="AgentClientsConfig.Transport"/>). Phone lines, hosting and recording storage are runtime options of
+/// (<see cref="ClientsSettings.Transport"/>). Phone lines, hosting and recording storage are runtime options of
 /// <c>AddVoice</c>.
 /// </para>
 /// <para>
@@ -463,7 +463,7 @@ public enum UploadedAudioHandling
 {
     /// <summary>
     /// The model gets a transcript made with the agent's speech-to-text client
-    /// (<see cref="AgentClientsConfig.SpeechToText"/>). With no speech-to-text client the run is refused with a clear error.
+    /// (<see cref="ClientsSettings.SpeechToText"/>). With no speech-to-text client the run is refused with a clear error.
     /// </summary>
     Transcribe = 0,
 

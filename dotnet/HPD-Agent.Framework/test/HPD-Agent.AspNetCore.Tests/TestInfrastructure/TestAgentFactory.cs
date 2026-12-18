@@ -52,9 +52,9 @@ public static class TestAgentFactory
             Name = "TestAgent",
             MaxAgenticIterations = 50,
             SystemInstructions = "You are a helpful test agent.",
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },  // Required by validation
                     ModelName = "test-model"

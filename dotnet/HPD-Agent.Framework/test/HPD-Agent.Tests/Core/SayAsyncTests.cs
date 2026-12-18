@@ -275,7 +275,7 @@ public sealed class SayAsyncTests
         AgentConfig Config(string name) => new()
         {
             Name = name,
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
         };
         await using var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
@@ -336,7 +336,7 @@ public sealed class SayAsyncTests
         var config = new AgentConfig
         {
             Name = "say",
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
         };
         var builder = new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition);

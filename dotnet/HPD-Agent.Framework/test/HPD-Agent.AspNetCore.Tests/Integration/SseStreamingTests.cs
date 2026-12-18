@@ -116,7 +116,7 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
 
         var response = await PostInputAsync(sessionId, threadId, CreateInputJson("Test with config", new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new ClientsSettings { Chat = new ChatClientSettings
             {
                 Temperature = 0.7,
                 MaxOutputTokens = 1000

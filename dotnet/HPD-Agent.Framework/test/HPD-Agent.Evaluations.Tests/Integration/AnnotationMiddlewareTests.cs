@@ -47,7 +47,7 @@ public sealed class AnnotationMiddlewareTests
         Name = name,
         SystemInstructions = "You are a test agent.",
         MaxAgenticIterations = 3,
-        Clients = new AgentClientsConfig { Chat = new ChatClientConfig { Provider = TestProviderSelections.Anonymous(), ModelName = "test-model" } },
+        Clients = new ClientsSettings { Chat = new ChatClientSettings { Provider = TestProviderSelections.Anonymous(), ModelName = "test-model" } },
         AgenticLoop = new AgenticLoopConfig { MaxTurnDuration = TimeSpan.FromSeconds(10) },
     };
 

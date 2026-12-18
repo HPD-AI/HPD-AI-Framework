@@ -297,9 +297,9 @@ public sealed class ResultShapeModelCallTests
         Name = "assistant",
         MaxAgenticIterations = 5,
         ToolOutputs = new ToolOutputSettings { ShowResultShape = showResultShape },
-        Clients = new AgentClientsConfig
+        Clients = new ClientsSettings
         {
-            Chat = new ChatClientConfig
+            Chat = new ChatClientSettings
             {
                 Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
                 ModelName = "test-model"

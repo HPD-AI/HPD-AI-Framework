@@ -370,12 +370,12 @@ public sealed class GoogleDecisionClientTests
         var server = new FakeServer(RecordedResponse);
         var config = new AgentConfig { Name = "decider" }.WithGoogleAI(
             "gemini-2.5-flash", "google-test-key", configure: google => google.ApiVersion = "v1alpha");
-        config.Clients.Decision = new DecisionClientConfig
+        config.Clients = config.Clients with { Decision = new DecisionClientSettings
         {
             Provider = config.Clients.Chat!.Provider,
             ProviderConfig = new GoogleAIProviderConfig { ApiVersion = "v1beta" },
             ModelName = "gemini-decision-1"
-        };
+        } };
 
         var decisions = await ResolveAsync(config, server);
         await decisions.GetDecisionAsync(Request());

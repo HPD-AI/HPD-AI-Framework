@@ -16,7 +16,7 @@ internal sealed partial class Agent
         ArgumentNullException.ThrowIfNull(runConfig);
         _ = Config ?? throw new InvalidOperationException("Agent configuration is not available.");
         var leases = new List<IAsyncDisposable>();
-        var resolved = new ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig>();
+        var resolved = new ConcurrentDictionary<ProviderClientFamily, IProviderClientSettings>();
         var identities = new ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity>();
         var result = new AgentClientSet
         {
@@ -83,7 +83,7 @@ internal sealed partial class Agent
         Agent agent,
         AgentRunConfig runConfig,
         List<IAsyncDisposable> leases,
-        ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig> resolved,
+        ConcurrentDictionary<ProviderClientFamily, IProviderClientSettings> resolved,
         ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> identities) : AgentClientSetSource
     {
         internal override async ValueTask<object?> ResolveAsync<TClient>(
@@ -128,7 +128,7 @@ internal sealed partial class Agent
     private async ValueTask<IChatClient> ResolveChatForSetAsync(
         AgentRunConfig runConfig,
         List<IAsyncDisposable> leases,
-        ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig> resolved,
+        ConcurrentDictionary<ProviderClientFamily, IProviderClientSettings> resolved,
         ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> identities,
         CancellationToken cancellationToken)
     {
@@ -156,40 +156,40 @@ internal sealed partial class Agent
         ProviderClientFamily family,
         AgentRunConfig runConfig,
         List<IAsyncDisposable> leases,
-        ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig> resolved,
+        ConcurrentDictionary<ProviderClientFamily, IProviderClientSettings> resolved,
         ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> identities,
         CancellationToken cancellationToken) => family switch
     {
         ProviderClientFamily.TextToSpeech => await ResolveFamilyAsync(
-            family, runConfig.Clients.TextToSpeech,
+            family, runConfig.Clients.GetFamilyConfig(family),
             Config!.Clients.TextToSpeech?.Middleware,
             _textToSpeechClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.SpeechToText => await ResolveFamilyAsync(
-            family, runConfig.Clients.SpeechToText,
+            family, runConfig.Clients.GetFamilyConfig(family),
             Config!.Clients.SpeechToText?.Middleware,
             _speechToTextClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.Realtime => await ResolveFamilyAsync(
-            family, runConfig.Clients.Realtime,
+            family, runConfig.Clients.GetFamilyConfig(family),
             Config!.Clients.Realtime?.Middleware,
             _realtimeClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.ImageGeneration => await ResolveFamilyAsync(
-            family, runConfig.Clients.ImageGeneration,
+            family, runConfig.Clients.GetFamilyConfig(family),
             Config!.Clients.ImageGeneration?.Middleware,
             _imageGeneratorManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.Embeddings => await ResolveFamilyAsync(
-            family, runConfig.Clients.Embeddings,
+            family, runConfig.Clients.GetFamilyConfig(family),
             Config!.Clients.Embeddings?.Middleware,
             _embeddingGeneratorManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.HostedFiles => await ResolveFamilyAsync(
-            family, runConfig.Clients.HostedFiles,
+            family, runConfig.Clients.GetFamilyConfig(family),
             Config!.Clients.HostedFiles?.Middleware,
             _hostedFileClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.Decision => await ResolveFamilyAsync(
-            family, runConfig.Clients.Decision,
+            family, runConfig.Clients.GetFamilyConfig(family),
             Config!.Clients.Decision?.Middleware,
             _decisionClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         ProviderClientFamily.ModelCatalog => await ResolveFamilyAsync(
-            family, runConfig.Clients.ModelCatalog,
+            family, runConfig.Clients.GetFamilyConfig(family),
             Config!.Clients.ModelCatalog?.Middleware,
             _modelCatalogClientManager, leases, resolved, identities, cancellationToken).ConfigureAwait(false),
         _ => throw new ArgumentOutOfRangeException(nameof(family))
@@ -197,11 +197,11 @@ internal sealed partial class Agent
 
     private async ValueTask<TClient?> ResolveFamilyAsync<TClient>(
         ProviderClientFamily family,
-        ProviderClientConfig? runConfig,
+        IProviderClientSettings? runConfig,
         IReadOnlyList<Func<TClient, IServiceProvider?, TClient>>? middleware,
         ProviderClientManager<TClient> manager,
         List<IAsyncDisposable> leases,
-        ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig> resolved,
+        ConcurrentDictionary<ProviderClientFamily, IProviderClientSettings> resolved,
         ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> identities,
         CancellationToken cancellationToken,
         AgentConfig? definition = null)
@@ -265,7 +265,7 @@ internal sealed partial class Agent
         var scope = _serviceProvider?.GetService<ProviderAuthorizationScope>()
             ?? new ProviderAuthorizationScope { TrustDomainId = "local-process" };
         var runAuthentication = runConfig?.Provider?.Authentication;
-        if (runAuthentication is not null && runConfig?.AuthenticationIsInherited != true)
+        if (runAuthentication is not null && !(runConfig is not null && ProviderClientSettings.IsAuthenticationInherited(runConfig)))
         {
             var authorizer = _serviceProvider?.GetService<IProviderAuthenticationSelectionAuthorizer>();
             if (authorizer is null)
@@ -481,26 +481,24 @@ internal sealed partial class Agent
         ProviderManifestRevision = effective.ProviderManifestRevision
     };
 
-    private static AgentClientsConfig CreateRunFamily(
+    private static ClientsSettings CreateRunFamily(
         ProviderClientFamily family,
-        ProviderClientConfig config)
+        IProviderClientSettings config)
     {
-        var clients = new AgentClientsConfig();
-        clients.SetFamilyConfig(family, config);
-        return clients;
+        return new ClientsSettings().WithFamilyConfig(family, config);
     }
 
-    private static ClientOverride<TClient>? GetOverride<TClient>(ProviderClientConfig? config)
+    private static ClientOverride<TClient>? GetOverride<TClient>(IProviderClientSettings? config)
         where TClient : class => config switch
     {
-        TextToSpeechClientConfig value => value.Override as ClientOverride<TClient>,
-        SpeechToTextClientConfig value => value.Override as ClientOverride<TClient>,
-        RealtimeClientConfig value => value.Override as ClientOverride<TClient>,
-        ImageGenerationClientConfig value => value.Override as ClientOverride<TClient>,
-        EmbeddingsClientConfig value => value.Override as ClientOverride<TClient>,
-        HostedFilesClientConfig value => value.Override as ClientOverride<TClient>,
-        DecisionClientConfig value => value.Override as ClientOverride<TClient>,
-        ModelCatalogClientConfig value => value.Override as ClientOverride<TClient>,
+        TextToSpeechClientSettings value => value.Override as ClientOverride<TClient>,
+        SpeechToTextClientSettings value => value.Override as ClientOverride<TClient>,
+        RealtimeClientSettings value => value.Override as ClientOverride<TClient>,
+        ImageGenerationClientSettings value => value.Override as ClientOverride<TClient>,
+        EmbeddingsClientSettings value => value.Override as ClientOverride<TClient>,
+        HostedFilesClientSettings value => value.Override as ClientOverride<TClient>,
+        DecisionClientSettings value => value.Override as ClientOverride<TClient>,
+        ModelCatalogClientSettings value => value.Override as ClientOverride<TClient>,
         _ => null
     };
 
@@ -511,9 +509,9 @@ internal sealed partial class Agent
     private TClient InstallAgentOverride<TClient>(
         ClientOverride<TClient> agentOverride,
         ProviderClientFamily family,
-        ProviderClientConfig? config,
+        IProviderClientSettings? config,
         List<IAsyncDisposable> leases,
-        ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig> resolved,
+        ConcurrentDictionary<ProviderClientFamily, IProviderClientSettings> resolved,
         ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> identities)
         where TClient : class
     {
@@ -528,9 +526,9 @@ internal sealed partial class Agent
     private static TClient InstallRunOverride<TClient>(
         ClientOverride<TClient> runtimeOverride,
         ProviderClientFamily family,
-        ProviderClientConfig? config,
+        IProviderClientSettings? config,
         List<IAsyncDisposable> leases,
-        ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig> resolved,
+        ConcurrentDictionary<ProviderClientFamily, IProviderClientSettings> resolved,
         ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> identities)
         where TClient : class
     {
@@ -548,8 +546,8 @@ internal sealed partial class Agent
     private static TClient RecordOverride<TClient>(
         ClientOverride<TClient> runtimeOverride,
         ProviderClientFamily family,
-        ProviderClientConfig? config,
-        ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig> resolved,
+        IProviderClientSettings? config,
+        ConcurrentDictionary<ProviderClientFamily, IProviderClientSettings> resolved,
         ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> identities)
         where TClient : class
     {

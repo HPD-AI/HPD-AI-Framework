@@ -37,20 +37,20 @@ internal sealed partial class Agent
             return null;
 
         // The run's provider selection, when it made one, stays the run's: it is authorized as a run selection.
-        ModelCatalogClientConfig? runCatalog = runFamily?.Provider is { } runProvider &&
+        ModelCatalogClientSettings? runCatalog = runFamily?.Provider is { } runProvider &&
             Matches(runProvider, identity.ProviderKey)
-                ? Carry(runFamily, new ModelCatalogClientConfig
+                ? Carry(runFamily, new ModelCatalogClientSettings
                 {
                     Provider = Retarget(runProvider, identity),
-                    AuthenticationIsInherited = runFamily.AuthenticationIsInherited
+                    AuthenticationIsInherited = ProviderClientSettings.IsAuthenticationInherited(runFamily)
                 })
                 : null;
         var definition = agentConfig.MemberwiseCopy();
-        definition.Clients = new AgentClientsConfig
+        definition.Clients = new ClientsSettings
         {
             ModelCatalog = agentFamily?.Provider is { } agentProvider && Matches(agentProvider, identity.ProviderKey)
-                ? Carry(agentFamily, new ModelCatalogClientConfig { Provider = Retarget(agentProvider, identity) })
-                : new ModelCatalogClientConfig
+                ? Carry(agentFamily, new ModelCatalogClientSettings { Provider = Retarget(agentProvider, identity) })
+                : new ModelCatalogClientSettings
                 {
                     Provider = new ProviderReference { Key = identity.ProviderKey, Backend = identity.BackendKey }
                 }
@@ -67,21 +67,23 @@ internal sealed partial class Agent
             middleware: null,
             _modelCatalogClientManager,
             leases,
-            new ConcurrentDictionary<ProviderClientFamily, ProviderClientConfig>(),
+            new ConcurrentDictionary<ProviderClientFamily, IProviderClientSettings>(),
             new ConcurrentDictionary<ProviderClientFamily, ProviderClientExecutionIdentity>(),
             cancellationToken,
             definition).ConfigureAwait(false);
 
         // The catalog talks to the same server as the family: its endpoint and headers come along, and its
         // provider settings too when the provider accepts them for its catalog.
-        ModelCatalogClientConfig Carry(ProviderClientConfig source, ModelCatalogClientConfig target)
+        ModelCatalogClientSettings Carry(IProviderClientSettings source, ModelCatalogClientSettings target)
         {
-            target.Endpoint = source.Endpoint;
-            target.CustomHeaders = source.CustomHeaders is null ? null : new(source.CustomHeaders);
+            if (source.Endpoint is not null)
+                target = target with { Endpoint = source.Endpoint };
+            if (source.CustomHeaders is not null)
+                target = target with { CustomHeaders = source.CustomHeaders };
             if (source.ProviderConfig is not null &&
                 composition.Serialization.TryGet(
                     identity.ProviderKey, ProviderClientFamily.ModelCatalog, ProviderPayloadKind.Configuration, out _))
-                target.ProviderConfig = source.ProviderConfig;
+                target = target with { ProviderConfig = source.ProviderConfig };
             return target;
         }
 

@@ -50,7 +50,7 @@ public static class AgentConfigExtensions
         if (string.IsNullOrWhiteSpace(model))
             throw new ArgumentException("Model is required for Anthropic provider.", nameof(model));
 
-        var chatConfig = new ChatClientConfig
+        var chatConfig = new ChatClientSettings
         {
             Provider = new ProviderReference
             {
@@ -76,8 +76,7 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(options);
 
-        var chatConfig = config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
+        config.UpdateChatClientConfig(chat => options.ApplyTo(chat));
 
         return config;
     }

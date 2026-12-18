@@ -67,7 +67,7 @@ internal sealed partial class Agent
         AgentChatClientLease? chatLease = null;
         try
         {
-            if (runConfig.Clients.Chat?.Override is not null || runConfig.Clients.Chat is not null || Config?.Clients.Chat?.Override is not null || _defaultChatClientHandle is not null)
+            if (runConfig.Clients.Chat?.Override is not null || runConfig.Clients.GetFamilyConfig(HPD.Agent.Providers.ProviderClientFamily.Chat) is not null || Config?.Clients.Chat?.Override is not null || _defaultChatClientHandle is not null)
             {
                 chatLease = await _chatClientResolver.ResolveAsync(
                     new AgentChatClientResolutionRequest { AgentConfig = Config!, RunConfig = runConfig, BuilderDefault = _defaultChatClientHandle },

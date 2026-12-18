@@ -255,7 +255,7 @@ public sealed class ParentQuestionRoundTripTests
         Clients = new() { Chat = Model(id) }
     };
 
-    private static ChatClientConfig Model(string id) => new() { Provider = new() { Key = "test" }, ModelName = id };
+    private static ChatClientSettings Model(string id) => new() { Provider = new() { Key = "test" }, ModelName = id };
 
     /// <summary>The instance the runtime built for <paramref name="agentId"/>, which owns that agent's requests.</summary>
     private static Agent RuntimeAgent(AgentRuntime runtime, string agentId)

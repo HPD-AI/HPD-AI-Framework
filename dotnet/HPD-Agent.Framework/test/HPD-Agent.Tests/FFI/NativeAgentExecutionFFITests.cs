@@ -33,9 +33,9 @@ public sealed class NativeAgentExecutionFFITests
         {
             Name = "FFIAgent",
             MaxAgenticIterations = 5,
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
                     ModelName = "test-model",
@@ -46,7 +46,7 @@ public sealed class NativeAgentExecutionFFITests
                 MaxTurnDuration = TimeSpan.FromSeconds(10),
             },
         };
-        config.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(fakeClient, "test", "local", "test.adapter");
+        config.Clients = config.Clients with { Chat = config.Clients.Chat with { Override = ClientOverride<IChatClient>.Borrow(fakeClient, "test", "local", "test.adapter") } };
 
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeClient));

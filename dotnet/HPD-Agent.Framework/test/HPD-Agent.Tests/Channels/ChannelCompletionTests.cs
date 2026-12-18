@@ -89,7 +89,7 @@ public sealed class ChannelCompletionTests : IDisposable
             .AddAgent("first", new AgentConfig
             {
                 Name = "first",
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             }, isDefault: true)
             .BuildAsync();
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
@@ -162,13 +162,13 @@ public sealed class ChannelCompletionTests : IDisposable
             .AddAgent("a", new AgentConfig
             {
                 Name = "Agent A",
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             }, isDefault: true)
             .AddAgent("b", new AgentConfig
             {
                 Name = "Agent B",
                 MaxAgenticIterations = 5,
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             }.WithToolHarness<EraserHarness>())
             .BuildAsync();
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions
@@ -227,7 +227,7 @@ public sealed class ChannelCompletionTests : IDisposable
             {
                 Name = "Support Parent",
                 MaxAgenticIterations = 5,
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             }.WithToolHarness<CatalogTestHarness>(), isDefault: true)
             .BuildAsync();
 

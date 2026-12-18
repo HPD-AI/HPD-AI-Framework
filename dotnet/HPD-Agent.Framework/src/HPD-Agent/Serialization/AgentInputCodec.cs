@@ -119,7 +119,7 @@ public sealed class AgentInputCodec
                         HpdAgentConfigSerializer.Serialize(
                         new AgentRunConfig
                         {
-                            Clients = new AgentClientsConfig { Chat = scope.Client }
+                            Clients = new ClientsSettings { Chat = scope.Client }
                         },
                         ProviderComposition),
                         AgentEventJsonContext.Default.String)));
@@ -212,7 +212,7 @@ public sealed class AgentInputCodec
                             ?? throw new JsonException("Propagation scope client could not be read.");
                         return scope with
                         {
-                            Client = client.Clients.Chat
+                            Client = client.Clients.GetFamilyConfig(HPD.Agent.Providers.ProviderClientFamily.Chat) as ChatClientSettings
                                 ?? throw new JsonException("Propagation scope requires a Chat client.")
                         };
                     }).ToList();

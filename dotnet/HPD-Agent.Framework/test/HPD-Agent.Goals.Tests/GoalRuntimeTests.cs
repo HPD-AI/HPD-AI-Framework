@@ -190,7 +190,7 @@ public class GoalRuntimeTests
             .WithEventComposition(CoreAgentEventComposition.Instance)
             .WithRuntimeRunConfig(new AgentRunConfig
             {
-                Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+                Clients = new ClientsSettings { Chat = new ChatClientSettings
                 {
                     Override = HPD.Agent.Providers.ClientOverride<Microsoft.Extensions.AI.IChatClient>.Borrow(new IdentifiedClient(secondClient), "test", "local")
                 } }

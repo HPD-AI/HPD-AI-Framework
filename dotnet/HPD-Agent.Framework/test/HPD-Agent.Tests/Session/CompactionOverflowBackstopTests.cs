@@ -400,9 +400,9 @@ public sealed class CompactionOverflowBackstopTests
         {
             Name = "overflow",
             Compaction = policy is null ? null : new CompactionSettings { Automatic = policy },
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new ProviderReference { Key = "native-test" },
                     ModelName = "m1"

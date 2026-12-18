@@ -112,7 +112,7 @@ public sealed class RuntimeCatalogTests
             {
                 Name = "Planner",
                 SystemInstructions = "Plan the next step.",
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             }
         });
         await using var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
@@ -199,7 +199,7 @@ public sealed class RuntimeCatalogTests
             .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("HPD-Agent", ParentConfig())
             .BuildAsync();
-        var config = new AgentConfig { Name = "Planner", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } };
+        var config = new AgentConfig { Name = "Planner", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } };
         await agent.Agents.CreateAsync("planner", config);
 
         var taken = await Assert.ThrowsAsync<AgentDefinitionExistsException>(() =>
@@ -221,7 +221,7 @@ public sealed class RuntimeCatalogTests
         {
             Name = "Planner",
             MaxAgenticIterations = iterations,
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
         };
         var tooMany = Planner(50);
 
@@ -249,7 +249,7 @@ public sealed class RuntimeCatalogTests
         await agent.Agents.CreateAsync("planner", new AgentConfig
         {
             Name = "Planner v1",
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
         });
         await agent.RunAsync("plan", agentId: "planner");
         var before = await agent.Catalog.GetOrBuildAsync("planner", CancellationToken.None);
@@ -257,7 +257,7 @@ public sealed class RuntimeCatalogTests
         await agent.Agents.UpdateAsync("planner", new AgentConfig
         {
             Name = "Planner v2",
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
         });
         await agent.RunAsync("plan again", agentId: "planner");
         var after = await agent.Catalog.GetOrBuildAsync("planner", CancellationToken.None);
@@ -278,7 +278,7 @@ public sealed class RuntimeCatalogTests
         await agentStore.SaveAsync(new StoredAgent
         {
             Id = "planner",
-            Config = new AgentConfig { Name = "Planner", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } }
+            Config = new AgentConfig { Name = "Planner", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } }
         });
         var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
@@ -332,7 +332,7 @@ public sealed class RuntimeCatalogTests
             .AddAgent("planner", new AgentConfig
             {
                 Name = "Planner",
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             })
             .BuildAsync();
 
@@ -354,7 +354,7 @@ public sealed class RuntimeCatalogTests
         await runtime.Agents.CreateAsync("planner", new AgentConfig
         {
             Name = "Planner",
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
         });
 
         var capabilities = await runtime.InspectCapabilitiesAsync("HPD-Agent");
@@ -383,7 +383,7 @@ public sealed class RuntimeCatalogTests
     {
         Name = "Support Parent",
         MaxAgenticIterations = 5,
-        Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+        Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
     };
 }
 

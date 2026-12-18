@@ -100,9 +100,9 @@ public class CapabilityEndpointsTests : IClassFixture<TestWebApplicationFactory>
         var config = new AgentConfig
         {
             Name = "short-name-agent",
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
                     ModelName = "test-model"
@@ -128,9 +128,9 @@ public class CapabilityEndpointsTests : IClassFixture<TestWebApplicationFactory>
         {
             Name = agentId,
             MaxAgenticIterations = 10,
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
                     ModelName = "test-model"

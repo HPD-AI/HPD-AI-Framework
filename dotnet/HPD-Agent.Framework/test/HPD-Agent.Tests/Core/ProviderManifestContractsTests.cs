@@ -145,15 +145,15 @@ public sealed class ProviderManifestContractsTests
             "test",
             ProviderClientFamily.Chat,
             ProviderPayloadKind.Configuration,
-            typeof(ProviderClientConfig),
-            HPDJsonContext.Default.ProviderClientConfig);
+            typeof(ChatClientSettings),
+            HPDJsonContext.Default.ChatClientSettings);
         var composition = ProviderComposition.Create([new([descriptor], [], [contract], [])]);
 
         var missing = Assert.Throws<ClientSetupException>(() => composition.ValidatePayload(
             null,
             ProviderClientFamily.Chat,
             ProviderPayloadKind.Configuration,
-            new ProviderClientConfig(),
+            new ChatClientSettings(),
             "Clients.Chat.ProviderConfig"));
         var mismatch = Assert.Throws<ClientSetupException>(() => composition.ValidatePayload(
             "test",
@@ -164,7 +164,7 @@ public sealed class ProviderManifestContractsTests
 
         Assert.Equal("provider.key_required", missing.Diagnostic.Code);
         Assert.Equal("ProviderConfigTypeMismatch", mismatch.Diagnostic.Code);
-        Assert.Equal(typeof(ProviderClientConfig).FullName, mismatch.Diagnostic.ExpectedType);
+        Assert.Equal(typeof(ChatClientSettings).FullName, mismatch.Diagnostic.ExpectedType);
         Assert.Equal(typeof(object).FullName, mismatch.Diagnostic.ActualType);
     }
 

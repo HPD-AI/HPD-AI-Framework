@@ -143,6 +143,6 @@ internal static class TestAgentDefinitions
     {
         Name = name,
         MaxAgenticIterations = 50,
-        Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+        Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
     };
 }

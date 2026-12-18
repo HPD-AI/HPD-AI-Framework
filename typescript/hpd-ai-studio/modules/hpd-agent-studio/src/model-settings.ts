@@ -1,4 +1,4 @@
-import type { ChatClientConfig } from "@hpd-research/hpd-agent-client";
+import type { ChatClientSettings } from "@hpd-research/hpd-agent-client";
 import type { ProviderModel } from "./provider-setup.ts";
 
 /** How hard the model reasons. `off` asks for no reasoning; Codex treats it as low. */
@@ -91,7 +91,7 @@ const effortNumbers: Record<ReasoningLevel, number> = { off: 0, low: 1, medium: 
 const outputNumbers: Record<ReasoningOutputLevel, number> = { none: 0, summary: 1, full: 2 };
 
 /** The `clients.chat` fields for these settings. */
-export function chatSettings(settings: RunModelSettings): Partial<ChatClientConfig> {
+export function chatSettings(settings: RunModelSettings): Partial<ChatClientSettings> {
   const reasoning = {
     ...(settings.reasoning ? { effort: effortNumbers[settings.reasoning] } : {}),
     ...(settings.reasoningOutput ? { output: outputNumbers[settings.reasoningOutput] } : {}),

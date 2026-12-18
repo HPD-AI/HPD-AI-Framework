@@ -87,7 +87,7 @@ public sealed class AgentTestHost : IAsyncDisposable
         var config = new AgentConfig
         {
             Name = AgentId,
-            Clients = new AgentClientsConfig { Chat = TestProviders.Chat() },
+            Clients = new ClientsSettings { Chat = TestProviders.Chat() },
             AgenticLoop = new AgenticLoopConfig { MaxTurnDuration = TimeSpan.FromMinutes(1) }
         };
         configure?.Invoke(config);

@@ -366,7 +366,7 @@ static bool TryConfigureProvider(
     {
         if (!string.IsNullOrWhiteSpace(options.Model))
         {
-            definition.EnsureChatClientConfig().ModelName = options.Model;
+            definition.UpdateChatClientConfig(c => c with { ModelName = options.Model });
         }
 
         error = null;

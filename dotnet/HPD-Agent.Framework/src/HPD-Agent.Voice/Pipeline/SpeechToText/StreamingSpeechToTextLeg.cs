@@ -195,10 +195,10 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
     /// <summary>Whether <paramref name="agent"/> configures a speech-to-text client.</summary>
     internal static bool HasSpeechToText(AgentConfig? agent) =>
         agent is not null &&
-        (agent.Clients.SpeechToText is not null ||
+        (agent.Clients.GetFamilyConfig(ProviderClientFamily.SpeechToText) is not null ||
          agent.ProviderDefaults.Any(static value => value.Family == ProviderClientFamily.SpeechToText));
 
-    private static SpeechToTextClientSource OverrideSource(SpeechToTextClientConfig? config) =>
+    private static SpeechToTextClientSource OverrideSource(SpeechToTextClientSettings? config) =>
         _ => config?.Override?.Client is { } client
             ? ValueTask.FromResult<ISpeechToTextClient?>(client)
             : throw new SpeechToTextLegException(

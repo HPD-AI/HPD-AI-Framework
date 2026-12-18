@@ -170,10 +170,10 @@ public sealed class UploadedAudioTests
     {
         var config = new AgentConfig { Name = "uploads", Voice = new VoiceSettings { Uploads = uploads } };
         if (stt is not null)
-            config.Clients.SpeechToText = new SpeechToTextClientConfig
+            config.Clients = config.Clients with { SpeechToText = new SpeechToTextClientSettings
             {
                 Override = ClientOverride<ISpeechToTextClient>.Borrow(stt, "test", "local", "test/stt")
-            };
+            } };
         return config;
     }
 

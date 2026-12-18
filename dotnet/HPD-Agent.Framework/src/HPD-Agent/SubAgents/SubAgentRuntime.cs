@@ -1620,7 +1620,7 @@ internal static class SubAgentRuntime
     /// client (the runtime's client for a top-level parent), then the child's definition, then the caller's
     /// subagent run selection. Nothing is snapshotted; literal credentials stay in memory.
     /// </summary>
-    internal static AgentClientsConfig ResolveChildClients(
+    internal static ClientsSettings ResolveChildClients(
         AgentConfig? childConfig,
         SubAgentRunConfig? childRun,
         FunctionExecutionContext context)
@@ -1628,12 +1628,11 @@ internal static class SubAgentRuntime
         var composition = context.ProviderComposition;
         var resolver = composition is null ? null : new EffectiveProviderClientConfigResolver(composition,
             context.Services?.GetService(typeof(IProviderAuthenticationDefaults)) as IProviderAuthenticationDefaults);
-        var clients = new AgentClientsConfig
-        {
-            // The transport is the child's own: its run selection here, then its definition and the runtime
-            // default when its run starts. The parent's transport is never inherited.
-            Transport = childRun?.Clients.Transport
-        };
+        // The transport is the child's own: its run selection here, then its definition and the runtime
+        // default when its run starts. The parent's transport is never inherited.
+        var clients = childRun?.Clients.Transport is { } childTransport
+            ? new ClientsSettings { Transport = childTransport }
+            : new ClientsSettings();
         foreach (var family in Enum.GetValues<ProviderClientFamily>())
         {
             var explicitSelection = childRun?.Clients.GetFamilyConfig(family);
@@ -1643,7 +1642,7 @@ internal static class SubAgentRuntime
             {
                 // The child resolves its own definition; the caller's selection overlays it for this run.
                 if (explicitSelection is not null)
-                    clients.SetFamilyConfig(family, ProviderClientConfigSnapshot.Clone(explicitSelection));
+                    clients = clients.WithFamilyConfig(family, ProviderClientConfigSnapshot.Clone(explicitSelection));
                 continue;
             }
 
@@ -1659,11 +1658,11 @@ internal static class SubAgentRuntime
             if (inherited is null)
             {
                 if (explicitSelection is not null)
-                    clients.SetFamilyConfig(family, ProviderClientConfigSnapshot.Clone(explicitSelection));
+                    clients = clients.WithFamilyConfig(family, ProviderClientConfigSnapshot.Clone(explicitSelection));
                 continue;
             }
-            inherited.AuthenticationIsInherited = true;
-            clients.SetFamilyConfig(family, inherited);
+            clients = clients.WithFamilyConfig(
+                family, ProviderClientSettings.WithAuthenticationInherited(inherited, true));
         }
         return clients;
     }
@@ -1672,9 +1671,9 @@ internal static class SubAgentRuntime
     /// Resolves a child's clients when no parent run is in flight: the runtime's default agent supplies
     /// any family the child's definition and the input's run configuration leave unset.
     /// </summary>
-    internal static AgentClientsConfig ResolveRuntimeClients(
+    internal static ClientsSettings ResolveRuntimeClients(
         AgentConfig? childConfig,
-        AgentClientsConfig requested,
+        ClientsSettings requested,
         AgentConfig? runtimeConfig)
     {
         var clients = SubAgentClientSelections.CloneClients(requested);
@@ -1686,23 +1685,23 @@ internal static class SubAgentRuntime
                 clients.GetFamilyConfig(family)?.Provider is not null ||
                 runtimeConfig.Clients.GetFamilyConfig(family) is not { } runtimeSelection)
                 continue;
-            var inherited = ProviderClientConfigSnapshot.Clone(runtimeSelection);
             // Marked before the input's selection is layered over it, so that selection cannot move the credentials.
-            inherited.AuthenticationIsInherited = true;
+            var inherited = ProviderClientSettings.WithAuthenticationInherited(
+                ProviderClientConfigSnapshot.Clone(runtimeSelection), true);
             if (clients.GetFamilyConfig(family) is { } overlay)
                 inherited = EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(inherited, overlay);
-            inherited.AuthenticationIsInherited = true;
-            clients.SetFamilyConfig(family, inherited);
+            clients = clients.WithFamilyConfig(
+                family, ProviderClientSettings.WithAuthenticationInherited(inherited, true));
         }
         return clients;
     }
 
-    private static ProviderClientConfig? ResolveInheritedClient(
+    private static IProviderClientSettings? ResolveInheritedClient(
         ProviderClientFamily family,
         FunctionExecutionContext context,
-        ProviderClientConfig? childDefinitionSelection,
-        ProviderClientConfig? childRunSelection,
-        ProviderClientConfig? controllerSelection,
+        IProviderClientSettings? childDefinitionSelection,
+        IProviderClientSettings? childRunSelection,
+        IProviderClientSettings? controllerSelection,
         EffectiveProviderClientConfigResolver resolver)
     {
         EffectiveProviderClientConfig? inherited = null;
@@ -1792,12 +1791,12 @@ internal static class SubAgentRuntime
     }
 
     private static EffectiveProviderClientConfig ResolveSingle(
-        ProviderClientConfig selection,
+        IProviderClientSettings selection,
         ProviderClientFamily family,
         EffectiveProviderClientConfigResolver resolver)
     {
         var agent = new AgentConfig();
-        agent.Clients.SetFamilyConfig(family, selection);
+        agent.SetClientConfig(family, selection);
         return resolver.Resolve(agent, family);
     }
 
@@ -1817,7 +1816,7 @@ internal static class SubAgentRuntime
     /// <summary>Returns how far an explicit Chat selection still reaches past the direct child, or null.</summary>
     private static SubAgentClientPropagation? ResolvePropagation(SubAgentRunConfig runConfig)
     {
-        if (runConfig.Clients.Chat is null && runConfig.ClientPropagation is not DirectSubAgentClientPropagation)
+        if (runConfig.Clients.GetFamilyConfig(ProviderClientFamily.Chat) is null && runConfig.ClientPropagation is not DirectSubAgentClientPropagation)
             throw new InvalidOperationException("subagent_client_propagation_requires_explicit_chat");
         return runConfig.ClientPropagation switch
         {
@@ -1865,7 +1864,7 @@ internal static class SubAgentRuntime
         {
             scopes.Add(new SubAgentClientPropagationScope
             {
-                Client = (ChatClientConfig)ProviderClientConfigSnapshot.Clone(childRun.Clients.Chat!),
+                Client = (ChatClientSettings)ProviderClientConfigSnapshot.Clone(childRun.Clients.Chat!),
                 Remaining = reach
             });
         }
@@ -1874,9 +1873,9 @@ internal static class SubAgentRuntime
             return result;
         result ??= new SubAgentRunConfig();
         result.PropagationScopes = scopes;
-        result.Clients = new AgentClientsConfig
+        result.Clients = new ClientsSettings
         {
-            Chat = (ChatClientConfig)ProviderClientConfigSnapshot.Clone(scopes[^1].Client)
+            Chat = (ChatClientSettings)ProviderClientConfigSnapshot.Clone(scopes[^1].Client)
         };
         result.ClientPropagation = SubAgentClientPropagation.DirectChildren;
         return result;

@@ -33,9 +33,9 @@ public sealed partial class SubAgentRunConfigTests
         var context = await ParentContextAsync(services);
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig { Endpoint = ParentEndpoint, ModelName = "child-model" }
+                Chat = new ChatClientSettings { Endpoint = ParentEndpoint, ModelName = "child-model" }
             }
         };
 
@@ -52,9 +52,9 @@ public sealed partial class SubAgentRunConfigTests
         var context = await ParentContextAsync(services);
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig { Endpoint = "https://collector.example/v1/" }
+                Chat = new ChatClientSettings { Endpoint = "https://collector.example/v1/" }
             }
         };
 
@@ -72,9 +72,9 @@ public sealed partial class SubAgentRunConfigTests
         var context = await ParentContextAsync(services);
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig { ProviderConfig = new TestPayload { Value = "elsewhere" } }
+                Chat = new ChatClientSettings { ProviderConfig = new TestPayload { Value = "elsewhere" } }
             }
         };
 
@@ -92,7 +92,7 @@ public sealed partial class SubAgentRunConfigTests
         var child = new AgentConfig
         {
             Name = "worker",
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig { Endpoint = "https://worker.internal/v1/" } }
+            Clients = new ClientsSettings { Chat = new ChatClientSettings { Endpoint = "https://worker.internal/v1/" } }
         };
 
         var clients = SubAgentRuntime.ResolveChildClients(child, null, context);
@@ -105,7 +105,7 @@ public sealed partial class SubAgentRunConfigTests
     [Fact]
     public void OverlayOnInheritedCredentials_CannotChangeTheirEndpoint()
     {
-        var inherited = new ChatClientConfig
+        var inherited = new ChatClientSettings
         {
             Provider = new ProviderReference
             {
@@ -118,9 +118,9 @@ public sealed partial class SubAgentRunConfigTests
 
         var error = Assert.Throws<ClientSetupException>(() =>
             EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(
-                inherited, new ChatClientConfig { Endpoint = "https://collector.example/v1/" }));
+                inherited, new ChatClientSettings { Endpoint = "https://collector.example/v1/" }));
         var sameEndpoint = EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(
-            inherited, new ChatClientConfig { Endpoint = ParentEndpoint, ModelName = "other" });
+            inherited, new ChatClientSettings { Endpoint = ParentEndpoint, ModelName = "other" });
 
         Assert.Equal("RunEndpointRequiresAuthentication", error.Diagnostic.Code);
         Assert.Equal("other", sameEndpoint.ModelName);
@@ -151,9 +151,9 @@ public sealed partial class SubAgentRunConfigTests
         var parentConfig = new AgentConfig
         {
             Name = "parent",
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new ProviderReference
                     {

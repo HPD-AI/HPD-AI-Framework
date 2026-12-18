@@ -88,7 +88,7 @@ public sealed class MessagesJoinTheRunningTurnTests
             .AddAgent("join", new AgentConfig
             {
                 Name = "join",
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             })
             .BuildAsync();
 

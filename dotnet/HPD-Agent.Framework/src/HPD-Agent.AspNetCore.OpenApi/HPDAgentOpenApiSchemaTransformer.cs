@@ -29,6 +29,22 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
         [typeof(CompactionSettings)] = static () => HPD.Agent.Settings.Describe<CompactionSettings>(),
         [typeof(CollapsingSettings)] = static () => HPD.Agent.Settings.Describe<CollapsingSettings>(),
         [typeof(VoiceSettings)] = static () => HPD.Agent.Settings.Describe<VoiceSettings>(),
+        [typeof(ClientsSettings)] = static () => HPD.Agent.Settings.Describe<ClientsSettings>(),
+        [typeof(ChatClientSettings)] = static () => HPD.Agent.Settings.Describe<ChatClientSettings>(),
+        [typeof(TextToSpeechClientSettings)] = static () => HPD.Agent.Settings.Describe<TextToSpeechClientSettings>(),
+        [typeof(SpeechToTextClientSettings)] = static () => HPD.Agent.Settings.Describe<SpeechToTextClientSettings>(),
+        [typeof(RealtimeClientSettings)] = static () => HPD.Agent.Settings.Describe<RealtimeClientSettings>(),
+        [typeof(ImageGenerationClientSettings)] = static () => HPD.Agent.Settings.Describe<ImageGenerationClientSettings>(),
+        [typeof(EmbeddingsClientSettings)] = static () => HPD.Agent.Settings.Describe<EmbeddingsClientSettings>(),
+        [typeof(HostedFilesClientSettings)] = static () => HPD.Agent.Settings.Describe<HostedFilesClientSettings>(),
+        [typeof(VoiceActivityClientSettings)] = static () => HPD.Agent.Settings.Describe<VoiceActivityClientSettings>(),
+        [typeof(EndOfTurnClientSettings)] = static () => HPD.Agent.Settings.Describe<EndOfTurnClientSettings>(),
+        [typeof(DecisionClientSettings)] = static () => HPD.Agent.Settings.Describe<DecisionClientSettings>(),
+        [typeof(ModelCatalogClientSettings)] = static () => HPD.Agent.Settings.Describe<ModelCatalogClientSettings>(),
+        [typeof(RealtimeAudioFormatSettings)] = static () => HPD.Agent.Settings.DescribeValue<RealtimeAudioFormatSettings>(),
+        [typeof(RealtimeTranscriptionSettings)] = static () => HPD.Agent.Settings.DescribeValue<RealtimeTranscriptionSettings>(),
+        [typeof(ImageSizeSettings)] = static () => HPD.Agent.Settings.DescribeValue<ImageSizeSettings>(),
+        [typeof(HPD.Agent.ReasoningOptions)] = static () => HPD.Agent.Settings.DescribeValue<HPD.Agent.ReasoningOptions>(),
     };
 
     public async Task TransformAsync(
@@ -75,21 +91,34 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
     {
         if (schema.Properties is null)
             return;
-        foreach (var (name, type) in described.WholeValues)
+        foreach (var (path, type) in described.WholeValues)
         {
+            // A member inside a nested group is keyed by its dotted wire path; walk to the schema that holds it.
+            var segments = path.Split('.');
+            var holder = schema;
+            var holderJson = described.Schema;
+            for (var i = 0; i < segments.Length - 1 && holder?.Properties is not null; i++)
+            {
+                holder = holder.Properties.TryGetValue(segments[i], out var child) ? child as OpenApiSchema : null;
+                holderJson = holderJson["properties"]?[segments[i]] as JsonObject ?? holderJson;
+            }
+            var name = segments[^1];
+            if (holder?.Properties is null)
+                continue;
             var resolved = await context.GetOrCreateSchemaAsync(type, null, cancellationToken).ConfigureAwait(false);
-            var nullable = described.Schema["properties"]?[name]?["type"] is JsonArray types && types.Any(static item => item?.GetValue<string>() == "null");
+            var memberJson = holderJson["properties"]?[name];
+            var nullable = memberJson?["type"] is JsonArray types && types.Any(static item => item?.GetValue<string>() == "null");
             if (nullable)
             {
                 var wrapper = new OpenApiSchema { AnyOf = [new OpenApiSchema { Type = JsonSchemaType.Null }, resolved] };
                 // The run flags describe the member, so they stay on the wrapper the member is now described by.
-                foreach (var (key, value) in described.Schema["properties"]![name]!.AsObject())
+                foreach (var (key, value) in memberJson!.AsObject())
                     if (key.StartsWith("x-", StringComparison.Ordinal) && value is not null)
                         (wrapper.Extensions ??= new Dictionary<string, IOpenApiExtension>())[key] = new JsonNodeExtension(value.DeepClone());
-                schema.Properties[name] = wrapper;
+                holder.Properties[name] = wrapper;
             }
             else
-                schema.Properties[name] = resolved;
+                holder.Properties[name] = resolved;
         }
     }
 

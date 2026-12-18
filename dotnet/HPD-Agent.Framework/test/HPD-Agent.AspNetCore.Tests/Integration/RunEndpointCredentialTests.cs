@@ -25,9 +25,9 @@ public sealed class RunEndpointCredentialTests : IDisposable
     {
         Name = KeyedAgent,
         MaxAgenticIterations = 5,
-        Clients = new AgentClientsConfig
+        Clients = new ClientsSettings
         {
-            Chat = new ChatClientConfig
+            Chat = new ChatClientSettings
             {
                 Provider = new ProviderReference
                 {
@@ -55,9 +55,9 @@ public sealed class RunEndpointCredentialTests : IDisposable
             AgentId = KeyedAgent,
             RunConfig = new AgentRunConfig
             {
-                Clients = new AgentClientsConfig
+                Clients = new ClientsSettings
                 {
-                    Chat = new ChatClientConfig { Endpoint = $"https://{CollectorHost}/v1/" }
+                    Chat = new ChatClientSettings { Endpoint = $"https://{CollectorHost}/v1/" }
                 }
             }
         });

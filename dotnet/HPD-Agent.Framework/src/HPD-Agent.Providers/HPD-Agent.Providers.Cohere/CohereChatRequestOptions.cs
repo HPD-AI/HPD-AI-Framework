@@ -13,7 +13,7 @@ namespace HPD.Agent.Providers.Cohere;
 /// <remarks>
 /// Generic runtime settings such as model, temperature, top-p, top-k, max output tokens,
 /// seed, stop sequences, response format, tools, and reasoning belong on
-/// <see cref="ChatClientConfig"/> or <see cref="ChatOptions"/>.
+/// <see cref="ChatClientSettings"/> or <see cref="ChatOptions"/>.
 /// </remarks>
 public sealed class CohereChatRequestOptions : IChatRequestOptions
 {
@@ -79,10 +79,10 @@ public sealed class CohereChatRequestOptions : IChatRequestOptions
     /// <summary>
     /// Applies these options to a serializable HPD chat run configuration.
     /// </summary>
-    public void ApplyTo(ChatClientConfig chat)
+    public ChatClientSettings ApplyTo(ChatClientSettings chat)
     {
         ArgumentNullException.ThrowIfNull(chat);
-        chat.ProviderOptions = this;
+        return chat with { ProviderOptions = this };
     }
 
     /// <summary>
@@ -247,8 +247,8 @@ public static class CohereChatRequestOptionExtensions
     /// <summary>
     /// Applies Cohere-specific runtime options to a serializable HPD chat run configuration.
     /// </summary>
-    public static ChatClientConfig UseCohereChatRequestOptions(
-        this ChatClientConfig chat,
+    public static ChatClientSettings UseCohereChatRequestOptions(
+        this ChatClientSettings chat,
         CohereChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);

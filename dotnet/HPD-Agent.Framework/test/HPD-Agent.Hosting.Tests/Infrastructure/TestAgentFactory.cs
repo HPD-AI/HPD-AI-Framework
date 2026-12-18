@@ -54,7 +54,7 @@ public static class TestAgentFactory
             Name = "TestAgent",
             MaxAgenticIterations = 50,
             SystemInstructions = "You are a helpful test agent.",
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig {
+            Clients = new ClientsSettings { Chat = new ChatClientSettings {
                 Provider = TestSelection(),
                 ModelName = "test-model"
             } },

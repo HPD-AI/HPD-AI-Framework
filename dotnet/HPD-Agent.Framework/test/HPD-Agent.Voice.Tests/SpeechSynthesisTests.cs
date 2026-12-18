@@ -32,7 +32,7 @@ public class SpeechSynthesisTests
             Profile = new TextToSpeechCapabilityProfile { SupportsPushTextAudioStreaming = true, SupportsCancellationAfterAudio = true }
         };
         var synthesizer = TextToSpeechSynthesizer.Create(
-            client, new TextToSpeechClientConfig { VoiceId = "v1", ModelName = "flash" }, "call-1");
+            client, new TextToSpeechClientSettings { VoiceId = "v1", ModelName = "flash" }, "call-1");
 
         Assert.Equal(SpeechSynthesisPath.PushText, synthesizer.Path);
         var audio = await RunAsync(synthesizer, "First one. Second one.");
@@ -188,7 +188,7 @@ public class SpeechSynthesisTests
     public void TheOutputFormat_IsChosenForTheCall(string provider, string? configured, string? requested, int rate)
     {
         var client = new FakeTextToSpeechClient { Provider = provider };
-        var synthesizer = TextToSpeechSynthesizer.Create(client, new TextToSpeechClientConfig { AudioFormat = configured }, "call");
+        var synthesizer = TextToSpeechSynthesizer.Create(client, new TextToSpeechClientSettings { AudioFormat = configured }, "call");
 
         Assert.Equal(requested, synthesizer.OutputFormat);
         Assert.Equal(rate, synthesizer.SampleRate);
@@ -214,7 +214,7 @@ public class SpeechSynthesisTests
     public void AnUnplayableConfiguredFormat_FailsWhenTheLegStarts(string format)
     {
         var exception = Assert.Throws<SpeechAudioFormatException>(() =>
-            TextToSpeechSynthesizer.Create(new FakeTextToSpeechClient(), new TextToSpeechClientConfig { AudioFormat = format }, "call-9"));
+            TextToSpeechSynthesizer.Create(new FakeTextToSpeechClient(), new TextToSpeechClientSettings { AudioFormat = format }, "call-9"));
         Assert.Contains(format, exception.Message);
         Assert.Contains("Clients.TextToSpeech.AudioFormat", exception.Message);
     }
@@ -233,7 +233,7 @@ public class SpeechSynthesisTests
     {
         // 22.05 kHz is not a rate a call plays: it goes to 24 kHz.
         var client = new FakeTextToSpeechClient { SampleRate = 22050, MediaType = "audio/pcm;rate=22050" };
-        var synthesizer = TextToSpeechSynthesizer.Create(client, new TextToSpeechClientConfig { AudioFormat = "pcm_22050" }, "call");
+        var synthesizer = TextToSpeechSynthesizer.Create(client, new TextToSpeechClientSettings { AudioFormat = "pcm_22050" }, "call");
         var audio = await RunAsync(synthesizer, "A sentence of some length.");
 
         Assert.All(audio, item =>

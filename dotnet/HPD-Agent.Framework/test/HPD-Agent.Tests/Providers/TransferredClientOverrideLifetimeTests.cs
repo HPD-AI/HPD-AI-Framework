@@ -13,11 +13,11 @@ public sealed class TransferredClientOverrideLifetimeTests
         var owner = new CountingOwner();
         var transferred = ClientOverride<IChatClient>.Transfer(
             client, owner, RuntimeOverrideLifetime.Agent, "test", "local");
-        var original = new ChatClientConfig { Override = transferred };
-        var clone = (ChatClientConfig)ProviderClientConfigSnapshot.Clone(original);
+        var original = new ChatClientSettings { Override = transferred };
+        var clone = (ChatClientSettings)ProviderClientConfigSnapshot.Clone(original);
         var agent = new AgentConfig
         {
-            Clients = new AgentClientsConfig { Chat = original }
+            Clients = new ClientsSettings { Chat = original }
         };
 
         await using var resolver = new AgentChatClientResolver(null, null);
@@ -26,7 +26,7 @@ public sealed class TransferredClientOverrideLifetimeTests
             AgentConfig = agent,
             RunConfig = new AgentRunConfig
             {
-                Clients = new AgentClientsConfig { Chat = clone }
+                Clients = new ClientsSettings { Chat = clone }
             }
         }))
         {

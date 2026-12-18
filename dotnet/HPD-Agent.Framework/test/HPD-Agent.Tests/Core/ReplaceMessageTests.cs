@@ -185,7 +185,7 @@ public sealed class ReplaceMessageTests
                 new AgentConfig
                 {
                     Name = "replace",
-                    Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                    Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
                 },
                 isDefault: true)
             .BuildAsync();

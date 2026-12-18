@@ -23,7 +23,7 @@ public static class AgentConfigExtensions
         if (string.IsNullOrWhiteSpace(model))
             throw new ArgumentException("Model is required for Cohere provider.", nameof(model));
 
-        var chatConfig = new ChatClientConfig
+        var chatConfig = new ChatClientSettings
         {
             Provider = new ProviderReference
             {
@@ -50,8 +50,7 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(options);
 
-        var chatConfig = config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
+        config.UpdateChatClientConfig(chat => options.ApplyTo(chat));
 
         return config;
     }
@@ -85,7 +84,7 @@ public static class AgentConfigExtensions
         if (string.IsNullOrWhiteSpace(model))
             throw new ArgumentException("Model is required for Cohere embeddings.", nameof(model));
 
-        var embeddingConfig = new EmbeddingsClientConfig
+        var embeddingConfig = new EmbeddingsClientSettings
         {
             Provider = new ProviderReference
             {

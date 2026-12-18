@@ -16,9 +16,9 @@ public sealed partial class FunctionExecutionContext
     /// agent has no client of its own; <see cref="ClientFamilyInheritanceMode.InheritResolved"/> borrows even when it
     /// has one; <see cref="ClientFamilyInheritanceMode.UseOwn"/> never borrows.
     /// </param>
-    public async ValueTask<AgentClientsConfig> ResolveChildClientsAsync(
+    public async ValueTask<ClientsSettings> ResolveChildClientsAsync(
         string agentId,
-        AgentClientsConfig requested,
+        ClientsSettings requested,
         AgentClientInheritance? inheritance = null,
         CancellationToken cancellationToken = default)
     {
@@ -53,7 +53,7 @@ public sealed partial class FunctionExecutionContext
 
             if (own is null || mode == ClientFamilyInheritanceMode.InheritResolved)
                 continue;
-            definition.Clients.SetFamilyConfig(family, own);
+            definition.SetClientConfig(family, own);
             // A client object given to the definition is a client of its own, though it names no provider.
             if (own.Provider is null && hasOwn)
                 effective = UseOwn(effective, family);
@@ -62,11 +62,11 @@ public sealed partial class FunctionExecutionContext
         var clients = SubAgentRuntime.ResolveChildClients(
             definition, new SubAgentRunConfig { Clients = requested, ClientInheritance = effective }, this);
         foreach (var family in lending)
-            await LendClientObjectAsync(family, clients, cancellationToken).ConfigureAwait(false);
+            clients = await LendClientObjectAsync(family, clients, cancellationToken).ConfigureAwait(false);
         return clients;
     }
 
-    private static bool Chooses(ProviderClientConfig? config) =>
+    private static bool Chooses(IProviderClientSettings? config) =>
         config is not null && (config.Provider is not null || SubAgentClientSelections.HasRuntimeOverride(config));
 
     private bool CallerUsesClientObject(ProviderClientFamily family)
@@ -82,11 +82,12 @@ public sealed partial class FunctionExecutionContext
         return callers is not null && SubAgentClientSelections.HasRuntimeOverride(callers);
     }
 
-    private async ValueTask LendClientObjectAsync(
+    private async ValueTask<ClientsSettings> LendClientObjectAsync(
         ProviderClientFamily family,
-        AgentClientsConfig clients,
+        ClientsSettings clients,
         CancellationToken cancellationToken)
     {
+        var lent = clients;
 #pragma warning disable MEAI001
         if (family == ProviderClientFamily.Chat)
         {
@@ -94,49 +95,50 @@ public sealed partial class FunctionExecutionContext
             {
                 // The lent object keeps the identity the caller's turn runs it under.
                 var chatIdentity = GetEffectiveChatClientHandle()?.ExecutionIdentity;
-                Set<ChatClientConfig>(config => config.Override = ClientOverride<IChatClient>.Borrow(
-                    chat, chatIdentity?.ProviderKey, chatIdentity?.BackendKey, chatIdentity?.OperationAdapterKey));
+                Set<ChatClientSettings>(config => config with { Override = ClientOverride<IChatClient>.Borrow(
+                    chat, chatIdentity?.ProviderKey, chatIdentity?.BackendKey, chatIdentity?.OperationAdapterKey) });
             }
-            return;
+            return lent;
         }
         if (ClientSet is not { } set)
-            return;
+            return lent;
         switch (family)
         {
             case ProviderClientFamily.Realtime:
                 if (await set.ResolveFamilyAsync<IRealtimeClient>(family, cancellationToken).ConfigureAwait(false) is { } realtime)
-                    Set<RealtimeClientConfig>(config => config.Override = Borrow(realtime, set.GetExecutionIdentity(family)));
+                    Set<RealtimeClientSettings>(config => config with { Override = Borrow(realtime, set.GetExecutionIdentity(family)) });
                 break;
             case ProviderClientFamily.ImageGeneration:
                 if (await set.ResolveFamilyAsync<IImageGenerator>(family, cancellationToken).ConfigureAwait(false) is { } images)
-                    Set<ImageGenerationClientConfig>(config => config.Override = Borrow(images, set.GetExecutionIdentity(family)));
+                    Set<ImageGenerationClientSettings>(config => config with { Override = Borrow(images, set.GetExecutionIdentity(family)) });
                 break;
             case ProviderClientFamily.Embeddings:
                 if (await set.ResolveFamilyAsync<IEmbeddingGenerator>(family, cancellationToken).ConfigureAwait(false) is { } embeddings)
-                    Set<EmbeddingsClientConfig>(config => config.Override = Borrow(embeddings, set.GetExecutionIdentity(family)));
+                    Set<EmbeddingsClientSettings>(config => config with { Override = Borrow(embeddings, set.GetExecutionIdentity(family)) });
                 break;
             case ProviderClientFamily.TextToSpeech:
                 if (await set.ResolveFamilyAsync<ITextToSpeechClient>(family, cancellationToken).ConfigureAwait(false) is { } speech)
-                    Set<TextToSpeechClientConfig>(config => config.Override = Borrow(speech, set.GetExecutionIdentity(family)));
+                    Set<TextToSpeechClientSettings>(config => config with { Override = Borrow(speech, set.GetExecutionIdentity(family)) });
                 break;
             case ProviderClientFamily.SpeechToText:
                 if (await set.ResolveFamilyAsync<ISpeechToTextClient>(family, cancellationToken).ConfigureAwait(false) is { } transcription)
-                    Set<SpeechToTextClientConfig>(config => config.Override = Borrow(transcription, set.GetExecutionIdentity(family)));
+                    Set<SpeechToTextClientSettings>(config => config with { Override = Borrow(transcription, set.GetExecutionIdentity(family)) });
                 break;
             case ProviderClientFamily.HostedFiles:
                 if (await set.ResolveFamilyAsync<IHostedFileClient>(family, cancellationToken).ConfigureAwait(false) is { } files)
-                    Set<HostedFilesClientConfig>(config => config.Override = Borrow(files, set.GetExecutionIdentity(family)));
+                    Set<HostedFilesClientSettings>(config => config with { Override = Borrow(files, set.GetExecutionIdentity(family)) });
                 break;
             case ProviderClientFamily.Decision:
                 if (await set.ResolveFamilyAsync<IDecisionClient>(family, cancellationToken).ConfigureAwait(false) is { } decisions)
-                    Set<DecisionClientConfig>(config => config.Override = Borrow(decisions, set.GetExecutionIdentity(family)));
+                    Set<DecisionClientSettings>(config => config with { Override = Borrow(decisions, set.GetExecutionIdentity(family)) });
                 break;
             case ProviderClientFamily.ModelCatalog:
                 if (await set.ResolveFamilyAsync<IModelCatalogClient>(family, cancellationToken).ConfigureAwait(false) is { } catalog)
-                    Set<ModelCatalogClientConfig>(config => config.Override = Borrow(catalog, set.GetExecutionIdentity(family)));
+                    Set<ModelCatalogClientSettings>(config => config with { Override = Borrow(catalog, set.GetExecutionIdentity(family)) });
                 break;
         }
 #pragma warning restore MEAI001
+        return lent;
 
         // The lent object keeps the identity the caller resolved it under.
         static ClientOverride<TClient> Borrow<TClient>(TClient client, ProviderClientExecutionIdentity? identity)
@@ -144,11 +146,10 @@ public sealed partial class FunctionExecutionContext
             ClientOverride<TClient>.Borrow(
                 client, identity?.ProviderKey, identity?.BackendKey, identity?.OperationAdapterKey);
 
-        void Set<TConfig>(Action<TConfig> lend) where TConfig : ProviderClientConfig, new()
+        void Set<TConfig>(Func<TConfig, TConfig> lend) where TConfig : class, IProviderClientSettings, new()
         {
             var config = clients.GetFamilyConfig(family) as TConfig ?? new TConfig();
-            lend(config);
-            clients.SetFamilyConfig(family, config);
+            lent = lent.WithFamilyConfig(family, lend(config));
         }
     }
 

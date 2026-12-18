@@ -6,7 +6,7 @@ using Microsoft.Extensions.AI;
 namespace HPD.Agent.Providers.Mistral;
 
 /// <summary>
-/// Mistral-specific per-request chat options not represented by generic <see cref="ChatClientConfig"/>.
+/// Mistral-specific per-request chat options not represented by generic <see cref="ChatClientSettings"/>.
 /// </summary>
 public sealed class MistralChatRequestOptions : IChatRequestOptions
 {
@@ -39,10 +39,10 @@ public sealed class MistralChatRequestOptions : IChatRequestOptions
     /// <summary>
     /// Applies these options to serializable HPD chat run configuration.
     /// </summary>
-    public void ApplyTo(ChatClientConfig chat)
+    public ChatClientSettings ApplyTo(ChatClientSettings chat)
     {
         ArgumentNullException.ThrowIfNull(chat);
-        chat.ProviderOptions = this;
+        return chat with { ProviderOptions = this };
     }
 
     /// <summary>
@@ -72,8 +72,8 @@ public static class MistralChatRequestOptionsExtensions
     /// <summary>
     /// Applies Mistral-specific per-request chat options to HPD chat run configuration.
     /// </summary>
-    public static ChatClientConfig UseMistralChatRequestOptions(
-        this ChatClientConfig chat,
+    public static ChatClientSettings UseMistralChatRequestOptions(
+        this ChatClientSettings chat,
         MistralChatRequestOptions options)
     {
         options.ApplyTo(chat);
@@ -83,8 +83,8 @@ public static class MistralChatRequestOptionsExtensions
     /// <summary>
     /// Applies Mistral-specific per-request chat options to HPD chat run configuration.
     /// </summary>
-    public static ChatClientConfig UseMistralChatRequestOptions(
-        this ChatClientConfig chat,
+    public static ChatClientSettings UseMistralChatRequestOptions(
+        this ChatClientSettings chat,
         Action<MistralChatRequestOptions> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);

@@ -162,6 +162,6 @@ public class AgentDefinitionServiceTests : IDisposable
     private static AgentConfig Portable(string name) => new()
     {
         Name = name,
-        Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+        Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
     };
 }

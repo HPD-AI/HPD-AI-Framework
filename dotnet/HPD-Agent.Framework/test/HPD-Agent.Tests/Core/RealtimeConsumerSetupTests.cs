@@ -51,10 +51,10 @@ public sealed class RealtimeConsumerSetupTests
                     ThreadId = first.ThreadId,
                     RunConfig = new AgentRunConfig
                     {
-                        Clients = new AgentClientsConfig
+                        Clients = new ClientsSettings
                         {
                             Transport = AgentModelTransportMode.Realtime,
-                            Realtime = new RealtimeClientConfig
+                            Realtime = new RealtimeClientSettings
                             {
                                 Override = ClientOverride<IRealtimeClient>.Borrow(
                                     new ConsumerRealtimeClient(realtimeSession),

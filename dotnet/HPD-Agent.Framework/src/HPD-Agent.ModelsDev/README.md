@@ -22,7 +22,7 @@ dotnet add package HPD-Agent.ModelsDev
 `ModelsDevCatalogProvider` is the `modelsdev` provider. It implements only the `ModelCatalog` client family and needs no credentials. Select it as the catalog a run falls back on for model details that the model's own provider does not report:
 
 ```csharp
-config.Clients.ModelCatalog = new ModelCatalogClientConfig
+config.Clients.ModelCatalog = new ModelCatalogClientSettings
 {
     Provider = new ProviderReference { Key = "modelsdev" }
 };

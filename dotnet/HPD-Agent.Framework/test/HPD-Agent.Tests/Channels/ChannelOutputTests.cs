@@ -262,7 +262,7 @@ public sealed class ChannelOutputTests : IDisposable
             {
                 Name = "Support Parent",
                 MaxAgenticIterations = 5,
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             }.WithToolHarness<CatalogTestHarness>(), isDefault: true)
             .BuildAsync();
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
@@ -416,7 +416,7 @@ public sealed class ChannelOutputTests : IDisposable
         var config = new AgentConfig
         {
             Name = "first",
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
         };
         var builder = new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition);

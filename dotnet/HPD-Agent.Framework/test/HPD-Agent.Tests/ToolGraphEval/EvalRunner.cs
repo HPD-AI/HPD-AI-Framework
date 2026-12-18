@@ -112,12 +112,12 @@ internal static class ToolGraphEvalRunner
         var definition = new AgentConfig { Name = "eval", MaxAgenticIterations = MaxModelRequests, SystemInstructions = "You are a helpful assistant with tools." };
         if (config.Graph)
             definition = definition.WithToolGraph(graph => graph with { FullSchema = config.FullSchema });
-        definition.Clients.Chat = new ChatClientConfig
+        definition.Clients = definition.Clients with { Chat = new ChatClientSettings
         {
             Provider = new ProviderReference { Key = "test", Backend = "local", Authentication = new AnonymousProviderAuthentication() },
             ModelName = "eval-model",
             Override = ClientOverride<IChatClient>.Borrow(measured, "test", "local", "test.chat")
-        };
+        } };
         foreach (var tool in world.Tools())
             definition.Functions.Add((AIFunction)tool);
 

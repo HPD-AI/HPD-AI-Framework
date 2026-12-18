@@ -47,7 +47,7 @@ internal sealed class ProviderFamilyClientRuntime
     }
 
     private (EffectiveProviderClientConfig Effective, IProvider Provider, IProviderClientFactory<TClient> Factory) Resolve<TClient>(
-        AgentConfig agentConfig, ProviderClientFamily family, AgentClientsConfig? runClients)
+        AgentConfig agentConfig, ProviderClientFamily family, ClientsSettings? runClients)
         where TClient : class
     {
         var effective = new EffectiveProviderClientConfigResolver(_composition, _services.GetService<IProviderAuthenticationDefaults>())
@@ -93,7 +93,7 @@ internal sealed class ProviderFamilyClientRuntime
     public async ValueTask<ProviderClientConstruction<TClient>> CreateAsync<TClient>(
         AgentConfig agentConfig,
         ProviderClientFamily family,
-        AgentClientsConfig? runClients = null,
+        ClientsSettings? runClients = null,
         ProviderSelectionSource source = ProviderSelectionSource.BuilderLocal,
         ProviderComponentLifetimeContext? lifetime = null,
         CancellationToken cancellationToken = default)
@@ -111,7 +111,7 @@ internal sealed class ProviderFamilyClientRuntime
         var runAuthentication = runSelection?.Provider?.Authentication;
         if (source is not ProviderSelectionSource.BuilderLocal &&
             runAuthentication is not null &&
-            runSelection?.AuthenticationIsInherited != true)
+            !(runSelection is not null && ProviderClientSettings.IsAuthenticationInherited(runSelection)))
         {
             var authorizer = _services.GetService<IProviderAuthenticationSelectionAuthorizer>();
             if (authorizer is null)

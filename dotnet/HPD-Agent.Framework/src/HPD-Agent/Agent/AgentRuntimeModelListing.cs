@@ -67,9 +67,9 @@ public sealed partial class AgentRuntime
         {
             await using var clients = agent.AcquireClients(new AgentRunConfig
             {
-                Clients =
+                Clients = new ClientsSettings
                 {
-                    ModelCatalog = new ModelCatalogClientConfig
+                    ModelCatalog = new ModelCatalogClientSettings
                     {
                         Provider = new ProviderReference { Key = canonical, Backend = backend }
                     }
@@ -154,9 +154,12 @@ public sealed partial class AgentRuntime
                 {
                     var config = new AgentConfig { Name = ModelListingAgentId };
                     if (withFallbackCatalog)
-                        config.Clients.ModelCatalog = new ModelCatalogClientConfig
+                        config.Clients = config.Clients with
                         {
-                            Provider = new ProviderReference { Key = FallbackCatalogProviderKey }
+                            ModelCatalog = new ModelCatalogClientSettings
+                            {
+                                Provider = new ProviderReference { Key = FallbackCatalogProviderKey }
+                            }
                         };
                     await Catalog.SetFeatureDefinitionAsync(
                         ModelListingAgentId, config, ModelListingOwner, null, cancellationToken).ConfigureAwait(false);

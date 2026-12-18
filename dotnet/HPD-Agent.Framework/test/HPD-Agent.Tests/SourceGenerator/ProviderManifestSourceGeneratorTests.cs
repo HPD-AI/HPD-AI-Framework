@@ -24,7 +24,7 @@ public sealed class ProviderManifestSourceGeneratorTests
             [HpdProvider("sample", "Sample", DocumentationUrl = "https://example.test/")]
             [HpdProviderAlias("sample-ai")]
             [HpdProviderFamily(ProviderClientFamily.Chat, DefaultModelName = "sample-model", BindsModelToClient = false)]
-            [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(ProviderClientConfig), typeof(HPDJsonContext))]
+            [HpdProviderPayload(ProviderClientFamily.Chat, ProviderPayloadKind.Configuration, typeof(IProviderClientSettings), typeof(HPDJsonContext))]
             [HpdProviderSecretAlias("sample:ApiKey", "SAMPLE_API_KEY")]
             internal sealed class SampleProvider : IProvider, IProviderClientFactory<IChatClient>
             {

@@ -35,7 +35,7 @@ public sealed class SubAgentRunScopeTests
             {
                 Name = "Support Parent",
                 MaxAgenticIterations = 5,
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             }.WithToolHarness<CatalogTestHarness>())
             .BuildAsync();
         var first = (await runtime.CreateSessionAsync()).Key;

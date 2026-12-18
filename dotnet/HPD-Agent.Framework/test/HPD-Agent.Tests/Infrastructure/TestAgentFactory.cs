@@ -59,9 +59,8 @@ public static class TestAgentFactory
     internal static AgentConfig CreateDefinition(AgentConfig? config = null, IChatClient? chatClient = null)
     {
         config ??= CreateDefaultConfig();
-        config.Clients.Chat ??= new ChatClientConfig();
-        config.Clients.Chat.Override = ClientOverride<IChatClient>.Borrow(
-            chatClient ?? new FakeChatClient(), "test", "local", "test.chat");
+        config.Clients = config.Clients with { Chat = config.Clients.Chat with { Override = ClientOverride<IChatClient>.Borrow(
+            chatClient ?? new FakeChatClient(), "test", "local", "test.chat") } };
         return config;
     }
 
@@ -76,8 +75,7 @@ public static class TestAgentFactory
         // Use defaults if not provided
         config ??= CreateDefaultConfig();
         chatClient ??= new FakeChatClient();
-        config.Clients.Chat ??= new ChatClientConfig();
-        config.Clients.Chat.Override = ClientOverride<IChatClient>.Borrow(chatClient, "test", "local", "test.chat");
+        config.Clients = config.Clients with { Chat = config.Clients.Chat with { Override = ClientOverride<IChatClient>.Borrow(chatClient, "test", "local", "test.chat") } };
 
         var configuredTools = config.Functions;
         for (var index = 0; index < configuredTools.Count; index++)
@@ -126,9 +124,9 @@ public static class TestAgentFactory
             Name = "TestAgent",
             MaxAgenticIterations = 50,
             SystemInstructions = "You are a helpful test agent.",
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new ProviderReference
                     {

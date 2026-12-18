@@ -1,14 +1,14 @@
-import type { AgentRunConfig, ChatClientConfig } from '@hpd-research/hpd-agent-client';
+import type { AgentRunConfig, ChatClientSettings } from '@hpd-research/hpd-agent-client';
 
 /** The run's chat client settings, or undefined when the run uses the agent's own. */
-export function getChatClientConfig(runConfig: AgentRunConfig | undefined): ChatClientConfig | undefined {
+export function getChatClientConfig(runConfig: AgentRunConfig | undefined): ChatClientSettings | undefined {
   return runConfig?.clients?.chat ?? undefined;
 }
 
 /** Replaces the run's chat client settings; undefined or an empty object removes them. Other fields are kept. */
 export function setChatClientConfig(
   runConfig: AgentRunConfig | undefined,
-  chat: ChatClientConfig | undefined,
+  chat: ChatClientSettings | undefined,
 ): AgentRunConfig {
   const { chat: _previous, ...otherClients } = runConfig?.clients ?? {};
   const clients = chat && Object.keys(chat).length > 0 ? { ...otherClients, chat } : otherClients;
@@ -19,20 +19,20 @@ export function setChatClientConfig(
 /** Merges a patch into the run's chat client settings; a key set to undefined or null removes that field. */
 export function patchChatClientConfig(
   runConfig: AgentRunConfig | undefined,
-  patch: ChatClientConfig,
+  patch: ChatClientSettings,
 ): AgentRunConfig {
   const chat: Record<string, unknown> = { ...getChatClientConfig(runConfig) };
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined || value === null) delete chat[key];
     else chat[key] = value;
   }
-  return setChatClientConfig(runConfig, chat as ChatClientConfig);
+  return setChatClientConfig(runConfig, chat as ChatClientSettings);
 }
 
 /** True when every field of value equals the chat's, comparing objects by value; null and missing are the same. */
 export function chatClientConfigContains(
-  chat: ChatClientConfig | undefined,
-  value: ChatClientConfig,
+  chat: ChatClientSettings | undefined,
+  value: ChatClientSettings,
 ): boolean {
   const current = (chat ?? {}) as Record<string, unknown>;
   return Object.entries(value).every(([key, expected]) => sameValue(current[key], expected));

@@ -159,7 +159,7 @@ public sealed class StreamingProblemEncodingTests : IDisposable
             seen = runConfig;
             return AgentServiceResult<ThreadContextUsage>.NotFound;
         };
-        var runConfig = new AgentRunConfig { Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } };
+        var runConfig = new AgentRunConfig { Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } };
         var json = HpdAgentConfigSerializer.Serialize(runConfig, _factory.Server.Services
             .GetRequiredService<HPDApplicationComposition>().Providers);
 

@@ -143,7 +143,7 @@ public sealed class ChannelContextTests
             {
                 Name = "Support Parent",
                 MaxAgenticIterations = 5,
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             }.WithToolHarness<CatalogTestHarness>(), isDefault: true)
             .BuildAsync();
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
@@ -246,7 +246,7 @@ public sealed class ChannelContextTests
         var config = new AgentConfig
         {
             Name = "first",
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
         };
         if (recorder is not null)
         {

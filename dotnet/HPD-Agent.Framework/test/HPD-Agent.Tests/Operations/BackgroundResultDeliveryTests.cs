@@ -233,12 +233,12 @@ public sealed class BackgroundResultDeliveryTests
         public static async Task<World> BuildAsync(FakeChatClient client, AIFunction tool, ToolOutputSettings? toolOutputs = null)
         {
             var config = new AgentConfig { Name = "bg-result" };
-            config.Clients.Chat = new ChatClientConfig
+            config.Clients = config.Clients with { Chat = new ChatClientSettings
             {
                 Provider = new ProviderReference { Key = "test", Backend = "local", Authentication = new AnonymousProviderAuthentication() },
                 ModelName = "test-model",
                 Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat")
-            };
+            } };
             config.MaxAgenticIterations = 10;
             if (toolOutputs is not null) config.ToolOutputs = toolOutputs;
             config.Functions.Add(tool);

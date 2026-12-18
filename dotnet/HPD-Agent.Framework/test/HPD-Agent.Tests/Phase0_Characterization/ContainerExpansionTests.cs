@@ -34,8 +34,8 @@ public class ContainerExpansionTests : AgentTestBase
             CollapsedToolHarnessTestHelper.MemberFunc("WriteFile", "Writes a file", () => "written"));
         var config = DefaultConfig();
         config.Collapsing = new CollapsingSettings { Enabled = true };
-        config.EnsureChatClientConfig().Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" };
-        config.EnsureChatClientConfig().ModelName = "test-model";
+        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
         var agent = CreateAgent(config, fakeLLM, tools: [container, .. members]);
 
         await foreach (var _ in (await agent.GetAgentAsync()).RunAgenticLoopAsync(
@@ -104,9 +104,8 @@ public class ContainerExpansionTests : AgentTestBase
         {
             Enabled = true
         };
-        config.EnsureChatClientConfig();
-        config.EnsureChatClientConfig().Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" };
-        config.EnsureChatClientConfig().ModelName = "test-model";
+        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
 
         // Register both container and member functions
         var allFunctions = new List<AIFunction> { container };
@@ -191,9 +190,8 @@ public class ContainerExpansionTests : AgentTestBase
 
         var config = DefaultConfig();
         config.Collapsing = new CollapsingSettings { Enabled = true };
-        config.EnsureChatClientConfig();
-        config.EnsureChatClientConfig().Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" };
-        config.EnsureChatClientConfig().ModelName = "test-model";
+        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
 
         var allFunctions = new List<AIFunction> { container };
         allFunctions.AddRange(members);
@@ -270,9 +268,8 @@ public class ContainerExpansionTests : AgentTestBase
 
         var config = DefaultConfig();
         config.Collapsing = new CollapsingSettings { Enabled = true };
-        config.EnsureChatClientConfig();
-        config.EnsureChatClientConfig().Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" };
-        config.EnsureChatClientConfig().ModelName = "test-model";
+        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
 
         var allFunctions = new List<AIFunction> { getTime, container };
         allFunctions.AddRange(members);

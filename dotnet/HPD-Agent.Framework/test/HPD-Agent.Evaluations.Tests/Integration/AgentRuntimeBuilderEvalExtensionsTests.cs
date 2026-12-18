@@ -35,7 +35,7 @@ public sealed class AgentRuntimeBuilderEvalExtensionsTests
             {
                 Name = "TestAgent",
                 SystemInstructions = "Test",
-                Clients = new AgentClientsConfig { Chat = new ChatClientConfig { Provider = TestProviderSelections.Anonymous(), ModelName = "test-model" } },
+                Clients = new ClientsSettings { Chat = new ChatClientSettings { Provider = TestProviderSelections.Anonymous(), ModelName = "test-model" } },
             });
 
     // ── AddEvaluator ──────────────────────────────────────────────────────────

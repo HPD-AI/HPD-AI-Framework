@@ -65,7 +65,7 @@ public class SubAgentHandoffTests
         var before = await store.GetThreadAsync(new("parent", main));
         var handoff = await (await agent.GetAgentAsync(null)).PrepareSubAgentContextAsync(new("parent", main),
             extraSummary ? SummarySpec with { Strategy = new SummarizingCompaction
-            { Summarizer = new ChatClientConfig { Provider = new() { Key = "test" }, ModelName = "summary" } } } : null, default);
+            { Summarizer = new ChatClientSettings { Provider = new() { Key = "test" }, ModelName = "summary" } } } : null, default);
         Assert.DoesNotContain("ORIGINAL HISTORY", handoff.Text);
         if (extraSummary) Assert.Contains("CHILD BRIEFING", handoff.Text);
         else { Assert.Contains("EXISTING SUMMARY", handoff.Text); Assert.Contains("RECENT CORRECTION", handoff.Text); }
@@ -169,7 +169,7 @@ public class SubAgentHandoffTests
         var decodedRun = Assert.Single(decoded.SubAgentRunConfigs!);
         Assert.NotNull(decodedRun.DescendantDefaults);
         var descendant = SubAgentRuntime.CreateDescendantRunConfig(decodedRun)!;
-        Assert.Null(descendant.Clients.Chat);
+        Assert.Null(descendant.Clients.GetFamilyConfig(HPD.Agent.Providers.ProviderClientFamily.Chat));
         Assert.True(descendant.Collapsing!.EnableErrorRecovery);
         Assert.Contains("workspace", descendant.Context!.Properties!.Keys);
         Assert.NotNull(descendant.DescendantDefaults);
@@ -197,7 +197,7 @@ public class SubAgentHandoffTests
     [Fact]
     public void HandoffCompactionSurvivesTransportSnapshotAndNestedDescendants()
     {
-        var config = new ChatClientConfig { Provider = new() { Key = "test" }, ModelName = "summary" };
+        var config = new ChatClientSettings { Provider = new() { Key = "test" }, ModelName = "summary" };
         var spec = SummarySpec with { Strategy = new SummarizingCompaction { Summarizer = config } };
         var run = new SubAgentRunConfig { HandoffCompaction = spec, DescendantDefaults = new() { HandoffCompaction = spec } };
         var codec = new AgentInputCodec(ProviderComposition.Create([]));
@@ -205,7 +205,9 @@ public class SubAgentHandoffTests
         var decoded = Assert.Single(codec.Deserialize(codec.Serialize(input)).SubAgentRunConfigs!);
         Assert.Equal("summary", Assert.IsType<SummarizingCompaction>(decoded.HandoffCompaction!.Strategy).Summarizer!.ModelName);
         var captured = Admit(AgentRunConfigSnapshot.Capture(run, ProviderComposition.Create([]))!);
-        config.ModelName = "mutated";
+        // The summarizer is an immutable value: a changed copy cannot reach the captured run.
+        config = config with { ModelName = "mutated" };
+        Assert.Equal("mutated", config.ModelName);
         Assert.Equal("summary", Assert.IsType<SummarizingCompaction>(captured.HandoffCompaction!.Strategy).Summarizer!.ModelName);
         var child = SubAgentRuntime.CreateDescendantRunConfig(captured)!;
         var grandchild = SubAgentRuntime.CreateDescendantRunConfig(Admit(child))!;

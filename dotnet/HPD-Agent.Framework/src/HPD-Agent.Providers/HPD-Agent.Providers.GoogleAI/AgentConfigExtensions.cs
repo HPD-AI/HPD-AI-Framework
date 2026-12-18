@@ -25,7 +25,7 @@ public static class AgentConfigExtensions
         var providerConfig = new GoogleAIProviderConfig();
         configure?.Invoke(providerConfig);
 
-        var chatConfig = new ChatClientConfig
+        var chatConfig = new ChatClientSettings
         {
             Provider = new ProviderReference
             {
@@ -34,7 +34,7 @@ public static class AgentConfigExtensions
             },
             ModelName = model
         };
-        chatConfig.ProviderConfig = providerConfig;
+        chatConfig = chatConfig with { ProviderConfig = providerConfig };
 
         config.SetChatClientConfig(chatConfig);
 

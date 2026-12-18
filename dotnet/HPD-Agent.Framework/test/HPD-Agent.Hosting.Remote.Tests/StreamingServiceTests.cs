@@ -38,7 +38,7 @@ public sealed class StreamingServiceTests : IAsyncLifetime
                 }));
             asker.WithUserQuestions();
             var fast = TestAgentDefinitions.Create(Fast);
-            fast.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.Borrow(_burst, "test", "local", "test.chat");
+            fast.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(_burst, "test", "local", "test.chat") });
             runtime.WithPermissions().AddAgent(Asker, asker).AddAgent(Fast, fast);
         });
         await _server.InitializeAsync();
@@ -279,7 +279,7 @@ public sealed class StreamingServiceTests : IAsyncLifetime
             await _server.Remote.Streaming.EstimateContextUsageAsync(session, thread, null));
         var config = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
         };
         var remote = await _server.Remote.Streaming.EstimateContextUsageAsync(session, thread, config);
         Parity.Same(await _server.InProcess.Streaming.EstimateContextUsageAsync(session, thread, config), remote);

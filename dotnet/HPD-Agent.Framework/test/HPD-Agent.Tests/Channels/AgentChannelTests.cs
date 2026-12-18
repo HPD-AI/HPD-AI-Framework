@@ -622,7 +622,7 @@ public sealed class AgentChannelTests
     private static AgentConfig Config(string name) => new()
     {
         Name = name,
-        Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+        Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
     };
 
     private static async Task<ThreadKey> AppThreadAsync(AgentRuntime runtime)

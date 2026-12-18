@@ -105,18 +105,18 @@ internal sealed class AgentProviderProfileIndex
     public bool TryGetDefault(ProviderClientFamily family, out ProviderBackendIdentity identity) =>
         _defaults.TryGetValue(family, out identity);
 
-    private static AgentClientsConfig SnapshotClients(
-        AgentClientsConfig source,
+    private static ClientsSettings SnapshotClients(
+        ClientsSettings source,
         string providerKey,
         ProviderComposition composition)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var snapshot = new AgentClientsConfig();
+        var snapshot = source;
         foreach (var family in Enum.GetValues<ProviderClientFamily>())
         {
             var config = source.GetFamilyConfig(family);
             if (config is not null)
-                snapshot.SetFamilyConfig(
+                snapshot = snapshot.WithFamilyConfig(
                     family,
                     ProviderClientConfigSnapshot.Clone(config, providerKey, family, composition));
         }

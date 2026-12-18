@@ -32,7 +32,7 @@ public static class AgentConfigExtensions
 
         var providerConfig = new AzureAIProviderConfig();
         configure?.Invoke(providerConfig);
-        config.SetChatClientConfig(new ChatClientConfig
+        config.SetChatClientConfig(new ChatClientSettings
         {
             Provider = new ProviderReference
             {

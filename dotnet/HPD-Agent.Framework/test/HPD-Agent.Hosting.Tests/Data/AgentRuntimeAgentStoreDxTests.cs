@@ -216,7 +216,7 @@ public class AgentRuntimeAgentStoreDxTests
             SystemInstructions = name == "HPD-Agent"
                 ? "You are a helpful assistant."
                 : "Stored instructions",
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig {
+            Clients = new ClientsSettings { Chat = new ChatClientSettings {
                 Provider = TestAgentFactory.TestSelection(),
                 ModelName = "test-model"
             } }

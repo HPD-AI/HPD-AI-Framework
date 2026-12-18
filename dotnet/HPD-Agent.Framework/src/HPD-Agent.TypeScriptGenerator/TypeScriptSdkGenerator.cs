@@ -515,7 +515,7 @@ public sealed class TypeScriptSdkGenerator
         `AgentConfig`, `AgentConfigUpdate`, and `AgentRunConfig` objects.
         `ToolHarnessReference` and `MiddlewareReference` support string and rich
         object forms. The `model(...)` helper returns a generated
-        `ChatClientConfig` fragment.
+        `ChatClientSettings` fragment.
 
         ```ts
         const config = {

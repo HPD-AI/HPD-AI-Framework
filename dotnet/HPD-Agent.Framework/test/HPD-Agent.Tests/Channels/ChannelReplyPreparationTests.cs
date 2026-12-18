@@ -178,7 +178,7 @@ public sealed class ChannelReplyPreparationTests
         var config = new AgentConfig
         {
             Name = "agent",
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() },
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() },
             ToolOutputs = new ToolOutputSettings { ShowResultShape = showResultShape }
         };
         if (tool is not null)

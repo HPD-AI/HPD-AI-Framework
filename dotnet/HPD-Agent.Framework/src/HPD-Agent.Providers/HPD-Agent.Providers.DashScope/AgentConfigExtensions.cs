@@ -29,7 +29,7 @@ public static class AgentConfigExtensions
         configure?.Invoke(providerConfig);
         ValidateProviderConfig(providerConfig, configure);
 
-        var chatConfig = new ChatClientConfig
+        var chatConfig = new ChatClientSettings
         {
             Provider = new ProviderReference
             {
@@ -41,7 +41,7 @@ public static class AgentConfigExtensions
         };
 
         config.SetChatClientConfig(chatConfig);
-        chatConfig.ProviderConfig = providerConfig;
+        chatConfig = chatConfig with { ProviderConfig = providerConfig };
 
         return config;
     }
@@ -70,7 +70,7 @@ public static class AgentConfigExtensions
         configure?.Invoke(providerConfig);
         ValidateProviderConfig(providerConfig, configure);
 
-        var embeddingConfig = new EmbeddingsClientConfig
+        var embeddingConfig = new EmbeddingsClientSettings
         {
             Provider = new ProviderReference
             {
@@ -83,7 +83,7 @@ public static class AgentConfigExtensions
         };
 
         config.SetClientConfig(ProviderClientFamily.Embeddings, embeddingConfig);
-        embeddingConfig.ProviderConfig = providerConfig;
+        embeddingConfig = embeddingConfig with { ProviderConfig = providerConfig };
 
         return config;
     }
@@ -99,8 +99,7 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(options);
 
-        var chatConfig = config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
+        config.UpdateChatClientConfig(chat => options.ApplyTo(chat));
 
         return config;
     }

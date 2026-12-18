@@ -136,9 +136,9 @@ public sealed class StoredAgentsOnlyRuntimeTests : IDisposable
     {
         Name = name,
         MaxAgenticIterations = 10,
-        Clients = new AgentClientsConfig
+        Clients = new ClientsSettings
         {
-            Chat = new ChatClientConfig { Provider = new ProviderReference { Key = "test" }, ModelName = "test-model" }
+            Chat = new ChatClientSettings { Provider = new ProviderReference { Key = "test" }, ModelName = "test-model" }
         }
     };
 

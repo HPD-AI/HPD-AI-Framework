@@ -583,10 +583,10 @@ public sealed class SpeechToTextLegTests
     {
         var stt = new FakeStt();
         var agent = new AgentConfig { Name = "a" };
-        agent.Clients.SpeechToText = new SpeechToTextClientConfig
+        agent.Clients = agent.Clients with { SpeechToText = new SpeechToTextClientSettings
         {
             Override = ClientOverride<ISpeechToTextClient>.Borrow(stt, "fake", "fake", "fake")
-        };
+        } };
         var voice = new VoiceSettings
         {
             Turn = new VoiceTurnSettings { Commits = VoiceTranscriptCommits.Provider, CommitTimeout = TimeSpan.FromSeconds(3) }
@@ -615,11 +615,11 @@ public sealed class SpeechToTextLegTests
 
         var stt = new FakeStt();
         var withOverride = new AgentConfig { Name = "a" };
-        withOverride.Clients.SpeechToText = new SpeechToTextClientConfig
+        withOverride.Clients = withOverride.Clients with { SpeechToText = new SpeechToTextClientSettings
         {
             SpeechLanguage = "fr",
             Override = ClientOverride<ISpeechToTextClient>.Borrow(stt, "fake", "fake", "fake")
-        };
+        } };
         await using (var leg = StreamingSpeechToTextLeg.Create(Setup(withOverride)))
         {
             Assert.NotNull(leg);
@@ -632,7 +632,7 @@ public sealed class SpeechToTextLegTests
         }
 
         var providerOnly = new AgentConfig { Name = "a" };
-        providerOnly.Clients.SpeechToText = new SpeechToTextClientConfig { ModelName = "scribe" };
+        providerOnly.Clients = providerOnly.Clients with { SpeechToText = new SpeechToTextClientSettings { ModelName = "scribe" } };
         await using (var leg = StreamingSpeechToTextLeg.Create(Setup(providerOnly)))
         {
             Assert.NotNull(leg);

@@ -26,7 +26,7 @@ internal sealed class AgentChatClientHandle
     private AgentChatClientHandle(
         IChatClient client,
         AgentChatClientSource source,
-        ProviderClientConfig? resolvedConfig,
+        IProviderClientSettings? resolvedConfig,
         EffectiveProviderClientConfig? effectiveConfig,
         ProviderClientExecutionIdentity? executionIdentity,
         IAsyncDisposable? owner)
@@ -41,14 +41,14 @@ internal sealed class AgentChatClientHandle
 
     public IChatClient Client { get; }
     public AgentChatClientSource Source { get; }
-    public ProviderClientConfig? ResolvedConfig { get; }
+    public IProviderClientSettings? ResolvedConfig { get; }
     public EffectiveProviderClientConfig? EffectiveConfig { get; }
     public ProviderClientExecutionIdentity? ExecutionIdentity { get; }
 
     public static AgentChatClientHandle Borrowed(
         IChatClient client,
         AgentChatClientSource source,
-        ProviderClientConfig? resolvedConfig = null,
+        IProviderClientSettings? resolvedConfig = null,
         ProviderClientExecutionIdentity? executionIdentity = null) =>
         new(client, source, resolvedConfig, null, executionIdentity, null);
 
@@ -56,7 +56,7 @@ internal sealed class AgentChatClientHandle
         IChatClient client,
         IAsyncDisposable owner,
         AgentChatClientSource source,
-        ProviderClientConfig? resolvedConfig = null,
+        IProviderClientSettings? resolvedConfig = null,
         EffectiveProviderClientConfig? effectiveConfig = null,
         ProviderClientExecutionIdentity? executionIdentity = null) =>
         new(client, source, resolvedConfig, effectiveConfig, executionIdentity, owner);
@@ -64,13 +64,13 @@ internal sealed class AgentChatClientHandle
     public static AgentChatClientHandle Leased(
         IProviderClientLease<IChatClient> lease,
         AgentChatClientSource source,
-        ProviderClientConfig? resolvedConfig,
+        IProviderClientSettings? resolvedConfig,
         EffectiveProviderClientConfig effectiveConfig) =>
         new(lease.Client, source, resolvedConfig, effectiveConfig, null, lease);
 
     private static ProviderClientExecutionIdentity? CreateExecutionIdentity(
         IChatClient client,
-        ProviderClientConfig? resolvedConfig,
+        IProviderClientSettings? resolvedConfig,
         EffectiveProviderClientConfig? effectiveConfig)
     {
         if (client.GetService(typeof(ProviderClientExecutionIdentity)) is ProviderClientExecutionIdentity declared)
@@ -93,7 +93,7 @@ internal sealed class AgentChatClientHandle
     internal static ProviderClientExecutionIdentity? CreateOverrideExecutionIdentity(
         IChatClient client,
         ClientOverride<IChatClient> value,
-        ProviderClientConfig? config)
+        IProviderClientSettings? config)
     {
         if (client.GetService(typeof(ProviderClientExecutionIdentity)) is ProviderClientExecutionIdentity declared)
             return ProviderClientExecutionIdentity.CreateSafe(
@@ -110,7 +110,7 @@ internal sealed class AgentChatClientHandle
     /// The identity of a host-supplied client: the configured provider and backend when both are selected,
     /// otherwise <c>host/custom</c>.
     /// </summary>
-    private static ProviderClientExecutionIdentity CreateHostOwnedExecutionIdentity(ProviderClientConfig? config)
+    private static ProviderClientExecutionIdentity CreateHostOwnedExecutionIdentity(IProviderClientSettings? config)
     {
         var configured = !string.IsNullOrWhiteSpace(config?.Provider?.Key) &&
             !string.IsNullOrWhiteSpace(config.Provider.Backend);
@@ -171,7 +171,7 @@ internal sealed record AgentChatClientResolutionRequest
     public AgentChatClientHandle? BuilderDefault { get; init; }
     public AgentChatClientHandle? ParentResolved { get; init; }
     public ClientFamilyInheritanceMode ParentInheritance { get; init; } = ClientFamilyInheritanceMode.UseOwn;
-    public ChatClientConfig? SpecializedChat { get; init; }
+    public ChatClientSettings? SpecializedChat { get; init; }
     public ClientFamilyInheritanceMode SpecializedInheritance { get; init; } = ClientFamilyInheritanceMode.InheritResolved;
 }
 
@@ -248,7 +248,7 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
                 return request.ParentResolved.AcquireLease();
             return await CreateProviderLeaseAsync(
                 request.AgentConfig,
-                new AgentClientsConfig { Chat = specialized },
+                new ClientsSettings { Chat = specialized },
                 specialized,
                 AgentChatClientSource.SpecializedRole,
                 cancellationToken).ConfigureAwait(false);
@@ -273,7 +273,7 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
                 AgentChatClientSource.InjectedOverride,
                 request.AgentConfig.Clients.Chat);
 
-        if (request.RunConfig?.Clients.Chat is { } runChat)
+        if (request.RunConfig?.Clients.GetFamilyConfig(ProviderClientFamily.Chat) is ChatClientSettings runChat)
             return await CreateProviderLeaseAsync(
                 request.AgentConfig,
                 request.RunConfig.Clients,
@@ -319,7 +319,7 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
     private AgentChatClientLease InstallOverride(
         ClientOverride<IChatClient> value,
         AgentChatClientSource source,
-        ProviderClientConfig? config)
+        IProviderClientSettings? config)
     {
         var identity = AgentChatClientHandle.CreateOverrideExecutionIdentity(value.Client, value, config);
         if (value is ClientOverride<IChatClient>.Transferred { Lifetime: RuntimeOverrideLifetime.Agent } agentTransfer)
@@ -340,8 +340,8 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
 
     private async ValueTask<AgentChatClientLease> CreateProviderLeaseAsync(
         AgentConfig agent,
-        AgentClientsConfig? runClients,
-        ProviderClientConfig? authoringConfig,
+        ClientsSettings? runClients,
+        IProviderClientSettings? authoringConfig,
         AgentChatClientSource source,
         CancellationToken cancellationToken)
     {
@@ -530,7 +530,7 @@ internal sealed class AgentSpecializedChatClient(
     AgentConfig agentConfig,
     AgentRunConfig runConfig,
     AgentChatClientHandle? resolvedPrimary,
-    ChatClientConfig? specialized,
+    ChatClientSettings? specialized,
     ClientFamilyInheritanceMode inheritance) : IChatClient
 {
     public async Task<ChatResponse> GetResponseAsync(
@@ -648,7 +648,7 @@ internal sealed class AgentChatOverrideRoots : IAsyncDisposable
     internal AgentChatClientHandle Install(
         ClientOverride<IChatClient>.Transferred transfer,
         AgentChatClientSource source,
-        ProviderClientConfig? config,
+        IProviderClientSettings? config,
         ProviderClientExecutionIdentity? identity)
     {
         lock (_gate)

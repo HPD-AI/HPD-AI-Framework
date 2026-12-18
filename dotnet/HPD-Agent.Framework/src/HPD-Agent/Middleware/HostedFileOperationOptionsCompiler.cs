@@ -11,7 +11,7 @@ internal static class HostedFileOperationOptionsCompiler
         string? omittedPurposeFallback = null)
     {
         var config = clientSet?.GetResolvedConfig(Providers.ProviderClientFamily.HostedFiles)
-            as HostedFilesClientConfig
+            as HostedFilesClientSettings
             ?? runConfig.Clients.HostedFiles;
 
         return new HostedFileClientOptions

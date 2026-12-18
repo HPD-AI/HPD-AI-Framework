@@ -20,14 +20,14 @@ public sealed class ProcessLocalDefinitionTests
     {
         var parts = new Parts();
         var source = parts.CreateDefinition(chatOverride: ClientOverride<IChatClient>.Borrow(parts.Client, "test", "local", "test.chat"));
-        source.Collapsing.NeverCollapse.Add("Kept");
+        source.Collapsing = source.Collapsing with { NeverCollapse = source.Collapsing.NeverCollapse.Add("Kept") };
 
         var copy = source.Clone();
 
-        Assert.NotSame(source.Clients.Chat, copy.Clients.Chat);
-        Assert.Same(source.Clients.Chat!.Override, copy.Clients.Chat!.Override);
+        // The settings are immutable values: the copy holds an equal value, and the live parts are the same objects.
+        Assert.Equal(source.Clients.Chat, copy.Clients.Chat);
+        Assert.Same(source.Clients.Chat.Override, copy.Clients.Chat.Override);
         Assert.Equal(source.Clients.Chat.Middleware, copy.Clients.Chat.Middleware);
-        Assert.NotSame(source.Clients.Chat.Middleware, copy.Clients.Chat.Middleware);
         Assert.Same(source.Clients.Chat.ConfigureOptions, copy.Clients.Chat.ConfigureOptions);
         Assert.Equal(source.Functions, copy.Functions);
         Assert.NotSame(source.Functions, copy.Functions);
@@ -49,22 +49,22 @@ public sealed class ProcessLocalDefinitionTests
 
     public static TheoryData<string, Action<AgentConfig>> ProcessLocalMembers() => new()
     {
-        { "clients.Chat.override", config => config.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) },
-        { "clients.Chat.middleware[0]", config => config.EnsureChatClientConfig().Middleware.Add(static (client, _) => client) },
-        { "clients.Chat.configureOptions", config => config.EnsureChatClientConfig().ConfigureOptions = static _ => { } },
-        { "clients.TextToSpeech.middleware[0]", config => ((TextToSpeechClientConfig)config.EnsureClientConfig(ProviderClientFamily.TextToSpeech)).Middleware.Add(static (client, _) => client) },
-        { "clients.Chat.provider.authentication", config => config.EnsureChatClientConfig().Provider = new ProviderReference
+        { "clients.Chat.override", config => config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient())  })},
+        { "clients.Chat.middleware[0]", config => config.UpdateChatClientConfig(c => c with { Middleware = c.Middleware.Add(static (client, _) => client) }) },
+        { "clients.Chat.configureOptions", config => config.UpdateChatClientConfig(c => c with { ConfigureOptions = static _ => { }  })},
+        { "clients.TextToSpeech.middleware[0]", config => Update<TextToSpeechClientSettings>(config, ProviderClientFamily.TextToSpeech, c => c with { Middleware = c.Middleware.Add(static (client, _) => client) }) },
+        { "clients.Chat.provider.authentication", config => config.UpdateChatClientConfig(c => c with { Provider = new ProviderReference
             {
                 Key = "test",
                 Authentication = new ExplicitApiKeyProviderAuthentication { RuntimeRegistrationName = "runtime:opaque" }
-            } },
+            }  })},
         { "providerProfiles[0].clients.Chat.override", config => config.ProviderProfiles.Add(new AgentProviderBackendProfile
             {
                 ProviderKey = "test",
                 BackendKey = "local",
-                Clients = new AgentClientsConfig
+                Clients = new ClientsSettings
                 {
-                    Chat = new ChatClientConfig { Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) }
+                    Chat = new ChatClientSettings { Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) }
                 }
             }) },
         { "functions[0]", config => config.Functions.Add(NativeFunction(() => "native")) },
@@ -94,7 +94,7 @@ public sealed class ProcessLocalDefinitionTests
                     Point = new CompactAtCurrentHead(),
                     Strategy = new SummarizingCompaction
                     {
-                        Summarizer = new ChatClientConfig { Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) }
+                        Summarizer = new ChatClientSettings { Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) }
                     }
                 }
             } }
@@ -122,7 +122,7 @@ public sealed class ProcessLocalDefinitionTests
         var config = new AgentConfig
         {
             Name = "portable",
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() },
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() },
             Resilience = new ResilienceConfig { Retry = new RetryPolicySection() }
         };
 
@@ -158,7 +158,7 @@ public sealed class ProcessLocalDefinitionTests
         var rootClient = new FakeChatClient();
         await using var root = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(rootClient))
             .WithEventComposition(TestEventApplication.Composition)
-            .AddAgent("root", new AgentConfig { Name = "root", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } })
+            .AddAgent("root", new AgentConfig { Name = "root", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } })
             .BuildAsync();
         root.Catalog.RegisterCode("worker", definition, "test");
 
@@ -176,7 +176,7 @@ public sealed class ProcessLocalDefinitionTests
     {
         await using var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
-            .AddAgent("root", new AgentConfig { Name = "root", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } })
+            .AddAgent("root", new AgentConfig { Name = "root", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } })
             .BuildAsync();
         var definition = new AgentConfig { Name = "worker" }
             .UseChatClientMiddleware(static (client, _) => client);
@@ -215,12 +215,12 @@ public sealed class ProcessLocalDefinitionTests
         await agentStore.SaveAsync(new StoredAgent
         {
             Id = "planner",
-            Config = new AgentConfig { Name = "Planner", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } }
+            Config = new AgentConfig { Name = "Planner", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } }
         });
         await using var root = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
             .WithAgentStore(agentStore)
-            .AddAgent("root", new AgentConfig { Name = "root", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } }
+            .AddAgent("root", new AgentConfig { Name = "root", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } }
                 .WithRetry()
                 .WithPIIProtection()
                 .WithCircuitBreaker()
@@ -245,12 +245,12 @@ public sealed class ProcessLocalDefinitionTests
         client.EnqueueTextResponse("planned");
         await using var root = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
-            .AddAgent("root", new AgentConfig { Name = "root", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } })
+            .AddAgent("root", new AgentConfig { Name = "root", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } })
             .BuildAsync();
         await root.Agents.CreateAsync("planner", new AgentConfig
         {
             Name = "Planner",
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() },
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() },
             Resilience = new ResilienceConfig { Retry = new RetryPolicySection(), FunctionTimeout = TimeSpan.FromSeconds(5) },
             Privacy = new PrivacyConfig { PII = new PIIProtectionPolicy() }
         });
@@ -272,9 +272,9 @@ public sealed class ProcessLocalDefinitionTests
         await agentStore.SaveAsync(new StoredAgent
         {
             Id = "planner",
-            Config = new AgentConfig { Name = "Planner", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } }
+            Config = new AgentConfig { Name = "Planner", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } }
         });
-        var builder = new AgentConfig { Name = "root", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } }.WithNativeFunction(sensitive).RequirePermissionFor("Sensitive");
+        var builder = new AgentConfig { Name = "root", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } }.WithNativeFunction(sensitive).RequirePermissionFor("Sensitive");
         var builderRuntime = new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient())).WithEventComposition(TestEventApplication.Composition).WithAgentStore(agentStore).WithPermissions();
         await using var root = await builderRuntime.AddAgent(builder.Name, builder).BuildAsync();
         var planner = await root.Catalog.GetOrBuildAsync("planner", CancellationToken.None);
@@ -378,6 +378,10 @@ public sealed class ProcessLocalDefinitionTests
         Assert.Throws<InvalidOperationException>(() => new AgentConfig().WithDefaultWebSearchProvider("tavily"));
     }
 
+    private static void Update<TConfig>(AgentConfig config, ProviderClientFamily family, Func<TConfig, TConfig> update)
+        where TConfig : class, IProviderClientSettings, new() =>
+        config.Clients = config.Clients.UpdateFamilyConfig(family, update);
+
     private static HPDAIFunctionFactory.HPDAIFunction NativeFunction(Func<string> body, string name = "Native") =>
         (HPDAIFunctionFactory.HPDAIFunction)HPDAIFunctionFactory.Import(
             AIFunctionFactory.Create(body, name),
@@ -416,7 +420,7 @@ public sealed class ProcessLocalDefinitionTests
             builder.ClearPermissionOverride("Native");
             builder.DisablePermissionFor("Native");
             if (chatOverride is not null)
-                builder.EnsureChatClientConfig().Override = chatOverride;
+                builder.UpdateChatClientConfig(c => c with { Override = chatOverride });
             return builder;
         }
 

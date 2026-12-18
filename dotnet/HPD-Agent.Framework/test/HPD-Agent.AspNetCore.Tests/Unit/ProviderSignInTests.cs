@@ -33,9 +33,9 @@ public sealed class ProviderSignInTests : IDisposable
         var agent = new AgentConfig
         {
             Name = "assistant",
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     ModelName = "test-model",
                     Provider = new ProviderReference

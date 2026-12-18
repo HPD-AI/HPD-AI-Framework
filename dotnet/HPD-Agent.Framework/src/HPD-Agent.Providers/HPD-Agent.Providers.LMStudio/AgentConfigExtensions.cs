@@ -20,7 +20,7 @@ public static class AgentConfigExtensions
             throw new ArgumentException("Model is required for LM Studio provider.", nameof(model));
         }
 
-        var chatConfig = new ChatClientConfig
+        var chatConfig = new ChatClientSettings
         {
             Provider = new ProviderReference
             {

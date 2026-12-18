@@ -2,11 +2,11 @@
 
 - Generator: `0.1.0`
 - IR: `1.0`
-- OpenAPI SHA-256: `sha256:fddeda0400dd1daa96c8e4aebfd64564aecf21d483b156f64f327d87f20bda2a`
+- OpenAPI SHA-256: `sha256:93b18aaf4606790f7f51bf50bc462543c4f99141d51f36e7961c87da5877c8bd`
 - Input digest: `sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093`
-- IR SHA-256: `sha256:64d671cdcdfb9a6f87229ba162733ace991466da930c10565d3eae48daf6d111`
+- IR SHA-256: `sha256:ffaddf488ab8216da981c16d8caa38ffb72b41b9e953d970e2e42be0a8db177c`
 - Operations: 83
-- Models: 2680
+- Models: 2610
 - Events: 132
 - Public inputs: 7
 - Supported capabilities: agents, audio, collapsing, composition, content, evaluations, executions, forking, goals, interactions, json, middleware, multimodal-content, provider-authentication, runtime-extensions, server-sent-events, sessions, threads, unknown-events
@@ -36,7 +36,7 @@ Agent definitions and per-run overrides use the generated
 `AgentConfig`, `AgentConfigUpdate`, and `AgentRunConfig` objects.
 `ToolHarnessReference` and `MiddlewareReference` support string and rich
 object forms. The `model(...)` helper returns a generated
-`ChatClientConfig` fragment.
+`ChatClientSettings` fragment.
 
 ```ts
 const config = {

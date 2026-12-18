@@ -12,7 +12,7 @@ namespace HPD.Agent.Providers.HuggingFace;
 /// <remarks>
 /// Generic runtime settings such as model, temperature, top-p, max output tokens,
 /// frequency penalty, presence penalty, seed, stop sequences, response format, and tools
-/// belong on <see cref="ChatClientConfig"/> or <see cref="ChatOptions"/>.
+/// belong on <see cref="ChatClientSettings"/> or <see cref="ChatOptions"/>.
 /// </remarks>
 public sealed class HuggingFaceChatRequestOptions : IChatRequestOptions
 {
@@ -60,10 +60,10 @@ public sealed class HuggingFaceChatRequestOptions : IChatRequestOptions
     /// <summary>
     /// Applies these options to a serializable HPD chat run configuration.
     /// </summary>
-    public void ApplyTo(ChatClientConfig chat)
+    public ChatClientSettings ApplyTo(ChatClientSettings chat)
     {
         ArgumentNullException.ThrowIfNull(chat);
-        chat.ProviderOptions = this;
+        return chat with { ProviderOptions = this };
     }
 
     /// <summary>
@@ -113,8 +113,8 @@ public static class HuggingFaceChatRequestOptionExtensions
     /// <summary>
     /// Applies Hugging Face-specific runtime options to a serializable HPD chat run configuration.
     /// </summary>
-    public static ChatClientConfig UseHuggingFaceChatRequestOptions(
-        this ChatClientConfig chat,
+    public static ChatClientSettings UseHuggingFaceChatRequestOptions(
+        this ChatClientSettings chat,
         HuggingFaceChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);

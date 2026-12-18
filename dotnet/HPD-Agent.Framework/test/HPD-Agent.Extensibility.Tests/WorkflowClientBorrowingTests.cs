@@ -48,7 +48,7 @@ public sealed class WorkflowClientBorrowingTests
 
     // "researcher" has no model of its own; "writer" has one.
     private static async Task<(LeadModel Lead, ContentClient Writer, AgentTurnResult Turn)> Run(
-        AgentClientInheritance? inheritance = null, ChatClientConfig? chat = null)
+        AgentClientInheritance? inheritance = null, ChatClientSettings? chat = null)
     {
         var lead = new LeadModel("Report");
         var writer = ContentClient.Text("own answer");
@@ -63,7 +63,7 @@ public sealed class WorkflowClientBorrowingTests
             .BuildAsync();
         var overrides = new WorkflowRunConfig { ClientInheritance = inheritance };
         if (chat is not null)
-            overrides.Clients.Chat = chat;
+            overrides.Clients = overrides.Clients with { Chat = chat };
 
         var turn = await runtime.RunAsync(
             "Write the report.",
@@ -82,7 +82,7 @@ public sealed class WorkflowClientBorrowingTests
     [Fact]
     public async Task AnAgentWithNoModelBorrowsTheCallers_AndOneWithItsOwnKeepsIt()
     {
-        var (lead, writer, turn) = await Run(chat: new ChatClientConfig { Temperature = 0.3 });
+        var (lead, writer, turn) = await Run(chat: new ChatClientSettings { Temperature = 0.3 });
 
         Assert.Equal("done", turn.Text);
         Assert.Equal("own answer", Assert.Single(lead.Results));

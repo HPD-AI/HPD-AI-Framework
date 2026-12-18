@@ -256,9 +256,9 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
         {
             RunConfig = new AgentRunConfig
             {
-                Clients = new AgentClientsConfig { Realtime = new RealtimeClientConfig
+                Clients = new ClientsSettings { Realtime = new RealtimeClientSettings
                 {
-                    Transcription = new RealtimeTranscriptionRunConfig
+                    Transcription = new RealtimeTranscriptionSettings
                     {
                         ModelName = transcriptionOptions.ModelId,
                         SpeechLanguage = transcriptionOptions.SpeechLanguage,
@@ -366,9 +366,9 @@ public sealed class RealtimeProviderProtocolParticipantV1Tests
             ],
             new AgentRunConfig
             {
-                Clients = new AgentClientsConfig { Realtime = new RealtimeClientConfig
+                Clients = new ClientsSettings { Realtime = new RealtimeClientSettings
                 {
-                    Transcription = new RealtimeTranscriptionRunConfig { ModelName = "whisper-1" }
+                    Transcription = new RealtimeTranscriptionSettings { ModelName = "whisper-1" }
                 } }
             });
 

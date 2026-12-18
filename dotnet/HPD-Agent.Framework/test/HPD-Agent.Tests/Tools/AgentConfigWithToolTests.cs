@@ -360,9 +360,9 @@ public class AgentConfigWithToolTests
         {
             Name = "Support Parent",
             MaxAgenticIterations = 5,
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
                     ModelName = "test-model"
@@ -373,7 +373,7 @@ public class AgentConfigWithToolTests
                 MaxTurnDuration = TimeSpan.FromSeconds(20)
             }
         };
-        config.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.adapter");
+        config.Clients = config.Clients with { Chat = config.Clients.Chat with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.adapter") } };
 
         using var cancellation = new CancellationTokenSource();
         var builder = new AgentRuntimeBuilder()
@@ -607,7 +607,7 @@ public class ReflectionAdvancedToolHarness
         {
             Name = "Support Escalation",
             SystemInstructions = "You are a support escalation specialist.",
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new ClientsSettings { Chat = new ChatClientSettings
             {
                 Provider = new ProviderReference { Key = "test" }, ModelName = "test-model"
             }}

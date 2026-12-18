@@ -59,7 +59,7 @@ internal static class AgentRunConfigSnapshot
             throw new InvalidOperationException(string.Join(" ", toolGraphErrors));
         var snapshot = CloneCore(source, composition);
         snapshot.Clients = CloneClients(source.Clients);
-        SnapshotProviderPayloads(snapshot.Clients, composition);
+        snapshot.Clients = SnapshotProviderPayloads(snapshot.Clients, composition);
         snapshot.Evaluations = SnapshotEvaluations(source.Evaluations);
         return snapshot;
     }
@@ -75,7 +75,7 @@ internal static class AgentRunConfigSnapshot
             source.ClientInheritance);
         result.PropagationScopes = source.PropagationScopes.Select(static scope => scope with
         {
-            Client = (ChatClientConfig)ProviderClientConfigSnapshot.Clone(scope.Client)
+            Client = (ChatClientSettings)ProviderClientConfigSnapshot.Clone(scope.Client)
         }).ToList();
         result.DescendantDefaults = source.DescendantDefaults?.Snapshot();
         result.HandoffCompaction = source.HandoffCompaction is null ? null : CloneSpecification(source.HandoffCompaction, composition);
@@ -179,27 +179,16 @@ internal static class AgentRunConfigSnapshot
         IReadOnlyList<List<HarnessRunOverride>>? layers)
         => layers?.Select(static layer => layer.Select(static value => value.Capture()).ToList()).ToList();
 
-    private static AgentClientsConfig CloneClients(AgentClientsConfig source) => new()
+    private static ClientsSettings CloneClients(ClientsSettings source)
     {
-        Transport = source.Transport,
-        Chat = CloneClient<ChatClientConfig>(source.Chat),
-        Realtime = CloneClient<RealtimeClientConfig>(source.Realtime),
-        ImageGeneration = CloneClient<ImageGenerationClientConfig>(source.ImageGeneration),
-        Embeddings = CloneClient<EmbeddingsClientConfig>(source.Embeddings),
-        TextToSpeech = CloneClient<TextToSpeechClientConfig>(source.TextToSpeech),
-        SpeechToText = CloneClient<SpeechToTextClientConfig>(source.SpeechToText),
-        HostedFiles = CloneClient<HostedFilesClientConfig>(source.HostedFiles),
-        VoiceActivity = CloneClient<VoiceActivityClientConfig>(source.VoiceActivity),
-        EndOfTurn = CloneClient<EndOfTurnClientConfig>(source.EndOfTurn),
-        Decision = CloneClient<DecisionClientConfig>(source.Decision),
-        ModelCatalog = CloneClient<ModelCatalogClientConfig>(source.ModelCatalog)
-    };
+        var copy = source;
+        foreach (var family in Enum.GetValues<ProviderClientFamily>())
+            if (source.GetFamilyConfig(family) is { } config)
+                copy = copy.WithFamilyConfig(family, ProviderClientConfigSnapshot.Clone(config));
+        return copy;
+    }
 
-    private static TConfig? CloneClient<TConfig>(TConfig? source)
-        where TConfig : ProviderClientConfig
-        => source is null ? null : (TConfig)ProviderClientConfigSnapshot.Clone(source);
-
-    private static void SnapshotProviderPayloads(AgentClientsConfig clients, ProviderComposition? composition)
+    private static ClientsSettings SnapshotProviderPayloads(ClientsSettings clients, ProviderComposition? composition)
     {
         foreach (var family in Enum.GetValues<ProviderClientFamily>())
         {
@@ -207,58 +196,26 @@ internal static class AgentRunConfigSnapshot
             if (config is null)
                 continue;
 
-            config.ProviderConfig = SnapshotPayload(
-                composition,
-                config.Provider?.Key,
-                family,
-                ProviderPayloadKind.Configuration,
-                config.ProviderConfig,
-                $"Clients.{family}.ProviderConfig") as IProviderConfig;
-
-            switch (config)
-            {
-                case ChatClientConfig chat:
-                    chat.ProviderOptions = SnapshotPayload(composition, chat.Provider?.Key, family,
-                        ProviderPayloadKind.OperationOptions, chat.ProviderOptions,
-                        $"Clients.{family}.ProviderOptions") as IChatRequestOptions;
-                    break;
-                case RealtimeClientConfig realtime:
-                    realtime.ProviderOptions = SnapshotPayload(composition, realtime.Provider?.Key, family,
-                        ProviderPayloadKind.OperationOptions, realtime.ProviderOptions,
-                        $"Clients.{family}.ProviderOptions") as IRealtimeSessionProviderOptions;
-                    break;
-                case ImageGenerationClientConfig image:
-                    image.ProviderOptions = SnapshotPayload(composition, image.Provider?.Key, family,
-                        ProviderPayloadKind.OperationOptions, image.ProviderOptions,
-                        $"Clients.{family}.ProviderOptions") as IImageGenerationProviderOptions;
-                    break;
-                case EmbeddingsClientConfig embeddings:
-                    embeddings.ProviderOptions = SnapshotPayload(composition, embeddings.Provider?.Key, family,
-                        ProviderPayloadKind.OperationOptions, embeddings.ProviderOptions,
-                        $"Clients.{family}.ProviderOptions") as IEmbeddingGenerationProviderOptions;
-                    break;
-                case TextToSpeechClientConfig tts:
-                    tts.ProviderOptions = SnapshotPayload(composition, tts.Provider?.Key, family,
-                        ProviderPayloadKind.OperationOptions, tts.ProviderOptions,
-                        $"Clients.{family}.ProviderOptions") as ITextToSpeechProviderOptions;
-                    break;
-                case SpeechToTextClientConfig stt:
-                    stt.ProviderOptions = SnapshotPayload(composition, stt.Provider?.Key, family,
-                        ProviderPayloadKind.OperationOptions, stt.ProviderOptions,
-                        $"Clients.{family}.ProviderOptions") as ISpeechToTextProviderOptions;
-                    break;
-                case HostedFilesClientConfig files:
-                    files.ProviderOptions = SnapshotPayload(composition, files.Provider?.Key, family,
-                        ProviderPayloadKind.OperationOptions, files.ProviderOptions,
-                        $"Clients.{family}.ProviderOptions") as IHostedFileProviderOptions;
-                    break;
-                case DecisionClientConfig decision:
-                    decision.ProviderOptions = SnapshotPayload(composition, decision.Provider?.Key, family,
-                        ProviderPayloadKind.OperationOptions, decision.ProviderOptions,
-                        $"Clients.{family}.ProviderOptions") as IDecisionProviderOptions;
-                    break;
-            }
+            // Only a payload the run carries is rewritten, so a member the run leaves unset stays unset.
+            if (config.ProviderConfig is not null)
+                config = ProviderClientSettings.WithProviderConfig(config, SnapshotPayload(
+                    composition,
+                    config.Provider?.Key,
+                    family,
+                    ProviderPayloadKind.Configuration,
+                    config.ProviderConfig,
+                    $"Clients.{family}.ProviderConfig") as IProviderConfig);
+            if (ProviderClientSettings.ProviderOptions(config) is { } options)
+                config = ProviderClientSettings.WithProviderOptions(config, SnapshotPayload(
+                    composition,
+                    config.Provider?.Key,
+                    family,
+                    ProviderPayloadKind.OperationOptions,
+                    options,
+                    $"Clients.{family}.ProviderOptions"));
+            clients = clients.WithFamilyConfig(family, config);
         }
+        return clients;
     }
 
     private static object? SnapshotPayload(
@@ -343,11 +300,11 @@ internal static class AgentRunConfigSnapshot
         }
     };
 
-    private static ChatClientConfig? CloneSummarizer(ChatClientConfig? source, ProviderComposition? composition)
+    private static ChatClientSettings? CloneSummarizer(ChatClientSettings? source, ProviderComposition? composition)
     {
         if (source is null)
             return null;
-        var clients = new AgentClientsConfig { Chat = (ChatClientConfig)ProviderClientConfigSnapshot.Clone(source) };
+        var clients = new ClientsSettings { Chat = (ChatClientSettings)ProviderClientConfigSnapshot.Clone(source) };
         SnapshotProviderPayloads(clients, composition);
         return clients.Chat;
     }

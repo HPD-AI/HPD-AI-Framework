@@ -83,7 +83,7 @@ public class OpenAIProviderConfig : global::HPD.Agent.IProviderConfig
 
     /// <summary>
     /// Selects the OpenAI chat API used to construct chat clients.
-    /// Runtime model-call behavior belongs in ChatClientConfig.
+    /// Runtime model-call behavior belongs in ChatClientSettings.
     /// </summary>
     [JsonPropertyName("chatApi")]
     public OpenAIChatApi ChatApi { get; set; } = OpenAIChatApi.Responses;
@@ -126,7 +126,7 @@ public class AzureOpenAIProviderConfig : global::HPD.Agent.IProviderConfig
 {
     /// <summary>
     /// Selects the Azure OpenAI chat API used to construct chat clients.
-    /// Runtime model-call behavior belongs in ChatClientConfig.
+    /// Runtime model-call behavior belongs in ChatClientSettings.
     /// </summary>
     [JsonPropertyName("chatApi")]
     public OpenAIChatApi ChatApi { get; set; } = OpenAIChatApi.Responses;

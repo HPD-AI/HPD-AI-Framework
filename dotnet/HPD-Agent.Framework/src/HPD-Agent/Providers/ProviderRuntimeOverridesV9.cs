@@ -58,7 +58,7 @@ public abstract class ClientOverride<TClient> where TClient : class
     /// </summary>
     internal ProviderClientExecutionIdentity CreateExecutionIdentity(
         ProviderClientFamily family,
-        ProviderClientConfig? config,
+        IProviderClientSettings? config,
         string? usageAdapter = null)
     {
         var configuredProvider = Blank(config?.Provider?.Key);

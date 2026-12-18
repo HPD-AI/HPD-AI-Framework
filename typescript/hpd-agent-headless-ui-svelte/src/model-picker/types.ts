@@ -1,6 +1,6 @@
 import type { Snippet } from 'svelte';
 import type { SvelteHTMLElements } from 'svelte/elements';
-import type { ChatClientConfig } from '@hpd-research/hpd-agent-client';
+import type { ChatClientSettings } from '@hpd-research/hpd-agent-client';
 import type { ThreadComposerRunConfig } from '../thread-composer/index.js';
 
 type DivProps = Omit<SvelteHTMLElements['div'], 'children'>;
@@ -31,12 +31,12 @@ export interface ModelPickerClearElementProps extends ButtonProps {
 }
 
 export interface ModelPickerActions {
-  patchChat(patch: ChatClientConfig): void;
-  setChat(chat: ChatClientConfig | undefined): void;
+  patchChat(patch: ChatClientSettings): void;
+  setChat(chat: ChatClientSettings | undefined): void;
 }
 
 export interface ModelPickerRootChildProps extends ModelPickerActions {
-  chat: ChatClientConfig | undefined;
+  chat: ChatClientSettings | undefined;
   props: ModelPickerRootElementProps;
   runConfig: ThreadComposerRunConfig;
 }
@@ -50,25 +50,25 @@ export interface ModelPickerItemChildProps {
   props: ModelPickerItemElementProps;
   select(): void;
   selected: boolean;
-  value: ChatClientConfig;
+  value: ChatClientSettings;
 }
 
 export interface ModelPickerItemProps extends ButtonProps {
   /** Replaces the button; spread `props` on your own element. */
   children?: Snippet<[ModelPickerItemChildProps]>;
   /** The chat fields this item sets, usually `{ provider, modelName }`. */
-  value: ChatClientConfig;
+  value: ChatClientSettings;
 }
 
-export interface ModelPickerSettingChildProps<K extends keyof ChatClientConfig> {
+export interface ModelPickerSettingChildProps<K extends keyof ChatClientSettings> {
   clear(): void;
   key: K;
   props: ModelPickerSettingElementProps;
-  set(value: ChatClientConfig[K]): void;
-  value: ChatClientConfig[K] | undefined;
+  set(value: ChatClientSettings[K]): void;
+  value: ChatClientSettings[K] | undefined;
 }
 
-export interface ModelPickerSettingProps<K extends keyof ChatClientConfig> {
+export interface ModelPickerSettingProps<K extends keyof ChatClientSettings> {
   children: Snippet<[ModelPickerSettingChildProps<K>]>;
   key: K;
 }

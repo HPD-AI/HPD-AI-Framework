@@ -36,7 +36,7 @@ public sealed class SubAgentRunConfig : AgentRunConfig
 public sealed record SubAgentClientPropagationScope
 {
     /// <summary>Gets the selected Chat client configuration.</summary>
-    public required ChatClientConfig Client { get; init; }
+    public required ChatClientSettings Client { get; init; }
 
     /// <summary>Gets how many further descendant levels the selection reaches, counted from the next child.</summary>
     public required SubAgentClientPropagation Remaining { get; init; }
@@ -76,49 +76,44 @@ public sealed record UnboundedSubAgentClientPropagation : SubAgentClientPropagat
 /// <summary>Client-configuration helpers shared by subagent and workflow run resolution.</summary>
 internal static class SubAgentClientSelections
 {
-    internal static AgentClientsConfig CloneClients(AgentClientsConfig source)
+    internal static ClientsSettings CloneClients(ClientsSettings source)
     {
-        var clone = new AgentClientsConfig { Transport = source.Transport };
+        var clone = new ClientsSettings();
+        if (source.Transport is { } transport)
+            clone = clone with { Transport = transport };
         foreach (var family in Enum.GetValues<ProviderClientFamily>())
             if (source.GetFamilyConfig(family) is { } config)
-            {
-                var snapshot = ProviderClientConfigSnapshot.Clone(config);
-                snapshot.CustomHeaders = snapshot.CustomHeaders is null
-                    ? null
-                    : snapshot.CustomHeaders.OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.OrdinalIgnoreCase);
-                clone.SetFamilyConfig(family, snapshot);
-            }
+                clone = clone.WithFamilyConfig(family, ProviderClientConfigSnapshot.Clone(config));
         return clone;
     }
 
-    internal static bool HasRuntimeOverride(ProviderClientConfig config) => config switch
+    internal static bool HasRuntimeOverride(IProviderClientSettings config) => config switch
     {
-        ChatClientConfig value => value.Override is not null,
-        RealtimeClientConfig value => value.Override is not null,
-        ImageGenerationClientConfig value => value.Override is not null,
-        EmbeddingsClientConfig value => value.Override is not null,
-        TextToSpeechClientConfig value => value.Override is not null,
-        SpeechToTextClientConfig value => value.Override is not null,
-        HostedFilesClientConfig value => value.Override is not null,
-        DecisionClientConfig value => value.Override is not null,
-        ModelCatalogClientConfig value => value.Override is not null,
-        VoiceActivityClientConfig => false,
-        EndOfTurnClientConfig => false,
+        ChatClientSettings value => value.Override is not null,
+        RealtimeClientSettings value => value.Override is not null,
+        ImageGenerationClientSettings value => value.Override is not null,
+        EmbeddingsClientSettings value => value.Override is not null,
+        TextToSpeechClientSettings value => value.Override is not null,
+        SpeechToTextClientSettings value => value.Override is not null,
+        HostedFilesClientSettings value => value.Override is not null,
+        DecisionClientSettings value => value.Override is not null,
+        ModelCatalogClientSettings value => value.Override is not null,
+        VoiceActivityClientSettings => false,
+        EndOfTurnClientSettings => false,
         _ => true
     };
 
-    internal static bool HasProviderPayload(ProviderClientConfig config) =>
+    internal static bool HasProviderPayload(IProviderClientSettings config) =>
         config.ProviderConfig is not null || config switch
         {
-            ChatClientConfig value => value.ProviderOptions is not null,
-            RealtimeClientConfig value => value.ProviderOptions is not null,
-            ImageGenerationClientConfig value => value.ProviderOptions is not null,
-            EmbeddingsClientConfig value => value.ProviderOptions is not null,
-            TextToSpeechClientConfig value => value.ProviderOptions is not null,
-            SpeechToTextClientConfig value => value.ProviderOptions is not null,
-            HostedFilesClientConfig value => value.ProviderOptions is not null,
-            DecisionClientConfig value => value.ProviderOptions is not null,
+            ChatClientSettings value => value.ProviderOptions is not null,
+            RealtimeClientSettings value => value.ProviderOptions is not null,
+            ImageGenerationClientSettings value => value.ProviderOptions is not null,
+            EmbeddingsClientSettings value => value.ProviderOptions is not null,
+            TextToSpeechClientSettings value => value.ProviderOptions is not null,
+            SpeechToTextClientSettings value => value.ProviderOptions is not null,
+            HostedFilesClientSettings value => value.ProviderOptions is not null,
+            DecisionClientSettings value => value.ProviderOptions is not null,
             _ => false
         };
 }

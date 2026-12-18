@@ -136,7 +136,7 @@ internal sealed class RuntimeToolInvocationScope : IToolInvocationScope
 
     private bool HasChatResolutionSource(AgentRunConfig runConfig)
         => runConfig.Clients.Chat?.Override is not null ||
-           runConfig.Clients.Chat is not null ||
+           runConfig.Clients.GetFamilyConfig(HPD.Agent.Providers.ProviderClientFamily.Chat) is not null ||
            _config?.Clients.Chat?.Override is not null ||
            _defaultChatClient is not null;
 }

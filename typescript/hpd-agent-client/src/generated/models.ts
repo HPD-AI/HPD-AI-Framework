@@ -316,21 +316,6 @@ export interface AgentClientInput {
   resetClientState?: boolean | null;
 }
 
-export interface AgentClientsConfig {
-  transport?: "chat" | "realtime" | null;
-  chat?: InlineAgentClientsConfigChat | null;
-  textToSpeech?: InlineAgentClientsConfigTextToSpeech | null;
-  speechToText?: InlineAgentClientsConfigSpeechToText | null;
-  realtime?: InlineAgentClientsConfigRealtime | null;
-  imageGeneration?: InlineAgentClientsConfigImageGeneration | null;
-  embeddings?: InlineAgentClientsConfigEmbeddings | null;
-  hostedFiles?: InlineAgentClientsConfigHostedFiles | null;
-  voiceActivity?: InlineAgentClientsConfigVoiceActivity | null;
-  endOfTurn?: InlineAgentClientsConfigEndOfTurn | null;
-  decision?: InlineAgentClientsConfigDecision | null;
-  modelCatalog?: InlineAgentClientsConfigModelCatalog | null;
-}
-
 export interface AgentConfig {
   permissions?: null | AgentPermissionsConfig;
   name?: string | null;
@@ -340,7 +325,7 @@ export interface AgentConfig {
   shutdown?: AgentShutdownOptions | null;
   operationRetention?: AgentOperationRetentionPolicy | null;
   whenBusy?: number | null;
-  clients?: AgentClientsConfig | null;
+  clients?: ClientsSettings | null;
   providerProfiles?: Array<AgentProviderBackendProfile> | null;
   providerDefaults?: Array<AgentProviderFamilyDefault> | null;
   validation?: null | ValidationConfig;
@@ -377,7 +362,7 @@ export interface AgentConfigUpdate {
   whenBusy?: null | number;
   shutdown?: AgentShutdownOptions | null;
   operationRetention?: AgentOperationRetentionPolicy | null;
-  clients?: AgentClientsConfig | null;
+  clients?: ClientsSettings | null;
   providerProfiles?: Array<AgentProviderBackendProfile> | null;
   providerDefaults?: Array<AgentProviderFamilyDefault> | null;
   validation?: ValidationConfig | null;
@@ -466,7 +451,7 @@ export interface AgentPermissionsConfig {
 export interface AgentProviderBackendProfile {
   providerKey: string;
   backendKey: string;
-  clients: AgentClientsConfig;
+  clients: ClientsSettings;
 }
 
 export interface AgentProviderFamilyDefault {
@@ -483,7 +468,7 @@ export interface AgentRunConfig {
   allowUserQuestions?: boolean | null;
   enableParentCommunication?: boolean | null;
   security?: AgentSecurityRunConfig | null;
-  clients?: AgentClientsConfig | null;
+  clients?: ClientsSettings | null;
   systemInstructions?: null | SystemInstructionsRunConfig;
   tools?: null | AgentToolsRunConfig;
   context?: null | AgentContextRunConfig;
@@ -532,15 +517,6 @@ export interface AgenticLoopConfig {
 export interface AnnotatedRegion {
 }
 
-export interface AnonymousProviderAuthentication {
-  type: "anonymous";
-}
-
-export interface ApiKeyProviderAuthentication {
-  secretKey: string;
-  type: "api-key";
-}
-
 export interface BeginProviderSignInRequest {
   flow: string;
 }
@@ -564,7 +540,11 @@ export interface CapabilityFunctionDto {
   actions: Array<CapabilityActionDto>;
 }
 
-export interface ChatClientConfig {
+export interface ChatClientSettings {
+  provider?: null | ProviderReference;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -574,10 +554,6 @@ export interface ChatClientConfig {
   seed?: number | null;
   stopSequences?: Array<string> | null;
   reasoning?: null | ReasoningOptions;
-  provider?: null | ProviderReference;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
 }
 
 export interface ChatDetails {
@@ -744,6 +720,21 @@ export interface ClientToolProviderSnapshot {
   bindingLease?: null | ClientToolProviderBindingLease;
 }
 
+export interface ClientsSettings {
+  transport?: "chat" | "realtime" | null;
+  chat?: InlineClientsSettingsChat | null;
+  textToSpeech?: InlineClientsSettingsTextToSpeech | null;
+  speechToText?: InlineClientsSettingsSpeechToText | null;
+  realtime?: InlineClientsSettingsRealtime | null;
+  imageGeneration?: InlineClientsSettingsImageGeneration | null;
+  embeddings?: InlineClientsSettingsEmbeddings | null;
+  hostedFiles?: InlineClientsSettingsHostedFiles | null;
+  voiceActivity?: InlineClientsSettingsVoiceActivity | null;
+  endOfTurn?: InlineClientsSettingsEndOfTurn | null;
+  decision?: InlineClientsSettingsDecision | null;
+  modelCatalog?: InlineClientsSettingsModelCatalog | null;
+}
+
 export interface CollapsingSettings {
   enabled?: boolean | null;
   collapseClientTools?: boolean | null;
@@ -813,7 +804,7 @@ export interface CompactionStrategyRemovalCompaction {
 
 export interface CompactionStrategySummarizingCompaction {
   $type?: "summarizing" | null;
-  summarizer?: null | ChatClientConfig;
+  summarizer?: null | ChatClientSettings;
   instructions?: string | null;
   evidence?: CompactionEvidenceOptions | null;
 }
@@ -883,33 +874,11 @@ export interface DatasetVersionRecord {
   metadata: unknown;
 }
 
-export interface DecisionClientConfig {
-  provider?: InlineDecisionClientConfigProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
 export interface DeclarativePIIDetector {
   name?: string | null;
   pattern?: string | null;
   strategy?: number | null;
   replacement?: string | null;
-}
-
-export interface EmbeddingsClientConfig {
-  dimensions?: number | null;
-  provider?: InlineEmbeddingsClientConfigProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface EndOfTurnClientConfig {
-  provider?: InlineEndOfTurnClientConfigProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
 }
 
 export interface ErrorHandlingConfig {
@@ -1046,11 +1015,6 @@ export interface EventCatalogEntryDto {
   durability: string;
   moduleId: string;
   contractDigest: string;
-}
-
-export interface ExternalIdentityProviderAuthentication {
-  credentialName: string;
-  type: "external-identity";
 }
 
 export interface FailureRateResponse {
@@ -4544,16 +4508,6 @@ export interface HarnessRunOverride {
   resets?: Array<string> | null;
 }
 
-export interface HostedFilesClientConfig {
-  scope?: string | null;
-  purpose?: string | null;
-  limit?: number | null;
-  provider?: InlineHostedFilesClientConfigProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
 export interface HttpValidationProblemDetails {
   type?: string | null;
   title?: string | null;
@@ -4563,28 +4517,12 @@ export interface HttpValidationProblemDetails {
   errors?: Record<string, Array<string>> | null;
 }
 
-export interface ImageGenerationClientConfig {
-  count?: number | null;
-  imageSize?: InlineImageGenerationClientConfigImageSize | null;
-  mediaType?: string | null;
-  streamingCount?: number | null;
-  provider?: InlineImageGenerationClientConfigProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
 export interface ImageHandlingConfig {
   options?: ImageMiddlewareOptions | null;
 }
 
 export interface ImageMiddlewareOptions {
   processingStrategy?: string | null;
-}
-
-export interface ImageSizeRunConfig {
-  width?: number | null;
-  height?: number | null;
 }
 
 export interface InlineAgentClientInputClientToolHarnessesItem {
@@ -4680,443 +4618,6 @@ export interface InlineAgentClientInputContextItem {
   key?: string | null;
   effectiveKey?: string | null;
   valueText?: string | null;
-}
-
-export interface InlineAgentClientsConfigChat {
-  temperature?: number | null;
-  topP?: number | null;
-  topK?: number | null;
-  maxOutputTokens?: number | null;
-  frequencyPenalty?: number | null;
-  presencePenalty?: number | null;
-  seed?: number | null;
-  stopSequences?: Array<string> | null;
-  reasoning?: InlineAgentClientsConfigChatReasoning | null;
-  provider?: InlineAgentClientsConfigChatProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineAgentClientsConfigChatProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineAgentClientsConfigChatProviderAuthenticationAnyOf0 | InlineAgentClientsConfigChatProviderAuthenticationAnyOf1 | InlineAgentClientsConfigChatProviderAuthenticationAnyOf2 | InlineAgentClientsConfigChatProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineAgentClientsConfigChatProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineAgentClientsConfigChatProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineAgentClientsConfigChatProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineAgentClientsConfigChatProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineAgentClientsConfigChatReasoning {
-  effort?: number | null;
-  output?: number | null;
-}
-
-export interface InlineAgentClientsConfigDecision {
-  provider?: InlineAgentClientsConfigDecisionProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineAgentClientsConfigDecisionProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf0 | InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf1 | InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf2 | InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineAgentClientsConfigDecisionProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineAgentClientsConfigEmbeddings {
-  dimensions?: number | null;
-  provider?: InlineAgentClientsConfigEmbeddingsProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineAgentClientsConfigEmbeddingsProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineAgentClientsConfigEmbeddingsProviderAuthenticationAnyOf0 | InlineAgentClientsConfigEmbeddingsProviderAuthenticationAnyOf1 | InlineAgentClientsConfigEmbeddingsProviderAuthenticationAnyOf2 | InlineAgentClientsConfigEmbeddingsProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineAgentClientsConfigEmbeddingsProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineAgentClientsConfigEmbeddingsProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineAgentClientsConfigEmbeddingsProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineAgentClientsConfigEmbeddingsProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineAgentClientsConfigEndOfTurn {
-  provider?: InlineAgentClientsConfigEndOfTurnProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineAgentClientsConfigEndOfTurnProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineAgentClientsConfigEndOfTurnProviderAuthenticationAnyOf0 | InlineAgentClientsConfigEndOfTurnProviderAuthenticationAnyOf1 | InlineAgentClientsConfigEndOfTurnProviderAuthenticationAnyOf2 | InlineAgentClientsConfigEndOfTurnProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineAgentClientsConfigEndOfTurnProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineAgentClientsConfigEndOfTurnProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineAgentClientsConfigEndOfTurnProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineAgentClientsConfigEndOfTurnProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineAgentClientsConfigHostedFiles {
-  scope?: string | null;
-  purpose?: string | null;
-  limit?: number | null;
-  provider?: InlineAgentClientsConfigHostedFilesProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineAgentClientsConfigHostedFilesProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineAgentClientsConfigHostedFilesProviderAuthenticationAnyOf0 | InlineAgentClientsConfigHostedFilesProviderAuthenticationAnyOf1 | InlineAgentClientsConfigHostedFilesProviderAuthenticationAnyOf2 | InlineAgentClientsConfigHostedFilesProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineAgentClientsConfigHostedFilesProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineAgentClientsConfigHostedFilesProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineAgentClientsConfigHostedFilesProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineAgentClientsConfigHostedFilesProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineAgentClientsConfigImageGeneration {
-  count?: number | null;
-  imageSize?: InlineAgentClientsConfigImageGenerationImageSize | null;
-  mediaType?: string | null;
-  streamingCount?: number | null;
-  provider?: InlineAgentClientsConfigImageGenerationProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineAgentClientsConfigImageGenerationImageSize {
-  width?: number | null;
-  height?: number | null;
-}
-
-export interface InlineAgentClientsConfigImageGenerationProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineAgentClientsConfigImageGenerationProviderAuthenticationAnyOf0 | InlineAgentClientsConfigImageGenerationProviderAuthenticationAnyOf1 | InlineAgentClientsConfigImageGenerationProviderAuthenticationAnyOf2 | InlineAgentClientsConfigImageGenerationProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineAgentClientsConfigImageGenerationProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineAgentClientsConfigImageGenerationProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineAgentClientsConfigImageGenerationProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineAgentClientsConfigImageGenerationProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineAgentClientsConfigModelCatalog {
-  provider?: InlineAgentClientsConfigModelCatalogProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineAgentClientsConfigModelCatalogProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf0 | InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf1 | InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf2 | InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineAgentClientsConfigModelCatalogProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineAgentClientsConfigRealtime {
-  outputAudioFormat?: InlineAgentClientsConfigRealtimeOutputAudioFormat | null;
-  voice?: string | null;
-  maxOutputTokens?: number | null;
-  outputModalities?: Array<string> | null;
-  transcription?: InlineAgentClientsConfigRealtimeTranscription | null;
-  provider?: InlineAgentClientsConfigRealtimeProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineAgentClientsConfigRealtimeOutputAudioFormat {
-  mediaType?: string | null;
-  sampleRate?: number | null;
-}
-
-export interface InlineAgentClientsConfigRealtimeProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineAgentClientsConfigRealtimeProviderAuthenticationAnyOf0 | InlineAgentClientsConfigRealtimeProviderAuthenticationAnyOf1 | InlineAgentClientsConfigRealtimeProviderAuthenticationAnyOf2 | InlineAgentClientsConfigRealtimeProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineAgentClientsConfigRealtimeProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineAgentClientsConfigRealtimeProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineAgentClientsConfigRealtimeProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineAgentClientsConfigRealtimeProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineAgentClientsConfigRealtimeTranscription {
-  modelName?: string | null;
-  speechLanguage?: string | null;
-  prompt?: string | null;
-}
-
-export interface InlineAgentClientsConfigSpeechToText {
-  speechLanguage?: string | null;
-  speechSampleRate?: number | null;
-  textLanguage?: string | null;
-  provider?: InlineAgentClientsConfigSpeechToTextProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineAgentClientsConfigSpeechToTextProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineAgentClientsConfigSpeechToTextProviderAuthenticationAnyOf0 | InlineAgentClientsConfigSpeechToTextProviderAuthenticationAnyOf1 | InlineAgentClientsConfigSpeechToTextProviderAuthenticationAnyOf2 | InlineAgentClientsConfigSpeechToTextProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineAgentClientsConfigSpeechToTextProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineAgentClientsConfigSpeechToTextProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineAgentClientsConfigSpeechToTextProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineAgentClientsConfigSpeechToTextProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineAgentClientsConfigTextToSpeech {
-  voiceId?: string | null;
-  language?: string | null;
-  audioFormat?: string | null;
-  speed?: number | null;
-  pitch?: number | null;
-  volume?: number | null;
-  provider?: InlineAgentClientsConfigTextToSpeechProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineAgentClientsConfigTextToSpeechProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineAgentClientsConfigTextToSpeechProviderAuthenticationAnyOf0 | InlineAgentClientsConfigTextToSpeechProviderAuthenticationAnyOf1 | InlineAgentClientsConfigTextToSpeechProviderAuthenticationAnyOf2 | InlineAgentClientsConfigTextToSpeechProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineAgentClientsConfigTextToSpeechProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineAgentClientsConfigTextToSpeechProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineAgentClientsConfigTextToSpeechProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineAgentClientsConfigTextToSpeechProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineAgentClientsConfigVoiceActivity {
-  provider?: InlineAgentClientsConfigVoiceActivityProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineAgentClientsConfigVoiceActivityProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineAgentClientsConfigVoiceActivityProviderAuthenticationAnyOf0 | InlineAgentClientsConfigVoiceActivityProviderAuthenticationAnyOf1 | InlineAgentClientsConfigVoiceActivityProviderAuthenticationAnyOf2 | InlineAgentClientsConfigVoiceActivityProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineAgentClientsConfigVoiceActivityProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineAgentClientsConfigVoiceActivityProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineAgentClientsConfigVoiceActivityProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineAgentClientsConfigVoiceActivityProviderAuthenticationAnyOf3 {
-  type: "anonymous";
 }
 
 export interface InlineAgentSecurityRunConfigPermissionOverridesItem {
@@ -5339,6 +4840,443 @@ export interface InlineClientToolPolicyPermission {
   source: number;
 }
 
+export interface InlineClientsSettingsChat {
+  provider?: null | InlineClientsSettingsChatProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+  temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  maxOutputTokens?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  seed?: number | null;
+  stopSequences?: Array<string> | null;
+  reasoning?: null | InlineClientsSettingsChatReasoningAnyOf1;
+}
+
+export interface InlineClientsSettingsChatProviderAnyOf1 {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineClientsSettingsChatProviderAnyOf1AuthenticationAnyOf0 | InlineClientsSettingsChatProviderAnyOf1AuthenticationAnyOf1 | InlineClientsSettingsChatProviderAnyOf1AuthenticationAnyOf2 | InlineClientsSettingsChatProviderAnyOf1AuthenticationAnyOf3 | null;
+}
+
+export interface InlineClientsSettingsChatProviderAnyOf1AuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineClientsSettingsChatProviderAnyOf1AuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineClientsSettingsChatProviderAnyOf1AuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineClientsSettingsChatProviderAnyOf1AuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineClientsSettingsChatReasoningAnyOf1 {
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
+}
+
+export interface InlineClientsSettingsDecision {
+  provider?: null | InlineClientsSettingsDecisionProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineClientsSettingsDecisionProviderAnyOf1 {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineClientsSettingsDecisionProviderAnyOf1AuthenticationAnyOf0 | InlineClientsSettingsDecisionProviderAnyOf1AuthenticationAnyOf1 | InlineClientsSettingsDecisionProviderAnyOf1AuthenticationAnyOf2 | InlineClientsSettingsDecisionProviderAnyOf1AuthenticationAnyOf3 | null;
+}
+
+export interface InlineClientsSettingsDecisionProviderAnyOf1AuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineClientsSettingsDecisionProviderAnyOf1AuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineClientsSettingsDecisionProviderAnyOf1AuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineClientsSettingsDecisionProviderAnyOf1AuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineClientsSettingsEmbeddings {
+  provider?: null | InlineClientsSettingsEmbeddingsProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+  dimensions?: number | null;
+}
+
+export interface InlineClientsSettingsEmbeddingsProviderAnyOf1 {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineClientsSettingsEmbeddingsProviderAnyOf1AuthenticationAnyOf0 | InlineClientsSettingsEmbeddingsProviderAnyOf1AuthenticationAnyOf1 | InlineClientsSettingsEmbeddingsProviderAnyOf1AuthenticationAnyOf2 | InlineClientsSettingsEmbeddingsProviderAnyOf1AuthenticationAnyOf3 | null;
+}
+
+export interface InlineClientsSettingsEmbeddingsProviderAnyOf1AuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineClientsSettingsEmbeddingsProviderAnyOf1AuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineClientsSettingsEmbeddingsProviderAnyOf1AuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineClientsSettingsEmbeddingsProviderAnyOf1AuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineClientsSettingsEndOfTurn {
+  provider?: null | InlineClientsSettingsEndOfTurnProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineClientsSettingsEndOfTurnProviderAnyOf1 {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineClientsSettingsEndOfTurnProviderAnyOf1AuthenticationAnyOf0 | InlineClientsSettingsEndOfTurnProviderAnyOf1AuthenticationAnyOf1 | InlineClientsSettingsEndOfTurnProviderAnyOf1AuthenticationAnyOf2 | InlineClientsSettingsEndOfTurnProviderAnyOf1AuthenticationAnyOf3 | null;
+}
+
+export interface InlineClientsSettingsEndOfTurnProviderAnyOf1AuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineClientsSettingsEndOfTurnProviderAnyOf1AuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineClientsSettingsEndOfTurnProviderAnyOf1AuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineClientsSettingsEndOfTurnProviderAnyOf1AuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineClientsSettingsHostedFiles {
+  provider?: null | InlineClientsSettingsHostedFilesProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+  scope?: string | null;
+  purpose?: string | null;
+  limit?: number | null;
+}
+
+export interface InlineClientsSettingsHostedFilesProviderAnyOf1 {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineClientsSettingsHostedFilesProviderAnyOf1AuthenticationAnyOf0 | InlineClientsSettingsHostedFilesProviderAnyOf1AuthenticationAnyOf1 | InlineClientsSettingsHostedFilesProviderAnyOf1AuthenticationAnyOf2 | InlineClientsSettingsHostedFilesProviderAnyOf1AuthenticationAnyOf3 | null;
+}
+
+export interface InlineClientsSettingsHostedFilesProviderAnyOf1AuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineClientsSettingsHostedFilesProviderAnyOf1AuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineClientsSettingsHostedFilesProviderAnyOf1AuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineClientsSettingsHostedFilesProviderAnyOf1AuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineClientsSettingsImageGeneration {
+  provider?: null | InlineClientsSettingsImageGenerationProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+  count?: number | null;
+  imageSize?: null | InlineClientsSettingsImageGenerationImageSizeAnyOf1;
+  mediaType?: string | null;
+  streamingCount?: number | null;
+}
+
+export interface InlineClientsSettingsImageGenerationImageSizeAnyOf1 {
+  width?: number | null;
+  height?: number | null;
+}
+
+export interface InlineClientsSettingsImageGenerationProviderAnyOf1 {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineClientsSettingsImageGenerationProviderAnyOf1AuthenticationAnyOf0 | InlineClientsSettingsImageGenerationProviderAnyOf1AuthenticationAnyOf1 | InlineClientsSettingsImageGenerationProviderAnyOf1AuthenticationAnyOf2 | InlineClientsSettingsImageGenerationProviderAnyOf1AuthenticationAnyOf3 | null;
+}
+
+export interface InlineClientsSettingsImageGenerationProviderAnyOf1AuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineClientsSettingsImageGenerationProviderAnyOf1AuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineClientsSettingsImageGenerationProviderAnyOf1AuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineClientsSettingsImageGenerationProviderAnyOf1AuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineClientsSettingsModelCatalog {
+  provider?: null | InlineClientsSettingsModelCatalogProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineClientsSettingsModelCatalogProviderAnyOf1 {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineClientsSettingsModelCatalogProviderAnyOf1AuthenticationAnyOf0 | InlineClientsSettingsModelCatalogProviderAnyOf1AuthenticationAnyOf1 | InlineClientsSettingsModelCatalogProviderAnyOf1AuthenticationAnyOf2 | InlineClientsSettingsModelCatalogProviderAnyOf1AuthenticationAnyOf3 | null;
+}
+
+export interface InlineClientsSettingsModelCatalogProviderAnyOf1AuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineClientsSettingsModelCatalogProviderAnyOf1AuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineClientsSettingsModelCatalogProviderAnyOf1AuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineClientsSettingsModelCatalogProviderAnyOf1AuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineClientsSettingsRealtime {
+  provider?: null | InlineClientsSettingsRealtimeProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+  outputAudioFormat?: null | InlineClientsSettingsRealtimeOutputAudioFormatAnyOf1;
+  voice?: string | null;
+  maxOutputTokens?: number | null;
+  outputModalities?: Array<string> | null;
+  transcription?: null | InlineClientsSettingsRealtimeTranscriptionAnyOf1;
+}
+
+export interface InlineClientsSettingsRealtimeOutputAudioFormatAnyOf1 {
+  mediaType?: string | null;
+  sampleRate?: number | null;
+}
+
+export interface InlineClientsSettingsRealtimeProviderAnyOf1 {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineClientsSettingsRealtimeProviderAnyOf1AuthenticationAnyOf0 | InlineClientsSettingsRealtimeProviderAnyOf1AuthenticationAnyOf1 | InlineClientsSettingsRealtimeProviderAnyOf1AuthenticationAnyOf2 | InlineClientsSettingsRealtimeProviderAnyOf1AuthenticationAnyOf3 | null;
+}
+
+export interface InlineClientsSettingsRealtimeProviderAnyOf1AuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineClientsSettingsRealtimeProviderAnyOf1AuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineClientsSettingsRealtimeProviderAnyOf1AuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineClientsSettingsRealtimeProviderAnyOf1AuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineClientsSettingsRealtimeTranscriptionAnyOf1 {
+  modelName?: string | null;
+  speechLanguage?: string | null;
+  prompt?: string | null;
+}
+
+export interface InlineClientsSettingsSpeechToText {
+  provider?: null | InlineClientsSettingsSpeechToTextProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+  speechLanguage?: string | null;
+  speechSampleRate?: number | null;
+  textLanguage?: string | null;
+}
+
+export interface InlineClientsSettingsSpeechToTextProviderAnyOf1 {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineClientsSettingsSpeechToTextProviderAnyOf1AuthenticationAnyOf0 | InlineClientsSettingsSpeechToTextProviderAnyOf1AuthenticationAnyOf1 | InlineClientsSettingsSpeechToTextProviderAnyOf1AuthenticationAnyOf2 | InlineClientsSettingsSpeechToTextProviderAnyOf1AuthenticationAnyOf3 | null;
+}
+
+export interface InlineClientsSettingsSpeechToTextProviderAnyOf1AuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineClientsSettingsSpeechToTextProviderAnyOf1AuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineClientsSettingsSpeechToTextProviderAnyOf1AuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineClientsSettingsSpeechToTextProviderAnyOf1AuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineClientsSettingsTextToSpeech {
+  provider?: null | InlineClientsSettingsTextToSpeechProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+  voiceId?: string | null;
+  language?: string | null;
+  audioFormat?: string | null;
+  speed?: number | null;
+  pitch?: number | null;
+  volume?: number | null;
+}
+
+export interface InlineClientsSettingsTextToSpeechProviderAnyOf1 {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineClientsSettingsTextToSpeechProviderAnyOf1AuthenticationAnyOf0 | InlineClientsSettingsTextToSpeechProviderAnyOf1AuthenticationAnyOf1 | InlineClientsSettingsTextToSpeechProviderAnyOf1AuthenticationAnyOf2 | InlineClientsSettingsTextToSpeechProviderAnyOf1AuthenticationAnyOf3 | null;
+}
+
+export interface InlineClientsSettingsTextToSpeechProviderAnyOf1AuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineClientsSettingsTextToSpeechProviderAnyOf1AuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineClientsSettingsTextToSpeechProviderAnyOf1AuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineClientsSettingsTextToSpeechProviderAnyOf1AuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineClientsSettingsVoiceActivity {
+  provider?: null | InlineClientsSettingsVoiceActivityProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineClientsSettingsVoiceActivityProviderAnyOf1 {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineClientsSettingsVoiceActivityProviderAnyOf1AuthenticationAnyOf0 | InlineClientsSettingsVoiceActivityProviderAnyOf1AuthenticationAnyOf1 | InlineClientsSettingsVoiceActivityProviderAnyOf1AuthenticationAnyOf2 | InlineClientsSettingsVoiceActivityProviderAnyOf1AuthenticationAnyOf3 | null;
+}
+
+export interface InlineClientsSettingsVoiceActivityProviderAnyOf1AuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineClientsSettingsVoiceActivityProviderAnyOf1AuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineClientsSettingsVoiceActivityProviderAnyOf1AuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineClientsSettingsVoiceActivityProviderAnyOf1AuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
 export interface InlineCompactionSettingsAutomaticAnyOf1 {
   trigger: InlineCompactionSettingsAutomaticAnyOf1TriggerAnyOf0 | InlineCompactionSettingsAutomaticAnyOf1TriggerAnyOf1 | InlineCompactionSettingsAutomaticAnyOf1TriggerAnyOf2;
   whenLimitsUnknown?: InlineCompactionSettingsAutomaticAnyOf1WhenLimitsUnknownAnyOf0 | InlineCompactionSettingsAutomaticAnyOf1WhenLimitsUnknownAnyOf1 | InlineCompactionSettingsAutomaticAnyOf1WhenLimitsUnknownAnyOf2 | null;
@@ -5414,6 +5352,10 @@ export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1
 }
 
 export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1Summarizer {
+  provider?: null | InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -5422,25 +5364,21 @@ export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
+  reasoning?: null | InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoningAnyOf1;
 }
 
-export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 | InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 | InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 | InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -5448,18 +5386,18 @@ export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1
   storeKey?: string | null;
 }
 
-export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoningAnyOf1 {
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
 }
 
 export interface InlineCompactionSettingsAutomaticAnyOf1CompactionToolResults {
@@ -5568,6 +5506,10 @@ export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1Evide
 }
 
 export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1Summarizer {
+  provider?: null | InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -5576,25 +5518,21 @@ export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1Summa
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
+  reasoning?: null | InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoningAnyOf1;
 }
 
-export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProvider {
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 | InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 | InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 | InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -5602,107 +5540,23 @@ export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1Summa
   storeKey?: string | null;
 }
 
-export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoningAnyOf1 {
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
 }
 
 export interface InlineCompactionSettingsForkCompactionAnyOf1ToolResults {
   recentToolCallGroups?: number | null;
   maxResultTokens?: number | null;
-}
-
-export interface InlineDecisionClientConfigProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineDecisionClientConfigProviderAuthenticationAnyOf0 | InlineDecisionClientConfigProviderAuthenticationAnyOf1 | InlineDecisionClientConfigProviderAuthenticationAnyOf2 | InlineDecisionClientConfigProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineDecisionClientConfigProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineDecisionClientConfigProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineDecisionClientConfigProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineDecisionClientConfigProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineEmbeddingsClientConfigProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineEmbeddingsClientConfigProviderAuthenticationAnyOf0 | InlineEmbeddingsClientConfigProviderAuthenticationAnyOf1 | InlineEmbeddingsClientConfigProviderAuthenticationAnyOf2 | InlineEmbeddingsClientConfigProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineEmbeddingsClientConfigProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineEmbeddingsClientConfigProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineEmbeddingsClientConfigProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineEmbeddingsClientConfigProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineEndOfTurnClientConfigProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineEndOfTurnClientConfigProviderAuthenticationAnyOf0 | InlineEndOfTurnClientConfigProviderAuthenticationAnyOf1 | InlineEndOfTurnClientConfigProviderAuthenticationAnyOf2 | InlineEndOfTurnClientConfigProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineEndOfTurnClientConfigProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineEndOfTurnClientConfigProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineEndOfTurnClientConfigProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineEndOfTurnClientConfigProviderAuthenticationAnyOf3 {
-  type: "anonymous";
 }
 
 export interface InlineGoalRunConfigPolicies {
@@ -6295,6 +6149,10 @@ export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyA
 }
 
 export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1Summarizer {
+  provider?: null | InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -6303,25 +6161,21 @@ export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyA
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
+  reasoning?: null | InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerReasoningAnyOf1;
 }
 
-export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProvider {
+export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 | InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 | InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 | InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -6329,18 +6183,18 @@ export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyA
   storeKey?: string | null;
 }
 
-export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
+export interface InlineHPDAgentCompactThreadInputEventRequestCompactionStrategyAnyOf1SummarizerReasoningAnyOf1 {
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
 }
 
 export interface InlineHPDAgentCompactThreadInputEventRequestCompactionToolResults {
@@ -11014,6 +10868,10 @@ export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoff
 }
 
 export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1Summarizer {
+  provider?: null | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -11022,25 +10880,21 @@ export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoff
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
+  reasoning?: null | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerReasoningAnyOf1;
 }
 
-export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProvider {
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -11048,18 +10902,18 @@ export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoff
   storeKey?: string | null;
 }
 
-export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerReasoningAnyOf1 {
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
 }
 
 export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestHandoffCompactionToolResults {
@@ -11191,6 +11045,10 @@ export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoff
 }
 
 export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1Summarizer {
+  provider?: null | InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -11199,25 +11057,21 @@ export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoff
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
+  reasoning?: null | InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerReasoningAnyOf1;
 }
 
-export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProvider {
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -11225,18 +11079,18 @@ export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoff
   storeKey?: string | null;
 }
 
-export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerReasoningAnyOf1 {
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
 }
 
 export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionToolResults {
@@ -18700,67 +18554,6 @@ export interface InlineHPDAgentUserQuestionRequestEventQuestionsItemOptionsItem 
   description?: string | null;
 }
 
-export interface InlineHostedFilesClientConfigProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineHostedFilesClientConfigProviderAuthenticationAnyOf0 | InlineHostedFilesClientConfigProviderAuthenticationAnyOf1 | InlineHostedFilesClientConfigProviderAuthenticationAnyOf2 | InlineHostedFilesClientConfigProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineHostedFilesClientConfigProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineHostedFilesClientConfigProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineHostedFilesClientConfigProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineHostedFilesClientConfigProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineImageGenerationClientConfigImageSize {
-  width?: number | null;
-  height?: number | null;
-}
-
-export interface InlineImageGenerationClientConfigProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineImageGenerationClientConfigProviderAuthenticationAnyOf0 | InlineImageGenerationClientConfigProviderAuthenticationAnyOf1 | InlineImageGenerationClientConfigProviderAuthenticationAnyOf2 | InlineImageGenerationClientConfigProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineImageGenerationClientConfigProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineImageGenerationClientConfigProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineImageGenerationClientConfigProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineImageGenerationClientConfigProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
 export interface InlineMcpServerConfigToolInvocationModePolicies {
 }
 
@@ -18769,105 +18562,10 @@ export interface InlineMiddlewareReferenceOneOf1 {
   config?: Record<string, unknown> | null;
 }
 
-export interface InlineModelCatalogClientConfigProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineModelCatalogClientConfigProviderAuthenticationAnyOf0 | InlineModelCatalogClientConfigProviderAuthenticationAnyOf1 | InlineModelCatalogClientConfigProviderAuthenticationAnyOf2 | InlineModelCatalogClientConfigProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineModelCatalogClientConfigProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineModelCatalogClientConfigProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineModelCatalogClientConfigProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineModelCatalogClientConfigProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
 export interface InlinePermissionOverrideSelector {
   functionName?: string | null;
   action?: string | null;
   authority?: string | null;
-}
-
-export interface InlineRealtimeClientConfigOutputAudioFormat {
-  mediaType?: string | null;
-  sampleRate?: number | null;
-}
-
-export interface InlineRealtimeClientConfigProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineRealtimeClientConfigProviderAuthenticationAnyOf0 | InlineRealtimeClientConfigProviderAuthenticationAnyOf1 | InlineRealtimeClientConfigProviderAuthenticationAnyOf2 | InlineRealtimeClientConfigProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineRealtimeClientConfigProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineRealtimeClientConfigProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineRealtimeClientConfigProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineRealtimeClientConfigProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineRealtimeClientConfigTranscription {
-  modelName?: string | null;
-  speechLanguage?: string | null;
-  prompt?: string | null;
-}
-
-export interface InlineSpeechToTextClientConfigProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineSpeechToTextClientConfigProviderAuthenticationAnyOf0 | InlineSpeechToTextClientConfigProviderAuthenticationAnyOf1 | InlineSpeechToTextClientConfigProviderAuthenticationAnyOf2 | InlineSpeechToTextClientConfigProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineSpeechToTextClientConfigProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineSpeechToTextClientConfigProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineSpeechToTextClientConfigProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineSpeechToTextClientConfigProviderAuthenticationAnyOf3 {
-  type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItem {
@@ -18942,6 +18640,10 @@ export interface InlineSubAgentRunConfigCollectionItemClients {
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsChat {
+  provider?: null | InlineSubAgentRunConfigCollectionItemClientsChatProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -18950,25 +18652,21 @@ export interface InlineSubAgentRunConfigCollectionItemClientsChat {
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineSubAgentRunConfigCollectionItemClientsChatReasoning | null;
-  provider?: InlineSubAgentRunConfigCollectionItemClientsChatProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
+  reasoning?: null | InlineSubAgentRunConfigCollectionItemClientsChatReasoningAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsChatProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsChatProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsChatProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsChatProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsChatProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -18976,39 +18674,39 @@ export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthent
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsChatReasoning {
-  effort?: number | null;
-  output?: number | null;
+export interface InlineSubAgentRunConfigCollectionItemClientsChatReasoningAnyOf1 {
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsDecision {
-  provider?: InlineSubAgentRunConfigCollectionItemClientsDecisionProvider | null;
+  provider?: null | InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19016,35 +18714,35 @@ export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAut
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsDecisionProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddings {
-  dimensions?: number | null;
-  provider?: InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProvider | null;
+  provider?: null | InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
+  dimensions?: number | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19052,34 +18750,34 @@ export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderA
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurn {
-  provider?: InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProvider | null;
+  provider?: null | InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19087,37 +18785,37 @@ export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAu
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsHostedFiles {
-  scope?: string | null;
-  purpose?: string | null;
-  limit?: number | null;
-  provider?: InlineSubAgentRunConfigCollectionItemClientsHostedFilesProvider | null;
+  provider?: null | InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
+  scope?: string | null;
+  purpose?: string | null;
+  limit?: number | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19125,43 +18823,43 @@ export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProvider
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsImageGeneration {
-  count?: number | null;
-  imageSize?: InlineSubAgentRunConfigCollectionItemClientsImageGenerationImageSize | null;
-  mediaType?: string | null;
-  streamingCount?: number | null;
-  provider?: InlineSubAgentRunConfigCollectionItemClientsImageGenerationProvider | null;
+  provider?: null | InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
+  count?: number | null;
+  imageSize?: null | InlineSubAgentRunConfigCollectionItemClientsImageGenerationImageSizeAnyOf1;
+  mediaType?: string | null;
+  streamingCount?: number | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationImageSize {
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationImageSizeAnyOf1 {
   width?: number | null;
   height?: number | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19169,34 +18867,34 @@ export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProv
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalog {
-  provider?: InlineSubAgentRunConfigCollectionItemClientsModelCatalogProvider | null;
+  provider?: null | InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19204,44 +18902,44 @@ export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProvide
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsModelCatalogProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsRealtime {
-  outputAudioFormat?: InlineSubAgentRunConfigCollectionItemClientsRealtimeOutputAudioFormat | null;
-  voice?: string | null;
-  maxOutputTokens?: number | null;
-  outputModalities?: Array<string> | null;
-  transcription?: InlineSubAgentRunConfigCollectionItemClientsRealtimeTranscription | null;
-  provider?: InlineSubAgentRunConfigCollectionItemClientsRealtimeProvider | null;
+  provider?: null | InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
+  outputAudioFormat?: null | InlineSubAgentRunConfigCollectionItemClientsRealtimeOutputAudioFormatAnyOf1;
+  voice?: string | null;
+  maxOutputTokens?: number | null;
+  outputModalities?: Array<string> | null;
+  transcription?: null | InlineSubAgentRunConfigCollectionItemClientsRealtimeTranscriptionAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeOutputAudioFormat {
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeOutputAudioFormatAnyOf1 {
   mediaType?: string | null;
   sampleRate?: number | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19249,43 +18947,43 @@ export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAut
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeTranscription {
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeTranscriptionAnyOf1 {
   modelName?: string | null;
   speechLanguage?: string | null;
   prompt?: string | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToText {
-  speechLanguage?: string | null;
-  speechSampleRate?: number | null;
-  textLanguage?: string | null;
-  provider?: InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProvider | null;
+  provider?: null | InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
+  speechLanguage?: string | null;
+  speechSampleRate?: number | null;
+  textLanguage?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19293,40 +18991,40 @@ export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProvide
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeech {
+  provider?: null | InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   voiceId?: string | null;
   language?: string | null;
   audioFormat?: string | null;
   speed?: number | null;
   pitch?: number | null;
   volume?: number | null;
-  provider?: InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19334,34 +19032,34 @@ export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProvide
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivity {
-  provider?: InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProvider | null;
+  provider?: null | InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAnyOf1;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19369,12 +19067,12 @@ export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProvid
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
@@ -19472,6 +19170,10 @@ export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1C
 }
 
 export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1Summarizer {
+  provider?: null | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -19480,25 +19182,21 @@ export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1C
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
+  reasoning?: null | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoningAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19506,18 +19204,18 @@ export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1C
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoningAnyOf1 {
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionToolResults {
@@ -19626,6 +19324,10 @@ export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAn
 }
 
 export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1Summarizer {
+  provider?: null | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -19634,25 +19336,21 @@ export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAn
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
+  reasoning?: null | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoningAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProvider {
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19660,18 +19358,18 @@ export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAn
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoningAnyOf1 {
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1ToolResults {
@@ -19789,6 +19487,10 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1Summarizer {
+  provider?: null | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -19797,25 +19499,21 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
+  reasoning?: null | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoningAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19823,18 +19521,18 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoningAnyOf1 {
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionToolResults {
@@ -19943,6 +19641,10 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1Summarizer {
+  provider?: null | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -19951,25 +19653,21 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
+  reasoning?: null | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoningAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProvider {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19977,18 +19675,18 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoningAnyOf1 {
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1ToolResults {
@@ -20066,6 +19764,10 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffC
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1Summarizer {
+  provider?: null | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -20074,25 +19776,21 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffC
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
+  reasoning?: null | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerReasoningAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProvider {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -20100,18 +19798,18 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffC
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerReasoningAnyOf1 {
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionToolResults {
@@ -20247,6 +19945,10 @@ export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyA
 }
 
 export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1Summarizer {
+  provider?: null | InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -20255,25 +19957,21 @@ export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyA
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
+  reasoning?: null | InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerReasoningAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProvider {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -20281,18 +19979,18 @@ export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyA
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerReasoningAnyOf1 {
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionToolResults {
@@ -20318,6 +20016,10 @@ export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItem {
 }
 
 export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClient {
+  provider?: null | InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAnyOf1;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -20326,25 +20028,21 @@ export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClien
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientReasoning | null;
-  provider?: InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
+  reasoning?: null | InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientReasoningAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProvider {
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAnyOf1 {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAnyOf1AuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAnyOf1AuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAnyOf1AuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAnyOf1AuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAnyOf1AuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAnyOf1AuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -20352,18 +20050,18 @@ export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClien
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAnyOf1AuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAnyOf1AuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientReasoning {
-  effort?: number | null;
-  output?: number | null;
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientReasoningAnyOf1 {
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemRemainingAnyOf0 {
@@ -20626,34 +20324,6 @@ export interface InlineSubAgentRunConfigCollectionItemWorkspace {
   id: string;
 }
 
-export interface InlineTextToSpeechClientConfigProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineTextToSpeechClientConfigProviderAuthenticationAnyOf0 | InlineTextToSpeechClientConfigProviderAuthenticationAnyOf1 | InlineTextToSpeechClientConfigProviderAuthenticationAnyOf2 | InlineTextToSpeechClientConfigProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineTextToSpeechClientConfigProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineTextToSpeechClientConfigProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineTextToSpeechClientConfigProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineTextToSpeechClientConfigProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
 export interface InlineToolHarnessReferenceOneOf1 {
   name: string;
   functions?: Array<string> | null;
@@ -20670,34 +20340,6 @@ export interface InlineToolOutputSettingsRetrievalLimits {
 }
 
 export interface InlineUpdateAgentRequestMetadata {
-}
-
-export interface InlineVoiceActivityClientConfigProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineVoiceActivityClientConfigProviderAuthenticationAnyOf0 | InlineVoiceActivityClientConfigProviderAuthenticationAnyOf1 | InlineVoiceActivityClientConfigProviderAuthenticationAnyOf2 | InlineVoiceActivityClientConfigProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineVoiceActivityClientConfigProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineVoiceActivityClientConfigProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineVoiceActivityClientConfigProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineVoiceActivityClientConfigProviderAuthenticationAnyOf3 {
-  type: "anonymous";
 }
 
 export interface InlineVoiceSettingsBargeIn {
@@ -21554,13 +21196,6 @@ export interface MiddlewareRunOverride {
   resets?: Array<string> | null;
 }
 
-export interface ModelCatalogClientConfig {
-  provider?: InlineModelCatalogClientConfigProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
 export interface ModelContinuationPolicy {
   enabled?: boolean | null;
   maxHops?: number | null;
@@ -21574,14 +21209,6 @@ export interface ModelRetryConfig {
   maxRetryDelay?: string | null;
   backoffMultiplier?: number | null;
   maxRetriesByCategory?: Record<string, number> | null;
-}
-
-export interface OAuthProviderAuthentication {
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-  type: "oauth";
 }
 
 export interface ObservabilityConfig {
@@ -21773,32 +21400,9 @@ export interface RateResponse {
   passRate: number;
 }
 
-export interface RealtimeAudioFormatRunConfig {
-  mediaType?: string | null;
-  sampleRate?: number | null;
-}
-
-export interface RealtimeClientConfig {
-  outputAudioFormat?: InlineRealtimeClientConfigOutputAudioFormat | null;
-  voice?: string | null;
-  maxOutputTokens?: number | null;
-  outputModalities?: Array<string> | null;
-  transcription?: InlineRealtimeClientConfigTranscription | null;
-  provider?: InlineRealtimeClientConfigProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface RealtimeTranscriptionRunConfig {
-  modelName?: string | null;
-  speechLanguage?: string | null;
-  prompt?: string | null;
-}
-
 export interface ReasoningOptions {
-  effort?: null | number | null;
-  output?: null | number | null;
+  effort?: "none" | "low" | "medium" | "high" | "extraHigh" | null;
+  output?: "none" | "summary" | "full" | null;
 }
 
 export interface RedTeamAnalyticsSummary {
@@ -21962,16 +21566,6 @@ export interface SkillRuntimeOptions {
   instructionDelivery?: number | null;
 }
 
-export interface SpeechToTextClientConfig {
-  speechLanguage?: string | null;
-  speechSampleRate?: number | null;
-  textLanguage?: string | null;
-  provider?: InlineSpeechToTextClientConfigProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
 export interface StandaloneCapabilitiesDto {
   functions: Array<CapabilityFunctionDto>;
   subAgents: Array<CapabilityFunctionDto>;
@@ -22030,19 +21624,6 @@ export interface SystemInstructionsRunConfig {
 export interface TestProviderConnectionRequest {
   authentication: ProviderAuthentication;
   modelId: string;
-}
-
-export interface TextToSpeechClientConfig {
-  voiceId?: string | null;
-  language?: string | null;
-  audioFormat?: string | null;
-  speed?: number | null;
-  pitch?: number | null;
-  volume?: number | null;
-  provider?: InlineTextToSpeechClientConfigProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
 }
 
 export interface ThreadComparisonResult {
@@ -22326,13 +21907,6 @@ export interface ValidationConfig {
   enableAsyncValidation?: boolean | null;
   timeoutMs?: number | null;
   failOnValidationError?: boolean | null;
-}
-
-export interface VoiceActivityClientConfig {
-  provider?: InlineVoiceActivityClientConfigProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
 }
 
 export interface VoiceSettings {

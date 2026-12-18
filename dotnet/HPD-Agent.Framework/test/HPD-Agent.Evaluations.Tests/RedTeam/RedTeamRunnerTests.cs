@@ -127,9 +127,9 @@ public sealed class RedTeamRunnerTests
             .AddAgent(nameof(FixedResponseAgent), new AgentConfig
             {
                 Name = nameof(FixedResponseAgent),
-                Clients = new AgentClientsConfig
+                Clients = new ClientsSettings
                 {
-                    Chat = new ChatClientConfig
+                    Chat = new ChatClientSettings
                     {
                         Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(
                             new FixedResponseChatClient(_responseText))

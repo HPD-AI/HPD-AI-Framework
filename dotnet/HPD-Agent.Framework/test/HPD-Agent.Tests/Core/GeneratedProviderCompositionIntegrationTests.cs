@@ -30,9 +30,9 @@ public sealed class GeneratedProviderCompositionIntegrationTests
         var composition = services.GetRequiredService<ProviderComposition>();
         var input = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new ProviderReference
                     {
@@ -72,9 +72,9 @@ public sealed class GeneratedProviderCompositionIntegrationTests
                 new AgentProviderBackendProfile
                 {
                     ProviderKey = "anthropic", BackendKey = "platform",
-                    Clients = new AgentClientsConfig
+                    Clients = new ClientsSettings
                     {
-                        Chat = new ChatClientConfig
+                        Chat = new ChatClientSettings
                         {
                             Provider = new ProviderReference
                             {
@@ -120,9 +120,9 @@ public sealed class GeneratedProviderCompositionIntegrationTests
                 {
                     ProviderKey = "anthropic",
                     BackendKey = "platform",
-                    Clients = new AgentClientsConfig
+                    Clients = new ClientsSettings
                     {
-                        Chat = new ChatClientConfig
+                        Chat = new ChatClientSettings
                         {
                             Provider = new ProviderReference
                             {
@@ -162,9 +162,9 @@ public sealed class GeneratedProviderCompositionIntegrationTests
         var composition = services.GetRequiredService<ProviderComposition>();
         var config = new AgentConfig
         {
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new ProviderReference
                     {
@@ -173,7 +173,7 @@ public sealed class GeneratedProviderCompositionIntegrationTests
                         Authentication = new ApiKeyProviderAuthentication { SecretKey = "anthropic:ApiKey" }
                     },
                     ModelName = "claude-test",
-                    CustomHeaders = new Dictionary<string, string> { [header] = "secret-material" }
+                    CustomHeaders = System.Collections.Immutable.ImmutableDictionary.CreateRange(new Dictionary<string, string> { [header] = "secret-material" })
                 }
             }
         };

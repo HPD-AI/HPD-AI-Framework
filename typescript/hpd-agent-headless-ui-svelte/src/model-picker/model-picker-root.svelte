@@ -6,7 +6,7 @@
     patchChatClientConfig,
     setChatClientConfig,
   } from '@hpd-research/hpd-agent-headless-ui';
-  import type { ChatClientConfig } from '@hpd-research/hpd-agent-client';
+  import type { ChatClientSettings } from '@hpd-research/hpd-agent-client';
   import { setModelPickerRootContext } from './context.js';
   import { createModelPickerRootElementProps } from './props.js';
   import type { ModelPickerRootProps } from './types.js';
@@ -20,11 +20,11 @@
   const chat = $derived(getChatClientConfig(runConfig));
   const elementProps = $derived(createModelPickerRootElementProps({ empty: !chat, restProps }));
 
-  function patchChat(patch: ChatClientConfig): void {
+  function patchChat(patch: ChatClientSettings): void {
     runConfig = patchChatClientConfig(runConfig, patch);
   }
 
-  function setChat(next: ChatClientConfig | undefined): void {
+  function setChat(next: ChatClientSettings | undefined): void {
     runConfig = setChatClientConfig(runConfig, next);
   }
 

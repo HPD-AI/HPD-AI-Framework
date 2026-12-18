@@ -149,7 +149,7 @@ public class TeamsBotInteractionTests
             Name = "TeamsPermissionTestAgent",
             MaxAgenticIterations = 1,
             SystemInstructions = "You are a Teams permission test agent.",
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig {
+            Clients = new ClientsSettings { Chat = new ChatClientSettings {
                 Provider = new ProviderReference { Key = "test" },
                 ModelName = "test-model",
             } },

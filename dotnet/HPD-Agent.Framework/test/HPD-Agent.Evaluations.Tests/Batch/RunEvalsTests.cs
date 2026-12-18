@@ -28,7 +28,7 @@ public sealed class RunEvalsTests
         var dataset = SingleCaseDataset("hello");
         var baseConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new ClientsSettings { Chat = new ChatClientSettings
             {
                 Provider = TestProviderSelections.Anonymous("openai"),
                 Override = ClientOverride<IChatClient>.Borrow(agent.Client),
@@ -135,7 +135,7 @@ public sealed class RunEvalsTests
             {
                 BaseRunConfig = new AgentRunConfig
                 {
-                    Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+                    Clients = new ClientsSettings { Chat = new ChatClientSettings
                     {
                         Provider = TestProviderSelections.Anonymous("openai"),
                         Override = ClientOverride<IChatClient>.Borrow(agent.Client),
@@ -289,7 +289,7 @@ public sealed class RunEvalsTests
             {
                 BaseRunConfig = new AgentRunConfig
                 {
-                    Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+                    Clients = new ClientsSettings { Chat = new ChatClientSettings
                     {
                         Provider = TestProviderSelections.Anonymous("openai"),
                         Override = ClientOverride<IChatClient>.Borrow(agent.Client),
@@ -501,7 +501,7 @@ public sealed class RunEvalsTests
             [new AspectCriticEvaluator("passes")],
             new RunEvalsOptions<string>
             {
-                JudgeConfig = new EvaluationJudgeRunConfig { Chat = new ChatClientConfig { Override = ClientOverride<IChatClient>.Borrow(overrideJudge) } },
+                JudgeConfig = new EvaluationJudgeRunConfig { Chat = new ChatClientSettings { Override = ClientOverride<IChatClient>.Borrow(overrideJudge) } },
             },
             experimentName: "override-chat-client");
 
@@ -527,7 +527,7 @@ public sealed class RunEvalsTests
             {
                 PersistResults = true,
                 ScoreStore = store,
-                JudgeConfig = new EvaluationJudgeRunConfig { Chat = new ChatClientConfig { Override = ClientOverride<IChatClient>.Borrow(judge) } },
+                JudgeConfig = new EvaluationJudgeRunConfig { Chat = new ChatClientSettings { Override = ClientOverride<IChatClient>.Borrow(judge) } },
             },
             experimentName: "judge-trace");
 
@@ -568,7 +568,7 @@ public sealed class RunEvalsTests
             {
                 PersistResults = true,
                 ScoreStore = store,
-                JudgeConfig = new EvaluationJudgeRunConfig { Chat = new ChatClientConfig { Override = ClientOverride<IChatClient>.Borrow(judge) } },
+                JudgeConfig = new EvaluationJudgeRunConfig { Chat = new ChatClientSettings { Override = ClientOverride<IChatClient>.Borrow(judge) } },
             },
             experimentName: "judge-trace-failure");
 
@@ -792,7 +792,7 @@ public sealed class RunEvalsTests
             var definition = new AgentConfig
             {
                 Name = nameof(CapturingAgent),
-                Clients = new AgentClientsConfig { Chat = new ChatClientConfig {
+                Clients = new ClientsSettings { Chat = new ChatClientSettings {
                     Provider = TestProviderSelections.Anonymous("openai"),
                     ModelName = "gpt-test",
                     Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(_chatClient),

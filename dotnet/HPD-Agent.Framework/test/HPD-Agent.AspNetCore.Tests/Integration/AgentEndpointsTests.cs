@@ -44,7 +44,7 @@ public class AgentEndpointsTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task POST_agents_NoName_Uses_ConfigName()
     {
-        var config = new AgentConfig { Name = "FromConfig", Clients = new AgentClientsConfig { Chat = new ChatClientConfig { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" }, ModelName = "test-model" } } };
+        var config = new AgentConfig { Name = "FromConfig", Clients = new ClientsSettings { Chat = new ChatClientSettings { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" }, ModelName = "test-model" } } };
         var request = new CreateAgentRequest("from-config", config);
 
         var response = await _client.PostAsJsonAsync("/agents", request);
@@ -103,12 +103,12 @@ public class AgentEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task POST_agents_Returns400_With_Each_Composition_Code_And_Its_Path()
     {
         var config = MakeConfig("Mistaken Agent");
-        config.Clients.Chat!.Provider = new HPD.Agent.Providers.ProviderReference { Key = "tset" };
-        config.Clients.Embeddings = new EmbeddingsClientConfig
+        config.Clients = config.Clients with { Chat = config.Clients.Chat with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "tset" } } };
+        config.Clients = config.Clients with { Embeddings = new EmbeddingsClientSettings
         {
             Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
             ModelName = "test-embeddings"
-        };
+        } };
         var content = new AgentConfig().WithToolHarness<ContentToolHarness>().ToolHarnesses[0].Name;
         config.ToolHarnesses = ["NoSuchHarness", new ToolHarnessReference { Name = content, Functions = ["no_such_function"] }];
         config.Middlewares = [new MiddlewareReference { Name = "no-such-middleware" }];
@@ -524,7 +524,7 @@ public class AgentEndpointsTests : IClassFixture<TestWebApplicationFactory>
         {
             Name = name,
             MaxAgenticIterations = 10,
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" }, ModelName = "test-model" } }
+            Clients = new ClientsSettings { Chat = new ChatClientSettings { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" }, ModelName = "test-model" } }
         };
 
     private async Task<AgentDefinitionDto> CreateAgentAsync(string name)

@@ -69,7 +69,7 @@ public sealed class ReadAloudMiddleware : IAgentMiddleware
                     .ConfigureAwait(false);
                 return;
             }
-            var config = context.ClientSet!.GetResolvedConfig(ProviderClientFamily.TextToSpeech) as TextToSpeechClientConfig
+            var config = context.ClientSet!.GetResolvedConfig(ProviderClientFamily.TextToSpeech) as TextToSpeechClientSettings
                 ?? context.AgentConfig?.Clients.TextToSpeech;
             var audio = await ReadAloudSynthesis.SynthesizeAsync(
                     client, config, voice.Output, messageId, reply.Text, _logger, cancellationToken)

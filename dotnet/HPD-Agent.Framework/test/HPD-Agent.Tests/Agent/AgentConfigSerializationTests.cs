@@ -311,7 +311,7 @@ public sealed class AgentConfigSerializationTests
     [Fact]
     public void ProviderConfig_IsStoredAsTypedPayload()
     {
-        var config = new ProviderClientConfig
+        var config = new ChatClientSettings
         {
             Provider = new HPD.Agent.Providers.ProviderReference { Key = "provider-options" },
             ProviderConfig = new ProviderTestOptions { budget = 512, enabled = true }
@@ -349,7 +349,8 @@ public sealed class AgentConfigSerializationTests
         {
             var act = () => HpdAgentConfigSerializer.ReadFile(path);
 
-            act.Should().Throw<JsonException>();
+            // Clients are read by the generated strict reader, which refuses a member it does not know and names it.
+            act.Should().Throw<AgentRunConfigurationException>().Which.Message.Should().Contain("clients.providers");
         }
         finally
         {

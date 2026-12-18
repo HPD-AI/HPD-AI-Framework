@@ -4,7 +4,7 @@ Status: proposed.
 
 ## Problem
 
-A run picks its chat model through `runConfig.clients.chat` (`ChatClientConfig`): the provider reference, the model
+A run picks its chat model through `runConfig.clients.chat` (`ChatClientSettings`): the provider reference, the model
 name, and settings such as `reasoning`, `temperature` and `maxOutputTokens`. Every app that lets a user choose a
 model writes the same code to read that object, patch it without losing the rest of the run config, and mark which
 choice is current.
@@ -25,10 +25,10 @@ status, which settings a model supports and their ranges, and the layout (popove
 
 - `ModelPickerRoot bind:runConfig`: holds the context. Renders a `div` with `data-hpd-model-picker-root`, or only
   its snippet. Root snippet and context give `chat`, `setChat(chat | undefined)` and `patchChat(patch)`.
-- `ModelPickerItem value`: `value` is a `ChatClientConfig` patch, usually `{ provider, modelName }`. A button with
+- `ModelPickerItem value`: `value` is a `ChatClientSettings` patch, usually `{ provider, modelName }`. A button with
   `data-hpd-model-picker-item`, `aria-pressed` and `data-selected` when the current chat contains `value`. Clicking
   patches the chat with `value`. The snippet gets `selected`, `select()` and the element props.
-- `ModelPickerSetting key`: one `ChatClientConfig` field (`temperature`, `reasoning`, `maxOutputTokens`, ...).
+- `ModelPickerSetting key`: one `ChatClientSettings` field (`temperature`, `reasoning`, `maxOutputTokens`, ...).
   Renderless: the snippet gets `value`, `set(value)`, `clear()` and `props` (`data-hpd-model-picker-setting`,
   `data-key`, `data-set`) to spread on the app's own control.
 - `ModelPickerClear`: a button with `data-hpd-model-picker-clear` and `data-empty` that removes `clients.chat`, so
@@ -48,7 +48,7 @@ status, which settings a model supports and their ranges, and the layout (popove
 
 `@hpd-research/hpd-agent-headless-ui` gets pure helpers in `src/run-config/`: `getChatClientConfig`,
 `setChatClientConfig`, `patchChatClientConfig` and `chatClientConfigContains`. They are framework-neutral and
-work on `AgentRunConfig` and `ChatClientConfig` from the client.
+work on `AgentRunConfig` and `ChatClientSettings` from the client.
 
 ## Not included
 

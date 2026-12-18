@@ -74,9 +74,9 @@ public sealed class AgentRunConfigSnapshotTests
         var evaluations = new SnapshottingEvaluationConfig();
         var source = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
                     ModelName = "model",

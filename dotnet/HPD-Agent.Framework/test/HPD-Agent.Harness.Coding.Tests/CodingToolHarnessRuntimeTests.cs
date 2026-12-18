@@ -30,7 +30,7 @@ public class CodingToolHarnessRuntimeTests
             .AddAgent("coding-function-collapse", new AgentConfig
         {
             Name = "coding-function-collapse",
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new ClientsSettings { Chat = new ChatClientSettings
             {
                 Provider = new ProviderReference { Key = "test" },
                 ModelName = "test-model"
@@ -150,7 +150,7 @@ public class CodingToolHarnessRuntimeTests
         using var chatClient = new TestChatClient();
         var config = new AgentConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new ClientsSettings { Chat = new ChatClientSettings
             {
                 Provider = new ProviderReference { Key = "test" },
                 ModelName = "test-model"
@@ -226,9 +226,9 @@ public class CodingToolHarnessRuntimeTests
         using var chatClient = new TestChatClient();
         var subAgent = CodingHarnessTestFactory.Create().Explore();
         var config = GetConfig(subAgent);
-        config.Clients = new AgentClientsConfig
+        config.Clients = new ClientsSettings
         {
-            Chat = new ChatClientConfig
+            Chat = new ChatClientSettings
             {
                 Provider = new ProviderReference { Key = "test" },
                 ModelName = "test-model"
@@ -354,7 +354,7 @@ public class CodingToolHarnessRuntimeTests
                 .WithPermissions()
                 .AddAgent("coding-toolharness-test-agent", new AgentConfig
                     {
-                        Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+                        Clients = new ClientsSettings { Chat = new ChatClientSettings
                         {
                             Provider = new ProviderReference { Key = "test" },
                             ModelName = "test-model"
@@ -451,9 +451,9 @@ public class CodingToolHarnessRuntimeTests
     private static AgentConfig CreateTestConfig() => new()
     {
         MaxAgenticIterations = 3,
-        Clients = new AgentClientsConfig
+        Clients = new ClientsSettings
         {
-            Chat = new ChatClientConfig
+            Chat = new ChatClientSettings
             {
                 Provider = new ProviderReference { Key = "test" },
                 ModelName = "test-model"

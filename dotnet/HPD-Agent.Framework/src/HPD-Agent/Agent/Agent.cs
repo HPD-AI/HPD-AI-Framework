@@ -305,7 +305,7 @@ internal sealed partial class Agent : IAsyncDisposable
         Config ?? throw new InvalidOperationException("Agent configuration is not available.");
 
     /// <summary>
-    /// Gets the chat client the agent's definition supplies in code (<see cref="ChatClientConfig.Override"/>).
+    /// Gets the chat client the agent's definition supplies in code (<see cref="ChatClientSettings.Override"/>).
     /// A provider-selected client is resolved per run; a run's turn exposes the resolved client to subagents.
     /// </summary>
     public IChatClient BaseClient => _defaultChatClientHandle?.Client
@@ -493,7 +493,7 @@ internal sealed partial class Agent : IAsyncDisposable
         // Plan mode instructions now injected by AgentPlanAgentMiddleware (middleware-based)
         _messageProcessor = new MessageProcessor(
             config.SystemInstructions, // Use base instructions; middleware adds plan mode guidance
-            mergedOptions ?? (chatConfig as ChatClientConfig)?.ToMicrosoftChatOptions());
+            mergedOptions ?? (chatConfig as ChatClientSettings)?.ToMicrosoftChatOptions());
         _functionExecutionCore = new FunctionExecutionCore(
             _middlewarePipeline,
             config.ErrorHandling,
@@ -3493,8 +3493,7 @@ internal sealed partial class Agent : IAsyncDisposable
         var runConfig = AgentRunConfigSnapshot.Capture(input.RunConfig, _chatClientResolver.Composition) ?? new AgentRunConfig();
         if (input.ResponseFormat is { } responseFormat)
         {
-            runConfig.Clients.Chat ??= new ChatClientConfig();
-            runConfig.Clients.Chat.RuntimeResponseFormat = responseFormat;
+            runConfig.Clients = runConfig.Clients with { Chat = runConfig.Clients.Chat with { RuntimeResponseFormat = responseFormat } };
         }
 
         ValidateCommunicationRunConfig(runConfig);
@@ -3529,7 +3528,7 @@ internal sealed partial class Agent : IAsyncDisposable
 
     internal IChatClient CreateSpecializedChatClient(
         AgentRunConfig runConfig,
-        ChatClientConfig? chat,
+        ChatClientSettings? chat,
         ClientFamilyInheritanceMode inheritance) =>
         new AgentSpecializedChatClient(
             _chatClientResolver,
@@ -3555,7 +3554,7 @@ internal sealed partial class Agent : IAsyncDisposable
 
     /// <summary>Records the transport the run resolves, so middleware reading the run's clients sees what runs.</summary>
     private void ApplyTransportDefault(AgentRunConfig runConfig)
-        => runConfig.Clients.Transport = ResolveTransportMode(runConfig);
+        => runConfig.Clients = runConfig.Clients with { Transport = ResolveTransportMode(runConfig) };
 
     private void ApplyCommunicationDefaults(AgentRunConfig runConfig)
     {
@@ -6003,7 +6002,7 @@ internal sealed partial class Agent : IAsyncDisposable
     /// {
     ///     ProviderKey = "anthropic",
     ///     ModelId = "claude-opus",
-    ///     Chat = new ChatClientConfig { Temperature = 0.7 }
+    ///     Chat = new ChatClientSettings { Temperature = 0.7 }
     /// };
     /// await agent.RunTurnStreamAsync("Hello", session, options);
     /// </code>
@@ -6885,8 +6884,6 @@ internal sealed partial class Agent : IAsyncDisposable
         AgentRunConfig options,
         JsonSerializerOptions serializerOptions) where T : class
     {
-        options.Clients.Chat ??= new ChatClientConfig();
-        var chatOptions = options.Clients.Chat;
         var structuredOpts = options.StructuredOutput!;
         var schemaName = structuredOpts.SchemaName ?? typeof(T).Name;
         var schemaDesc = structuredOpts.SchemaDescription ?? $"Response of type {schemaName}";
@@ -6931,18 +6928,30 @@ internal sealed partial class Agent : IAsyncDisposable
                     schemaDesc,
                     serializerOptions);
 
-                chatOptions.RuntimeResponseFormat = ChatResponseFormat.ForJsonSchema(
-                    anyOfSchema,
-                    schemaName: schemaName,
-                    schemaDescription: schemaDesc);
+                options.Clients = options.Clients with
+                {
+                    Chat = options.Clients.Chat with
+                    {
+                        RuntimeResponseFormat = ChatResponseFormat.ForJsonSchema(
+                            anyOfSchema,
+                            schemaName: schemaName,
+                            schemaDescription: schemaDesc)
+                    }
+                };
             }
             else
             {
                 // Single type native mode: Use provided serializerOptions for consistent schema generation
-                chatOptions.RuntimeResponseFormat = ChatResponseFormat.ForJsonSchema<T>(
-                    serializerOptions,
-                    schemaName: schemaName,
-                    schemaDescription: schemaDesc);
+                options.Clients = options.Clients with
+                {
+                    Chat = options.Clients.Chat with
+                    {
+                        RuntimeResponseFormat = ChatResponseFormat.ForJsonSchema<T>(
+                            serializerOptions,
+                            schemaName: schemaName,
+                            schemaDescription: schemaDesc)
+                    }
+                };
             }
         }
         else
@@ -7306,8 +7315,8 @@ internal sealed partial class Agent : IAsyncDisposable
 
     /// <summary>Whether a realtime client is configured for the run, through the run, the agent, or the builder.</summary>
     private bool HasRealtimeClientConfigured(AgentRunConfig runConfig)
-        => runConfig.Clients.Realtime is not null ||
-            Config?.Clients.Realtime is not null ||
+        => runConfig.Clients.GetFamilyConfig(ProviderClientFamily.Realtime) is not null ||
+            Config?.Clients.GetFamilyConfig(ProviderClientFamily.Realtime) is not null ||
             Config?.ProviderDefaults.Any(static value => value.Family == ProviderClientFamily.Realtime) == true;
 
     /// <summary>
@@ -7335,7 +7344,7 @@ internal sealed partial class Agent : IAsyncDisposable
         return instructions;
     }
 
-    private static AgentClientsConfig? CreateRunClientOverrides(AgentRunConfig? options) => options?.Clients;
+    private static ClientsSettings? CreateRunClientOverrides(AgentRunConfig? options) => options?.Clients;
 
     /// <summary>
     /// Applies system instruction overrides from AgentRunConfig to ChatOptions.

@@ -266,7 +266,7 @@ public sealed class ChannelOpenedTests : IDisposable
         var config = new AgentConfig
         {
             Name = "first",
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
         };
         var builder = new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition);

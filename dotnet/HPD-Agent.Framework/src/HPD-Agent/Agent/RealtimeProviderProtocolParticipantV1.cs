@@ -563,7 +563,7 @@ internal sealed class RealtimeProviderProtocolParticipantV1 : IAgentInteractiveM
                 ? $"{format.MediaType};rate={format.SampleRate}"
                 : format.MediaType;
 
-    private static TranscriptionOptions? CreateTranscriptionOptions(RealtimeTranscriptionRunConfig? config)
+    private static TranscriptionOptions? CreateTranscriptionOptions(RealtimeTranscriptionSettings? config)
         => config is null
             ? null
             : new TranscriptionOptions

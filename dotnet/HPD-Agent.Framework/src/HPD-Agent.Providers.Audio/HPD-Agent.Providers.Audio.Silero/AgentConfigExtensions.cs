@@ -29,7 +29,7 @@ public static class AgentConfigExtensions
 
         config.SetClientConfig(
             ProviderClientFamily.VoiceActivityDetection,
-            new VoiceActivityClientConfig
+            new VoiceActivityClientSettings
             {
                 Provider = new ProviderReference
                 {

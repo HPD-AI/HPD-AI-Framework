@@ -352,7 +352,7 @@ public class DtoSerializationTests
             AgentId = "default",
             RunConfig = new AgentRunConfig
             {
-                Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+                Clients = new ClientsSettings { Chat = new ChatClientSettings
                 {
                     Provider = new ProviderReference
                     {

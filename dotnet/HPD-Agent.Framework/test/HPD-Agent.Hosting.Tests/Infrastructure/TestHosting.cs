@@ -22,7 +22,7 @@ internal static class TestHosting
             .WithEventComposition(events ?? HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
             .WithSessionStore(sessionStore)
             .WithAgentStore(agentStore ?? new InMemoryAgentStore())
-            .AddAgent(agentId, new AgentConfig { Name = agentId, Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } })
+            .AddAgent(agentId, new AgentConfig { Name = agentId, Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } })
             .BuildAsync()
             .GetAwaiter()
             .GetResult();

@@ -258,7 +258,7 @@ public sealed partial class AgentRuntimeBuilder
 
     /// <summary>
     /// Sets the model transport of every agent's runs that choose none. A run uses the first transport set: its
-    /// run configuration's (<see cref="AgentClientsConfig.Transport"/>), its agent definition's
+    /// run configuration's (<see cref="ClientsSettings.Transport"/>), its agent definition's
     /// (<see cref="AgentConfigExtensions.WithTransport"/>), this default, then
     /// <see cref="AgentModelTransportMode.Chat"/>. Subagents resolve their own transport the same way and do not
     /// inherit their parent's.

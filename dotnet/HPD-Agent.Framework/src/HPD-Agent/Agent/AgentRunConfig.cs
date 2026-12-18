@@ -15,7 +15,7 @@ namespace HPD.Agent;
 
 /// <summary>
 /// Selects the model transport used for an agent run. A run uses the first one set: the run's
-/// <see cref="AgentClientsConfig.Transport"/>, the agent's, the runtime default
+/// <see cref="ClientsSettings.Transport"/>, the agent's, the runtime default
 /// (<see cref="AgentRuntimeBuilder.WithDefaultTransport"/>), then <see cref="Chat"/>. A configured realtime client
 /// does not select <see cref="Realtime"/> by itself.
 /// </summary>
@@ -198,9 +198,14 @@ public partial class AgentRunConfig
     internal bool SecurityAssigned;
 
     /// <summary>
-    /// Provider-created client-family overrides for this run.
+    /// This run's provider client-family settings. A member left unset inherits the agent's <see cref="AgentConfig.Clients"/>; a set member
+    /// replaces it, and each family (<c>Chat</c>, <c>TextToSpeech</c>, ...) is layered member by member, so a run can change the temperature
+    /// without naming a provider. A family that names a provider starts fresh: nothing of the agent's endpoint, headers or payloads is carried to
+    /// it. The code-supplied wrappers (<c>Middleware</c>) cannot be set in a run. <see cref="Resets"/> returns a member
+    /// (<c>/clients/chat/temperature</c>) or a family (<c>/clients/chat</c>) to the agent's value.
     /// </summary>
-    public AgentClientsConfig Clients { get; set; } = new();
+    [JsonConverter(typeof(RunSettingsJsonConverter<ClientsSettings>))]
+    public ClientsSettings Clients { get; set; } = new();
 
     [JsonIgnore]
     internal SubAgentDeclarationCatalogPin? SubAgentCatalogPin { get; set; }
@@ -396,249 +401,6 @@ public interface IAgentRunEvaluationConfig
 }
 
 
-/// <summary>
-/// Chat-specific run options (JSON-serializable).
-/// Subset of Microsoft.Extensions.AI.ChatOptions with only JSON primitives.
-/// FFI-friendly - no complex types, no dependencies.
-/// </summary>
-public sealed class ChatClientConfig : ProviderClientConfig
-{
-    /// <summary>Gets or sets a code-supplied Chat client used instead of one the provider creates.</summary>
-    [ProcessLocal]
-    [JsonIgnore]
-    public ClientOverride<IChatClient>? Override { get; set; }
-
-    /// <summary>
-    /// Gets the code-supplied wrappers applied, in order, to every Chat client the agent resolves.
-    /// The first wrapper is outermost. Read from the agent definition.
-    /// </summary>
-    [ProcessLocal]
-    [JsonIgnore]
-    public List<Func<IChatClient, IServiceProvider?, IChatClient>> Middleware { get; set; } = [];
-
-    /// <summary>
-    /// Gets or sets a code-supplied callback that adjusts the final <see cref="ChatOptions"/> before each
-    /// model call. Read from the agent definition. Typed provider options remain the serializable way to
-    /// set chat options.
-    /// </summary>
-    [ProcessLocal]
-    [JsonIgnore]
-    public Action<ChatOptions>? ConfigureOptions { get; set; }
-    /// <summary>
-    /// Creates a new instance of ChatClientConfig.
-    /// </summary>
-    public ChatClientConfig() { }
-
-    /// <summary>
-    /// Creates a new instance of ChatClientConfig from Microsoft.Extensions.AI.ChatOptions.
-    /// </summary>
-    /// <param name="options">The ChatOptions to convert from</param>
-    public ChatClientConfig(ChatOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-
-        Temperature = options.Temperature.HasValue ? (double)options.Temperature.Value : null;
-        TopP = options.TopP.HasValue ? (double)options.TopP.Value : null;
-        TopK = options.TopK;
-        MaxOutputTokens = options.MaxOutputTokens;
-        FrequencyPenalty = options.FrequencyPenalty.HasValue ? (double)options.FrequencyPenalty.Value : null;
-        PresencePenalty = options.PresencePenalty.HasValue ? (double)options.PresencePenalty.Value : null;
-        Seed = options.Seed;
-        ModelName = options.ModelId;
-        StopSequences = options.StopSequences as IReadOnlyList<string>;
-        Reasoning = ReasoningOptions.FromMicrosoftReasoningOptions(options.Reasoning);
-
-    }
-
-    /// <summary>
-    /// Temperature (0.0-2.0). Higher = more creative, lower = more deterministic.
-    /// Null = use config default.
-    /// </summary>
-    [JsonPropertyName("temperature")]
-    public double? Temperature { get; set; }
-
-    /// <summary>
-    /// Top-P (nucleus) sampling (0.0-1.0). Controls diversity of output.
-    /// Null = use config default.
-    /// </summary>
-    [JsonPropertyName("topP")]
-    public double? TopP { get; set; }
-
-    /// <summary>
-    /// Top-K sampling. The number of most probable tokens that the model considers when generating the next part of the text.
-    /// This property reduces the probability of generating nonsense. A higher value gives more diverse answers, while a lower value is more conservative.
-    /// Null = use config default.
-    /// </summary>
-    [JsonPropertyName("topK")]
-    public int? TopK { get; set; }
-
-    /// <summary>
-    /// Maximum output tokens for this run.
-    /// Null = use config default.
-    /// </summary>
-    [JsonPropertyName("maxOutputTokens")]
-    public int? MaxOutputTokens { get; set; }
-
-    /// <summary>
-    /// Frequency penalty (-2.0 to 2.0). Reduces repetition.
-    /// Null = use config default.
-    /// </summary>
-    [JsonPropertyName("frequencyPenalty")]
-    public double? FrequencyPenalty { get; set; }
-
-    /// <summary>
-    /// Presence penalty (-2.0 to 2.0). Encourages new topics.
-    /// Null = use config default.
-    /// </summary>
-    [JsonPropertyName("presencePenalty")]
-    public double? PresencePenalty { get; set; }
-
-    /// <summary>
-    /// Random seed for deterministic generation where supported.
-    /// Null = use config default.
-    /// </summary>
-    [JsonPropertyName("seed")]
-    public long? Seed { get; set; }
-
-    /// <summary>
-    /// Stop sequences that signal end of generation.
-    /// </summary>
-    [JsonPropertyName("stopSequences")]
-    public IReadOnlyList<string>? StopSequences { get; set; }
-
-    /// <summary>
-    /// Provider-specific operation options for the selected Chat provider.
-    /// </summary>
-    [JsonIgnore]
-    public IChatRequestOptions? ProviderOptions { get; set; }
-
-    [JsonIgnore]
-    internal ChatResponseFormat? RuntimeResponseFormat { get; set; }
-
-    /// <summary>
-    /// Reasoning options for the chat request.
-    /// Controls how much computational effort the model should put into reasoning
-    /// and how that reasoning should be exposed.
-    /// </summary>
-    /// <remarks>
-    /// Use <see cref="ReasoningEffort"/> values: None, Low, Medium, High, ExtraHigh.
-    /// Use <see cref="ReasoningOutput"/> values: None, Summary, Full.
-    /// </remarks>
-    [JsonPropertyName("reasoning")]
-    public ReasoningOptions? Reasoning { get; set; }
-
-    /// <summary>
-    /// Converts to Microsoft.Extensions.AI.ChatOptions for internal use.
-    /// Returns null if no overrides are specified.
-    /// </summary>
-    public ChatOptions? ToMicrosoftChatOptions()
-    {
-        if (Temperature == null && TopP == null && TopK == null && MaxOutputTokens == null &&
-            FrequencyPenalty == null && PresencePenalty == null &&
-            Seed == null &&
-            string.IsNullOrEmpty(ModelName) && StopSequences == null &&
-            Reasoning == null && RuntimeResponseFormat == null &&
-            ProviderOptions == null)
-        {
-            return null;  // No overrides
-        }
-
-        var options = new ChatOptions();
-
-        if (Temperature.HasValue)
-            options.Temperature = (float)Temperature.Value;
-        if (TopP.HasValue)
-            options.TopP = (float)TopP.Value;
-        if (TopK.HasValue)
-            options.TopK = TopK.Value;
-        if (MaxOutputTokens.HasValue)
-            options.MaxOutputTokens = MaxOutputTokens.Value;
-        if (FrequencyPenalty.HasValue)
-            options.FrequencyPenalty = (float)FrequencyPenalty.Value;
-        if (PresencePenalty.HasValue)
-            options.PresencePenalty = (float)PresencePenalty.Value;
-        if (Seed.HasValue)
-            options.Seed = Seed.Value;
-        if (!string.IsNullOrEmpty(ModelName))
-            options.ModelId = ModelName;
-
-        if (StopSequences?.Count > 0)
-        {
-            options.StopSequences = StopSequences.ToList();
-        }
-
-        if (Reasoning != null)
-            options.Reasoning = Reasoning.ToMicrosoftReasoningOptions();
-
-        if (RuntimeResponseFormat != null)
-            options.ResponseFormat = RuntimeResponseFormat;
-
-        ProviderOptions?.ApplyTo(options);
-
-        return options;
-    }
-
-    /// <summary>
-    /// Merges these options with existing ChatOptions.
-    /// This options instance takes precedence over base options.
-    /// </summary>
-    /// <param name="baseOptions">Base options to merge with (can be null)</param>
-    /// <returns>Merged ChatOptions, or null if both are empty</returns>
-    public ChatOptions? MergeWith(ChatOptions? baseOptions)
-    {
-        var thisOptions = ToMicrosoftChatOptions();
-
-        if (thisOptions == null && baseOptions == null)
-            return null;
-
-        if (thisOptions == null)
-            return baseOptions;
-
-        if (baseOptions == null)
-            return thisOptions;
-
-        var merged = baseOptions.Clone();
-        merged.Temperature = thisOptions.Temperature ?? baseOptions.Temperature;
-        merged.TopP = thisOptions.TopP ?? baseOptions.TopP;
-        merged.TopK = thisOptions.TopK ?? baseOptions.TopK;
-        merged.MaxOutputTokens = thisOptions.MaxOutputTokens ?? baseOptions.MaxOutputTokens;
-        merged.FrequencyPenalty = thisOptions.FrequencyPenalty ?? baseOptions.FrequencyPenalty;
-        merged.PresencePenalty = thisOptions.PresencePenalty ?? baseOptions.PresencePenalty;
-        merged.ModelId = thisOptions.ModelId ?? baseOptions.ModelId;
-        merged.StopSequences = thisOptions.StopSequences ?? baseOptions.StopSequences;
-        merged.Tools = baseOptions.Tools;  // Always from base (tools are agent-level)
-        merged.ToolMode = baseOptions.ToolMode;
-        merged.Reasoning = thisOptions.Reasoning ?? baseOptions.Reasoning;
-        merged.Seed = thisOptions.Seed ?? baseOptions.Seed;
-
-        // Merge additional properties
-        if (baseOptions.AdditionalProperties?.Count > 0 || thisOptions.AdditionalProperties?.Count > 0)
-        {
-            merged.AdditionalProperties = new AdditionalPropertiesDictionary();
-
-            // Base first
-            if (baseOptions.AdditionalProperties != null)
-            {
-                foreach (var kvp in baseOptions.AdditionalProperties)
-                {
-                    merged.AdditionalProperties[kvp.Key] = kvp.Value;
-                }
-            }
-
-            // Override with this
-            if (thisOptions.AdditionalProperties != null)
-            {
-                foreach (var kvp in thisOptions.AdditionalProperties)
-                {
-                    merged.AdditionalProperties[kvp.Key] = kvp.Value;
-                }
-            }
-        }
-
-        return merged;
-    }
-}
-
 /// <summary>Applies typed provider-specific options to one Chat operation.</summary>
 public interface IChatRequestOptions
 {
@@ -712,19 +474,19 @@ public enum ReasoningOutput
 /// Represents options for configuring reasoning behavior in chat requests.
 /// Wrapper around Microsoft.Extensions.AI.ReasoningOptions for FFI-friendly usage.
 /// </summary>
-public class ReasoningOptions
+[SettingsValue]
+[JsonConverter(typeof(SettingsJsonConverter<ReasoningOptions>))]
+public sealed partial record ReasoningOptions
 {
     /// <summary>
-    /// Gets or sets the level of reasoning effort to apply.
+    /// Gets the level of reasoning effort to apply.
     /// </summary>
-    [JsonPropertyName("effort")]
-    public ReasoningEffort? Effort { get; set; }
+    public ReasoningEffort? Effort { get; init; }
 
     /// <summary>
-    /// Gets or sets how reasoning content should be included in the response.
+    /// Gets how reasoning content should be included in the response.
     /// </summary>
-    [JsonPropertyName("output")]
-    public ReasoningOutput? Output { get; set; }
+    public ReasoningOutput? Output { get; init; }
 
     /// <summary>
     /// Converts to Microsoft.Extensions.AI.ReasoningOptions for internal use.
@@ -752,15 +514,6 @@ public class ReasoningOptions
             Output = options.Output.HasValue ? (ReasoningOutput)options.Output.Value : null,
         };
     }
-
-    /// <summary>
-    /// Creates a shallow clone of this instance.
-    /// </summary>
-    public ReasoningOptions Clone() => new()
-    {
-        Effort = Effort,
-        Output = Output,
-    };
 }
 
 /// <summary>References a workspace registered by the host application.</summary>

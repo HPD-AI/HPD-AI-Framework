@@ -45,7 +45,7 @@ Bind the same `runConfig` the composer sends.
 | --- | --- | --- |
 | `ModelPickerRoot bind:runConfig` | `div[data-hpd-model-picker-root]`, `data-empty` when no chat is set | Gives `chat`, `patchChat`, `setChat` to its snippet and to the other parts |
 | `ModelPickerItem value` | `button[data-hpd-model-picker-item]`, `aria-pressed`, `data-selected` | Patches the chat with `value` on click; selected when the chat contains `value` |
-| `ModelPickerSetting key` | nothing; spread `props` (`data-hpd-model-picker-setting`, `data-key`, `data-set`) on your control | Gives `value`, `set(value)`, `clear()` for one `ChatClientConfig` field |
+| `ModelPickerSetting key` | nothing; spread `props` (`data-hpd-model-picker-setting`, `data-key`, `data-set`) on your control | Gives `value`, `set(value)`, `clear()` for one `ChatClientSettings` field |
 | `ModelPickerClear` | `button[data-hpd-model-picker-clear]`, `data-empty` | Removes `clients.chat` so the agent's own model applies |
 
 A `children` snippet on `ModelPickerItem` or `ModelPickerClear` replaces the button; spread `props` on your element.

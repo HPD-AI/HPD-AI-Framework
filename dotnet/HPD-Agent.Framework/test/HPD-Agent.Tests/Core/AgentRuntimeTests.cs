@@ -188,7 +188,7 @@ public sealed class AgentRuntimeTests
         var client = new FakeChatClient();
         client.EnqueueTextResponse("authenticated");
         var definition = Definition("Keyed").WithProvider("test", "test-model", "sk-literal-key".AsSpan());
-        definition.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat");
+        definition.Clients = definition.Clients with { Chat = definition.Clients.Chat with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") } };
         var authentication = Assert.IsType<ExplicitApiKeyProviderAuthentication>(definition.Clients.Chat.Provider!.Authentication);
 
         var portable = Assert.Throws<AgentRunConfigurationException>(() => definition.ToPortable());
@@ -257,7 +257,7 @@ public sealed class AgentRuntimeTests
     {
         Name = name,
         MaxAgenticIterations = 5,
-        Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+        Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
     };
 
     private static Type[] MiddlewareTypes(Agent agent) =>

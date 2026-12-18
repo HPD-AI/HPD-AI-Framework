@@ -157,7 +157,7 @@ public sealed class AudioProviderContractTests
             .AddAgent(AgentId, config, isDefault: true)
             .BuildAsync();
 
-    private static void AssertSelection(ProviderClientConfig config, string providerKey, string secretKey)
+    private static void AssertSelection(IProviderClientSettings config, string providerKey, string secretKey)
     {
         Assert.Equal(providerKey, config.Provider!.Key);
         Assert.Equal(secretKey,

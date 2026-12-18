@@ -2038,7 +2038,7 @@ internal sealed partial class AgentInstanceBuilder
 
         return new AgentToolBuildResult(
             MergeToolFunctions(
-                (_config.ResolveClientConfig(ProviderClientFamily.Chat) as ChatClientConfig)?.ToMicrosoftChatOptions(),
+                (_config.ResolveClientConfig(ProviderClientFamily.Chat) as ChatClientSettings)?.ToMicrosoftChatOptions(),
                 toolFunctions),
             null);
     }
@@ -2370,7 +2370,7 @@ internal sealed partial class AgentInstanceBuilder
         return HPDCapabilityKind.Function;
     }
 
-    private static AgentClientsConfig? CreateRunClientOverrides(AgentRunConfig? options) => options?.Clients;
+    private static ClientsSettings? CreateRunClientOverrides(AgentRunConfig? options) => options?.Clients;
 
     /// <summary>
     /// Builds all dependencies needed for agent construction.
@@ -2402,11 +2402,6 @@ internal sealed partial class AgentInstanceBuilder
         }
 
         return new ErrorHandling.GenericErrorHandler();
-    }
-
-    private ChatClientConfig EnsureChatClientConfig()
-    {
-        return _config.EnsureChatClientConfig();
     }
 
     /// <summary>

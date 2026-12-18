@@ -129,7 +129,7 @@ public sealed class UserMessageIdTests
                 new AgentConfig
                 {
                     Name = "ids",
-                    Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                    Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
                 },
                 isDefault: true)
             .BuildAsync();

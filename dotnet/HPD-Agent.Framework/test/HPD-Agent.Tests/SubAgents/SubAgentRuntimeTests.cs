@@ -17,7 +17,7 @@ public class SubAgentRuntimeTests
         Name = "SubAgentUnderTest",
         SystemInstructions = "Test sub-agent.",
         EnableParentCommunication = true,
-        Clients = new AgentClientsConfig { Chat = new ChatClientConfig { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" }, ModelName = "test-model" } }
+        Clients = new ClientsSettings { Chat = new ChatClientSettings { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" }, ModelName = "test-model" } }
     };
 
     [Fact]
@@ -404,7 +404,7 @@ public class SubAgentRuntimeTests
         params IAgentMiddleware[] middlewares)
     {
         var config = MinimalConfig();
-        config.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat");
+        config.Clients = config.Clients with { Chat = config.Clients.Chat with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") } };
         var builder = new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(client))
             .WithSessionStore(store);

@@ -101,7 +101,7 @@ public sealed class AgentClientUsageAccountingTests
     {
         var own = new FakeDecisionClient();
         var config = Agent();
-        config.Clients.Decision!.Override = ClientOverride<IDecisionClient>.Borrow(own, "custom", "local", "custom/decision");
+        config.Clients = config.Clients with { Decision = config.Clients.Decision with { Override = ClientOverride<IDecisionClient>.Borrow(own, "custom", "local", "custom/decision") } };
         await using var runtime = await BuildAsync(new AccountingTestProvider(), config);
         await using var clients = await runtime.AcquireClientsAsync("accounted");
 
@@ -130,10 +130,10 @@ public sealed class AgentClientUsageAccountingTests
     {
         var provider = new ProviderReference { Key = "accounting-test" };
         var config = new AgentConfig { Name = "accounted" };
-        config.Clients.Chat = new ChatClientConfig { Provider = provider };
-        config.Clients.Decision = new DecisionClientConfig { Provider = provider, ModelName = "decision-model" };
-        config.Clients.ImageGeneration = new ImageGenerationClientConfig { Provider = provider, ModelName = "image-model" };
-        config.Clients.Embeddings = new EmbeddingsClientConfig { Provider = provider, ModelName = "embedding-model" };
+        config.Clients = config.Clients with { Chat = new ChatClientSettings { Provider = provider } };
+        config.Clients = config.Clients with { Decision = new DecisionClientSettings { Provider = provider, ModelName = "decision-model" } };
+        config.Clients = config.Clients with { ImageGeneration = new ImageGenerationClientSettings { Provider = provider, ModelName = "image-model" } };
+        config.Clients = config.Clients with { Embeddings = new EmbeddingsClientSettings { Provider = provider, ModelName = "embedding-model" } };
         return config;
     }
 

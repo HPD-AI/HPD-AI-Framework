@@ -324,7 +324,7 @@ internal sealed class CompactThreadInputHandler : IBuiltInInputHandler<CompactTh
             thread.Messages,
             publisher,
             chatLease?.Client,
-            CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig),
+            CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientSettings),
             SummarizerIdentity: chatLease?.Handle.ExecutionIdentity);
         await ThreadCompactionEngineResolution.Resolve(context.Services).ExecuteAsync(
                 engineContext,
@@ -338,7 +338,7 @@ internal sealed class CompactThreadInputHandler : IBuiltInInputHandler<CompactTh
         return Completed(input);
     }
 
-    private static ChatOptions? CreateSummarizerOptions(ChatClientConfig? config)
+    private static ChatOptions? CreateSummarizerOptions(ChatClientSettings? config)
     {
         var options = config?.ToMicrosoftChatOptions() ?? new ChatOptions();
         options.Tools = [];

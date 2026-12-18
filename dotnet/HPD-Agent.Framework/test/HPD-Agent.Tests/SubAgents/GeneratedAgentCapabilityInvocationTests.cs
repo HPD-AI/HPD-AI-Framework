@@ -24,7 +24,7 @@ public sealed class GeneratedAgentCapabilityInvocationTests
         var subAgentFunction = CreateGeneratedShapeSubAgentFunction();
         var workflowFunction = CreateGeneratedShapeWorkflowFunction();
         var config = DefaultConfig();
-        config.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(parentClient, "test", "local", "test.chat");
+        config.Clients = config.Clients with { Chat = config.Clients.Chat with { Override = ClientOverride<IChatClient>.Borrow(parentClient, "test", "local", "test.chat") } };
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(parentClient));
         builder.Functions = [(AIFunction)subAgentFunction, (AIFunction)workflowFunction];
@@ -93,9 +93,9 @@ public sealed class GeneratedAgentCapabilityInvocationTests
                 {
                     Name = "child",
                     MaxAgenticIterations = 50,
-                    Clients = new AgentClientsConfig
+                    Clients = new ClientsSettings
                     {
-                        Chat = new ChatClientConfig
+                        Chat = new ChatClientSettings
                         {
                             Override = ClientOverride<IChatClient>.Borrow(childClient, "test", "local", "test.chat")
                         }
@@ -151,9 +151,9 @@ public sealed class GeneratedAgentCapabilityInvocationTests
     {
         Name = "GeneratedCapabilityParent",
         MaxAgenticIterations = 10,
-        Clients = new AgentClientsConfig
+        Clients = new ClientsSettings
         {
-            Chat = new ChatClientConfig
+            Chat = new ChatClientSettings
             {
                 Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
                 ModelName = "test-model",

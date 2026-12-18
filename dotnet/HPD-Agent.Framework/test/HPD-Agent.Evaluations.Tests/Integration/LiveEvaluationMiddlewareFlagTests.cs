@@ -42,7 +42,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         Name = name,
         SystemInstructions = "You are a test agent.",
         MaxAgenticIterations = 3,
-        Clients = new AgentClientsConfig { Chat = new ChatClientConfig { Provider = TestProviderSelections.Anonymous(), ModelName = "test-model" } },
+        Clients = new ClientsSettings { Chat = new ChatClientSettings { Provider = TestProviderSelections.Anonymous(), ModelName = "test-model" } },
         AgenticLoop = new AgenticLoopConfig { MaxTurnDuration = TimeSpan.FromSeconds(10) },
     };
 
@@ -231,14 +231,14 @@ public sealed class LiveEvaluationMiddlewareFlagTests
             .AddEvaluator(
                 new AspectCriticEvaluator("passes"),
                 policy: EvalPolicy.TrackTrend,
-                judgeConfig: new EvaluationJudgeRunConfig { Chat = new ChatClientConfig { Override = ClientOverride<IChatClient>.Borrow(globalJudge) } });
+                judgeConfig: new EvaluationJudgeRunConfig { Chat = new ChatClientSettings { Override = ClientOverride<IChatClient>.Borrow(globalJudge) } });
         var agent = await builder.BuildAsync(CancellationToken.None);
 
         var runConfig = new AgentRunConfig
         {
             Evaluations = new EvaluationRunConfig
             {
-                Judge = new EvaluationJudgeRunConfig { Chat = new ChatClientConfig { Override = ClientOverride<IChatClient>.Borrow(runJudge) } }
+                Judge = new EvaluationJudgeRunConfig { Chat = new ChatClientSettings { Override = ClientOverride<IChatClient>.Borrow(runJudge) } }
             }
         };
 
@@ -265,14 +265,14 @@ public sealed class LiveEvaluationMiddlewareFlagTests
             .AddEvaluator(
                 new AspectCriticEvaluator("passes"),
                 policy: EvalPolicy.TrackTrend,
-                judgeConfig: new EvaluationJudgeRunConfig { Chat = new ChatClientConfig { Override = ClientOverride<IChatClient>.Borrow(perEvaluatorJudge) } });
+                judgeConfig: new EvaluationJudgeRunConfig { Chat = new ChatClientSettings { Override = ClientOverride<IChatClient>.Borrow(perEvaluatorJudge) } });
         var agent = await builder.BuildAsync(CancellationToken.None);
 
         var runConfig = new AgentRunConfig
         {
             Evaluations = new EvaluationRunConfig
             {
-                Judge = new EvaluationJudgeRunConfig { Chat = new ChatClientConfig { Override = ClientOverride<IChatClient>.Borrow(runJudge) } }
+                Judge = new EvaluationJudgeRunConfig { Chat = new ChatClientSettings { Override = ClientOverride<IChatClient>.Borrow(runJudge) } }
             }
         };
 
@@ -300,7 +300,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
             .AddEvaluator(
                 new AspectCriticEvaluator("passes"),
                 policy: EvalPolicy.TrackTrend,
-                judgeConfig: new EvaluationJudgeRunConfig { Chat = new ChatClientConfig { Override = ClientOverride<IChatClient>.Borrow(judge) } });
+                judgeConfig: new EvaluationJudgeRunConfig { Chat = new ChatClientSettings { Override = ClientOverride<IChatClient>.Borrow(judge) } });
         var agent = await builder.BuildAsync(CancellationToken.None);
 
         await RunAgentAsync(agent, "Hello");

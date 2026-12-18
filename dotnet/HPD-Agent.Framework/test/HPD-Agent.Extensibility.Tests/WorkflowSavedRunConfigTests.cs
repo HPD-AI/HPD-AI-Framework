@@ -35,7 +35,7 @@ public sealed class WorkflowSavedRunConfigTests : IDisposable
     private static WorkflowRunConfig Warm(float temperature) => new()
     {
         Target = WorkflowTarget.Node("write"),
-        Clients = { Chat = new ChatClientConfig { Temperature = temperature } }
+        Clients = new ClientsSettings { Chat = new ChatClientSettings { Temperature = temperature } }
     };
 
     private static async Task Finished(AgentRuntime runtime)
@@ -86,7 +86,7 @@ public sealed class WorkflowSavedRunConfigTests : IDisposable
     {
         var inCode = new WorkflowRunConfig
         {
-            Clients = { Chat = new ChatClientConfig { Temperature = 0.3f, ConfigureOptions = _ => { } } }
+            Clients = new ClientsSettings { Chat = new ChatClientSettings { Temperature = 0.3f, ConfigureOptions = _ => { } } }
         };
         var holding = new PausingStep(hold: true);
         WorkflowRunStart start;

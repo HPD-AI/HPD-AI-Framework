@@ -18,9 +18,9 @@ public sealed partial class SubAgentRunConfigTests
         var config = new SubAgentRunConfig
         {
             SystemInstructions = new SystemInstructionsRunConfig { Append = "child-only" },
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig { ModelName = "child-model" }
+                Chat = new ChatClientSettings { ModelName = "child-model" }
             }
         };
 
@@ -79,9 +79,9 @@ public sealed partial class SubAgentRunConfigTests
         var parentConfig = new AgentConfig
         {
             Name = "parent",
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new ProviderReference
                     {
@@ -150,9 +150,9 @@ public sealed partial class SubAgentRunConfigTests
         {
             Target = SubAgentTarget.Declared<TestHarness>(nameof(TestHarness.Worker)),
             SystemInstructions = new() { Append = "worker" },
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new ProviderReference { Key = "test", Backend = "default" },
                     ModelName = "worker-model",
@@ -181,7 +181,7 @@ public sealed partial class SubAgentRunConfigTests
         Assert.Equal("worker", workerRun.SystemInstructions!.Append);
         Assert.Equal("worker-model", workerRun.Clients.Chat!.ModelName);
         Assert.Equal("reviewer", reviewerRun.SystemInstructions!.Append);
-        Assert.Null(reviewerRun.Clients.Chat);
+        Assert.Null(reviewerRun.Clients.GetFamilyConfig(ProviderClientFamily.Chat));
         Assert.Equal(ClientFamilyInheritanceMode.UseOwn, reviewerRun.ClientInheritance.Chat);
         Assert.Equal(
             ClientFamilyInheritanceMode.FallbackToParent,
@@ -218,17 +218,17 @@ public sealed partial class SubAgentRunConfigTests
     {
         var outer = new SubAgentClientPropagationScope
         {
-            Client = new ChatClientConfig { ModelName = "outer" },
+            Client = new ChatClientSettings { ModelName = "outer" },
             Remaining = SubAgentClientPropagation.ThroughDepth(3)
         };
         var nearer = new SubAgentClientPropagationScope
         {
-            Client = new ChatClientConfig { ModelName = "nearer" },
+            Client = new ChatClientSettings { ModelName = "nearer" },
             Remaining = SubAgentClientPropagation.ThroughDepth(2)
         };
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "nearer" } },
+            Clients = new ClientsSettings { Chat = new ChatClientSettings { ModelName = "nearer" } },
             PropagationScopes = [outer, nearer]
         };
 
@@ -247,7 +247,7 @@ public sealed partial class SubAgentRunConfigTests
     {
         var childRun = new SubAgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "forced" } },
+            Clients = new ClientsSettings { Chat = new ChatClientSettings { ModelName = "forced" } },
             ClientPropagation = SubAgentClientPropagation.ThroughDepth(2)
         };
 

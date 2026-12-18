@@ -240,8 +240,8 @@ public sealed class AgentModelCatalogFamilyTests
     {
         var provider = new NativeTestProvider { Native = Describe(contextWindow: 8_192) };
         var config = Modeller(null);
-        config.Clients.Chat!.Endpoint = "http://gpu-box:11434/";
-        config.Clients.Chat.CustomHeaders = new Dictionary<string, string> { ["X-Team"] = "models" };
+        config.Clients = config.Clients with { Chat = config.Clients.Chat with { Endpoint = "http://gpu-box:11434/" } };
+        config.Clients = config.Clients with { Chat = config.Clients.Chat with { CustomHeaders = System.Collections.Immutable.ImmutableDictionary<string, string>.Empty.Add("X-Team", "models") } };
         await using var runtime = await BuildAsync(provider, config);
         await using var clients = await runtime.AcquireClientsAsync(Agent);
 
@@ -306,15 +306,15 @@ public sealed class AgentModelCatalogFamilyTests
     [Fact]
     public void AgentClientsConfig_StoresTheModelCatalogFamily()
     {
-        var clients = new AgentClientsConfig();
-        var catalog = new ModelCatalogClientConfig { Provider = new ProviderReference { Key = "modelsdev" } };
+        var clients = new ClientsSettings();
+        var catalog = new ModelCatalogClientSettings { Provider = new ProviderReference { Key = "modelsdev" } };
 
-        clients.SetFamilyConfig(ProviderClientFamily.ModelCatalog, catalog);
+        clients = clients.WithFamilyConfig(ProviderClientFamily.ModelCatalog, catalog);
 
         Assert.Same(catalog, clients.ModelCatalog);
         Assert.Same(catalog, clients.GetFamilyConfig(ProviderClientFamily.ModelCatalog));
         Assert.Throws<ArgumentException>(() =>
-            clients.SetFamilyConfig(ProviderClientFamily.ModelCatalog, new ChatClientConfig()));
+            clients.WithFamilyConfig(ProviderClientFamily.ModelCatalog, new ChatClientSettings()));
         Assert.Equal(ClientFamilyInheritanceMode.FallbackToParent, new AgentClientInheritance().ModelCatalog);
     }
 
@@ -322,7 +322,7 @@ public sealed class AgentModelCatalogFamilyTests
     public void TheModelCatalogFamily_SerializesUnderClients()
     {
         var config = new AgentConfig { Name = Agent };
-        config.Clients.ModelCatalog = new ModelCatalogClientConfig { Provider = new ProviderReference { Key = "modelsdev" } };
+        config.Clients = config.Clients with { ModelCatalog = new ModelCatalogClientSettings { Provider = new ProviderReference { Key = "modelsdev" } } };
 
         var json = JsonSerializer.Serialize(config, HPDJsonContext.Default.AgentConfig);
         var read = JsonSerializer.Deserialize(json, HPDJsonContext.Default.AgentConfig)!;
@@ -342,16 +342,16 @@ public sealed class AgentModelCatalogFamilyTests
     private static AgentConfig Modeller(FakeCatalog? fallback)
     {
         var config = new AgentConfig { Name = Agent };
-        config.Clients.Chat = new ChatClientConfig
+        config.Clients = config.Clients with { Chat = new ChatClientSettings
         {
             Provider = new ProviderReference { Key = "native-test" },
             ModelName = "m1"
-        };
+        } };
         if (fallback is not null)
-            config.Clients.ModelCatalog = new ModelCatalogClientConfig
+            config.Clients = config.Clients with { ModelCatalog = new ModelCatalogClientSettings
             {
                 Override = ClientOverride<IModelCatalogClient>.Borrow(fallback, "fallback-test", "local", "fallback-test/catalog")
-            };
+            } };
         return config;
     }
 

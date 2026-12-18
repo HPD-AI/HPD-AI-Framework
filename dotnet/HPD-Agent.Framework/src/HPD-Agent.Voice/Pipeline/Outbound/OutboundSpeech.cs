@@ -153,7 +153,7 @@ internal sealed class OutboundSpeech : IOutboundSpeech
                 setup.Call.Id, setup.AgentId);
             return null;
         }
-        var config = setup.Clients!.GetResolvedConfig(ProviderClientFamily.TextToSpeech) as TextToSpeechClientConfig
+        var config = setup.Clients!.GetResolvedConfig(ProviderClientFamily.TextToSpeech) as TextToSpeechClientSettings
             ?? setup.Agent?.Clients.TextToSpeech;
         var synthesizer = TextToSpeechSynthesizer.Create(client, config, setup.Call.Id, logger);
         var call = setup.Call;
@@ -183,7 +183,7 @@ internal sealed class OutboundSpeech : IOutboundSpeech
                 setup.Call.Id, setup.AgentId);
             return null;
         }
-        var config = setup.Clients!.GetResolvedConfig(ProviderClientFamily.TextToSpeech) as TextToSpeechClientConfig
+        var config = setup.Clients!.GetResolvedConfig(ProviderClientFamily.TextToSpeech) as TextToSpeechClientSettings
             ?? setup.Agent?.Clients.TextToSpeech;
         try
         {

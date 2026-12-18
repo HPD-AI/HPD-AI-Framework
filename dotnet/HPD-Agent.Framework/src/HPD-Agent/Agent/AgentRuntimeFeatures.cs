@@ -182,7 +182,7 @@ public sealed class AgentRuntimeFeatureContext
 
     /// <summary>
     /// The model transport a run of <paramref name="agent"/> uses, as agents resolve it: <paramref name="run"/>'s
-    /// (<see cref="AgentClientsConfig.Transport"/>), then the agent's, then the runtime default
+    /// (<see cref="ClientsSettings.Transport"/>), then the agent's, then the runtime default
     /// (<see cref="AgentRuntimeBuilder.WithDefaultTransport"/>), then <see cref="AgentModelTransportMode.Chat"/>. A
     /// configured realtime client never selects realtime by itself.
     /// </summary>

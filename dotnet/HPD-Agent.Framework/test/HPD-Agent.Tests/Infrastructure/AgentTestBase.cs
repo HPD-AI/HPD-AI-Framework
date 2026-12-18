@@ -95,7 +95,7 @@ public abstract class AgentTestBase : IAsyncDisposable, IDisposable
     {
         Name = "TestAgent",
         MaxAgenticIterations = 50,
-        Clients = new AgentClientsConfig { Chat = new ChatClientConfig {
+        Clients = new ClientsSettings { Chat = new ChatClientSettings {
             Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
             ModelName = "test-model"
         } },

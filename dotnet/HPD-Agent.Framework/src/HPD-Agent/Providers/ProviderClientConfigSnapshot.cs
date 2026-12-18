@@ -3,23 +3,15 @@ namespace HPD.Agent.Providers;
 /// <summary>Creates defensive copies of mutable provider-client authoring configuration.</summary>
 public static class ProviderClientConfigSnapshot
 {
-    /// <summary>Creates a defensive copy of one mutable family configuration.</summary>
+    /// <summary>Creates a defensive copy of one family configuration: the record is immutable, so only the provider reference is copied.</summary>
     /// <param name="source">The authoring configuration to copy.</param>
     /// <returns>An independent configuration snapshot.</returns>
-    public static ProviderClientConfig Clone(ProviderClientConfig source)
+    public static IProviderClientSettings Clone(IProviderClientSettings source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var target = Create(source);
-        target.Provider = CloneProviderReference(source.Provider);
-        target.ModelName = source.ModelName;
-        target.Endpoint = source.Endpoint;
-        target.CustomHeaders = source.CustomHeaders is null
-            ? null
-            : new Dictionary<string, string>(source.CustomHeaders, StringComparer.OrdinalIgnoreCase);
-        target.ProviderConfig = source.ProviderConfig;
-        target.AuthenticationIsInherited = source.AuthenticationIsInherited;
-        CopyFamily(source, target);
-        return target;
+        return source.Provider is null
+            ? source
+            : ProviderClientSettings.WithProvider(source, CloneProviderReference(source.Provider));
     }
 
     /// <summary>
@@ -31,8 +23,8 @@ public static class ProviderClientConfigSnapshot
     /// <param name="family">The client family represented by <paramref name="source"/>.</param>
     /// <param name="composition">The immutable provider composition.</param>
     /// <returns>An independent configuration snapshot, including provider-owned payloads.</returns>
-    public static ProviderClientConfig Clone(
-        ProviderClientConfig source,
+    public static IProviderClientSettings Clone(
+        IProviderClientSettings source,
         string providerKey,
         ProviderClientFamily family,
         ProviderComposition composition)
@@ -41,18 +33,21 @@ public static class ProviderClientConfigSnapshot
         ArgumentNullException.ThrowIfNull(composition);
 
         var target = Clone(source);
-        target.ProviderConfig = (IProviderConfig?)SnapshotPayload(
-            source.ProviderConfig,
-            providerKey,
-            family,
-            ProviderPayloadKind.Configuration,
-            composition);
-        SetProviderOptions(target, SnapshotPayload(
-            GetProviderOptions(source),
-            providerKey,
-            family,
-            ProviderPayloadKind.OperationOptions,
-            composition));
+        // Only a payload the source carries is rewritten, so an unset member stays unset.
+        if (source.ProviderConfig is not null)
+            target = ProviderClientSettings.WithProviderConfig(target, (IProviderConfig?)SnapshotPayload(
+                source.ProviderConfig,
+                providerKey,
+                family,
+                ProviderPayloadKind.Configuration,
+                composition));
+        if (ProviderClientSettings.ProviderOptions(source) is { } options)
+            target = ProviderClientSettings.WithProviderOptions(target, SnapshotPayload(
+                options,
+                providerKey,
+                family,
+                ProviderPayloadKind.OperationOptions,
+                composition));
         return target;
     }
 
@@ -92,106 +87,6 @@ public static class ProviderClientConfigSnapshot
 
     private static ProviderAuthentication? CloneAuthenticationOrNull(ProviderAuthentication? source) =>
         source is null ? null : CloneAuthentication(source);
-
-    private static ProviderClientConfig Create(ProviderClientConfig source) => source switch
-    {
-        ChatClientConfig => new ChatClientConfig(),
-        RealtimeClientConfig => new RealtimeClientConfig(),
-        ImageGenerationClientConfig => new ImageGenerationClientConfig(),
-        EmbeddingsClientConfig => new EmbeddingsClientConfig(),
-        TextToSpeechClientConfig => new TextToSpeechClientConfig(),
-        SpeechToTextClientConfig => new SpeechToTextClientConfig(),
-        HostedFilesClientConfig => new HostedFilesClientConfig(),
-        VoiceActivityClientConfig => new VoiceActivityClientConfig(),
-        EndOfTurnClientConfig => new EndOfTurnClientConfig(),
-        DecisionClientConfig => new DecisionClientConfig(),
-        ModelCatalogClientConfig => new ModelCatalogClientConfig(),
-        _ => new ProviderClientConfig()
-    };
-
-    private static void CopyFamily(ProviderClientConfig source, ProviderClientConfig target)
-    {
-        switch (source, target)
-        {
-            case (ChatClientConfig value, ChatClientConfig copy):
-                copy.Temperature = value.Temperature;
-                copy.TopP = value.TopP;
-                copy.TopK = value.TopK;
-                copy.MaxOutputTokens = value.MaxOutputTokens;
-                copy.FrequencyPenalty = value.FrequencyPenalty;
-                copy.PresencePenalty = value.PresencePenalty;
-                copy.Seed = value.Seed;
-                copy.StopSequences = value.StopSequences?.ToArray();
-                copy.Reasoning = value.Reasoning?.Clone();
-                copy.RuntimeResponseFormat = value.RuntimeResponseFormat;
-                copy.ProviderOptions = value.ProviderOptions;
-                copy.Override = value.Override;
-                copy.Middleware = [.. value.Middleware ?? []];
-                copy.ConfigureOptions = value.ConfigureOptions;
-                break;
-            case (RealtimeClientConfig value, RealtimeClientConfig copy):
-                copy.OutputAudioFormat = value.OutputAudioFormat;
-                copy.Voice = value.Voice;
-                copy.MaxOutputTokens = value.MaxOutputTokens;
-                copy.OutputModalities = value.OutputModalities;
-                copy.Transcription = value.Transcription;
-                copy.ProviderOptions = value.ProviderOptions;
-                copy.Override = value.Override;
-                copy.Middleware = [.. value.Middleware ?? []];
-                break;
-            case (ImageGenerationClientConfig value, ImageGenerationClientConfig copy):
-                copy.Count = value.Count;
-                copy.ImageSize = value.ImageSize;
-                copy.MediaType = value.MediaType;
-                copy.StreamingCount = value.StreamingCount;
-                copy.ProviderOptions = value.ProviderOptions;
-                copy.Override = value.Override;
-                copy.Middleware = [.. value.Middleware ?? []];
-                break;
-            case (EmbeddingsClientConfig value, EmbeddingsClientConfig copy):
-                copy.Dimensions = value.Dimensions;
-                copy.ProviderOptions = value.ProviderOptions;
-                copy.Override = value.Override;
-                copy.Middleware = [.. value.Middleware ?? []];
-                break;
-            case (TextToSpeechClientConfig value, TextToSpeechClientConfig copy):
-                copy.VoiceId = value.VoiceId;
-                copy.Language = value.Language;
-                copy.AudioFormat = value.AudioFormat;
-                copy.Speed = value.Speed;
-                copy.Pitch = value.Pitch;
-                copy.Volume = value.Volume;
-                copy.ProviderOptions = value.ProviderOptions;
-                copy.Override = value.Override;
-                copy.Middleware = [.. value.Middleware ?? []];
-                break;
-            case (SpeechToTextClientConfig value, SpeechToTextClientConfig copy):
-                copy.SpeechLanguage = value.SpeechLanguage;
-                copy.SpeechSampleRate = value.SpeechSampleRate;
-                copy.TextLanguage = value.TextLanguage;
-                copy.ProviderOptions = value.ProviderOptions;
-                copy.Override = value.Override;
-                copy.Middleware = [.. value.Middleware ?? []];
-                break;
-            case (HostedFilesClientConfig value, HostedFilesClientConfig copy):
-                copy.Scope = value.Scope;
-                copy.Purpose = value.Purpose;
-                copy.Limit = value.Limit;
-                copy.ProviderOptions = value.ProviderOptions;
-                copy.Override = value.Override;
-                copy.Middleware = [.. value.Middleware ?? []];
-                break;
-            case (DecisionClientConfig value, DecisionClientConfig copy):
-                copy.ProviderOptions = value.ProviderOptions;
-                copy.Override = value.Override;
-                copy.Middleware = [.. value.Middleware ?? []];
-                break;
-            case (ModelCatalogClientConfig value, ModelCatalogClientConfig copy):
-                copy.Override = value.Override;
-                copy.Middleware = [.. value.Middleware ?? []];
-                break;
-        }
-    }
 
     private static object? SnapshotPayload(
         object? value,
@@ -245,33 +140,5 @@ public static class ProviderClientConfigSnapshot
                 ActualType = value.GetType().FullName
             });
         return contract.Snapshot(value);
-    }
-
-    private static object? GetProviderOptions(ProviderClientConfig value) => value switch
-    {
-        ChatClientConfig typed => typed.ProviderOptions,
-        RealtimeClientConfig typed => typed.ProviderOptions,
-        ImageGenerationClientConfig typed => typed.ProviderOptions,
-        EmbeddingsClientConfig typed => typed.ProviderOptions,
-        TextToSpeechClientConfig typed => typed.ProviderOptions,
-        SpeechToTextClientConfig typed => typed.ProviderOptions,
-        HostedFilesClientConfig typed => typed.ProviderOptions,
-        DecisionClientConfig typed => typed.ProviderOptions,
-        _ => null
-    };
-
-    internal static void SetProviderOptions(ProviderClientConfig value, object? options)
-    {
-        switch (value)
-        {
-            case ChatClientConfig typed: typed.ProviderOptions = (IChatRequestOptions?)options; break;
-            case RealtimeClientConfig typed: typed.ProviderOptions = (IRealtimeSessionProviderOptions?)options; break;
-            case ImageGenerationClientConfig typed: typed.ProviderOptions = (IImageGenerationProviderOptions?)options; break;
-            case EmbeddingsClientConfig typed: typed.ProviderOptions = (IEmbeddingGenerationProviderOptions?)options; break;
-            case TextToSpeechClientConfig typed: typed.ProviderOptions = (ITextToSpeechProviderOptions?)options; break;
-            case SpeechToTextClientConfig typed: typed.ProviderOptions = (ISpeechToTextProviderOptions?)options; break;
-            case HostedFilesClientConfig typed: typed.ProviderOptions = (IHostedFileProviderOptions?)options; break;
-            case DecisionClientConfig typed: typed.ProviderOptions = (IDecisionProviderOptions?)options; break;
-        }
     }
 }

@@ -18,7 +18,7 @@ internal static class ReadAloudSynthesis
 {
     public static async Task<ReadAloudAudio?> SynthesizeAsync(
         ITextToSpeechClient client,
-        TextToSpeechClientConfig? config,
+        TextToSpeechClientSettings? config,
         VoiceOutputSettings output,
         string messageId,
         string text,
@@ -64,7 +64,7 @@ internal static class ReadAloudSynthesis
     // The provider's own format, whole: what a call cannot play can still be played by a client.
     private static async Task<ReadAloudAudio?> WholeAsync(
         ITextToSpeechClient client,
-        TextToSpeechClientConfig? config,
+        TextToSpeechClientSettings? config,
         string text,
         CancellationToken cancellationToken)
     {

@@ -121,9 +121,9 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
             .AddAgent("EvalConvenienceAgent", new AgentConfig
             {
                 Name = "EvalConvenienceAgent",
-                Clients = new AgentClientsConfig
+                Clients = new ClientsSettings
                 {
-                    Chat = new ChatClientConfig
+                    Chat = new ChatClientSettings
                     {
                         Provider = TestProviderSelections.Anonymous(),
                         ModelName = "gpt-test",

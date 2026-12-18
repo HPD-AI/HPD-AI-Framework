@@ -10,7 +10,7 @@ using System.Text.Json;
 namespace HPD.Agent.Providers.Audio.Silero;
 
 /// <summary>
-/// The agent's voice activity provider for Silero VAD (<see cref="AgentClientsConfig.VoiceActivity"/>): each client set
+/// The agent's voice activity provider for Silero VAD (<see cref="ClientsSettings.VoiceActivity"/>): each client set
 /// gets its own <see cref="IVoiceActivityDetector"/> at 16 kHz, over the process's shared model for the configured
 /// <see cref="SileroVadOptions"/> (<see cref="SileroVoiceActivityModel.Shared"/>).
 /// </summary>

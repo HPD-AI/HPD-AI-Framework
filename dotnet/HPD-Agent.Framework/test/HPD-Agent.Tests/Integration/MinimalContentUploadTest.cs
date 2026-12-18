@@ -33,12 +33,11 @@ public class MinimalContentUploadTest
             chatClient.EnqueueTextResponse("Response");
 
             var config = new AgentConfig { Name = "MinimalAgent" };
-            config.EnsureChatClientConfig().Override =
-                HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(
+            config.UpdateChatClientConfig(c => c with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(
                     chatClient,
                     "test",
                     "local",
-                    "test.chat");
+                    "test.chat") });
             var agent = await new AgentRuntimeBuilder()
                 .WithEventComposition(HPD.Agent.Tests.TestEventApplication.Composition)
                 .WithContentStore(contentStore)

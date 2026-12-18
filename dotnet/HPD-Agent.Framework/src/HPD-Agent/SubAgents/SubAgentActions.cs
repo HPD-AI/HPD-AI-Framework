@@ -190,7 +190,7 @@ internal static class SubAgentRunConfigurations
             merged.ClientPropagation = exact.ClientPropagation;
         merged.PropagationScopes.AddRange(exact.PropagationScopes.Select(static scope => scope with
         {
-            Client = (ChatClientConfig)ProviderClientConfigSnapshot.Clone(scope.Client)
+            Client = (ChatClientSettings)ProviderClientConfigSnapshot.Clone(scope.Client)
         }));
         merged.Clients = MergeClients(merged.Clients, exact.Clients);
         merged.HarnessOverrideLayers = AgentRunConfigSnapshot.CloneHarnessOverrideLayers(
@@ -256,17 +256,18 @@ internal static class SubAgentRunConfigurations
             ? exact ?? shared
             : Settings.Layer(shared, exact, path, "the shared defaults", "the exact defaults");
 
-    private static AgentClientsConfig MergeClients(AgentClientsConfig shared, AgentClientsConfig exact)
+    private static ClientsSettings MergeClients(ClientsSettings shared, ClientsSettings exact)
     {
         var result = SubAgentClientSelections.CloneClients(shared);
-        result.Transport = exact.Transport ?? shared.Transport;
+        if ((exact.Transport ?? shared.Transport) is { } transport)
+            result = result with { Transport = transport };
         foreach (var family in Enum.GetValues<ProviderClientFamily>())
         {
             var overlay = exact.GetFamilyConfig(family);
             if (overlay is null)
                 continue;
             var inherited = result.GetFamilyConfig(family);
-            result.SetFamilyConfig(family, inherited is null
+            result = result.WithFamilyConfig(family, inherited is null
                 ? ProviderClientConfigSnapshot.Clone(overlay)
                 : EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(inherited, overlay));
         }

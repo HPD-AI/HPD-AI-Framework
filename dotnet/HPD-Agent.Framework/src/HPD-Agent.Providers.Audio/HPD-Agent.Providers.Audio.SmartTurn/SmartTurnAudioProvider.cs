@@ -10,7 +10,7 @@ using System.Text.Json;
 namespace HPD.Agent.Providers.Audio.SmartTurn;
 
 /// <summary>
-/// The agent's end-of-turn provider for Pipecat Smart Turn v3 (<see cref="AgentClientsConfig.EndOfTurn"/>): an
+/// The agent's end-of-turn provider for Pipecat Smart Turn v3 (<see cref="ClientsSettings.EndOfTurn"/>): an
 /// <see cref="IEndOfTurnDetector"/> over the process's shared detector for the configured
 /// <see cref="SmartTurnEndOfTurnOptions"/> (<see cref="SmartTurnDetector.Shared"/>).
 /// </summary>

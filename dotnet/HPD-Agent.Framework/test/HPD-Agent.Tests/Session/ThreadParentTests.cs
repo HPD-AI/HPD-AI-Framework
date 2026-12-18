@@ -13,7 +13,7 @@ public sealed class ThreadParentTests
             .AddAgent("agent", new AgentConfig
             {
                 Name = "Agent",
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             })
             .BuildAsync();
 

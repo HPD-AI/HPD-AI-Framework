@@ -11,7 +11,7 @@ namespace HPD.Agent.Providers.OnnxRuntime;
 /// <remarks>
 /// Generic runtime settings such as max output tokens, temperature, top-p, top-k,
 /// seed, stop sequences, presence penalty, and JSON response format belong on
-/// <see cref="ChatClientConfig"/> or <see cref="ChatOptions"/>. These options map to
+/// <see cref="ChatClientSettings"/> or <see cref="ChatOptions"/>. These options map to
 /// ONNX Runtime GenAI search options that do not have generic chat option fields.
 /// </remarks>
 public sealed class OnnxRuntimeChatRequestOptions : IChatRequestOptions
@@ -106,10 +106,10 @@ public sealed class OnnxRuntimeChatRequestOptions : IChatRequestOptions
     /// <summary>
     /// Applies these options to a serializable HPD chat run configuration.
     /// </summary>
-    public void ApplyTo(ChatClientConfig chat)
+    public ChatClientSettings ApplyTo(ChatClientSettings chat)
     {
         ArgumentNullException.ThrowIfNull(chat);
-        chat.ProviderOptions = this;
+        return chat with { ProviderOptions = this };
     }
 
     /// <summary>
@@ -174,8 +174,8 @@ public static class OnnxRuntimeChatRequestOptionExtensions
     /// <summary>
     /// Applies ONNX Runtime GenAI-specific runtime options to a serializable HPD chat run configuration.
     /// </summary>
-    public static ChatClientConfig UseOnnxRuntimeChatRequestOptions(
-        this ChatClientConfig chat,
+    public static ChatClientSettings UseOnnxRuntimeChatRequestOptions(
+        this ChatClientSettings chat,
         OnnxRuntimeChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);

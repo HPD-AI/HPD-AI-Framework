@@ -306,9 +306,8 @@ public class SpanIdWiringTests : AgentTestBase
             async (args, _, ct) => "result", sensitiveOptions);
 
         var config = DefaultConfig();
-        config.EnsureChatClientConfig();
-        config.EnsureChatClientConfig().Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" };
-        config.EnsureChatClientConfig().ModelName = "test-model";
+        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
         fakeLLM.EnqueueToolCall("guarded_tool", "call-1");
         fakeLLM.EnqueueStreamingResponse("Done.");
 

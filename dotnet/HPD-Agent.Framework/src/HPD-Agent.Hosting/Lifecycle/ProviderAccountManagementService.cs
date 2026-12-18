@@ -153,9 +153,9 @@ public sealed class ProviderAccountManagementService(HPDAgentHost host) : IProvi
         ArgumentException.ThrowIfNullOrWhiteSpace(request.ModelId);
         var agent = new AgentConfig
         {
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new ProviderReference
                     {
@@ -229,9 +229,9 @@ public sealed class ProviderAccountManagementService(HPDAgentHost host) : IProvi
         ArgumentException.ThrowIfNullOrWhiteSpace(account.AccountId);
         var agent = new AgentConfig
         {
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new ProviderReference
                     {

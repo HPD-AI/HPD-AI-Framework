@@ -107,9 +107,9 @@ public class AgentMiddlewareResponseServiceTests : IAsyncLifetime
     {
         Name = name,
         MaxAgenticIterations = 5,
-        Clients = new AgentClientsConfig
+        Clients = new ClientsSettings
         {
-            Chat = new ChatClientConfig
+            Chat = new ChatClientSettings
             {
                 Provider = TestAgentFactory.TestSelection(),
                 ModelName = "test-model"

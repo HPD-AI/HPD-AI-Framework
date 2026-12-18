@@ -33,7 +33,7 @@ internal enum SpeechSynthesisPath
 /// <remarks>
 /// Audio is decoded and resampled to PCM16 mono at <see cref="SampleRate"/>: the output format's rate when a call plays
 /// it, else the closest rate a call plays. The output format is the one configured
-/// (<see cref="TextToSpeechClientConfig.AudioFormat"/>), else the first playable of the profile's
+/// (<see cref="TextToSpeechClientSettings.AudioFormat"/>), else the first playable of the profile's
 /// <see cref="TextToSpeechCapabilityProfile.PreferredStreamingFormats"/>, else a PCM format for the providers known here
 /// (OpenAI <c>pcm</c>, ElevenLabs <c>pcm_24000</c>), else the provider's default, checked when audio arrives.
 /// A configured format a call cannot play (MP3, Opus, AAC, FLAC) fails <see cref="Create"/>.
@@ -85,13 +85,13 @@ internal sealed class TextToSpeechSynthesizer : ISpeechSynthesizer
 
     /// <summary>Builds the call's synthesizer and checks that a call can play the provider's output format.</summary>
     /// <param name="client">The agent's text-to-speech client.</param>
-    /// <param name="config">The agent's <see cref="AgentClientsConfig.TextToSpeech"/>: model, voice, language, format, speed.</param>
+    /// <param name="config">The agent's <see cref="ClientsSettings.TextToSpeech"/>: model, voice, language, format, speed.</param>
     /// <param name="callId">The call.</param>
     /// <param name="logger">Logs fallbacks.</param>
     /// <exception cref="SpeechAudioFormatException">The output format cannot be played on a call.</exception>
     public static TextToSpeechSynthesizer Create(
         ITextToSpeechClient client,
-        TextToSpeechClientConfig? config,
+        TextToSpeechClientSettings? config,
         string callId,
         ILogger? logger = null)
     {

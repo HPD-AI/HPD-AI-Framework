@@ -38,8 +38,8 @@ public sealed class AgentClientSet : IAsyncDisposable
     }
 
     /// <summary>The configuration each resolved family was selected from.</summary>
-    public IReadOnlyDictionary<ProviderClientFamily, ProviderClientConfig> ResolvedConfigs { get; internal init; }
-        = new Dictionary<ProviderClientFamily, ProviderClientConfig>();
+    public IReadOnlyDictionary<ProviderClientFamily, IProviderClientSettings> ResolvedConfigs { get; internal init; }
+        = new Dictionary<ProviderClientFamily, IProviderClientSettings>();
 
     /// <summary>Gets safe identities for the runtime clients that actually won family selection.</summary>
     public IReadOnlyDictionary<ProviderClientFamily, ProviderClientExecutionIdentity> ExecutionIdentities { get; internal init; }
@@ -48,13 +48,13 @@ public sealed class AgentClientSet : IAsyncDisposable
     /// <summary>A set holding exactly <paramref name="chat"/>, which it disposes with itself.</summary>
     internal static AgentClientSet ForChat(
         IChatClient chat,
-        ProviderClientConfig? chatConfig = null,
+        IProviderClientSettings? chatConfig = null,
         ProviderClientExecutionIdentity? executionIdentity = null)
     {
         ArgumentNullException.ThrowIfNull(chat);
         var configs = chatConfig == null
-            ? new Dictionary<ProviderClientFamily, ProviderClientConfig>()
-            : new Dictionary<ProviderClientFamily, ProviderClientConfig>
+            ? new Dictionary<ProviderClientFamily, IProviderClientSettings>()
+            : new Dictionary<ProviderClientFamily, IProviderClientSettings>
             {
                 [ProviderClientFamily.Chat] = chatConfig
             };
@@ -81,7 +81,7 @@ public sealed class AgentClientSet : IAsyncDisposable
     }
 
     /// <summary>Gets the configuration the family was selected from, once the family has been resolved.</summary>
-    public ProviderClientConfig? GetResolvedConfig(ProviderClientFamily family)
+    public IProviderClientSettings? GetResolvedConfig(ProviderClientFamily family)
         => ResolvedConfigs.TryGetValue(family, out var config) ? config : null;
 
     /// <summary>Gets the safe selected-client identity for a family once the family has been resolved.</summary>
@@ -220,7 +220,7 @@ public sealed class AgentClientSet : IAsyncDisposable
         AcquireSelectedFamilyAsync<IHostedFileClient>(ProviderClientFamily.HostedFiles, cancellationToken);
 
     /// <summary>
-    /// Gets the agent's decision client (<see cref="AgentClientsConfig.Decision"/>), or null when it has none.
+    /// Gets the agent's decision client (<see cref="ClientsSettings.Decision"/>), or null when it has none.
     /// </summary>
     /// <remarks>
     /// Named for the client rather than the call, because <see cref="IDecisionClient.GetDecisionAsync"/> is the
@@ -230,7 +230,7 @@ public sealed class AgentClientSet : IAsyncDisposable
         AcquireSelectedFamilyAsync<IDecisionClient>(ProviderClientFamily.Decision, cancellationToken);
 
     /// <summary>
-    /// Gets the agent's fallback model catalog (<see cref="AgentClientsConfig.ModelCatalog"/>), or null when it has
+    /// Gets the agent's fallback model catalog (<see cref="ClientsSettings.ModelCatalog"/>), or null when it has
     /// none.
     /// </summary>
     public ValueTask<IModelCatalogClient?> GetModelCatalogClientAsync(CancellationToken cancellationToken = default) =>
@@ -239,7 +239,7 @@ public sealed class AgentClientSet : IAsyncDisposable
     /// <summary>
     /// Describes the model <paramref name="family"/> uses in this set: what the host declared, what the family's own
     /// provider reports for this connection, what the runtime has observed, and what the fallback catalog
-    /// (<see cref="AgentClientsConfig.ModelCatalog"/>) lists, merged field by field.
+    /// (<see cref="ClientsSettings.ModelCatalog"/>) lists, merged field by field.
     /// </summary>
     /// <param name="family">The family whose model is described.</param>
     /// <param name="modelName">The model, when it differs from the family's resolved model, such as a request's own.</param>
@@ -353,7 +353,7 @@ public sealed class AgentClientSet : IAsyncDisposable
         IReadOnlyList<ModelCatalogDiagnostic> Diagnostics);
 
     /// <summary>
-    /// Gets the agent's voice-activity component (<see cref="AgentClientsConfig.VoiceActivity"/>), or null when it has
+    /// Gets the agent's voice-activity component (<see cref="ClientsSettings.VoiceActivity"/>), or null when it has
     /// none. Its contract belongs to the provider package, so the caller names it.
     /// </summary>
     /// <typeparam name="TComponent">The contract the provider's factory creates.</typeparam>
@@ -366,7 +366,7 @@ public sealed class AgentClientSet : IAsyncDisposable
         AcquireSelectedFamilyAsync<TComponent>(ProviderClientFamily.VoiceActivityDetection, cancellationToken);
 
     /// <summary>
-    /// Gets the agent's end-of-turn component (<see cref="AgentClientsConfig.EndOfTurn"/>), or null when it has none.
+    /// Gets the agent's end-of-turn component (<see cref="ClientsSettings.EndOfTurn"/>), or null when it has none.
     /// Its contract belongs to the provider package, so the caller names it.
     /// </summary>
     /// <typeparam name="TComponent">The contract the provider's factory creates.</typeparam>

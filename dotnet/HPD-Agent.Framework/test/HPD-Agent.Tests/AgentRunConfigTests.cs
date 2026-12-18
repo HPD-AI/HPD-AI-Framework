@@ -47,7 +47,7 @@ public class AgentRunConfigTests
             Temperature = 0.2f
         };
 
-        var runConfig = new ChatClientConfig
+        var runConfig = new ChatClientSettings
         {
             Seed = 42
         };
@@ -64,7 +64,7 @@ public class AgentRunConfigTests
     {
         var runConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new ClientsSettings { Chat = new ChatClientSettings
             {
                 Provider = new ProviderReference
                 {
@@ -87,7 +87,7 @@ public class AgentRunConfigTests
     {
         var runConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new ClientsSettings { Chat = new ChatClientSettings
             {
                 ProviderConfig = new TestProviderConfig()
             } }

@@ -13,7 +13,7 @@ namespace HPD.Agent.Providers.Moonshot;
 /// <remarks>
 /// Generic runtime settings such as model, temperature, top-p, max output tokens,
 /// seed, stop sequences, tools, response format, and reasoning belong on
-/// <see cref="ChatClientConfig"/> or <see cref="ChatOptions"/>.
+/// <see cref="ChatClientSettings"/> or <see cref="ChatOptions"/>.
 /// </remarks>
 public sealed class MoonshotChatRequestOptions : IChatRequestOptions
 {
@@ -38,10 +38,10 @@ public sealed class MoonshotChatRequestOptions : IChatRequestOptions
     /// <summary>
     /// Applies these options to a serializable HPD chat run configuration.
     /// </summary>
-    public void ApplyTo(ChatClientConfig chat)
+    public ChatClientSettings ApplyTo(ChatClientSettings chat)
     {
         ArgumentNullException.ThrowIfNull(chat);
-        chat.ProviderOptions = this;
+        return chat with { ProviderOptions = this };
     }
 
     /// <summary>
@@ -106,8 +106,8 @@ public static class MoonshotChatRequestOptionExtensions
     /// <summary>
     /// Applies Moonshot/Kimi-specific runtime options to a serializable HPD chat run configuration.
     /// </summary>
-    public static ChatClientConfig UseMoonshotChatRequestOptions(
-        this ChatClientConfig chat,
+    public static ChatClientSettings UseMoonshotChatRequestOptions(
+        this ChatClientSettings chat,
         MoonshotChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);

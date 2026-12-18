@@ -46,8 +46,25 @@ public static class Settings
     /// <summary>Returns the table entry with the given wire name, or null.</summary>
     public static SettingsMember<T>? Find<T>(string member) where T : class, ISettings<T>
     {
-        foreach (var entry in T.Members) if (string.Equals(entry.Name, member, StringComparison.Ordinal)) return entry;
+        foreach (var entry in T.Members) if (entry.OnWire && string.Equals(entry.Name, member, StringComparison.Ordinal)) return entry;
         return null;
+    }
+
+    /// <summary>
+    /// Returns a copy with the named members returned to unset (not explicit null): the member reads as its default again and a run layer
+    /// that carries the copy leaves it to the layer beneath. Members are named by property name (<c>nameof(Override)</c>), so a
+    /// <see cref="SettingsLocalAttribute"/> member can be named too.
+    /// </summary>
+    public static T Unset<T>(T settings, params string[] properties) where T : class, ISettings<T>
+    {
+        var result = settings;
+        foreach (var property in properties)
+        {
+            SettingsMember<T>? found = null;
+            foreach (var entry in T.Members) if (string.Equals(entry.PropertyName, property, StringComparison.Ordinal)) { found = entry; break; }
+            result = (found ?? throw new ArgumentException($"'{property}' is not a member of {typeof(T).Name}.", nameof(properties))).Clear(result);
+        }
+        return result;
     }
 
     /// <summary>
@@ -55,6 +72,17 @@ public static class Settings
     /// value by its <see cref="Combine"/> rule; a member it leaves unset keeps the lower value and presence.
     /// </summary>
     public static T Layer<T>(T lower, T higher, string path = "settings", string lowerLayer = "the lower layer", string higherLayer = "the higher layer")
+        where T : class, ISettings<T>
+    {
+        if (higher is ISettingsLayering<T> layering && layering.LayerOver(lower, path) is { } replaced) return replaced;
+        return LayerMembers(lower, higher, path, lowerLayer, higherLayer);
+    }
+
+    /// <summary>
+    /// Layers member by member only, without asking <see cref="ISettingsLayering{TSelf}"/>: each member the higher layer sets is combined with
+    /// the lower value by its rule. For code that has already decided the two layers belong together (provider resolution).
+    /// </summary>
+    public static T LayerMembers<T>(T lower, T higher, string path = "settings", string lowerLayer = "the lower layer", string higherLayer = "the higher layer")
         where T : class, ISettings<T>
     {
         var result = lower;
@@ -245,7 +273,7 @@ public static class Settings
         writer.WriteStartObject();
         foreach (var member in T.Members)
         {
-            if (!member.IsSet(settings)) continue;
+            if (!member.OnWire || !member.IsSet(settings)) continue;
             writer.WritePropertyName(member.Name);
             member.Write(settings, writer);
         }
@@ -265,7 +293,7 @@ public static class Settings
     public static JsonObject JsonSchema<T>() where T : class, ISettings<T>
     {
         var properties = new JsonObject();
-        foreach (var member in T.Members) properties[member.Name] = member.SchemaWithFlags();
+        foreach (var member in T.Members) if (member.OnWire) properties[member.Name] = member.SchemaWithFlags();
         return new JsonObject { ["type"] = "object", ["properties"] = properties, ["additionalProperties"] = false };
     }
 
@@ -273,7 +301,7 @@ public static class Settings
     internal static JsonObject ValueSchema<T>() where T : class, ISettings<T>
     {
         var properties = new JsonObject();
-        foreach (var member in T.Members) properties[member.Name] = member.PlainSchema();
+        foreach (var member in T.Members) if (member.OnWire) properties[member.Name] = member.PlainSchema();
         return new JsonObject { ["type"] = "object", ["properties"] = properties, ["additionalProperties"] = false };
     }
 
@@ -289,7 +317,7 @@ public static class Settings
     private static SettingsDescription Describe<T>(JsonObject schema) where T : class, ISettings<T>
     {
         var whole = new Dictionary<string, Type>(StringComparer.Ordinal);
-        foreach (var member in T.Members) if (!member.IsGroup && member.WholeValueType is { } type) whole[member.Name] = type;   // a group is described in place, run flags and all
+        foreach (var member in T.Members) member.CollectWholeValues("", whole);   // a group is described in place, run flags and all; the whole values inside it are keyed by dotted path
         return new SettingsDescription(typeof(T), schema, whole);
     }
 

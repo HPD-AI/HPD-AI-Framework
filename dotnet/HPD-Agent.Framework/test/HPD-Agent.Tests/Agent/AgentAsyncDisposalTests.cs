@@ -61,9 +61,9 @@ public sealed class AgentAsyncDisposalTests
         var config = new AgentConfig
         {
             Name = "stop-cancellation-test",
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Override = ClientOverride<IChatClient>.Borrow(
                         client,

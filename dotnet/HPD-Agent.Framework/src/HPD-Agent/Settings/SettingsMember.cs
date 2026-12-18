@@ -31,6 +31,12 @@ public abstract class SettingsMember<T> where T : class
     public bool Nullable { get; }
 
     /// <summary>
+    /// Gets whether the member is part of the wire format. A <see cref="SettingsLocalAttribute"/> member is tracked and layered but is never read,
+    /// written, described in the schema or named by a reset pointer.
+    /// </summary>
+    public virtual bool OnWire => true;
+
+    /// <summary>
     /// Gets the nested record type when the member holds a whole value (a <see cref="SettingsValueAttribute"/> record or a JSON value) or a nested
     /// settings group; otherwise null. A schema exporter uses it to name the nested schema.
     /// </summary>
@@ -55,6 +61,12 @@ public abstract class SettingsMember<T> where T : class
     internal abstract int ValueHash(T settings);
     internal abstract JsonObject Schema();
 
+    /// <summary>Adds the whole-value records this member holds, keyed by dotted wire path; a nested group contributes the ones inside it.</summary>
+    internal virtual void CollectWholeValues(string prefix, IDictionary<string, Type> into)
+    {
+        if (OnWire && !IsGroup && WholeValueType is { } type) into[prefix + Name] = type;
+    }
+
     // Path-addressed operations. A reset pointer names a member by wire names ("turn", "completeSilence"); a leaf member answers only for the
     // last segment, a group descends. segments[index] is this member's own name.
     internal virtual ResetCheck CheckReset(string[] segments, int index, out string leafPath)
@@ -73,11 +85,13 @@ public abstract class SettingsMember<T> where T : class
 
     internal virtual void CollectSet(T value, string prefix, ICollection<string> into)
     {
-        if (IsSet(value)) into.Add(prefix + Name);
+        if (OnWire && IsSet(value)) into.Add(prefix + Name);
     }
 
     internal virtual void CollectLeaves(string prefix, ICollection<SettingsLeaf> into)
-        => into.Add(new SettingsLeaf(prefix + Name, Combine != Combine.Replace, RunSettable));
+    {
+        if (OnWire) into.Add(new SettingsLeaf(prefix + Name, Combine != Combine.Replace, RunSettable));
+    }
 
     internal virtual void ValidateRun(T layer, string path)
     {
@@ -158,6 +172,14 @@ public static class SettingsMember
             }
         };
 
+    /// <summary>
+    /// An entry for a <see cref="SettingsLocalAttribute"/> member: a live object or out-of-band payload of any type that is tracked and combined
+    /// by replacement but is not part of the wire format.
+    /// </summary>
+    public static SettingsMember<T> Local<T, V>(string name, string property, bool run, ulong bit, bool nullable,
+        Func<T, V> get, Func<T, V, T> set, Func<T, T> clear, Func<T, bool> isSet) where T : class
+        => new LocalMember<T, V>(name, property, run, nullable, get, set, clear, isSet);
+
     /// <summary>A nested settings group (an <see cref="AgentConfigAttribute"/> record held by a member), layered member by member.</summary>
     public static SettingsMember<T> Group<T, G>(string name, string property, bool run, Func<T, G> get, Func<T, G, T> set)
         where T : class where G : class, ISettings<G>, new()
@@ -226,6 +248,11 @@ public static class SettingsMember
                 ? _set(value, new G())
                 : _set(value, Settings.Find<G>(segments[index + 1])!.ClearAt(_get(value), segments, index + 1));
 
+        internal override void CollectWholeValues(string prefix, IDictionary<string, Type> into)
+        {
+            foreach (var member in G.Members) member.CollectWholeValues(prefix + Name + ".", into);
+        }
+
         internal override void CollectSet(T value, string prefix, ICollection<string> into)
         {
             foreach (var member in G.Members) member.CollectSet(_get(value), prefix + Name + ".", into);
@@ -237,6 +264,30 @@ public static class SettingsMember
         }
 
         internal override void ValidateRun(T layer, string path) => Settings.ValidateRun(_get(layer), path + "." + Name);
+    }
+
+    private sealed class LocalMember<T, V> : SettingsMember<T> where T : class
+    {
+        private readonly Func<T, V> _get; private readonly Func<T, V, T> _set; private readonly Func<T, T> _clear; private readonly Func<T, bool> _isSet;
+
+        public LocalMember(string name, string property, bool run, bool nullable, Func<T, V> get, Func<T, V, T> set, Func<T, T> clear, Func<T, bool> isSet)
+            : base(name, property, run, Combine.Replace, nullable)
+        { _get = get; _set = set; _clear = clear; _isSet = isSet; }
+
+        public override Type? WholeValueType => null;
+        public override bool OnWire => false;
+        public override bool IsSet(T settings) => _isSet(settings);
+        internal override T Clear(T target) => _clear(target);
+        internal override T CopyFrom(T target, T source) => _set(target, _get(source));
+        internal override T SetNull(T target) => _set(target, default!);
+        internal override T Merge(T lower, T higher, string path, string lowerLayer, string higherLayer) => _set(lower, _get(higher));
+        internal override T ReadInto(T target, JsonElement json, string path, bool run)
+            => throw Settings.Error("override_unknown_member", path, $"{path} is not a known setting; it is set in code and is not part of the wire format.");
+        internal override void Write(T settings, Utf8JsonWriter writer) { }
+        internal override bool ValueEquals(T a, T b) => EqualityComparer<V>.Default.Equals(_get(a), _get(b));
+        internal override int ValueHash(T settings) => _get(settings) is { } value ? EqualityComparer<V>.Default.GetHashCode(value) : 0;
+        internal override JsonObject Schema() => new();
+        internal override ResetCheck CheckReset(string[] segments, int index, out string leafPath) { leafPath = Name; return ResetCheck.Unknown; }
     }
 
     private sealed class TypedMember<T, V> : SettingsMember<T> where T : class

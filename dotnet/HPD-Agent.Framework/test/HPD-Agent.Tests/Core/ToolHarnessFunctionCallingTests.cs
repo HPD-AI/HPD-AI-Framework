@@ -116,9 +116,9 @@ public sealed class ToolHarnessFunctionCallingTests
         {
             Name = "FunctionValidationAgent",
             MaxAgenticIterations = 10,
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new ProviderReference { Key = "test" },
                     ModelName = "test-model"

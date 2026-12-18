@@ -22,7 +22,7 @@ public static class AgentConfigExtensions
         if (string.IsNullOrWhiteSpace(model))
             throw new ArgumentException("Model is required for OpenAI provider.", nameof(model));
 
-        var chatConfig = new ChatClientConfig
+        var chatConfig = new ChatClientSettings
         {
             Provider = new ProviderReference
             {
@@ -35,7 +35,7 @@ public static class AgentConfigExtensions
 
         var providerConfig = new OpenAIProviderConfig();
         configure?.Invoke(providerConfig);
-        chatConfig.ProviderConfig = providerConfig;
+        chatConfig = chatConfig with { ProviderConfig = providerConfig };
 
         config.SetChatClientConfig(chatConfig);
 
@@ -76,7 +76,7 @@ public static class AgentConfigExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
 
-        config.SetChatClientConfig(new ChatClientConfig
+        config.SetChatClientConfig(new ChatClientSettings
         {
             Provider = new ProviderReference
             {
@@ -113,7 +113,7 @@ public static class AgentConfigExtensions
         if (string.IsNullOrWhiteSpace(model))
             throw new ArgumentException("Model is required for Azure OpenAI provider.", nameof(model));
 
-        var chatConfig = new ChatClientConfig
+        var chatConfig = new ChatClientSettings
         {
             Provider = new ProviderReference
             {
@@ -127,7 +127,7 @@ public static class AgentConfigExtensions
 
         var providerConfig = new AzureOpenAIProviderConfig();
         configure?.Invoke(providerConfig);
-        chatConfig.ProviderConfig = providerConfig;
+        chatConfig = chatConfig with { ProviderConfig = providerConfig };
 
         config.SetChatClientConfig(chatConfig);
 

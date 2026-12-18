@@ -29,7 +29,7 @@ public static class AgentConfigExtensions
 
         config.SetClientConfig(
             ProviderClientFamily.EndOfTurnDetection,
-            new EndOfTurnClientConfig
+            new EndOfTurnClientSettings
             {
                 Provider = new ProviderReference
                 {

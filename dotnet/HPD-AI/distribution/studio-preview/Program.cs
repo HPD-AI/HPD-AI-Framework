@@ -65,9 +65,9 @@ internal static class Preview
     {
         Name = name,
         SystemInstructions = instructions,
-        Clients = new AgentClientsConfig
+        Clients = new ClientsSettings
         {
-            Chat = new ChatClientConfig { Provider = new ProviderReference { Key = "openrouter" }, ModelName = "openai/gpt-5.4-mini" },
+            Chat = new ChatClientSettings { Provider = new ProviderReference { Key = "openrouter" }, ModelName = "openai/gpt-5.4-mini" },
         },
     };
 

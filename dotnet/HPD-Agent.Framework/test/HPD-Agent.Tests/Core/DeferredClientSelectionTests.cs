@@ -11,7 +11,7 @@ public sealed class DeferredClientSelectionTests
     public async Task OpenAIMissingModel_ReturnsStructuredProviderIssue()
     {
         var definition = new AgentConfig().WithOpenAI("placeholder");
-        definition.Clients.Chat!.ModelName = null;
+        definition.Clients = definition.Clients with { Chat = definition.Clients.Chat with { ModelName = null } };
         await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
             .AddAgent(definition.Name, definition)
@@ -80,7 +80,7 @@ public sealed class DeferredClientSelectionTests
     [Fact]
     public async Task UnknownProvider_IsRefusedAtBuild_AndARunSelectingItReturnsTheRegistrationDiagnostic()
     {
-        var unknown = new ChatClientConfig
+        var unknown = new ChatClientSettings
         {
             Provider = new ProviderReference { Key = "not-installed" },
             ModelName = "test-model"
@@ -88,7 +88,7 @@ public sealed class DeferredClientSelectionTests
         var definition = new AgentConfig
         {
             Name = "unknown-provider",
-            Clients = new AgentClientsConfig { Chat = unknown }
+            Clients = new ClientsSettings { Chat = unknown }
         };
 
         // A definition is checked against the runtime's composition when it is registered.
@@ -105,7 +105,7 @@ public sealed class DeferredClientSelectionTests
             .AddAgent("HPD-Agent", new AgentConfig())
             .BuildAsync();
         var exception = await Assert.ThrowsAsync<ClientSetupException>(async () => await agent.RunAsync(
-            "hello", runConfig: new AgentRunConfig { Clients = new AgentClientsConfig { Chat = unknown } }));
+            "hello", runConfig: new AgentRunConfig { Clients = new ClientsSettings { Chat = unknown } }));
 
         Assert.Equal("provider.not_registered", exception.Diagnostic.Code);
         Assert.Equal("not-installed", exception.Diagnostic.ProviderKey);
@@ -125,9 +125,9 @@ public sealed class DeferredClientSelectionTests
 
         var result = await agent.RunAsync("hello", runConfig: new AgentRunConfig
         {
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat")
                 }

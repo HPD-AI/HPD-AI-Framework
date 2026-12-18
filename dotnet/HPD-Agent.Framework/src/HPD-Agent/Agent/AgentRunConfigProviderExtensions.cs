@@ -48,15 +48,17 @@ public static class AgentRunConfigProviderExtensions
                 nameof(authentication));
         }
 
-        runConfig.Clients ??= new AgentClientsConfig();
-        runConfig.Clients.Chat = new ChatClientConfig
+        runConfig.Clients = (runConfig.Clients ?? new ClientsSettings()) with
         {
-            Provider = new ProviderReference
+            Chat = new ChatClientSettings
             {
-                Key = providerKey,
-                Authentication = authentication
-            },
-            ModelName = modelName
+                Provider = new ProviderReference
+                {
+                    Key = providerKey,
+                    Authentication = authentication
+                },
+                ModelName = modelName
+            }
         };
         return runConfig;
     }

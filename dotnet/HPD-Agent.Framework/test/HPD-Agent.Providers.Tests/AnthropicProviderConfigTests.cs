@@ -59,7 +59,7 @@ public class AnthropicProviderConfigTests
                 opts.ThinkingBudgetTokens = 4096;
             });
 
-        var chatConfig = config.EnsureChatClientConfig();
+        var chatConfig = config.Clients.Chat;
 
         chatConfig.Should().NotBeNull();
         var providerOptions = chatConfig!.ProviderOptions.Should().BeOfType<AnthropicChatRequestOptions>().Subject;

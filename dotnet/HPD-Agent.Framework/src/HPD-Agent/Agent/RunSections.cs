@@ -85,8 +85,12 @@ internal static class RunSections
     internal static RunSection<CollapsingSettings> Collapsing { get; } =
         new("collapsing", static run => run.Collapsing, static (run, value) => run.Collapsing = value);
 
+    /// <summary>The provider client families; each family is a nested group, so <c>/clients/chat/temperature</c> and <c>/clients/chat</c> are reset pointers.</summary>
+    internal static RunSection<ClientsSettings> Clients { get; } =
+        new("clients", static run => run.Clients, static (run, value) => run.Clients = value ?? new ClientsSettings());
+
     /// <summary>Every registered section, looked up by name. A later setting adds one entry here.</summary>
-    internal static IReadOnlyList<RunSection> All { get; } = [ToolOutputs, Voice, Compaction, Collapsing];
+    internal static IReadOnlyList<RunSection> All { get; } = [ToolOutputs, Voice, Compaction, Collapsing, Clients];
 
     /// <summary>Splits absolute reset pointers by section; an unregistered first segment is an <c>override_reset_unknown</c> error.</summary>
     internal static Dictionary<string, ImmutableArray<string>> Split(IEnumerable<string>? resets)

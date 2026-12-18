@@ -21,7 +21,7 @@ public sealed class ThreadSetObservationTests : IDisposable
             {
                 Name = "Support Parent",
                 MaxAgenticIterations = 5,
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             }.WithToolHarness<CatalogTestHarness>())
             .BuildAsync();
 

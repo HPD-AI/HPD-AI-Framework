@@ -40,9 +40,9 @@ var profileConfig = new AgentConfig
         {
             ProviderKey = "provider",
             BackendKey = "platform",
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig
+                Chat = new ChatClientSettings
                 {
                     Provider = new ProviderReference
                     {

@@ -314,12 +314,12 @@ public sealed class SkillHotReloadTests
         var config = new AgentConfig
         {
             Name = "skill-event-test",
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" }, ModelName = "test-model" }
+                Chat = new ChatClientSettings { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" }, ModelName = "test-model" }
             }
         };
-        config.Clients.Chat!.Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat");
+        config.Clients = config.Clients with { Chat = config.Clients.Chat with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") } };
         var agent = await new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(client))
             .WithHostAutoApproval()
@@ -374,12 +374,12 @@ public sealed class SkillHotReloadTests
         var config = new AgentConfig
         {
             Name = "script-event-test",
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" }, ModelName = "test-model" }
+                Chat = new ChatClientSettings { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" }, ModelName = "test-model" }
             }
         };
-        config.Clients.Chat!.Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat");
+        config.Clients = config.Clients with { Chat = config.Clients.Chat with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") } };
         var agent = await new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(client))
             .WithServiceProvider(services)
@@ -422,12 +422,12 @@ public sealed class SkillHotReloadTests
         var config = new AgentConfig
         {
             Name = "leased-epoch-test",
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" }, ModelName = "test-model" }
+                Chat = new ChatClientSettings { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" }, ModelName = "test-model" }
             }
         };
-        config.Clients.Chat!.Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat");
+        config.Clients = config.Clients with { Chat = config.Clients.Chat with { Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") } };
         var agent = await new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(client))
             .WithHostAutoApproval()

@@ -196,7 +196,7 @@ public sealed class TurnInputsTests
             .AddAgent("turn-inputs", new AgentConfig
             {
                 Name = "turn-inputs",
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             })
             .BuildAsync();
 

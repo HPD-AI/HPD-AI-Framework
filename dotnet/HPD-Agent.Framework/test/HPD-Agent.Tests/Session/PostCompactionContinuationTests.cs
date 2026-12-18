@@ -20,7 +20,7 @@ public sealed class PostCompactionContinuationTests
             .AddAgent(name, new AgentConfig
         {
             Name = name, Compaction = new CompactionSettings(),
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig() }
+            Clients = new ClientsSettings { Chat = new ChatClientSettings() }
         }
                 .WithChatClient(client))
             .BuildAsync();

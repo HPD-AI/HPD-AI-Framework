@@ -14,7 +14,7 @@ namespace HPD.Agent.Voice.Pipeline.Turns;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A configured <see cref="AgentClientsConfig.VoiceActivity"/> or <see cref="AgentClientsConfig.EndOfTurn"/> is resolved
+/// A configured <see cref="ClientsSettings.VoiceActivity"/> or <see cref="ClientsSettings.EndOfTurn"/> is resolved
 /// with <see cref="AgentClientSet.GetVoiceActivityAsync{TComponent}"/> and
 /// <see cref="AgentClientSet.GetEndOfTurnAsync{TComponent}"/> for the RealtimeMedia contracts,
 /// <see cref="IVoiceActivityDetector"/> (16 kHz) and <see cref="IEndOfTurnDetector"/>: the Silero provider

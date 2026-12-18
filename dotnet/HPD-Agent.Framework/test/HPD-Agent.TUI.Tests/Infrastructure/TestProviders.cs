@@ -15,7 +15,7 @@ internal static class TestProviders
             [])
     ]);
 
-    internal static ChatClientConfig Chat() => new()
+    internal static ChatClientSettings Chat() => new()
     {
         Provider = new ProviderReference { Key = "test" },
         ModelName = "test-model"

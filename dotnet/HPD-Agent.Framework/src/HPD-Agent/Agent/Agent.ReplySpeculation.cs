@@ -90,7 +90,7 @@ internal sealed partial class Agent
     private ChatOptions? ResolveTurnChatOptions(AgentRunConfig? runConfig)
     {
         var baseDefaultOptions =
-            (Config?.ResolveClientConfig(ProviderClientFamily.Chat) as ChatClientConfig)?.ToMicrosoftChatOptions();
+            (Config?.ResolveClientConfig(ProviderClientFamily.Chat) as ChatClientSettings)?.ToMicrosoftChatOptions();
         var chatOptions = runConfig?.Clients.Chat?.MergeWith(baseDefaultOptions) ?? baseDefaultOptions;
         return ApplySystemInstructionOverrides(chatOptions, runConfig);
     }

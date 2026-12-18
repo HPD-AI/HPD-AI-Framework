@@ -101,9 +101,9 @@ public class ContentLifecycleMiddlewareTests
         var runConfig = new AgentRunConfig
         {
             UploadStrategy = UploadStrategy.Hosted,
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                HostedFiles = new HostedFilesClientConfig
+                HostedFiles = new HostedFilesClientSettings
                 {
                     Override = ClientOverride<IHostedFileClient>.Borrow(
                         hostedClient,
@@ -162,9 +162,9 @@ public class ContentLifecycleMiddlewareTests
             new AgentRunConfig { UploadStrategy = UploadStrategy.Hosted },
             new AgentClientSet
             {
-                ResolvedConfigs = new Dictionary<ProviderClientFamily, ProviderClientConfig>
+                ResolvedConfigs = new Dictionary<ProviderClientFamily, IProviderClientSettings>
                 {
-                    [ProviderClientFamily.HostedFiles] = new HostedFilesClientConfig
+                    [ProviderClientFamily.HostedFiles] = new HostedFilesClientSettings
                     {
                         Scope = "project-7",
                         Purpose = "vision",

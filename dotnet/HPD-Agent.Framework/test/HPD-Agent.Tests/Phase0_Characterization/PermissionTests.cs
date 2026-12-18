@@ -20,10 +20,9 @@ public class PermissionTests : AgentTestBase
     private AgentRuntime CreateAgentWithPermissions(FakeChatClient client, params AIFunction[] tools)
     {
         var config = DefaultConfig();
-        config.EnsureChatClientConfig();
-        config.EnsureChatClientConfig().Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" };
-        config.EnsureChatClientConfig().ModelName = "test-model";
-        config.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat");
+        config.UpdateChatClientConfig(c => c with { Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" } });
+        config.UpdateChatClientConfig(c => c with { ModelName = "test-model" });
+        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat") });
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(client));
         builder.Functions.AddRange(tools);

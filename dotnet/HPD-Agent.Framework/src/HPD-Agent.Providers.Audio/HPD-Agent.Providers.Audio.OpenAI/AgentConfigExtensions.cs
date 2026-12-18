@@ -19,7 +19,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
 
-        var clientConfig = new SpeechToTextClientConfig
+        var clientConfig = new SpeechToTextClientSettings
         {
             Provider = new ProviderReference
             {
@@ -29,13 +29,13 @@ public static class AgentConfigExtensions
             ModelName = model
         };
 
-        config.SetClientConfig(ProviderClientFamily.SpeechToText, clientConfig);
         if (configure is not null)
         {
             var providerOptions = new OpenAISttOptions();
             configure(providerOptions);
-            clientConfig.ProviderOptions = providerOptions;
+            clientConfig = clientConfig with { ProviderOptions = providerOptions };
         }
+        config.SetClientConfig(ProviderClientFamily.SpeechToText, clientConfig);
 
         return config;
     }
@@ -54,7 +54,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
 
-        var clientConfig = new TextToSpeechClientConfig
+        var clientConfig = new TextToSpeechClientSettings
         {
             Provider = new ProviderReference
             {
@@ -88,7 +88,7 @@ public static class AgentConfigExtensions
         var providerConfig = new OpenAIRealtimeConfig();
         configure?.Invoke(providerConfig);
 
-        var clientConfig = new RealtimeClientConfig
+        var clientConfig = new RealtimeClientSettings
         {
             Provider = new ProviderReference
             {
@@ -98,8 +98,8 @@ public static class AgentConfigExtensions
             ModelName = model
         };
 
+        clientConfig = clientConfig with { ProviderConfig = providerConfig };
         config.SetClientConfig(ProviderClientFamily.Realtime, clientConfig);
-        clientConfig.ProviderConfig = providerConfig;
 
         return config;
     }

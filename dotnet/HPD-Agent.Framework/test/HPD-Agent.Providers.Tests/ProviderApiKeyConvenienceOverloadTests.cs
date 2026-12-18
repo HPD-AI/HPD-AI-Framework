@@ -20,7 +20,7 @@ public sealed class ProviderApiKeyConvenienceOverloadTests
         var config = HPD.Agent.Providers.OpenAI.AgentConfigExtensions.WithOpenAICodex(
             new AgentConfig(), "gpt-5-codex", "personal", "desktop");
 
-        var chat = Assert.IsType<ChatClientConfig>(config.Clients.Chat);
+        var chat = Assert.IsType<ChatClientSettings>(config.Clients.Chat);
         var provider = Assert.IsType<ProviderReference>(chat.Provider);
         Assert.Equal("openai", provider.Key);
         Assert.Equal("codex", provider.Backend);
@@ -108,7 +108,7 @@ public sealed class ProviderApiKeyConvenienceOverloadTests
         var runConfig = new AgentRunConfig()
             .WithProvider("custom-provider", "custom-model");
 
-        var chat = Assert.IsType<ChatClientConfig>(runConfig.Clients.Chat);
+        var chat = Assert.IsType<ChatClientSettings>(runConfig.Clients.Chat);
         var selection = Assert.IsType<ProviderReference>(chat.Provider);
         Assert.Equal("custom-provider", selection.Key);
         var authentication = Assert.IsType<ApiKeyProviderAuthentication>(selection.Authentication);

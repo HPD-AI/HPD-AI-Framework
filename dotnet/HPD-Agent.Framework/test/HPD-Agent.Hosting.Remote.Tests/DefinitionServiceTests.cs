@@ -14,7 +14,7 @@ public sealed class DefinitionServiceTests : IClassFixture<RemoteServerFixture>
     private static AgentConfig Config(string name) => new()
     {
         Name = name,
-        Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+        Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
     };
 
     [Fact]
@@ -84,9 +84,9 @@ public sealed class DefinitionServiceTests : IClassFixture<RemoteServerFixture>
         var bad = new AgentConfig
         {
             Name = "bad",
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
-                Chat = new ChatClientConfig { Provider = new HPD.Agent.Providers.ProviderReference { Key = "no-such-provider" }, ModelName = "m" }
+                Chat = new ChatClientSettings { Provider = new HPD.Agent.Providers.ProviderReference { Key = "no-such-provider" }, ModelName = "m" }
             }
         };
 

@@ -15,7 +15,7 @@ public sealed class AgentExecutionsTests
         await agent.Agents.CreateAsync("planner", new AgentConfig
         {
             Name = "Planner",
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
         });
         var thread = (await agent.CreateSessionAsync()).Key;
 
@@ -39,7 +39,7 @@ public sealed class AgentExecutionsTests
         await agent.Agents.CreateAsync("planner", new AgentConfig
         {
             Name = "Planner",
-            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+            Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
         });
         var first = (await agent.CreateSessionAsync()).Key;
         var second = (await agent.CreateSessionAsync()).Key;
@@ -186,7 +186,7 @@ public sealed class AgentExecutionsTests
             .AddAgent("executions", new AgentConfig
             {
                 Name = "executions",
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             })
             .BuildAsync();
 

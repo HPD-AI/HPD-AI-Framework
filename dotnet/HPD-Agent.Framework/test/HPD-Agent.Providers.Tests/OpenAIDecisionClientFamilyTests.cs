@@ -12,11 +12,11 @@ public sealed class OpenAIDecisionClientFamilyTests
     {
         var config = HPD.Agent.Providers.OpenAI.AgentConfigExtensions.WithOpenAI(
             new AgentConfig { Name = "decider" }, "gpt-5", "openai-test-key");
-        config.Clients.Decision = new DecisionClientConfig
+        config.Clients = config.Clients with { Decision = new DecisionClientSettings
         {
             Provider = config.Clients.Chat!.Provider,
             ModelName = "decision-model"
-        };
+        } };
 
         await using var runtime = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent.Providers.Tests")
@@ -39,7 +39,7 @@ public sealed class OpenAIDecisionClientFamilyTests
     {
         var config = HPD.Agent.Providers.OpenAI.AgentConfigExtensions.WithOpenAI(
             new AgentConfig { Name = "decider" }, "gpt-5", "openai-test-key");
-        config.Clients.Decision = new DecisionClientConfig { Provider = config.Clients.Chat!.Provider };
+        config.Clients = config.Clients with { Decision = new DecisionClientSettings { Provider = config.Clients.Chat!.Provider } };
 
         var failure = await Record.ExceptionAsync(async () =>
         {

@@ -124,7 +124,7 @@ public sealed class ConfigSectionDefaultsTests
         Assert.Empty(failures);
         Assert.Contains(typeof(VoiceSettings), compared);
         Assert.Contains(typeof(VoiceTurnSettings), compared);
-        Assert.Contains(typeof(AgentClientsConfig), compared);
+        Assert.Contains(typeof(ClientsSettings), compared);
         Assert.Contains(typeof(ToolOutputSettings), compared);
         Assert.True(compared.Count > 20, $"only {compared.Count} section types were compared");
     }

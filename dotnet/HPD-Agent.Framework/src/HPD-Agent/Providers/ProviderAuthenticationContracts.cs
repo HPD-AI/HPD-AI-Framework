@@ -116,7 +116,8 @@ public sealed record ExplicitApiKeyProviderAuthentication : ProviderAuthenticati
     }
 }
 
-/// <summary>A portable authoring reference to a provider, backend, and authentication mechanism.</summary>
+/// <summary>A portable authoring reference to a provider, backend, and authentication mechanism. A settings member that holds it is read and written as one JSON value.</summary>
+[SettingsJson]
 public sealed record ProviderReference
 {
     /// <summary>Gets the provider package identity.</summary>
@@ -361,7 +362,7 @@ public sealed record AgentProviderBackendProfile
     public required string BackendKey { get; init; }
 
     /// <summary>Gets the family configuration baselines for this provider/backend.</summary>
-    public required AgentClientsConfig Clients { get; init; }
+    public required ClientsSettings Clients { get; init; }
 }
 
 /// <summary>The explicit provider/backend default for one client family.</summary>

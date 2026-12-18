@@ -243,7 +243,7 @@ public sealed class RuntimeThreadConcurrencyTests
     private static AgentConfig Config(string name) => new()
     {
         Name = name,
-        Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+        Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
     };
 
     private static Task<AgentRuntime> BuildAsync(IChatClient client) =>
@@ -252,7 +252,7 @@ public sealed class RuntimeThreadConcurrencyTests
             .AddAgent("concurrency", new AgentConfig
             {
                 Name = "concurrency",
-                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+                Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
             })
             .BuildAsync();
 

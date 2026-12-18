@@ -238,7 +238,7 @@ public sealed class AgentConfigMethodsTests
     public async Task ImageHandling_IsDerivedFromTheDefinition_WithItsProcessLocalStrategy()
     {
         var strategy = new PassThroughImageStrategy();
-        var config = new AgentConfig { Name = "vision", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } }
+        var config = new AgentConfig { Name = "vision", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } }
             .WithImageHandling(strategy);
 
         Assert.Same(strategy, config.ImageHandling!.Strategy);
@@ -291,9 +291,9 @@ public sealed class AgentConfigMethodsTests
     public async Task ALoadedDefinitionAndAMethodBuiltDefinition_GetTheSameImpliedParts()
     {
         var fromYaml = PlannerFromYaml();
-        fromYaml.Clients.Chat = TestChatProviderComposition.Chat();
+        fromYaml.Clients = fromYaml.Clients with { Chat = TestChatProviderComposition.Chat() };
         var fromMethods = PlannerFromMethods();
-        fromMethods.Clients.Chat = TestChatProviderComposition.Chat();
+        fromMethods.Clients = fromMethods.Clients with { Chat = TestChatProviderComposition.Chat() };
 
         await using var loaded = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
@@ -322,12 +322,12 @@ public sealed class AgentConfigMethodsTests
         client.EnqueueTextResponse("code");
         await using var root = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
-            .AddAgent("root", new AgentConfig { Name = "root", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } })
+            .AddAgent("root", new AgentConfig { Name = "root", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } })
             .BuildAsync();
         var stored = PlannerFromYaml();
-        stored.Clients.Chat = TestChatProviderComposition.Chat();
+        stored.Clients = stored.Clients with { Chat = TestChatProviderComposition.Chat() };
         var code = PlannerFromMethods();
-        code.Clients.Chat = TestChatProviderComposition.Chat();
+        code.Clients = code.Clients with { Chat = TestChatProviderComposition.Chat() };
         await root.Agents.CreateAsync("stored-planner", stored);
         root.Catalog.RegisterCode("code-planner", code, "test");
 

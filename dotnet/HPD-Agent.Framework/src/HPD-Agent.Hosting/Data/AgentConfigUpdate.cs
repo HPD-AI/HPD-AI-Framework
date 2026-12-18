@@ -25,7 +25,7 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AgentOperationRetentionPolicy OperationRetention { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public AgentClientsConfig Clients { get; init; } = null!;
+    public ClientsSettings Clients { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<AgentProviderBackendProfile> ProviderProfiles { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

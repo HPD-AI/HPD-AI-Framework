@@ -917,7 +917,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
                 "Hello.",
                 runConfig: new AgentRunConfig
                 {
-                    Clients = new AgentClientsConfig { Transport = AgentModelTransportMode.Realtime }
+                    Clients = new ClientsSettings { Transport = AgentModelTransportMode.Realtime }
                 },
                 cancellationToken: TestCancellationToken);
         }
@@ -944,7 +944,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
                 "Hello.",
                 runConfig: new AgentRunConfig
                 {
-                    Clients = new AgentClientsConfig { Transport = AgentModelTransportMode.Chat }
+                    Clients = new ClientsSettings { Transport = AgentModelTransportMode.Chat }
                 },
                 cancellationToken: TestCancellationToken);
             Assert.Equal("From chat.", result.Text);
@@ -1079,10 +1079,10 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
         var chat = new FakeChatClient();
         var definition = new AgentConfig { Name = "transport-agent" }
             .WithTransport(AgentModelTransportMode.Realtime);
-        definition.Clients.Chat = new ChatClientConfig
+        definition.Clients = definition.Clients with { Chat = new ChatClientSettings
         {
             Override = ClientOverride<IChatClient>.Borrow(chat, "test", "local", "test.chat")
-        };
+        } };
         var (runtime, _) = await CreateTransportRuntimeAsync(definition, runtimeDefault: null);
         var events = new List<MessageTurnErrorEvent>();
         using var subscription = runtime.Subscribe<MessageTurnErrorEvent>(events.Add);
@@ -1116,17 +1116,17 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
         var config = new AgentConfig { Name = "transport-agent" };
         if (chat is not null)
         {
-            config.Clients.Chat = new ChatClientConfig
+            config.Clients = config.Clients with { Chat = new ChatClientSettings
             {
                 Override = ClientOverride<IChatClient>.Borrow(chat, "test", "local", "test.chat")
-            };
+            } };
         }
 
-        config.Clients.Realtime = new RealtimeClientConfig
+        config.Clients = config.Clients with { Realtime = new RealtimeClientSettings
         {
             Override = ClientOverride<IRealtimeClient>.Borrow(
                 new FakeRealtimeClient(session), "test", "local", "test.realtime")
-        };
+        } };
         return config;
     }
 
@@ -1156,10 +1156,10 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
         TranscriptionOptions? realtimeTranscriptionOptions = null)
         => new()
         {
-            Clients = new AgentClientsConfig
+            Clients = new ClientsSettings
             {
                 Transport = AgentModelTransportMode.Realtime,
-                Realtime = new RealtimeClientConfig
+                Realtime = new RealtimeClientSettings
                 {
                     Override = ClientOverride<IRealtimeClient>.Borrow(
                         new FakeRealtimeClient(session),
@@ -1168,7 +1168,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
                         "test.realtime"),
                     Transcription = realtimeTranscriptionOptions is null
                         ? null
-                        : new RealtimeTranscriptionRunConfig
+                        : new RealtimeTranscriptionSettings
                         {
                             ModelName = realtimeTranscriptionOptions.ModelId,
                             SpeechLanguage = realtimeTranscriptionOptions.SpeechLanguage,

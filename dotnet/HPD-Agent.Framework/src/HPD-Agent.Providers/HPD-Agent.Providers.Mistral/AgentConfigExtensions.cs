@@ -53,7 +53,7 @@ public static class AgentConfigExtensions
             throw new ArgumentException("Model is required for Mistral provider.", nameof(model));
 
         // Build provider config
-        var chatConfig = new ChatClientConfig
+        var chatConfig = new ChatClientSettings
         {
             Provider = new ProviderReference
             {
@@ -79,8 +79,7 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(options);
 
-        var chatConfig = config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
+        config.UpdateChatClientConfig(chat => options.ApplyTo(chat));
         return config;
     }
 

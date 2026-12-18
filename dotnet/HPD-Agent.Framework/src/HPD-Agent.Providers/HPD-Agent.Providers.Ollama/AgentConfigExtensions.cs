@@ -25,7 +25,7 @@ public static class AgentConfigExtensions
         var providerConfig = new OllamaProviderConfig();
         configure?.Invoke(providerConfig);
 
-        var chatConfig = new ChatClientConfig
+        var chatConfig = new ChatClientSettings
         {
             Provider = new ProviderReference
             {
@@ -35,7 +35,7 @@ public static class AgentConfigExtensions
             Endpoint = ResolveEndpoint(endpoint),
             ModelName = model
         };
-        chatConfig.ProviderConfig = providerConfig;
+        chatConfig = chatConfig with { ProviderConfig = providerConfig };
 
         config.SetChatClientConfig(chatConfig);
 
@@ -53,8 +53,7 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(options);
 
-        var chatConfig = config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
+        config.UpdateChatClientConfig(chat => options.ApplyTo(chat));
 
         return config;
     }

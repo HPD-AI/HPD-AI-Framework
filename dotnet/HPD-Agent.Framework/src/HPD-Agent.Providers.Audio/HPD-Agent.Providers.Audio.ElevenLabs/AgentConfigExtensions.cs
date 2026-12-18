@@ -26,7 +26,7 @@ public static class AgentConfigExtensions
         var providerOptions = new ElevenLabsSttOptions();
         configureOptions?.Invoke(providerOptions);
 
-        var clientConfig = new SpeechToTextClientConfig
+        var clientConfig = new SpeechToTextClientSettings
         {
             Provider = new ProviderReference
             {
@@ -64,7 +64,7 @@ public static class AgentConfigExtensions
         var providerOptions = new ElevenLabsTtsOptions();
         configureOptions?.Invoke(providerOptions);
 
-        var clientConfig = new TextToSpeechClientConfig
+        var clientConfig = new TextToSpeechClientSettings
         {
             Provider = new ProviderReference
             {

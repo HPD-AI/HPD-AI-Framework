@@ -127,10 +127,10 @@ public sealed class RealtimeAgentAudioTests : AgentTestBase
 
     private static AgentRunConfig RealtimeRun(ScriptedSession session) => new()
     {
-        Clients = new AgentClientsConfig
+        Clients = new ClientsSettings
         {
             Transport = AgentModelTransportMode.Realtime,
-            Realtime = new RealtimeClientConfig
+            Realtime = new RealtimeClientSettings
             {
                 Override = ClientOverride<IRealtimeClient>.Borrow(new ScriptedClient(session), "test", "local", "test.realtime")
             }

@@ -32,10 +32,10 @@ public sealed class AgentClientAcquisitionTests
     {
         var speechToText = new FakeSpeechToText();
         var config = Voice();
-        config.Clients.SpeechToText = new SpeechToTextClientConfig
+        config.Clients = config.Clients with { SpeechToText = new SpeechToTextClientSettings
         {
             Override = ClientOverride<ISpeechToTextClient>.Borrow(speechToText, "custom", "local", "custom/stt")
-        };
+        } };
         await using var runtime = await BuildAsync(new VoiceTestProvider(), config);
 
         await using var clients = await runtime.AcquireClientsAsync("voice");
@@ -49,10 +49,10 @@ public sealed class AgentClientAcquisitionTests
     {
         var speechToText = new FakeSpeechToText();
         var config = Voice();
-        config.Clients.SpeechToText = new SpeechToTextClientConfig
+        config.Clients = config.Clients with { SpeechToText = new SpeechToTextClientSettings
         {
             Override = ClientOverride<ISpeechToTextClient>.Borrow(speechToText)
-        };
+        } };
         await using var runtime = await BuildAsync(new VoiceTestProvider(), config);
 
         await using var clients = await runtime.AcquireClientsAsync("voice");
@@ -71,17 +71,17 @@ public sealed class AgentClientAcquisitionTests
         var config = Voice();
         var agentClient = new FakeTextToSpeech();
         var owner = new CountingOwner();
-        config.Clients.TextToSpeech = new TextToSpeechClientConfig
+        config.Clients = config.Clients with { TextToSpeech = new TextToSpeechClientSettings
         {
             Provider = new ProviderReference { Key = "voice-test", Backend = "local" },
             ModelName = "tts-model",
             Override = ClientOverride<ITextToSpeechClient>.Transfer(agentClient, owner, RuntimeOverrideLifetime.Agent)
-        };
+        } };
         var run = new AgentRunConfig();
-        run.Clients.SpeechToText = new SpeechToTextClientConfig
+        run.Clients = run.Clients with { SpeechToText = new SpeechToTextClientSettings
         {
             Override = ClientOverride<ISpeechToTextClient>.Borrow(new FakeSpeechToText(), "mine")
-        };
+        } };
         await using var runtime = await BuildAsync(provider, config);
 
         await using var clients = await runtime.AcquireClientsAsync("voice", run);
@@ -100,10 +100,10 @@ public sealed class AgentClientAcquisitionTests
     public async Task AChatOverrideWithNoIdentity_IsAttributedToTheHost()
     {
         var config = new AgentConfig { Name = "voice" };
-        config.Clients.Chat = new ChatClientConfig
+        config.Clients = config.Clients with { Chat = new ChatClientSettings
         {
             Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient())
-        };
+        } };
         await using var runtime = await BuildAsync(new VoiceTestProvider(), config);
 
         await using var clients = await runtime.AcquireClientsAsync("voice");
@@ -120,11 +120,11 @@ public sealed class AgentClientAcquisitionTests
         var runClient = new FakeTextToSpeech();
         var owner = new CountingOwner();
         var run = new AgentRunConfig();
-        run.Clients.TextToSpeech = new TextToSpeechClientConfig
+        run.Clients = run.Clients with { TextToSpeech = new TextToSpeechClientSettings
         {
             Override = ClientOverride<ITextToSpeechClient>.Transfer(
                 runClient, owner, RuntimeOverrideLifetime.Run, "run", "local", "run/tts")
-        };
+        } };
 
         var clients = await runtime.AcquireClientsAsync("voice", run);
         Assert.Same(runClient, await clients.GetTextToSpeechAsync());
@@ -167,11 +167,11 @@ public sealed class AgentClientAcquisitionTests
     {
         var provider = new VoiceTestProvider();
         var config = new AgentConfig { Name = "voice" };
-        config.Clients.Chat = new ChatClientConfig
+        config.Clients = config.Clients with { Chat = new ChatClientSettings
         {
             Provider = new ProviderReference { Key = "voice-test" },
             ModelName = "chat-model"
-        };
+        } };
         await using var runtime = await BuildAsync(provider, config);
 
         await using var clients = await runtime.AcquireClientsAsync("voice");
@@ -191,10 +191,10 @@ public sealed class AgentClientAcquisitionTests
         await using var runtime = await BuildAsync(provider, Voice());
         var runChat = new FakeChatClient();
         var run = new AgentRunConfig();
-        run.Clients.Chat = new ChatClientConfig
+        run.Clients = run.Clients with { Chat = new ChatClientSettings
         {
             Override = ClientOverride<IChatClient>.Borrow(runChat, "run", "local", "run/chat")
-        };
+        } };
 
         await using var clients = await runtime.AcquireClientsAsync("voice", run);
 
@@ -206,14 +206,14 @@ public sealed class AgentClientAcquisitionTests
     {
         var provider = new VoiceTestProvider();
         var config = Voice();
-        config.Clients.VoiceActivity = new VoiceActivityClientConfig
+        config.Clients = config.Clients with { VoiceActivity = new VoiceActivityClientSettings
         {
             Provider = new ProviderReference { Key = "voice-test" }
-        };
-        config.Clients.EndOfTurn = new EndOfTurnClientConfig
+        } };
+        config.Clients = config.Clients with { EndOfTurn = new EndOfTurnClientSettings
         {
             Provider = new ProviderReference { Key = "voice-test" }
-        };
+        } };
         await using var runtime = await BuildAsync(provider, config);
 
         TestVoiceActivity firstVoiceActivity;
@@ -300,11 +300,11 @@ public sealed class AgentClientAcquisitionTests
         var config = Voice();
         var agentClient = new FakeTextToSpeech();
         var owner = new CountingOwner();
-        config.Clients.TextToSpeech = new TextToSpeechClientConfig
+        config.Clients = config.Clients with { TextToSpeech = new TextToSpeechClientSettings
         {
             Override = ClientOverride<ITextToSpeechClient>.Transfer(
                 agentClient, owner, RuntimeOverrideLifetime.Agent, "custom", "local", "custom/tts")
-        };
+        } };
         var runtime = await BuildAsync(provider, config);
 
         await using (var first = await runtime.AcquireClientsAsync("voice"))
@@ -338,17 +338,17 @@ public sealed class AgentClientAcquisitionTests
     private static AgentConfig Voice()
     {
         var config = new AgentConfig { Name = "voice" };
-        config.Clients.Chat = new ChatClientConfig { Provider = new ProviderReference { Key = "voice-test" } };
-        config.Clients.SpeechToText = new SpeechToTextClientConfig
+        config.Clients = config.Clients with { Chat = new ChatClientSettings { Provider = new ProviderReference { Key = "voice-test" } } };
+        config.Clients = config.Clients with { SpeechToText = new SpeechToTextClientSettings
         {
             Provider = new ProviderReference { Key = "voice-test" },
             ModelName = "stt-model"
-        };
-        config.Clients.TextToSpeech = new TextToSpeechClientConfig
+        } };
+        config.Clients = config.Clients with { TextToSpeech = new TextToSpeechClientSettings
         {
             Provider = new ProviderReference { Key = "voice-test" },
             ModelName = "tts-model"
-        };
+        } };
         return config;
     }
 

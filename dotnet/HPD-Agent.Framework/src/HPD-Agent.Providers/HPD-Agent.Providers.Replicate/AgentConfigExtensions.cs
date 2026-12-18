@@ -33,7 +33,7 @@ public static class AgentConfigExtensions
         configureOptions?.Invoke(providerOptions);
         ValidateProviderOptions(providerOptions, configureOptions);
 
-        var imageConfig = new ImageGenerationClientConfig
+        var imageConfig = new ImageGenerationClientSettings
         {
             Provider = new ProviderReference
             {

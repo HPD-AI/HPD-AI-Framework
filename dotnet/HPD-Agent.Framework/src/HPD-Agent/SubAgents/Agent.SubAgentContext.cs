@@ -29,7 +29,7 @@ internal sealed partial class Agent
                     SpecializedChat = summarizing.Summarizer
                 }, cancellationToken).ConfigureAwait(false)
                 : null;
-            var options = (lease?.Handle.ResolvedConfig as ChatClientConfig)?.ToMicrosoftChatOptions() ?? new ChatOptions();
+            var options = (lease?.Handle.ResolvedConfig as ChatClientSettings)?.ToMicrosoftChatOptions() ?? new ChatOptions();
             var prepared = await ThreadCompactionEngineResolution.Resolve(_serviceProvider).PrepareAsync(
                 new ThreadCompactionContext(source, messages, Publisher: null,
                     SummarizerClient: lease?.Client, SummarizerOptions: options,

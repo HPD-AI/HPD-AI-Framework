@@ -79,9 +79,9 @@ public sealed class ProviderAuthenticationDefaultsTests
 
     private static AgentConfig Config(string provider, string backend, ProviderAuthentication? authentication = null) => new()
     {
-        Clients = new AgentClientsConfig
+        Clients = new ClientsSettings
         {
-            Chat = new ChatClientConfig
+            Chat = new ChatClientSettings
             {
                 Provider = new ProviderReference { Key = provider, Backend = backend, Authentication = authentication },
                 ModelName = "gpt-test"

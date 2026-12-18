@@ -76,7 +76,7 @@ public sealed class CompactionMiddleware : IAgentMiddleware
                 context,
                 automatic.Compaction,
                 cancellationToken).ConfigureAwait(false);
-            var summarizerOptions = CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig);
+            var summarizerOptions = CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientSettings);
             var engineContext = new ThreadCompactionContext(
                 context.Thread,
                 context.Messages,
@@ -171,7 +171,7 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         {
             await using var chatLease = await ResolveChatClientAsync(
                 context, specification, cancellationToken).ConfigureAwait(false);
-            var summarizerOptions = CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig);
+            var summarizerOptions = CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientSettings);
             var engineContext = new ThreadCompactionContext(
                 context.Thread!,
                 context.Messages,
@@ -309,7 +309,7 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             specification,
             cancellationToken).ConfigureAwait(false);
         var lifecycle = new List<AgentEvent>();
-        var summarizerOptions = CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig);
+        var summarizerOptions = CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientSettings);
         var engineContext = new ThreadCompactionContext(
             context.TargetThread,
             context.TargetThread.Messages,
@@ -587,7 +587,7 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             cancellationToken).ConfigureAwait(false);
     }
 
-    private static ChatOptions CreateSummarizerOptions(ChatClientConfig? config)
+    private static ChatOptions CreateSummarizerOptions(ChatClientSettings? config)
     {
         var options = config?.ToMicrosoftChatOptions() ?? new ChatOptions();
         options.Tools = [];

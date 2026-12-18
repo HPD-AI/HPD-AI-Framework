@@ -40,7 +40,7 @@ public static class AgentConfigExtensions
         if (string.IsNullOrWhiteSpace(providerConfig.Region))
             throw new ArgumentException("AWS region is required.", nameof(region));
 
-        config.SetChatClientConfig(new ChatClientConfig
+        config.SetChatClientConfig(new ChatClientSettings
         {
             Provider = new ProviderReference
             {

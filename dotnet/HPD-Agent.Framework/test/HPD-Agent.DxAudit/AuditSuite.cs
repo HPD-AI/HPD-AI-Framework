@@ -1528,11 +1528,11 @@ internal static class AuditSuite
             Name = "DX Audit",
             SystemInstructions = "Be concise."
         };
-        config.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.Borrow(
+        config.UpdateChatClientConfig(c => c with { Override = ClientOverride<IChatClient>.Borrow(
             client,
             "dx-audit",
             "in-memory",
-            "dx-audit/chat");
+            "dx-audit/chat") });
         return config;
     }
 

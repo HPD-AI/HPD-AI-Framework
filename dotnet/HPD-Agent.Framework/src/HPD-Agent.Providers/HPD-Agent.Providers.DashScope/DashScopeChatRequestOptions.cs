@@ -15,7 +15,7 @@ namespace HPD.Agent.Providers.DashScope;
 /// <remarks>
 /// Generic runtime settings such as model, temperature, top-p, top-k, max output tokens,
 /// seed, stop sequences, tools, response format, and reasoning belong on
-/// <see cref="ChatClientConfig"/> or <see cref="ChatOptions"/>.
+/// <see cref="ChatClientSettings"/> or <see cref="ChatOptions"/>.
 /// </remarks>
 public sealed class DashScopeChatRequestOptions : IChatRequestOptions
 {
@@ -124,10 +124,10 @@ public sealed class DashScopeChatRequestOptions : IChatRequestOptions
     /// <summary>
     /// Applies these options to a serializable HPD chat run configuration.
     /// </summary>
-    public void ApplyTo(ChatClientConfig chat)
+    public ChatClientSettings ApplyTo(ChatClientSettings chat)
     {
         ArgumentNullException.ThrowIfNull(chat);
-        chat.ProviderOptions = this;
+        return chat with { ProviderOptions = this };
     }
 
     /// <summary>
@@ -273,8 +273,8 @@ public enum DashScopeCacheControlType
 
 public static class DashScopeChatRequestOptionExtensions
 {
-    public static ChatClientConfig UseDashScopeChatRequestOptions(
-        this ChatClientConfig chat,
+    public static ChatClientSettings UseDashScopeChatRequestOptions(
+        this ChatClientSettings chat,
         DashScopeChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(chat);

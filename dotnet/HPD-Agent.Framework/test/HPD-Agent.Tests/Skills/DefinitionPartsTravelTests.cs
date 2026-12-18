@@ -159,7 +159,7 @@ public sealed class DefinitionPartsTravelTests
     private static AgentConfig RootConfig() => new()
     {
         Name = "root",
-        Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+        Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }
     };
 
     private static IEnumerable<string> FunctionNames(Agent agent) =>

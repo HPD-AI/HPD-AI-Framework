@@ -13,7 +13,7 @@ namespace HPD.Agent.Providers.Together;
 /// <remarks>
 /// Generic runtime settings such as model, temperature, top-p, top-k, frequency penalty,
 /// presence penalty, max output tokens, seed, stop sequences, response format, tools,
-/// and reasoning belong on <see cref="ChatClientConfig"/> or <see cref="ChatOptions"/>.
+/// and reasoning belong on <see cref="ChatClientSettings"/> or <see cref="ChatOptions"/>.
 /// </remarks>
 public sealed class TogetherChatRequestOptions : IChatRequestOptions
 {
@@ -97,10 +97,10 @@ public sealed class TogetherChatRequestOptions : IChatRequestOptions
     /// <summary>
     /// Applies these options to a serializable HPD chat run configuration.
     /// </summary>
-    public void ApplyTo(ChatClientConfig chat)
+    public ChatClientSettings ApplyTo(ChatClientSettings chat)
     {
         ArgumentNullException.ThrowIfNull(chat);
-        chat.ProviderOptions = this;
+        return chat with { ProviderOptions = this };
     }
 
     /// <summary>
@@ -189,8 +189,8 @@ public static class TogetherChatRequestOptionExtensions
     /// <summary>
     /// Applies Together-specific runtime options to a serializable HPD chat run configuration.
     /// </summary>
-    public static ChatClientConfig UseTogetherChatRequestOptions(
-        this ChatClientConfig chat,
+    public static ChatClientSettings UseTogetherChatRequestOptions(
+        this ChatClientSettings chat,
         TogetherChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);

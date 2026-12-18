@@ -52,7 +52,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
         };
         var runConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new ClientsSettings { Chat = new ChatClientSettings
             {
                 Provider = new ProviderReference
                 {
@@ -100,7 +100,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     {
         var runConfig = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new ClientsSettings { Chat = new ChatClientSettings
             {
                 Provider = new ProviderReference
                 {
@@ -209,7 +209,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
                 Key = new ModelKey("test", "local", "test-model"),
                 Limits = new ModelLimits(10_000, 1_000, 500)
             }))
-            .AddAgent("agent-1", new AgentConfig { Name = "agent-1", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } })
+            .AddAgent("agent-1", new AgentConfig { Name = "agent-1", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } })
             .BuildAsync();
         await using var host = new HPDAgentHost(runtime);
         var (sessionId, threadId) = await host.CreateSessionAsync("session-usage-window");
@@ -241,7 +241,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
                 Key = new ModelKey("test", "local", "test-model"),
                 Limits = new ModelLimits(1_000_000, 200_000, 500)
             }))
-            .AddAgent("agent-1", new AgentConfig { Name = "agent-1", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } })
+            .AddAgent("agent-1", new AgentConfig { Name = "agent-1", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() } })
             .BuildAsync();
         var host = new HPDAgentHost(runtime);
         var (sessionId, threadId) = await host.CreateSessionAsync(name);
@@ -399,7 +399,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
         // A chat client the run config names but the runtime cannot build.
         var run = new AgentRunConfig
         {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+            Clients = new ClientsSettings { Chat = new ChatClientSettings
             {
                 Provider = new ProviderReference { Key = "no-such-provider", Backend = "platform" },
                 ModelName = "model-1"
@@ -499,9 +499,9 @@ var childAgent = await ExecutionAgentAsync("child-agent");
             {
                 Name = "agent-1",
                 MaxAgenticIterations = 1,
-                Clients = new AgentClientsConfig
+                Clients = new ClientsSettings
                 {
-                    Chat = new ChatClientConfig
+                    Chat = new ChatClientSettings
                     {
                         Provider = TestAgentFactory.TestSelection(),
                         ModelName = "test-model"
