@@ -1022,16 +1022,19 @@ internal static class SubAgentRuntime
             : new SubAgentInvocationFailedEvent(executionId, exception.GetType().Name, exception.Message);
 
     /// <summary>
-    /// Keeps a child inside its controlling parent's run: the parent's workspace and security apply unless the
-    /// child's run configuration chose its own.
+    /// Keeps a child inside its controlling parent's run: the parent's workspace applies unless the child's run configuration
+    /// chose its own, and the parent's security is the layer beneath the child's own. The security section layers as it does
+    /// everywhere: what the parent narrowed stays narrowed, and the child cannot reset it away.
     /// </summary>
     internal static void InheritControllerBoundary(AgentRunConfig child, AgentRunConfig? parent)
     {
         if (parent is null)
             return;
         child.Workspace ??= parent.Workspace;
-        if (child.Security is not { } security || !security.IsChosen())
-            child.Security = parent.Security;
+        var boundary = new AgentRunConfig { Security = parent.Security };
+        var resets = System.Collections.Immutable.ImmutableArray<string>.Empty;
+        RunSections.Security.Compose(boundary, ref resets, child, RunSections.LocalResets(child, "security"));
+        child.Security = boundary.Security;
     }
 
     /// <summary>

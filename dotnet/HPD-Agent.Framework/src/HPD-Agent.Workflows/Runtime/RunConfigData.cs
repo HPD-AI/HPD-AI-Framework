@@ -54,7 +54,7 @@ internal static class RunConfigData
             var config = providers is null
                 ? HpdAgentConfigSerializer.DeserializeRunConfig(run.ToJsonString())
                 : HpdAgentConfigSerializer.DeserializeRunConfig(run.ToJsonString(), providers);
-            var entry = Copy(config ?? new AgentRunConfig(), run.ContainsKey("security"));
+            var entry = Copy(config ?? new AgentRunConfig());
             if (item["workflow"]?.GetValue<string>() is { } workflow)
                 entry.Workflow = WorkflowSelector.Registered(workflow);
             if (item["node"]?.GetValue<string>() is { } target)
@@ -72,33 +72,19 @@ internal static class RunConfigData
         }).ToList();
     }
 
-    private static WorkflowRunConfig Copy(AgentRunConfig from, bool hasSecurity)
+    private static WorkflowRunConfig Copy(AgentRunConfig from)
     {
         var to = new WorkflowRunConfig
         {
             Harnesses = from.Harnesses,
             Middlewares = from.Middlewares,
-            ToolOutputs = from.ToolOutputs,
-            Resets = from.Resets?.ToList(),
             AllowUserQuestions = from.AllowUserQuestions,
             EnableParentCommunication = from.EnableParentCommunication,
-            Clients = from.Clients,
-            SystemInstructions = from.SystemInstructions,
-            Tools = from.Tools,
-            Context = from.Context,
             Workspace = from.Workspace,
-            Streaming = from.Streaming,
             UploadStrategy = from.UploadStrategy,
-            Voice = from.Voice,
-            Compaction = from.Compaction,
-            Goals = from.Goals,
-            Collapsing = from.Collapsing,
-            ToolGraph = from.ToolGraph,
             StructuredOutput = from.StructuredOutput
         };
-        // Assigning security is what makes it override, so it is assigned only when the entry says something.
-        if (hasSecurity)
-            to.Security = from.Security;
+        RunSections.CopyAll(from, to);
         return to;
     }
 

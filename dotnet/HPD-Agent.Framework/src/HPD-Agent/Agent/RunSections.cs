@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 
 using System.Collections.Immutable;
+using HPD.Agent.Providers;
 
 namespace HPD.Agent;
 
@@ -23,6 +24,24 @@ internal abstract class RunSection
 
     /// <summary>Layers <paramref name="layer"/>'s section (and its resets) over <paramref name="result"/>'s, in place.</summary>
     internal abstract void Compose(AgentRunConfig result, ref ImmutableArray<string> resultLocal, AgentRunConfig layer, ImmutableArray<string> layerLocal);
+
+    /// <summary>Carries this section of <paramref name="from"/> to <paramref name="to"/> as it is.</summary>
+    internal abstract void Copy(AgentRunConfig from, AgentRunConfig to);
+
+    /// <summary>Checks the section's own rules, then rewrites it in <paramref name="run"/> as the run's immutable capture.</summary>
+    internal abstract void Capture(AgentRunConfig run, ProviderComposition? composition);
+
+    /// <summary>Gets whether sub-agent defaults carry this section, so descendants can be given it.</summary>
+    internal abstract bool InDefaults { get; }
+
+    /// <summary>Carries this section of sub-agent defaults to a run; a no-op for a section the defaults do not carry.</summary>
+    internal abstract void FromDefaults(SubAgentRunDefaults defaults, AgentRunConfig run);
+
+    /// <summary>Carries this section of a run to sub-agent defaults; a no-op for a section the defaults do not carry.</summary>
+    internal abstract void ToDefaults(AgentRunConfig run, SubAgentRunDefaults defaults);
+
+    /// <summary>Names the first process-local member of this section that <paramref name="defaults"/> sets, or null.</summary>
+    internal abstract string? LocalSetInDefaults(SubAgentRunDefaults defaults);
 }
 
 /// <summary>A section backed by one settings record held on <see cref="AgentRunConfig"/>.</summary>
@@ -30,14 +49,57 @@ internal sealed class RunSection<T> : RunSection where T : class, ISettings<T>, 
 {
     private readonly Func<AgentRunConfig, T?> _get;
     private readonly Action<AgentRunConfig, T?> _set;
+    private readonly Func<SubAgentRunDefaults, T?>? _getDefaults;
+    private readonly Action<SubAgentRunDefaults, T?>? _setDefaults;
+    private readonly Func<T, ProviderComposition?, T>? _snapshot;
+    private readonly Func<T, IEnumerable<string>>? _check;
 
-    internal RunSection(string name, Func<AgentRunConfig, T?> get, Action<AgentRunConfig, T?> set) : base(name) { _get = get; _set = set; }
+    /// <param name="name">The first pointer segment and JSON member name.</param>
+    /// <param name="get">Reads the section from a run.</param>
+    /// <param name="set">Writes the section to a run.</param>
+    /// <param name="getDefaults">Reads the section from sub-agent defaults; null when the defaults do not carry it.</param>
+    /// <param name="setDefaults">Writes the section to sub-agent defaults.</param>
+    /// <param name="snapshot">Rewrites the parts of a captured value a later change to its source could reach; omitted when a value is already immutable.</param>
+    /// <param name="check">Names the semantic errors of a run's value beyond the member rules.</param>
+    internal RunSection(string name, Func<AgentRunConfig, T?> get, Action<AgentRunConfig, T?> set,
+        Func<SubAgentRunDefaults, T?>? getDefaults = null, Action<SubAgentRunDefaults, T?>? setDefaults = null,
+        Func<T, ProviderComposition?, T>? snapshot = null, Func<T, IEnumerable<string>>? check = null) : base(name)
+    {
+        _get = get; _set = set; _getDefaults = getDefaults; _setDefaults = setDefaults; _snapshot = snapshot; _check = check;
+    }
+
+    internal override bool InDefaults => _getDefaults is not null;
+
+    internal override void Copy(AgentRunConfig from, AgentRunConfig to) => _set(to, _get(from));
+
+    internal override void FromDefaults(SubAgentRunDefaults defaults, AgentRunConfig run)
+    {
+        if (_getDefaults is not null) _set(run, _getDefaults(defaults));
+    }
+
+    internal override void ToDefaults(AgentRunConfig run, SubAgentRunDefaults defaults)
+    {
+        if (_setDefaults is not null) _setDefaults(defaults, _get(run));
+    }
+
+    internal override string? LocalSetInDefaults(SubAgentRunDefaults defaults)
+        => _getDefaults?.Invoke(defaults) is { } value ? Settings.FirstLocalSet(value) : null;
+
+    internal override void Capture(AgentRunConfig run, ProviderComposition? composition)
+    {
+        if (_get(run) is not { } value) return;
+        if (_check is not null && _check(value).ToArray() is { Length: > 0 } errors)
+            throw new InvalidOperationException(string.Join(" ", errors));
+        if (_snapshot is not null) _set(run, _snapshot(value, composition));
+    }
 
     private string Path => "run." + Name;
     private string ResetPrefix => "/" + Name;
     private const string ResetLocation = "run.resets";
 
     internal T? Get(AgentRunConfig run) => _get(run);
+
+    internal void Set(AgentRunConfig run, T? value) => _set(run, value);
 
     internal override void Validate(AgentRunConfig run, ImmutableArray<string> local)
     {
@@ -71,55 +133,123 @@ internal static class RunSections
 {
     /// <summary>The tool-output section.</summary>
     internal static RunSection<ToolOutputSettings> ToolOutputs { get; } =
-        new("toolOutputs", static run => run.ToolOutputs, static (run, value) => run.ToolOutputs = value);
+        new("toolOutputs", static run => run.ToolOutputs, static (run, value) => run.ToolOutputs = value,
+            static defaults => defaults.ToolOutputs, static (defaults, value) => defaults.ToolOutputs = value,
+            check: static value => value.Validate("ToolOutputs"));
 
     /// <summary>The voice section; its nested groups (<c>/voice/turn/completeSilence</c>) are reset by multi-segment pointers.</summary>
     internal static RunSection<VoiceSettings> Voice { get; } =
-        new("voice", static run => run.Voice, static (run, value) => run.Voice = value);
+        new("voice", static run => run.Voice, static (run, value) => run.Voice = value,
+            static defaults => defaults.Voice, static (defaults, value) => defaults.Voice = value,
+            check: static value => value.Validate("Voice", onlySet: true));
 
     /// <summary>The compaction section.</summary>
     internal static RunSection<CompactionSettings> Compaction { get; } =
-        new("compaction", static run => run.Compaction, static (run, value) => run.Compaction = value);
+        new("compaction", static run => run.Compaction, static (run, value) => run.Compaction = value,
+            static defaults => defaults.Compaction, static (defaults, value) => defaults.Compaction = value,
+            snapshot: static (value, composition) => AgentRunConfigSnapshot.CloneCompaction(value, composition)!);
 
     /// <summary>The collapsing section.</summary>
     internal static RunSection<CollapsingSettings> Collapsing { get; } =
-        new("collapsing", static run => run.Collapsing, static (run, value) => run.Collapsing = value);
+        new("collapsing", static run => run.Collapsing, static (run, value) => run.Collapsing = value,
+            static defaults => defaults.Collapsing, static (defaults, value) => defaults.Collapsing = value);
 
-    /// <summary>The provider client families; each family is a nested group, so <c>/clients/chat/temperature</c> and <c>/clients/chat</c> are reset pointers.</summary>
+    /// <summary>
+    /// The provider client families; each family is a nested group, so <c>/clients/chat/temperature</c> and <c>/clients/chat</c> are reset pointers.
+    /// Sub-agent defaults do not carry it: what a descendant inherits from a client selection is decided by propagation scopes and client inheritance.
+    /// </summary>
     internal static RunSection<ClientsSettings> Clients { get; } =
-        new("clients", static run => run.Clients, static (run, value) => run.Clients = value ?? new ClientsSettings());
+        new("clients", static run => run.Clients, static (run, value) => run.Clients = value ?? new ClientsSettings(),
+            snapshot: static (value, composition) => AgentRunConfigSnapshot.SnapshotProviderPayloads(SubAgentClientSelections.CloneClients(value), composition));
 
     /// <summary>The system-instruction section (<c>/systemInstructions/text</c>, <c>/systemInstructions/append</c>).</summary>
     internal static RunSection<SystemInstructionsSettings> SystemInstructions { get; } =
-        new("systemInstructions", static run => run.SystemInstructions, static (run, value) => run.SystemInstructions = value);
+        new("systemInstructions", static run => run.SystemInstructions, static (run, value) => run.SystemInstructions = value,
+            static defaults => defaults.SystemInstructions, static (defaults, value) => defaults.SystemInstructions = value);
 
     /// <summary>The tool section.</summary>
     internal static RunSection<AgentToolsSettings> Tools { get; } =
-        new("tools", static run => run.Tools, static (run, value) => run.Tools = value);
+        new("tools", static run => run.Tools, static (run, value) => run.Tools = value,
+            static defaults => defaults.Tools, static (defaults, value) => defaults.Tools = value);
 
     /// <summary>The run context section. Run-only: the agent definition has none.</summary>
     internal static RunSection<AgentContextSettings> Context { get; } =
-        new("context", static run => run.Context, static (run, value) => run.Context = value);
+        new("context", static run => run.Context, static (run, value) => run.Context = value,
+            static defaults => defaults.Context, static (defaults, value) => defaults.Context = value,
+            snapshot: static (value, _) => AgentContextSnapshot.Capture(value)!);
 
     /// <summary>The streaming section.</summary>
     internal static RunSection<StreamingSettings> Streaming { get; } =
-        new("streaming", static run => run.Streaming, static (run, value) => run.Streaming = value);
+        new("streaming", static run => run.Streaming, static (run, value) => run.Streaming = value,
+            static defaults => defaults.Streaming, static (defaults, value) => defaults.Streaming = value);
 
     /// <summary>The security section; the sandbox is a nested group (<c>/security/sandbox/escape</c>). Narrowing members cannot be reset below a lower layer.</summary>
     internal static RunSection<AgentSecuritySettings> Security { get; } =
-        new("security", static run => run.Security, static (run, value) => run.Security = value);
+        new("security", static run => run.Security, static (run, value) => run.Security = value,
+            static defaults => defaults.Security, static (defaults, value) => defaults.Security = value);
 
     /// <summary>The Goal section; the policy keys are a nested group (<c>/goals/policies/completion</c>).</summary>
     internal static RunSection<Goals.GoalSettings> Goals { get; } =
-        new("goals", static run => run.Goals, static (run, value) => run.Goals = value);
+        new("goals", static run => run.Goals, static (run, value) => run.Goals = value,
+            static defaults => defaults.Goals, static (defaults, value) => defaults.Goals = value);
 
     /// <summary>The ToolGraph section.</summary>
     internal static RunSection<ToolGraphSettings> ToolGraph { get; } =
-        new("toolGraph", static run => run.ToolGraph, static (run, value) => run.ToolGraph = value);
+        new("toolGraph", static run => run.ToolGraph, static (run, value) => run.ToolGraph = value,
+            static defaults => defaults.ToolGraph, static (defaults, value) => defaults.ToolGraph = value,
+            check: static value => value.Validate("ToolGraph"));
 
     /// <summary>Every registered section, looked up by name. A later setting adds one entry here.</summary>
     internal static IReadOnlyList<RunSection> All { get; } =
         [ToolOutputs, Voice, Compaction, Collapsing, Clients, SystemInstructions, Tools, Context, Streaming, Security, Goals, ToolGraph];
+
+    /// <summary>Carries every section of a run, and the resets that name them, to another run as they are.</summary>
+    internal static void CopyAll(AgentRunConfig from, AgentRunConfig to)
+    {
+        foreach (var section in All) section.Copy(from, to);
+        to.Resets = from.Resets?.ToList();
+    }
+
+    /// <summary>Checks and rewrites every section of a run as its immutable capture.</summary>
+    internal static void CaptureAll(AgentRunConfig run, ProviderComposition? composition)
+    {
+        foreach (var section in All) section.Capture(run, composition);
+    }
+
+    /// <summary>The sections sub-agent defaults carry, as a run: the form layering works on.</summary>
+    internal static AgentRunConfig FromDefaults(SubAgentRunDefaults defaults)
+    {
+        var run = new AgentRunConfig { Resets = defaults.Resets?.ToList() };
+        foreach (var section in All) section.FromDefaults(defaults, run);
+        return run;
+    }
+
+    /// <summary>Refuses defaults that set a definition-only member, a process-local member, or a reset the defaults cannot carry.</summary>
+    internal static void ValidateDefaults(SubAgentRunDefaults defaults)
+    {
+        const string location = "descendantDefaults.resets";
+        foreach (var pointer in defaults.Resets ?? [])
+        {
+            var (name, _) = SplitPointer(pointer);
+            if (!All.First(section => section.Name == name).InDefaults)
+                throw Settings.Error("override_reset_unknown", location, $"{location}: '{pointer}' names a section that descendant defaults do not carry.");
+        }
+        Validate(FromDefaults(defaults));
+        foreach (var section in All)
+            if (section.LocalSetInDefaults(defaults) is { } local)
+                throw Settings.Error("override_not_portable", "descendantDefaults." + section.Name + "." + local,
+                    $"descendantDefaults.{section.Name}.{local} is process-local and has no wire form, so descendant defaults cannot carry it.");
+    }
+
+    /// <summary>Writes the sections of a run that sub-agent defaults carry, and the resets that name them, to the defaults.</summary>
+    internal static void ToDefaults(AgentRunConfig run, SubAgentRunDefaults defaults)
+    {
+        foreach (var section in All) section.ToDefaults(run, defaults);
+        var carried = All.Where(static section => section.InDefaults).Select(static section => section.Name).ToHashSet(StringComparer.Ordinal);
+        var resets = Split(run.Resets).Where(pair => carried.Contains(pair.Key))
+            .SelectMany(static pair => pair.Value.Select(local => "/" + pair.Key.Replace("~", "~0").Replace("/", "~1") + local)).ToList();
+        defaults.Resets = resets.Count == 0 ? null : resets;
+    }
 
     /// <summary>Splits absolute reset pointers by section; an unregistered first segment is an <c>override_reset_unknown</c> error.</summary>
     internal static Dictionary<string, ImmutableArray<string>> Split(IEnumerable<string>? resets)

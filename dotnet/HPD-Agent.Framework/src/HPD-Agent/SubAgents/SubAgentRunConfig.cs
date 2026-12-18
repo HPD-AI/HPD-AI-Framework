@@ -78,9 +78,7 @@ internal static class SubAgentClientSelections
 {
     internal static ClientsSettings CloneClients(ClientsSettings source)
     {
-        var clone = new ClientsSettings();
-        if (source.Transport is { } transport)
-            clone = clone with { Transport = transport };
+        var clone = source;
         foreach (var family in Enum.GetValues<ProviderClientFamily>())
             if (source.GetFamilyConfig(family) is { } config)
                 clone = clone.WithFamilyConfig(family, ProviderClientConfigSnapshot.Clone(config));

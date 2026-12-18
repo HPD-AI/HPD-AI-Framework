@@ -48,18 +48,8 @@ internal static class AgentRunConfigSnapshot
             return null;
 
         RunSections.Validate(source);
-        var toolOutputErrors = source.ToolOutputs?.Validate("ToolOutputs").ToArray() ?? [];
-        if (toolOutputErrors.Length > 0)
-            throw new InvalidOperationException(string.Join(" ", toolOutputErrors));
-        var voiceErrors = source.Voice?.Validate("Voice", onlySet: true).ToArray() ?? [];
-        if (voiceErrors.Length > 0)
-            throw new InvalidOperationException(string.Join(" ", voiceErrors));
-        var toolGraphErrors = source.ToolGraph?.Validate("ToolGraph").ToArray() ?? [];
-        if (toolGraphErrors.Length > 0)
-            throw new InvalidOperationException(string.Join(" ", toolGraphErrors));
-        var snapshot = CloneCore(source, composition);
-        snapshot.Clients = CloneClients(source.Clients);
-        snapshot.Clients = SnapshotProviderPayloads(snapshot.Clients, composition);
+        var snapshot = CloneCore(source);
+        RunSections.CaptureAll(snapshot, composition);
         snapshot.Evaluations = SnapshotEvaluations(source.Evaluations);
         return snapshot;
     }
@@ -89,84 +79,58 @@ internal static class AgentRunConfigSnapshot
         AgentClientInheritance? clientInheritance = null)
     {
         ArgumentNullException.ThrowIfNull(core);
-        return new SubAgentRunConfig
+        var result = new SubAgentRunConfig
         {
             Target = target ?? SubAgentTarget.All,
             ClientInheritance = clientInheritance ?? new AgentClientInheritance(),
             Harnesses = core.Harnesses.Select(static value => value.Capture()).ToList(),
             Middlewares = core.Middlewares.Select(static value => value.Capture()).ToList(),
-            ToolOutputs = core.ToolOutputs,
-            Resets = core.Resets?.ToList(),
             HarnessOverrideLayers = CloneHarnessOverrideLayers(core.HarnessOverrideLayers),
             HarnessOverridePath = core.HarnessOverridePath,
-            Security = core.Security,
-            Clients = core.Clients,
-            SystemInstructions = core.SystemInstructions,
-            Tools = core.Tools,
-            Context = core.Context,
             Workspace = core.Workspace,
-            Streaming = core.Streaming,
             RuntimeMiddleware = core.RuntimeMiddleware,
             FeatureRunConfigs = core.FeatureRunConfigs,
             UploadStrategy = core.UploadStrategy,
-            Voice = core.Voice,
-            Compaction = core.Compaction,
-            Goals = core.Goals,
             AllowUserQuestions = core.AllowUserQuestions,
             EnableParentCommunication = core.EnableParentCommunication,
-            Collapsing = core.Collapsing,
-            ToolGraph = core.ToolGraph,
             StructuredOutput = core.StructuredOutput,
             Evaluations = core.Evaluations,
             ClientPropagation = propagation ?? SubAgentClientPropagation.DirectChildren
         };
+        RunSections.CopyAll(core, result);
+        return result;
     }
 
-    private static AgentRunConfig CloneCore(AgentRunConfig source, ProviderComposition? composition) => new()
+    /// <summary>Copies everything but the sections' contents, which <see cref="RunSections.CaptureAll"/> rewrites.</summary>
+    private static AgentRunConfig CloneCore(AgentRunConfig source)
     {
-        Harnesses = source.Harnesses.Select(value => value.Capture()).ToList(),
-        Middlewares = source.Middlewares.Select(value => value.Capture()).ToList(),
-        ToolOutputs = source.ToolOutputs,
-        Resets = source.Resets?.ToList(),
-        HarnessOverrideLayers = CloneHarnessOverrideLayers(source.HarnessOverrideLayers),
-        HarnessOverridePath = source.HarnessOverridePath,
-        HarnessConfiguration = source.HarnessConfiguration,
-        Security = source.Security,
-        SystemInstructions = source.SystemInstructions,
-        Tools = source.Tools,
-        Context = AgentContextSnapshot.Capture(source.Context),
-        Workspace = source.Workspace,
-        Streaming = source.Streaming,
-        FeatureRunConfigs = source.FeatureRunConfigs?.ToArray(),
-        RuntimeMiddleware = source.RuntimeMiddleware?.ToArray(),
-        UploadStrategy = source.UploadStrategy,
-        Voice = source.Voice,
-        Compaction = CloneCompaction(source.Compaction, composition),
-        Goals = source.Goals,
-        AllowUserQuestions = source.AllowUserQuestions,
-        EnableParentCommunication = source.EnableParentCommunication,
-        SubAgentCatalogPin = source.SubAgentCatalogPin,
-        Collapsing = source.Collapsing,
-        ToolGraph = source.ToolGraph,
-        StructuredOutput = CloneStructuredOutput(source.StructuredOutput),
-        RuntimeTools = source.RuntimeTools is null ? null : new(source.RuntimeTools),
-        RuntimeToolMode = source.RuntimeToolMode
-    };
+        var copy = new AgentRunConfig
+        {
+            Harnesses = source.Harnesses.Select(value => value.Capture()).ToList(),
+            Middlewares = source.Middlewares.Select(value => value.Capture()).ToList(),
+            HarnessOverrideLayers = CloneHarnessOverrideLayers(source.HarnessOverrideLayers),
+            HarnessOverridePath = source.HarnessOverridePath,
+            HarnessConfiguration = source.HarnessConfiguration,
+            Workspace = source.Workspace,
+            FeatureRunConfigs = source.FeatureRunConfigs?.ToArray(),
+            RuntimeMiddleware = source.RuntimeMiddleware?.ToArray(),
+            UploadStrategy = source.UploadStrategy,
+            AllowUserQuestions = source.AllowUserQuestions,
+            EnableParentCommunication = source.EnableParentCommunication,
+            SubAgentCatalogPin = source.SubAgentCatalogPin,
+            StructuredOutput = CloneStructuredOutput(source.StructuredOutput),
+            RuntimeTools = source.RuntimeTools is null ? null : new(source.RuntimeTools),
+            RuntimeToolMode = source.RuntimeToolMode
+        };
+        RunSections.CopyAll(source, copy);
+        return copy;
+    }
 
     internal static List<List<HarnessRunOverride>>? CloneHarnessOverrideLayers(
         IReadOnlyList<List<HarnessRunOverride>>? layers)
         => layers?.Select(static layer => layer.Select(static value => value.Capture()).ToList()).ToList();
 
-    private static ClientsSettings CloneClients(ClientsSettings source)
-    {
-        var copy = source;
-        foreach (var family in Enum.GetValues<ProviderClientFamily>())
-            if (source.GetFamilyConfig(family) is { } config)
-                copy = copy.WithFamilyConfig(family, ProviderClientConfigSnapshot.Clone(config));
-        return copy;
-    }
-
-    private static ClientsSettings SnapshotProviderPayloads(ClientsSettings clients, ProviderComposition? composition)
+    internal static ClientsSettings SnapshotProviderPayloads(ClientsSettings clients, ProviderComposition? composition)
     {
         foreach (var family in Enum.GetValues<ProviderClientFamily>())
         {

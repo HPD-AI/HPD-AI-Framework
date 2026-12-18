@@ -57,9 +57,9 @@ internal static class AgentConfigCopies
         var copy = JsonSerializer.Deserialize(json, HPDJsonContext.Default.AgentConfig)
             ?? throw new InvalidOperationException("Failed to copy the agent definition.");
 
-        copy.Clients = CloneClients(source.Clients);
+        copy.Clients = SubAgentClientSelections.CloneClients(source.Clients);
         copy.ProviderProfiles = (source.ProviderProfiles ?? [])
-            .Select(profile => profile with { Clients = CloneClients(profile.Clients) })
+            .Select(profile => profile with { Clients = SubAgentClientSelections.CloneClients(profile.Clients) })
             .ToList();
         copy.Compaction = CloneCompaction(source.Compaction);
         copy.Functions = [.. source.Functions ?? []];
@@ -348,17 +348,6 @@ internal static class AgentConfigCopies
             ModelCatalogClientSettings value => Settings.Unset(value, nameof(value.Override), nameof(value.Middleware)),
             _ => config
         };
-    }
-
-    private static ClientsSettings CloneClients(ClientsSettings? source)
-    {
-        if (source is null)
-            return new ClientsSettings();
-        var copy = source;
-        foreach (var family in Families)
-            if (source.GetFamilyConfig(family) is { } config)
-                copy = copy.WithFamilyConfig(family, ProviderClientConfigSnapshot.Clone(config));
-        return copy;
     }
 
     private static CompactionSettings? CloneCompaction(CompactionSettings? source)

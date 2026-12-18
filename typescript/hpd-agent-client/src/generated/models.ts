@@ -19148,6 +19148,12 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaults {
   compaction?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompaction | null;
   handoffCompaction?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompaction | null;
   security?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurity | null;
+  voice?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoice | null;
+  systemInstructions?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSystemInstructions | null;
+  tools?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsTools | null;
+  streaming?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsStreaming | null;
+  goals?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsGoals | null;
+  resets?: Array<string> | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCollapsing {
@@ -19455,6 +19461,24 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext 
   properties?: Record<string, unknown> | null;
 }
 
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsGoals {
+  enabled?: boolean | null;
+  allowModelCreatedGoals?: boolean | null;
+  maximumObjectiveLength?: number | null;
+  requiredConsecutiveBlockerExecutions?: number | null;
+  maximumConsecutiveNoProgressExecutions?: number | null;
+  policies?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsGoalsPolicies | null;
+  toolAccess?: "all" | "readOnly" | "hidden" | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsGoalsPolicies {
+  completion?: string | null;
+  blocker?: string | null;
+  continuation?: string | null;
+  accounting?: string | null;
+  fork?: string | null;
+}
+
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompaction {
   point: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf2;
   preservation?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2 | null;
@@ -19601,6 +19625,15 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurity
   escape?: "ask" | "deny" | null;
 }
 
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsStreaming {
+  coalesceDeltas?: boolean | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSystemInstructions {
+  text?: string | null;
+  append?: string | null;
+}
+
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolGraph {
   maxSteps?: number | null;
   maxConcurrency?: number | null;
@@ -19627,6 +19660,173 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutp
   maxReadBytesPerTurn?: number | null;
   maxReadCallsPerTurn?: number | null;
   maxListCallsPerTurn?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsTools {
+  toolMode?: string | null;
+  requiredFunctionName?: string | null;
+  clientInput?: null | InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1 {
+  clientToolHarnesses?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItem> | null;
+  expandedContainers?: Array<string> | null;
+  hiddenTools?: Array<string> | null;
+  context?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ContextItem> | null;
+  state?: unknown;
+  metadata?: unknown;
+  resetClientState?: boolean | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItem {
+  name: string;
+  description: string | null;
+  tools: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItem>;
+  skills?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemSkillsItem> | null;
+  functionResult?: string | null;
+  systemPrompt?: string | null;
+  startCollapsed?: boolean | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemSkillsItem {
+  name: string;
+  description: string;
+  instructions: string;
+  reinforcement?: string | null;
+  references?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemSkillsItemReferencesItem> | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemSkillsItemReferencesItem {
+  toolName: string;
+  toolsetName?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItem {
+  name: string;
+  description: string;
+  parametersSchema: unknown;
+  defaultPolicy?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicy | null;
+  operationContract?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContract | null;
+  metadata?: unknown;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicy {
+  permission?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicyPermission | null;
+  mutatesState?: boolean | null;
+  requiresFreshContext?: boolean | null;
+  destructive?: boolean | null;
+  idempotent?: boolean | null;
+  invocationModePolicy?: unknown;
+  operationNotification?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification {
+  includeInputRequired?: boolean | null;
+  includeProgress?: boolean | null;
+  includeTerminal?: boolean | null;
+  deduplicationKey?: string | null;
+  minimumInterval?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemDefaultPolicyPermission {
+  requiresPermission: boolean;
+  authority: string;
+  policyDescriptorId?: string | null;
+  source: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContract {
+  discriminator: string;
+  actions: Record<string, InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty>;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty {
+  permission?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission | null;
+  mutatesState?: boolean | null;
+  requiresFreshContext?: boolean | null;
+  destructive?: boolean | null;
+  idempotent?: boolean | null;
+  invocationModePolicy?: unknown;
+  operationNotification?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification {
+  includeInputRequired?: boolean | null;
+  includeProgress?: boolean | null;
+  includeTerminal?: boolean | null;
+  deduplicationKey?: string | null;
+  minimumInterval?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission {
+  requiresPermission: boolean;
+  authority: string;
+  policyDescriptorId?: string | null;
+  source: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolsClientInputAnyOf1ContextItem {
+  description: string;
+  value: unknown;
+  key?: string | null;
+  effectiveKey?: string | null;
+  valueText?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoice {
+  enabled?: boolean | null;
+  greeting?: string | null;
+  greetingRedialWindow?: string | null;
+  approvals?: "off" | "speech" | "speechOrDtmf" | null;
+  approvalTimeout?: string | null;
+  readAloud?: "off" | "always" | "whenInputWasAudio" | null;
+  bargeIn?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceBargeIn | null;
+  turn?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceTurn | null;
+  output?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceOutput | null;
+  recording?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceRecording | null;
+  uploads?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceUploads | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceBargeIn {
+  enabled?: boolean | null;
+  minSpeech?: string | null;
+  minWords?: number | null;
+  resumeAfterFalseInterruption?: boolean | null;
+  falseInterruptionTimeout?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceOutput {
+  chunking?: "sentence" | "phrase" | null;
+  transcriptTiming?: "spoken" | "generated" | null;
+  maxChunkCharacters?: number | null;
+  stripMarkdown?: boolean | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceRecording {
+  callAudio?: boolean | null;
+  replyAudio?: boolean | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceTurn {
+  completeSilence?: string | null;
+  incompleteSilence?: string | null;
+  completeThreshold?: number | null;
+  transcriptWait?: string | null;
+  commits?: "local" | "provider" | null;
+  commitTimeout?: string | null;
+  ignoreBackchannels?: boolean | null;
+  preemptive?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceTurnPreemptive | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceTurnPreemptive {
+  enabled?: boolean | null;
+  maxAttempts?: number | null;
+  maxSpeechDuration?: string | null;
+  timeout?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsVoiceUploads {
+  handling?: "transcribe" | "referenceOnly" | "reject" | "sendToModel" | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemGoals {

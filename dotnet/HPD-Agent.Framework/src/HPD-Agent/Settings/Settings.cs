@@ -97,6 +97,13 @@ public static class Settings
         foreach (var member in T.Members) member.ValidateRun(layer, path);
     }
 
+    /// <summary>Returns the wire name of the first <see cref="SettingsLocalAttribute"/> member the instance sets, or null; such a member has no wire form.</summary>
+    public static string? FirstLocalSet<T>(T settings) where T : class, ISettings<T>
+    {
+        foreach (var member in T.Members) if (!member.OnWire && member.IsSet(settings)) return member.PropertyName;
+        return null;
+    }
+
     /// <summary>Returns whether any member of the instance, at any depth of nested groups, is set.</summary>
     public static bool AnySet<T>(T settings) where T : class, ISettings<T>
     {

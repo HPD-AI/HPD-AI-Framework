@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:416154ab92a8511b919624419999e1751aca20d141c16749cd3368a7e077d072",
+  "sourceOpenApiSha256": "sha256:e16b9b65f320e2e4465b67af95ebdd70ec4c7e6376d3af7c18b783a12b1605eb",
   "eventDigest": "65bb3943ffa6c2495b81d28ea510a128829f6449547ca43c710920e1878d5ca8",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
@@ -165792,6 +165792,64 @@
               "nullable": true,
               "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_security"
             }
+          },
+          {
+            "name": "voice",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_voice"
+            }
+          },
+          {
+            "name": "systemInstructions",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_systemInstructions"
+            }
+          },
+          {
+            "name": "tools",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools"
+            }
+          },
+          {
+            "name": "streaming",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_streaming"
+            }
+          },
+          {
+            "name": "goals",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_goals"
+            }
+          },
+          {
+            "name": "resets",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
           }
         ],
         "objectModel": true
@@ -168575,6 +168633,179 @@
       }
     },
     {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_goals",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "allowModelCreatedGoals",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "maximumObjectiveLength",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "requiredConsecutiveBlockerExecutions",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "maximumConsecutiveNoProgressExecutions",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "policies",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_goals_policies"
+            }
+          },
+          {
+            "name": "toolAccess",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "all",
+                "readOnly",
+                "hidden"
+              ],
+              "annotations": {
+                "x-combine": "narrow",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_goals_policies",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "completion",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "blocker",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "continuation",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "accounting",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "fork",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          }
+        ],
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
+      }
+    },
+    {
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction",
       "schema": {
         "kind": "object",
@@ -169830,6 +170061,65 @@
       }
     },
     {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_streaming",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "coalesceDeltas",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_systemInstructions",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "text",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "append",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolGraph",
       "schema": {
         "kind": "object",
@@ -170085,6 +170375,1409 @@
           }
         ],
         "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "toolMode",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "requiredFunctionName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "clientInput",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1"
+                }
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "clientToolHarnesses",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item"
+              }
+            }
+          },
+          {
+            "name": "expandedContainers",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "hiddenTools",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "context",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_context_Item"
+              }
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true
+            }
+          },
+          {
+            "name": "metadata",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true
+            }
+          },
+          {
+            "name": "resetClientState",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "name",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "description",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "tools",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item"
+              }
+            }
+          },
+          {
+            "name": "skills",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_skills_Item"
+              }
+            }
+          },
+          {
+            "name": "functionResult",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "systemPrompt",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "startCollapsed",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "default": true
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "description",
+          "name",
+          "tools"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_skills_Item",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "name",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "description",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "instructions",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "reinforcement",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "references",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_skills_Item_references_Item"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "description",
+          "instructions",
+          "name"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_skills_Item_references_Item",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "toolName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "toolsetName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "toolName"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "name",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "description",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "parametersSchema",
+            "required": true,
+            "type": {
+              "kind": "any-json",
+              "nullable": false
+            }
+          },
+          {
+            "name": "defaultPolicy",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy"
+            }
+          },
+          {
+            "name": "operationContract",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract"
+            }
+          },
+          {
+            "name": "metadata",
+            "required": false,
+            "type": {
+              "kind": "object",
+              "nullable": true,
+              "objectModel": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "description",
+          "name",
+          "parametersSchema"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "permission",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy_permission"
+            }
+          },
+          {
+            "name": "mutatesState",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "requiresFreshContext",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "destructive",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "idempotent",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "invocationModePolicy",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true
+            }
+          },
+          {
+            "name": "operationNotification",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy_operationNotification"
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy_operationNotification",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "includeInputRequired",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "includeProgress",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "includeTerminal",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "deduplicationKey",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "minimumInterval",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_defaultPolicy_permission",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "requiresPermission",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          },
+          {
+            "name": "authority",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "policyDescriptorId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "source",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "authority",
+          "requiresPermission",
+          "source"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "discriminator",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "actions",
+            "required": true,
+            "type": {
+              "kind": "map",
+              "nullable": false,
+              "valueType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty"
+              },
+              "objectModel": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "actions",
+          "discriminator"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "permission",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_permission"
+            }
+          },
+          {
+            "name": "mutatesState",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "requiresFreshContext",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "destructive",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "idempotent",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "invocationModePolicy",
+            "required": false,
+            "type": {
+              "kind": "any-json",
+              "nullable": true
+            }
+          },
+          {
+            "name": "operationNotification",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_operationNotification"
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_operationNotification",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "includeInputRequired",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "includeProgress",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "includeTerminal",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "deduplicationKey",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "minimumInterval",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_clientToolHarnesses_Item_tools_Item_operationContract_actions_AdditionalProperty_permission",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "requiresPermission",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          },
+          {
+            "name": "authority",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "policyDescriptorId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "source",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "authority",
+          "requiresPermission",
+          "source"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_tools_clientInput_anyOf_1_context_Item",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "description",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "value",
+            "required": true,
+            "type": {
+              "kind": "any-json",
+              "nullable": false
+            }
+          },
+          {
+            "name": "key",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "effectiveKey",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "valueText",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "description",
+          "value"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_voice",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "greeting",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "greetingRedialWindow",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "duration",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "approvals",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "off",
+                "speech",
+                "speechOrDtmf"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "approvalTimeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "duration",
+              "nullable": true,
+              "annotations": {
+                "x-runSettable": false
+              }
+            }
+          },
+          {
+            "name": "readAloud",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "off",
+                "always",
+                "whenInputWasAudio"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "bargeIn",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_voice_bargeIn"
+            }
+          },
+          {
+            "name": "turn",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_voice_turn"
+            }
+          },
+          {
+            "name": "output",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_voice_output"
+            }
+          },
+          {
+            "name": "recording",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_voice_recording"
+            }
+          },
+          {
+            "name": "uploads",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_voice_uploads"
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_voice_bargeIn",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "minSpeech",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "duration",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "minWords",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "resumeAfterFalseInterruption",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "falseInterruptionTimeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "duration",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_voice_output",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "chunking",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "sentence",
+                "phrase"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "transcriptTiming",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "spoken",
+                "generated"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "maxChunkCharacters",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "stripMarkdown",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_voice_recording",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "callAudio",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "replyAudio",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_voice_turn",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "completeSilence",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "duration",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "incompleteSilence",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "duration",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "completeThreshold",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "transcriptWait",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "duration",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "commits",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "local",
+                "provider"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "commitTimeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "duration",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "ignoreBackchannels",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "preemptive",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_voice_turn_preemptive"
+            }
+          }
+        ],
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_voice_turn_preemptive",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "enabled",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "maxAttempts",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "maxSpeechDuration",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "duration",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "timeout",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "duration",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
+      }
+    },
+    {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_voice_uploads",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "handling",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "transcribe",
+                "referenceOnly",
+                "reject",
+                "sendToModel"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true,
+        "annotations": {
+          "x-runSettable": true
+        }
       }
     },
     {

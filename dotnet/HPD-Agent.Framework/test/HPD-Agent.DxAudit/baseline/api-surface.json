@@ -1,11 +1,11 @@
 {
   "TypeCount": 1556,
-  "MethodCount": 6101,
+  "MethodCount": 6102,
   "ConstructorCount": 1019,
-  "PropertyCount": 5482,
+  "PropertyCount": 5488,
   "FieldCount": 1064,
   "EventCount": 1,
-  "Fingerprint": "7c4bb2e29223b1cc76c0af3cfebb43167b3da3f79083e71184ead43481d1e9e0",
+  "Fingerprint": "80289a87fa0a7b6d15552017db7581c25707eff8264c79cc7c0a7c566a988574",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -30831,6 +30831,7 @@
         "System.String[]System.String[]static System.Boolean AreEqual\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E(System.String[]T? a,System.String[]T? b)",
         "System.String[]System.String[]static System.Boolean IsSet\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E(System.String[]T settings,System.String[]System.String member)",
         "System.String[]System.String[]static System.Int32 Hash\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E(System.String[]T settings)",
+        "System.String[]System.String[]static System.String? FirstLocalSet\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E(System.String[]T settings)",
         "System.String[]System.String[]static System.Text.Json.JsonElement ToJson\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E(System.String[]T settings)",
         "System.String[]System.String[]static System.Text.Json.Nodes.JsonObject JsonSchema\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E()",
         "System.String[]System.String[]static System.ValueTuple\u003CT,System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E\u003E Compose\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E(System.String[]T lower,System.String[]System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E lowerResets,System.String[]T higher,System.String[]System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E higherResets,System.String[]System.String path = \u0022run\u0022,System.String[]System.String pointerPrefix = \u0022\u0022,System.String[]System.String? resetLocation = null)",
@@ -33251,15 +33252,21 @@
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
-        "System.String[]HPD.Agent.AgentContextSettings? Context { get; init; }",
-        "System.String[]HPD.Agent.AgentSecuritySettings? Security { get; init; }",
-        "System.String[]HPD.Agent.CollapsingSettings? Collapsing { get; init; }",
-        "System.String[]HPD.Agent.CompactionSettings? Compaction { get; init; }",
-        "System.String[]HPD.Agent.CompactionSpecification? HandoffCompaction { get; init; }",
-        "System.String[]HPD.Agent.ToolGraphSettings? ToolGraph { get; init; }",
-        "System.String[]HPD.Agent.ToolOutputSettings? ToolOutputs { get; init; }",
-        "System.String[]System.Boolean AllowUserQuestions { get; init; }",
-        "System.String[]System.Collections.Generic.List\u003CHPD.Agent.HarnessRunOverride\u003E Harnesses { get; init; }"
+        "System.String[]HPD.Agent.AgentContextSettings? Context { get; set; }",
+        "System.String[]HPD.Agent.AgentSecuritySettings? Security { get; set; }",
+        "System.String[]HPD.Agent.AgentToolsSettings? Tools { get; set; }",
+        "System.String[]HPD.Agent.CollapsingSettings? Collapsing { get; set; }",
+        "System.String[]HPD.Agent.CompactionSettings? Compaction { get; set; }",
+        "System.String[]HPD.Agent.CompactionSpecification? HandoffCompaction { get; set; }",
+        "System.String[]HPD.Agent.Goals.GoalSettings? Goals { get; set; }",
+        "System.String[]HPD.Agent.StreamingSettings? Streaming { get; set; }",
+        "System.String[]HPD.Agent.SystemInstructionsSettings? SystemInstructions { get; set; }",
+        "System.String[]HPD.Agent.ToolGraphSettings? ToolGraph { get; set; }",
+        "System.String[]HPD.Agent.ToolOutputSettings? ToolOutputs { get; set; }",
+        "System.String[]HPD.Agent.VoiceSettings? Voice { get; set; }",
+        "System.String[]System.Boolean AllowUserQuestions { get; set; }",
+        "System.String[]System.Collections.Generic.List\u003CHPD.Agent.HarnessRunOverride\u003E Harnesses { get; set; }",
+        "System.String[]System.Collections.Generic.List\u003CSystem.String\u003E? Resets { get; set; }"
       ],
       "Fields": [],
       "Events": []

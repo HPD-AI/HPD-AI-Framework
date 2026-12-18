@@ -148,11 +148,7 @@ internal static class NodeRunConfigs
             // Only what differs from an untouched configuration is written, so that nothing else overrides the agent.
             var written = JsonNode.Parse(Serialize(config, providers))!.AsObject();
             var untouched = JsonNode.Parse(Serialize(new AgentRunConfig(), providers))!.AsObject();
-            var security = written["security"]?.DeepClone();
             Prune(written, untouched);
-            // Security chosen to be the default still overrides what is beneath it, so it stays written.
-            if (security is not null && !written.ContainsKey("security") && ChoosesSecurity(config))
-                written["security"] = security;
             return written;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -165,12 +161,6 @@ internal static class NodeRunConfigs
         providers is null
             ? HpdAgentConfigSerializer.Serialize(config)
             : HpdAgentConfigSerializer.Serialize(config, providers);
-
-    // Whether layering the configuration over a looser one tightens it, which only chosen security does.
-    internal static bool ChoosesSecurity(AgentRunConfig config) =>
-        AgentRunConfig.Layer(
-            new AgentRunConfig { Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove } },
-            config).Security?.Approval != AgentApprovalPolicy.AutoApprove;
 
     private static void Prune(JsonObject written, JsonObject untouched)
     {

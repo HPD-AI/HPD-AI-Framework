@@ -184,7 +184,6 @@ internal static class SubAgentRunConfigurations
         {
             Client = (ChatClientSettings)ProviderClientConfigSnapshot.Clone(scope.Client)
         }));
-        merged.Clients = MergeClients(merged.Clients, exact.Clients);
         merged.HarnessOverrideLayers = AgentRunConfigSnapshot.CloneHarnessOverrideLayers(
             (merged.HarnessOverrideLayers ?? [])
             .Concat(exact.HarnessOverrideLayers ?? [])
@@ -217,52 +216,7 @@ internal static class SubAgentRunConfigurations
     private static SubAgentRunDefaults? MergeDescendantDefaults(
         SubAgentRunDefaults? shared,
         SubAgentRunDefaults? exact)
-    {
-        if (shared is null)
-            return exact?.Snapshot();
-        if (exact is null)
-            return shared.Snapshot();
-        var sharedSnapshot = shared.Snapshot();
-        var exactSnapshot = exact.Snapshot();
-        return new SubAgentRunDefaults
-        {
-            AllowUserQuestions = exactSnapshot.AllowUserQuestions || sharedSnapshot.AllowUserQuestions,
-            Harnesses = sharedSnapshot.Harnesses.Select(static value => value.Capture())
-                .Concat(exactSnapshot.Harnesses.Select(static value => value.Capture()))
-                .ToList(),
-            ToolOutputs = LayerSetting(sharedSnapshot.ToolOutputs, exactSnapshot.ToolOutputs, "ToolOutputs"),
-            Context = LayerSetting(sharedSnapshot.Context, exactSnapshot.Context, "Context"),
-            Collapsing = LayerSetting(sharedSnapshot.Collapsing, exactSnapshot.Collapsing, "Collapsing"),
-            ToolGraph = LayerSetting(sharedSnapshot.ToolGraph, exactSnapshot.ToolGraph, "ToolGraph"),
-            Compaction = LayerSetting(sharedSnapshot.Compaction, exactSnapshot.Compaction, "Compaction"),
-            HandoffCompaction = exactSnapshot.HandoffCompaction ?? sharedSnapshot.HandoffCompaction,
-            Security = LayerSetting(sharedSnapshot.Security, exactSnapshot.Security, "Security")
-        };
-    }
-
-    /// <summary>Layers the exact defaults over the shared ones member by member; either may be absent.</summary>
-    private static T? LayerSetting<T>(T? shared, T? exact, string path) where T : class, ISettings<T>
-        => shared is null || exact is null
-            ? exact ?? shared
-            : Settings.Layer(shared, exact, path, "the shared defaults", "the exact defaults");
-
-    private static ClientsSettings MergeClients(ClientsSettings shared, ClientsSettings exact)
-    {
-        var result = SubAgentClientSelections.CloneClients(shared);
-        if ((exact.Transport ?? shared.Transport) is { } transport)
-            result = result with { Transport = transport };
-        foreach (var family in Enum.GetValues<ProviderClientFamily>())
-        {
-            var overlay = exact.GetFamilyConfig(family);
-            if (overlay is null)
-                continue;
-            var inherited = result.GetFamilyConfig(family);
-            result = result.WithFamilyConfig(family, inherited is null
-                ? ProviderClientConfigSnapshot.Clone(overlay)
-                : EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(inherited, overlay));
-        }
-        return result;
-    }
+        => shared is null ? exact?.Snapshot() : exact is null ? shared.Snapshot() : shared.Layer(exact);
 
     private static IReadOnlyList<SubAgentActionDescriptor> ResolveMatches(
         SubAgentTarget target,

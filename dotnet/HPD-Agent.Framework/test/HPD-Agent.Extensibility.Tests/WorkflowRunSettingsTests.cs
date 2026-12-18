@@ -127,6 +127,45 @@ public sealed class WorkflowRunSettingsTests
         Assert.Contains(seen, static toolGraph => toolGraph?.MaxSteps == 8);
     }
 
+    [Fact]
+    public async Task AnEntrysReset_ReturnsOnlyItsNodeToTheDefinition()
+    {
+        var probe = new SettingsProbe();
+        var workflow = Chain(node => node.WithRunConfig(new AgentRunConfig { ToolOutputs = new ToolOutputSettings { MaxInlineResultBytes = 2 } }))
+            .WithRunConfig(new AgentRunConfig { ToolOutputs = new ToolOutputSettings { MaxInlineResultBytes = 1 } });
+        await using var runtime = await Builder(("researcher", ContentClient.Text("facts")), ("writer", ContentClient.Text("report")))
+            .WithMiddleware(probe)
+            .AddWorkflow("report", workflow)
+            .BuildAsync();
+
+        var result = await runtime.RunWorkflowAsync("report", "go", runConfigs:
+            [new WorkflowRunConfig { Target = WorkflowTarget.Node("write"), Resets = ["/toolOutputs/maxInlineResultBytes"] }]).Completion.WaitAsync(Wait);
+
+        Assert.True(result.Success, result.Error);
+        var seen = probe.Seen.Select(static entry => entry.RunConfig).ToList();
+        Assert.Contains(seen, static run => run.ToolOutputs?.MaxInlineResultBytes == 1 && run.Resets is null);
+        Assert.Contains(seen, static run => run.ToolOutputs?.MaxInlineResultBytes is null && run.Resets?.SequenceEqual(["/toolOutputs/maxInlineResultBytes"]) == true);
+    }
+
+    [Fact]
+    public async Task AnEntrysReset_CannotLiftWhatAnEarlierLayerNarrowed()
+    {
+        await using var runtime = await Builder(("researcher", ContentClient.Text("facts")), ("writer", ContentClient.Text("report")))
+            .AddWorkflow("report", Chain(node => node.WithRunConfig(new AgentRunConfig
+            {
+                Security = new AgentSecuritySettings { Sandbox = new AgentSandboxSettings { Escape = AgentSandboxEscapePolicy.Deny } }
+            })))
+            .BuildAsync();
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(async () =>
+        {
+            var result = await runtime.RunWorkflowAsync("report", "go", runConfigs:
+                [new WorkflowRunConfig { Target = WorkflowTarget.Node("write"), Resets = ["/security/sandbox/escape"] }]).Completion.WaitAsync(Wait);
+            if (!result.Success) throw new InvalidOperationException(result.Error);
+        });
+        Assert.Contains("security.sandbox.escape", error.ToString());
+    }
+
     [Theory]
     [InlineData("{}")]
     [InlineData("{\"permissionOverrides\":[{\"selector\":{\"functionName\":\"write\"},\"requiresPermission\":true},{\"selector\":{\"functionName\":\"publish\"},\"requiresPermission\":true}]}")]

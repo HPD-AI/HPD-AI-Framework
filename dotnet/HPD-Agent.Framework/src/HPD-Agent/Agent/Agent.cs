@@ -4560,8 +4560,8 @@ internal sealed partial class Agent : IAsyncDisposable
                                     if (contextWindowFailure && !attemptYielded && !overflowRetried &&
                                         family is ProviderClientFamily.Chat && thread is not null &&
                                         request.AttemptKind is ProviderAttemptKind.Initial or ProviderAttemptKind.Retry &&
-                                        (effectiveRunConfig.Compaction is { } overflowRunPolicy
-                                            ? overflowRunPolicy.Automatic
+                                        (effectiveRunConfig.Compaction is { } overflowRunCompaction
+                                            ? overflowRunCompaction.Automatic
                                             : Config?.Compaction?.Automatic) is not null)
                                     {
                                         overflowFailure = failure;

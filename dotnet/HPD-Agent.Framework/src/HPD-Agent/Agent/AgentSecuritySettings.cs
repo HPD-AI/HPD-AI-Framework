@@ -70,9 +70,6 @@ public sealed partial record AgentSecuritySettings : ISettingsLayering<AgentSecu
         }
         return null;
     }
-
-    /// <summary>Returns whether any member is set, so that the layer chose its own security.</summary>
-    internal bool IsChosen() => Settings.AnySet(this);
 }
 
 /// <summary>How the sandbox boundary is treated. The host decides what the sandbox allows.</summary>

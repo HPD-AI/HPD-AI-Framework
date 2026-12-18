@@ -4,31 +4,70 @@ using HPD.Agent.Serialization;
 
 namespace HPD.Agent;
 
-/// <summary>Explicit portable application defaults for every further descendant, independent of model propagation.</summary>
+/// <summary>
+/// Explicit portable application defaults for every further descendant, independent of model propagation. A descendant receives
+/// them as a run layer: the sections here are layered, reset and refused exactly as the same sections of a run are, and
+/// <see cref="Resets"/> are absolute pointers (<c>/toolOutputs/maxInlineResultBytes</c>) with the same meaning as in a run.
+/// </summary>
+/// <remarks>
+/// Every setting section of a run is carried here except <c>clients</c>, whose descendant reach is chosen by propagation scopes and
+/// client inheritance. Process-local members (an additional tool, shared context keys) have no wire form and are refused.
+/// </remarks>
 public sealed record SubAgentRunDefaults
 {
-    public bool AllowUserQuestions { get; init; }
-    public List<HarnessRunOverride> Harnesses { get; init; } = [];
+    public bool AllowUserQuestions { get; set; }
+    public List<HarnessRunOverride> Harnesses { get; set; } = [];
     [JsonConverter(typeof(RunSettingsJsonConverter<ToolOutputSettings>))]
-    public ToolOutputSettings? ToolOutputs { get; init; }
+    public ToolOutputSettings? ToolOutputs { get; set; }
     [JsonConverter(typeof(RunSettingsJsonConverter<AgentContextSettings>))]
-    public AgentContextSettings? Context { get; init; }
+    public AgentContextSettings? Context { get; set; }
     [JsonConverter(typeof(RunSettingsJsonConverter<CollapsingSettings>))]
-    public CollapsingSettings? Collapsing { get; init; }
+    public CollapsingSettings? Collapsing { get; set; }
     [JsonConverter(typeof(RunSettingsJsonConverter<ToolGraphSettings>))]
-    public ToolGraphSettings? ToolGraph { get; init; }
+    public ToolGraphSettings? ToolGraph { get; set; }
     [JsonConverter(typeof(RunSettingsJsonConverter<CompactionSettings>))]
-    public CompactionSettings? Compaction { get; init; }
-    public CompactionSpecification? HandoffCompaction { get; init; }
+    public CompactionSettings? Compaction { get; set; }
+    public CompactionSpecification? HandoffCompaction { get; set; }
     [JsonConverter(typeof(RunSettingsJsonConverter<AgentSecuritySettings>))]
-    public AgentSecuritySettings? Security { get; init; }
+    public AgentSecuritySettings? Security { get; set; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<VoiceSettings>))]
+    public VoiceSettings? Voice { get; set; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<SystemInstructionsSettings>))]
+    public SystemInstructionsSettings? SystemInstructions { get; set; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<AgentToolsSettings>))]
+    public AgentToolsSettings? Tools { get; set; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<StreamingSettings>))]
+    public StreamingSettings? Streaming { get; set; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<Goals.GoalSettings>))]
+    public Goals.GoalSettings? Goals { get; set; }
+
+    /// <summary>Gets or sets the absolute reset pointers of these defaults, as <see cref="AgentRunConfig.Resets"/> names them for a run.</summary>
+    public List<string>? Resets { get; set; }
 
     internal SubAgentRunDefaults Snapshot()
     {
         SubAgentCompactionConfiguration.Validate(HandoffCompaction);
         SubAgentCompactionConfiguration.Validate(Compaction?.Automatic?.Compaction);
+        RunSections.ValidateDefaults(this);
         return JsonSerializer.Deserialize(JsonSerializer.Serialize(this,
             AgentEventJsonContext.Default.SubAgentRunDefaults), AgentEventJsonContext.Default.SubAgentRunDefaults)!;
+    }
+
+    /// <summary>Layers <paramref name="higher"/> over these defaults: every section by its rules, the rest by what the higher one says.</summary>
+    internal SubAgentRunDefaults Layer(SubAgentRunDefaults higher)
+    {
+        var lower = Snapshot();
+        higher = higher.Snapshot();
+        var layers = RunSections.FromDefaults(lower);
+        RunSections.Compose(layers, RunSections.FromDefaults(higher));
+        var result = new SubAgentRunDefaults
+        {
+            AllowUserQuestions = higher.AllowUserQuestions || lower.AllowUserQuestions,
+            Harnesses = [.. lower.Harnesses.Select(static value => value.Capture()), .. higher.Harnesses.Select(static value => value.Capture())],
+            HandoffCompaction = higher.HandoffCompaction ?? lower.HandoffCompaction
+        };
+        RunSections.ToDefaults(layers, result);
+        return result;
     }
 
     internal SubAgentRunConfig CreateRun()
@@ -38,14 +77,10 @@ public sealed record SubAgentRunDefaults
         {
             AllowUserQuestions = copy.AllowUserQuestions,
             Harnesses = copy.Harnesses.Select(static value => value.Capture()).ToList(),
-            ToolOutputs = copy.ToolOutputs,
-            Context = copy.Context, Collapsing = copy.Collapsing, ToolGraph = copy.ToolGraph,
-            Compaction = copy.Compaction, HandoffCompaction = copy.HandoffCompaction,
+            HandoffCompaction = copy.HandoffCompaction,
             DescendantDefaults = copy
         };
-        // Defaults that chose no security must not stop a descendant inheriting its parent's.
-        if (copy.Security is { } security && security.IsChosen())
-            run.Security = security;
+        RunSections.CopyAll(RunSections.FromDefaults(copy), run);
         return run;
     }
 }
