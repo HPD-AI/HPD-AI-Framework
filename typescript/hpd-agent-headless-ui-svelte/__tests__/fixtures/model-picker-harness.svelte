@@ -40,7 +40,7 @@
   </ModelPickerSetting>
   <ModelPickerSetting key="reasoning">
     {#snippet children({ props, set, value })}
-      <button {...props} data-testid="reasoning-high" onclick={() => set({ effort: 3 })}>
+      <button {...props} data-testid="reasoning-high" onclick={() => set({ effort: 'high' })}>
         {value?.effort ?? 'none'}
       </button>
     {/snippet}

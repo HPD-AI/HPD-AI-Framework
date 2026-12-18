@@ -19,7 +19,7 @@
     allowUserQuestions: false,
     includeReasoningInModelHistory: false,
     streaming: { coalesceDeltas: false },
-    clients: { transport: 0 },
+    clients: { transport: "chat" },
     collapsing: {
       enabled: true,
       collapseClientTools: false,

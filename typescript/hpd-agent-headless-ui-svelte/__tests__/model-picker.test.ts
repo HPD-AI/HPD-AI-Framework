@@ -68,12 +68,12 @@ describe('ModelPicker', () => {
 
     view.get('reasoning-high').click();
     flushSync();
-    expect(view.runConfig()?.clients?.chat?.reasoning).toEqual({ effort: 3 });
+    expect(view.runConfig()?.clients?.chat?.reasoning).toEqual({ effort: 'high' });
 
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
-    expect(view.runConfig()).toEqual({ clients: { chat: { reasoning: { effort: 3 } } } });
+    expect(view.runConfig()).toEqual({ clients: { chat: { reasoning: { effort: 'high' } } } });
     view.destroy();
   });
 

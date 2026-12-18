@@ -41,7 +41,7 @@
     { id: "capabilities", label: "Capabilities", summary: "Harnesses, middleware, collapsing, skills, and tool output.",
       roots: ["toolHarnesses", "middlewares", "collapsing", "tools", "toolOutputs", "skills", "mcp"] },
     { id: "reliability", label: "Reliability", summary: "Validation, retries, Goals, retention, and shutdown.",
-      roots: ["validation", "errorHandling", "resilience", "goals", "backgroundResponses", "operationRetention", "shutdown"] },
+      roots: ["validation", "errorHandling", "resilience", "goals", "operationRetention", "shutdown"] },
     { id: "advanced", label: "Advanced", summary: "Every other section, with typed controls.", roots: [] },
   ]);
 
@@ -547,7 +547,7 @@
           </div>
           {@render fieldErrors("resilience")}
         </StudioPanel>
-        <StudioPanel title="Goals and background responses">
+        <StudioPanel title="Goals">
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="flex items-center gap-2 text-body-sm"><input type="checkbox" checked={get("goals.enabled") === true}
               onchange={event => set("goals.enabled", event.currentTarget.checked)} />Enable persistent Goals</label>
@@ -556,8 +556,6 @@
             <label class="grid gap-1"><span class="studio-label">Goal objective limit</span>
               <input class="studio-input" type="number" min="1" value={numberText(get("goals.maximumObjectiveLength"))}
                 oninput={event => setNumber("goals.maximumObjectiveLength", event.currentTarget.value)} /></label>
-            <label class="flex items-center gap-2 text-body-sm"><input type="checkbox" checked={get("backgroundResponses.defaultAllow") === true}
-              onchange={event => set("backgroundResponses.defaultAllow", event.currentTarget.checked)} />Allow background responses by default</label>
           </div>
           {@render fieldErrors("goals")}
         </StudioPanel>

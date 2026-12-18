@@ -1,4 +1,4 @@
-import type { ChatClientSettings } from "@hpd-research/hpd-agent-client";
+import type { ChatClientSettings, ReasoningOptions } from "@hpd-research/hpd-agent-client";
 import type { ProviderModel } from "./provider-setup.ts";
 
 /** How hard the model reasons. `off` asks for no reasoning; Codex treats it as low. */
@@ -85,16 +85,16 @@ export function moreCount(settings: RunModelSettings): number {
   return moreKeys.filter(key => settings[key] !== undefined).length;
 }
 
-// The server reads Microsoft.Extensions.AI's enums as numbers: ReasoningEffort None 0 … ExtraHigh 4, and
-// ReasoningOutput None 0, Summary 1, Full 2.
-const effortNumbers: Record<ReasoningLevel, number> = { off: 0, low: 1, medium: 2, high: 3, xhigh: 4 };
-const outputNumbers: Record<ReasoningOutputLevel, number> = { none: 0, summary: 1, full: 2 };
+// The wire carries Microsoft.Extensions.AI's reasoning enums as camelCase names.
+const efforts: Record<ReasoningLevel, NonNullable<ReasoningOptions["effort"]>> = {
+  off: "none", low: "low", medium: "medium", high: "high", xhigh: "extraHigh",
+};
 
 /** The `clients.chat` fields for these settings. */
 export function chatSettings(settings: RunModelSettings): Partial<ChatClientSettings> {
   const reasoning = {
-    ...(settings.reasoning ? { effort: effortNumbers[settings.reasoning] } : {}),
-    ...(settings.reasoningOutput ? { output: outputNumbers[settings.reasoningOutput] } : {}),
+    ...(settings.reasoning ? { effort: efforts[settings.reasoning] } : {}),
+    ...(settings.reasoningOutput ? { output: settings.reasoningOutput } : {}),
   };
   return {
     ...(Object.keys(reasoning).length > 0 ? { reasoning } : {}),

@@ -117,7 +117,7 @@
         label: "Profiles",
         description: "Each profile binds one provider package and backend to a client-family baseline.",
         itemLabel: "Provider profile",
-        create: () => ({ providerKey: "", backendKey: "", clients: { transport: 0 } }),
+        create: () => ({ providerKey: "", backendKey: "", clients: { transport: "chat" } }),
         fields: [
           { path: "providerKey", label: "Provider key", placeholder: "provider.package.identity" },
           { path: "backendKey", label: "Backend key", placeholder: "backend.identity" },
@@ -270,6 +270,47 @@
       ],
     },
     {
+      key: "toolGraph",
+      title: "Tool graph",
+      description: "Step, concurrency, and time limits for graph tool execution.",
+      fields: [
+        { path: "maxSteps", label: "Maximum steps", type: "number", min: 1 },
+        { path: "maxConcurrency", label: "Maximum concurrency", type: "number", min: 1 },
+        { path: "timeout", label: "Timeout", placeholder: "00:05:00" },
+        { path: "countApprovalWaits", label: "Count approval waits", type: "boolean" },
+        { path: "allowBackground", label: "Allow background execution", type: "boolean" },
+        { path: "fullSchema", label: "Expose full schema", type: "boolean" },
+        { path: "includeMathOperators", label: "Include math operators", type: "boolean" },
+        { path: "excludedTools", label: "Excluded tools", type: "list", placeholder: "ToolName, OtherTool" },
+      ],
+    },
+    {
+      key: "security",
+      title: "Security",
+      description: "Approval behavior, sandbox escape handling, and per-function permission overrides.",
+      fields: [
+        { path: "approval", label: "Approval", type: "select", options: [
+          { value: "reviewProtectedActions", label: "Review protected actions" }, { value: "autoApprove", label: "Auto-approve" },
+        ] },
+        { path: "sandbox.escape", label: "Sandbox escape", type: "select", options: [
+          { value: "ask", label: "Ask" }, { value: "deny", label: "Deny" },
+        ] },
+      ],
+      lists: [{
+        path: "permissionOverrides",
+        label: "Permission overrides",
+        description: "Each override selects functions and states whether they require permission.",
+        itemLabel: "Override",
+        create: () => ({ selector: {}, requiresPermission: true }),
+        fields: [
+          { path: "selector.functionName", label: "Function name", placeholder: "WriteFile" },
+          { path: "selector.action", label: "Action", placeholder: "optional action" },
+          { path: "selector.authority", label: "Authority", placeholder: "optional authority" },
+          { path: "requiresPermission", label: "Requires permission", type: "boolean" },
+        ],
+      }],
+    },
+    {
       key: "collapsing",
       title: "ToolHarness collapsing",
       description: "Container visibility, recovery, and prompt-injection behavior.",
@@ -335,42 +376,52 @@
       ],
     },
     {
-      key: "backgroundResponses",
-      title: "Background responses",
-      description: "Provider background operation defaults and polling limits.",
+      key: "voice",
+      title: "Voice",
+      description: "Voice greeting, approvals, read-aloud, barge-in, turn taking, output chunking, recording, and uploads.",
       fields: [
-        { path: "defaultAllow", label: "Allow by default", type: "boolean" },
-        { path: "defaultPollingInterval", label: "Polling interval", placeholder: "00:00:02" },
-        { path: "defaultTimeout", label: "Default timeout", placeholder: "00:10:00" },
-        { path: "autoPollToCompletion", label: "Auto-poll to completion", type: "boolean" },
-        { path: "maxPollAttempts", label: "Maximum poll attempts", type: "number", min: 1 },
-      ],
-    },
-    {
-      key: "audio",
-      title: "Audio",
-      description: "Provider-neutral audio modes, pacing, artifact capture, and playback.",
-      fields: [
-        { path: "enabled", label: "Enable audio", type: "boolean" },
-        { path: "inputMode", label: "Input mode", type: "select", options: [
-          { value: 0, label: "Auto" }, { value: 1, label: "None" }, { value: 2, label: "Batch speech-to-text" },
-          { value: 3, label: "Provider realtime" }, { value: 4, label: "Reference only" },
-          { value: 5, label: "Reject" }, { value: 6, label: "Streaming speech-to-text" },
+        { path: "enabled", label: "Enable voice", type: "boolean" },
+        { path: "greeting", label: "Greeting", type: "multiline" },
+        { path: "greetingRedialWindow", label: "Greeting redial window", placeholder: "00:05:00" },
+        { path: "approvals", label: "Voice approvals", type: "select", options: [
+          { value: "off", label: "Off" }, { value: "speech", label: "Speech" }, { value: "speechOrDtmf", label: "Speech or DTMF" },
         ] },
-        { path: "outputMode", label: "Output mode", type: "select", options: [
-          { value: 0, label: "Auto" }, { value: 1, label: "None" }, { value: 2, label: "Text only" },
-          { value: 3, label: "Text to speech" }, { value: 4, label: "Provider realtime audio" },
+        { path: "approvalTimeout", label: "Approval timeout", placeholder: "00:00:30" },
+        { path: "readAloud", label: "Read aloud", type: "select", options: [
+          { value: "off", label: "Off" }, { value: "always", label: "Always" }, { value: "whenInputWasAudio", label: "When input was audio" },
         ] },
-        { path: "enablePlayback", label: "Enable playback", type: "boolean" },
-        { path: "transport.componentInstance", label: "Transport component", placeholder: "registered component instance" },
-        { path: "transport.endpoint", label: "Transport endpoint", placeholder: "provider endpoint" },
-        { path: "transport.version", label: "Transport schema version", type: "number", min: 0 },
-        { path: "pacing.mode", label: "Pacing mode", type: "select", options: [
-          { value: 0, label: "Sentence" }, { value: 1, label: "Phrase" },
-          { value: 2, label: "Token batch" }, { value: 3, label: "Manual" },
+        { path: "bargeIn.enabled", label: "Allow barge-in", type: "boolean" },
+        { path: "bargeIn.minSpeech", label: "Barge-in minimum speech", placeholder: "00:00:00.300" },
+        { path: "bargeIn.minWords", label: "Barge-in minimum words", type: "number", min: 0 },
+        { path: "bargeIn.resumeAfterFalseInterruption", label: "Resume after false interruption", type: "boolean" },
+        { path: "bargeIn.falseInterruptionTimeout", label: "False-interruption timeout", placeholder: "00:00:02" },
+        { path: "turn.completeSilence", label: "Complete-turn silence", placeholder: "00:00:00.500" },
+        { path: "turn.incompleteSilence", label: "Incomplete-turn silence", placeholder: "00:00:01.500" },
+        { path: "turn.completeThreshold", label: "Complete-turn threshold", type: "number", min: 0, max: 1, step: 0.05 },
+        { path: "turn.transcriptWait", label: "Transcript wait", placeholder: "00:00:01" },
+        { path: "turn.commits", label: "Turn commits", type: "select", options: [
+          { value: "local", label: "Local" }, { value: "provider", label: "Provider" },
         ] },
-        { path: "policy", label: "Audio policy set", type: "json" },
-        { path: "transport.providerConfig", label: "Provider transport config", type: "json" },
+        { path: "turn.commitTimeout", label: "Commit timeout", placeholder: "00:00:05" },
+        { path: "turn.ignoreBackchannels", label: "Ignore backchannels", type: "boolean" },
+        { path: "turn.preemptive.enabled", label: "Preemptive generation", type: "boolean" },
+        { path: "turn.preemptive.maxAttempts", label: "Preemptive attempts", type: "number", min: 1 },
+        { path: "turn.preemptive.maxSpeechDuration", label: "Preemptive speech limit", placeholder: "00:00:10" },
+        { path: "turn.preemptive.timeout", label: "Preemptive timeout", placeholder: "00:00:05" },
+        { path: "output.chunking", label: "Output chunking", type: "select", options: [
+          { value: "sentence", label: "Sentence" }, { value: "phrase", label: "Phrase" },
+        ] },
+        { path: "output.transcriptTiming", label: "Transcript timing", type: "select", options: [
+          { value: "spoken", label: "Spoken" }, { value: "generated", label: "Generated" },
+        ] },
+        { path: "output.maxChunkCharacters", label: "Maximum chunk characters", type: "number", min: 1 },
+        { path: "output.stripMarkdown", label: "Strip markdown", type: "boolean" },
+        { path: "recording.callAudio", label: "Record call audio", type: "boolean" },
+        { path: "recording.replyAudio", label: "Record reply audio", type: "boolean" },
+        { path: "uploads.handling", label: "Audio upload handling", type: "select", options: [
+          { value: "transcribe", label: "Transcribe" }, { value: "referenceOnly", label: "Reference only" },
+          { value: "reject", label: "Reject" }, { value: "sendToModel", label: "Send to model" },
+        ] },
       ],
     },
     {
@@ -542,7 +593,7 @@
       {#if group.special === "clients"}
         <div class="mt-4 grid gap-4">
           <StructuredField label="Model transport" type="select" value={valueAt("clients", "transport")}
-            options={[{ value: 0, label: "Auto" }, { value: 1, label: "Chat" }, { value: 2, label: "Realtime" }]}
+            options={[{ value: "chat", label: "Chat" }, { value: "realtime", label: "Realtime" }]}
             onchange={value => change("clients", "transport", value)} />
           <StructuredField label="Client family" type="select" value={clientFamily} options={clientFamilies}
             hint="Choose a family here; the same provider reference and sampling controls are reused for every family."

@@ -31,7 +31,7 @@
       models: [{ name: 'claude-opus-5-5', reasoning: true }, { name: 'claude-haiku-5-5', reasoning: false }],
     },
   ];
-  const efforts = [['Low', 1], ['Medium', 2], ['High', 3]] as const;
+  const efforts = [['Low', 'low'], ['Medium', 'medium'], ['High', 'high']] as const;
 
   let runConfig = $state<AgentRunConfig | undefined>({ allowUserQuestions: true });
   let providerKey = $state('openai');
@@ -97,9 +97,9 @@
             {...props}
             value={reasoning?.effort ?? ''}
             onchange={(event) => {
-              const effort = event.currentTarget.value;
-              if (effort === '') clear();
-              else set({ effort: Number(effort) });
+              const chosen = efforts.find(([, effort]) => effort === event.currentTarget.value);
+              if (chosen) set({ effort: chosen[1] });
+              else clear();
             }}
           >
             <option value="">Reasoning: default</option>

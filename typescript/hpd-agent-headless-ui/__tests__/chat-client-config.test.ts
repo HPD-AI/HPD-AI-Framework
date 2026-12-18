@@ -36,7 +36,7 @@ describe('chat client config helpers', () => {
   });
 
   it('compares by value with null and missing alike', () => {
-    const chat = { provider: { ...openai, backend: null }, modelName: 'gpt-5', reasoning: { effort: 2 } };
+    const chat = { provider: { ...openai, backend: null }, modelName: 'gpt-5', reasoning: { effort: 'medium' } };
     expect(chatClientConfigContains(chat, { provider: openai, modelName: 'gpt-5' })).toBe(true);
     expect(chatClientConfigContains(chat, { provider: { key: 'openai' }, modelName: 'gpt-5' })).toBe(false);
     expect(chatClientConfigContains(chat, { modelName: 'gpt-4' })).toBe(false);

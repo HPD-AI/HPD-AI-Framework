@@ -57,18 +57,14 @@ A `children` snippet on `ModelPickerItem` or `ModelPickerClear` replaces the but
 ```svelte
 <ModelPickerSetting key="reasoning">
   {#snippet children({ props, value, set, clear })}
-    <select {...props} value={value?.effort ?? ''}
-      onchange={(e) => e.currentTarget.value === '' ? clear() : set({ effort: Number(e.currentTarget.value) })}>
-      <option value="">Default</option>
-      <option value="1">Low</option>
-      <option value="2">Medium</option>
-      <option value="3">High</option>
-    </select>
+    <button {...props} onclick={() => value?.effort === 'high' ? clear() : set({ effort: 'high' })}>
+      High reasoning
+    </button>
   {/snippet}
 </ModelPickerSetting>
 ```
 
-`reasoning.effort` is numeric on the wire: None 0, Low 1, Medium 2, High 3, ExtraHigh 4.
+`reasoning.effort` is a camelCase name on the wire: `none`, `low`, `medium`, `high`, `extraHigh`; `reasoning.output` is `none`, `summary` or `full`.
 
 ## Rules
 

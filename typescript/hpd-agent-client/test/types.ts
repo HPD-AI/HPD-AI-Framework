@@ -155,6 +155,34 @@ const runConfig = {
 } satisfies AgentRunConfig;
 void runConfig;
 
+const detailedRunConfig = {
+  clients: {
+    transport: "chat",
+    chat: model("openai", "gpt-5", { reasoning: { effort: "extraHigh", output: "summary" } }),
+  },
+  tools: { toolMode: "Auto" },
+  security: {
+    approval: "reviewProtectedActions",
+    sandbox: { escape: "ask" },
+    permissionOverrides: [{ selector: { functionName: "WriteFile" }, requiresPermission: true }],
+  },
+  streaming: { coalesceDeltas: true },
+  resets: ["/clients/chat/reasoning"],
+} satisfies AgentRunConfig;
+void detailedRunConfig;
+
+const numericEnums = {
+  clients: {
+    // @ts-expect-error Reasoning effort is a camelCase name on the wire, not a number.
+    chat: model("openai", "gpt-5", { reasoning: { effort: 3 } }),
+    // @ts-expect-error The model transport is "chat" or "realtime", not a number.
+    transport: 1,
+  },
+  // @ts-expect-error The system instructions are an object, not a string.
+  systemInstructions: "Resolve support requests.",
+} satisfies AgentRunConfig;
+void numericEnums;
+
 const authentication: ProviderAuthentication = {
   type: "api-key",
   secretKey: "configured-key",

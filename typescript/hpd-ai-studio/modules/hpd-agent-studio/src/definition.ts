@@ -85,14 +85,14 @@ const updatable: readonly (keyof AgentConfig & keyof AgentConfigUpdate)[] = Obje
   "shutdown", "operationRetention", "clients", "providerProfiles", "providerDefaults", "validation",
   "errorHandling", "resilience", "privacy", "compaction", "goals", "planMode", "security",
   "enableParentCommunication", "allowUserQuestions", "agenticLoop", "messages", "tools", "collapsing",
-  "skills", "toolOutputs", "toolHarnesses", "mcp", "middlewares", "observability", "audio",
-  "imageHandling", "includeReasoningInModelHistory", "streaming",
+  "skills", "toolOutputs", "toolHarnesses", "mcp", "middlewares", "observability", "voice",
+  "toolGraph", "imageHandling", "includeReasoningInModelHistory", "streaming",
 ]);
 
 const clearable: readonly string[] = Object.freeze([
   "validation", "errorHandling", "resilience", "privacy", "compaction", "goals", "planMode",
-  "enableParentCommunication", "agenticLoop", "mcp", "observability", "audio",
-  "imageHandling",
+  "enableParentCommunication", "agenticLoop", "mcp", "observability", "voice",
+  "toolGraph", "imageHandling",
 ]);
 
 const lists: readonly string[] = Object.freeze(["toolHarnesses", "middlewares", "providerProfiles", "providerDefaults"]);

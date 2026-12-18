@@ -17,6 +17,7 @@
   ],
   "scripts": {
     "build": "vite build",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
     "typecheck": "svelte-check --tsgo --tsconfig ./tsconfig.json"
   },
   "dependencies": {

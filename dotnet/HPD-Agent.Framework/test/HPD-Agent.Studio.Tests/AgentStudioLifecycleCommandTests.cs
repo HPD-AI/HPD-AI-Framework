@@ -29,22 +29,24 @@ public sealed partial class AgentStudioLifecycleCommandTests
           "maxSubAgentDepth": 4,
           "allowUserQuestions": false,
           "includeReasoningInModelHistory": false,
-          "coalesceDeltas": false,
-          "clients": {},
+          "streaming": { "coalesceDeltas": false },
+          "clients": { "transport": "chat" },
           "collapsing": {
             "enabled": true,
             "collapseClientTools": false,
             "maxFunctionNamesInDescription": 10,
             "persistSystemPromptInjections": false,
             "enableErrorRecovery": true,
-            "recoveryHistoryMode": 1,
+            "recoveryHistoryMode": "rewrite",
             "hideToolHarnessInteractionsWithinTurn": true
           },
+          "toolHarnesses": [],
+          "middlewares": [],
           "skills": { "instructionDelivery": 0 },
           "toolOutputs": {
             "enabled": true,
             "maxInlineResultBytes": 65536,
-            "failureMode": 0,
+            "failureMode": "failClosed",
             "contentRetrievalEnabled": true,
             "retrievalLimits": {
               "maxListResultsPerCall": 50,
