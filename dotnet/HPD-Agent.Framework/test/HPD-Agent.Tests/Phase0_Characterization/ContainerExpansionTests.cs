@@ -33,7 +33,7 @@ public class ContainerExpansionTests : AgentTestBase
             CollapsedToolHarnessTestHelper.MemberFunc("ReadFile", "Reads a file", () => "contents"),
             CollapsedToolHarnessTestHelper.MemberFunc("WriteFile", "Writes a file", () => "written"));
         var config = DefaultConfig();
-        config.Collapsing = new CollapsingConfig { Enabled = true };
+        config.Collapsing = new CollapsingSettings { Enabled = true };
         config.EnsureChatClientConfig().Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" };
         config.EnsureChatClientConfig().ModelName = "test-model";
         var agent = CreateAgent(config, fakeLLM, tools: [container, .. members]);
@@ -100,7 +100,7 @@ public class ContainerExpansionTests : AgentTestBase
 
         // Note: We need Collapsing enabled for container expansion to work
         var config = DefaultConfig();
-        config.Collapsing = new CollapsingConfig
+        config.Collapsing = new CollapsingSettings
         {
             Enabled = true
         };
@@ -190,7 +190,7 @@ public class ContainerExpansionTests : AgentTestBase
             CollapsedToolHarnessTestHelper.MemberFunc("Lowercase", "Convert to lowercase", () => "hello"));
 
         var config = DefaultConfig();
-        config.Collapsing = new CollapsingConfig { Enabled = true };
+        config.Collapsing = new CollapsingSettings { Enabled = true };
         config.EnsureChatClientConfig();
         config.EnsureChatClientConfig().Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" };
         config.EnsureChatClientConfig().ModelName = "test-model";
@@ -269,7 +269,7 @@ public class ContainerExpansionTests : AgentTestBase
             CollapsedToolHarnessTestHelper.MemberFunc("Echo", "Echoes input", () => "Echo: test"));
 
         var config = DefaultConfig();
-        config.Collapsing = new CollapsingConfig { Enabled = true };
+        config.Collapsing = new CollapsingSettings { Enabled = true };
         config.EnsureChatClientConfig();
         config.EnsureChatClientConfig().Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" };
         config.EnsureChatClientConfig().ModelName = "test-model";

@@ -37,7 +37,7 @@ public sealed class TurnEvidenceTests
         var detector = new RecordingDetector(0.8);
         await using var pump = new InboundAudioPump(PhoneAudio);
         await using var source = new VoiceActivityTurnEvidence(
-            TurnDetectors.CreateEnergyVoiceActivity(), detector, new VoiceTurnConfig());
+            TurnDetectors.CreateEnergyVoiceActivity(), detector, new VoiceTurnSettings());
         var audio = pump.Subscribe("turn", 200);
         await pump.RunAsync(CancellationToken.None);
 
@@ -72,8 +72,8 @@ public sealed class TurnEvidenceTests
         var time = new ManualTimeProvider();
         await using var pump = new InboundAudioPump(PhoneAudio);
         await using var source = new VoiceActivityTurnEvidence(
-            TurnDetectors.CreateEnergyVoiceActivity(), new RecordingDetector(0.9), new VoiceTurnConfig());
-        var reducer = new EndOfTurnReducer(new VoiceTurnConfig(), time);
+            TurnDetectors.CreateEnergyVoiceActivity(), new RecordingDetector(0.9), new VoiceTurnSettings());
+        var reducer = new EndOfTurnReducer(new VoiceTurnSettings(), time);
         var audio = pump.Subscribe("turn", 200);
         await pump.RunAsync(CancellationToken.None);
 
@@ -95,14 +95,14 @@ public sealed class TurnEvidenceTests
     [Fact]
     public void EndpointerSettings_FollowTheTurnSettings_InOrder()
     {
-        var defaults = VoiceActivityTurnEvidence.EndpointingFor(new VoiceTurnConfig());
+        var defaults = VoiceActivityTurnEvidence.EndpointingFor(new VoiceTurnSettings());
         Assert.Equal(TimeSpan.FromMilliseconds(100), defaults.MinimumSilenceDuration);
         Assert.Equal(TimeSpan.FromMilliseconds(200), defaults.EndOfTurnCheckDelay);
         Assert.Equal(TimeSpan.FromMilliseconds(1500), defaults.SilenceTimeout);
         Assert.Equal(TimeSpan.FromSeconds(3), defaults.MaximumSilence);
 
         var tight = VoiceActivityTurnEvidence.EndpointingFor(
-            new VoiceTurnConfig { CompleteSilence = TimeSpan.FromMilliseconds(80), IncompleteSilence = TimeSpan.FromSeconds(5) });
+            new VoiceTurnSettings { CompleteSilence = TimeSpan.FromMilliseconds(80), IncompleteSilence = TimeSpan.FromSeconds(5) });
         Assert.Equal(TimeSpan.FromMilliseconds(80), tight.MinimumSilenceDuration);
         Assert.Equal(TimeSpan.FromMilliseconds(80), tight.EndOfTurnCheckDelay);
         Assert.Equal(TimeSpan.FromSeconds(5), tight.SilenceTimeout);
@@ -142,7 +142,7 @@ public sealed class TurnEvidenceTests
     public async Task EvidencePositions_AreOnThePumpsClock_WhenTheConsumerLostFrames()
     {
         await using var source = new VoiceActivityTurnEvidence(
-            TurnDetectors.CreateEnergyVoiceActivity(), null, new VoiceTurnConfig());
+            TurnDetectors.CreateEnergyVoiceActivity(), null, new VoiceTurnSettings());
         var format = TestAudio.Format(16_000, 1);
         const int samples = 320; // 20 ms
         var audio = System.Threading.Channels.Channel.CreateUnbounded<InboundAudioFrame>();

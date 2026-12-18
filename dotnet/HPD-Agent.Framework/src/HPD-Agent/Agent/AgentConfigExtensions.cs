@@ -486,14 +486,20 @@ public static class AgentConfigMemoryExtensions
 {
     /// <summary>Configures canonical thread compaction.</summary>
     /// <param name="config">The definition.</param>
-    /// <param name="configure">Updates the compaction settings.</param>
+    /// <param name="configure">
+    /// Receives the current settings (the defaults when none are set) and returns the settings to use, typically
+    /// <c>c =&gt; c with { Automatic = policy }</c>. Null keeps them as they are.
+    /// </param>
     /// <returns>The same definition.</returns>
-    public static AgentConfig WithCompaction(this AgentConfig config, Action<CompactionConfig>? configure = null)
+    /// <exception cref="InvalidOperationException"><paramref name="configure"/> returned null.</exception>
+    public static AgentConfig WithCompaction(this AgentConfig config, Func<CompactionSettings, CompactionSettings>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(config);
-        var compaction = config.Compaction ?? new CompactionConfig();
-        configure?.Invoke(compaction);
-        config.Compaction = compaction;
+        var compaction = config.Compaction ?? new CompactionSettings();
+        config.Compaction = configure is null
+            ? compaction
+            : configure(compaction) ?? throw new InvalidOperationException(
+                "The WithCompaction callback returned null. Return the settings to use, such as c => c with { ... }.");
         return config;
     }
 }
@@ -513,10 +519,10 @@ public static class AgentConfigVoiceExtensions
     /// </param>
     /// <returns>The same definition.</returns>
     /// <exception cref="InvalidOperationException"><paramref name="configure"/> returned null.</exception>
-    public static AgentConfig WithVoice(this AgentConfig config, Func<VoiceConfig, VoiceConfig>? configure = null)
+    public static AgentConfig WithVoice(this AgentConfig config, Func<VoiceSettings, VoiceSettings>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(config);
-        var voice = config.Voice ?? new VoiceConfig();
+        var voice = config.Voice ?? new VoiceSettings();
         config.Voice = configure is null
             ? voice
             : configure(voice) ?? throw new InvalidOperationException(

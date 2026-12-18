@@ -18,9 +18,9 @@ public class OutboundSpeechTests
         ISpeechPlayer player,
         RecordingEvents events,
         Func<TimeSpan>? clock = null,
-        VoiceOutputConfig? output = null,
+        VoiceOutputSettings? output = null,
         TimeSpan? progress = null) =>
-        new(CallId, events, output ?? new VoiceOutputConfig(), synthesizer, player, clock,
+        new(CallId, events, output ?? new VoiceOutputSettings(), synthesizer, player, clock,
             new OutboundSpeechOptions { ProgressInterval = progress ?? TimeSpan.FromMilliseconds(500) });
 
     private static Task WaitForAsync(RecordingEvents events, string messageId, string name) =>
@@ -37,7 +37,7 @@ public class OutboundSpeechTests
         var synthesizer = new ScriptedSynthesizer { Hold = hold };
         var events = new RecordingEvents();
         await using var speech = Speech(synthesizer, new FakePlayer(), events,
-            output: new VoiceOutputConfig { TranscriptTiming = timing }, progress: TimeSpan.FromMilliseconds(10));
+            output: new VoiceOutputSettings { TranscriptTiming = timing }, progress: TimeSpan.FromMilliseconds(10));
 
         await speech.OnOutputAsync(Outputs.Started("m1"), default);
         await speech.OnOutputAsync(Outputs.Delta("m1", "Hello there. How are"), default);
@@ -147,7 +147,7 @@ public class OutboundSpeechTests
     public async Task TheSpeechConnection_IsWarmedWhenTheCallOpens()
     {
         var client = new FakeTextToSpeechClient { Warmable = true };
-        var output = new VoiceOutputConfig();
+        var output = new VoiceOutputSettings();
         await using var speech = Speech(TextToSpeechSynthesizer.Create(client, null, CallId), new FakePlayer(), new RecordingEvents());
 
         await WaitUntilAsync(() => Volatile.Read(ref client.Warmups) == 1, "the connection is warmed");
@@ -372,7 +372,7 @@ public class OutboundSpeechTests
             var events = new RecordingEvents();
             var player = new CallAudioPlayer(call);
             await using var speech = new OutboundSpeech(
-                call.Id, events, new VoiceOutputConfig(),
+                call.Id, events, new VoiceOutputSettings(),
                 TextToSpeechSynthesizer.Create(client, null, call.Id),
                 player, () => call.Playback.Played);
 
@@ -624,7 +624,7 @@ public class OutboundSpeechTests
             var client = new FakeTextToSpeechClient();
             var events = new RecordingEvents();
             await using var speech = new OutboundSpeech(
-                call.Id, events, new VoiceOutputConfig(),
+                call.Id, events, new VoiceOutputSettings(),
                 TextToSpeechSynthesizer.Create(client, null, call.Id),
                 new CallAudioPlayer(call), () => call.Playback.Played);
 

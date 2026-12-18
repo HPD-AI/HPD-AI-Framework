@@ -1669,7 +1669,7 @@ internal sealed partial class AgentInstanceBuilder
             _middlewares.Add(new SubAgentAvailabilityMiddleware(
                 buildData.MergedOptions.Tools,
                 _config.Collapsing?.Enabled == true,
-                _config.Collapsing?.NeverCollapse));
+                _config.Collapsing?.NeverCollapse ?? []));
 
         _middlewares.Add(new ParentCommunicationMiddleware());
         if (_goalMiddleware is not null)

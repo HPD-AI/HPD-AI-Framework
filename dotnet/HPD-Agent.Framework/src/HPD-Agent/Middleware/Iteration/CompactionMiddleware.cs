@@ -11,14 +11,14 @@ namespace HPD.Agent;
 /// </summary>
 public sealed class CompactionMiddleware : IAgentMiddleware
 {
-    public required CompactionConfig Config { get; init; }
+    public required CompactionSettings Config { get; init; }
     public IThreadCompactionEngine Engine { get; init; } = new ThreadCompactionEngine();
 
     public async Task BeforeIterationAsync(
         BeforeIterationContext context,
         CancellationToken cancellationToken)
     {
-        var automatic = context.RunConfig.Compaction is { } runPolicy ? runPolicy.Automatic : Config.Automatic;
+        var automatic = RunSections.Compaction.Resolve(Config, context.RunConfig).Automatic;
         if (automatic is null || context.Thread is null)
             return;
         if (context.Overflow is { } overflow)

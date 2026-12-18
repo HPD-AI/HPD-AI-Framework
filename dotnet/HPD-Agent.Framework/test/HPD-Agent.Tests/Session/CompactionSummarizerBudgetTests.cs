@@ -45,7 +45,7 @@ public sealed class CompactionSummarizerBudgetTests
         var agentContext = new AgentContext("agent",
             AgentLoopState.InitialSafe([], "run", "agent"),
             new HPD.Events.Core.EventCoordinator(), null, thread, default, clientSet: clients);
-        return (new CompactionMiddleware { Config = new CompactionConfig() },
+        return (new CompactionMiddleware { Config = new CompactionSettings() },
             agentContext.AsBeforeIteration(0, [], new ChatOptions(), new AgentRunConfig()), null, null, null);
     }
 

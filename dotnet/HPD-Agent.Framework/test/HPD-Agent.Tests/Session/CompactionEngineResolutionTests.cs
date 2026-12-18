@@ -84,7 +84,7 @@ public sealed class CompactionEngineResolutionTests
             .AddAgent("engine-resolution", new AgentConfig
             {
                 Name = "engine-resolution",
-                Compaction = new CompactionConfig
+                Compaction = new CompactionSettings
                 {
                     Automatic = automatic
                         ? new AutomaticCompactionPolicy

@@ -55,7 +55,13 @@ namespace HPD.Agent.FFI;
 
 // --- Agent configuration types ---
 [JsonSerializable(typeof(AgentConfig))]
-[JsonSerializable(typeof(VoiceConfig))]
+[JsonSerializable(typeof(VoiceSettings))]
+[JsonSerializable(typeof(VoiceBargeInSettings))]
+[JsonSerializable(typeof(VoiceTurnSettings))]
+[JsonSerializable(typeof(VoicePreemptiveSettings))]
+[JsonSerializable(typeof(VoiceOutputSettings))]
+[JsonSerializable(typeof(VoiceRecordingSettings))]
+[JsonSerializable(typeof(VoiceUploadsSettings))]
 [JsonSerializable(typeof(ToolOutputSettings))]
 [JsonSerializable(typeof(ContentRetrievalLimits))]
 [JsonSerializable(typeof(ToolOutputFailureMode))]
@@ -84,7 +90,7 @@ namespace HPD.Agent.FFI;
 [JsonSerializable(typeof(AgentClientsConfig))]
 [JsonSerializable(typeof(ValidationConfig))]
 [JsonSerializable(typeof(ErrorHandlingConfig))]
-[JsonSerializable(typeof(CompactionConfig))]
+[JsonSerializable(typeof(CompactionSettings))]
 [JsonSerializable(typeof(CompactionTrigger))]
 [JsonSerializable(typeof(TurnCountCompactionTrigger))]
 [JsonSerializable(typeof(InputTokenCompactionTrigger))]
@@ -113,7 +119,7 @@ namespace HPD.Agent.FFI;
 [JsonSerializable(typeof(ThreadJournalCursor))]
 [JsonSerializable(typeof(AutomaticCompactionPolicy))]
 [JsonSerializable(typeof(AgentRunConfig))]
-[JsonSerializable(typeof(CollapsingRunPolicy))]
+[JsonSerializable(typeof(CollapsingSettings))]
 [JsonSerializable(typeof(ToolGraphConfig))]
 [JsonSerializable(typeof(ToolGraphRunPolicy))]
 [JsonSerializable(typeof(ContainerRecoveryHistoryMode))]
@@ -121,10 +127,8 @@ namespace HPD.Agent.FFI;
 [JsonSerializable(typeof(AgentSandboxRunConfig))]
 [JsonSerializable(typeof(AgentApprovalPolicy))]
 [JsonSerializable(typeof(AgentSandboxEscapePolicy))]
-[JsonSerializable(typeof(CompactionRunPolicy))]
 [JsonSerializable(typeof(ThreadCompactionRequest))]
 [JsonSerializable(typeof(ThreadContextUsage))]
-[JsonSerializable(typeof(VoiceRunConfig))]
 
 // --- Reasoning contracts shared by HPD and Microsoft.Extensions.AI ---
 [JsonSerializable(typeof(HPD.Agent.ReasoningOptions), TypeInfoPropertyName = "HpdReasoningOptions")]

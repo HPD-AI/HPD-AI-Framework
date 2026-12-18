@@ -10,7 +10,7 @@ using Pipe = System.Threading.Channels;
 namespace HPD.Agent.Voice.Tests;
 
 /// <summary>
-/// <see cref="VoiceRecordingConfig"/>: the call's audio as one stereo WAV (caller left, agent right) stored when the call
+/// <see cref="VoiceRecordingSettings"/>: the call's audio as one stereo WAV (caller left, agent right) stored when the call
 /// ends, and each spoken reply's played audio stored as it ends.
 /// </summary>
 public sealed class RecordingTests
@@ -101,7 +101,7 @@ public sealed class RecordingTests
         var config = Agent(new ScriptedChatClient()).WithVoice(voice => voice with
         {
             Greeting = "Hello, thanks for calling.",
-            Recording = new VoiceRecordingConfig { CallAudio = true, ReplyAudio = true }
+            Recording = new VoiceRecordingSettings { CallAudio = true, ReplyAudio = true }
         });
         await using var runtime = await new AgentRuntimeBuilder(VoiceFakeProvider.Composition(provider))
             .AddAgent(AgentId, config, isDefault: true)

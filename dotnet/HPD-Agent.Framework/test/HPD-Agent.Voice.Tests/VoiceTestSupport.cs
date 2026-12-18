@@ -49,7 +49,7 @@ internal static class VoiceTestRuntime
         IChatClient? client = null,
         Action<VoiceOptions>? voice = null,
         IVoicePipeline? pipeline = null,
-        Func<VoiceConfig, VoiceConfig>? agentVoice = null,
+        Func<VoiceSettings, VoiceSettings>? agentVoice = null,
         params IAgentMiddleware[] middleware)
     {
         var agent = new AgentConfig { Name = AgentId }.WithChatClient(client ?? new ScriptedChatClient());

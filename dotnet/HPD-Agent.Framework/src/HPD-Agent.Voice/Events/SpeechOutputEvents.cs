@@ -14,7 +14,7 @@ public sealed record SpeechOutputStartedEvent(string MessageId, string? CallId) 
 /// speech plays, each time the caller has heard more of it: a word counts once half of it has played (by the provider's
 /// word timings when it gives them, else by the estimated speaking rate). The text appears when its audio starts
 /// playing and grows with it, not when the model wrote it; the message in history keeps the text generated. With
-/// <see cref="VoiceOutputConfig.TranscriptTiming"/> set to <see cref="VoiceTranscriptTiming.Generated"/> the same event is
+/// <see cref="VoiceOutputSettings.TranscriptTiming"/> set to <see cref="VoiceTranscriptTiming.Generated"/> the same event is
 /// instead published as the model writes the text, before its audio. Live only.
 /// </summary>
 /// <remarks>

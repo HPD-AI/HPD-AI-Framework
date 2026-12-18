@@ -91,7 +91,7 @@ public sealed class CompactionPolicyValidationTests
         var config = new AgentConfig
         {
             Name = "a",
-            Compaction = new CompactionConfig { Automatic = Policy(new ContextPercentageCompactionTrigger(0.7)) }
+            Compaction = new CompactionSettings { Automatic = Policy(new ContextPercentageCompactionTrigger(0.7)) }
         };
 
         AgentConfigValidator.Validate(config).Should().Contain(e => e.StartsWith("compaction_limits_fallback_required"));
@@ -102,7 +102,7 @@ public sealed class CompactionPolicyValidationTests
     {
         var run = new AgentRunConfig
         {
-            Compaction = new CompactionRunPolicy { Automatic = Policy(new ContextPercentageCompactionTrigger(0.7)) }
+            Compaction = new CompactionSettings { Automatic = Policy(new ContextPercentageCompactionTrigger(0.7)) }
         };
 
         var act = () => AgentRunConfigSnapshot.CloneCompaction(run.Compaction, null);

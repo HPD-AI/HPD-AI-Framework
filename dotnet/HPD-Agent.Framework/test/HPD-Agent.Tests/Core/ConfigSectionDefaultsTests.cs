@@ -16,7 +16,7 @@ public sealed class ConfigSectionDefaultsTests
     {
         var voice = HpdAgentConfigSerializer.Deserialize("""{ "name": "a", "voice": { "greeting": "hi" } }""")!.Voice!;
 
-        Assert.Equal(new VoiceConfig { Greeting = "hi" }, voice);
+        Assert.Equal(new VoiceSettings { Greeting = "hi" }, voice);
         Assert.True(voice.Enabled);
         Assert.Equal(TimeSpan.FromMinutes(2), voice.GreetingRedialWindow);
         Assert.Equal(TimeSpan.FromSeconds(15), voice.ApprovalTimeout);
@@ -38,10 +38,10 @@ public sealed class ConfigSectionDefaultsTests
             }
             """)!.Voice!;
 
-        Assert.Equal(new VoiceBargeInConfig { MinWords = 2 }, voice.BargeIn);
-        Assert.Equal(new VoiceTurnConfig { TranscriptWait = TimeSpan.FromMilliseconds(800) }, voice.Turn);
-        Assert.Equal(new VoiceOutputConfig { Chunking = VoiceTextChunking.Phrase }, voice.Output);
-        Assert.Equal(new VoiceRecordingConfig { CallAudio = true }, voice.Recording);
+        Assert.Equal(new VoiceBargeInSettings { MinWords = 2 }, voice.BargeIn);
+        Assert.Equal(new VoiceTurnSettings { TranscriptWait = TimeSpan.FromMilliseconds(800) }, voice.Turn);
+        Assert.Equal(new VoiceOutputSettings { Chunking = VoiceTextChunking.Phrase }, voice.Output);
+        Assert.Equal(new VoiceRecordingSettings { CallAudio = true }, voice.Recording);
         Assert.Empty(HpdAgentConfigSerializer.Deserialize(
             """{ "name": "a", "voice": { "turn": { "completeSilence": "00:00:00.400" } } }""")!.Voice!.Validate("voice"));
     }
@@ -51,8 +51,8 @@ public sealed class ConfigSectionDefaultsTests
     {
         var run = HpdAgentConfigSerializer.DeserializeRunConfig("""{ "voice": { "turn": { "commits": "provider" } } }""")!;
 
-        Assert.Equal(new VoiceTurnConfig { Commits = VoiceTranscriptCommits.Provider }, run.Voice!.Turn);
-        Assert.Null(run.Voice.Enabled);
+        Assert.Equal(new VoiceTurnSettings { Commits = VoiceTranscriptCommits.Provider }, run.Voice!.Turn);
+        Assert.False(Settings.IsSet(run.Voice, "enabled")); // unset in the run: the agent's value is inherited
     }
 
     /// <summary>
@@ -122,8 +122,8 @@ public sealed class ConfigSectionDefaultsTests
         }
 
         Assert.Empty(failures);
-        Assert.Contains(typeof(VoiceConfig), compared);
-        Assert.Contains(typeof(VoiceTurnConfig), compared);
+        Assert.Contains(typeof(VoiceSettings), compared);
+        Assert.Contains(typeof(VoiceTurnSettings), compared);
         Assert.Contains(typeof(AgentClientsConfig), compared);
         Assert.Contains(typeof(ToolOutputSettings), compared);
         Assert.True(compared.Count > 20, $"only {compared.Count} section types were compared");

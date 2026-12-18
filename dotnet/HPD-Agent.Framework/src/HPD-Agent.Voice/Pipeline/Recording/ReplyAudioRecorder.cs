@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace HPD.Agent.Voice.Pipeline.Recording;
 
 /// <summary>
-/// Keeps the audio of each spoken reply on a call (<see cref="VoiceRecordingConfig.ReplyAudio"/>): the frames played for
+/// Keeps the audio of each spoken reply on a call (<see cref="VoiceRecordingSettings.ReplyAudio"/>): the frames played for
 /// a message are copied as they go to the call, cut to what played when the playback ends (so a reply cut by barge-in
 /// keeps the part the caller heard, matching its heard text), stored as a WAV file in the session's content store, and
 /// announced on the conversation thread with a durable <see cref="SpeechOutputArtifactCapturedEvent"/>.

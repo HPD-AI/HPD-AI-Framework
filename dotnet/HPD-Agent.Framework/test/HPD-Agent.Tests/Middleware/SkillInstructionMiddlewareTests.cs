@@ -342,7 +342,7 @@ public class SkillInstructionMiddlewareTests
 
         var tools = new List<AITool> { dummyFunction };
         var emptyToolHarnesses = ImmutableHashSet<string>.Empty;
-        var config = new CollapsingConfig { Enabled = true };
+        var config = new CollapsingSettings { Enabled = true };
 
         return new ContainerMiddleware(tools, emptyToolHarnesses, config: config);
     }

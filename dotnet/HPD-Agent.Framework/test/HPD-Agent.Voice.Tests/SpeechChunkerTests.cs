@@ -9,7 +9,7 @@ public class SpeechChunkerTests
     [Fact]
     public void EachSentence_IsReleasedAtItsEndMark_WithNoMinimum_AndWithoutWaitingForTheNextSentence()
     {
-        var chunker = new SpeechChunker(new VoiceOutputConfig());
+        var chunker = new SpeechChunker(new VoiceOutputSettings());
 
         // A short first sentence is a piece of its own (D20 (d)): no minimum length.
         Assert.Equal(["Hi."], Texts(chunker.Append("Hi. ")));
@@ -27,7 +27,7 @@ public class SpeechChunkerTests
     [Fact]
     public void ClosingQuotesAndSecondMarks_AfterAReleasedSentence_AreNotPiecesOfTheirOwn()
     {
-        var chunker = new SpeechChunker(new VoiceOutputConfig());
+        var chunker = new SpeechChunker(new VoiceOutputSettings());
         var chunks = new List<HPD.Agent.Voice.Pipeline.SpeechChunk>();
         foreach (var delta in new[] { "He said \"stop!", "\" Really?", "! See https://x.example/a?", "b=1 now." })
             chunks.AddRange(chunker.Append(delta));
@@ -40,7 +40,7 @@ public class SpeechChunkerTests
     [Fact]
     public void ShortText_IsSpokenWhole_WhenComplete()
     {
-        var chunker = new SpeechChunker(new VoiceOutputConfig());
+        var chunker = new SpeechChunker(new VoiceOutputSettings());
         Assert.Empty(chunker.Append("Hello."));
         Assert.Equal(["Hello."], Texts(chunker.Complete()));
     }
@@ -54,7 +54,7 @@ public class SpeechChunkerTests
             Texts(AsyncChunks.Cut(text)));
         Assert.Equal(
             ["Your order shipped today,", "and it arrives Friday.", "Anything else;", "perhaps returns?", "Let me know."],
-            Texts(AsyncChunks.Cut(text, new VoiceOutputConfig { Chunking = VoiceTextChunking.Phrase })));
+            Texts(AsyncChunks.Cut(text, new VoiceOutputSettings { Chunking = VoiceTextChunking.Phrase })));
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public class SpeechChunkerTests
     [Fact]
     public void NoPiece_IsLongerThanTheMaximum_ALongSentenceIsCutAtAPhraseOrASpace()
     {
-        var config = new VoiceOutputConfig { MaxChunkCharacters = 40 };
+        var config = new VoiceOutputSettings { MaxChunkCharacters = 40 };
         var text = "This sentence runs on, and it keeps going with many words and never stops for breath at all";
         var chunks = AsyncChunks.Cut(text, config);
 
@@ -92,7 +92,7 @@ public class SpeechChunkerTests
             "| a | b |\n|---|---|\n| 1 | 2 |\n" +
             "> Quoted line here 😀 done.\n" +
             "- bullet point_name stays\n";
-        var chunks = AsyncChunks.Cut(text, new VoiceOutputConfig());
+        var chunks = AsyncChunks.Cut(text, new VoiceOutputSettings());
 
         Assert.Equal(
             [
@@ -107,14 +107,14 @@ public class SpeechChunkerTests
     [Fact]
     public void MarkdownKept_WhenStrippingIsOff()
     {
-        var chunks = AsyncChunks.Cut("**Bold**   text\tnow.", new VoiceOutputConfig { StripMarkdown = false });
+        var chunks = AsyncChunks.Cut("**Bold**   text\tnow.", new VoiceOutputSettings { StripMarkdown = false });
         Assert.Equal(["**Bold** text now."], Texts(chunks));
     }
 
     [Fact]
     public void ACodeBlockSpanningDeltas_IsNeverCutInside_AndNeverSpoken()
     {
-        var chunker = new SpeechChunker(new VoiceOutputConfig());
+        var chunker = new SpeechChunker(new VoiceOutputSettings());
         var chunks = new List<HPD.Agent.Voice.Pipeline.SpeechChunk>();
         foreach (var delta in new[] { "Here is code.\n```\nx = 1. ", "Done = 2.\n", "```\nAll set. Bye." })
             chunks.AddRange(chunker.Append(delta));
@@ -127,7 +127,7 @@ public class SpeechChunkerTests
     public void EachPiece_MapsItsTextBackToTheMessage()
     {
         const string text = "Say **hello** to [Ann](http://a.b) now. Then go.";
-        var chunks = AsyncChunks.Cut(text, new VoiceOutputConfig());
+        var chunks = AsyncChunks.Cut(text, new VoiceOutputSettings());
 
         Assert.Equal(["Say hello to Ann now.", "Then go."], Texts(chunks));
         foreach (var chunk in chunks)
@@ -146,7 +146,7 @@ public class SpeechChunkerTests
     [Fact]
     public void Rewind_RecutsFromTheSpokenPart_WithTheNewText()
     {
-        var chunker = new SpeechChunker(new VoiceOutputConfig());
+        var chunker = new SpeechChunker(new VoiceOutputSettings());
         var first = chunker.Append("One. Two. Three.");
         Assert.Equal(["One.", "Two."], Texts(first));
 

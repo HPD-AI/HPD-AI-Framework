@@ -7,7 +7,7 @@ using Microsoft.Extensions.AI;
 namespace HPD.Agent.Middleware;
 
 /// <summary>
-/// Applies <see cref="VoiceConfig.Uploads"/> to the audio files in a turn's user messages, before they are stored or
+/// Applies <see cref="VoiceSettings.Uploads"/> to the audio files in a turn's user messages, before they are stored or
 /// sent. A chat model gets a transcript made with the agent's speech-to-text client (the default), a note that a file
 /// was sent, or the file itself when the agent says its model takes audio; or the run is refused. A run on a realtime
 /// model is left alone: the realtime model hears the audio itself.
@@ -27,7 +27,7 @@ internal sealed class UploadedAudioMiddleware : IAgentMiddleware
         if (!context.UserInputMessages.Any(static message => message.Contents.Any(IsAudio)))
             return;
 
-        var uploads = (context.AgentConfig?.Voice ?? new VoiceConfig()).With(context.RunConfig.Voice).Uploads;
+        var uploads = VoiceSettings.Resolve(context.AgentConfig, context.RunConfig).Uploads;
         ISpeechToTextClient? speechToText = null;
         var speechToTextResolved = false;
         async ValueTask<ISpeechToTextClient?> SpeechToTextAsync()

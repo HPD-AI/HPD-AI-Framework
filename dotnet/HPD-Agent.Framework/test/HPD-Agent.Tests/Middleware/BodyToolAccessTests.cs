@@ -129,7 +129,7 @@ public sealed class BodyToolAccessTests
         IReadOnlyList<ActivationOutcome>? outcomes = null;
         var outer = ContextTool("Outer", async body =>
             outcomes = await body.BodyInvocations!.ActivateAsync(["Add"]));
-        var noRecovery = new AgentRunConfig { Collapsing = new CollapsingRunPolicy { EnableErrorRecovery = false } };
+        var noRecovery = new AgentRunConfig { Collapsing = new CollapsingSettings { EnableErrorRecovery = false } };
 
         await fixture.Coordinator.ExecuteGroupAsync(
             Group("Outer"), new ChatOptions { Tools = [outer, .. fixture.Visible] },
@@ -306,7 +306,7 @@ public sealed class BodyToolAccessTests
             new HPDAIFunctionFactoryOptions { Name = "Echo" });
         var all = new List<AITool> { container, members[0], members[1], echo };
         var containerMiddleware = new ContainerMiddleware(all, ImmutableHashSet<string>.Empty,
-            config: new CollapsingConfig { Enabled = true });
+            config: new CollapsingSettings { Enabled = true });
         var coordinator = new InvocationCoordinator(
             new FunctionExecutionCore(new AgentMiddlewarePipeline([containerMiddleware])),
             agenticLoopConfig: new AgenticLoopConfig { MaxParallelFunctions = maxParallel });

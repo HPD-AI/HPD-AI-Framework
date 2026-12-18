@@ -137,7 +137,7 @@ internal static class Evidence
 /// A pipeline the test scripts: evidence and transcripts come from channels the test writes, the reducer is the real one
 /// on the test's clock, wrapped to count what it was given.
 /// </summary>
-internal sealed class ScriptedTurnPipeline(TimeProvider time, VoiceTurnConfig turn, bool manualCommit = false) : IVoicePipeline
+internal sealed class ScriptedTurnPipeline(TimeProvider time, VoiceTurnSettings turn, bool manualCommit = false) : IVoicePipeline
 {
     private readonly List<(TimeSpan Position, string Id)> _commits = [];
 

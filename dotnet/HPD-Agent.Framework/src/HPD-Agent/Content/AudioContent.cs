@@ -17,7 +17,7 @@ namespace HPD.Agent;
 /// </summary>
 /// <remarks>
 /// <para>
-/// An audio file in a user message is handled as <see cref="VoiceConfig.Uploads"/> says: given to the
+/// An audio file in a user message is handled as <see cref="VoiceSettings.Uploads"/> says: given to the
 /// model, replaced by a transcript, replaced by a note, or refused.
 /// </para>
 /// <para>
@@ -27,7 +27,7 @@ namespace HPD.Agent;
 /// <b>Middleware Behavior:</b>
 /// <list type="bullet">
 /// <item>ContentLifecycleMiddleware: Uploads to IContentStore with kind=upload metadata</item>
-/// <item>Uploaded-audio handling (<see cref="VoiceConfig.Uploads"/>) runs first and decides what the model gets</item>
+/// <item>Uploaded-audio handling (<see cref="VoiceSettings.Uploads"/>) runs first and decides what the model gets</item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -189,7 +189,7 @@ public class AudioContent : DataContent
 
     /// <summary>
     /// The <see cref="AIContent.AdditionalProperties"/> key on the text that replaced an uploaded audio file the agent
-    /// transcribed (<see cref="VoiceUploadsConfig"/>). Its value is the file's media type.
+    /// transcribed (<see cref="VoiceUploadsSettings"/>). Its value is the file's media type.
     /// </summary>
     public const string TranscribedFromPropertyKey = "hpd.transcribedFrom";
 

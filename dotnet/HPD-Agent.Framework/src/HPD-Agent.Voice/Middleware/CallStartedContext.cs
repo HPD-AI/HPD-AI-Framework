@@ -22,7 +22,7 @@ public sealed class CallStartedContext
     /// The voice behaviour of <see cref="AgentId"/>, its <see cref="AgentConfig.Voice"/> or the defaults: the greeting
     /// and its redial window, approvals, barge-in. Calls take no run configuration, so it is the agent's own.
     /// </summary>
-    public required VoiceConfig Voice { get; init; }
+    public required VoiceSettings Voice { get; init; }
 
     /// <summary>The call's channel: its key, and capabilities such as <see cref="ICallControl"/>.</summary>
     public required IChannelContext Channel { get; init; }

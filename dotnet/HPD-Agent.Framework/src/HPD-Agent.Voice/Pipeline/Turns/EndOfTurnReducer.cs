@@ -1,36 +1,36 @@
 namespace HPD.Agent.Voice.Pipeline.Turns;
 
 /// <summary>
-/// The end-of-turn decision ladder (proposal 7.2, tracker item 3, decisions D14 (a) and D16) over <see cref="VoiceTurnConfig"/>.
+/// The end-of-turn decision ladder (proposal 7.2, tracker item 3, decisions D14 (a) and D16) over <see cref="VoiceTurnSettings"/>.
 /// </summary>
 /// <remarks>
 /// <para>The rules, for a turn whose speech the VAD heard:</para>
 /// <list type="number">
 /// <item>While the caller speaks, wait. Speech starting again drops any conclusion reached so far: the score, and which
 /// transcript covers the speech (the new speech needs a transcript of its own). Text already heard stays in the turn.</item>
-/// <item>When speech stops, the turn is over acoustically after <see cref="VoiceTurnConfig.CompleteSilence"/> if the
+/// <item>When speech stops, the turn is over acoustically after <see cref="VoiceTurnSettings.CompleteSilence"/> if the
 /// end-of-turn score (Smart Turn, or a provider's end of turn, which counts as 1) is at least
-/// <see cref="VoiceTurnConfig.CompleteThreshold"/>, otherwise after <see cref="VoiceTurnConfig.IncompleteSilence"/>. The
+/// <see cref="VoiceTurnSettings.CompleteThreshold"/>, otherwise after <see cref="VoiceTurnSettings.IncompleteSilence"/>. The
 /// score only chooses the silence; with no detector configured there is no score and the longer silence applies. A
 /// turn whose latest transcript ends with a hesitation ("um", "uh": <see cref="Fillers"/>) sounds unfinished whatever the
-/// score, and waits <see cref="HesitationSilence"/> (twice <see cref="VoiceTurnConfig.IncompleteSilence"/>, 3 s by
+/// score, and waits <see cref="HesitationSilence"/> (twice <see cref="VoiceTurnSettings.IncompleteSilence"/>, 3 s by
 /// default, as LiveKit's <c>max_delay</c>): the caller is thinking, not done.</item>
 /// <item>A turn over acoustically commits once the final transcript of its latest speech is in. When the STT leg committed
 /// that speech (<see cref="TurnEvidence.CommitRequested"/>, manual commit) only the final that names the commit counts;
 /// a final of an earlier commit adds its text but does not cover the latest speech. Without a commit (the provider commits
 /// on its own) any final that arrives after the speech stopped counts; one that arrives while the caller speaks only adds
 /// text. Silence alone never commits while that final is missing: the reducer
-/// waits until <see cref="VoiceTurnConfig.TranscriptWait"/> after the end of speech (the position speech stopped at, not
+/// waits until <see cref="VoiceTurnSettings.TranscriptWait"/> after the end of speech (the position speech stopped at, not
 /// when the silence was detected). A final inside the wait commits at once; when the wait runs out the turn commits with
 /// the text it has (its finals, then the latest interim text), so a commit whose final never arrives does not hold the
 /// turn. When nothing of the latest speech had arrived by then, its first transcript does not send the turn as an
 /// interim: the final is on its way (the provider is slow, not silent), so the turn waits for it up to another
-/// <see cref="VoiceTurnConfig.TranscriptWait"/> from that interim's arrival, then sends what it has.</item>
+/// <see cref="VoiceTurnSettings.TranscriptWait"/> from that interim's arrival, then sends what it has.</item>
 /// <item>A turn with no text (STT finalized nothing) is discarded instead of committed.</item>
 /// </list>
 /// <para>
 /// A turn with no speech heard (no VAD) is decided by its transcripts: a final commits at once; an interim waits
-/// <see cref="VoiceTurnConfig.TranscriptWait"/> from its arrival for its final, then commits as it is. A final for speech
+/// <see cref="VoiceTurnSettings.TranscriptWait"/> from its arrival for its final, then commits as it is. A final for speech
 /// already sent is the session's to drop (<see cref="CallerTurnText"/>), never given to the reducer.
 /// </para>
 /// <para>
@@ -48,7 +48,7 @@ internal sealed class EndOfTurnReducer : IEndOfTurnReducer
         Final
     }
 
-    private readonly VoiceTurnConfig _turn;
+    private readonly VoiceTurnSettings _turn;
     private readonly TimeProvider _time;
     private readonly bool _transcribed;
     private TimeSpan _anchorPosition;
@@ -73,7 +73,7 @@ internal sealed class EndOfTurnReducer : IEndOfTurnReducer
     /// False for a call with no STT leg (the realtime transport, whose model transcribes the committed audio itself): a
     /// turn over acoustically commits at once, with no wait for a transcript, and is never discarded for lack of text.
     /// </param>
-    public EndOfTurnReducer(VoiceTurnConfig turn, TimeProvider? timeProvider = null, bool transcribed = true)
+    public EndOfTurnReducer(VoiceTurnSettings turn, TimeProvider? timeProvider = null, bool transcribed = true)
     {
         ArgumentNullException.ThrowIfNull(turn);
         _turn = turn;
@@ -144,7 +144,7 @@ internal sealed class EndOfTurnReducer : IEndOfTurnReducer
 
     public EndOfTurnDecision Tick() => Evaluate();
 
-    /// <summary>The silence a turn ending in a hesitation waits: twice <see cref="VoiceTurnConfig.IncompleteSilence"/>.</summary>
+    /// <summary>The silence a turn ending in a hesitation waits: twice <see cref="VoiceTurnSettings.IncompleteSilence"/>.</summary>
     internal TimeSpan HesitationSilence => _turn.IncompleteSilence * 2;
 
     public void Reset()

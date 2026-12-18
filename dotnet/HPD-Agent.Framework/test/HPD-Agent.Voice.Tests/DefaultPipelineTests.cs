@@ -296,7 +296,7 @@ public sealed class DefaultPipelineTests
 
         await runtime.RunAsync(
             "Hi", thread.SessionId, thread.ThreadId,
-            runConfig: runMode is null ? null : new AgentRunConfig { Voice = new VoiceRunConfig { ReadAloud = runMode } });
+            runConfig: runMode is null ? null : new AgentRunConfig { Voice = new VoiceSettings { ReadAloud = runMode.Value } });
 
         var captured = (await Journal(runtime, thread)).OfType<SpeechOutputArtifactCapturedEvent>().ToArray();
         Assert.Equal(runMode is ReadAloudMode.Always ? 1 : 0, captured.Length);
@@ -311,7 +311,7 @@ public sealed class DefaultPipelineTests
             .AddAgent(AgentId, Agent(chat).WithVoice(voice => voice with
             {
                 ReadAloud = ReadAloudMode.WhenInputWasAudio,
-                Uploads = new VoiceUploadsConfig { Handling = UploadedAudioHandling.Transcribe }
+                Uploads = new VoiceUploadsSettings { Handling = UploadedAudioHandling.Transcribe }
             }), isDefault: true)
             .AddVoice()
             .BuildAsync();

@@ -78,6 +78,42 @@ public static class SettingsCodecs
         (w, v) => Settings.WriteJson(w, v),
         () => Settings.ValueSchema<V>(), typeof(V));
 
+    /// <summary>
+    /// A record read and written by System.Text.Json through the agent configuration context (<c>[SettingsJson]</c> records: polymorphic
+    /// triggers, strategies and client settings the strict member reader cannot walk). A run that sets the member replaces it as a unit.
+    /// Unknown members and a wrong shape are refused with the member's path.
+    /// </summary>
+    public static SettingsCodec<V> Json<V>() where V : class => new(
+        (e, path) =>
+        {
+            try { return JsonSerializer.Deserialize(e, (System.Text.Json.Serialization.Metadata.JsonTypeInfo<V>)HPDJsonContext.Default.GetTypeInfo(typeof(V))!) ?? throw Invalid(path); }
+            catch (JsonException exception) { throw Settings.Error("override_invalid_value", path, $"{path}: {exception.Message}"); }
+        },
+        (w, v) => JsonSerializer.Serialize(w, v, (System.Text.Json.Serialization.Metadata.JsonTypeInfo<V>)HPDJsonContext.Default.GetTypeInfo(typeof(V))!),
+        () => new JsonObject { ["type"] = "object" }, typeof(V));
+
+    /// <summary>A string-to-string map written as a JSON object; any other value shape is refused with the entry's path.</summary>
+    public static SettingsCodec<ImmutableDictionary<string, string>?> StringMap { get; } = new(
+        (e, path) =>
+        {
+            if (e.ValueKind != JsonValueKind.Object) throw Invalid(path);
+            var builder = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
+            foreach (var property in e.EnumerateObject())
+            {
+                if (property.Value.ValueKind != JsonValueKind.String) throw Invalid($"{path}.{property.Name}");
+                if (!builder.TryAdd(property.Name, property.Value.GetString()!))
+                    throw Settings.Error("override_duplicate_member", $"{path}.{property.Name}", $"{path}.{property.Name} is given more than once.");
+            }
+            return builder.ToImmutable();
+        },
+        (w, v) =>
+        {
+            w.WriteStartObject();
+            if (v is not null) foreach (var pair in v) w.WriteString(pair.Key, pair.Value);
+            w.WriteEndObject();
+        },
+        () => new JsonObject { ["type"] = "object", ["additionalProperties"] = new JsonObject { ["type"] = "string" } });
+
     /// <summary>Wraps a value codec for a <c>V?</c> member; JSON <c>null</c> is handled by the member before the codec runs.</summary>
     public static SettingsCodec<V?> Nullable<V>(SettingsCodec<V> inner) where V : struct => new(
         (e, path) => inner.Read(e, path),

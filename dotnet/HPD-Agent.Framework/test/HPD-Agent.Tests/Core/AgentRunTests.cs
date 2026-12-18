@@ -198,7 +198,7 @@ public sealed class AgentRunTests
     private static Task<AgentRuntime> BuildAsync(IChatClient client, ISessionStore? store = null) =>
         (store is null ? new AgentRuntimeBuilder() : new AgentRuntimeBuilder().WithSessionStore(store))
             .WithEventComposition(TestEventApplication.Composition)
-            .AddAgent("agent-run-test", new AgentConfig { Name = "agent-run-test", Compaction = new CompactionConfig() }
+            .AddAgent("agent-run-test", new AgentConfig { Name = "agent-run-test", Compaction = new CompactionSettings() }
                 .WithChatClient(client))
             .BuildAsync();
 

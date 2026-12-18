@@ -419,6 +419,56 @@ public sealed class HPDAgentOpenApiDocumentTests
     }
 
     [Fact]
+    public async Task VoiceCompactionAndCollapsing_AreOneSchemaEach_UsedByTheAgentConfigAndTheRunConfig()
+    {
+        using var server = CreateFullFeatureServer();
+        using var client = server.CreateClient();
+        var json = await client.GetStringAsync("/openapi/hpd-agent-v1.json");
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        var names = schemas.EnumerateObject().Select(static property => property.Name).ToArray();
+
+        // The former definition and run types are gone: one schema per setting.
+        foreach (var gone in new[] { "VoiceConfig", "VoiceRunConfig", "CompactionConfig", "CompactionRunPolicy", "CollapsingConfig", "CollapsingRunPolicy", "VoiceTurnConfig" })
+            Assert.DoesNotContain(gone, names);
+        foreach (var kept in new[] { "VoiceSettings", "CompactionSettings", "CollapsingSettings" })
+            Assert.Contains(kept, names);
+
+        foreach (var (property, schema) in new[] { ("voice", "VoiceSettings"), ("compaction", "CompactionSettings"), ("collapsing", "CollapsingSettings") })
+        {
+            Assert.Contains($"#/components/schemas/{schema}", schemas.GetProperty("AgentConfig").GetProperty("properties").GetProperty(property).GetRawText(), StringComparison.Ordinal);
+            Assert.Contains($"#/components/schemas/{schema}", schemas.GetProperty("AgentRunConfig").GetProperty("properties").GetProperty(property).GetRawText(), StringComparison.Ordinal);
+        }
+
+        var voice = schemas.GetProperty("VoiceSettings").GetProperty("properties");
+        Assert.False(voice.GetProperty("greeting").GetProperty("x-runSettable").GetBoolean());
+        Assert.True(voice.GetProperty("readAloud").GetProperty("x-runSettable").GetBoolean());
+        Assert.Equal(new[] { "off", "always", "whenInputWasAudio" }.Order().ToArray(),
+            voice.GetProperty("readAloud").GetProperty("enum").EnumerateArray().Select(static t => t.GetString()!).Order().ToArray());
+        // A nested group is described in place, member by member, with the run flags of its leaves; the group itself carries no combine rule.
+        var turn = voice.GetProperty("turn");
+        Assert.True(turn.GetProperty("x-runSettable").GetBoolean());
+        Assert.False(turn.TryGetProperty("x-combine", out _));
+        var turnProperties = turn.GetProperty("properties");
+        Assert.True(turnProperties.GetProperty("completeSilence").GetProperty("x-runSettable").GetBoolean());
+        Assert.Equal("replace", turnProperties.GetProperty("completeSilence").GetProperty("x-combine").GetString());
+        var preemptive = turnProperties.GetProperty("preemptive");
+        Assert.True(preemptive.GetProperty("properties").GetProperty("maxAttempts").GetProperty("x-runSettable").GetBoolean());
+        Assert.DoesNotContain("VoiceTurnSettings", names);
+
+        var compaction = schemas.GetProperty("CompactionSettings").GetProperty("properties");
+        Assert.True(compaction.GetProperty("automatic").GetProperty("x-runSettable").GetBoolean());
+        Assert.False(compaction.GetProperty("forkCompaction").GetProperty("x-runSettable").GetBoolean());
+
+        var collapsing = schemas.GetProperty("CollapsingSettings").GetProperty("properties");
+        Assert.Equal(new[] { "enableErrorRecovery", "hideToolHarnessInteractionsWithinTurn", "neverCollapseFunctions", "recoveryHistoryMode" },
+            collapsing.EnumerateObject().Where(static member => member.Value.GetProperty("x-runSettable").GetBoolean()).Select(static member => member.Name).Order().ToArray());
+        Assert.Equal(new[] { "preserve", "rewrite" },
+            collapsing.GetProperty("recoveryHistoryMode").GetProperty("enum").EnumerateArray().Select(static t => t.GetString()!).Order().ToArray());
+        Assert.Equal("string", collapsing.GetProperty("mcpServerInstructions").GetProperty("additionalProperties").GetProperty("type").GetString());
+    }
+
+    [Fact]
     public async Task WriteFullFeatureContractWhenRequested()
     {
         var output = System.Environment.GetEnvironmentVariable("HPD_FULL_FEATURE_OPENAPI_OUTPUT");

@@ -69,12 +69,24 @@ internal sealed class RunSection<T> : RunSection where T : class, ISettings<T>, 
 /// <summary>The sections a run may reset, and the shared handling of <see cref="AgentRunConfig.Resets"/>.</summary>
 internal static class RunSections
 {
-    /// <summary>The tool-output section. The only section registered so far; later settings add one entry to <see cref="All"/>.</summary>
+    /// <summary>The tool-output section.</summary>
     internal static RunSection<ToolOutputSettings> ToolOutputs { get; } =
         new("toolOutputs", static run => run.ToolOutputs, static (run, value) => run.ToolOutputs = value);
 
-    /// <summary>Every registered section, looked up by name.</summary>
-    internal static IReadOnlyList<RunSection> All { get; } = [ToolOutputs];
+    /// <summary>The voice section; its nested groups (<c>/voice/turn/completeSilence</c>) are reset by multi-segment pointers.</summary>
+    internal static RunSection<VoiceSettings> Voice { get; } =
+        new("voice", static run => run.Voice, static (run, value) => run.Voice = value);
+
+    /// <summary>The compaction section.</summary>
+    internal static RunSection<CompactionSettings> Compaction { get; } =
+        new("compaction", static run => run.Compaction, static (run, value) => run.Compaction = value);
+
+    /// <summary>The collapsing section.</summary>
+    internal static RunSection<CollapsingSettings> Collapsing { get; } =
+        new("collapsing", static run => run.Collapsing, static (run, value) => run.Collapsing = value);
+
+    /// <summary>Every registered section, looked up by name. A later setting adds one entry here.</summary>
+    internal static IReadOnlyList<RunSection> All { get; } = [ToolOutputs, Voice, Compaction, Collapsing];
 
     /// <summary>Splits absolute reset pointers by section; an unregistered first segment is an <c>override_reset_unknown</c> error.</summary>
     internal static Dictionary<string, ImmutableArray<string>> Split(IEnumerable<string>? resets)

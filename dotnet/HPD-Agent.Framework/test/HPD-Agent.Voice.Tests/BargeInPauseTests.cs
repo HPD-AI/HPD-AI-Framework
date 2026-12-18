@@ -7,7 +7,7 @@ using static HPD.Agent.Voice.Tests.VoiceTestRuntime;
 namespace HPD.Agent.Voice.Tests;
 
 /// <summary>
-/// Barge-in on a chat call that pauses first (D18, <see cref="VoiceBargeInConfig.ResumeAfterFalseInterruption"/>): caller
+/// Barge-in on a chat call that pauses first (D18, <see cref="VoiceBargeInSettings.ResumeAfterFalseInterruption"/>): caller
 /// speech over the agent pauses it; a turn that is a real interruption cuts it and stores the heard text before the turn;
 /// quiet with no turn resumes it; hang-up keeps the heard text. The session's turn loop runs with the real reducer on a
 /// test clock.
@@ -188,10 +188,10 @@ public sealed class BargeInPauseTests
 
         public required Task Answering { get; init; }
 
-        public static async Task<Scene> StartAsync(Func<VoiceConfig, VoiceConfig>? voice = null)
+        public static async Task<Scene> StartAsync(Func<VoiceSettings, VoiceSettings>? voice = null)
         {
             var time = new ManualTimeProvider();
-            var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnConfig());
+            var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnSettings());
             var client = new ScriptedChatClient { Reply = "Hello there my friend" };
             var runtime = await BuildAsync(client, pipeline: pipeline, agentVoice: voice);
             runtime.GetFeature<VoiceFeature>().TimeProvider = time;

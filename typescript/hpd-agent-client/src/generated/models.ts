@@ -46,20 +46,6 @@ export const ClientToolProviderReadiness = {
 } as const;
 export type ClientToolProviderReadiness = typeof ClientToolProviderReadiness[keyof typeof ClientToolProviderReadiness] | (string & {});
 
-export const ReadAloudMode = {
-  off: "off",
-  always: "always",
-  whenInputWasAudio: "whenInputWasAudio",
-} as const;
-export type ReadAloudMode = typeof ReadAloudMode[keyof typeof ReadAloudMode] | (string & {});
-
-export const VoiceApprovals = {
-  off: "off",
-  speech: "speech",
-  speechOrDtmf: "speechOrDtmf",
-} as const;
-export type VoiceApprovals = typeof VoiceApprovals[keyof typeof VoiceApprovals] | (string & {});
-
 export type AIAnnotation = AIAnnotationCitationAnnotation | AIAnnotationBase;
 
 export type AIContent = AIContentDataContent | AIContentErrorContent | AIContentFunctionCallContent | AIContentFunctionResultContent | AIContentHostedFileContent | AIContentHostedVectorStoreContent | AIContentTextContent | AIContentTextReasoningContent | AIContentUriContent | AIContentUsageContent | AIContentToolCallContent | AIContentToolResultContent | AIContentInputRequestContent | AIContentInputResponseContent | AIContentToolApprovalRequestContent | AIContentToolApprovalResponseContent | AIContentMcpServerToolCallContent | AIContentMcpServerToolResultContent | AIContentImageGenerationToolCallContent | AIContentImageGenerationToolResultContent | AIContentCodeInterpreterToolCallContent | AIContentCodeInterpreterToolResultContent | AIContentWebSearchToolCallContent | AIContentWebSearchToolResultContent | AIContentBase;
@@ -69,10 +55,6 @@ export type CompactionPoint = CompactionPointCompactAtCurrentHead | CompactionPo
 export type CompactionPreservation = CompactionPreservationPreserveNoPreviousHistory | CompactionPreservationPreservePreviousTurns | CompactionPreservationPreservePreviousUserMessages;
 
 export type CompactionStrategy = CompactionStrategyRemovalCompaction | CompactionStrategySummarizingCompaction;
-
-export type CompactionTarget = InlineCompactionTargetAnyOf0;
-
-export type CompactionTrigger = InlineCompactionTriggerAnyOf0 | InlineCompactionTriggerAnyOf1 | InlineCompactionTriggerAnyOf2;
 
 export type EvaluationMetric = EvaluationMetricNumericMetric | EvaluationMetricBooleanMetric | EvaluationMetricStringMetric | EvaluationMetricEvaluationMetric;
 
@@ -365,7 +347,7 @@ export interface AgentConfig {
   errorHandling?: null | ErrorHandlingConfig;
   resilience?: null | ResilienceConfig;
   privacy?: null | PrivacyConfig;
-  compaction?: null | CompactionConfig;
+  compaction?: null | CompactionSettings;
   toolGraph?: null | ToolGraphConfig;
   goals?: null | GoalConfig;
   planMode?: null | PlanModeConfig;
@@ -374,14 +356,14 @@ export interface AgentConfig {
   agenticLoop?: null | AgenticLoopConfig;
   messages?: AgentMessagesConfig | null;
   toolSelection?: null | ToolSelectionConfig;
-  collapsing?: CollapsingConfig | null;
+  collapsing?: CollapsingSettings | null;
   skills?: SkillRuntimeOptions | null;
   toolOutputs?: ToolOutputSettings | null;
   toolHarnesses?: Array<ToolHarnessReference> | null;
   mcp?: null | AgentMcpConfig;
   middlewares?: Array<MiddlewareReference> | null;
   observability?: null | ObservabilityConfig;
-  voice?: null | VoiceConfig;
+  voice?: null | VoiceSettings;
   imageHandling?: null | ImageHandlingConfig;
   includeReasoningInModelHistory?: boolean | null;
   coalesceDeltas?: boolean | null;
@@ -402,7 +384,7 @@ export interface AgentConfigUpdate {
   errorHandling?: ErrorHandlingConfig | null;
   resilience?: ResilienceConfig | null;
   privacy?: PrivacyConfig | null;
-  compaction?: CompactionConfig | null;
+  compaction?: CompactionSettings | null;
   toolGraph?: ToolGraphConfig | null;
   goals?: GoalConfig | null;
   planMode?: PlanModeConfig | null;
@@ -412,14 +394,14 @@ export interface AgentConfigUpdate {
   agenticLoop?: AgenticLoopConfig | null;
   messages?: AgentMessagesConfig | null;
   toolSelection?: ToolSelectionConfig | null;
-  collapsing?: CollapsingConfig | null;
+  collapsing?: CollapsingSettings | null;
   skills?: SkillRuntimeOptions | null;
   toolOutputs?: ToolOutputSettings | null;
   toolHarnesses?: Array<ToolHarnessReference> | null;
   mcp?: AgentMcpConfig | null;
   middlewares?: Array<MiddlewareReference> | null;
   observability?: ObservabilityConfig | null;
-  voice?: VoiceConfig | null;
+  voice?: VoiceSettings | null;
   imageHandling?: ImageHandlingConfig | null;
   includeReasoningInModelHistory?: boolean | null;
   coalesceDeltas?: boolean | null;
@@ -508,10 +490,10 @@ export interface AgentRunConfig {
   workspace?: null | AgentWorkspaceReference;
   streaming?: null | StreamingRunConfig;
   uploadStrategy?: number | null;
-  voice?: null | VoiceRunConfig;
-  compaction?: null | CompactionRunPolicy;
+  voice?: VoiceSettings | null;
+  compaction?: CompactionSettings | null;
   goals?: null | GoalRunConfig;
-  collapsing?: null | CollapsingRunPolicy;
+  collapsing?: CollapsingSettings | null;
   toolGraph?: null | ToolGraphRunPolicy;
   structuredOutput?: null | StructuredOutputOptions;
 }
@@ -557,15 +539,6 @@ export interface AnonymousProviderAuthentication {
 export interface ApiKeyProviderAuthentication {
   secretKey: string;
   type: "api-key";
-}
-
-export interface AutomaticCompactionPolicy {
-  trigger: InlineAutomaticCompactionPolicyTriggerAnyOf0 | InlineAutomaticCompactionPolicyTriggerAnyOf1 | InlineAutomaticCompactionPolicyTriggerAnyOf2;
-  whenLimitsUnknown?: InlineAutomaticCompactionPolicyWhenLimitsUnknownAnyOf0 | InlineAutomaticCompactionPolicyWhenLimitsUnknownAnyOf1 | InlineAutomaticCompactionPolicyWhenLimitsUnknownAnyOf2 | null;
-  target?: InlineAutomaticCompactionPolicyTargetAnyOf0 | null;
-  compaction: InlineAutomaticCompactionPolicyCompaction;
-  continuation?: number | null;
-  onFailure?: number | null;
 }
 
 export interface BeginProviderSignInRequest {
@@ -771,41 +744,18 @@ export interface ClientToolProviderSnapshot {
   bindingLease?: null | ClientToolProviderBindingLease;
 }
 
-export interface CollapsingConfig {
+export interface CollapsingSettings {
   enabled?: boolean | null;
   collapseClientTools?: boolean | null;
   maxFunctionNamesInDescription?: number | null;
   persistSystemPromptInjections?: boolean | null;
   enableErrorRecovery?: boolean | null;
-  recoveryHistoryMode?: number | null;
+  recoveryHistoryMode?: "preserve" | "rewrite" | null;
   hideToolHarnessInteractionsWithinTurn?: boolean | null;
   mcpServerInstructions?: Record<string, string> | null;
   clientToolsInstructions?: string | null;
   neverCollapse?: Array<string> | null;
   neverCollapseFunctions?: Array<string> | null;
-}
-
-export interface CollapsingRunPolicy {
-  enableErrorRecovery?: boolean | null;
-  recoveryHistoryMode?: number | null;
-  hideToolHarnessInteractionsWithinTurn?: boolean | null;
-  neverCollapseFunctions?: Array<string> | null;
-}
-
-export interface CompactAtCurrentHead {
-}
-
-export interface CompactAtMessage {
-  messageId: string;
-}
-
-export interface CompactAtTurn {
-  turnId: string;
-}
-
-export interface CompactionConfig {
-  automatic?: null | AutomaticCompactionPolicy;
-  forkCompaction?: null | CompactionSpecification;
 }
 
 export interface CompactionEvidenceOptions {
@@ -845,8 +795,9 @@ export interface CompactionPreservationPreservePreviousUserMessages {
   limit: PreviousHistoryLimit;
 }
 
-export interface CompactionRunPolicy {
-  automatic?: InlineCompactionRunPolicyAutomatic | null;
+export interface CompactionSettings {
+  automatic?: null | InlineCompactionSettingsAutomaticAnyOf1;
+  forkCompaction?: null | InlineCompactionSettingsForkCompactionAnyOf1;
 }
 
 export interface CompactionSpecification {
@@ -891,14 +842,6 @@ export interface ContextItem {
   key?: string | null;
   effectiveKey?: string | null;
   valueText?: string | null;
-}
-
-export interface ContextPercentageCompactionTarget {
-  percentage: number;
-}
-
-export interface ContextPercentageCompactionTrigger {
-  percentage: number;
 }
 
 export interface CreateAgentRequest {
@@ -5296,160 +5239,6 @@ export interface InlineAgentToolsRunConfigClientInputContextItem {
   valueText?: string | null;
 }
 
-export interface InlineAutomaticCompactionPolicyCompaction {
-  point: InlineAutomaticCompactionPolicyCompactionPointAnyOf0 | InlineAutomaticCompactionPolicyCompactionPointAnyOf1 | InlineAutomaticCompactionPolicyCompactionPointAnyOf2;
-  preservation?: InlineAutomaticCompactionPolicyCompactionPreservationAnyOf0 | InlineAutomaticCompactionPolicyCompactionPreservationAnyOf1 | InlineAutomaticCompactionPolicyCompactionPreservationAnyOf2 | null;
-  toolResults?: InlineAutomaticCompactionPolicyCompactionToolResults | null;
-  strategy: InlineAutomaticCompactionPolicyCompactionStrategyAnyOf0 | InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionPointAnyOf0 {
-  $type?: "currentHead" | null;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionPointAnyOf1 {
-  $type?: "message" | null;
-  messageId: string;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionPointAnyOf2 {
-  $type?: "turn" | null;
-  turnId: string;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionPreservationAnyOf0 {
-  $type?: "none" | null;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionPreservationAnyOf1 {
-  $type?: "previousTurns" | null;
-  count: number;
-  recentToolCallGroups?: number | null;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionPreservationAnyOf2 {
-  $type?: "previousUserMessages" | null;
-  limit: InlineAutomaticCompactionPolicyCompactionPreservationAnyOf2LimitAnyOf0 | InlineAutomaticCompactionPolicyCompactionPreservationAnyOf2LimitAnyOf1;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionPreservationAnyOf2LimitAnyOf0 {
-  $type?: "count" | null;
-  count: number;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionPreservationAnyOf2LimitAnyOf1 {
-  $type?: "tokenBudget" | null;
-  tokens: number;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionStrategyAnyOf0 {
-  $type?: "removal" | null;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1 {
-  $type?: "summarizing" | null;
-  summarizer?: InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1Summarizer | null;
-  instructions?: string | null;
-  evidence?: InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1Evidence | null;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1Evidence {
-  includeToolCalls?: boolean | null;
-  includeToolResults?: boolean | null;
-  includeErrors?: boolean | null;
-  maxContentCharacters?: number | null;
-  maxEvidenceCharacters?: number | null;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1Summarizer {
-  temperature?: number | null;
-  topP?: number | null;
-  topK?: number | null;
-  maxOutputTokens?: number | null;
-  frequencyPenalty?: number | null;
-  presencePenalty?: number | null;
-  seed?: number | null;
-  stopSequences?: Array<string> | null;
-  reasoning?: InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1SummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1SummarizerProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionStrategyAnyOf1SummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
-}
-
-export interface InlineAutomaticCompactionPolicyCompactionToolResults {
-  recentToolCallGroups?: number | null;
-  maxResultTokens?: number | null;
-}
-
-export interface InlineAutomaticCompactionPolicyTargetAnyOf0 {
-  $type?: "contextPercentage" | null;
-  percentage: number;
-}
-
-export interface InlineAutomaticCompactionPolicyTriggerAnyOf0 {
-  $type?: "turnCount" | null;
-  turns: number;
-}
-
-export interface InlineAutomaticCompactionPolicyTriggerAnyOf1 {
-  $type?: "inputTokens" | null;
-  inputTokens: number;
-}
-
-export interface InlineAutomaticCompactionPolicyTriggerAnyOf2 {
-  $type?: "contextPercentage" | null;
-  percentage: number;
-}
-
-export interface InlineAutomaticCompactionPolicyWhenLimitsUnknownAnyOf0 {
-  $type?: "turnCount" | null;
-  turns: number;
-}
-
-export interface InlineAutomaticCompactionPolicyWhenLimitsUnknownAnyOf1 {
-  $type?: "inputTokens" | null;
-  inputTokens: number;
-}
-
-export interface InlineAutomaticCompactionPolicyWhenLimitsUnknownAnyOf2 {
-  $type?: "contextPercentage" | null;
-  percentage: number;
-}
-
 export interface InlineClientSkillDefinitionReferencesItem {
   toolName: string;
   toolsetName?: string | null;
@@ -5550,73 +5339,73 @@ export interface InlineClientToolPolicyPermission {
   source: number;
 }
 
-export interface InlineCompactionRunPolicyAutomatic {
-  trigger: InlineCompactionRunPolicyAutomaticTriggerAnyOf0 | InlineCompactionRunPolicyAutomaticTriggerAnyOf1 | InlineCompactionRunPolicyAutomaticTriggerAnyOf2;
-  whenLimitsUnknown?: InlineCompactionRunPolicyAutomaticWhenLimitsUnknownAnyOf0 | InlineCompactionRunPolicyAutomaticWhenLimitsUnknownAnyOf1 | InlineCompactionRunPolicyAutomaticWhenLimitsUnknownAnyOf2 | null;
-  target?: InlineCompactionRunPolicyAutomaticTargetAnyOf0 | null;
-  compaction: InlineCompactionRunPolicyAutomaticCompaction;
+export interface InlineCompactionSettingsAutomaticAnyOf1 {
+  trigger: InlineCompactionSettingsAutomaticAnyOf1TriggerAnyOf0 | InlineCompactionSettingsAutomaticAnyOf1TriggerAnyOf1 | InlineCompactionSettingsAutomaticAnyOf1TriggerAnyOf2;
+  whenLimitsUnknown?: InlineCompactionSettingsAutomaticAnyOf1WhenLimitsUnknownAnyOf0 | InlineCompactionSettingsAutomaticAnyOf1WhenLimitsUnknownAnyOf1 | InlineCompactionSettingsAutomaticAnyOf1WhenLimitsUnknownAnyOf2 | null;
+  target?: InlineCompactionSettingsAutomaticAnyOf1TargetAnyOf0 | null;
+  compaction: InlineCompactionSettingsAutomaticAnyOf1Compaction;
   continuation?: number | null;
   onFailure?: number | null;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompaction {
-  point: InlineCompactionRunPolicyAutomaticCompactionPointAnyOf0 | InlineCompactionRunPolicyAutomaticCompactionPointAnyOf1 | InlineCompactionRunPolicyAutomaticCompactionPointAnyOf2;
-  preservation?: InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf0 | InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf1 | InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf2 | null;
-  toolResults?: InlineCompactionRunPolicyAutomaticCompactionToolResults | null;
-  strategy: InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf0 | InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1;
+export interface InlineCompactionSettingsAutomaticAnyOf1Compaction {
+  point: InlineCompactionSettingsAutomaticAnyOf1CompactionPointAnyOf0 | InlineCompactionSettingsAutomaticAnyOf1CompactionPointAnyOf1 | InlineCompactionSettingsAutomaticAnyOf1CompactionPointAnyOf2;
+  preservation?: InlineCompactionSettingsAutomaticAnyOf1CompactionPreservationAnyOf0 | InlineCompactionSettingsAutomaticAnyOf1CompactionPreservationAnyOf1 | InlineCompactionSettingsAutomaticAnyOf1CompactionPreservationAnyOf2 | null;
+  toolResults?: InlineCompactionSettingsAutomaticAnyOf1CompactionToolResults | null;
+  strategy: InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf0 | InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionPointAnyOf0 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionPointAnyOf0 {
   $type?: "currentHead" | null;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionPointAnyOf1 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionPointAnyOf1 {
   $type?: "message" | null;
   messageId: string;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionPointAnyOf2 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionPointAnyOf2 {
   $type?: "turn" | null;
   turnId: string;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf0 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionPreservationAnyOf0 {
   $type?: "none" | null;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf1 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionPreservationAnyOf1 {
   $type?: "previousTurns" | null;
   count: number;
   recentToolCallGroups?: number | null;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf2 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionPreservationAnyOf2 {
   $type?: "previousUserMessages" | null;
-  limit: InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf2LimitAnyOf0 | InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf2LimitAnyOf1;
+  limit: InlineCompactionSettingsAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf0 | InlineCompactionSettingsAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf1;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf2LimitAnyOf0 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf0 {
   $type?: "count" | null;
   count: number;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionPreservationAnyOf2LimitAnyOf1 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf1 {
   $type?: "tokenBudget" | null;
   tokens: number;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf0 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf0 {
   $type?: "removal" | null;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1 {
   $type?: "summarizing" | null;
-  summarizer?: InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1Summarizer | null;
+  summarizer?: InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1Summarizer | null;
   instructions?: string | null;
-  evidence?: InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1Evidence | null;
+  evidence?: InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1Evidence | null;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1Evidence {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1Evidence {
   includeToolCalls?: boolean | null;
   includeToolResults?: boolean | null;
   includeErrors?: boolean | null;
@@ -5624,7 +5413,7 @@ export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1Evide
   maxEvidenceCharacters?: number | null;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1Summarizer {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1Summarizer {
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -5633,25 +5422,25 @@ export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1Summa
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1SummarizerProvider | null;
+  reasoning?: InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning | null;
+  provider?: InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1SummarizerProvider {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -5659,78 +5448,177 @@ export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1Summa
   storeKey?: string | null;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionStrategyAnyOf1SummarizerReasoning {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning {
   effort?: number | null;
   output?: number | null;
 }
 
-export interface InlineCompactionRunPolicyAutomaticCompactionToolResults {
+export interface InlineCompactionSettingsAutomaticAnyOf1CompactionToolResults {
   recentToolCallGroups?: number | null;
   maxResultTokens?: number | null;
 }
 
-export interface InlineCompactionRunPolicyAutomaticTargetAnyOf0 {
+export interface InlineCompactionSettingsAutomaticAnyOf1TargetAnyOf0 {
   $type?: "contextPercentage" | null;
   percentage: number;
 }
 
-export interface InlineCompactionRunPolicyAutomaticTriggerAnyOf0 {
+export interface InlineCompactionSettingsAutomaticAnyOf1TriggerAnyOf0 {
   $type?: "turnCount" | null;
   turns: number;
 }
 
-export interface InlineCompactionRunPolicyAutomaticTriggerAnyOf1 {
+export interface InlineCompactionSettingsAutomaticAnyOf1TriggerAnyOf1 {
   $type?: "inputTokens" | null;
   inputTokens: number;
 }
 
-export interface InlineCompactionRunPolicyAutomaticTriggerAnyOf2 {
+export interface InlineCompactionSettingsAutomaticAnyOf1TriggerAnyOf2 {
   $type?: "contextPercentage" | null;
   percentage: number;
 }
 
-export interface InlineCompactionRunPolicyAutomaticWhenLimitsUnknownAnyOf0 {
+export interface InlineCompactionSettingsAutomaticAnyOf1WhenLimitsUnknownAnyOf0 {
   $type?: "turnCount" | null;
   turns: number;
 }
 
-export interface InlineCompactionRunPolicyAutomaticWhenLimitsUnknownAnyOf1 {
+export interface InlineCompactionSettingsAutomaticAnyOf1WhenLimitsUnknownAnyOf1 {
   $type?: "inputTokens" | null;
   inputTokens: number;
 }
 
-export interface InlineCompactionRunPolicyAutomaticWhenLimitsUnknownAnyOf2 {
+export interface InlineCompactionSettingsAutomaticAnyOf1WhenLimitsUnknownAnyOf2 {
   $type?: "contextPercentage" | null;
   percentage: number;
 }
 
-export interface InlineCompactionTargetAnyOf0 {
-  $type?: "contextPercentage" | null;
-  percentage: number;
+export interface InlineCompactionSettingsForkCompactionAnyOf1 {
+  point: InlineCompactionSettingsForkCompactionAnyOf1PointAnyOf0 | InlineCompactionSettingsForkCompactionAnyOf1PointAnyOf1 | InlineCompactionSettingsForkCompactionAnyOf1PointAnyOf2;
+  preservation?: InlineCompactionSettingsForkCompactionAnyOf1PreservationAnyOf0 | InlineCompactionSettingsForkCompactionAnyOf1PreservationAnyOf1 | InlineCompactionSettingsForkCompactionAnyOf1PreservationAnyOf2 | null;
+  toolResults?: InlineCompactionSettingsForkCompactionAnyOf1ToolResults | null;
+  strategy: InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf0 | InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1;
 }
 
-export interface InlineCompactionTriggerAnyOf0 {
-  $type?: "turnCount" | null;
-  turns: number;
+export interface InlineCompactionSettingsForkCompactionAnyOf1PointAnyOf0 {
+  $type?: "currentHead" | null;
 }
 
-export interface InlineCompactionTriggerAnyOf1 {
-  $type?: "inputTokens" | null;
-  inputTokens: number;
+export interface InlineCompactionSettingsForkCompactionAnyOf1PointAnyOf1 {
+  $type?: "message" | null;
+  messageId: string;
 }
 
-export interface InlineCompactionTriggerAnyOf2 {
-  $type?: "contextPercentage" | null;
-  percentage: number;
+export interface InlineCompactionSettingsForkCompactionAnyOf1PointAnyOf2 {
+  $type?: "turn" | null;
+  turnId: string;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1PreservationAnyOf0 {
+  $type?: "none" | null;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1PreservationAnyOf1 {
+  $type?: "previousTurns" | null;
+  count: number;
+  recentToolCallGroups?: number | null;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1PreservationAnyOf2 {
+  $type?: "previousUserMessages" | null;
+  limit: InlineCompactionSettingsForkCompactionAnyOf1PreservationAnyOf2LimitAnyOf0 | InlineCompactionSettingsForkCompactionAnyOf1PreservationAnyOf2LimitAnyOf1;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1PreservationAnyOf2LimitAnyOf0 {
+  $type?: "count" | null;
+  count: number;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1PreservationAnyOf2LimitAnyOf1 {
+  $type?: "tokenBudget" | null;
+  tokens: number;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf0 {
+  $type?: "removal" | null;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1 {
+  $type?: "summarizing" | null;
+  summarizer?: InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1Summarizer | null;
+  instructions?: string | null;
+  evidence?: InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1Evidence | null;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1Evidence {
+  includeToolCalls?: boolean | null;
+  includeToolResults?: boolean | null;
+  includeErrors?: boolean | null;
+  maxContentCharacters?: number | null;
+  maxEvidenceCharacters?: number | null;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1Summarizer {
+  temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  maxOutputTokens?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  seed?: number | null;
+  stopSequences?: Array<string> | null;
+  reasoning?: InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoning | null;
+  provider?: InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoning {
+  effort?: number | null;
+  output?: number | null;
+}
+
+export interface InlineCompactionSettingsForkCompactionAnyOf1ToolResults {
+  recentToolCallGroups?: number | null;
+  maxResultTokens?: number | null;
 }
 
 export interface InlineDecisionClientConfigProvider {
@@ -18915,16 +18803,6 @@ export interface InlinePermissionOverrideSelector {
   authority?: string | null;
 }
 
-export interface InlinePreservePreviousUserMessagesLimitAnyOf0 {
-  $type?: "count" | null;
-  count: number;
-}
-
-export interface InlinePreservePreviousUserMessagesLimitAnyOf1 {
-  $type?: "tokenBudget" | null;
-  tokens: number;
-}
-
 export interface InlineRealtimeClientConfigOutputAudioFormat {
   mediaType?: string | null;
   sampleRate?: number | null;
@@ -19501,65 +19379,304 @@ export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProvid
 }
 
 export interface InlineSubAgentRunConfigCollectionItemCollapsing {
+  enabled?: boolean | null;
+  collapseClientTools?: boolean | null;
+  maxFunctionNamesInDescription?: number | null;
+  persistSystemPromptInjections?: boolean | null;
   enableErrorRecovery?: boolean | null;
-  recoveryHistoryMode?: number | null;
+  recoveryHistoryMode?: "preserve" | "rewrite" | null;
   hideToolHarnessInteractionsWithinTurn?: boolean | null;
+  mcpServerInstructions?: Record<string, string> | null;
+  clientToolsInstructions?: string | null;
+  neverCollapse?: Array<string> | null;
   neverCollapseFunctions?: Array<string> | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemCompaction {
-  automatic?: InlineSubAgentRunConfigCollectionItemCompactionAutomatic | null;
+  automatic?: null | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1;
+  forkCompaction?: null | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomatic {
-  trigger: InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf2;
-  whenLimitsUnknown?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticWhenLimitsUnknownAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticWhenLimitsUnknownAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticWhenLimitsUnknownAnyOf2 | null;
-  target?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticTargetAnyOf0 | null;
-  compaction: InlineSubAgentRunConfigCollectionItemCompactionAutomaticCompaction;
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1 {
+  trigger: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1TriggerAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1TriggerAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1TriggerAnyOf2;
+  whenLimitsUnknown?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1WhenLimitsUnknownAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1WhenLimitsUnknownAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1WhenLimitsUnknownAnyOf2 | null;
+  target?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1TargetAnyOf0 | null;
+  compaction: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1Compaction;
   continuation?: number | null;
   onFailure?: number | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticCompaction {
-  point: unknown;
-  preservation?: unknown;
-  toolResults?: unknown;
-  strategy: unknown;
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1Compaction {
+  point: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPointAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPointAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPointAnyOf2;
+  preservation?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPreservationAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPreservationAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPreservationAnyOf2 | null;
+  toolResults?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionToolResults | null;
+  strategy: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticTargetAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPointAnyOf0 {
+  $type?: "currentHead" | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPointAnyOf1 {
+  $type?: "message" | null;
+  messageId: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPointAnyOf2 {
+  $type?: "turn" | null;
+  turnId: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPreservationAnyOf0 {
+  $type?: "none" | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPreservationAnyOf1 {
+  $type?: "previousTurns" | null;
+  count: number;
+  recentToolCallGroups?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPreservationAnyOf2 {
+  $type?: "previousUserMessages" | null;
+  limit: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf1;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf0 {
+  $type?: "count" | null;
+  count: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf1 {
+  $type?: "tokenBudget" | null;
+  tokens: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf0 {
+  $type?: "removal" | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1 {
+  $type?: "summarizing" | null;
+  summarizer?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1Summarizer | null;
+  instructions?: string | null;
+  evidence?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1Evidence | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1Evidence {
+  includeToolCalls?: boolean | null;
+  includeToolResults?: boolean | null;
+  includeErrors?: boolean | null;
+  maxContentCharacters?: number | null;
+  maxEvidenceCharacters?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1Summarizer {
+  temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  maxOutputTokens?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  seed?: number | null;
+  stopSequences?: Array<string> | null;
+  reasoning?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning | null;
+  provider?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning {
+  effort?: number | null;
+  output?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1CompactionToolResults {
+  recentToolCallGroups?: number | null;
+  maxResultTokens?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1TargetAnyOf0 {
   $type?: "contextPercentage" | null;
   percentage: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1TriggerAnyOf0 {
   $type?: "turnCount" | null;
   turns: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1TriggerAnyOf1 {
   $type?: "inputTokens" | null;
   inputTokens: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1TriggerAnyOf2 {
   $type?: "contextPercentage" | null;
   percentage: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticWhenLimitsUnknownAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1WhenLimitsUnknownAnyOf0 {
   $type?: "turnCount" | null;
   turns: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticWhenLimitsUnknownAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1WhenLimitsUnknownAnyOf1 {
   $type?: "inputTokens" | null;
   inputTokens: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticWhenLimitsUnknownAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticAnyOf1WhenLimitsUnknownAnyOf2 {
   $type?: "contextPercentage" | null;
   percentage: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1 {
+  point: InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PointAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PointAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PointAnyOf2;
+  preservation?: InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PreservationAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PreservationAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PreservationAnyOf2 | null;
+  toolResults?: InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1ToolResults | null;
+  strategy: InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PointAnyOf0 {
+  $type?: "currentHead" | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PointAnyOf1 {
+  $type?: "message" | null;
+  messageId: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PointAnyOf2 {
+  $type?: "turn" | null;
+  turnId: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PreservationAnyOf0 {
+  $type?: "none" | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PreservationAnyOf1 {
+  $type?: "previousTurns" | null;
+  count: number;
+  recentToolCallGroups?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PreservationAnyOf2 {
+  $type?: "previousUserMessages" | null;
+  limit: InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PreservationAnyOf2LimitAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PreservationAnyOf2LimitAnyOf1;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PreservationAnyOf2LimitAnyOf0 {
+  $type?: "count" | null;
+  count: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1PreservationAnyOf2LimitAnyOf1 {
+  $type?: "tokenBudget" | null;
+  tokens: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf0 {
+  $type?: "removal" | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1 {
+  $type?: "summarizing" | null;
+  summarizer?: InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1Summarizer | null;
+  instructions?: string | null;
+  evidence?: InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1Evidence | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1Evidence {
+  includeToolCalls?: boolean | null;
+  includeToolResults?: boolean | null;
+  includeErrors?: boolean | null;
+  maxContentCharacters?: number | null;
+  maxEvidenceCharacters?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1Summarizer {
+  temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  maxOutputTokens?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  seed?: number | null;
+  stopSequences?: Array<string> | null;
+  reasoning?: InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoning | null;
+  provider?: InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoning {
+  effort?: number | null;
+  output?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemCompactionForkCompactionAnyOf1ToolResults {
+  recentToolCallGroups?: number | null;
+  maxResultTokens?: number | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemContext {
@@ -19579,83 +19696,91 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaults {
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCollapsing {
+  enabled?: boolean | null;
+  collapseClientTools?: boolean | null;
+  maxFunctionNamesInDescription?: number | null;
+  persistSystemPromptInjections?: boolean | null;
   enableErrorRecovery?: boolean | null;
-  recoveryHistoryMode?: number | null;
+  recoveryHistoryMode?: "preserve" | "rewrite" | null;
   hideToolHarnessInteractionsWithinTurn?: boolean | null;
+  mcpServerInstructions?: Record<string, string> | null;
+  clientToolsInstructions?: string | null;
+  neverCollapse?: Array<string> | null;
   neverCollapseFunctions?: Array<string> | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompaction {
-  automatic?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomatic | null;
+  automatic?: null | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1;
+  forkCompaction?: null | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomatic {
-  trigger: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf2;
-  whenLimitsUnknown?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticWhenLimitsUnknownAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticWhenLimitsUnknownAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticWhenLimitsUnknownAnyOf2 | null;
-  target?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTargetAnyOf0 | null;
-  compaction: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompaction;
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1 {
+  trigger: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1TriggerAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1TriggerAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1TriggerAnyOf2;
+  whenLimitsUnknown?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1WhenLimitsUnknownAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1WhenLimitsUnknownAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1WhenLimitsUnknownAnyOf2 | null;
+  target?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1TargetAnyOf0 | null;
+  compaction: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1Compaction;
   continuation?: number | null;
   onFailure?: number | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompaction {
-  point: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf2;
-  preservation?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2 | null;
-  toolResults?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionToolResults | null;
-  strategy: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1;
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1Compaction {
+  point: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPointAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPointAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPointAnyOf2;
+  preservation?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPreservationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPreservationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPreservationAnyOf2 | null;
+  toolResults?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionToolResults | null;
+  strategy: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPointAnyOf0 {
   $type?: "currentHead" | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPointAnyOf1 {
   $type?: "message" | null;
   messageId: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPointAnyOf2 {
   $type?: "turn" | null;
   turnId: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPreservationAnyOf0 {
   $type?: "none" | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPreservationAnyOf1 {
   $type?: "previousTurns" | null;
   count: number;
   recentToolCallGroups?: number | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPreservationAnyOf2 {
   $type?: "previousUserMessages" | null;
-  limit: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2LimitAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2LimitAnyOf1;
+  limit: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2LimitAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf0 {
   $type?: "count" | null;
   count: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2LimitAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionPreservationAnyOf2LimitAnyOf1 {
   $type?: "tokenBudget" | null;
   tokens: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf0 {
   $type?: "removal" | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1 {
   $type?: "summarizing" | null;
-  summarizer?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1Summarizer | null;
+  summarizer?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1Summarizer | null;
   instructions?: string | null;
-  evidence?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1Evidence | null;
+  evidence?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1Evidence | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1Evidence {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1Evidence {
   includeToolCalls?: boolean | null;
   includeToolResults?: boolean | null;
   includeErrors?: boolean | null;
@@ -19663,7 +19788,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
   maxEvidenceCharacters?: number | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1Summarizer {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1Summarizer {
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -19672,25 +19797,25 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProvider | null;
+  reasoning?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning | null;
+  provider?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProvider {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -19698,58 +19823,177 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompacti
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerReasoning {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionStrategyAnyOf1SummarizerReasoning {
   effort?: number | null;
   output?: number | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionToolResults {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1CompactionToolResults {
   recentToolCallGroups?: number | null;
   maxResultTokens?: number | null;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTargetAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1TargetAnyOf0 {
   $type?: "contextPercentage" | null;
   percentage: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1TriggerAnyOf0 {
   $type?: "turnCount" | null;
   turns: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1TriggerAnyOf1 {
   $type?: "inputTokens" | null;
   inputTokens: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1TriggerAnyOf2 {
   $type?: "contextPercentage" | null;
   percentage: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticWhenLimitsUnknownAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1WhenLimitsUnknownAnyOf0 {
   $type?: "turnCount" | null;
   turns: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticWhenLimitsUnknownAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1WhenLimitsUnknownAnyOf1 {
   $type?: "inputTokens" | null;
   inputTokens: number;
 }
 
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticWhenLimitsUnknownAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticAnyOf1WhenLimitsUnknownAnyOf2 {
   $type?: "contextPercentage" | null;
   percentage: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1 {
+  point: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PointAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PointAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PointAnyOf2;
+  preservation?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PreservationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PreservationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PreservationAnyOf2 | null;
+  toolResults?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1ToolResults | null;
+  strategy: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PointAnyOf0 {
+  $type?: "currentHead" | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PointAnyOf1 {
+  $type?: "message" | null;
+  messageId: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PointAnyOf2 {
+  $type?: "turn" | null;
+  turnId: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PreservationAnyOf0 {
+  $type?: "none" | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PreservationAnyOf1 {
+  $type?: "previousTurns" | null;
+  count: number;
+  recentToolCallGroups?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PreservationAnyOf2 {
+  $type?: "previousUserMessages" | null;
+  limit: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PreservationAnyOf2LimitAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PreservationAnyOf2LimitAnyOf1;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PreservationAnyOf2LimitAnyOf0 {
+  $type?: "count" | null;
+  count: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1PreservationAnyOf2LimitAnyOf1 {
+  $type?: "tokenBudget" | null;
+  tokens: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf0 {
+  $type?: "removal" | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1 {
+  $type?: "summarizing" | null;
+  summarizer?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1Summarizer | null;
+  instructions?: string | null;
+  evidence?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1Evidence | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1Evidence {
+  includeToolCalls?: boolean | null;
+  includeToolResults?: boolean | null;
+  includeErrors?: boolean | null;
+  maxContentCharacters?: number | null;
+  maxEvidenceCharacters?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1Summarizer {
+  temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  maxOutputTokens?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  seed?: number | null;
+  stopSequences?: Array<string> | null;
+  reasoning?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoning | null;
+  provider?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1StrategyAnyOf1SummarizerReasoning {
+  effort?: number | null;
+  output?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionForkCompactionAnyOf1ToolResults {
+  recentToolCallGroups?: number | null;
+  maxResultTokens?: number | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext {
@@ -20324,7 +20568,10 @@ export interface InlineSubAgentRunConfigCollectionItemToolsClientInputContextIte
 
 export interface InlineSubAgentRunConfigCollectionItemVoice {
   enabled?: boolean | null;
+  greeting?: string | null;
+  greetingRedialWindow?: string | null;
   approvals?: "off" | "speech" | "speechOrDtmf" | null;
+  approvalTimeout?: string | null;
   readAloud?: "off" | "always" | "whenInputWasAudio" | null;
   bargeIn?: InlineSubAgentRunConfigCollectionItemVoiceBargeIn | null;
   turn?: InlineSubAgentRunConfigCollectionItemVoiceTurn | null;
@@ -20377,63 +20624,6 @@ export interface InlineSubAgentRunConfigCollectionItemVoiceUploads {
 
 export interface InlineSubAgentRunConfigCollectionItemWorkspace {
   id: string;
-}
-
-export interface InlineSummarizingCompactionEvidence {
-  includeToolCalls?: boolean | null;
-  includeToolResults?: boolean | null;
-  includeErrors?: boolean | null;
-  maxContentCharacters?: number | null;
-  maxEvidenceCharacters?: number | null;
-}
-
-export interface InlineSummarizingCompactionSummarizer {
-  temperature?: number | null;
-  topP?: number | null;
-  topK?: number | null;
-  maxOutputTokens?: number | null;
-  frequencyPenalty?: number | null;
-  presencePenalty?: number | null;
-  seed?: number | null;
-  stopSequences?: Array<string> | null;
-  reasoning?: InlineSummarizingCompactionSummarizerReasoning | null;
-  provider?: InlineSummarizingCompactionSummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineSummarizingCompactionSummarizerProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineSummarizingCompactionSummarizerProviderAuthenticationAnyOf0 | InlineSummarizingCompactionSummarizerProviderAuthenticationAnyOf1 | InlineSummarizingCompactionSummarizerProviderAuthenticationAnyOf2 | InlineSummarizingCompactionSummarizerProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineSummarizingCompactionSummarizerProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineSummarizingCompactionSummarizerProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineSummarizingCompactionSummarizerProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineSummarizingCompactionSummarizerProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineSummarizingCompactionSummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
 }
 
 export interface InlineTextToSpeechClientConfigProvider {
@@ -20510,7 +20700,7 @@ export interface InlineVoiceActivityClientConfigProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineVoiceRunConfigBargeIn {
+export interface InlineVoiceSettingsBargeIn {
   enabled?: boolean | null;
   minSpeech?: string | null;
   minWords?: number | null;
@@ -20518,19 +20708,19 @@ export interface InlineVoiceRunConfigBargeIn {
   falseInterruptionTimeout?: string | null;
 }
 
-export interface InlineVoiceRunConfigOutput {
+export interface InlineVoiceSettingsOutput {
   chunking?: "sentence" | "phrase" | null;
   transcriptTiming?: "spoken" | "generated" | null;
   maxChunkCharacters?: number | null;
   stripMarkdown?: boolean | null;
 }
 
-export interface InlineVoiceRunConfigRecording {
+export interface InlineVoiceSettingsRecording {
   callAudio?: boolean | null;
   replyAudio?: boolean | null;
 }
 
-export interface InlineVoiceRunConfigTurn {
+export interface InlineVoiceSettingsTurn {
   completeSilence?: string | null;
   incompleteSilence?: string | null;
   completeThreshold?: number | null;
@@ -20538,25 +20728,18 @@ export interface InlineVoiceRunConfigTurn {
   commits?: "local" | "provider" | null;
   commitTimeout?: string | null;
   ignoreBackchannels?: boolean | null;
-  preemptive?: InlineVoiceRunConfigTurnPreemptive | null;
+  preemptive?: InlineVoiceSettingsTurnPreemptive | null;
 }
 
-export interface InlineVoiceRunConfigTurnPreemptive {
+export interface InlineVoiceSettingsTurnPreemptive {
   enabled?: boolean | null;
   maxAttempts?: number | null;
   maxSpeechDuration?: string | null;
   timeout?: string | null;
 }
 
-export interface InlineVoiceRunConfigUploads {
+export interface InlineVoiceSettingsUploads {
   handling?: "transcribe" | "referenceOnly" | "reject" | "sendToModel" | null;
-}
-
-export interface InlineVoiceTurnConfigPreemptive {
-  enabled?: boolean | null;
-  maxAttempts?: number | null;
-  maxSpeechDuration?: string | null;
-  timeout?: string | null;
 }
 
 export interface InlineClientToolHarnessDefinitionSkillsItem {
@@ -21263,10 +21446,6 @@ export interface InputCatalogEntryDto {
   isPublic: boolean;
 }
 
-export interface InputTokenCompactionTrigger {
-  inputTokens: number;
-}
-
 export interface JudgeCallRecord {
   evaluatorName: string;
   phase: string;
@@ -21445,18 +21624,6 @@ export interface PlanModeConfig {
   customInstructions?: string | null;
 }
 
-export interface PreserveNoPreviousHistory {
-}
-
-export interface PreservePreviousTurns {
-  count: number;
-  recentToolCallGroups?: number | null;
-}
-
-export interface PreservePreviousUserMessages {
-  limit: InlinePreservePreviousUserMessagesLimitAnyOf0 | InlinePreservePreviousUserMessagesLimitAnyOf1;
-}
-
 export interface PreviousHistoryLimitPreviousItemCountLimit {
   $type?: "count" | null;
   count: number;
@@ -21464,14 +21631,6 @@ export interface PreviousHistoryLimitPreviousItemCountLimit {
 
 export interface PreviousHistoryLimitPreviousTokenBudgetLimit {
   $type?: "tokenBudget" | null;
-  tokens: number;
-}
-
-export interface PreviousItemCountLimit {
-  count: number;
-}
-
-export interface PreviousTokenBudgetLimit {
   tokens: number;
 }
 
@@ -21683,9 +21842,6 @@ export interface RegisterStringDatasetRequest {
   cases?: Array<StringEvalCaseDto> | null;
 }
 
-export interface RemovalCompaction {
-}
-
 export interface ResilienceConfig {
   retry?: null | RetryPolicySection;
   circuitBreaker?: null | CircuitBreakerPolicy;
@@ -21864,12 +22020,6 @@ export interface StructuredOutputOptions {
   toolName?: string | null;
   streamPartials?: boolean | null;
   partialDebounceMs?: number | null;
-}
-
-export interface SummarizingCompaction {
-  summarizer?: InlineSummarizingCompactionSummarizer | null;
-  instructions?: string | null;
-  evidence?: InlineSummarizingCompactionEvidence | null;
 }
 
 export interface SystemInstructionsRunConfig {
@@ -22145,10 +22295,6 @@ export interface TotalErrorPolicy {
   terminationMessageTemplate?: string | null;
 }
 
-export interface TurnCountCompactionTrigger {
-  turns: number;
-}
-
 export interface UpdateAgentRequest {
   config?: AgentConfigUpdate | null;
   metadata?: InlineUpdateAgentRequestMetadata | null;
@@ -22189,71 +22335,18 @@ export interface VoiceActivityClientConfig {
   customHeaders?: Record<string, string> | null;
 }
 
-export interface VoiceBargeInConfig {
-  enabled?: boolean | null;
-  minSpeech?: string | null;
-  minWords?: number | null;
-  resumeAfterFalseInterruption?: boolean | null;
-  falseInterruptionTimeout?: string | null;
-}
-
-export interface VoiceConfig {
+export interface VoiceSettings {
   enabled?: boolean | null;
   greeting?: string | null;
   greetingRedialWindow?: string | null;
-  approvals?: VoiceApprovals | null;
-  approvalTimeout?: string | null;
-  readAloud?: ReadAloudMode | null;
-  bargeIn?: VoiceBargeInConfig | null;
-  turn?: VoiceTurnConfig | null;
-  output?: VoiceOutputConfig | null;
-  recording?: VoiceRecordingConfig | null;
-  uploads?: VoiceUploadsConfig | null;
-}
-
-export interface VoiceOutputConfig {
-  chunking?: "sentence" | "phrase" | null;
-  transcriptTiming?: "spoken" | "generated" | null;
-  maxChunkCharacters?: number | null;
-  stripMarkdown?: boolean | null;
-}
-
-export interface VoicePreemptiveConfig {
-  enabled?: boolean | null;
-  maxAttempts?: number | null;
-  maxSpeechDuration?: string | null;
-  timeout?: string | null;
-}
-
-export interface VoiceRecordingConfig {
-  callAudio?: boolean | null;
-  replyAudio?: boolean | null;
-}
-
-export interface VoiceRunConfig {
-  enabled?: boolean | null;
   approvals?: "off" | "speech" | "speechOrDtmf" | null;
+  approvalTimeout?: string | null;
   readAloud?: "off" | "always" | "whenInputWasAudio" | null;
-  bargeIn?: InlineVoiceRunConfigBargeIn | null;
-  turn?: InlineVoiceRunConfigTurn | null;
-  output?: InlineVoiceRunConfigOutput | null;
-  recording?: InlineVoiceRunConfigRecording | null;
-  uploads?: InlineVoiceRunConfigUploads | null;
-}
-
-export interface VoiceTurnConfig {
-  completeSilence?: string | null;
-  incompleteSilence?: string | null;
-  completeThreshold?: number | null;
-  transcriptWait?: string | null;
-  commits?: "local" | "provider" | null;
-  commitTimeout?: string | null;
-  ignoreBackchannels?: boolean | null;
-  preemptive?: InlineVoiceTurnConfigPreemptive | null;
-}
-
-export interface VoiceUploadsConfig {
-  handling?: "transcribe" | "referenceOnly" | "reject" | "sendToModel" | null;
+  bargeIn?: InlineVoiceSettingsBargeIn | null;
+  turn?: InlineVoiceSettingsTurn | null;
+  output?: InlineVoiceSettingsOutput | null;
+  recording?: InlineVoiceSettingsRecording | null;
+  uploads?: InlineVoiceSettingsUploads | null;
 }
 
 export interface WriteScoreRequest {

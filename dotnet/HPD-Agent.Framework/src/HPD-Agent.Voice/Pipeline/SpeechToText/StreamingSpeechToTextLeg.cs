@@ -45,7 +45,7 @@ internal sealed record StreamingSpeechToTextLegOptions
         "insufficient_audio_activity"
     };
 
-    /// <summary>The clock for the commit timeout (<see cref="VoiceTurnConfig.CommitTimeout"/>).</summary>
+    /// <summary>The clock for the commit timeout (<see cref="VoiceTurnSettings.CommitTimeout"/>).</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
     /// <summary>How long stopping the provider session may take.</summary>
@@ -83,7 +83,7 @@ internal sealed record StreamingSpeechToTextLegOptions
 /// <see cref="CallerTranscript.CommitId"/>. Commits may overlap: the caller can speak again before a final arrives. A
 /// commit with no audio since the previous one is not sent; it and a commit the provider finds empty are answered by an
 /// empty final with the commit's id and no event. A commit whose final does not arrive within
-/// <see cref="VoiceTurnConfig.CommitTimeout"/> is forgotten. Who commits follows <see cref="VoiceTurnConfig.Commits"/>
+/// <see cref="VoiceTurnSettings.CommitTimeout"/> is forgotten. Who commits follows <see cref="VoiceTurnSettings.Commits"/>
 /// (decision D17): <see cref="VoiceTranscriptCommits.Local"/> is manual commit,
 /// <see cref="VoiceTranscriptCommits.Provider"/> leaves it to the provider and the leg sends no commits; a provider that
 /// does not offer the strategy fails the connect, with no fallback.
@@ -128,11 +128,11 @@ internal sealed class StreamingSpeechToTextLeg : ISpeechToTextLeg
         StreamingSpeechToTextLegOptions? options = null,
         ILogger? logger = null,
         Func<string>? newMessageId = null,
-        VoiceTurnConfig? turn = null)
+        VoiceTurnSettings? turn = null)
     {
         _source = source ?? throw new ArgumentNullException(nameof(source));
         _options = options ?? new StreamingSpeechToTextLegOptions();
-        turn ??= new VoiceTurnConfig();
+        turn ??= new VoiceTurnSettings();
         _commitStrategy = StrategyFor(turn.Commits);
         _commitTimeout = turn.CommitTimeout > TimeSpan.Zero
             ? turn.CommitTimeout

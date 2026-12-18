@@ -11,16 +11,16 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace HPD.Agent.Voice;
 
 /// <summary>
-/// Reads replies aloud in runs that are not calls (<see cref="VoiceConfig.ReadAloud"/>): when a turn ends, its final
+/// Reads replies aloud in runs that are not calls (<see cref="VoiceSettings.ReadAloud"/>): when a turn ends, its final
 /// answer is synthesized with the agent's text-to-speech client, stored in the runtime's content store, and announced on
 /// the thread with <see cref="SpeechOutputArtifactCapturedEvent"/>, which names the reply's message and the audio's content
 /// id. <see cref="VoiceRuntimeExtensions.AddVoice"/> adds it.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-/// <item>The mode is the agent's <see cref="VoiceConfig.ReadAloud"/> with the run's <see cref="AgentRunConfig.Voice"/> over
+/// <item>The mode is the agent's <see cref="VoiceSettings.ReadAloud"/> with the run's <see cref="AgentRunConfig.Voice"/> over
 /// it, so a read-aloud button sets <see cref="ReadAloudMode.Always"/> for one run. Nothing happens when voice is turned
-/// off (<see cref="VoiceConfig.Enabled"/>).</item>
+/// off (<see cref="VoiceSettings.Enabled"/>).</item>
 /// <item><see cref="ReadAloudMode.WhenInputWasAudio"/> reads the answer only when the turn's input carried audio, such as a
 /// voice note.</item>
 /// <item>Calls are skipped: every reply on a call is spoken already.</item>
@@ -43,7 +43,7 @@ public sealed class ReadAloudMiddleware : IAgentMiddleware
     public async Task AfterMessageTurnAsync(AfterMessageTurnContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var voice = (context.AgentConfig?.Voice ?? new VoiceConfig()).With(context.RunConfig.Voice);
+        var voice = VoiceSettings.Resolve(context.AgentConfig, context.RunConfig);
         if (!voice.Enabled || voice.ReadAloud == ReadAloudMode.Off)
             return;
         if (context.Channel?.GetCapability<ICallControl>() is not null)

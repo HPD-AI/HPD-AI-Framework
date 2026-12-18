@@ -305,13 +305,17 @@ public static class AgentConfigMiddlewareExtensions
 
     /// <summary>Updates the harness collapsing settings.</summary>
     /// <param name="config">The definition.</param>
-    /// <param name="configure">Updates <see cref="AgentConfig.Collapsing"/>.</param>
+    /// <param name="configure">
+    /// Receives <see cref="AgentConfig.Collapsing"/> and returns the settings to use, typically <c>c =&gt; c with { MaxFunctionNamesInDescription = 5 }</c>.
+    /// </param>
     /// <returns>The same definition.</returns>
-    public static AgentConfig ConfigureHarnessCollapsing(this AgentConfig config, Action<CollapsingConfig> configure)
+    /// <exception cref="InvalidOperationException"><paramref name="configure"/> returned null.</exception>
+    public static AgentConfig ConfigureHarnessCollapsing(this AgentConfig config, Func<CollapsingSettings, CollapsingSettings> configure)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(configure);
-        configure(config.Collapsing);
+        config.Collapsing = configure(config.Collapsing) ?? throw new InvalidOperationException(
+            "The ConfigureHarnessCollapsing callback returned null. Return the settings to use, such as c => c with { ... }.");
         return config;
     }
 
@@ -321,7 +325,7 @@ public static class AgentConfigMiddlewareExtensions
     public static AgentConfig WithoutHarnessCollapsing(this AgentConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        config.Collapsing.Enabled = false;
+        config.Collapsing = config.Collapsing with { Enabled = false };
         return config;
     }
 

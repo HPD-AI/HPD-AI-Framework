@@ -47,8 +47,8 @@ public sealed class CollapseAttribute : Attribute
 {
     /// <summary>
     /// Description shown when toolharness is collapsed into a container.
-    /// Providing a description enables collapsing (based on CollapsingConfig.Enabled).
-    /// To prevent specific toolharnesses from collapsing at runtime, use CollapsingConfig.NeverCollapse.
+    /// Providing a description enables collapsing (based on CollapsingSettings.Enabled).
+    /// To prevent specific toolharnesses from collapsing at runtime, use CollapsingSettings.NeverCollapse.
     /// </summary>
     public string Description { get; }
 
@@ -88,7 +88,7 @@ public sealed class CollapseAttribute : Attribute
 
     /// <summary>
     /// Constructor for collapsible toolharnesses.
-    /// Providing a description enables collapsing (based on CollapsingConfig.Enabled).
+    /// Providing a description enables collapsing (based on CollapsingSettings.Enabled).
     /// </summary>
     /// <param name="description">Description shown in the container tool</param>
     /// <exception cref="ArgumentNullException">Thrown when description is null</exception>

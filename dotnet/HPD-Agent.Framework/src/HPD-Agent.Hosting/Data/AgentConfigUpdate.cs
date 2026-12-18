@@ -39,7 +39,7 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PrivacyConfig Privacy { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public CompactionConfig Compaction { get; init; } = null!;
+    public CompactionSettings Compaction { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ToolGraphConfig ToolGraph { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -57,7 +57,7 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ToolSelectionConfig ToolSelection { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public CollapsingConfig Collapsing { get; init; } = null!;
+    public CollapsingSettings Collapsing { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SkillRuntimeOptions Skills { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -71,7 +71,7 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ObservabilityConfig Observability { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public VoiceConfig Voice { get; init; } = null!;
+    public VoiceSettings Voice { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Middleware.Image.ImageHandlingConfig ImageHandling { get; init; } = null!;
     public bool? IncludeReasoningInModelHistory { get; init; }

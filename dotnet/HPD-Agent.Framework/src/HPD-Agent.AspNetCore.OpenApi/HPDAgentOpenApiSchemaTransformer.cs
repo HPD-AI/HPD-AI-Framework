@@ -26,6 +26,9 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
     {
         [typeof(ToolOutputSettings)] = static () => HPD.Agent.Settings.Describe<ToolOutputSettings>(),
         [typeof(ContentRetrievalLimits)] = static () => HPD.Agent.Settings.DescribeValue<ContentRetrievalLimits>(),
+        [typeof(CompactionSettings)] = static () => HPD.Agent.Settings.Describe<CompactionSettings>(),
+        [typeof(CollapsingSettings)] = static () => HPD.Agent.Settings.Describe<CollapsingSettings>(),
+        [typeof(VoiceSettings)] = static () => HPD.Agent.Settings.Describe<VoiceSettings>(),
     };
 
     public async Task TransformAsync(
@@ -76,9 +79,17 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
         {
             var resolved = await context.GetOrCreateSchemaAsync(type, null, cancellationToken).ConfigureAwait(false);
             var nullable = described.Schema["properties"]?[name]?["type"] is JsonArray types && types.Any(static item => item?.GetValue<string>() == "null");
-            schema.Properties[name] = nullable
-                ? new OpenApiSchema { AnyOf = [new OpenApiSchema { Type = JsonSchemaType.Null }, resolved] }
-                : resolved;
+            if (nullable)
+            {
+                var wrapper = new OpenApiSchema { AnyOf = [new OpenApiSchema { Type = JsonSchemaType.Null }, resolved] };
+                // The run flags describe the member, so they stay on the wrapper the member is now described by.
+                foreach (var (key, value) in described.Schema["properties"]![name]!.AsObject())
+                    if (key.StartsWith("x-", StringComparison.Ordinal) && value is not null)
+                        (wrapper.Extensions ??= new Dictionary<string, IOpenApiExtension>())[key] = new JsonNodeExtension(value.DeepClone());
+                schema.Properties[name] = wrapper;
+            }
+            else
+                schema.Properties[name] = resolved;
         }
     }
 
@@ -106,6 +117,8 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
             schema.Items = Convert(items);
         if (node["additionalProperties"] is JsonValue flag && flag.TryGetValue<bool>(out var allowed))
             schema.AdditionalPropertiesAllowed = allowed;
+        else if (node["additionalProperties"] is JsonObject valueSchema)
+            schema.AdditionalProperties = Convert(valueSchema);
         if (node["enum"] is JsonArray values)
             schema.Enum = values.Select(static item => item?.DeepClone()).ToList()!;
         foreach (var (key, value) in node)

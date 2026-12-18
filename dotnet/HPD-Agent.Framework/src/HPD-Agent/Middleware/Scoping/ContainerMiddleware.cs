@@ -59,7 +59,7 @@ public class ContainerMiddleware : IAgentMiddleware
     //═════════════════════════════════════════════════════════════════════════════════════════════════
 
     private readonly ToolVisibilityManager _visibilityManager;
-    private readonly CollapsingConfig _config;
+    private readonly CollapsingSettings _config;
     private readonly SkillRuntimeOptions _skillOptions;
     private readonly Microsoft.Extensions.Logging.ILogger<ContainerMiddleware>? _logger;
     private IList<AITool> _initialTools; // V2: Store for container detection
@@ -90,7 +90,7 @@ public class ContainerMiddleware : IAgentMiddleware
         ImmutableHashSet<string> explicitlyRegisteredToolHarnesses,
         IReadOnlyDictionary<string, ToolHarnessFactory>? toolharnessFactories = null,
         ToolHarnessExecutionMiddleware? execution = null,
-        CollapsingConfig? config = null,
+        CollapsingSettings? config = null,
         SkillRuntimeOptions? skillOptions = null,
         Microsoft.Extensions.Logging.ILogger<ContainerMiddleware>? logger = null)
     {
@@ -102,15 +102,15 @@ public class ContainerMiddleware : IAgentMiddleware
         // Extract AIFunctions from tools
         var aiFunctions = initialTools.OfType<AIFunction>().ToList();
 
-        _config = config ?? new CollapsingConfig { Enabled = true };
+        _config = config ?? new CollapsingSettings { Enabled = true };
         _skillOptions = skillOptions ?? new SkillRuntimeOptions();
 
         // Create ToolVisibilityManager for filtering, passing NeverCollapse config
         _visibilityManager = new ToolVisibilityManager(
             aiFunctions,
             explicitlyRegisteredToolHarnesses,
-            _config.NeverCollapse,
-            _config.NeverCollapseFunctions);
+            new HashSet<string>(_config.NeverCollapse, StringComparer.OrdinalIgnoreCase),
+            new HashSet<string>(_config.NeverCollapseFunctions, StringComparer.OrdinalIgnoreCase));
         _logger = logger;
         _initialTools = initialTools; // V2: Store for container detection
         _toolharnessFactories = toolharnessFactories;
@@ -780,22 +780,22 @@ public class ContainerMiddleware : IAgentMiddleware
     // HELPER METHODS
     //═════════════════════════════════════════════════════════════════════════════════════════════════
 
+    private CollapsingSettings Effective(AgentRunConfig runConfig) => RunSections.Collapsing.Resolve(_config, runConfig);
+
     private bool ResolveErrorRecoveryEnabled(AgentRunConfig runConfig)
-        => runConfig.Collapsing?.EnableErrorRecovery
-            ?? _config.EnableErrorRecovery;
+        => Effective(runConfig).EnableErrorRecovery;
 
     private ContainerRecoveryHistoryMode ResolveRecoveryHistoryMode(AgentRunConfig runConfig)
-        => runConfig.Collapsing?.RecoveryHistoryMode
-            ?? _config.RecoveryHistoryMode;
+        => Effective(runConfig).RecoveryHistoryMode;
 
     private bool ResolveHideToolHarnessInteractionsWithinTurn(AgentRunConfig runConfig)
-        => runConfig.Collapsing?.HideToolHarnessInteractionsWithinTurn
-            ?? _config.HideToolHarnessInteractionsWithinTurn;
+        => Effective(runConfig).HideToolHarnessInteractionsWithinTurn;
 
+    // Null keeps the agent's selectors (the visibility manager already holds them); a run that sets or resets the member supplies its own.
     private IReadOnlySet<string>? ResolveNeverCollapseFunctions(AgentRunConfig runConfig)
-        => runConfig.Collapsing?.NeverCollapseFunctions is { } selectors
-            ? new HashSet<string>(selectors, StringComparer.OrdinalIgnoreCase)
-            : null;
+        => runConfig.Collapsing is null && RunSections.LocalResets(runConfig, "collapsing").IsDefaultOrEmpty
+            ? null
+            : new HashSet<string>(Effective(runConfig).NeverCollapseFunctions, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Removes stale container protocol sections from ChatOptions.Instructions.

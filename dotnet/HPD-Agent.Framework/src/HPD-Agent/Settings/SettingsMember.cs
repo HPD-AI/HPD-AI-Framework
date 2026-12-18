@@ -30,8 +30,17 @@ public abstract class SettingsMember<T> where T : class
     /// <summary>Gets whether explicit <c>null</c> is a valid value.</summary>
     public bool Nullable { get; }
 
-    /// <summary>Gets the nested record type when the member holds a whole value (a <see cref="SettingsValueAttribute"/> record); otherwise null.</summary>
+    /// <summary>
+    /// Gets the nested record type when the member holds a whole value (a <see cref="SettingsValueAttribute"/> record or a JSON value) or a nested
+    /// settings group; otherwise null. A schema exporter uses it to name the nested schema.
+    /// </summary>
     public abstract Type? WholeValueType { get; }
+
+    /// <summary>
+    /// Gets whether the member is a nested settings group: a member whose type is itself an <see cref="AgentConfigAttribute"/> record. A group
+    /// is layered member by member with its own <see cref="Combine"/> rules, and is run-settable when any member inside it is.
+    /// </summary>
+    public virtual bool IsGroup => false;
 
     /// <summary>Returns whether the member has been set (a value or explicit null) on the instance.</summary>
     public abstract bool IsSet(T settings);
@@ -40,11 +49,41 @@ public abstract class SettingsMember<T> where T : class
     internal abstract T CopyFrom(T target, T source);
     internal abstract T SetNull(T target);
     internal abstract T Merge(T lower, T higher, string path, string lowerLayer, string higherLayer);
-    internal abstract T ReadInto(T target, JsonElement json, string path);
+    internal abstract T ReadInto(T target, JsonElement json, string path, bool run);
     internal abstract void Write(T settings, Utf8JsonWriter writer);
     internal abstract bool ValueEquals(T a, T b);
     internal abstract int ValueHash(T settings);
     internal abstract JsonObject Schema();
+
+    // Path-addressed operations. A reset pointer names a member by wire names ("turn", "completeSilence"); a leaf member answers only for the
+    // last segment, a group descends. segments[index] is this member's own name.
+    internal virtual ResetCheck CheckReset(string[] segments, int index, out string leafPath)
+    {
+        leafPath = Name;
+        if (index != segments.Length - 1) return ResetCheck.Unknown;
+        return RunSettable ? ResetCheck.Ok : ResetCheck.NotRunSettable;
+    }
+
+    internal virtual bool AnySetAt(T layer, string[] segments, int index) => IsSet(layer);
+
+    internal virtual T ResetAt(T result, T definition, string[] segments, int index)
+        => IsSet(definition) ? CopyFrom(result, definition) : Clear(result);
+
+    internal virtual T ClearAt(T value, string[] segments, int index) => Clear(value);
+
+    internal virtual void CollectSet(T value, string prefix, ICollection<string> into)
+    {
+        if (IsSet(value)) into.Add(prefix + Name);
+    }
+
+    internal virtual void CollectLeaves(string prefix, ICollection<SettingsLeaf> into)
+        => into.Add(new SettingsLeaf(prefix + Name, Combine != Combine.Replace, RunSettable));
+
+    internal virtual void ValidateRun(T layer, string path)
+    {
+        if (!RunSettable && IsSet(layer))
+            throw Settings.Error("override_not_overridable", path + "." + Name, $"{path}.{Name} cannot be changed for a run.");
+    }
 
     internal JsonObject PlainSchema()
     {
@@ -57,7 +96,7 @@ public abstract class SettingsMember<T> where T : class
     {
         var schema = PlainSchema();
         schema["x-runSettable"] = RunSettable;
-        if (RunSettable) schema["x-combine"] = JsonNamingPolicy.CamelCase.ConvertName(Combine.ToString());
+        if (RunSettable && !IsGroup) schema["x-combine"] = JsonNamingPolicy.CamelCase.ConvertName(Combine.ToString());
         return schema;
     }
 
@@ -67,6 +106,12 @@ public abstract class SettingsMember<T> where T : class
         if (schema["enum"] is JsonArray values) values.Add(null);
     }
 }
+
+/// <summary>The outcome of checking where a reset pointer lands.</summary>
+internal enum ResetCheck { Ok, Unknown, NotRunSettable }
+
+/// <summary>One leaf member of a settings type (nested groups flattened): its dotted wire path, whether its rule only tightens, and whether a run may set it.</summary>
+internal readonly record struct SettingsLeaf(string Path, bool Tightens, bool RunSettable);
 
 /// <summary>Creates the typed entries the generator emits.</summary>
 public static class SettingsMember
@@ -113,7 +158,86 @@ public static class SettingsMember
             }
         };
 
+    /// <summary>A nested settings group (an <see cref="AgentConfigAttribute"/> record held by a member), layered member by member.</summary>
+    public static SettingsMember<T> Group<T, G>(string name, string property, bool run, Func<T, G> get, Func<T, G, T> set)
+        where T : class where G : class, ISettings<G>, new()
+        => new GroupMember<T, G>(name, property, run, get, set);
+
+    /// <summary>A nullable <see cref="ImmutableDictionary{TKey, TValue}"/> of strings entry combined by replacement.</summary>
+    public static SettingsMember<T> Map<T>(string name, string property, bool run, ulong bit, Func<T, ImmutableDictionary<string, string>?> get,
+        Func<T, ImmutableDictionary<string, string>?, T> set, Func<T, T> clear, Func<T, bool> isSet) where T : class
+        => new TypedMember<T, ImmutableDictionary<string, string>?>(name, property, run, Combine.Replace, true, get, set, clear, isSet, SettingsCodecs.StringMap, null,
+            (x, y) => MapEquals(x, y),
+            x => { if (x is null) return 0; var hash = 0; foreach (var pair in x) hash ^= HashCode.Combine(pair.Key, pair.Value); return hash; });
+
+    private static bool MapEquals(ImmutableDictionary<string, string>? x, ImmutableDictionary<string, string>? y)
+    {
+        if (ReferenceEquals(x, y)) return true;
+        if (x is null || y is null || x.Count != y.Count) return false;
+        foreach (var pair in x)
+            if (!y.TryGetValue(pair.Key, out var other) || !string.Equals(pair.Value, other, StringComparison.Ordinal)) return false;
+        return true;
+    }
+
     internal static ImmutableArray<U> Items<U>(ImmutableArray<U> value) => value.IsDefault ? ImmutableArray<U>.Empty : value;
+
+    private sealed class GroupMember<T, G> : SettingsMember<T> where T : class where G : class, ISettings<G>, new()
+    {
+        private readonly Func<T, G> _get; private readonly Func<T, G, T> _set;
+
+        public GroupMember(string name, string property, bool run, Func<T, G> get, Func<T, G, T> set)
+            : base(name, property, run, Combine.Replace, false) { _get = get; _set = set; }
+
+        public override Type? WholeValueType => typeof(G);
+        public override bool IsGroup => true;
+        public override bool IsSet(T settings) => Settings.AnySet(_get(settings));
+        internal override T Clear(T target) => _set(target, new G());
+        internal override T CopyFrom(T target, T source) => _set(target, _get(source));
+        internal override T SetNull(T target) => throw new InvalidOperationException($"{Name} is a settings group and cannot be null.");
+        internal override T Merge(T lower, T higher, string path, string lowerLayer, string higherLayer)
+            => _set(lower, Settings.Layer(_get(lower), _get(higher), path, lowerLayer, higherLayer));
+        internal override T ReadInto(T target, JsonElement json, string path, bool run) => _set(target, Settings.FromJson<G>(json, path, run));
+        internal override void Write(T settings, Utf8JsonWriter writer) => Settings.WriteJson(writer, _get(settings));
+        internal override bool ValueEquals(T a, T b) => Settings.AreEqual(_get(a), _get(b));
+        internal override int ValueHash(T settings) => Settings.Hash(_get(settings));
+        internal override JsonObject Schema() => Settings.JsonSchema<G>();
+
+        internal override ResetCheck CheckReset(string[] segments, int index, out string leafPath)
+        {
+            leafPath = Name;
+            if (index == segments.Length - 1) return RunSettable ? ResetCheck.Ok : ResetCheck.NotRunSettable;
+            var child = Settings.Find<G>(segments[index + 1]);
+            if (child is null) return ResetCheck.Unknown;
+            var check = child.CheckReset(segments, index + 1, out var inner);
+            leafPath = Name + "." + inner;
+            return check;
+        }
+
+        internal override bool AnySetAt(T layer, string[] segments, int index)
+            => index == segments.Length - 1 ? IsSet(layer) : Settings.Find<G>(segments[index + 1])?.AnySetAt(_get(layer), segments, index + 1) ?? false;
+
+        internal override T ResetAt(T result, T definition, string[] segments, int index)
+            => index == segments.Length - 1
+                ? _set(result, _get(definition))
+                : _set(result, Settings.Find<G>(segments[index + 1])!.ResetAt(_get(result), _get(definition), segments, index + 1));
+
+        internal override T ClearAt(T value, string[] segments, int index)
+            => index == segments.Length - 1
+                ? _set(value, new G())
+                : _set(value, Settings.Find<G>(segments[index + 1])!.ClearAt(_get(value), segments, index + 1));
+
+        internal override void CollectSet(T value, string prefix, ICollection<string> into)
+        {
+            foreach (var member in G.Members) member.CollectSet(_get(value), prefix + Name + ".", into);
+        }
+
+        internal override void CollectLeaves(string prefix, ICollection<SettingsLeaf> into)
+        {
+            foreach (var member in G.Members) member.CollectLeaves(prefix + Name + ".", into);
+        }
+
+        internal override void ValidateRun(T layer, string path) => Settings.ValidateRun(_get(layer), path + "." + Name);
+    }
 
     private sealed class TypedMember<T, V> : SettingsMember<T> where T : class
     {
@@ -141,7 +265,7 @@ public static class SettingsMember
             _rule?.Invoke(lower, higher, path, lowerLayer, higherLayer);
             return _set(lower, _get(higher));
         }
-        internal override T ReadInto(T target, JsonElement json, string path) => _set(target, _codec.Read(json, path));
+        internal override T ReadInto(T target, JsonElement json, string path, bool run) => _set(target, _codec.Read(json, path));
         internal override void Write(T settings, Utf8JsonWriter writer)
         {
             var value = _get(settings);

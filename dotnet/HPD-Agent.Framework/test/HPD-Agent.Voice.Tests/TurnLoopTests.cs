@@ -18,7 +18,7 @@ public sealed class TurnLoopTests
     public async Task WaitRunningOut_SendsTheInterim_AndTheLateFinal_IsDropped()
     {
         var time = new ManualTimeProvider();
-        var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnConfig { TranscriptWait = TimeSpan.FromSeconds(3) });
+        var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnSettings { TranscriptWait = TimeSpan.FromSeconds(3) });
         var client = new ScriptedChatClient { Reply = "Sure" };
         await using var runtime = await BuildAsync(client, pipeline: pipeline);
         runtime.GetFeature<VoiceFeature>().TimeProvider = time;
@@ -71,7 +71,7 @@ public sealed class TurnLoopTests
     public async Task BargeIn_NeedsMinSpeechAndMinWords_AndCutsOncePerStretchOfSpeech()
     {
         var time = new ManualTimeProvider();
-        var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnConfig());
+        var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnSettings());
         pipeline.Outbound.Speaking = true;
         pipeline.Outbound.Cut = new SpeechCut("not-in-history", "Hel", TimeSpan.FromSeconds(1));
         await using var runtime = await BuildAsync(
@@ -126,7 +126,7 @@ public sealed class TurnLoopTests
     public async Task ManualCommit_CommitsAtEachEndOfSpeech_AndTheTurnWaitsForThatCommitsFinal()
     {
         var time = new ManualTimeProvider();
-        var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnConfig(), manualCommit: true);
+        var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnSettings(), manualCommit: true);
         var client = new ScriptedChatClient { Reply = "Sure" };
         await using var runtime = await BuildAsync(client, pipeline: pipeline);
         runtime.GetFeature<VoiceFeature>().TimeProvider = time;
@@ -175,7 +175,7 @@ public sealed class TurnLoopTests
     public async Task ManualCommit_AFinalForACommitAlreadySent_IsDropped()
     {
         var time = new ManualTimeProvider();
-        var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnConfig(), manualCommit: true);
+        var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnSettings(), manualCommit: true);
         var client = new ScriptedChatClient { Reply = "Sure" };
         await using var runtime = await BuildAsync(client, pipeline: pipeline);
         runtime.GetFeature<VoiceFeature>().TimeProvider = time;
@@ -209,7 +209,7 @@ public sealed class TurnLoopTests
     public async Task AFinalInsideTheWait_SendsTheFinalText_AtOnce()
     {
         var time = new ManualTimeProvider();
-        var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnConfig());
+        var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnSettings());
         var client = new ScriptedChatClient();
         await using var runtime = await BuildAsync(client, pipeline: pipeline);
         runtime.GetFeature<VoiceFeature>().TimeProvider = time;

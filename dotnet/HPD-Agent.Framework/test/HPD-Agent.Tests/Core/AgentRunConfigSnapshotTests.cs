@@ -89,7 +89,7 @@ public sealed class AgentRunConfigSnapshotTests
                 SharedProperties = new HashSet<string> { "opaque" }
             },
             StructuredOutput = new StructuredOutputOptions { UnionTypes = [typeof(string)] },
-            Collapsing = new CollapsingRunPolicy
+            Collapsing = new CollapsingSettings
             {
                 EnableErrorRecovery = true,
                 RecoveryHistoryMode = ContainerRecoveryHistoryMode.Preserve
@@ -106,7 +106,8 @@ public sealed class AgentRunConfigSnapshotTests
         Assert.NotSame(source.Context!.Properties, snapshot.Context!.Properties);
         Assert.Same(opaque, snapshot.Context.Properties!["opaque"]);
         Assert.NotSame(source.StructuredOutput!.UnionTypes, snapshot.StructuredOutput!.UnionTypes);
-        Assert.NotSame(source.Collapsing, snapshot.Collapsing);
+        // CollapsingSettings is an immutable record (init-only members, immutable collections), so the snapshot shares it instead of copying.
+        Assert.Same(source.Collapsing, snapshot.Collapsing);
         Assert.Equal(ContainerRecoveryHistoryMode.Preserve, snapshot.Collapsing!.RecoveryHistoryMode);
         Assert.NotSame(evaluations, snapshot.Evaluations);
     }

@@ -103,7 +103,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
             var agentConfig = agentId is null
                 ? null
                 : (await context.Runtime.Agents.GetAsync(agentId, callToken).ConfigureAwait(false))?.Config;
-            var voice = agentConfig?.Voice ?? new VoiceConfig();
+            var voice = agentConfig?.Voice ?? new VoiceSettings();
             if (!voice.Enabled)
             {
                 _logger.LogWarning(
@@ -797,7 +797,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
 
     // Whether the caller's speech so far interrupts the agent's: speech while the agent speaks, at least MinSpeech long,
     // and with MinWords > 0 at least that many words in the latest transcript of it.
-    private static bool BargesIn(VoiceBargeInConfig bargeIn, IOutboundSpeech? outbound, TimeSpan spoken, string? heard) =>
+    private static bool BargesIn(VoiceBargeInSettings bargeIn, IOutboundSpeech? outbound, TimeSpan spoken, string? heard) =>
         bargeIn.Enabled &&
         outbound is { IsSpeaking: true } &&
         spoken >= bargeIn.MinSpeech &&
@@ -806,7 +806,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
     // Whether the caller's committed text is a turn. Said over the agent's speech, a backchannel is not (with
     // IgnoreBackchannels), nor, with barge-in on and MinWords set, fewer words than MinWords unless the speech was already
     // cut for it.
-    private static bool IsTurn(VoiceConfig voice, string text, bool overAgent, bool cut)
+    private static bool IsTurn(VoiceSettings voice, string text, bool overAgent, bool cut)
     {
         if (!overAgent)
             return true;
@@ -820,7 +820,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
 
     // A turn of nothing but hesitation ("Um,") is not sent, said over the agent or not: there is nothing to answer, and the
     // caller is still thinking. Off with IgnoreBackchannels.
-    private static bool IsOnlyHesitation(VoiceConfig voice, string text) =>
+    private static bool IsOnlyHesitation(VoiceSettings voice, string text) =>
         voice.Turn.IgnoreBackchannels && HPD.Agent.Voice.Pipeline.Turns.Fillers.IsOnlyFillers(text);
 
     // Cuts the agent's speech (paused or playing), cancels the turn producing it (unless an approval waits in it), and

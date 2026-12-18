@@ -51,7 +51,7 @@ internal sealed class RealtimeSpeechOutput : ICallAnnouncer, IAsyncDisposable
     private readonly HashSet<Utterance> _announcements = [];
     private readonly List<Task> _syntheses = [];
     private readonly ISpeechSynthesizer? _textSpeech;
-    private readonly VoiceOutputConfig _output;
+    private readonly VoiceOutputSettings _output;
     private readonly CancellationTokenSource _stop = new();
     private readonly Func<TimeSpan>? _clock;
     // Publishes in order per message, and nothing after a message's final event. Under _publish.

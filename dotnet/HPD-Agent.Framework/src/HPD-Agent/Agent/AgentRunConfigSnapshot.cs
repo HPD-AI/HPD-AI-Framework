@@ -51,7 +51,7 @@ internal static class AgentRunConfigSnapshot
         var toolOutputErrors = source.ToolOutputs?.Validate("ToolOutputs").ToArray() ?? [];
         if (toolOutputErrors.Length > 0)
             throw new InvalidOperationException(string.Join(" ", toolOutputErrors));
-        var voiceErrors = source.Voice?.Validate("Voice").ToArray() ?? [];
+        var voiceErrors = source.Voice?.Validate("Voice", onlySet: true).ToArray() ?? [];
         if (voiceErrors.Length > 0)
             throw new InvalidOperationException(string.Join(" ", voiceErrors));
         var toolGraphErrors = source.ToolGraph?.Validate("ToolGraph").ToArray() ?? [];
@@ -168,7 +168,7 @@ internal static class AgentRunConfigSnapshot
         AllowUserQuestions = source.AllowUserQuestions,
         EnableParentCommunication = source.EnableParentCommunication,
         SubAgentCatalogPin = source.SubAgentCatalogPin,
-        Collapsing = CloneCollapsing(source.Collapsing),
+        Collapsing = source.Collapsing,
         ToolGraph = source.ToolGraph,
         StructuredOutput = CloneStructuredOutput(source.StructuredOutput),
         RuntimeTools = source.RuntimeTools is null ? null : new(source.RuntimeTools),
@@ -301,8 +301,8 @@ internal static class AgentRunConfigSnapshot
         }
     }
 
-    internal static CompactionRunPolicy? CloneCompaction(
-        CompactionRunPolicy? source,
+    internal static CompactionSettings? CloneCompaction(
+        CompactionSettings? source,
         ProviderComposition? composition)
     {
         if (source is null)
@@ -319,22 +319,11 @@ internal static class AgentRunConfigSnapshot
                     $"{nameof(AgentRunConfig.Compaction)}.Automatic",
                     string.Join(' ', errors));
         }
-        return source with
-        {
-            Automatic = source.Automatic is null ? null : source.Automatic with
-            {
-                Compaction = CloneSpecification(source.Automatic.Compaction, composition)
-            }
-        };
+        // Only members the run set are rewritten, so an unset Automatic stays unset (inherit) and an explicit null stays null (off).
+        return source.Automatic is { } automatic
+            ? source with { Automatic = automatic with { Compaction = CloneSpecification(automatic.Compaction, composition) } }
+            : source;
     }
-
-    internal static CollapsingRunPolicy? CloneCollapsing(CollapsingRunPolicy? source)
-        => source is null
-            ? null
-            : source with
-            {
-                NeverCollapseFunctions = source.NeverCollapseFunctions?.ToArray()
-            };
 
     private static CompactionSpecification CloneSpecification(
         CompactionSpecification source,

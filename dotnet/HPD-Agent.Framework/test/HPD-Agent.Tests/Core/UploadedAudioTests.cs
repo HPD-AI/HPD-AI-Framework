@@ -6,7 +6,7 @@ using Microsoft.Extensions.AI;
 namespace HPD.Agent.Tests.Core;
 
 /// <summary>
-/// An audio file in a user message (not a call), handled as <see cref="VoiceConfig.Uploads"/> says: a chat model gets a
+/// An audio file in a user message (not a call), handled as <see cref="VoiceSettings.Uploads"/> says: a chat model gets a
 /// transcript from the agent's speech-to-text client by default, a note, or the file when the agent says the model
 /// takes audio; or the run is refused.
 /// </summary>
@@ -17,7 +17,7 @@ public sealed class UploadedAudioTests
     [Fact]
     public async Task Transcribe_IsTheDefault_AndTheChatModelGetsTheTranscript_NeverTheFile()
     {
-        var (chat, stt) = await RunAsync(new VoiceUploadsConfig(), withSpeechToText: true);
+        var (chat, stt) = await RunAsync(new VoiceUploadsSettings(), withSpeechToText: true);
 
         var contents = UserContents(chat);
         Assert.DoesNotContain(contents, IsAudio);
@@ -33,7 +33,7 @@ public sealed class UploadedAudioTests
     public async Task AChatModel_WithNoSpeechToText_RefusesTheRunWithAClearError()
     {
         var chat = new FakeChatClient();
-        var error = await RunExpectingErrorAsync(new VoiceUploadsConfig(), chat, withSpeechToText: false);
+        var error = await RunExpectingErrorAsync(new VoiceUploadsSettings(), chat, withSpeechToText: false);
 
         Assert.Contains("no speech-to-text client", error);
         Assert.Empty(chat.CapturedRequests);
@@ -43,7 +43,7 @@ public sealed class UploadedAudioTests
     public async Task SendToModel_GivesTheFileItself_AndNeedsNoSpeechToText()
     {
         var (chat, _) = await RunAsync(
-            new VoiceUploadsConfig { Handling = UploadedAudioHandling.SendToModel }, withSpeechToText: false);
+            new VoiceUploadsSettings { Handling = UploadedAudioHandling.SendToModel }, withSpeechToText: false);
 
         var audio = Assert.IsAssignableFrom<DataContent>(Assert.Single(UserContents(chat), IsAudio));
         Assert.Equal(Mp3, audio.Data.ToArray());
@@ -53,7 +53,7 @@ public sealed class UploadedAudioTests
     public async Task SendToModel_DoesNotTranscribe_EvenWithASpeechToTextClient()
     {
         var (chat, stt) = await RunAsync(
-            new VoiceUploadsConfig { Handling = UploadedAudioHandling.SendToModel }, withSpeechToText: true);
+            new VoiceUploadsSettings { Handling = UploadedAudioHandling.SendToModel }, withSpeechToText: true);
 
         Assert.Contains(UserContents(chat), IsAudio);
         Assert.Equal(0, stt!.Calls);
@@ -63,7 +63,7 @@ public sealed class UploadedAudioTests
     public async Task ReferenceOnly_GivesANote_NotTheFileOrATranscript()
     {
         var (chat, stt) = await RunAsync(
-            new VoiceUploadsConfig { Handling = UploadedAudioHandling.ReferenceOnly }, withSpeechToText: true);
+            new VoiceUploadsSettings { Handling = UploadedAudioHandling.ReferenceOnly }, withSpeechToText: true);
 
         var contents = UserContents(chat);
         Assert.DoesNotContain(contents, IsAudio);
@@ -78,7 +78,7 @@ public sealed class UploadedAudioTests
     {
         var chat = new FakeChatClient();
         var error = await RunExpectingErrorAsync(
-            new VoiceUploadsConfig { Handling = UploadedAudioHandling.Reject }, chat, withSpeechToText: true);
+            new VoiceUploadsSettings { Handling = UploadedAudioHandling.Reject }, chat, withSpeechToText: true);
 
         Assert.Contains("refuses audio files", error);
         Assert.Empty(chat.CapturedRequests);
@@ -90,7 +90,7 @@ public sealed class UploadedAudioTests
         var chat = new FakeChatClient();
         chat.EnqueueTextResponse("ok");
         var stt = new RecordingSpeechToText();
-        var config = Config(new VoiceUploadsConfig { Handling = UploadedAudioHandling.Reject }, stt);
+        var config = Config(new VoiceUploadsSettings { Handling = UploadedAudioHandling.Reject }, stt);
         var agent = TestAgentFactory.Create(config, chat);
         try
         {
@@ -99,7 +99,7 @@ public sealed class UploadedAudioTests
                 Messages = [Message()],
                 RunConfig = new AgentRunConfig
                 {
-                    Voice = new VoiceRunConfig { Uploads = new VoiceUploadsConfig { Handling = UploadedAudioHandling.Transcribe } }
+                    Voice = new VoiceSettings { Uploads = new VoiceUploadsSettings { Handling = UploadedAudioHandling.Transcribe } }
                 }
             });
         }
@@ -121,14 +121,14 @@ public sealed class UploadedAudioTests
         Assert.Equal(UploadedAudioHandling.SendToModel, HpdAgentConfigSerializer.Deserialize(
             """{ "name": "a", "voice": { "uploads": { "handling": "sendToModel" } } }""")!.Voice!.Uploads.Handling);
 
-        Assert.ThrowsAny<System.Text.Json.JsonException>(() => HpdAgentConfigSerializer.Deserialize(
+        Assert.Throws<AgentRunConfigurationException>(() => HpdAgentConfigSerializer.Deserialize(
             """{ "name": "a", "voice": { "uploads": { "handling": "routeByModel" } } }"""));
-        Assert.ThrowsAny<System.Text.Json.JsonException>(() => HpdAgentConfigSerializer.Deserialize(
+        Assert.Throws<AgentRunConfigurationException>(() => HpdAgentConfigSerializer.Deserialize(
             """{ "name": "a", "voice": { "uploads": { "handling": "transcribeOnly" } } }"""));
     }
 
     private static async Task<(FakeChatClient Chat, RecordingSpeechToText? Stt)> RunAsync(
-        VoiceUploadsConfig uploads,
+        VoiceUploadsSettings uploads,
         bool withSpeechToText)
     {
         var chat = new FakeChatClient();
@@ -146,7 +146,7 @@ public sealed class UploadedAudioTests
         return (chat, stt);
     }
 
-    private static async Task<string> RunExpectingErrorAsync(VoiceUploadsConfig uploads, FakeChatClient chat, bool withSpeechToText)
+    private static async Task<string> RunExpectingErrorAsync(VoiceUploadsSettings uploads, FakeChatClient chat, bool withSpeechToText)
     {
         chat.EnqueueTextResponse("ok");
         var agent = TestAgentFactory.Create(Config(uploads, withSpeechToText ? new RecordingSpeechToText() : null), chat);
@@ -166,9 +166,9 @@ public sealed class UploadedAudioTests
         return string.Join(" | ", messages);
     }
 
-    private static AgentConfig Config(VoiceUploadsConfig uploads, ISpeechToTextClient? stt)
+    private static AgentConfig Config(VoiceUploadsSettings uploads, ISpeechToTextClient? stt)
     {
-        var config = new AgentConfig { Name = "uploads", Voice = new VoiceConfig { Uploads = uploads } };
+        var config = new AgentConfig { Name = "uploads", Voice = new VoiceSettings { Uploads = uploads } };
         if (stt is not null)
             config.Clients.SpeechToText = new SpeechToTextClientConfig
             {

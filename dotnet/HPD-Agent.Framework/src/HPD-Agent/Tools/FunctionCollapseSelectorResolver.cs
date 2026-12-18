@@ -71,6 +71,6 @@ internal static class FunctionCollapseSelectorResolver
     private static AgentRunConfigurationException Invalid(string selector, string message)
         => new(
             "function_collapse_selector_invalid",
-            nameof(CollapsingConfig.NeverCollapseFunctions),
+            nameof(CollapsingSettings.NeverCollapseFunctions),
             $"{message} Selector: '{selector}'.");
 }

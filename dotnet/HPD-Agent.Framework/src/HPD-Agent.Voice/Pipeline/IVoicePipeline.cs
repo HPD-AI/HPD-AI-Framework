@@ -52,7 +52,7 @@ internal sealed record VoiceCallSetup(
     ChannelParticipant Caller,
     string? AgentId,
     AgentConfig? Agent,
-    VoiceConfig Voice,
+    VoiceSettings Voice,
     AgentModelTransportMode Transport,
     IVoiceEventSink Events,
     ILoggerFactory? LoggerFactory,
@@ -103,7 +103,7 @@ internal sealed record VoiceCallSetup(
     /// </summary>
     public ISpeechPlayer? Player { get; init; }
 
-    /// <summary>Keeps the audio of each spoken reply (<see cref="VoiceRecordingConfig.ReplyAudio"/>); null when off.</summary>
+    /// <summary>Keeps the audio of each spoken reply (<see cref="VoiceRecordingSettings.ReplyAudio"/>); null when off.</summary>
     public Recording.ReplyAudioRecorder? ReplyAudio { get; init; }
 }
 

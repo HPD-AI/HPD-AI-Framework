@@ -44,7 +44,7 @@ public class ConfigSerializationTests
     {
         var source = new AgentConfig
         {
-            Collapsing = new CollapsingConfig
+            Collapsing = new CollapsingSettings
             {
                 Enabled = false,
                 MaxFunctionNamesInDescription = 3,
@@ -79,10 +79,10 @@ public class ConfigSerializationTests
     {
         var builder = new AgentConfig
         {
-            Collapsing = new CollapsingConfig { Enabled = false }
+            Collapsing = new CollapsingSettings { Enabled = false }
         };
 
-        builder.ConfigureHarnessCollapsing(config => config.NeverCollapse.Add("SmallHarness"));
+        builder.ConfigureHarnessCollapsing(config => config with { NeverCollapse = [.. config.NeverCollapse, "SmallHarness"] });
 
         Assert.False(builder.Collapsing.Enabled);
         Assert.Contains("SmallHarness", builder.Collapsing.NeverCollapse);

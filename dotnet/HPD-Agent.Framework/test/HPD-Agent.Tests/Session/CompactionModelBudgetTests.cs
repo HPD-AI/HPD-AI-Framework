@@ -244,7 +244,7 @@ public sealed class CompactionModelBudgetTests
             threadEvents: new RecordingPublisher(published), clientSet: clients);
         var engine = new CompactionMiddlewareTests.ScriptedEngine();
         var options = new ChatOptions { ModelId = model };
-        var middleware = new CompactionMiddleware { Config = new CompactionConfig { Automatic = policy }, Engine = engine };
+        var middleware = new CompactionMiddleware { Config = new CompactionSettings { Automatic = policy }, Engine = engine };
         return (middleware, agentContext.AsBeforeIteration(0, messages, options, new AgentRunConfig()), engine, published, options);
     }
 

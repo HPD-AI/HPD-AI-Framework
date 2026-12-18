@@ -99,7 +99,7 @@ public sealed class CompactionMiddlewareTests
             new HPD.Events.Core.EventCoordinator(), null, target, default);
         var context = agentContext.AsBeforeThreadForkCommit(source, target, 3, "m3",
             new ThreadForkOptions { Compaction = new ApplyThreadForkCompaction(Removal()) });
-        var middleware = new CompactionMiddleware { Config = new CompactionConfig() };
+        var middleware = new CompactionMiddleware { Config = new CompactionSettings() };
 
         await middleware.BeforeThreadForkCommitAsync(context, default);
 
@@ -125,7 +125,7 @@ public sealed class CompactionMiddlewareTests
             new HPD.Events.Core.EventCoordinator(), null, thread, default);
         var middleware = new CompactionMiddleware
         {
-            Config = new CompactionConfig { Automatic = policy },
+            Config = new CompactionSettings { Automatic = policy },
             Engine = engine
         };
         return (middleware, agentContext.AsBeforeIteration(0, messages, new ChatOptions(), new AgentRunConfig()), messages);

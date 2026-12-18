@@ -123,7 +123,7 @@ public sealed class CompactionOverflowBackstopTests
         {
             Middleware = new CompactionMiddleware
             {
-                Config = new CompactionConfig { Automatic = policy },
+                Config = new CompactionSettings { Automatic = policy },
                 Engine = engine ?? new ThreadCompactionEngine()
             },
             Context = context,
@@ -252,7 +252,7 @@ public sealed class CompactionOverflowBackstopTests
     {
         var engine = new CompactionMiddlewareTests.ScriptedEngine();
         var run = await CreateAsync(Policy(), Small, engine,
-            runConfig: new AgentRunConfig { Compaction = new CompactionRunPolicy { Automatic = null } });
+            runConfig: new AgentRunConfig { Compaction = new CompactionSettings { Automatic = null } });
 
         await run.Middleware.BeforeIterationAsync(run.Context, default);
 
@@ -399,7 +399,7 @@ public sealed class CompactionOverflowBackstopTests
         var config = new AgentConfig
         {
             Name = "overflow",
-            Compaction = policy is null ? null : new CompactionConfig { Automatic = policy },
+            Compaction = policy is null ? null : new CompactionSettings { Automatic = policy },
             Clients = new AgentClientsConfig
             {
                 Chat = new ChatClientConfig

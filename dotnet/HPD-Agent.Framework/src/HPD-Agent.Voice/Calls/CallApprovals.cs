@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace HPD.Agent.Voice;
 
 /// <summary>
-/// Answers permission requests on a call (<see cref="VoiceConfig.Approvals"/>): the prompt is spoken, the caller answers by
+/// Answers permission requests on a call (<see cref="VoiceSettings.Approvals"/>): the prompt is spoken, the caller answers by
 /// voice or keypad, and the answer goes through <see cref="AgentChannel.RespondAsync"/> with the caller as responder.
 /// </summary>
 /// <remarks>
@@ -19,7 +19,7 @@ namespace HPD.Agent.Voice;
 /// keypress is taken with <see cref="VoiceApprovals.SpeechOrDtmf"/> on any call.</item>
 /// <item>While a request waits, the caller's speech answers it instead of becoming a turn (it would interrupt the turn that
 /// waits). Speech is matched by keyword (yes and no words, or a choice's label), never by a model; anything else is
-/// unclear. An unclear answer gets the prompt once more; a second, or silence for <see cref="VoiceConfig.ApprovalTimeout"/>
+/// unclear. An unclear answer gets the prompt once more; a second, or silence for <see cref="VoiceSettings.ApprovalTimeout"/>
 /// after the prompt, selects the deny choice. With no deny choice the request stays pending and the caller is told.</item>
 /// <item>The first answer wins: when the request closes elsewhere (an operator's dashboard), the prompt stops and the
 /// caller's answer is not sent.</item>
@@ -55,7 +55,7 @@ internal sealed class CallApprovals : IAsyncDisposable
     private readonly AgentChannel _channel;
     private readonly ChannelParticipant _caller;
     private readonly AudioCall _call;
-    private readonly VoiceConfig _voice;
+    private readonly VoiceSettings _voice;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly bool _acceptsSpeech;

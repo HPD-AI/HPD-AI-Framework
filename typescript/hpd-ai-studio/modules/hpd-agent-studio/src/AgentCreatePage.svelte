@@ -26,7 +26,7 @@
       maxFunctionNamesInDescription: 10,
       persistSystemPromptInjections: false,
       enableErrorRecovery: true,
-      recoveryHistoryMode: 1,
+      recoveryHistoryMode: "rewrite",
       hideToolHarnessInteractionsWithinTurn: true,
     },
     toolHarnesses: [],
@@ -35,7 +35,7 @@
     toolOutputs: {
       enabled: true,
       maxInlineResultBytes: 65536,
-      failureMode: 0,
+      failureMode: "failClosed",
       contentRetrievalEnabled: true,
       retrievalLimits: {
         maxListResultsPerCall: 50,

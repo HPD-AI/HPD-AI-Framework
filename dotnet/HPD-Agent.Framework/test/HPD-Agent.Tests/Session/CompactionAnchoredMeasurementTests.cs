@@ -36,7 +36,7 @@ public sealed class CompactionAnchoredMeasurementTests
         if (anchor is not null)
             agentContext.ObserveAnchorCandidate(anchor);
         var engine = new CompactionMiddlewareTests.ScriptedEngine();
-        var middleware = new CompactionMiddleware { Config = new CompactionConfig { Automatic = policy }, Engine = engine };
+        var middleware = new CompactionMiddleware { Config = new CompactionSettings { Automatic = policy }, Engine = engine };
         var context = agentContext.AsBeforeIteration(0, messages, new ChatOptions { ModelId = model }, new AgentRunConfig());
         return (middleware, context, engine, messages);
     }
@@ -245,7 +245,7 @@ public sealed class CompactionAnchoredMeasurementTests
         var engine = new CompactionMiddlewareTests.ScriptedEngine();
         var middleware = new CompactionMiddleware
         {
-            Config = new CompactionConfig { Automatic = TokenTrigger(50_000) },
+            Config = new CompactionSettings { Automatic = TokenTrigger(50_000) },
             Engine = engine
         };
         var context = agentContext.AsBeforeIteration(0, history, new ChatOptions { ModelId = Model }, new AgentRunConfig());
@@ -282,7 +282,7 @@ public sealed class CompactionAnchoredMeasurementTests
         if (anchor is not null)
             agentContext.ObserveAnchorCandidate(anchor);
         var engine = new CompactionMiddlewareTests.ScriptedEngine { Throw = failure };
-        var middleware = new CompactionMiddleware { Config = new CompactionConfig { Automatic = policy }, Engine = engine };
+        var middleware = new CompactionMiddleware { Config = new CompactionSettings { Automatic = policy }, Engine = engine };
         var context = agentContext.AsBeforeIteration(0, messages, new ChatOptions { ModelId = Model }, new AgentRunConfig());
         return (middleware, context, engine, agentContext);
     }

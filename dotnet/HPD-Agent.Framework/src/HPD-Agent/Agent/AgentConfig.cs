@@ -1,5 +1,6 @@
 #pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 11.1 while adopting its experimental realtime and media contracts.
 using System;
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HPD.Agent.Serialization;
@@ -172,7 +173,7 @@ public class AgentConfig
     /// <summary>
     /// Configuration for conversation compaction to manage context window size.
     /// </summary>
-    public CompactionConfig? Compaction { get; set; }
+    public CompactionSettings? Compaction { get; set; }
 
     /// <summary>
     /// Configuration for ToolGraph plans. Null means the agent does not use ToolGraph.
@@ -219,17 +220,17 @@ public class AgentConfig
     /// <summary>
     /// Configuration for harness collapsing, which organizes functions hierarchically to reduce token usage.
     /// Collapsing is enabled by default when this property is omitted from serialized configuration.
-    /// Set <see cref="CollapsingConfig.Enabled"/> to <see langword="false"/> to expose functions directly.
+    /// Set <see cref="CollapsingSettings.Enabled"/> to <see langword="false"/> to expose functions directly.
     /// This property cannot be <see langword="null"/>.
     /// </summary>
-    public CollapsingConfig Collapsing
+    public CollapsingSettings Collapsing
     {
         get => _collapsing;
         set => _collapsing = value ?? throw new ArgumentNullException(nameof(value),
             "Agent collapsing configuration cannot be null. Omit the property to use the enabled default, or set enabled to false to opt out.");
     }
 
-    private CollapsingConfig _collapsing = new();
+    private CollapsingSettings _collapsing = new();
 
     /// <summary>Gets or sets progressive skill runtime behavior.</summary>
     public SkillRuntimeOptions Skills { get; set; } = new();
@@ -310,7 +311,7 @@ public class AgentConfig
     /// the defaults. Set it with <see cref="AgentConfigVoiceExtensions.WithVoice"/>; providers and the voice itself are
     /// in <see cref="Clients"/>.
     /// </summary>
-    public VoiceConfig? Voice { get; set; }
+    public VoiceSettings? Voice { get; set; }
 
     /// <summary>
     /// How the agent processes images in user input. The agent's image middleware is derived from it when the
@@ -675,12 +676,27 @@ public sealed class ActionRetryExclusion
     public string Action { get; set; } = string.Empty;
 }
 
-/// <summary>Configuration for canonical thread compaction.</summary>
-public class CompactionConfig
+/// <summary>
+/// Configuration for canonical thread compaction. One type serves the agent definition (<see cref="AgentConfig.Compaction"/>), a run
+/// (<see cref="AgentRunConfig.Compaction"/>) and sub-agent defaults (<see cref="SubAgentRunDefaults.Compaction"/>).
+/// </summary>
+/// <remarks>
+/// A run may change only <see cref="Automatic"/>: a run that leaves it unset keeps the agent's policy, a run that sets it replaces the
+/// policy as a whole, and a run that sets it to <see langword="null"/> turns automatic compaction off for that run.
+/// <see cref="AgentRunConfig.Resets"/> (<c>/compaction/automatic</c>) returns it to the agent's policy.
+/// </remarks>
+[AgentConfig(Section = "compaction")]
+[JsonConverter(typeof(SettingsJsonConverter<CompactionSettings>))]
+public sealed partial record CompactionSettings
 {
-    public AutomaticCompactionPolicy? Automatic { get; set; }
-    public CompactionSpecification? ForkCompaction { get; set; }
+    /// <summary>
+    /// Gets the automatic compaction policy. Null (the default) means no automatic compaction. A run may replace the policy as a whole, or give
+    /// null to turn it off for that run.
+    /// </summary>
+    [RunConfig(Combine.Replace)] public partial AutomaticCompactionPolicy? Automatic { get; init; }
 
+    /// <summary>Gets the compaction applied to a forked thread. Definition only: forks apply no run configuration.</summary>
+    public partial CompactionSpecification? ForkCompaction { get; init; }
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
@@ -805,6 +821,7 @@ public sealed record CompactionEvidenceOptions
     public int MaxEvidenceCharacters { get; init; } = 128_000;
 }
 
+[SettingsJson]
 public sealed record CompactionSpecification
 {
     public required CompactionPoint Point { get; init; }
@@ -816,6 +833,7 @@ public sealed record CompactionSpecification
     public required CompactionStrategy Strategy { get; init; }
 }
 
+[SettingsJson]
 public sealed record AutomaticCompactionPolicy
 {
     public required CompactionTrigger Trigger { get; init; }
@@ -851,12 +869,6 @@ public enum CompactionFailurePolicy
 
     /// <summary>The run fails with the compaction error after the Failed event is emitted.</summary>
     Fail
-}
-
-/// <summary>Per-run automatic compaction override. Null disables it for the run.</summary>
-public sealed record CompactionRunPolicy
-{
-    public AutomaticCompactionPolicy? Automatic { get; init; }
 }
 
 /// <summary>Options for an explicit thread compaction command.</summary>
@@ -963,55 +975,32 @@ public enum ContainerRecoveryHistoryMode
 }
 
 /// <summary>
-/// Per-run overrides for container recovery and model-visible history behavior.
-/// Null properties inherit their corresponding values from <see cref="CollapsingConfig"/>.
-/// </summary>
-public sealed record CollapsingRunPolicy
-{
-    /// <summary>Gets whether invalid container-related calls are automatically recovered.</summary>
-    public bool? EnableErrorRecovery { get; init; }
-
-    /// <summary>Gets how recovered interactions are recorded in durable turn history.</summary>
-    public ContainerRecoveryHistoryMode? RecoveryHistoryMode { get; init; }
-
-    /// <summary>
-    /// Gets whether ToolHarness activation and recovered interactions are hidden from later model
-    /// iterations in the same message turn.
-    /// </summary>
-    public bool? HideToolHarnessInteractionsWithinTurn { get; init; }
-
-    /// <summary>
-    /// Gets function declaration selectors that must remain directly visible.
-    /// A non-null value replaces the agent-level selector set.
-    /// </summary>
-    public IReadOnlyList<string>? NeverCollapseFunctions { get; init; }
-}
-
-/// <summary>
 /// Configuration for Collapsing feature.
 /// Controls hierarchical organization of functions to reduce token usage.
 /// </summary>
-public class CollapsingConfig
+[AgentConfig(Section = "collapsing")]
+[JsonConverter(typeof(SettingsJsonConverter<CollapsingSettings>))]
+public sealed partial record CollapsingSettings
 {
     /// <summary>
     /// Enable Collapsing for C# ToolHarnesses. When true, ToolHarness functions are hidden behind container functions.
     /// Default: true (enabled - ToolHarnesses with [Collapse] attribute are collapsed).
     /// </summary>
-    public bool Enabled { get; set; } = true;
+    public partial bool Enabled { get; init; } = true;
 
     /// <summary>
     /// Enable Collapsing for Client (AGUI) tools. When true, all Client tools are grouped in a ClientTools container.
     /// Client tools are human-in-the-loop tools executed by the UI.
     /// Default: false (Client tools always visible).
     /// </summary>
-    public bool CollapseClientTools { get; set; } = false;
+    public partial bool CollapseClientTools { get; init; }
 
     /// <summary>
     /// Maximum number of function names to include in auto-generated container descriptions.
     /// For template descriptions like "MCP Server 'filesystem'. Contains 15 functions: ReadFile, WriteFile, ..."
     /// Default: 10.
     /// </summary>
-    public int MaxFunctionNamesInDescription { get; set; } = 10;
+    public partial int MaxFunctionNamesInDescription { get; init; } = 10;
 
     /// <summary>
     /// WhetherSystemPrompt injections persist across message turns.
@@ -1020,7 +1009,7 @@ public class CollapsingConfig
     /// Set to true if you need container instructions to remain in system prompt even after
     /// the message turn ends. WARNING: Can cause prompt bloat in long conversations.
     /// </summary>
-    public bool PersistSystemPromptInjections { get; set; } = false;
+    public partial bool PersistSystemPromptInjections { get; init; }
 
     /// <summary>
     /// Enable automatic error recovery for [Collapse] containers (Container Transparency V2).
@@ -1029,15 +1018,14 @@ public class CollapsingConfig
     /// This allows smaller models to work seamlessly without understanding container mechanics.
     /// Default: true (enabled).
     /// </summary>
-    public bool EnableErrorRecovery { get; set; } = true;
+    [RunConfig(Combine.Replace)] public partial bool EnableErrorRecovery { get; init; } = true;
 
     /// <summary>
     /// Controls whether recovered calls and results are preserved or rewritten in durable turn history.
     /// Default: <see cref="ContainerRecoveryHistoryMode.Rewrite"/> for compatibility with the existing
     /// reinforcement behavior.
     /// </summary>
-    public ContainerRecoveryHistoryMode RecoveryHistoryMode { get; set; }
-        = ContainerRecoveryHistoryMode.Rewrite;
+    [RunConfig(Combine.Replace)] public partial ContainerRecoveryHistoryMode RecoveryHistoryMode { get; init; } = ContainerRecoveryHistoryMode.Rewrite;
 
     /// <summary>
     /// Whether ToolHarness activation and recovered interactions are hidden from later model iterations
@@ -1047,7 +1035,7 @@ public class CollapsingConfig
     /// can still change because tool visibility and injected instructions are dynamic. Default: true for
     /// compatibility with existing immediate-transparency behavior.
     /// </summary>
-    public bool HideToolHarnessInteractionsWithinTurn { get; set; } = true;
+    [RunConfig(Combine.Replace)] public partial bool HideToolHarnessInteractionsWithinTurn { get; init; } = true;
 
     /// <summary>
     /// Optional post-expansion instructions for specific MCP servers.
@@ -1055,30 +1043,31 @@ public class CollapsingConfig
     /// Value = Instructions shown to the agent after that server's container is expanded.
     /// Example: { "filesystem", "IMPORTANT: Always use absolute paths. Check FileExists before operations." }
     /// </summary>
-    public Dictionary<string, string>? McpServerInstructions { get; set; }
+    public partial ImmutableDictionary<string, string>? McpServerInstructions { get; init; }
 
     /// <summary>
     /// Optional post-expansion instructions for Client tools container.
     /// Shown to the agent after expanding the ClientTools container.
     /// Example: "These tools interact with the user. Use ConfirmAction for destructive operations."
     /// </summary>
-    public string? ClientToolsInstructions { get; set; }
+    public partial string? ClientToolsInstructions { get; init; }
 
     /// <summary>
     /// List of toolharness names that should never be collapsed, even if they have containers.
     /// This is a runtime override that works even if the toolharness was compiled with collapse support.
     /// Use this to force specific toolHarnesses to always show their functions directly.
-    /// Example: new HashSet&lt;string&gt; { "MathToolHarness", "CoreTools" }
+    /// Names are matched ignoring case. Definition only: the tool catalog is grouped once, when the agent is built.
+    /// Example: <c>["MathToolHarness", "CoreTools"]</c>
     /// </summary>
-    public HashSet<string> NeverCollapse { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public partial ImmutableArray<string> NeverCollapse { get; init; }
 
     /// <summary>
     /// Function declaration selectors that must remain directly visible when their
     /// parent containers are visible. Accepts OwnerHarnessIdentity-qualified
-    /// selectors and collision-free ToolHarnessName.MemberName shorthand.
+    /// selectors and collision-free ToolHarnessName.MemberName shorthand. Names are matched ignoring case.
+    /// A run that gives a list replaces the agent's, and an empty list leaves nothing pinned.
     /// </summary>
-    public HashSet<string> NeverCollapseFunctions { get; set; }
-        = new(StringComparer.OrdinalIgnoreCase);
+    [RunConfig(Combine.Replace)] public partial ImmutableArray<string> NeverCollapseFunctions { get; init; }
 
 }
 /// <summary>

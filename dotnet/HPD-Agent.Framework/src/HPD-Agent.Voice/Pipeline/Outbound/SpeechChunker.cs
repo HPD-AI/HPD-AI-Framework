@@ -4,7 +4,7 @@ using System.Text;
 namespace HPD.Agent.Voice.Pipeline.Outbound;
 
 /// <summary>
-/// Cuts one message's streamed text into pieces for text-to-speech, per <see cref="VoiceOutputConfig"/>.
+/// Cuts one message's streamed text into pieces for text-to-speech, per <see cref="VoiceOutputSettings"/>.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
@@ -17,9 +17,9 @@ namespace HPD.Agent.Voice.Pipeline.Outbound;
 /// again.</item>
 /// <item>Not a sentence end: an ellipsis, a common abbreviation (<c>Dr.</c>, <c>e.g.</c>), an initial (<c>J.</c>), a
 /// list number at a line's start (<c>1.</c>), anything inside a code block, a link, or a table row.</item>
-/// <item>No piece is longer than <see cref="VoiceOutputConfig.MaxChunkCharacters"/> characters of the message's text: a
+/// <item>No piece is longer than <see cref="VoiceOutputSettings.MaxChunkCharacters"/> characters of the message's text: a
 /// longer sentence is cut at its last phrase mark, else its last space, else at the limit.</item>
-/// <item>With <see cref="VoiceOutputConfig.StripMarkdown"/>, code blocks, table rows, horizontal rules, headings,
+/// <item>With <see cref="VoiceOutputSettings.StripMarkdown"/>, code blocks, table rows, horizontal rules, headings,
 /// quote and bullet markers, emphasis, inline-code ticks, HTML tags and emoji are dropped, links keep their text and bare
 /// URLs are shortened to their host. Whitespace is always collapsed. A piece with nothing left to say is skipped.</item>
 /// </list>
@@ -31,13 +31,13 @@ internal sealed class SpeechChunker : ISpeechChunker
         "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e", "approx", "inc", "ltd", "fig", "no"
     };
 
-    private readonly VoiceOutputConfig _config;
+    private readonly VoiceOutputSettings _config;
     private readonly StringBuilder _raw = new();
     private int _cut;
     private int _next;
     private bool _complete;
 
-    public SpeechChunker(VoiceOutputConfig config)
+    public SpeechChunker(VoiceOutputSettings config)
     {
         ArgumentNullException.ThrowIfNull(config);
         _config = config;

@@ -473,9 +473,9 @@ internal static class AsyncChunks
         }
     }
 
-    public static IReadOnlyList<SpeechChunk> Cut(string text, VoiceOutputConfig? config = null)
+    public static IReadOnlyList<SpeechChunk> Cut(string text, VoiceOutputSettings? config = null)
     {
-        var chunker = new SpeechChunker(config ?? new VoiceOutputConfig());
+        var chunker = new SpeechChunker(config ?? new VoiceOutputSettings());
         return [.. chunker.Append(text), .. chunker.Complete()];
     }
 }

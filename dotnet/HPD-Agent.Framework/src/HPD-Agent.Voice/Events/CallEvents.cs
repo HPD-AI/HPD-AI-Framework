@@ -119,7 +119,7 @@ public sealed record CallBridgedEvent(string CallId, string To, string BridgedCa
 public sealed record CallBridgeEndedEvent(string CallId, string BridgedCallId, string EndedBy, TimeSpan Duration) : AgentCallEvent;
 
 /// <summary>
-/// The call's audio was recorded (<c>VoiceConfig.Recording.CallAudio</c>) and stored in the session's content store when
+/// The call's audio was recorded (<c>VoiceSettings.Recording.CallAudio</c>) and stored in the session's content store when
 /// the call ended. Written to the conversation thread before <see cref="CallEndedEvent"/>.
 /// </summary>
 /// <param name="CallId">The call's id.</param>

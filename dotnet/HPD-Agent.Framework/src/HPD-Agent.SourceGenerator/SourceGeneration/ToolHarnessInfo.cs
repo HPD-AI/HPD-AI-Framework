@@ -143,7 +143,7 @@ internal class ToolHarnessInfo
     /// <summary>
     /// Whether this toolharness should be collapsed (has description).
     /// When true, functions are hidden behind a container that must be expanded.
-    /// Runtime override available via CollapsingConfig.NeverCollapse.
+    /// Runtime override available via CollapsingSettings.NeverCollapse.
     /// </summary>
     public bool IsCollapsed { get; set; }
 

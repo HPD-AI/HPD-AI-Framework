@@ -123,7 +123,7 @@ public sealed class FunctionCollapseIntegrationTests
             .AddAgent("function-collapse-conditional", new AgentConfig
         {
             Name = "function-collapse-conditional",
-            Collapsing = new CollapsingConfig()
+            Collapsing = new CollapsingSettings()
         }
                 .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
                 .WithToolHarness<FunctionCollapseTestHarness>(metadata))
@@ -150,7 +150,7 @@ public sealed class FunctionCollapseIntegrationTests
             .AddAgent("function-collapse-runtime", new AgentConfig
         {
             Name = "function-collapse-runtime",
-            Collapsing = new CollapsingConfig()
+            Collapsing = new CollapsingSettings()
         }
                 .WithChatClient(new IdentifiedClient(client))
                 .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
@@ -200,7 +200,7 @@ public sealed class FunctionCollapseIntegrationTests
             .AddAgent("function-collapse-run-policy", new AgentConfig
         {
             Name = "function-collapse-run-policy",
-            Collapsing = new CollapsingConfig()
+            Collapsing = new CollapsingSettings()
         }
                 .WithChatClient(new IdentifiedClient(client))
                 .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
@@ -214,7 +214,7 @@ public sealed class FunctionCollapseIntegrationTests
             ThreadId = created.ThreadId,
             RunConfig = new AgentRunConfig
             {
-                Collapsing = new CollapsingRunPolicy
+                Collapsing = new CollapsingSettings
                 {
                     NeverCollapseFunctions = [nameof(FunctionCollapseTestHarness).ToLowerInvariant() + ".echo"]
                 }
@@ -243,7 +243,7 @@ public sealed class FunctionCollapseIntegrationTests
             .AddAgent("function-collapse-recovery", new AgentConfig
         {
             Name = "function-collapse-recovery",
-            Collapsing = new CollapsingConfig { EnableErrorRecovery = true }
+            Collapsing = new CollapsingSettings { EnableErrorRecovery = true }
         }
                 .WithChatClient(new IdentifiedClient(client))
                 .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
@@ -277,7 +277,7 @@ public sealed class FunctionCollapseIntegrationTests
             .AddAgent("function-activation-with-arguments", new AgentConfig
         {
             Name = "function-activation-with-arguments",
-            Collapsing = new CollapsingConfig { EnableErrorRecovery = true }
+            Collapsing = new CollapsingSettings { EnableErrorRecovery = true }
         }
                 .WithChatClient(new IdentifiedClient(client))
                 .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
@@ -308,7 +308,7 @@ public sealed class FunctionCollapseIntegrationTests
             .AddAgent("qualified-function-recovery", new AgentConfig
         {
             Name = "qualified-function-recovery",
-            Collapsing = new CollapsingConfig { EnableErrorRecovery = true }
+            Collapsing = new CollapsingSettings { EnableErrorRecovery = true }
         }
                 .WithChatClient(new IdentifiedClient(client))
                 .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
@@ -330,7 +330,7 @@ public sealed class FunctionCollapseIntegrationTests
                 .AddAgent("invalid-function-collapse-selector", new AgentConfig
             {
                 Name = "invalid-function-collapse-selector",
-                Collapsing = new CollapsingConfig
+                Collapsing = new CollapsingSettings
                 {
                     NeverCollapseFunctions = [
                         nameof(FunctionCollapseTestHarness) + ".Debgu"
@@ -353,7 +353,7 @@ public sealed class FunctionCollapseIntegrationTests
             .AddAgent("function-collapse-concurrent-policy", new AgentConfig
         {
             Name = "function-collapse-concurrent-policy",
-            Collapsing = new CollapsingConfig()
+            Collapsing = new CollapsingSettings()
         }
                 .WithChatClient(new IdentifiedClient(client))
                 .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
@@ -370,7 +370,7 @@ public sealed class FunctionCollapseIntegrationTests
                 ThreadId = open.ThreadId,
                 RunConfig = new AgentRunConfig
                 {
-                    Collapsing = new CollapsingRunPolicy
+                    Collapsing = new CollapsingSettings
                     {
                         NeverCollapseFunctions = [nameof(FunctionCollapseTestHarness) + ".Echo"]
                     }
@@ -383,7 +383,7 @@ public sealed class FunctionCollapseIntegrationTests
                 ThreadId = closed.ThreadId,
                 RunConfig = new AgentRunConfig
                 {
-                    Collapsing = new CollapsingRunPolicy
+                    Collapsing = new CollapsingSettings
                     {
                         NeverCollapseFunctions = []
                     }
@@ -438,7 +438,7 @@ public sealed class FunctionCollapseIntegrationTests
             .AddAgent("same-name-history", new AgentConfig
         {
             Name = "same-name-history",
-            Collapsing = new CollapsingConfig()
+            Collapsing = new CollapsingSettings()
         }
                 .WithChatClient(new IdentifiedClient(client))
                 .WithToolHarness<SameNameCollapseHarness>())
@@ -460,7 +460,7 @@ public sealed class FunctionCollapseIntegrationTests
             .AddAgent("function-collapse-integration", new AgentConfig
         {
             Name = "function-collapse-integration",
-            Collapsing = new CollapsingConfig { Enabled = collapsingEnabled }
+            Collapsing = new CollapsingSettings { Enabled = collapsingEnabled }
         }
                 .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
                 .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))

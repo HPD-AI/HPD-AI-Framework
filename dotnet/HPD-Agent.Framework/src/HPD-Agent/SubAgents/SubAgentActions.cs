@@ -177,11 +177,8 @@ internal static class SubAgentRunConfigurations
         merged.UploadStrategy = exact.UploadStrategy != UploadStrategy.Auto
             ? exact.UploadStrategy
             : merged.UploadStrategy;
-        merged.Voice = VoiceRunConfig.Layer(merged.Voice, exact.Voice);
         merged.FeatureRunConfigs = exact.FeatureRunConfigs ?? merged.FeatureRunConfigs;
-        merged.Compaction = exact.Compaction ?? merged.Compaction;
         merged.Goals = exact.Goals ?? merged.Goals;
-        merged.Collapsing = exact.Collapsing ?? merged.Collapsing;
         merged.ToolGraph = exact.ToolGraph ?? merged.ToolGraph;
         merged.StructuredOutput = exact.StructuredOutput ?? merged.StructuredOutput;
         merged.HandoffCompaction = exact.HandoffCompaction ?? merged.HandoffCompaction;
@@ -241,19 +238,23 @@ internal static class SubAgentRunConfigurations
             Harnesses = sharedSnapshot.Harnesses.Select(static value => value.Capture())
                 .Concat(exactSnapshot.Harnesses.Select(static value => value.Capture()))
                 .ToList(),
-            ToolOutputs = exactSnapshot.ToolOutputs is null || sharedSnapshot.ToolOutputs is null
-                ? exactSnapshot.ToolOutputs ?? sharedSnapshot.ToolOutputs
-                : Settings.Layer(sharedSnapshot.ToolOutputs, exactSnapshot.ToolOutputs, "ToolOutputs", "the shared defaults", "the exact defaults"),
+            ToolOutputs = LayerSetting(sharedSnapshot.ToolOutputs, exactSnapshot.ToolOutputs, "ToolOutputs"),
             Context = exactSnapshot.Context ?? sharedSnapshot.Context,
-            Collapsing = exactSnapshot.Collapsing ?? sharedSnapshot.Collapsing,
+            Collapsing = LayerSetting(sharedSnapshot.Collapsing, exactSnapshot.Collapsing, "Collapsing"),
             ToolGraph = exactSnapshot.ToolGraph ?? sharedSnapshot.ToolGraph,
-            Compaction = exactSnapshot.Compaction ?? sharedSnapshot.Compaction,
+            Compaction = LayerSetting(sharedSnapshot.Compaction, exactSnapshot.Compaction, "Compaction"),
             HandoffCompaction = exactSnapshot.HandoffCompaction ?? sharedSnapshot.HandoffCompaction,
             Security = SubAgentRuntime.IsDefaultSecurity(exactSnapshot.Security)
                 ? sharedSnapshot.Security
                 : exactSnapshot.Security
         };
     }
+
+    /// <summary>Layers the exact defaults over the shared ones member by member; either may be absent.</summary>
+    private static T? LayerSetting<T>(T? shared, T? exact, string path) where T : class, ISettings<T>
+        => shared is null || exact is null
+            ? exact ?? shared
+            : Settings.Layer(shared, exact, path, "the shared defaults", "the exact defaults");
 
     private static AgentClientsConfig MergeClients(AgentClientsConfig shared, AgentClientsConfig exact)
     {

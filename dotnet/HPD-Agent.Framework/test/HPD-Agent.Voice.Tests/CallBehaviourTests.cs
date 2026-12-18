@@ -60,11 +60,11 @@ public sealed class CallBehaviourTests
     [Fact]
     public async Task Greeting_WithAZeroRedialWindow_GreetsEveryCall_AndNoGreetingSaysNothing()
     {
-        Assert.True(GreetingMiddleware.ShouldGreet(new VoiceConfig { Greeting = Greeting, GreetingRedialWindow = TimeSpan.Zero }, TimeSpan.Zero));
-        Assert.False(GreetingMiddleware.ShouldGreet(new VoiceConfig { Greeting = Greeting }, TimeSpan.FromSeconds(119)));
-        Assert.True(GreetingMiddleware.ShouldGreet(new VoiceConfig { Greeting = Greeting }, TimeSpan.FromMinutes(2)));
-        Assert.True(GreetingMiddleware.ShouldGreet(new VoiceConfig { Greeting = Greeting }, null));
-        Assert.False(GreetingMiddleware.ShouldGreet(new VoiceConfig(), null));
+        Assert.True(GreetingMiddleware.ShouldGreet(new VoiceSettings { Greeting = Greeting, GreetingRedialWindow = TimeSpan.Zero }, TimeSpan.Zero));
+        Assert.False(GreetingMiddleware.ShouldGreet(new VoiceSettings { Greeting = Greeting }, TimeSpan.FromSeconds(119)));
+        Assert.True(GreetingMiddleware.ShouldGreet(new VoiceSettings { Greeting = Greeting }, TimeSpan.FromMinutes(2)));
+        Assert.True(GreetingMiddleware.ShouldGreet(new VoiceSettings { Greeting = Greeting }, null));
+        Assert.False(GreetingMiddleware.ShouldGreet(new VoiceSettings(), null));
 
         var pipeline = new FakePipeline();
         var hooks = new RecordingCallMiddleware("after");

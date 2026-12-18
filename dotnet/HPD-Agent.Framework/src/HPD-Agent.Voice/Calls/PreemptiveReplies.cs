@@ -5,18 +5,18 @@ using Microsoft.Extensions.Logging;
 namespace HPD.Agent.Voice;
 
 /// <summary>
-/// A call's preemptive replies (decision D20 (b), <see cref="VoicePreemptiveConfig"/>), modelled on LiveKit's preemptive
+/// A call's preemptive replies (decision D20 (b), <see cref="VoicePreemptiveSettings"/>), modelled on LiveKit's preemptive
 /// generation: when the speech-to-text commits the caller's words before the end of the turn is confirmed, the reply to
 /// them is prepared at once (<see cref="AgentChannel.PrepareReplyAsync"/>: held, unspoken, unrecorded). Words that change
-/// the turn's text withdraw it, and the next commit prepares another, up to <see cref="VoicePreemptiveConfig.MaxAttempts"/>
-/// per turn and only while the caller has spoken at most <see cref="VoicePreemptiveConfig.MaxSpeechDuration"/>. At the end
+/// the turn's text withdraw it, and the next commit prepares another, up to <see cref="VoicePreemptiveSettings.MaxAttempts"/>
+/// per turn and only while the caller has spoken at most <see cref="VoicePreemptiveSettings.MaxSpeechDuration"/>. At the end
 /// of the turn the prepared reply is kept for the turn to adopt when the turn's text matches it (normalized: case,
 /// punctuation and spacing ignored), and withdrawn otherwise. One instance per call; used by the turn loop only.
 /// </summary>
 internal sealed class PreemptiveReplies(
     AgentChannel channel,
     ChannelParticipant caller,
-    VoicePreemptiveConfig config,
+    VoicePreemptiveSettings config,
     ILogger logger,
     string callId,
     TimeProvider time) : IAsyncDisposable

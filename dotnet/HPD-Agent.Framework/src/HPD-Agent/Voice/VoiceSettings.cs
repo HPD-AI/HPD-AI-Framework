@@ -5,8 +5,8 @@ namespace HPD.Agent;
 
 /// <summary>
 /// How an agent behaves by voice: on calls the voice package (<c>HPD-Agent.Voice</c>) answers, and when replies are
-/// read aloud outside calls. Set it with <see cref="AgentConfigVoiceExtensions.WithVoice"/>; override it per run with
-/// <see cref="AgentRunConfig.Voice"/>.
+/// read aloud outside calls. Set it with <see cref="AgentConfigVoiceExtensions.WithVoice"/>; change it for one run with
+/// <see cref="AgentRunConfig.Voice"/>. One type serves the agent definition and the run.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -18,221 +18,177 @@ namespace HPD.Agent;
 /// </para>
 /// <para>
 /// Plain serializable data: the <c>voice</c> section of an agent definition, readable without the voice package. Unknown
-/// fields are refused. A missing section means every default below.
+/// fields are refused. A missing section means every default below. In a run, a member left unset inherits the agent's
+/// value, and each nested group (<see cref="BargeIn"/>, <see cref="Turn"/>, <see cref="Output"/>, <see cref="Recording"/>,
+/// <see cref="Uploads"/>) is layered member by member, so a run can change one member of a group without replacing it.
+/// The greeting, its redial window and the approval time limit are agent level only: they apply to calls, which take no
+/// run configuration. <see cref="AgentRunConfig.Resets"/> returns a member (<c>/voice/readAloud</c>) or a whole group
+/// (<c>/voice/turn</c>) to the agent's value.
 /// </para>
 /// </remarks>
-public sealed record VoiceConfig
+[AgentConfig(Section = "voice")]
+[JsonConverter(typeof(SettingsJsonConverter<VoiceSettings>))]
+public sealed partial record VoiceSettings
 {
     /// <summary>Whether the agent answers calls and reads replies aloud at all. Default: true.</summary>
-    public bool Enabled { get; init; } = true;
+    [RunConfig(Combine.Replace)] public partial bool Enabled { get; init; } = true;
 
     /// <summary>
     /// A fixed line the agent says when a call starts, before the caller speaks, with no model call; null for no
     /// greeting (the default). Each call is greeted, except one that reconnects soon after the caller's last call.
     /// Agent level only: there is no run when it is said, so a run configuration cannot set it.
     /// </summary>
-    public string? Greeting { get; init; }
+    public partial string? Greeting { get; init; }
 
     /// <summary>
     /// How soon after the caller's last call ended a new call from them is not greeted again: a dropped call redialled.
     /// <see cref="TimeSpan.Zero"/> greets every call. Measured from this process's memory of the last call, so the first
     /// call after a restart is always greeted. Agent level only, like <see cref="Greeting"/>. Default: 2 minutes.
     /// </summary>
-    public TimeSpan GreetingRedialWindow { get; init; } = TimeSpan.FromMinutes(2);
+    public partial TimeSpan GreetingRedialWindow { get; init; } = TimeSpan.FromMinutes(2);
 
     /// <summary>How the caller answers permission requests on a call. Default: <see cref="VoiceApprovals.SpeechOrDtmf"/>.</summary>
-    public VoiceApprovals Approvals { get; init; } = VoiceApprovals.SpeechOrDtmf;
+    [RunConfig(Combine.Replace)] public partial VoiceApprovals Approvals { get; init; } = VoiceApprovals.SpeechOrDtmf;
 
     /// <summary>
     /// How long the caller has to answer a permission request on a call, from the end of the spoken prompt. Silence for
     /// this long selects the request's deny choice. Agent level only: calls take no run configuration. Default: 15 s.
     /// </summary>
-    public TimeSpan ApprovalTimeout { get; init; } = TimeSpan.FromSeconds(15);
+    public partial TimeSpan ApprovalTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
     /// <summary>
     /// Whether replies are spoken in runs that are not calls, such as a chat app's read-aloud button. On a call every
-    /// reply is spoken whatever this says. Default: <see cref="ReadAloudMode.Off"/>.
+    /// reply is spoken whatever this says. A run can set it, for example to <see cref="ReadAloudMode.Always"/> for one
+    /// read-aloud request. Default: <see cref="ReadAloudMode.Off"/>.
     /// </summary>
-    public ReadAloudMode ReadAloud { get; init; } = ReadAloudMode.Off;
+    [RunConfig(Combine.Replace)] public partial ReadAloudMode ReadAloud { get; init; } = ReadAloudMode.Off;
 
     /// <summary>How the caller interrupts the agent while it speaks.</summary>
-    public VoiceBargeInConfig BargeIn { get; init; } = new();
+    public partial VoiceBargeInSettings BargeIn { get; init; } = new();
 
     /// <summary>When the caller's turn is over and is sent to the agent.</summary>
-    public VoiceTurnConfig Turn { get; init; } = new();
+    public partial VoiceTurnSettings Turn { get; init; } = new();
 
     /// <summary>How reply text is cut into pieces for text-to-speech.</summary>
-    public VoiceOutputConfig Output { get; init; } = new();
+    public partial VoiceOutputSettings Output { get; init; } = new();
 
     /// <summary>What of a call is kept beyond its transcript.</summary>
-    public VoiceRecordingConfig Recording { get; init; } = new();
+    public partial VoiceRecordingSettings Recording { get; init; } = new();
 
     /// <summary>
     /// What a run does with an audio file sent in a user message (not a call): give it to the model, or a transcript of
     /// it, or a note that it was sent, or refuse it. Applies whatever <see cref="Enabled"/> says.
     /// </summary>
-    public VoiceUploadsConfig Uploads { get; init; } = new();
+    public partial VoiceUploadsSettings Uploads { get; init; } = new();
 
     /// <summary>
-    /// This configuration with a run's overrides applied: every member <paramref name="run"/> sets replaces this one's.
+    /// The effective voice settings of a run: the agent's <see cref="AgentConfig.Voice"/> (the defaults when it has none) with the
+    /// run's <see cref="AgentRunConfig.Voice"/> layered over it member by member and the run's voice resets applied.
     /// </summary>
-    /// <param name="run">The run's overrides; null returns this configuration.</param>
-    /// <returns>The configuration the run uses.</returns>
-    public VoiceConfig With(VoiceRunConfig? run) => run is null
-        ? this
-        : this with
+    /// <param name="agent">The agent definition; null uses the defaults.</param>
+    /// <param name="run">The run; null returns the agent's settings.</param>
+    /// <returns>The settings the run uses.</returns>
+    /// <exception cref="AgentRunConfigurationException">The run sets a member a run cannot change, or a reset pointer is invalid.</exception>
+    /// <exception cref="InvalidOperationException">The run's values, combined with the agent's, break a rule between two settings.</exception>
+    public static VoiceSettings Resolve(AgentConfig? agent, AgentRunConfig? run)
+    {
+        var effective = RunSections.Voice.Resolve(agent?.Voice, run);
+        if (run?.Voice is { } layer && Settings.AnySet(layer))
         {
-            Enabled = run.Enabled ?? Enabled,
-            Approvals = run.Approvals ?? Approvals,
-            ReadAloud = run.ReadAloud ?? ReadAloud,
-            BargeIn = run.BargeIn ?? BargeIn,
-            Turn = run.Turn ?? Turn,
-            Output = run.Output ?? Output,
-            Recording = run.Recording ?? Recording,
-            Uploads = run.Uploads ?? Uploads
-        };
+            var errors = effective.ValidateRelations("Voice").ToArray();
+            if (errors.Length > 0) throw new InvalidOperationException(string.Join(" ", errors));
+        }
+        return effective;
+    }
 
     /// <summary>The problems with these settings, each naming its member under <paramref name="path"/>.</summary>
-    internal IEnumerable<string> Validate(string path)
-    {
-        if (Greeting is not null && string.IsNullOrWhiteSpace(Greeting))
-            yield return $"{path}.Greeting must have text, or be null for no greeting.";
-        if (GreetingRedialWindow < TimeSpan.Zero)
-            yield return $"{path}.GreetingRedialWindow must not be negative.";
-        if (!Enum.IsDefined(Approvals))
-            yield return $"{path}.Approvals is not one of Off, Speech or SpeechOrDtmf.";
-        if (ApprovalTimeout <= TimeSpan.Zero)
-            yield return $"{path}.ApprovalTimeout must be positive.";
-        if (!Enum.IsDefined(ReadAloud))
-            yield return $"{path}.ReadAloud is not one of Off, Always or WhenInputWasAudio.";
-        foreach (var error in VoiceSections.Validate(path, BargeIn, Turn, Output, Recording, Uploads))
-            yield return error;
-    }
-}
-
-/// <summary>
-/// One run's overrides of the agent's <see cref="VoiceConfig"/>, on <see cref="AgentRunConfig.Voice"/>. A null member
-/// keeps the agent's value; a set section replaces the agent's whole section. There is no override of the greeting, its
-/// redial window or the approval time limit: they apply to calls, which take no run configuration.
-/// </summary>
-public sealed record VoiceRunConfig
-{
-    /// <summary>Overrides <see cref="VoiceConfig.Enabled"/>.</summary>
-    public bool? Enabled { get; init; }
-
-    /// <summary>Overrides <see cref="VoiceConfig.Approvals"/>.</summary>
-    public VoiceApprovals? Approvals { get; init; }
-
-    /// <summary>Overrides <see cref="VoiceConfig.ReadAloud"/>; for example <see cref="ReadAloudMode.Always"/> for one read-aloud request.</summary>
-    public ReadAloudMode? ReadAloud { get; init; }
-
-    /// <summary>Replaces <see cref="VoiceConfig.BargeIn"/>.</summary>
-    public VoiceBargeInConfig? BargeIn { get; init; }
-
-    /// <summary>Replaces <see cref="VoiceConfig.Turn"/>.</summary>
-    public VoiceTurnConfig? Turn { get; init; }
-
-    /// <summary>Replaces <see cref="VoiceConfig.Output"/>.</summary>
-    public VoiceOutputConfig? Output { get; init; }
-
-    /// <summary>Replaces <see cref="VoiceConfig.Recording"/>.</summary>
-    public VoiceRecordingConfig? Recording { get; init; }
-
-    /// <summary>Overrides <see cref="VoiceConfig.Uploads"/>.</summary>
-    public VoiceUploadsConfig? Uploads { get; init; }
+    internal IEnumerable<string> Validate(string path) => Validate(path, onlySet: false);
 
     /// <summary>
-    /// <paramref name="lower"/> with <paramref name="higher"/> laid over it, member by member: what the higher layer
-    /// sets wins. Used when run configurations are layered.
+    /// The problems with these settings. With <paramref name="onlySet"/> true (a run layer, whose unset members take the agent's values) only the
+    /// members the layer sets are checked, and a rule between two settings only when the layer sets both; the effective value is checked against
+    /// those rules when the run is resolved (see <see cref="Resolve"/>).
     /// </summary>
-    /// <returns>The layered overrides; null when both are null.</returns>
-    public static VoiceRunConfig? Layer(VoiceRunConfig? lower, VoiceRunConfig? higher)
+    internal IEnumerable<string> Validate(string path, bool onlySet)
     {
-        if (lower is null)
-            return higher;
-        if (higher is null)
-            return lower;
-        return new VoiceRunConfig
-        {
-            Enabled = higher.Enabled ?? lower.Enabled,
-            Approvals = higher.Approvals ?? lower.Approvals,
-            ReadAloud = higher.ReadAloud ?? lower.ReadAloud,
-            BargeIn = higher.BargeIn ?? lower.BargeIn,
-            Turn = higher.Turn ?? lower.Turn,
-            Output = higher.Output ?? lower.Output,
-            Recording = higher.Recording ?? lower.Recording,
-            Uploads = higher.Uploads ?? lower.Uploads
-        };
-    }
-
-    /// <summary>The problems with these overrides, each naming its member under <paramref name="path"/>.</summary>
-    internal IEnumerable<string> Validate(string path)
-    {
-        if (Approvals is { } approvals && !Enum.IsDefined(approvals))
+        bool Checked(string member) => !onlySet || Settings.IsSet(this, member);
+        if (Checked("greeting") && Greeting is not null && string.IsNullOrWhiteSpace(Greeting))
+            yield return $"{path}.Greeting must have text, or be null for no greeting.";
+        if (Checked("greetingRedialWindow") && GreetingRedialWindow < TimeSpan.Zero)
+            yield return $"{path}.GreetingRedialWindow must not be negative.";
+        if (Checked("approvals") && !Enum.IsDefined(Approvals))
             yield return $"{path}.Approvals is not one of Off, Speech or SpeechOrDtmf.";
-        if (ReadAloud is { } readAloud && !Enum.IsDefined(readAloud))
+        if (Checked("approvalTimeout") && ApprovalTimeout <= TimeSpan.Zero)
+            yield return $"{path}.ApprovalTimeout must be positive.";
+        if (Checked("readAloud") && !Enum.IsDefined(ReadAloud))
             yield return $"{path}.ReadAloud is not one of Off, Always or WhenInputWasAudio.";
-        foreach (var error in VoiceSections.Validate(path, BargeIn, Turn, Output, Recording, Uploads))
+        foreach (var error in VoiceSections.Validate(path, BargeIn, Turn, Output, Recording, Uploads, onlySet))
             yield return error;
     }
+
+    /// <summary>The rules that relate two settings, checked on a complete value.</summary>
+    internal IEnumerable<string> ValidateRelations(string path) => VoiceSections.ValidateRelations(path, BargeIn, Turn, onlySet: false);
 }
 
-/// <summary>Checks the sections <see cref="VoiceConfig"/> and <see cref="VoiceRunConfig"/> share.</summary>
+/// <summary>Checks the nested groups of <see cref="VoiceSettings"/>.</summary>
 internal static class VoiceSections
 {
     internal static IEnumerable<string> Validate(
         string path,
-        VoiceBargeInConfig? bargeIn,
-        VoiceTurnConfig? turn,
-        VoiceOutputConfig? output,
-        VoiceRecordingConfig? recording,
-        VoiceUploadsConfig? uploads)
+        VoiceBargeInSettings bargeIn,
+        VoiceTurnSettings turn,
+        VoiceOutputSettings output,
+        VoiceRecordingSettings recording,
+        VoiceUploadsSettings uploads,
+        bool onlySet)
     {
-        if (bargeIn is not null)
-        {
-            if (bargeIn.MinSpeech < TimeSpan.Zero)
-                yield return $"{path}.BargeIn.MinSpeech must not be negative.";
-            if (bargeIn.MinWords < 0)
-                yield return $"{path}.BargeIn.MinWords must not be negative.";
-            if (bargeIn.ResumeAfterFalseInterruption && bargeIn.FalseInterruptionTimeout <= TimeSpan.Zero)
-                yield return $"{path}.BargeIn.FalseInterruptionTimeout must be positive when BargeIn.ResumeAfterFalseInterruption is true.";
-        }
-        if (turn is not null)
-        {
-            if (turn.CompleteSilence <= TimeSpan.Zero)
-                yield return $"{path}.Turn.CompleteSilence must be positive.";
-            if (turn.IncompleteSilence < turn.CompleteSilence)
-                yield return $"{path}.Turn.IncompleteSilence must be at least Turn.CompleteSilence.";
-            if (double.IsNaN(turn.CompleteThreshold) || turn.CompleteThreshold is < 0 or > 1)
-                yield return $"{path}.Turn.CompleteThreshold must be from 0 to 1.";
-            if (turn.TranscriptWait < TimeSpan.Zero)
-                yield return $"{path}.Turn.TranscriptWait must not be negative.";
-            if (!Enum.IsDefined(turn.Commits))
-                yield return $"{path}.Turn.Commits is not one of Local or Provider.";
-            if (turn.CommitTimeout <= TimeSpan.Zero)
-                yield return $"{path}.Turn.CommitTimeout must be positive.";
-            if (turn.Preemptive is { } preemptive)
-            {
-                if (preemptive.MaxAttempts < 1)
-                    yield return $"{path}.Turn.Preemptive.MaxAttempts must be at least 1.";
-                if (preemptive.MaxSpeechDuration <= TimeSpan.Zero)
-                    yield return $"{path}.Turn.Preemptive.MaxSpeechDuration must be positive.";
-                if (preemptive.Timeout <= TimeSpan.Zero)
-                    yield return $"{path}.Turn.Preemptive.Timeout must be positive.";
-            }
-        }
-        if (output is not null)
-        {
-            if (!Enum.IsDefined(output.Chunking))
-                yield return $"{path}.Output.Chunking is not one of Sentence or Phrase.";
-            if (!Enum.IsDefined(output.TranscriptTiming))
-                yield return $"{path}.Output.TranscriptTiming is not one of Spoken or Generated.";
-            if (output.MaxChunkCharacters < 1)
-                yield return $"{path}.Output.MaxChunkCharacters must be at least 1.";
-        }
+        bool B(string member) => !onlySet || Settings.IsSet(bargeIn, member);
+        bool T(string member) => !onlySet || Settings.IsSet(turn, member);
+        bool O(string member) => !onlySet || Settings.IsSet(output, member);
+        if (B("minSpeech") && bargeIn.MinSpeech < TimeSpan.Zero)
+            yield return $"{path}.BargeIn.MinSpeech must not be negative.";
+        if (B("minWords") && bargeIn.MinWords < 0)
+            yield return $"{path}.BargeIn.MinWords must not be negative.";
+        if (T("completeSilence") && turn.CompleteSilence <= TimeSpan.Zero)
+            yield return $"{path}.Turn.CompleteSilence must be positive.";
+        if (T("completeThreshold") && (double.IsNaN(turn.CompleteThreshold) || turn.CompleteThreshold is < 0 or > 1))
+            yield return $"{path}.Turn.CompleteThreshold must be from 0 to 1.";
+        if (T("transcriptWait") && turn.TranscriptWait < TimeSpan.Zero)
+            yield return $"{path}.Turn.TranscriptWait must not be negative.";
+        if (T("commits") && !Enum.IsDefined(turn.Commits))
+            yield return $"{path}.Turn.Commits is not one of Local or Provider.";
+        if (T("commitTimeout") && turn.CommitTimeout <= TimeSpan.Zero)
+            yield return $"{path}.Turn.CommitTimeout must be positive.";
+        var preemptive = turn.Preemptive;
+        bool P(string member) => !onlySet || Settings.IsSet(preemptive, member);
+        if (P("maxAttempts") && preemptive.MaxAttempts < 1)
+            yield return $"{path}.Turn.Preemptive.MaxAttempts must be at least 1.";
+        if (P("maxSpeechDuration") && preemptive.MaxSpeechDuration <= TimeSpan.Zero)
+            yield return $"{path}.Turn.Preemptive.MaxSpeechDuration must be positive.";
+        if (P("timeout") && preemptive.Timeout <= TimeSpan.Zero)
+            yield return $"{path}.Turn.Preemptive.Timeout must be positive.";
+        if (O("chunking") && !Enum.IsDefined(output.Chunking))
+            yield return $"{path}.Output.Chunking is not one of Sentence or Phrase.";
+        if (O("transcriptTiming") && !Enum.IsDefined(output.TranscriptTiming))
+            yield return $"{path}.Output.TranscriptTiming is not one of Spoken or Generated.";
+        if (O("maxChunkCharacters") && output.MaxChunkCharacters < 1)
+            yield return $"{path}.Output.MaxChunkCharacters must be at least 1.";
         _ = recording; // Every value of its members is valid.
-        if (uploads is not null && !Enum.IsDefined(uploads.Handling))
+        if ((!onlySet || Settings.IsSet(uploads, "handling")) && !Enum.IsDefined(uploads.Handling))
             yield return $"{path}.Uploads.Handling is not one of Transcribe, ReferenceOnly, Reject or SendToModel.";
+        foreach (var error in ValidateRelations(path, bargeIn, turn, onlySet))
+            yield return error;
+    }
+
+    /// <summary>The rules that relate two settings. With <paramref name="onlySet"/>, a rule applies only when the layer sets both.</summary>
+    internal static IEnumerable<string> ValidateRelations(string path, VoiceBargeInSettings bargeIn, VoiceTurnSettings turn, bool onlySet)
+    {
+        if ((!onlySet || Settings.IsSet(bargeIn, "resumeAfterFalseInterruption") && Settings.IsSet(bargeIn, "falseInterruptionTimeout"))
+            && bargeIn.ResumeAfterFalseInterruption && bargeIn.FalseInterruptionTimeout <= TimeSpan.Zero)
+            yield return $"{path}.BargeIn.FalseInterruptionTimeout must be positive when BargeIn.ResumeAfterFalseInterruption is true.";
+        if ((!onlySet || Settings.IsSet(turn, "incompleteSilence") && Settings.IsSet(turn, "completeSilence"))
+            && turn.IncompleteSilence < turn.CompleteSilence)
+            yield return $"{path}.Turn.IncompleteSilence must be at least Turn.CompleteSilence.";
     }
 }
 
@@ -303,35 +259,37 @@ public enum VoiceTranscriptCommits
 }
 
 /// <summary>How the caller interrupts the agent while it speaks (barge-in).</summary>
-public sealed record VoiceBargeInConfig
+[AgentConfig]
+[JsonConverter(typeof(SettingsJsonConverter<VoiceBargeInSettings>))]
+public sealed partial record VoiceBargeInSettings
 {
     /// <summary>Whether caller speech stops the agent's speech and its running turn. Default: true.</summary>
-    public bool Enabled { get; init; } = true;
+    [RunConfig(Combine.Replace)] public partial bool Enabled { get; init; } = true;
 
     /// <summary>
     /// How long the caller must speak over the agent to interrupt it. Shorter sounds (a cough, an "mm-hm") do not.
     /// Default: 300 ms.
     /// </summary>
-    public TimeSpan MinSpeech { get; init; } = TimeSpan.FromMilliseconds(300);
+    [RunConfig(Combine.Replace)] public partial TimeSpan MinSpeech { get; init; } = TimeSpan.FromMilliseconds(300);
 
     /// <summary>
     /// How many transcribed words (interim ones count) the caller must also say over the agent to interrupt it.
     /// 0 interrupts on <see cref="MinSpeech"/> alone. Default: 0.
     /// </summary>
-    public int MinWords { get; init; }
+    [RunConfig(Combine.Replace)] public partial int MinWords { get; init; }
 
     /// <summary>
     /// Whether barge-in first pauses the agent's speech instead of stopping it, and resumes it when the caller
     /// goes quiet for <see cref="FalseInterruptionTimeout"/> without a turn being sent (a cough, a noise, a word
     /// said to someone else). When false, barge-in stops the speech and its running turn at once. Default: true.
     /// </summary>
-    public bool ResumeAfterFalseInterruption { get; init; } = true;
+    [RunConfig(Combine.Replace)] public partial bool ResumeAfterFalseInterruption { get; init; } = true;
 
     /// <summary>
     /// The quiet after a paused interruption at which the agent's speech resumes, when no caller turn was sent.
     /// Applies when <see cref="ResumeAfterFalseInterruption"/> is true. Default: 2 s.
     /// </summary>
-    public TimeSpan FalseInterruptionTimeout { get; init; } = TimeSpan.FromSeconds(2);
+    [RunConfig(Combine.Replace)] public partial TimeSpan FalseInterruptionTimeout { get; init; } = TimeSpan.FromSeconds(2);
 }
 
 /// <summary>When the caller's turn is over and is sent to the agent (end of turn).</summary>
@@ -339,21 +297,23 @@ public sealed record VoiceBargeInConfig
 /// The silences are starting values: the end-of-turn detector or the transcript says whether the caller sounds done,
 /// and the matching silence decides. With no detector configured, <see cref="IncompleteSilence"/> alone ends a turn.
 /// </remarks>
-public sealed record VoiceTurnConfig
+[AgentConfig]
+[JsonConverter(typeof(SettingsJsonConverter<VoiceTurnSettings>))]
+public sealed partial record VoiceTurnSettings
 {
     /// <summary>The silence after which a turn that sounds complete is sent. Default: 300 ms.</summary>
-    public TimeSpan CompleteSilence { get; init; } = TimeSpan.FromMilliseconds(300);
+    [RunConfig(Combine.Replace)] public partial TimeSpan CompleteSilence { get; init; } = TimeSpan.FromMilliseconds(300);
 
     /// <summary>
     /// The silence after which a turn that sounds unfinished is sent anyway. A turn whose transcript ends with a
     /// hesitation ("um", "uh") waits twice this. Default: 1.5 s.
     /// </summary>
-    public TimeSpan IncompleteSilence { get; init; } = TimeSpan.FromMilliseconds(1500);
+    [RunConfig(Combine.Replace)] public partial TimeSpan IncompleteSilence { get; init; } = TimeSpan.FromMilliseconds(1500);
 
     /// <summary>
     /// The end-of-turn probability, from 0 to 1, at or above which a turn sounds complete. Default: 0.5.
     /// </summary>
-    public double CompleteThreshold { get; init; } = 0.5;
+    [RunConfig(Combine.Replace)] public partial double CompleteThreshold { get; init; } = 0.5;
 
     /// <summary>
     /// How long, from the moment the caller stopped speaking, a turn that is otherwise over waits for the final
@@ -362,7 +322,7 @@ public sealed record VoiceTurnConfig
     /// the turn, and an interim that arrives first waits up to this long again for its final. A final transcript that
     /// arrives after its turn was sent is dropped. Default: 1 s.
     /// </summary>
-    public TimeSpan TranscriptWait { get; init; } = TimeSpan.FromSeconds(1);
+    [RunConfig(Combine.Replace)] public partial TimeSpan TranscriptWait { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
     /// Who decides where the caller's speech is cut into final transcripts. <see cref="VoiceTranscriptCommits.Local"/>
@@ -371,27 +331,27 @@ public sealed record VoiceTurnConfig
     /// <c>Clients.SpeechToText</c>; a provider or model that cannot fails the call's transcription. Calls on a realtime
     /// model ignore it.
     /// </summary>
-    public VoiceTranscriptCommits Commits { get; init; } = VoiceTranscriptCommits.Local;
+    [RunConfig(Combine.Replace)] public partial VoiceTranscriptCommits Commits { get; init; } = VoiceTranscriptCommits.Local;
 
     /// <summary>
     /// How long a commit waits for its final transcript before it is let go (and logged), so a final that never arrives
     /// does not hold the transcription. The turn does not wait this long: it waits at most <see cref="TranscriptWait"/>.
     /// Must be positive. Default: 5 s.
     /// </summary>
-    public TimeSpan CommitTimeout { get; init; } = TimeSpan.FromSeconds(5);
+    [RunConfig(Combine.Replace)] public partial TimeSpan CommitTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// Whether short acknowledgements said while the agent speaks ("mm-hm", "right") are ignored: they neither
     /// interrupt nor start a turn. A turn of nothing but hesitation ("um", "uh") is not sent either, whether or not the
     /// agent speaks. Default: true.
     /// </summary>
-    public bool IgnoreBackchannels { get; init; } = true;
+    [RunConfig(Combine.Replace)] public partial bool IgnoreBackchannels { get; init; } = true;
 
     /// <summary>
     /// Preemptive replies: the reply starts while the caller's turn may not be over yet, from the text transcribed so
     /// far, and is used only if the turn ends with that text.
     /// </summary>
-    public VoicePreemptiveConfig Preemptive { get; init; } = new();
+    public partial VoicePreemptiveSettings Preemptive { get; init; } = new();
 }
 
 /// <summary>
@@ -410,36 +370,40 @@ public sealed record VoiceTurnConfig
 /// </para>
 /// <para>Calls on a realtime model ignore it.</para>
 /// </remarks>
-public sealed record VoicePreemptiveConfig
+[AgentConfig]
+[JsonConverter(typeof(SettingsJsonConverter<VoicePreemptiveSettings>))]
+public sealed partial record VoicePreemptiveSettings
 {
     /// <summary>Whether replies start before the end of the caller's turn is confirmed. Default: true.</summary>
-    public bool Enabled { get; init; } = true;
+    [RunConfig(Combine.Replace)] public partial bool Enabled { get; init; } = true;
 
     /// <summary>How many preemptive replies one caller turn may start. Must be at least 1. Default: 3.</summary>
-    public int MaxAttempts { get; init; } = 3;
+    [RunConfig(Combine.Replace)] public partial int MaxAttempts { get; init; } = 3;
 
     /// <summary>
     /// The longest the caller may have spoken in the turn for a preemptive reply to start: longer turns change more and
     /// are not answered early. Must be positive. Default: 10 s.
     /// </summary>
-    public TimeSpan MaxSpeechDuration { get; init; } = TimeSpan.FromSeconds(10);
+    [RunConfig(Combine.Replace)] public partial TimeSpan MaxSpeechDuration { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// How long a preemptive reply is held for its turn: one the turn has not adopted (or dropped) by then is withdrawn,
     /// as pipecat's speculation timeout. Must be positive. Default: 5 s.
     /// </summary>
-    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(5);
+    [RunConfig(Combine.Replace)] public partial TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(5);
 }
 
 /// <summary>How reply text is cut for text-to-speech.</summary>
-public sealed record VoiceOutputConfig
+[AgentConfig]
+[JsonConverter(typeof(SettingsJsonConverter<VoiceOutputSettings>))]
+public sealed partial record VoiceOutputSettings
 {
     /// <summary>
     /// Where reply text is cut. Each piece is released for speech at its end mark, with no minimum length and without
     /// waiting for the next sentence, so the first audio starts after the first sentence. Default:
     /// <see cref="VoiceTextChunking.Sentence"/>.
     /// </summary>
-    public VoiceTextChunking Chunking { get; init; } = VoiceTextChunking.Sentence;
+    [RunConfig(Combine.Replace)] public partial VoiceTextChunking Chunking { get; init; } = VoiceTextChunking.Sentence;
 
     /// <summary>
     /// When the call's live transcript of the agent (<c>SpeechOutputProgressEvent</c>) gets its text.
@@ -447,31 +411,33 @@ public sealed record VoiceOutputConfig
     /// text heard. <see cref="VoiceTranscriptTiming.Generated"/>: as the model writes it. The same events either way; a cut
     /// reply's <c>SpeechOutputInterruptedEvent</c> carries the text heard in both.
     /// </summary>
-    public VoiceTranscriptTiming TranscriptTiming { get; init; } = VoiceTranscriptTiming.Spoken;
+    [RunConfig(Combine.Replace)] public partial VoiceTranscriptTiming TranscriptTiming { get; init; } = VoiceTranscriptTiming.Spoken;
 
     /// <summary>The most characters in one piece; a longer sentence is cut at a phrase. Default: 360.</summary>
-    public int MaxChunkCharacters { get; init; } = 360;
+    [RunConfig(Combine.Replace)] public partial int MaxChunkCharacters { get; init; } = 360;
 
     /// <summary>
     /// Whether markdown, code blocks, tables and emoji are removed and links shortened before speaking. Default: true.
     /// </summary>
-    public bool StripMarkdown { get; init; } = true;
+    [RunConfig(Combine.Replace)] public partial bool StripMarkdown { get; init; } = true;
 }
 
 /// <summary>What of a call is kept beyond its transcript, which is always the conversation's messages.</summary>
-public sealed record VoiceRecordingConfig
+[AgentConfig]
+[JsonConverter(typeof(SettingsJsonConverter<VoiceRecordingSettings>))]
+public sealed partial record VoiceRecordingSettings
 {
     /// <summary>
     /// Whether the call's audio is recorded: a stereo 16 kHz WAV, the caller on the left and the agent on the right,
     /// stored in the session's content store when the call ends. Default: false.
     /// </summary>
-    public bool CallAudio { get; init; }
+    [RunConfig(Combine.Replace)] public partial bool CallAudio { get; init; }
 
     /// <summary>
     /// Whether the audio of each reply spoken on a call is stored in the session's content store as a WAV, trimmed to
     /// what the caller heard, when its playback ends. Read-aloud audio is always stored. Default: false.
     /// </summary>
-    public bool ReplyAudio { get; init; }
+    [RunConfig(Combine.Replace)] public partial bool ReplyAudio { get; init; }
 }
 
 /// <summary>
@@ -483,13 +449,15 @@ public sealed record VoiceRecordingConfig
 /// A run on a realtime model (<see cref="AgentModelTransportMode.Realtime"/>) is always given the file, because the
 /// realtime model hears audio, and these settings do not apply to it.
 /// </remarks>
-public sealed record VoiceUploadsConfig
+[AgentConfig]
+[JsonConverter(typeof(SettingsJsonConverter<VoiceUploadsSettings>))]
+public sealed partial record VoiceUploadsSettings
 {
     /// <summary>How the file is handled. Default: <see cref="UploadedAudioHandling.Transcribe"/>.</summary>
-    public UploadedAudioHandling Handling { get; init; } = UploadedAudioHandling.Transcribe;
+    [RunConfig(Combine.Replace)] public partial UploadedAudioHandling Handling { get; init; } = UploadedAudioHandling.Transcribe;
 }
 
-/// <summary>What a run on a chat model does with an audio file in a user message (<see cref="VoiceUploadsConfig.Handling"/>).</summary>
+/// <summary>What a run on a chat model does with an audio file in a user message (<see cref="VoiceUploadsSettings.Handling"/>).</summary>
 [JsonConverter(typeof(UploadedAudioHandlingJsonConverter))]
 public enum UploadedAudioHandling
 {

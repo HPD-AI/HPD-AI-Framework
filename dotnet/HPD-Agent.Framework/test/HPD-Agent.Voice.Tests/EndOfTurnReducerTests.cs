@@ -6,14 +6,14 @@ using static HPD.Agent.Voice.Tests.Evidence;
 namespace HPD.Agent.Voice.Tests;
 
 /// <summary>
-/// The end-of-turn decision ladder over the default <see cref="VoiceTurnConfig"/>: CompleteSilence 300 ms,
+/// The end-of-turn decision ladder over the default <see cref="VoiceTurnSettings"/>: CompleteSilence 300 ms,
 /// IncompleteSilence 1.5 s, CompleteThreshold 0.5, TranscriptWait 1 s (decision D14 (a)).
 /// </summary>
 public sealed class EndOfTurnReducerTests
 {
     private readonly ManualTimeProvider _time = new();
 
-    private EndOfTurnReducer Reducer(VoiceTurnConfig? turn = null) => new(turn ?? new VoiceTurnConfig(), _time);
+    private EndOfTurnReducer Reducer(VoiceTurnSettings? turn = null) => new(turn ?? new VoiceTurnSettings(), _time);
 
     private static EndOfTurnDecision[] Feed(IEndOfTurnReducer reducer, params TurnEvidence[] evidence) =>
         [.. evidence.Select(reducer.Reduce)];
@@ -284,7 +284,7 @@ public sealed class EndOfTurnReducerTests
     [Fact]
     public void ShortTranscriptWait_SendsTheInterimAsSoonAsTheTurnIsOverAcoustically()
     {
-        var reducer = Reducer(new VoiceTurnConfig { TranscriptWait = TimeSpan.Zero });
+        var reducer = Reducer(new VoiceTurnSettings { TranscriptWait = TimeSpan.Zero });
         Feed(reducer, Started(0), Interim("yes please"), Stopped(1.0), Score(1.2, 0.9));
 
         Assert.Equal(Commit, reducer.Reduce(Silent(1.3, since: 1.0)));
@@ -426,7 +426,7 @@ public sealed class EndOfTurnReducerTests
         string Run()
         {
             var time = new ManualTimeProvider();
-            var reducer = new EndOfTurnReducer(new VoiceTurnConfig(), time);
+            var reducer = new EndOfTurnReducer(new VoiceTurnSettings(), time);
             var log = new List<string>();
             foreach (var item in script)
             {

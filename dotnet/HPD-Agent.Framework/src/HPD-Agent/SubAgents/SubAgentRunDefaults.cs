@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using HPD.Agent.Serialization;
 
 namespace HPD.Agent;
@@ -8,11 +9,14 @@ public sealed record SubAgentRunDefaults
 {
     public bool AllowUserQuestions { get; init; }
     public List<HarnessRunOverride> Harnesses { get; init; } = [];
+    [JsonConverter(typeof(RunSettingsJsonConverter<ToolOutputSettings>))]
     public ToolOutputSettings? ToolOutputs { get; init; }
     public AgentContextRunConfig? Context { get; init; }
-    public CollapsingRunPolicy? Collapsing { get; init; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<CollapsingSettings>))]
+    public CollapsingSettings? Collapsing { get; init; }
     public ToolGraphRunPolicy? ToolGraph { get; init; }
-    public CompactionRunPolicy? Compaction { get; init; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<CompactionSettings>))]
+    public CompactionSettings? Compaction { get; init; }
     public CompactionSpecification? HandoffCompaction { get; init; }
     public AgentSecurityRunConfig Security { get; init; } = new();
 

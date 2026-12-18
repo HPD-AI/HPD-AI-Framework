@@ -19,7 +19,7 @@ internal static class ReadAloudSynthesis
     public static async Task<ReadAloudAudio?> SynthesizeAsync(
         ITextToSpeechClient client,
         TextToSpeechClientConfig? config,
-        VoiceOutputConfig output,
+        VoiceOutputSettings output,
         string messageId,
         string text,
         ILogger logger,

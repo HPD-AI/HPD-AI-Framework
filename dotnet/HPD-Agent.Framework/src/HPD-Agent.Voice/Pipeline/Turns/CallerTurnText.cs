@@ -138,7 +138,7 @@ internal sealed class CallerTurnText
 
 /// <summary>
 /// Short acknowledgements a caller says while the agent speaks ("mm-hm", "right"): with
-/// <see cref="VoiceTurnConfig.IgnoreBackchannels"/> they do not start a turn. A rule-based list (proposal 7.2, layer 4
+/// <see cref="VoiceTurnSettings.IgnoreBackchannels"/> they do not start a turn. A rule-based list (proposal 7.2, layer 4
 /// default), in English. Hesitations ("um", "uh") count too: see <see cref="Fillers"/>.
 /// </summary>
 internal static class Backchannels
@@ -161,8 +161,8 @@ internal static class Backchannels
 
 /// <summary>
 /// Hesitation words ("um", "uh", "er"): no content of their own. A turn whose text is only these is not sent (with
-/// <see cref="VoiceTurnConfig.IgnoreBackchannels"/>); a turn that ends with one sounds unfinished and waits longer
-/// (<see cref="EndOfTurnReducer"/>); they do not count toward <see cref="VoiceBargeInConfig.MinWords"/>. In English, like
+/// <see cref="VoiceTurnSettings.IgnoreBackchannels"/>); a turn that ends with one sounds unfinished and waits longer
+/// (<see cref="EndOfTurnReducer"/>); they do not count toward <see cref="VoiceBargeInSettings.MinWords"/>. In English, like
 /// <see cref="Backchannels"/>.
 /// </summary>
 internal static class Fillers

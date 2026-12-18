@@ -23,10 +23,10 @@ namespace HPD.Agent.Voice.Pipeline.Turns;
 /// <item><see cref="TurnEvidence.Silence"/> while the caller is paused, about every <see cref="SilenceInterval"/> of audio,
 /// so the reducer's clock follows the audio;</item>
 /// <item><see cref="TurnEvidence.EndOfTurnScore"/> when the pause reaches the endpointer's end-of-turn check (200 ms, or
-/// <see cref="VoiceTurnConfig.CompleteSilence"/> when shorter), from the turn's audio, at most the last 8 s.</item>
+/// <see cref="VoiceTurnSettings.CompleteSilence"/> when shorter), from the turn's audio, at most the last 8 s.</item>
 /// </list>
 /// <para>
-/// The endpointer's own silence timeout is set to <see cref="VoiceTurnConfig.IncompleteSilence"/>; the reducer, not the
+/// The endpointer's own silence timeout is set to <see cref="VoiceTurnSettings.IncompleteSilence"/>; the reducer, not the
 /// endpointer, decides when the turn ends. The end-of-turn detector runs on the reading task; Smart Turn takes tens of
 /// milliseconds, which the consumer's buffer absorbs.
 /// </para>
@@ -53,7 +53,7 @@ internal sealed class VoiceActivityTurnEvidence : ITurnEvidenceSource
     public VoiceActivityTurnEvidence(
         IVoiceActivityDetector detector,
         IEndOfTurnDetector? endOfTurn,
-        VoiceTurnConfig turn,
+        VoiceTurnSettings turn,
         bool ownsEndOfTurn = false,
         ILogger? logger = null)
     {
@@ -66,7 +66,7 @@ internal sealed class VoiceActivityTurnEvidence : ITurnEvidenceSource
     }
 
     /// <summary>The endpointer settings for <paramref name="turn"/>: the defaults, with the silences kept in order.</summary>
-    internal static VoiceActivityEndpointingOptions EndpointingFor(VoiceTurnConfig turn)
+    internal static VoiceActivityEndpointingOptions EndpointingFor(VoiceTurnSettings turn)
     {
         var defaults = new VoiceActivityEndpointingOptions();
         var minimumSilence = Min(defaults.MinimumSilenceDuration, turn.CompleteSilence);

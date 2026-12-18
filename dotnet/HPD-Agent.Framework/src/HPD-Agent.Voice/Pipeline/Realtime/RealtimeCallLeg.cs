@@ -34,14 +34,14 @@ namespace HPD.Agent.Voice.Pipeline.Realtime;
 /// the model's transcript of its own audio.
 /// </para>
 /// <para>
-/// Barge-in: caller speech over the agent's speech, for <see cref="VoiceBargeInConfig.MinSpeech"/>, pauses the agent's
-/// speech at the point heard (<see cref="VoiceBargeInConfig.ResumeAfterFalseInterruption"/>). A turn the reducer then
+/// Barge-in: caller speech over the agent's speech, for <see cref="VoiceBargeInSettings.MinSpeech"/>, pauses the agent's
+/// speech at the point heard (<see cref="VoiceBargeInSettings.ResumeAfterFalseInterruption"/>). A turn the reducer then
 /// commits is a real interruption: the speech is cut (the call's outbound audio cleared, the rest of that message's audio
 /// dropped), the turn producing it cancelled (<c>AgentChannel.InterruptAsync</c>), and the message replaced with the text
-/// the caller heard, before the caller's turn is sent. With no turn and <see cref="VoiceBargeInConfig.FalseInterruptionTimeout"/>
-/// of quiet, the speech resumes from the pause point. With <see cref="VoiceBargeInConfig.ResumeAfterFalseInterruption"/>
+/// the caller heard, before the caller's turn is sent. With no turn and <see cref="VoiceBargeInSettings.FalseInterruptionTimeout"/>
+/// of quiet, the speech resumes from the pause point. With <see cref="VoiceBargeInSettings.ResumeAfterFalseInterruption"/>
 /// off, the speech is cut at once. The caller's words are not known here (the audio is the turn), so
-/// <see cref="VoiceBargeInConfig.MinWords"/> and backchannels do not apply. The
+/// <see cref="VoiceBargeInSettings.MinWords"/> and backchannels do not apply. The
 /// realtime client abstraction (Microsoft.Extensions.AI 11.1 <c>IRealtimeClientSession</c>) cannot:
 /// </para>
 /// <list type="bullet">

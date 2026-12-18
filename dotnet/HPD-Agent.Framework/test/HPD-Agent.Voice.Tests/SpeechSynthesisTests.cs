@@ -8,7 +8,7 @@ namespace HPD.Agent.Voice.Tests;
 
 public class SpeechSynthesisTests
 {
-    private static readonly VoiceOutputConfig Output = new();
+    private static readonly VoiceOutputSettings Output = new();
 
     private static async Task<List<SpeechAudio>> RunAsync(ISpeechSynthesizer synthesizer, string text, string messageId = "m1")
     {

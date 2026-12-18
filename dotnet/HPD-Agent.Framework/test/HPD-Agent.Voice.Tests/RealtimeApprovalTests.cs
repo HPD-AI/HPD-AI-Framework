@@ -240,7 +240,7 @@ public sealed class RealtimeApprovalTests
             var item = $"item-{model.Sessions.Count}-{commit}";
             return [UserItem(item), Transcript(item, question)];
         };
-        var agent = new AgentConfig { Name = AgentId, Voice = new VoiceConfig { Greeting = greeting, GreetingRedialWindow = TimeSpan.Zero } }
+        var agent = new AgentConfig { Name = AgentId, Voice = new VoiceSettings { Greeting = greeting, GreetingRedialWindow = TimeSpan.Zero } }
             .WithTransport(AgentModelTransportMode.Realtime);
         agent.Clients.Realtime = new RealtimeClientConfig
         {

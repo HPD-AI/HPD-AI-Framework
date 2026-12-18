@@ -28,7 +28,7 @@ public class ContainerMiddlewareTests
         var middleware = new ContainerMiddleware(
             allTools,
             ImmutableHashSet<string>.Empty,
-            config: new CollapsingConfig { Enabled = false });
+            config: new CollapsingSettings { Enabled = false });
 
         var context = CreateContext(options: new ChatOptions { Tools = allTools });
 
@@ -50,7 +50,7 @@ public class ContainerMiddlewareTests
         var middleware = new ContainerMiddleware(
             allTools,
             ImmutableHashSet<string>.Empty,
-            config: new CollapsingConfig { Enabled = true });
+            config: new CollapsingSettings { Enabled = true });
 
         var context = CreateContext(options: new ChatOptions { Tools = allTools });
 
@@ -75,7 +75,7 @@ public class ContainerMiddlewareTests
         var middleware = new ContainerMiddleware(
             allTools,
             ImmutableHashSet<string>.Empty,
-            config: new CollapsingConfig { Enabled = true });
+            config: new CollapsingSettings { Enabled = true });
 
         // State with expanded ToolHarness
         var state = CreateEmptyState();
@@ -154,7 +154,7 @@ public class ContainerMiddlewareTests
         var middleware = new ContainerMiddleware(
             allTools,
             ImmutableHashSet<string>.Empty,
-            config: new CollapsingConfig { Enabled = false });
+            config: new CollapsingSettings { Enabled = false });
 
         var toolCalls = new List<FunctionCallContent> { CreateToolCall("TestToolHarness") };
         var context = CreateBeforeToolExecutionContext(toolCalls: toolCalls);
@@ -312,10 +312,10 @@ public class ContainerMiddlewareTests
         var middleware = new ContainerMiddleware(
             new List<AITool> { container, members[0] },
             ImmutableHashSet<string>.Empty,
-            config: new CollapsingConfig { EnableErrorRecovery = true });
+            config: new CollapsingSettings { EnableErrorRecovery = true });
         var runConfig = new AgentRunConfig
         {
-            Collapsing = new CollapsingRunPolicy { EnableErrorRecovery = false }
+            Collapsing = new CollapsingSettings { EnableErrorRecovery = false }
         };
         var context = CreateBeforeToolExecutionContext(
             toolCalls: [CreateToolCall("Add")],
@@ -336,7 +336,7 @@ public class ContainerMiddlewareTests
         var middleware = new ContainerMiddleware(
             new List<AITool> { container },
             ImmutableHashSet<string>.Empty,
-            config: new CollapsingConfig { EnableErrorRecovery = false });
+            config: new CollapsingSettings { EnableErrorRecovery = false });
         var call = new FunctionCallContent(
             "call-with-args",
             "MathToolHarness",
@@ -359,7 +359,7 @@ public class ContainerMiddlewareTests
         var middleware = new ContainerMiddleware(
             new List<AITool> { container, memberFunctions[0] },
             ImmutableHashSet<string>.Empty,
-            config: new CollapsingConfig { EnableErrorRecovery = false });
+            config: new CollapsingSettings { EnableErrorRecovery = false });
         var toolContext = CreateBeforeToolExecutionContext(
             toolCalls: [new FunctionCallContent("qualified", "MathToolHarness.Add")]);
 
@@ -387,7 +387,7 @@ public class ContainerMiddlewareTests
         var middleware = new ContainerMiddleware(
             new List<AITool> { container },
             ImmutableHashSet<string>.Empty,
-            config: new CollapsingConfig { EnableErrorRecovery = false });
+            config: new CollapsingSettings { EnableErrorRecovery = false });
         var context = CreateBeforeToolExecutionContext(
             toolCalls: [CreateToolCall("MathToolHarness")]);
 
@@ -409,7 +409,7 @@ public class ContainerMiddlewareTests
         var middleware = new ContainerMiddleware(
             tools,
             ImmutableHashSet<string>.Empty,
-            config: new CollapsingConfig { HideToolHarnessInteractionsWithinTurn = true });
+            config: new CollapsingSettings { HideToolHarnessInteractionsWithinTurn = true });
         var messages = new List<ChatMessage>
         {
             new(ChatRole.Assistant, [new FunctionCallContent("activate", "MathToolHarness")]),
@@ -428,7 +428,7 @@ public class ContainerMiddlewareTests
             messages,
             new AgentRunConfig
             {
-                Collapsing = new CollapsingRunPolicy
+                Collapsing = new CollapsingSettings
                 {
                     HideToolHarnessInteractionsWithinTurn = false
                 }
@@ -1182,7 +1182,7 @@ public class ContainerMiddlewareTests
         var middleware = new ContainerMiddleware(
             new List<AITool> { container, memberFunctions[0] },
             ImmutableHashSet<string>.Empty,
-            config: new CollapsingConfig
+            config: new CollapsingSettings
             {
                 RecoveryHistoryMode = ContainerRecoveryHistoryMode.Rewrite
             });
@@ -1207,7 +1207,7 @@ public class ContainerMiddlewareTests
             turnHistory,
             new AgentRunConfig
             {
-                Collapsing = new CollapsingRunPolicy
+                Collapsing = new CollapsingSettings
                 {
                     RecoveryHistoryMode = ContainerRecoveryHistoryMode.Preserve
                 }

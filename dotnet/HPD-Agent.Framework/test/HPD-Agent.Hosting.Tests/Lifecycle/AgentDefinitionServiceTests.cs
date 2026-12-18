@@ -116,7 +116,7 @@ public class AgentDefinitionServiceTests : IDisposable
 
         var set = await _definitions.UpdateAgentAsync("stored", new UpdateAgentRequest(new AgentConfigUpdate
         {
-            Voice = new VoiceConfig { Greeting = "Hi, this is Acme.", ReadAloud = ReadAloudMode.Always }
+            Voice = new VoiceSettings { Greeting = "Hi, this is Acme.", ReadAloud = ReadAloudMode.Always }
         }));
 
         set.Status.Should().Be(AgentServiceStatus.Success);

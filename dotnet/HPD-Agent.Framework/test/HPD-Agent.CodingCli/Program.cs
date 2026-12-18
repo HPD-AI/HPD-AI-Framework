@@ -285,17 +285,19 @@ return 0;
 
 static void ConfigureDefaultCompaction(AgentConfig definition)
 {
-    definition.Compaction ??= new CompactionConfig();
-    definition.Compaction.Automatic = new AutomaticCompactionPolicy
+    definition.Compaction = (definition.Compaction ?? new CompactionSettings()) with
     {
-        Trigger = new TurnCountCompactionTrigger(2),
-        Compaction = new CompactionSpecification
+        Automatic = new AutomaticCompactionPolicy
         {
-            Point = new CompactAtCurrentHead(),
-            Preservation = new PreserveNoPreviousHistory(),
-            Strategy = new SummarizingCompaction()
-        },
-        Continuation = CompactionContinuation.Continue
+            Trigger = new TurnCountCompactionTrigger(2),
+            Compaction = new CompactionSpecification
+            {
+                Point = new CompactAtCurrentHead(),
+                Preservation = new PreserveNoPreviousHistory(),
+                Strategy = new SummarizingCompaction()
+            },
+            Continuation = CompactionContinuation.Continue
+        }
     };
 }
 

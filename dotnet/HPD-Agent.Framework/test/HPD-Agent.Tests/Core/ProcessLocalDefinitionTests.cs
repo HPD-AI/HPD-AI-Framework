@@ -87,7 +87,7 @@ public sealed class ProcessLocalDefinitionTests
         { "resilience.modelRetryStrategy", config => (config.Resilience ??= new()).ModelRetryStrategy = static (_, _, _) => Task.FromResult<TimeSpan?>(null) },
         { "privacy.externalPIIDetector", config => (config.Privacy ??= new()).ExternalPIIDetector = static (_, _) => Task.FromResult<IEnumerable<PIIMatch>>([]) },
         { "imageHandling.strategy", config => config.ImageHandling = new HPD.Agent.Middleware.Image.ImageHandlingConfig { Strategy = new HPD.Agent.Middleware.Image.PassThroughImageStrategy() } },
-        { "compaction.forkCompaction.strategy.summarizer.override", config => config.Compaction = new CompactionConfig
+        { "compaction.forkCompaction.strategy.summarizer.override", config => config.Compaction = new CompactionSettings
             {
                 ForkCompaction = new CompactionSpecification
                 {

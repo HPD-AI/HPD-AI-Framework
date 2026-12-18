@@ -52,10 +52,10 @@ public static partial class VoiceRuntimeExtensions
     /// The first voice extension on a builder (this, <see cref="AddWebRtcCalls"/> or <see cref="AddSipCalls"/>) also adds
     /// the voice middleware as shared middleware, which reaches every agent the runtime builds
     /// and acts per agent by its <see cref="AgentConfig.Voice"/>: <see cref="GreetingMiddleware"/> (says
-    /// <see cref="VoiceConfig.Greeting"/> when a call starts) and <see cref="ReadAloudMiddleware"/> (reads replies aloud
-    /// outside calls, <see cref="VoiceConfig.ReadAloud"/>). Remove or replace either with the builder's
+    /// <see cref="VoiceSettings.Greeting"/> when a call starts) and <see cref="ReadAloudMiddleware"/> (reads replies aloud
+    /// outside calls, <see cref="VoiceSettings.ReadAloud"/>). Remove or replace either with the builder's
     /// <c>RemoveMiddleware&lt;T&gt;</c> or <c>ReplaceMiddleware&lt;T&gt;</c> after <c>AddVoice</c>. Spoken approvals
-    /// (<see cref="VoiceConfig.Approvals"/>) are part of each call, not middleware.
+    /// (<see cref="VoiceSettings.Approvals"/>) are part of each call, not middleware.
     /// </remarks>
     public static AgentRuntimeBuilder AddVoice(this AgentRuntimeBuilder builder, Action<VoiceOptions>? configure = null)
     {

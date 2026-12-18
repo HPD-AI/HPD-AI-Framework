@@ -8,7 +8,7 @@ using Pipe = System.Threading.Channels;
 namespace HPD.Agent.Voice.Pipeline.Recording;
 
 /// <summary>
-/// Records a call's audio (<see cref="VoiceRecordingConfig.CallAudio"/>) as two tracks on one timeline: the caller (from
+/// Records a call's audio (<see cref="VoiceRecordingSettings.CallAudio"/>) as two tracks on one timeline: the caller (from
 /// the inbound pump) and the agent (each frame as the call reads it to play). Each track streams to a temporary file as
 /// the call goes, so a long call holds no audio in memory; <see cref="FinishAsync"/> interleaves them into one stereo WAV
 /// (left: caller, right: agent), 16 kHz PCM16, for the content store.

@@ -259,7 +259,7 @@ public sealed class ToolGraphPlanValidatorTests
                 name, $"{name} function", (_, _) => Task.FromResult<object?>($"{name} result"), "MathHarness")).ToArray();
         var container = CollapsedToolHarnessTestHelper.CreateContainerFunction("MathHarness", "Math", members);
         var middleware = new ContainerMiddleware([container, .. members], ImmutableHashSet<string>.Empty,
-            config: new CollapsingConfig { Enabled = true });
+            config: new CollapsingSettings { Enabled = true });
         var coordinator = new InvocationCoordinator(
             new FunctionExecutionCore(new AgentMiddlewarePipeline([middleware])),
             agenticLoopConfig: new AgenticLoopConfig { MaxParallelFunctions = 2 });

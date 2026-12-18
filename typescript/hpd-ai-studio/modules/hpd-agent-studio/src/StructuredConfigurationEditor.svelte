@@ -280,7 +280,7 @@
         { path: "persistSystemPromptInjections", label: "Persist prompt injections", type: "boolean" },
         { path: "enableErrorRecovery", label: "Enable error recovery", type: "boolean" },
         { path: "recoveryHistoryMode", label: "Recovery history", type: "select", options: [
-          { value: 0, label: "Preserve" }, { value: 1, label: "Rewrite" },
+          { value: "preserve", label: "Preserve" }, { value: "rewrite", label: "Rewrite" },
         ] },
         { path: "hideToolHarnessInteractionsWithinTurn", label: "Hide interactions within turn", type: "boolean" },
         { path: "clientToolsInstructions", label: "Client tools instructions", type: "multiline" },
@@ -304,7 +304,7 @@
         { path: "enabled", label: "Enable offload projection", type: "boolean" },
         { path: "maxInlineResultBytes", label: "Inline result byte budget", type: "number", min: 1 },
         { path: "failureMode", label: "Failure mode", type: "select", options: [
-          { value: 0, label: "Fail closed" }, { value: 1, label: "Preserve inline" },
+          { value: "failClosed", label: "Fail closed" }, { value: "preserveInline", label: "Preserve inline" },
         ] },
         { path: "contentRetrievalEnabled", label: "Enable retrieval", type: "boolean" },
         { path: "retrievalLimits.maxListResultsPerCall", label: "List results per call", type: "number", min: 1 },
@@ -506,7 +506,6 @@
           point: { "$type": "currentHead" },
           preservation: { "$type": "none" },
           strategy: { "$type": "removal" },
-          commitMode: 0,
         },
         continuation: 0,
       },
@@ -596,9 +595,6 @@
               <StructuredField label="Strategy" type="select" value={valueAt("compaction", "automatic.compaction.strategy.$type")}
                 options={[{ value: "removal", label: "Remove old history" }, { value: "summarizing", label: "Summarize" }]}
                 onchange={value => change("compaction", "automatic.compaction.strategy.$type", value)} />
-              <StructuredField label="Commit mode" type="select" value={valueAt("compaction", "automatic.compaction.commitMode")}
-                options={[{ value: 0, label: "Soft" }, { value: 1, label: "Hard" }]}
-                onchange={value => change("compaction", "automatic.compaction.commitMode", value)} />
               <StructuredField label="After compaction" type="select" value={valueAt("compaction", "automatic.continuation")}
                 options={[{ value: 0, label: "Continue" }, { value: 1, label: "Stop after compaction" }]}
                 onchange={value => change("compaction", "automatic.continuation", value)} />

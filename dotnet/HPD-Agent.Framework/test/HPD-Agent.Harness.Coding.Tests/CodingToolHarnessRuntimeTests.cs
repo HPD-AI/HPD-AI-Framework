@@ -35,7 +35,7 @@ public class CodingToolHarnessRuntimeTests
                 Provider = new ProviderReference { Key = "test" },
                 ModelName = "test-model"
             } },
-            Collapsing = new CollapsingConfig()
+            Collapsing = new CollapsingSettings()
         }
                 .WithChatClient(chatClient)
                 .WithToolHarness<CodingToolHarness>())

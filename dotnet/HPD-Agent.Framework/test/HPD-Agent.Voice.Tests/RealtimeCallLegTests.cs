@@ -382,7 +382,7 @@ public sealed class RealtimeCallLegTests
         var leg = pipeline.Legs.Single();
         Assert.Equal(0, leg.CallerTurns);
 
-        time.Advance(new VoiceTurnConfig().IncompleteSilence - TimeSpan.FromTicks(1));
+        time.Advance(new VoiceTurnSettings().IncompleteSilence - TimeSpan.FromTicks(1));
         await WaitUntilAsync(() => time.PendingTimers == 1, "the leg waits out the rest");
         Assert.Equal(0, leg.CallerTurns);
         time.Advance(TimeSpan.FromTicks(1));
@@ -519,13 +519,13 @@ public sealed class RealtimeCallLegTests
         Assert.Equal(string.Empty, RealtimeSpeechOutput.HeardOf("Hello there", TimeSpan.Zero, TimeSpan.FromSeconds(2)));
     }
 
-    private static VoiceConfig CutAtOnce(VoiceConfig voice) =>
+    private static VoiceSettings CutAtOnce(VoiceSettings voice) =>
         voice with { BargeIn = voice.BargeIn with { ResumeAfterFalseInterruption = false } };
 
     private static async Task<AgentRuntime> BuildRealtimeAsync(
         ScriptedRealtimeClient model,
         RealtimePipeline pipeline,
-        Func<VoiceConfig, VoiceConfig>? voice = null)
+        Func<VoiceSettings, VoiceSettings>? voice = null)
     {
         var config = new AgentConfig { Name = AgentId }.WithTransport(AgentModelTransportMode.Realtime);
         if (voice is not null)
@@ -593,7 +593,7 @@ public sealed class RealtimeCallLegTests
         public bool DiscardAfterFirst { get; init; }
 
         /// <summary>The leg's reducer; by default one that commits when speech stops.</summary>
-        public Func<VoiceConfig, IEndOfTurnReducer>? Reducer { get; init; }
+        public Func<VoiceSettings, IEndOfTurnReducer>? Reducer { get; init; }
 
         /// <summary>The call's playback clock for the agent's live transcript; null: the fake call's.</summary>
         public Func<TimeSpan>? Clock { get; init; }

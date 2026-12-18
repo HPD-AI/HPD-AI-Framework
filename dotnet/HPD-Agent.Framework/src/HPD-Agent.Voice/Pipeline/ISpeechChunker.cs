@@ -2,8 +2,8 @@ namespace HPD.Agent.Voice.Pipeline;
 
 /// <summary>
 /// Splits one message's streamed text into pieces to synthesize (tracker item 5), following
-/// <see cref="VoiceOutputConfig"/>: sentences or phrases, each released at its end mark with no minimum length (decision
-/// D20 (d)), none longer than <see cref="VoiceOutputConfig.MaxChunkCharacters"/>, Markdown stripped. One instance per
+/// <see cref="VoiceOutputSettings"/>: sentences or phrases, each released at its end mark with no minimum length (decision
+/// D20 (d)), none longer than <see cref="VoiceOutputSettings.MaxChunkCharacters"/>, Markdown stripped. One instance per
 /// message.
 /// </summary>
 /// <remarks>

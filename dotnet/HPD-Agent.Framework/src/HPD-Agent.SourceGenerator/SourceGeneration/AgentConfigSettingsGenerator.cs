@@ -16,6 +16,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
     private const string AgentConfigAttribute = "HPD.Agent.AgentConfigAttribute";
     private const string RunConfigAttribute = "HPD.Agent.RunConfigAttribute";
     private const string SettingsValueAttribute = "HPD.Agent.SettingsValueAttribute";
+    private const string SettingsJsonAttribute = "HPD.Agent.SettingsJsonAttribute";
 
     private static readonly DiagnosticDescriptor InvalidDeclaration = new("HPDCFG010", "Invalid [AgentConfig] declaration",
         "'{0}' is marked {2} but {1}", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
@@ -28,7 +29,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor TooManyMembers = new("HPDCFG014", "Too many [AgentConfig] members",
         "'{0}' declares {1} settings; presence tracking supports at most 64", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor UnsupportedType = new("HPDCFG015", "Unsupported [AgentConfig] member type",
-        "'{0}' has type '{1}', which a settings record cannot read from JSON; use a bool, number, string, enum, TimeSpan, a nullable of those, ImmutableArray<T> of one, or a sealed record marked [SettingsValue] (a whole value)", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
+        "'{0}' has type '{1}', which a settings record cannot read from JSON; use a bool, number, string, enum, TimeSpan, a nullable of those, ImmutableArray<T> of one, ImmutableDictionary<string, string>?, a sealed record marked [SettingsValue] (a whole value), a sealed record marked [SettingsJson], or a sealed record marked [AgentConfig] (a nested group)", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
 
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -98,12 +99,12 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         public override int GetHashCode() => HintName.GetHashCode() ^ (Source?.GetHashCode() ?? 0);
     }
 
-    private enum Kind { Value, List, Enum }
+    private enum Kind { Value, List, Enum, Group, Map }
 
     private sealed class Member
     {
         public string Name = "", Camel = "", Accessibility = "public", TypeText = "", ItemTypeText = "", Codec = "", PropertyType = "";
-        public Kind Kind; public bool Run, Nullable; public int Combine; public bool IsEnum;
+        public Kind Kind; public bool Run, Nullable; public int Combine; public bool IsEnum; public string GroupType = ""; public bool GroupRun;
     }
 
     private static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
@@ -113,6 +114,30 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
     private static bool IsSettingsValue(ITypeSymbol type) =>
         type is INamedTypeSymbol { IsRecord: true, IsSealed: true, TypeKind: TypeKind.Class, IsGenericType: false }
         && type.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == SettingsValueAttribute);
+
+    private static bool HasAttribute(ITypeSymbol type, string name) =>
+        type.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == name);
+
+    private static bool IsRecordClass(ITypeSymbol type) =>
+        type is INamedTypeSymbol { IsRecord: true, IsSealed: true, TypeKind: TypeKind.Class, IsGenericType: false };
+
+    private static bool IsSettingsJson(ITypeSymbol type) => IsRecordClass(type) && HasAttribute(type, SettingsJsonAttribute);
+
+    private static bool IsGroupType(ITypeSymbol type) =>
+        IsRecordClass(type) && type.NullableAnnotation != NullableAnnotation.Annotated && HasAttribute(type, AgentConfigAttribute);
+
+    /// <summary>A group is run-settable when any member inside it carries [RunConfig], or any nested group does.</summary>
+    private static bool GroupHasRun(INamedTypeSymbol group, HashSet<ISymbol>? seen = null)
+    {
+        seen ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        if (!seen.Add(group)) return false;
+        foreach (var property in group.GetMembers().OfType<IPropertySymbol>())
+        {
+            if (property.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == RunConfigAttribute)) return true;
+            if (property.Type is INamedTypeSymbol nested && IsGroupType(nested) && GroupHasRun(nested, seen)) return true;
+        }
+        return false;
+    }
 
     private static Model Analyze(INamedTypeSymbol type, bool whole = false)
     {
@@ -174,9 +199,17 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
                 || property.SetMethod.DeclaredAccessibility != property.DeclaredAccessibility && property.SetMethod.DeclaredAccessibility != Accessibility.NotApplicable)
             { diagnostics.Add(new DiagnosticInfo(InvalidMember, where, property.Name, "must be public or internal with accessors of the same accessibility")); continue; }
 
-            var member = Describe(property);
+            var member = Describe(property, allowGroup: true);
             if (member is null)
             { diagnostics.Add(new DiagnosticInfo(UnsupportedType, where, property.Name, property.Type.ToDisplayString())); continue; }
+            if (member.Kind == Kind.Group)
+            {
+                if (run is not null)
+                { diagnostics.Add(new DiagnosticInfo(InvalidMember, where, property.Name, "is a nested settings group, which is run-settable when any member inside it carries [RunConfig]; remove the attribute from the group")); continue; }
+                member.Run = member.GroupRun;
+                members.Add(member);
+                continue;
+            }
             member.Run = run is not null;
             if (run is { ConstructorArguments: { Length: 1 } arguments } && arguments[0].Value is int rule) member.Combine = rule;
             if (member.Run && !ValidCombine(member))
@@ -230,7 +263,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         return null;
     }
 
-    private static Member? Describe(IPropertySymbol property)
+    private static Member? Describe(IPropertySymbol property, bool allowGroup = false)
     {
         var type = property.Type;
         var member = new Member
@@ -253,6 +286,26 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
             var codec = ScalarCodec(item);
             if (codec is null) return null;
             member.Kind = Kind.List; member.TypeText = member.PropertyType; member.ItemTypeText = item.ToDisplayString(TypeFormat); member.Codec = codec;
+            return member;
+        }
+        if (allowGroup && IsGroupType(type))
+        {
+            member.Kind = Kind.Group; member.GroupType = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            member.GroupRun = GroupHasRun((INamedTypeSymbol)type); member.TypeText = member.PropertyType;
+            return member;
+        }
+        if (type is INamedTypeSymbol { OriginalDefinition: { Name: "ImmutableDictionary", ContainingNamespace: { Name: "Immutable" } }, TypeArguments.Length: 2 } map
+            && map.TypeArguments.All(argument => argument.SpecialType == SpecialType.System_String))
+        {
+            if (type.NullableAnnotation != NullableAnnotation.Annotated) return null;
+            member.Kind = Kind.Map; member.Nullable = true; member.TypeText = member.PropertyType;
+            return member;
+        }
+        if (IsSettingsJson(type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)))
+        {
+            var text = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            member.Kind = Kind.Value; member.Nullable = type.NullableAnnotation == NullableAnnotation.Annotated;
+            member.TypeText = member.PropertyType; member.Codec = $"global::HPD.Agent.SettingsCodecs.Json<{text}>()";
             return member;
         }
         var scalar = ScalarCodec(type);
@@ -278,6 +331,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         var sb = new StringBuilder();
         sb.AppendLine("// <auto-generated/>");
         sb.AppendLine("#nullable enable");
+        sb.AppendLine("#pragma warning disable CS8620 // a nullable reference member shares the non-nullable codec of its type");
         var ns = type.ContainingNamespace.IsGlobalNamespace ? null : type.ContainingNamespace.ToDisplayString();
         if (ns is not null) sb.AppendLine($"namespace {ns}").AppendLine("{");
         sb.AppendLine($"partial record {type.Name} : global::HPD.Agent.ISettings<{self}>");
@@ -294,6 +348,11 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
             for (var i = 0; i < members.Count; i++)
             {
                 var m = members[i];
+                if (m.Kind == Kind.Group)
+                {
+                    sb.AppendLine($"    {m.Accessibility} partial {m.PropertyType} {m.Name} {{ get => field; init {{ field = value ?? throw new global::System.ArgumentNullException(nameof(value)); }} }}");
+                    continue;
+                }
                 var getter = m.Kind == Kind.List ? $"field.IsDefault ? global::System.Collections.Immutable.ImmutableArray<{m.ItemTypeText}>.Empty : field" : "field";
                 sb.AppendLine($"    {m.Accessibility} partial {m.PropertyType} {m.Name} {{ get => {getter}; init {{ field = value; Presence |= {1UL << i}UL; }} }}");
             }
@@ -314,6 +373,10 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
             string call;
             switch (m.Kind)
             {
+                case Kind.Group:
+                    call = $"global::HPD.Agent.SettingsMember.Group<{self}, {m.GroupType}>(\"{m.Camel}\", \"{m.Name}\", {run}, {get}, {set})"; break;
+                case Kind.Map:
+                    call = $"global::HPD.Agent.SettingsMember.Map<{self}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {get}, {set}, {clear}, {isSet})"; break;
                 case Kind.List:
                     call = $"global::HPD.Agent.SettingsMember.List<{self}, {m.ItemTypeText}>(\"{m.Camel}\", \"{m.Name}\", {run}, {combine}, {bit}, {get}, {set}, {clear}, {isSet}, {m.Codec})"; break;
                 case Kind.Enum:

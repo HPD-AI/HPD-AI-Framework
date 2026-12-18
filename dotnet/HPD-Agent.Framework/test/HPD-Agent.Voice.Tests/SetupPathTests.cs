@@ -50,7 +50,7 @@ public sealed class SetupPathTests
         // timeouts are zero and the nested sections are null, and the runtime refuses the agent.
         var voice = HpdAgentConfigSerializer.Deserialize("""{ "name": "a", "voice": { "greeting": "hi" } }""")!.Voice!;
 
-        Assert.Equal(new VoiceConfig { Greeting = "hi" }, voice);
+        Assert.Equal(new VoiceSettings { Greeting = "hi" }, voice);
     }
 
     [Fact]

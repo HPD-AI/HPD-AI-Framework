@@ -42,6 +42,49 @@ public sealed partial record WholeSettings
     public partial TestLimits? Locked { get; init; }
 }
 
+/// <summary>Test-only nested group, two levels down: a replaced member and a narrowing member.</summary>
+[AgentConfig]
+[JsonConverter(typeof(SettingsJsonConverter<DeepSettings>))]
+public sealed partial record DeepSettings
+{
+    [RunConfig(Combine.Replace)] public partial int Level { get; init; } = 1;
+    [RunConfig(Combine.Narrow)] public partial Strictness Mode { get; init; }
+}
+
+/// <summary>Test-only nested group holding a deeper group and a definition-only member.</summary>
+[AgentConfig]
+[JsonConverter(typeof(SettingsJsonConverter<InnerSettings>))]
+public sealed partial record InnerSettings
+{
+    [RunConfig(Combine.Replace)] public partial int Calls { get; init; } = 8;
+    [RunConfig(Combine.Replace)] public partial long? Cap { get; init; }
+    [RunConfig(Combine.Narrow)] public partial ImmutableArray<string> Denied { get; init; }
+    public partial long? Locked { get; init; }
+    public partial DeepSettings Deep { get; init; } = new();
+}
+
+/// <summary>Test-only nested group with no run-settable member: a run cannot change anything inside it.</summary>
+[AgentConfig]
+[JsonConverter(typeof(SettingsJsonConverter<FrozenSettings>))]
+public sealed partial record FrozenSettings
+{
+    public partial int Size { get; init; } = 4;
+}
+
+/// <summary>Test-only top-level settings type holding nested groups.</summary>
+[AgentConfig(Section = "outer")]
+[JsonConverter(typeof(SettingsJsonConverter<OuterSettings>))]
+public sealed partial record OuterSettings
+{
+    [RunConfig(Combine.Replace)] public partial bool Flag { get; init; }
+    public partial InnerSettings Inner { get; init; } = new();
+    public partial FrozenSettings Frozen { get; init; } = new();
+}
+
+[JsonSerializable(typeof(OuterSettings))]
+[JsonSerializable(typeof(InnerSettings))]
+[JsonSerializable(typeof(DeepSettings))]
+[JsonSerializable(typeof(FrozenSettings))]
 [JsonSerializable(typeof(WholeSettings))]
 [JsonSerializable(typeof(TestLimits))]
 [JsonSerializable(typeof(TestSettings))]

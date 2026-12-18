@@ -401,17 +401,17 @@ internal static class AgentConfigCopies
         return copy;
     }
 
-    private static CompactionConfig? CloneCompaction(CompactionConfig? source)
+    private static CompactionSettings? CloneCompaction(CompactionSettings? source)
     {
         if (source is null)
             return null;
-        return new CompactionConfig
-        {
-            Automatic = source.Automatic is { } automatic
-                ? automatic with { Compaction = CloneSpecification(automatic.Compaction) }
-                : null,
-            ForkCompaction = source.ForkCompaction is { } fork ? CloneSpecification(fork) : null
-        };
+        // Only members that hold a policy are rewritten, so presence (unset versus explicit null) is kept.
+        var copy = source;
+        if (source.Automatic is { } automatic)
+            copy = copy with { Automatic = automatic with { Compaction = CloneSpecification(automatic.Compaction) } };
+        if (source.ForkCompaction is { } fork)
+            copy = copy with { ForkCompaction = CloneSpecification(fork) };
+        return copy;
     }
 
     private static CompactionSpecification CloneSpecification(CompactionSpecification source) =>
@@ -427,7 +427,7 @@ internal static class AgentConfigCopies
                 : source.Strategy
         };
 
-    private static IEnumerable<(string Path, ChatClientConfig Config)> Summarizers(CompactionConfig? compaction)
+    private static IEnumerable<(string Path, ChatClientConfig Config)> Summarizers(CompactionSettings? compaction)
     {
         if (compaction?.Automatic?.Compaction.Strategy is SummarizingCompaction { Summarizer: { } automatic })
             yield return ("compaction.automatic.compaction.strategy.summarizer", automatic);

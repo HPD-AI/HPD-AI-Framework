@@ -41,7 +41,7 @@ namespace HPD.Agent.Voice.Pipeline.Outbound;
 /// <see cref="SpeechOutputPausedEvent"/> and <see cref="SpeechOutputResumedEvent"/> around a pause; then one of
 /// <see cref="SpeechOutputCompletedEvent"/>, <see cref="SpeechOutputInterruptedEvent"/> or
 /// <see cref="SpeechOutputFailedEvent"/>. A message that never played has no Started and no Interrupted; it may still
-/// have Failed. With a reply-audio recorder (<see cref="VoiceRecordingConfig.ReplyAudio"/>) each message's played audio is
+/// have Failed. With a reply-audio recorder (<see cref="VoiceRecordingSettings.ReplyAudio"/>) each message's played audio is
 /// kept and announced with <see cref="SpeechOutputArtifactCapturedEvent"/>.
 /// </para>
 /// <para>
@@ -56,7 +56,7 @@ internal sealed class OutboundSpeech : IOutboundSpeech
 {
     private readonly string? _callId;
     private readonly IVoiceEventSink _events;
-    private readonly VoiceOutputConfig _output;
+    private readonly VoiceOutputSettings _output;
     private readonly ISpeechSynthesizer _synthesizer;
     private readonly ISpeechPlayer _player;
     private readonly Func<TimeSpan>? _clock;
@@ -96,7 +96,7 @@ internal sealed class OutboundSpeech : IOutboundSpeech
     public OutboundSpeech(
         string? callId,
         IVoiceEventSink events,
-        VoiceOutputConfig output,
+        VoiceOutputSettings output,
         ISpeechSynthesizer synthesizer,
         ISpeechPlayer player,
         Func<TimeSpan>? clock = null,
@@ -1161,7 +1161,7 @@ internal sealed class OutboundSpeech : IOutboundSpeech
         /// <param name="whole">The playback completed: the whole message was heard.</param>
         /// <param name="output">How the text was cut.</param>
         /// <param name="speed">The speaking-rate multiplier for the syllable estimate.</param>
-        public HeardText Heard(TimeSpan played, bool whole, VoiceOutputConfig output, double speed)
+        public HeardText Heard(TimeSpan played, bool whole, VoiceOutputSettings output, double speed)
         {
             lock (_gate)
             {

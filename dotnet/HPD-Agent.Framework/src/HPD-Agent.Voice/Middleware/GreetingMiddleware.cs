@@ -1,7 +1,7 @@
 namespace HPD.Agent.Voice;
 
 /// <summary>
-/// Says the answering agent's <see cref="VoiceConfig.Greeting"/> when a call starts, before the caller is heard, with no
+/// Says the answering agent's <see cref="VoiceSettings.Greeting"/> when a call starts, before the caller is heard, with no
 /// model call. <see cref="VoiceRuntimeExtensions.AddVoice"/> adds it; remove it with
 /// <c>AgentRuntimeBuilder.RemoveMiddleware&lt;GreetingMiddleware&gt;()</c>, or replace it with
 /// <c>ReplaceMiddleware&lt;GreetingMiddleware&gt;(...)</c> for a greeting with logic.
@@ -11,7 +11,7 @@ namespace HPD.Agent.Voice;
 /// <item>A call that continues a conversation (<see cref="CallStartedContext.ContinuesConversation"/>) is not greeted: a call
 /// joining a thread already holding messages, or a later call from the same caller on a persisted channel whose thread
 /// holds what they said on an earlier call. Every other call is greeted, on the chat and realtime transports alike.</item>
-/// <item>A call that starts within <see cref="VoiceConfig.GreetingRedialWindow"/> of the caller's last call ending is not
+/// <item>A call that starts within <see cref="VoiceSettings.GreetingRedialWindow"/> of the caller's last call ending is not
 /// greeted again (a dropped call redialled). The time comes from this process's memory, so after a restart the first call
 /// is greeted.</item>
 /// <item>The greeting is written to the conversation as an assistant message (<see cref="CallStartedContext.SayAsync"/>),
@@ -32,7 +32,7 @@ public sealed class GreetingMiddleware : IVoiceCallMiddleware
     }
 
     /// <summary>Whether a call is greeted: a greeting is set and the caller did not just hang up.</summary>
-    internal static bool ShouldGreet(VoiceConfig voice, TimeSpan? sinceLastCall) =>
+    internal static bool ShouldGreet(VoiceSettings voice, TimeSpan? sinceLastCall) =>
         !string.IsNullOrWhiteSpace(voice.Greeting) &&
         (sinceLastCall is not { } since || since >= voice.GreetingRedialWindow);
 }

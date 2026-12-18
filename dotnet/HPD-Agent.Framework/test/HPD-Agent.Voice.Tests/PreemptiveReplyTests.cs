@@ -99,7 +99,7 @@ public sealed class PreemptiveReplyTests
     [Fact]
     public async Task WithPreemptiveRepliesOff_TheTurnCallsTheModelAtItsEnd()
     {
-        var (runtime, pipeline, client, _) = await StartAsync(new VoicePreemptiveConfig { Enabled = false });
+        var (runtime, pipeline, client, _) = await StartAsync(new VoicePreemptiveSettings { Enabled = false });
         await using var __ = runtime;
         var latencies = new ConcurrentQueue<CallTurnLatencyEvent>();
         using var watch = runtime.Subscribe<CallTurnLatencyEvent>(latencies.Enqueue);
@@ -134,10 +134,10 @@ public sealed class PreemptiveReplyTests
         Assert.Equal(match, PreemptiveReplies.Matches(a, b));
 
     private static async Task<(AgentRuntime Runtime, ScriptedTurnPipeline Pipeline, ScriptedChatClient Client, ManualTimeProvider Time)> StartAsync(
-        VoicePreemptiveConfig? preemptive = null)
+        VoicePreemptiveSettings? preemptive = null)
     {
         var time = new ManualTimeProvider();
-        var turn = new VoiceTurnConfig { Preemptive = preemptive ?? new VoicePreemptiveConfig() };
+        var turn = new VoiceTurnSettings { Preemptive = preemptive ?? new VoicePreemptiveSettings() };
         var pipeline = new ScriptedTurnPipeline(time, turn, manualCommit: true);
         var client = new ScriptedChatClient { Reply = "Booked." };
         var runtime = await BuildAsync(client, pipeline: pipeline, agentVoice: voice => voice with { Turn = turn });

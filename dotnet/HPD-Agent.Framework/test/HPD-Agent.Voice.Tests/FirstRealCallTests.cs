@@ -47,7 +47,7 @@ public sealed class FirstRealCallTests
     public async Task ATurnOfTwoUtterances_IsOneTranscript_UnderTheUserMessagesId()
     {
         var time = new ManualTimeProvider();
-        var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnConfig(), manualCommit: true);
+        var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnSettings(), manualCommit: true);
         var client = new ScriptedChatClient { Reply = "Booked." };
         await using var runtime = await BuildAsync(client, pipeline: pipeline);
         runtime.GetFeature<VoiceFeature>().TimeProvider = time;
@@ -91,7 +91,7 @@ public sealed class FirstRealCallTests
     public async Task ATurnOfOnlyHesitation_IsNotSent_AndTheNextWordsAreATurnOfTheirOwn()
     {
         var time = new ManualTimeProvider();
-        var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnConfig(), manualCommit: true);
+        var pipeline = new ScriptedTurnPipeline(time, new VoiceTurnSettings(), manualCommit: true);
         var client = new ScriptedChatClient { Reply = "Sure." };
         await using var runtime = await BuildAsync(client, pipeline: pipeline);
         runtime.GetFeature<VoiceFeature>().TimeProvider = time;

@@ -143,12 +143,14 @@ public partial class AgentRunConfig
     /// Gets or sets per-run native tool-output settings. A member left unset inherits the agent's value; a set member (including an
     /// explicit null) replaces it. <see cref="Resets"/> returns a member to the agent's value.
     /// </summary>
+    [JsonConverter(typeof(RunSettingsJsonConverter<ToolOutputSettings>))]
     public ToolOutputSettings? ToolOutputs { get; set; }
 
     /// <summary>
     /// Gets or sets absolute RFC 6901 pointers that return run settings to the agent's value, for example
-    /// <c>/toolOutputs/maxInlineResultBytes</c>. The first segment names a setting section (only <c>toolOutputs</c> exists so far) and
-    /// the rest names one member. A reset undoes any value a lower run layer set for that member; a layer cannot both set and reset one.
+    /// <c>/toolOutputs/maxInlineResultBytes</c> or <c>/voice/turn/completeSilence</c>. The first segment names a setting section
+    /// (<c>toolOutputs</c>, <c>voice</c>, <c>compaction</c> or <c>collapsing</c>) and the rest names a member, at any depth of nested groups, or a
+    /// whole group. A reset undoes any value a lower run layer set for that member; a layer cannot both set and reset one.
     /// </summary>
     public List<string>? Resets { get; set; }
 
@@ -276,19 +278,26 @@ public partial class AgentRunConfig
     #region Voice
 
     /// <summary>
-    /// This run's overrides of the agent's <see cref="AgentConfig.Voice"/>, such as reading one answer aloud. Null keeps
-    /// the agent's settings. Providers and the voice are overridden through <see cref="Clients"/>.
+    /// This run's voice settings, such as reading one answer aloud. A member left unset inherits the agent's
+    /// <see cref="AgentConfig.Voice"/>; a set member replaces it, and each nested group (<c>Turn</c>, <c>Output</c>, ...) is layered member by
+    /// member. The greeting, its redial window and the approval time limit cannot be set in a run. <see cref="Resets"/> returns a member
+    /// (<c>/voice/readAloud</c>, <c>/voice/turn/completeSilence</c>) or a group (<c>/voice/turn</c>) to the agent's value. Providers and the voice
+    /// are overridden through <see cref="Clients"/>.
     /// </summary>
-    public VoiceRunConfig? Voice { get; set; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<VoiceSettings>))]
+    public VoiceSettings? Voice { get; set; }
 
     #endregion
 
     #region Compaction
 
     /// <summary>
-    /// Per-run compaction policy. Null means use the agent's configured compaction defaults.
+    /// Per-run compaction settings. Null, or <see cref="CompactionSettings.Automatic"/> left unset, means use the agent's configured automatic
+    /// compaction; setting <see cref="CompactionSettings.Automatic"/> to a policy replaces it for the run, and to <see langword="null"/>
+    /// turns automatic compaction off. <see cref="Resets"/> (<c>/compaction/automatic</c>) returns it to the agent's policy.
     /// </summary>
-    public CompactionRunPolicy? Compaction { get; set; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<CompactionSettings>))]
+    public CompactionSettings? Compaction { get; set; }
 
     /// <summary>Optional Goal action restrictions and policy overrides for this execution.</summary>
     public Goals.GoalRunConfig? Goals { get; set; }
@@ -298,10 +307,12 @@ public partial class AgentRunConfig
     #region Collapsing
 
     /// <summary>
-    /// Gets or sets per-run overrides for container recovery and model-visible history behavior.
-    /// Null means use the agent's configured collapsing defaults.
+    /// Gets or sets per-run settings for container recovery and model-visible history behavior. A member left unset inherits the
+    /// agent's <see cref="AgentConfig.Collapsing"/> value; only the error-recovery, recovery-history, hide-interactions and
+    /// never-collapse-functions members can be set in a run.
     /// </summary>
-    public CollapsingRunPolicy? Collapsing { get; set; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<CollapsingSettings>))]
+    public CollapsingSettings? Collapsing { get; set; }
 
     #endregion
 

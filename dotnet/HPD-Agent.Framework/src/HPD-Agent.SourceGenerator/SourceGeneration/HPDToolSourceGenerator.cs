@@ -2213,7 +2213,7 @@ $@"    /// <summary>
             // - [Collapse("description", FunctionResult = "...")] - collapsible with contexts
             // - [Collapse("description", SystemPrompt = "...")] - collapsible with system prompt
             // - [Collapse("description", FunctionResult = "...", SystemPrompt = "...")] - full dual-context
-            // Runtime override: CollapsingConfig.NeverCollapse to prevent collapsing at runtime
+            // Runtime override: CollapsingSettings.NeverCollapse to prevent collapsing at runtime
 
             if (arguments.HasValue)
             {

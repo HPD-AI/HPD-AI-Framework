@@ -15,6 +15,17 @@ public enum Combine
 /// Marks a <c>sealed partial record</c> as one settings type used for the definition and for a run. The generator writes the
 /// presence-tracking property bodies and the <see cref="ISettings{TSelf}.Members"/> table.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>Nested groups.</b> A member whose type is itself an <c>[AgentConfig]</c> record (<c>public partial VoiceTurnSettings Turn { get; init; } = new();</c>)
+/// is a nested settings group. A group is layered member by member with the nested record's own <see cref="Combine"/> rules, so a run can change
+/// one member of a group without replacing it. It has no attribute of its own: it is run-settable when any member inside it carries
+/// <see cref="RunConfigAttribute"/>, and a run that sets a definition-only member inside it is refused with the full path. A reset pointer names
+/// a member at any depth (<c>/voice/turn/completeSilence</c>) or a whole group (<c>/voice/turn</c>), which returns to the definition's value.
+/// Strict-reader errors carry the full nested path (<c>voice.turn.bogus</c>). The <see cref="Section"/> of a nested record is not used; the
+/// parent's path is. A group is never null and has no presence of its own: it counts as set when any member inside it is set.
+/// </para>
+/// </remarks>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
 public sealed class AgentConfigAttribute : Attribute
 {
@@ -44,5 +55,16 @@ public sealed class RunConfigAttribute : Attribute
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
 public sealed class SettingsValueAttribute : Attribute
+{
+}
+
+/// <summary>
+/// Marks a <c>sealed record</c> an <see cref="AgentConfigAttribute"/> member may hold as a whole value that System.Text.Json reads and writes
+/// (polymorphic or deeply nested records the strict member reader cannot walk, such as an automatic compaction policy). A run that sets the
+/// member replaces the value as a unit; nothing inside it is layered or reset. The type must be registered in the agent configuration JSON
+/// context.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
+public sealed class SettingsJsonAttribute : Attribute
 {
 }

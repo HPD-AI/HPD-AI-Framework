@@ -30,7 +30,7 @@ namespace HPD.Agent.Voice.Pipeline.Turns;
 /// so a configured provider with default settings and the default use the same one: Silero gives each call its own
 /// detector over it; Smart Turn serializes detection across calls. A model that fails to load is logged and the call
 /// falls back: the energy detector for voice activity, no score for end of turn (turns then end on
-/// <see cref="VoiceTurnConfig.IncompleteSilence"/>); the next call tries the load again.
+/// <see cref="VoiceTurnSettings.IncompleteSilence"/>); the next call tries the load again.
 /// </para>
 /// </remarks>
 internal static class TurnDetectors

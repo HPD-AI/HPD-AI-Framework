@@ -370,7 +370,7 @@ public sealed class SpeechToTextLegTests
         {
             DrainTimeout = Wait,
             TimeProvider = time
-        }, new VoiceTurnConfig { CommitTimeout = TimeSpan.FromSeconds(2) });
+        }, new VoiceTurnSettings { CommitTimeout = TimeSpan.FromSeconds(2) });
         var audio = Pipe.Channel.CreateUnbounded<InboundAudioFrame>();
         var transcribing = DrainAsync(leg.TranscribeAsync(audio.Reader, new RecordingSink(), CancellationToken.None));
         await stt.Connected.Task.WaitAsync(Wait);
@@ -460,7 +460,7 @@ public sealed class SpeechToTextLegTests
         await using var leg = Leg(stt, new StreamingSpeechToTextLegOptions
         {
             DrainTimeout = TimeSpan.FromMilliseconds(50)
-        }, new VoiceTurnConfig { Commits = VoiceTranscriptCommits.Provider });
+        }, new VoiceTurnSettings { Commits = VoiceTranscriptCommits.Provider });
         var audio = Pipe.Channel.CreateUnbounded<InboundAudioFrame>();
         var transcribing = DrainAsync(leg.TranscribeAsync(audio.Reader, new RecordingSink(), CancellationToken.None));
         await stt.Connected.Task.WaitAsync(Wait);
@@ -587,9 +587,9 @@ public sealed class SpeechToTextLegTests
         {
             Override = ClientOverride<ISpeechToTextClient>.Borrow(stt, "fake", "fake", "fake")
         };
-        var voice = new VoiceConfig
+        var voice = new VoiceSettings
         {
-            Turn = new VoiceTurnConfig { Commits = VoiceTranscriptCommits.Provider, CommitTimeout = TimeSpan.FromSeconds(3) }
+            Turn = new VoiceTurnSettings { Commits = VoiceTranscriptCommits.Provider, CommitTimeout = TimeSpan.FromSeconds(3) }
         };
         var setup = new VoiceCallSetup(
             new FakeCall("+15550001111"), null!, null!, "a", agent, voice,
@@ -644,7 +644,7 @@ public sealed class SpeechToTextLegTests
     }
 
     private static StreamingSpeechToTextLeg Leg(
-        FakeStt stt, StreamingSpeechToTextLegOptions? options = null, VoiceTurnConfig? turn = null)
+        FakeStt stt, StreamingSpeechToTextLegOptions? options = null, VoiceTurnSettings? turn = null)
     {
         var ids = 0;
         return new StreamingSpeechToTextLeg(
@@ -655,7 +655,7 @@ public sealed class SpeechToTextLegTests
     }
 
     private static VoiceCallSetup Setup(AgentConfig? agent) => new(
-        new FakeCall("+15550001111"), null!, null!, "a", agent, new VoiceConfig(),
+        new FakeCall("+15550001111"), null!, null!, "a", agent, new VoiceSettings(),
         AgentModelTransportMode.Chat, new RecordingSink(), null);
 
     private static InboundAudioFrame Frame(byte[] pcm, int index) =>

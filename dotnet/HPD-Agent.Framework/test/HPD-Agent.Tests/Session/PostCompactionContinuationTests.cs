@@ -19,7 +19,7 @@ public sealed class PostCompactionContinuationTests
             .WithEventComposition(TestEventApplication.Composition)
             .AddAgent(name, new AgentConfig
         {
-            Name = name, Compaction = new CompactionConfig(),
+            Name = name, Compaction = new CompactionSettings(),
             Clients = new AgentClientsConfig { Chat = new ChatClientConfig() }
         }
                 .WithChatClient(client))

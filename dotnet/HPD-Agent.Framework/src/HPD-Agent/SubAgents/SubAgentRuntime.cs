@@ -1059,8 +1059,10 @@ internal static class SubAgentRuntime
         if (childAgent.Config?.ToolGraph is null)
             runConfig.ToolGraph = null;
         runConfig.HarnessOverridePath = "subAgentRunConfig.harnesses";
-        runConfig.Compaction ??= new CompactionRunPolicy();
-        SubAgentCompactionConfiguration.Validate(runConfig.Compaction.Automatic?.Compaction);
+        // A subagent never inherits its parent's automatic compaction unless the run or its defaults say so: an unset policy is off.
+        if (runConfig.Compaction is not { } childCompaction || !Settings.IsSet(childCompaction, "automatic") && !RunSections.LocalResets(runConfig, "compaction").Any())
+            runConfig.Compaction = (runConfig.Compaction ?? new CompactionSettings()) with { Automatic = null };
+        SubAgentCompactionConfiguration.Validate(runConfig.Compaction!.Automatic?.Compaction);
         runConfig.Clients = controllingContext is null
             ? ResolveRuntimeClients(childAgent.Config, runConfig.Clients, null)
             : ResolveChildClients(childAgent.Config, childRun, controllingContext);

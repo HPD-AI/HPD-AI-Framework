@@ -15,6 +15,21 @@ public sealed record SettingsDescription(Type Type, JsonObject Schema, IReadOnly
 /// </summary>
 public readonly record struct SettingsLayer<T>(T Value, ImmutableArray<string> Resets = default, string Path = "run", string ResetPrefix = "", string? ResetLocation = null) where T : class;
 
+/// <summary>The member a reset pointer names: the top-level entry plus the wire-name segments from it down through nested groups.</summary>
+public sealed class SettingsReset<T> where T : class
+{
+    internal SettingsReset(SettingsMember<T> member, string[] segments) { Member = member; Segments = segments; Path = string.Join('.', segments); }
+
+    /// <summary>Gets the top-level table entry the pointer starts at.</summary>
+    public SettingsMember<T> Member { get; }
+
+    /// <summary>Gets the decoded wire-name segments, outermost first.</summary>
+    internal string[] Segments { get; }
+
+    /// <summary>Gets the dotted wire path, such as <c>turn.completeSilence</c>.</summary>
+    public string Path { get; }
+}
+
 /// <summary>
 /// Table-driven runtime for <c>[AgentConfig]</c> records: layering, resets, strict JSON, schema, equality. It walks the generated
 /// <see cref="ISettings{TSelf}.Members"/> table and uses no reflection.
@@ -51,13 +66,22 @@ public static class Settings
     /// <summary>Refuses a run layer that sets a definition-only member.</summary>
     public static void ValidateRun<T>(T layer, string path = "run") where T : class, ISettings<T>
     {
-        foreach (var member in T.Members)
-            if (!member.RunSettable && member.IsSet(layer))
-                throw Error("override_not_overridable", path + "." + member.Name, $"{path}.{member.Name} cannot be changed for a run.");
+        foreach (var member in T.Members) member.ValidateRun(layer, path);
     }
 
-    /// <summary>Parses a reset pointer (RFC 6901, relative to this settings object, one camel-case member name) to its entry.</summary>
-    public static SettingsMember<T> ParseReset<T>(string? pointer, string path = "run", string pointerPrefix = "", string? resetLocation = null) where T : class, ISettings<T>
+    /// <summary>Returns whether any member of the instance, at any depth of nested groups, is set.</summary>
+    public static bool AnySet<T>(T settings) where T : class, ISettings<T>
+    {
+        foreach (var member in T.Members) if (member.IsSet(settings)) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Parses a reset pointer (RFC 6901, relative to this settings object) to the member it names. A pointer has one camel-case segment per
+    /// level: <c>/readAloud</c> names a member, <c>/turn/completeSilence</c> a member of the nested group <c>turn</c>, and <c>/turn</c> the
+    /// whole group, which returns to the definition's value.
+    /// </summary>
+    public static SettingsReset<T> ParseReset<T>(string? pointer, string path = "run", string pointerPrefix = "", string? resetLocation = null) where T : class, ISettings<T>
     {
         var location = resetLocation ?? path + ".resets";
         var shown = pointerPrefix + pointer;
@@ -65,19 +89,49 @@ public static class Settings
             throw Error("override_reset_invalid", location, $"{location}: the root pointer is not a valid reset; name a member.");
         if (pointer[0] != '/')
             throw Error("override_reset_invalid", location, $"{location}: '{shown}' is not an RFC 6901 pointer.");
-        var segment = pointer.Substring(1);
-        if (segment.Length == 0 || segment.Contains("//"))
+        var text = pointer.Substring(1);
+        if (text.Length == 0 || text.Contains("//") || text.EndsWith('/'))
             throw Error("override_reset_invalid", location, $"{location}: '{shown}' is not a valid non-root RFC 6901 pointer.");
-        for (var i = 0; i < segment.Length; i++)
-            if (segment[i] == '~' && (i + 1 >= segment.Length || segment[i + 1] is not ('0' or '1')))
+        for (var i = 0; i < text.Length; i++)
+            if (text[i] == '~' && (i + 1 >= text.Length || text[i + 1] is not ('0' or '1')))
                 throw Error("override_reset_invalid", location, $"{location}: '{shown}' is not a valid non-root RFC 6901 pointer.");
-        var name = segment.Replace("~1", "/").Replace("~0", "~");
-        var member = Find<T>(name);
+        var segments = text.Split('/').Select(static part => part.Replace("~1", "/").Replace("~0", "~")).ToArray();
+        var member = Find<T>(segments[0]);
         if (member is null)
             throw Error("override_reset_unknown", location, $"{location}: '{shown}' does not name a member of this setting.");
-        if (!member.RunSettable)
-            throw Error("override_not_overridable", path + "." + member.Name, $"{path}.{member.Name} cannot be changed for a run, so it cannot be reset.");
-        return member;
+        switch (member.CheckReset(segments, 0, out var leaf))
+        {
+            case ResetCheck.Unknown:
+                throw Error("override_reset_unknown", location, $"{location}: '{shown}' does not name a member of this setting.");
+            case ResetCheck.NotRunSettable:
+                throw Error("override_not_overridable", path + "." + leaf, $"{path}.{leaf} cannot be changed for a run, so it cannot be reset.");
+        }
+        return new SettingsReset<T>(member, segments);
+    }
+
+    private static IEnumerable<string> SetPaths<T>(T value) where T : class, ISettings<T>
+    {
+        var paths = new List<string>();
+        foreach (var member in T.Members) member.CollectSet(value, "", paths);
+        return paths;
+    }
+
+    private static bool Under(string path, string target) => path == target || path.StartsWith(target + ".", StringComparison.Ordinal);
+
+    /// <summary>The first set member under the reset's path whose rule only tightens, or null.</summary>
+    private static string? TightenedUnder<T>(SettingsReset<T> reset, IEnumerable<string> setPaths) where T : class, ISettings<T>
+    {
+        var leaves = Leaves<T>();
+        foreach (var path in setPaths)
+            if (Under(path, reset.Path) && leaves.TryGetValue(path, out var leaf) && leaf.Tightens) return path;
+        return null;
+    }
+
+    private static Dictionary<string, SettingsLeaf> Leaves<T>() where T : class, ISettings<T>
+    {
+        var leaves = new List<SettingsLeaf>();
+        foreach (var member in T.Members) member.CollectLeaves("", leaves);
+        return leaves.ToDictionary(static leaf => leaf.Path, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -94,17 +148,20 @@ public static class Settings
             var resets = layer.Resets.IsDefault ? ImmutableArray<string>.Empty : layer.Resets;
             foreach (var pointer in resets)
             {
-                var member = ParseReset<T>(pointer, layer.Path, layer.ResetPrefix, layer.ResetLocation);
-                var location = layer.Path + "." + member.Name;
-                if (member.IsSet(layer.Value))
+                var reset = ParseReset<T>(pointer, layer.Path, layer.ResetPrefix, layer.ResetLocation);
+                var location = layer.Path + "." + reset.Path;
+                if (reset.Member.AnySetAt(layer.Value, reset.Segments, 0))
                     throw Error("override_reset_conflict", location, $"{location} is both given a value and reset in the same layer.");
-                if (member.Combine != Combine.Replace && touched.Contains(member.Name))
-                    throw Error("override_narrow_violation", location, $"{location} would drop what {lowerName} set; {layer.Path} cannot reset a member that only tightens.");
-                result = member.IsSet(definition) ? member.CopyFrom(result, definition) : member.Clear(result);
-                touched.Remove(member.Name);
+                if (TightenedUnder(reset, touched) is { } tightened)
+                {
+                    var where = layer.Path + "." + tightened;
+                    throw Error("override_narrow_violation", where, $"{where} would drop what {lowerName} set; {layer.Path} cannot reset a member that only tightens.");
+                }
+                result = reset.Member.ResetAt(result, definition, reset.Segments, 0);
+                touched.RemoveWhere(path => Under(path, reset.Path));
             }
             result = Layer(result, layer.Value, layer.Path, lowerName, layer.Path);
-            foreach (var member in T.Members) if (member.IsSet(layer.Value)) touched.Add(member.Name);
+            foreach (var path in SetPaths(layer.Value)) touched.Add(path);
             lowerName = layer.Path;
         }
         return result;
@@ -119,25 +176,42 @@ public static class Settings
     public static (T Value, ImmutableArray<string> Resets) Compose<T>(T lower, ImmutableArray<string> lowerResets, T higher, ImmutableArray<string> higherResets,
         string path = "run", string pointerPrefix = "", string? resetLocation = null) where T : class, ISettings<T>
     {
-        var kept = new Dictionary<string, string>(StringComparer.Ordinal); var order = new List<string>();
-        void Keep(SettingsMember<T> member, string pointer) { if (kept.TryAdd(member.Name, pointer)) order.Add(member.Name); }
+        var kept = new List<(string Pointer, SettingsReset<T> Reset)>();
+        void Keep(SettingsReset<T> reset, string pointer) { if (!kept.Any(entry => entry.Reset.Path == reset.Path)) kept.Add((pointer, reset)); }
         foreach (var pointer in lowerResets.IsDefault ? ImmutableArray<string>.Empty : lowerResets) Keep(ParseReset<T>(pointer, path, pointerPrefix, resetLocation), pointer);
         var value = lower;
         foreach (var pointer in higherResets.IsDefault ? ImmutableArray<string>.Empty : higherResets)
         {
-            var member = ParseReset<T>(pointer, path, pointerPrefix, resetLocation);
-            var location = path + "." + member.Name;
-            if (member.IsSet(higher))
+            var reset = ParseReset<T>(pointer, path, pointerPrefix, resetLocation);
+            var location = path + "." + reset.Path;
+            if (reset.Member.AnySetAt(higher, reset.Segments, 0))
                 throw Error("override_reset_conflict", location, $"{location} is both given a value and reset in the same layer.");
-            if (member.Combine != Combine.Replace && member.IsSet(value))
-                throw Error("override_narrow_violation", location, $"{location} would drop what the lower layer set; {path} cannot reset a member that only tightens.");
-            value = member.Clear(value);
-            Keep(member, pointer);
+            if (TightenedUnder(reset, SetPaths(value)) is { } tightened)
+            {
+                var where = path + "." + tightened;
+                throw Error("override_narrow_violation", where, $"{where} would drop what the lower layer set; {path} cannot reset a member that only tightens.");
+            }
+            value = reset.Member.ClearAt(value, reset.Segments, 0);
+            Keep(reset, pointer);
         }
         value = Layer(value, higher, path, "the lower layer", path);
-        foreach (var member in T.Members)
-            if (member.IsSet(higher) && kept.Remove(member.Name)) order.Remove(member.Name);
-        return (value, order.Select(name => kept[name]).ToImmutableArray());
+
+        // A reset the higher layer then supersedes with a value is dropped (a layer cannot both set and reset a member). A reset of a whole
+        // group the higher layer partly sets becomes a reset of each remaining member, so the unset members still return to the definition.
+        var higherSet = SetPaths(higher).ToHashSet(StringComparer.Ordinal);
+        var resets = new List<string>();
+        foreach (var (pointer, reset) in kept)
+        {
+            if (higherSet.Contains(reset.Path)) continue;
+            if (!higherSet.Any(set => Under(set, reset.Path))) { if (!resets.Contains(pointer)) resets.Add(pointer); continue; }
+            foreach (var leaf in Leaves<T>().Values)
+            {
+                if (!Under(leaf.Path, reset.Path) || !leaf.RunSettable || higherSet.Contains(leaf.Path)) continue;
+                var expanded = "/" + string.Join("/", leaf.Path.Split('.').Select(static part => part.Replace("~", "~0").Replace("/", "~1")));
+                if (!resets.Contains(expanded)) resets.Add(expanded);
+            }
+        }
+        return (value, resets.ToImmutableArray());
     }
 
     /// <summary>Reads settings strictly. With <paramref name="run"/> true, a definition-only member is refused.</summary>
@@ -160,7 +234,7 @@ public static class Settings
                 if (!member.Nullable) throw Error("override_null_not_allowed", location, $"{location} cannot be null.");
                 result = member.SetNull(result);
             }
-            else result = member.ReadInto(result, property.Value, location);
+            else result = member.ReadInto(result, property.Value, location, run);
         }
         return result;
     }
@@ -215,7 +289,7 @@ public static class Settings
     private static SettingsDescription Describe<T>(JsonObject schema) where T : class, ISettings<T>
     {
         var whole = new Dictionary<string, Type>(StringComparer.Ordinal);
-        foreach (var member in T.Members) if (member.WholeValueType is { } type) whole[member.Name] = type;
+        foreach (var member in T.Members) if (!member.IsGroup && member.WholeValueType is { } type) whole[member.Name] = type;   // a group is described in place, run flags and all
         return new SettingsDescription(typeof(T), schema, whole);
     }
 
