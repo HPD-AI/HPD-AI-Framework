@@ -63,6 +63,7 @@
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.FileSystem/HPD-Agent.Harness.FileSystem.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.WebSearch/HPD-Agent.Harness.WebSearch.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Workflows/HPD-Agent.Workflows.csproj" />
+    <ProjectReference Include="../HPD-Agent.ExternalSettings.Fixture/HPD-Agent.ExternalSettings.Fixture.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.MCP/HPD-Agent.MCP.csproj" />
     <ProjectReference Include="../../../shared/src/HPD-Serialization/HPD-Serialization.csproj" />
   </ItemGroup>

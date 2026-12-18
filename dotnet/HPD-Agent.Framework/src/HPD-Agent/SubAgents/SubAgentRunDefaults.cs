@@ -45,6 +45,17 @@ public sealed record SubAgentRunDefaults
     /// <summary>Gets or sets the absolute reset pointers of these defaults, as <see cref="AgentRunConfig.Resets"/> names them for a run.</summary>
     public List<string>? Resets { get; set; }
 
+    /// <summary>The setting sections declared by libraries outside core, by section name. See <see cref="AgentSettingsSections"/>.</summary>
+    internal SettingsEntries ExtensionSettings { get; set; } = SettingsEntries.Empty;
+
+    /// <summary>The JSON view of <see cref="ExtensionSettings"/>: a member no core property maps is read by the run section of that name.</summary>
+    [JsonExtensionData, JsonInclude]
+    internal ExtensionSettingsJson ExtensionSettingsWire
+    {
+        get => new(() => ExtensionSettings, entries => ExtensionSettings = entries, run: true);
+        set { }
+    }
+
     internal SubAgentRunDefaults Snapshot()
     {
         SubAgentCompactionConfiguration.Validate(HandoffCompaction);

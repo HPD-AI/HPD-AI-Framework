@@ -24,6 +24,8 @@
     <Project Path="test/HPD-Agent.ApplicationComposition.AotSmoke/HPD-Agent.ApplicationComposition.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.Evaluations.AotSmoke/HPD-Agent.Evaluations.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.EventComposition.AotSmoke/HPD-Agent.EventComposition.AotSmoke.csproj" />
+    <Project Path="test/HPD-Agent.ExternalSettings.AotSmoke/HPD-Agent.ExternalSettings.AotSmoke.csproj" />
+    <Project Path="test/HPD-Agent.ExternalSettings.Fixture/HPD-Agent.ExternalSettings.Fixture.csproj" />
     <Project Path="test/HPD-Agent.Goals.AotSmoke/HPD-Agent.Goals.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.Voice.SileroAotSmoke/HPD-Agent.Voice.SileroAotSmoke.csproj" />
     <Project Path="test/HPD-Agent.ProviderAuthentication.AotSmoke/HPD-Agent.ProviderAuthentication.AotSmoke.csproj" />

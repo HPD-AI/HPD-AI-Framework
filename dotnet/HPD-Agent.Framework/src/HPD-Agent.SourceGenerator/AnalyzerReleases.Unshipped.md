@@ -12,6 +12,8 @@ HPDCFG012 | HPD.Agent.Config | Error | [RunConfig] Combine rule validation
 HPDCFG013 | HPD.Agent.Config | Error | [AgentConfig] member declaration validation
 HPDCFG014 | HPD.Agent.Config | Error | [AgentConfig] presence limit (64 members)
 HPDCFG015 | HPD.Agent.Config | Error | [AgentConfig] member type validation
+HPDCFG016 | HPD.Agent.Config | Error | [AgentConfig(AgentSection = true)] declaration validation
+HPDCFG017 | HPD.Agent.Config | Error | Setting section name collides with a core member or another section
 HPDCFG020 | HPD.Configuration | Error | Component takes a settings record with [RunConfig] members plainly
 HPDHIN009 | HPD.Activation | Error | ToolHarness construction validation
 HPDHIN010 | HPD.Activation | Error | ToolHarness construction validation

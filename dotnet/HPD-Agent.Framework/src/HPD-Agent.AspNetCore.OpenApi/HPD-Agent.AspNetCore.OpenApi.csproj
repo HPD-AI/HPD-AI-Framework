@@ -33,4 +33,8 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD-Agent.AspNetCore.OpenApi.Tests" />
+  </ItemGroup>
+
 </Project>

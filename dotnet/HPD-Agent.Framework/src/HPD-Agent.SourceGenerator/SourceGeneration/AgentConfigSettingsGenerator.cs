@@ -32,24 +32,39 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor UnsupportedType = new("HPDCFG015", "Unsupported [AgentConfig] member type",
         "'{0}' has type '{1}', which a settings record cannot read from JSON; use a bool, number, string, enum, TimeSpan, a nullable of those, ImmutableArray<T> of one, ImmutableDictionary<string, string>? or ImmutableDictionary<string, object>?, ImmutableArray<T> of a sealed record marked [SettingsJson], a sealed record marked [SettingsValue] (a whole value), a sealed record marked [SettingsJson], or a sealed record marked [AgentConfig] (a nested group)", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
 
+    private static readonly DiagnosticDescriptor InvalidAgentSection = new("HPDCFG016", "Invalid agent section declaration",
+        "'{0}' is marked AgentSection = true but {1}", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
+    private static readonly DiagnosticDescriptor SectionNameCollision = new("HPDCFG017", "Setting section name collides",
+        "'{0}' declares the section name '{1}', which {2}; choose a different Section", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
+
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var records = context.SyntaxProvider.ForAttributeWithMetadataName(
             AgentConfigAttribute,
             static (node, _) => node is TypeDeclarationSyntax,
-            static (attributeContext, _) => Analyze((INamedTypeSymbol)attributeContext.TargetSymbol));
+            static (attributeContext, _) => Analyze((INamedTypeSymbol)attributeContext.TargetSymbol, attributeContext.SemanticModel.Compilation));
         context.RegisterSourceOutput(records, static (production, model) =>
         {
             foreach (var diagnostic in model.Diagnostics) production.ReportDiagnostic(diagnostic.ToDiagnostic());
             if (model.Source is not null) production.AddSource(model.HintName, model.Source);
+            if (model.SectionSource is not null) production.AddSource(model.SectionHintName!, model.SectionSource);
+        });
+
+        // Two records of one compilation may not claim the same section name; another loaded library's claim is refused when it registers.
+        context.RegisterSourceOutput(records.Where(static model => model.Declaration is not null).Collect(), static (production, models) =>
+        {
+            foreach (var group in models.GroupBy(static model => model.Declaration!.Value.Name, StringComparer.OrdinalIgnoreCase).Where(static group => group.Count() > 1))
+                foreach (var model in group)
+                    production.ReportDiagnostic(model.Declaration!.Value.Location.At(SectionNameCollision, model.Declaration.Value.Type, group.Key,
+                        "another [AgentConfig(AgentSection = true)] record in this project also declares").ToDiagnostic());
         });
 
         // A [SettingsValue] record is a nested whole value: ordinary properties, no presence, replaced as a unit by a run.
         var values = context.SyntaxProvider.ForAttributeWithMetadataName(
             SettingsValueAttribute,
             static (node, _) => node is TypeDeclarationSyntax,
-            static (attributeContext, _) => Analyze((INamedTypeSymbol)attributeContext.TargetSymbol, whole: true));
+            static (attributeContext, _) => Analyze((INamedTypeSymbol)attributeContext.TargetSymbol, null, whole: true));
         context.RegisterSourceOutput(values, static (production, model) =>
         {
             foreach (var diagnostic in model.Diagnostics) production.ReportDiagnostic(diagnostic.ToDiagnostic());
@@ -72,12 +87,19 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
     private sealed class DiagnosticInfo : IEquatable<DiagnosticInfo>
     {
         private readonly DiagnosticDescriptor _descriptor; private readonly string[] _args;
-        private readonly string? _path; private readonly Microsoft.CodeAnalysis.Text.TextSpan _span; private readonly Microsoft.CodeAnalysis.Text.LinePositionSpan _lines;
+        private string? _path; private Microsoft.CodeAnalysis.Text.TextSpan _span; private Microsoft.CodeAnalysis.Text.LinePositionSpan _lines;
 
         public DiagnosticInfo(DiagnosticDescriptor descriptor, Location? location, params string[] args)
         {
             _descriptor = descriptor; _args = args;
             if (location is { IsInSource: true }) { _path = location.SourceTree?.FilePath ?? ""; _span = location.SourceSpan; _lines = location.GetLineSpan().Span; }
+        }
+
+        /// <summary>The same place, reported under another descriptor.</summary>
+        public DiagnosticInfo At(DiagnosticDescriptor descriptor, params string[] args)
+        {
+            var copy = new DiagnosticInfo(descriptor, null, args) { _path = _path, _span = _span, _lines = _lines };
+            return copy;
         }
 
         public Diagnostic ToDiagnostic() => Diagnostic.Create(_descriptor,
@@ -91,13 +113,30 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
 
     private sealed class Model : IEquatable<Model>
     {
-        public Model(string hintName, string? source, List<DiagnosticInfo> diagnostics) { HintName = hintName; Source = source; Diagnostics = diagnostics; }
+        public Model(string hintName, string? source, List<DiagnosticInfo> diagnostics, string? sectionSource = null, SectionDeclaration? declaration = null)
+        { HintName = hintName; Source = source; Diagnostics = diagnostics; SectionSource = sectionSource; Declaration = declaration; }
         public string HintName { get; }
         public string? Source { get; }
         public List<DiagnosticInfo> Diagnostics { get; }
-        public bool Equals(Model? other) => other is not null && HintName == other.HintName && Source == other.Source && Diagnostics.SequenceEqual(other.Diagnostics);
+        public string? SectionSource { get; }
+        public string? SectionHintName => HintName.Replace(".AgentConfig.g.cs", ".AgentSection.g.cs");
+        public SectionDeclaration? Declaration { get; }
+        public bool Equals(Model? other) => other is not null && HintName == other.HintName && Source == other.Source && SectionSource == other.SectionSource
+            && Declaration.Equals(other.Declaration) && Diagnostics.SequenceEqual(other.Diagnostics);
         public override bool Equals(object? obj) => Equals(obj as Model);
         public override int GetHashCode() => HintName.GetHashCode() ^ (Source?.GetHashCode() ?? 0);
+    }
+
+    /// <summary>A record that claims a top-level section name, kept to compare claims across the records of one compilation.</summary>
+    private readonly struct SectionDeclaration : IEquatable<SectionDeclaration>
+    {
+        public SectionDeclaration(string name, string type, DiagnosticInfo location) { Name = name; Type = type; Location = location; }
+        public string Name { get; }
+        public string Type { get; }
+        public DiagnosticInfo Location { get; }
+        public bool Equals(SectionDeclaration other) => Name == other.Name && Type == other.Type && Location.Equals(other.Location);
+        public override bool Equals(object? obj) => obj is SectionDeclaration other && Equals(other);
+        public override int GetHashCode() => Name.GetHashCode() ^ Type.GetHashCode();
     }
 
     private enum Kind { Value, List, Enum, Group, Map, ObjectMap, ProcessLocal }
@@ -140,7 +179,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         return false;
     }
 
-    private static Model Analyze(INamedTypeSymbol type, bool whole = false)
+    private static Model Analyze(INamedTypeSymbol type, Compilation? compilation, bool whole = false)
     {
         var diagnostics = new List<DiagnosticInfo>();
         var location = type.Locations.FirstOrDefault();
@@ -231,9 +270,97 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
             return new Model(hint, null, diagnostics);
         }
         if (diagnostics.Count > 0) return new Model(hint, null, diagnostics);
-        var section = type.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == AgentConfigAttribute)
-            ?.NamedArguments.FirstOrDefault(pair => pair.Key == "Section").Value.Value as string;
-        return new Model(hint, Emit(type, members, whole, string.IsNullOrWhiteSpace(section) ? "settings" : section!), diagnostics);
+        var attribute = type.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == AgentConfigAttribute);
+        var section = attribute?.NamedArguments.FirstOrDefault(pair => pair.Key == "Section").Value.Value as string;
+        var source = Emit(type, members, whole, string.IsNullOrWhiteSpace(section) ? "settings" : section!);
+        var agentSection = !whole && attribute?.NamedArguments.FirstOrDefault(pair => pair.Key == "AgentSection").Value.Value is true;
+        if (!agentSection) return new Model(hint, source, diagnostics);
+
+        var problem = InvalidSection(type, section, compilation, out var pascal);
+        if (problem is not null)
+        {
+            diagnostics.Add(problem.Value.Collision
+                ? new DiagnosticInfo(SectionNameCollision, location, type.Name, section ?? "", problem.Value.Text)
+                : new DiagnosticInfo(InvalidAgentSection, location, type.Name, problem.Value.Text));
+            return new Model(hint, source, diagnostics);
+        }
+        var located = new DiagnosticInfo(InvalidAgentSection, location);
+        return new Model(hint, source, diagnostics, EmitSection(type, section!, pascal, members.Any(member => member.Run)),
+            new SectionDeclaration(section!, type.Name, located));
+    }
+
+    /// <summary>Checks that a record may be a section of the agent definition and returns why not, with the property name it would use.</summary>
+    private static (string Text, bool Collision)? InvalidSection(INamedTypeSymbol type, string? section, Compilation? compilation, out string pascal)
+    {
+        pascal = "";
+        if (string.IsNullOrEmpty(section))
+            return ("has no Section; give the section its wire name, for example [AgentConfig(Section = \"browser\", AgentSection = true)]", false);
+        if (!char.IsLower(section![0]) || !section.All(static character => character < 128 && char.IsLetterOrDigit(character)))
+            return ($"has the Section '{section}', which is not a camelCase name of ASCII letters and digits starting with a lowercase letter", false);
+        pascal = char.ToUpperInvariant(section[0]) + section.Substring(1);
+        if (compilation is null) return null;
+        foreach (var core in new[] { "HPD.Agent.AgentConfig", "HPD.Agent.AgentRunConfig" })
+        {
+            if (compilation.GetTypeByMetadataName(core) is not { } coreType) continue;
+            if (coreType.GetMembers(pascal).Length > 0 || coreType.GetMembers("With" + pascal).Length > 0)
+                return ($"is already a member of {coreType.Name} (core, or '{(coreType.GetMembers(pascal).Length > 0 ? pascal : "With" + pascal)}'); an extension member would never be called", true);
+        }
+        return null;
+    }
+
+    private static string EmitSection(INamedTypeSymbol type, string section, string pascal, bool run)
+    {
+        var self = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var access = type.DeclaredAccessibility == Accessibility.Public ? "public" : "internal";
+        var ns = type.ContainingNamespace.IsGlobalNamespace ? null : type.ContainingNamespace.ToDisplayString();
+        var holder = type.Name + "AgentSection";
+        var sb = new StringBuilder();
+        sb.AppendLine("// <auto-generated/>");
+        sb.AppendLine("#nullable enable");
+        sb.AppendLine("#pragma warning disable CA2255 // the registration runs when this library's module loads");
+        if (ns is not null) sb.AppendLine($"namespace {ns}").AppendLine("{");
+        sb.AppendLine($"/// <summary>The <c>{section}</c> section of an agent definition and of a run, from <see cref=\"{self.Replace("global::", "")}\"/>.</summary>");
+        sb.AppendLine($"{access} static class {holder}");
+        sb.AppendLine("{");
+        sb.AppendLine("    extension(global::HPD.Agent.AgentConfig config)");
+        sb.AppendLine("    {");
+        sb.AppendLine($"        /// <summary>Gets the {section} settings of the definition; the defaults when none were set.</summary>");
+        sb.AppendLine($"        public {self} {pascal} => global::HPD.Agent.AgentSettingsSections.Get<{self}>(config);");
+        sb.AppendLine($"        /// <summary>Sets the {section} settings of the definition, typically <c>c =&gt; c with {{ ... }}</c>, and returns the same definition.</summary>");
+        sb.AppendLine($"        public global::HPD.Agent.AgentConfig With{pascal}(global::System.Func<{self}, {self}>? configure = null)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            global::System.ArgumentNullException.ThrowIfNull(config);");
+        sb.AppendLine($"            var current = global::HPD.Agent.AgentSettingsSections.Get<{self}>(config);");
+        sb.AppendLine($"            return global::HPD.Agent.AgentSettingsSections.Set(config, configure is null ? current : configure(current) ?? throw new global::System.InvalidOperationException(\"The With{pascal} callback returned null. Return the settings to use, such as c => c with {{ ... }}.\"));");
+        sb.AppendLine("        }");
+        sb.AppendLine($"        /// <summary>Sets the {section} settings of the definition and returns the same definition.</summary>");
+        sb.AppendLine($"        public global::HPD.Agent.AgentConfig With{pascal}({self} value) => global::HPD.Agent.AgentSettingsSections.Set(config, value);");
+        sb.AppendLine("    }");
+        if (run)
+        {
+            sb.AppendLine("    extension(global::HPD.Agent.AgentRunConfig run)");
+            sb.AppendLine("    {");
+            sb.AppendLine($"        /// <summary>Gets what this run sets of the {section} settings; null when the run does not set the section.</summary>");
+            sb.AppendLine($"        public {self}? {pascal} => global::HPD.Agent.AgentSettingsSections.Get<{self}>(run);");
+            sb.AppendLine($"        /// <summary>Sets the {section} settings of this run, typically <c>c =&gt; c with {{ ... }}</c> over what the run already sets, and returns the same run.</summary>");
+            sb.AppendLine($"        public global::HPD.Agent.AgentRunConfig With{pascal}(global::System.Func<{self}, {self}> configure)");
+            sb.AppendLine("        {");
+            sb.AppendLine("            global::System.ArgumentNullException.ThrowIfNull(run);");
+            sb.AppendLine("            global::System.ArgumentNullException.ThrowIfNull(configure);");
+            sb.AppendLine($"            return global::HPD.Agent.AgentSettingsSections.Set(run, configure(global::HPD.Agent.AgentSettingsSections.Get<{self}>(run) ?? new {self}()) ?? throw new global::System.InvalidOperationException(\"The With{pascal} callback returned null. Return the settings to use, such as c => c with {{ ... }}.\"));");
+            sb.AppendLine("        }");
+            sb.AppendLine($"        /// <summary>Sets the {section} settings of this run and returns the same run.</summary>");
+            sb.AppendLine($"        public global::HPD.Agent.AgentRunConfig With{pascal}({self} value) => global::HPD.Agent.AgentSettingsSections.Set(run, value);");
+            sb.AppendLine("    }");
+        }
+        sb.AppendLine("}");
+        sb.AppendLine($"internal static class {holder}Registration");
+        sb.AppendLine("{");
+        sb.AppendLine("    [global::System.Runtime.CompilerServices.ModuleInitializer]");
+        sb.AppendLine($"    internal static void Register() => global::HPD.Agent.AgentSettingsSections.Register<{self}>();");
+        sb.AppendLine("}");
+        if (ns is not null) sb.AppendLine("}");
+        return sb.ToString();
     }
 
     private static bool ValidCombine(Member member) => member.Combine switch

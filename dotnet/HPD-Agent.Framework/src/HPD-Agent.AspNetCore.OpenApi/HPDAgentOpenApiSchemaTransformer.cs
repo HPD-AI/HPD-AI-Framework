@@ -71,6 +71,8 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
                 CopyDescribedSchema(schema, described.Schema);
                 await ResolveWholeValuesAsync(schema, described, context, cancellationToken).ConfigureAwait(false);
             }
+            if (schemaType == typeof(AgentConfig) || schemaType == typeof(AgentRunConfig) || schemaType == typeof(SubAgentRunConfig) || schemaType == typeof(SubAgentRunDefaults))
+                AddExtensionSections(schema, schemaType != typeof(AgentConfig), AgentSettingsSections.Describe());
             if (schemaType == typeof(AgentInvocationMode))
             {
                 schema.Type = JsonSchemaType.String;
@@ -139,6 +141,22 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
             }
             else
                 holder.Properties[name] = resolved;
+        }
+    }
+
+    /// <summary>
+    /// A setting section declared in a library outside core is a member of the definition and of a run like any core section, but no core
+    /// type has a property for it, so the exporter cannot see it. Each section the host registered is added here by its own schema, and a run lists
+    /// only the sections a run may change. A host that loads no such library gets the document it always did.
+    /// </summary>
+    internal static void AddExtensionSections(OpenApiSchema schema, bool run, IEnumerable<AgentSectionDescription> sections)
+    {
+        foreach (var section in sections)
+        {
+            if (run && !section.RunSettable)
+                continue;
+            schema.Properties ??= new Dictionary<string, IOpenApiSchema>();
+            schema.Properties[section.Name] = Convert(section.Schema);
         }
     }
 

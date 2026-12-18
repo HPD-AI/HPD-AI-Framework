@@ -39,7 +39,9 @@ internal static class AgentRunConfigSnapshot
         nameof(AgentRunConfig.StructuredOutput),
         nameof(AgentRunConfig.RuntimeTools),
         nameof(AgentRunConfig.RuntimeToolMode),
-        nameof(AgentRunConfig.Evaluations)
+        nameof(AgentRunConfig.Evaluations),
+        nameof(AgentRunConfig.ExtensionSettings),
+        nameof(AgentRunConfig.ExtensionSettingsWire)
     };
 
     internal static AgentRunConfig? Capture(AgentRunConfig? source, ProviderComposition? composition)

@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1548,
-  "MethodCount": 6086,
-  "ConstructorCount": 1015,
-  "PropertyCount": 5484,
+  "TypeCount": 1551,
+  "MethodCount": 6109,
+  "ConstructorCount": 1017,
+  "PropertyCount": 5496,
   "FieldCount": 1058,
   "EventCount": 1,
-  "Fingerprint": "4df068dcdd29bc320cf45191c5d486ba204872c3b1cc36edc87944556a19b5b5",
+  "Fingerprint": "241421f2fce2d8d375aa58ba1179c5cc4b335fa308b647137face9fd75f3bb12",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -1648,6 +1648,7 @@
       ],
       "Methods": [],
       "Properties": [
+        "System.String[]System.Boolean AgentSection { get; set; }",
         "System.String[]System.String? Section { get; set; }"
       ],
       "Fields": [],
@@ -4591,6 +4592,33 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.AgentSectionDescription",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentSectionDescription\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String Name,System.String[]System.String TypeName,System.String[]System.Boolean RunSettable,System.String[]System.Text.Json.Nodes.JsonObject Schema)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.AgentSectionDescription \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentSectionDescription? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Name,System.String[]out System.String TypeName,System.String[]out System.Boolean RunSettable,System.String[]out System.Text.Json.Nodes.JsonObject Schema)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Boolean RunSettable { get; init; }",
+        "System.String[]System.String Name { get; init; }",
+        "System.String[]System.String TypeName { get; init; }",
+        "System.String[]System.Text.Json.Nodes.JsonObject Schema { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.AgentSecuritySettings",
       "Attributes": [
         "[AgentConfigAttribute(Section=\u0022security\u0022)]",
@@ -4621,6 +4649,25 @@
         "System.String[]static System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SettingsMember\u003CHPD.Agent.AgentSecuritySettings\u003E\u003E Members { get; }",
         "System.String[]static System.String Section { get; }"
       ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentSettingsSections",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentConfig Set\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E,new()(System.String[]HPD.Agent.AgentConfig config,System.String[]T value)",
+        "System.String[]System.String[]static HPD.Agent.AgentRunConfig Set\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E,new()(System.String[]HPD.Agent.AgentRunConfig run,System.String[]T? value)",
+        "System.String[]System.String[]static System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentSectionDescription\u003E Describe()",
+        "System.String[]System.String[]static System.Void Register\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E,new()()",
+        "System.String[]System.String[]static T Get\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E,new()(System.String[]HPD.Agent.AgentConfig config)",
+        "System.String[]System.String[]static T Resolve\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E,new()(System.String[]HPD.Agent.AgentConfig definition,System.String[]HPD.Agent.AgentRunConfig? run)",
+        "System.String[]System.String[]static T? Get\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E,new()(System.String[]HPD.Agent.AgentRunConfig run)"
+      ],
+      "Properties": [],
       "Fields": [],
       "Events": []
     },
@@ -11824,6 +11871,43 @@
       "Properties": [
         "System.String[]System.Int32 MaxConsecutiveErrors { get; set; }",
         "System.String[]System.String TerminationMessageTemplate { get; set; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ExtensionSettingsJson",
+      "Attributes": [
+        "[EditorBrowsableAttribute(1)]"
+      ],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.Collections.Generic.ICollection\u003CSystem.Collections.Generic.KeyValuePair\u003CSystem.String,System.Text.Json.JsonElement\u003E\u003E",
+        "System.Collections.Generic.IDictionary\u003CSystem.String,System.Text.Json.JsonElement\u003E",
+        "System.Collections.Generic.IEnumerable\u003CSystem.Collections.Generic.KeyValuePair\u003CSystem.String,System.Text.Json.JsonElement\u003E\u003E",
+        "System.Collections.IEnumerable"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Contains(System.String[]System.Collections.Generic.KeyValuePair\u003CSystem.String,System.Text.Json.JsonElement\u003E item)",
+        "System.String[]System.String[]System.Boolean ContainsKey(System.String[]System.String key)",
+        "System.String[]System.String[]System.Boolean Remove(System.String[]System.Collections.Generic.KeyValuePair\u003CSystem.String,System.Text.Json.JsonElement\u003E item)",
+        "System.String[]System.String[]System.Boolean Remove(System.String[]System.String key)",
+        "System.String[]System.String[]System.Boolean TryGetValue(System.String[]System.String key,System.String[]out System.Text.Json.JsonElement value)",
+        "System.String[]System.String[]System.Collections.Generic.IEnumerator\u003CSystem.Collections.Generic.KeyValuePair\u003CSystem.String,System.Text.Json.JsonElement\u003E\u003E GetEnumerator()",
+        "System.String[]System.String[]System.Void Add(System.String[]System.Collections.Generic.KeyValuePair\u003CSystem.String,System.Text.Json.JsonElement\u003E item)",
+        "System.String[]System.String[]System.Void Add(System.String[]System.String key,System.String[]System.Text.Json.JsonElement value)",
+        "System.String[]System.String[]System.Void Clear()",
+        "System.String[]System.String[]System.Void CopyTo(System.String[]System.Collections.Generic.KeyValuePair\u003CSystem.String,System.Text.Json.JsonElement\u003E[] array,System.String[]System.Int32 arrayIndex)"
+      ],
+      "Properties": [
+        "System.String[]System.Boolean IsReadOnly { get; }",
+        "System.String[]System.Collections.Generic.ICollection\u003CSystem.String\u003E Keys { get; }",
+        "System.String[]System.Collections.Generic.ICollection\u003CSystem.Text.Json.JsonElement\u003E Values { get; }",
+        "System.String[]System.Int32 Count { get; }",
+        "System.String[]System.Text.Json.JsonElement Item[System.String[]System.String key] { get; set; }"
       ],
       "Fields": [],
       "Events": []
@@ -29488,6 +29572,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.DirectSubAgentClientPropagation\u003E DirectSubAgentClientPropagation { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.EmbeddingsClientSettings\u003E EmbeddingsClientSettings { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.EndOfTurnClientSettings\u003E EndOfTurnClientSettings { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ExtensionSettingsJson\u003E ExtensionSettingsJson { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.FunctionArgumentIngressProvenance\u003E FunctionArgumentIngressProvenance { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.FunctionBodySettlement\u003E FunctionBodySettlement { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.FunctionCallOutcome\u003E FunctionCallOutcome { get; }",
@@ -37953,6 +38038,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.EndOfTurnClientSettings\u003E EndOfTurnClientSettings { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ErrorHandling.ErrorCategory\u003E ErrorCategory { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ErrorHandlingConfig\u003E ErrorHandlingConfig { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ExtensionSettingsJson\u003E ExtensionSettingsJson { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.FunctionArgumentIngressProvenance\u003E FunctionArgumentIngressProvenance { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.FunctionInputContractKind\u003E FunctionInputContractKind { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.FunctionRetryConfig\u003E FunctionRetryConfig { get; }",

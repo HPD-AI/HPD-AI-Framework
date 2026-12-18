@@ -101,6 +101,68 @@ public class AgentConfigGeneratorTests
     }
 
     [Fact]
+    public void AgentSection_WritesExtensionMembersAndARegistration_WithoutReflection()
+    {
+        var (generated, ids, errors) = Run("""
+            [AgentConfig(Section = "browser", AgentSection = true)] public sealed partial record BrowserSettings {
+                [RunConfig(Combine.Replace)] public partial bool Headless { get; init; }
+                public partial int Width { get; init; } = 1;
+            }
+            [AgentConfig(Section = "storage", AgentSection = true)] public sealed partial record StorageSettings { public partial string Folder { get; init; } = ""; }
+            """);
+        Assert.Empty(ids); Assert.Empty(errors);
+        Assert.Contains("extension(global::HPD.Agent.AgentConfig config)", generated);
+        Assert.Contains("public global::Ns.BrowserSettings Browser => global::HPD.Agent.AgentSettingsSections.Get<global::Ns.BrowserSettings>(config);", generated);
+        Assert.Contains("public global::HPD.Agent.AgentConfig WithBrowser(", generated);
+        Assert.Contains("extension(global::HPD.Agent.AgentRunConfig run)", generated);
+        Assert.Contains("public global::Ns.BrowserSettings? Browser => global::HPD.Agent.AgentSettingsSections.Get<global::Ns.BrowserSettings>(run);", generated);
+        Assert.Contains("[global::System.Runtime.CompilerServices.ModuleInitializer]", generated);
+        Assert.Contains("AgentSettingsSections.Register<global::Ns.BrowserSettings>()", generated);
+        // A record with no [RunConfig] member has no run side; there is exactly one run extension block (browser's).
+        Assert.Equal(1, generated.Split("extension(global::HPD.Agent.AgentRunConfig run)").Length - 1);
+        Assert.Equal(2, generated.Split("extension(global::HPD.Agent.AgentConfig config)").Length - 1);
+        var code = string.Join("\n", generated.Split('\n').Where(line => !line.TrimStart().StartsWith("///", StringComparison.Ordinal)));
+        Assert.DoesNotContain("System.Reflection", code);
+        Assert.DoesNotContain("typeof(", code);
+    }
+
+    [Fact]
+    public void RecordsWithoutAgentSection_GetNoExtensionMembers()
+    {
+        var (generated, ids, errors) = Run("[AgentConfig(Section = \"environment\")] public sealed partial record Harnessy { [RunConfig] public partial bool A { get; init; } }");
+        Assert.Empty(ids); Assert.Empty(errors);
+        Assert.DoesNotContain("extension(", generated);
+        Assert.DoesNotContain("ModuleInitializer", generated);
+    }
+
+    [Fact]
+    public void Hpdcfg016_InvalidAgentSection()
+    {
+        Assert.Contains("HPDCFG016", Ids("[AgentConfig(AgentSection = true)] public sealed partial record S { public partial bool A { get; init; } }"));
+        Assert.Contains("HPDCFG016", Ids("[AgentConfig(Section = \"Browser\", AgentSection = true)] public sealed partial record S { public partial bool A { get; init; } }"));
+        Assert.Contains("HPDCFG016", Ids("[AgentConfig(Section = \"my-browser\", AgentSection = true)] public sealed partial record S { public partial bool A { get; init; } }"));
+        Assert.DoesNotContain("HPDCFG016", Ids("[AgentConfig(Section = \"browser\", AgentSection = true)] internal sealed partial record S { public partial bool A { get; init; } }"));
+    }
+
+    [Fact]
+    public void Hpdcfg017_SectionNameCollides_WithCoreMembers_AndWithAnotherRecordOfTheProject()
+    {
+        // 'voice' is AgentConfig.Voice and AgentRunConfig.Voice; 'resets' is AgentRunConfig.Resets; 'withVoice' would hide behind a core method name only by property, so 'compaction' too.
+        Assert.Contains("HPDCFG017", Ids("[AgentConfig(Section = \"voice\", AgentSection = true)] public sealed partial record S { public partial bool A { get; init; } }"));
+        Assert.Contains("HPDCFG017", Ids("[AgentConfig(Section = \"resets\", AgentSection = true)] public sealed partial record S { public partial bool A { get; init; } }"));
+        Assert.Contains("HPDCFG017", Ids("[AgentConfig(Section = \"clients\", AgentSection = true)] public sealed partial record S { public partial bool A { get; init; } }"));
+        var duplicate = Ids("""
+            [AgentConfig(Section = "browser", AgentSection = true)] public sealed partial record A1 { public partial bool A { get; init; } }
+            [AgentConfig(Section = "browser", AgentSection = true)] public sealed partial record A2 { public partial bool A { get; init; } }
+            """);
+        Assert.Equal(2, duplicate.Count(static id => id == "HPDCFG017"));
+        Assert.Empty(Ids("""
+            [AgentConfig(Section = "browser", AgentSection = true)] public sealed partial record A1 { public partial bool A { get; init; } }
+            [AgentConfig(Section = "mail", AgentSection = true)] public sealed partial record A2 { public partial bool A { get; init; } }
+            """));
+    }
+
+    [Fact]
     public void Generated_PropertiesHaveOnlyInitAccessors_OnTheEmittedSource()
     {
         var (generated, _, errors) = Run("[AgentConfig] public sealed partial record S { [RunConfig] public partial bool A { get; init; } }");

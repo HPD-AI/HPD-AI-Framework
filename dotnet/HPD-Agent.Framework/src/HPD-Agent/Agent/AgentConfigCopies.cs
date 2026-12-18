@@ -93,12 +93,15 @@ internal static class AgentConfigCopies
         detached.Compaction = null;
         detached.Functions = [];
         detached.CapabilitySources = [];
+        detached.ExtensionSettings = SettingsEntries.Empty;
         var json = JsonSerializer.Serialize(detached, HPDJsonContext.Default.AgentConfig);
         var copy = JsonSerializer.Deserialize(json, HPDJsonContext.Default.AgentConfig)
             ?? throw new InvalidOperationException("Failed to copy the agent definition.");
 
         foreach (var section in Sections)
             section.Restore(copy, source);
+        // Sections declared outside core are immutable records, so the copy holds the same instances: process-local members included.
+        copy.ExtensionSettings = source.ExtensionSettings;
         copy.Clients = SubAgentClientSelections.CloneClients(source.Clients);
         copy.ProviderProfiles = (source.ProviderProfiles ?? [])
             .Select(profile => profile with { Clients = SubAgentClientSelections.CloneClients(profile.Clients) })
@@ -165,6 +168,7 @@ internal static class AgentConfigCopies
         copy.McpOptions = null;
         foreach (var section in Sections)
             section.Clear(copy);
+        copy.ExtensionSettings = copy.ExtensionSettings.Map(static (name, value) => ExtensionSections.Get(name).ClearLocal(value));
         foreach (var reference in copy.ToolHarnesses)
         {
             reference.Instance = null;
@@ -240,6 +244,11 @@ internal static class AgentConfigCopies
 
         foreach (var section in Sections)
             foreach (var local in section.Local(config))
+                foreach (var part in ProcessLocalDescriptions.SettingsMember(local))
+                    yield return part;
+
+        foreach (var (name, value) in config.ExtensionSettings.Ordered())
+            foreach (var local in ExtensionSections.Get(name).Local(value))
                 foreach (var part in ProcessLocalDescriptions.SettingsMember(local))
                     yield return part;
 

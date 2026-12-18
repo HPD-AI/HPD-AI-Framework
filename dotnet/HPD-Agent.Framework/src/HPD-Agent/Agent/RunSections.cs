@@ -205,9 +205,18 @@ internal static class RunSections
             static defaults => defaults.ToolGraph, static (defaults, value) => defaults.ToolGraph = value,
             check: static value => value.Validate("ToolGraph"));
 
-    /// <summary>Every registered section, looked up by name. A later setting adds one entry here.</summary>
-    internal static IReadOnlyList<RunSection> All { get; } =
+    private static readonly object ExtensionGate = new();
+    private static volatile IReadOnlyList<RunSection> s_all =
         [ToolOutputs, Voice, Compaction, Collapsing, Clients, SystemInstructions, Tools, Context, Streaming, Security, Goals, ToolGraph];
+
+    /// <summary>Every registered section, looked up by name: the core sections, then each run-settable section a library outside core registered.</summary>
+    internal static IReadOnlyList<RunSection> All => s_all;
+
+    /// <summary>Registers a run section declared outside core; <see cref="ExtensionSections"/> guarantees its name is unique.</summary>
+    internal static void AddExtension(RunSection section)
+    {
+        lock (ExtensionGate) s_all = [.. s_all, section];
+    }
 
     /// <summary>Carries every section of a run, and the resets that name them, to another run as they are.</summary>
     internal static void CopyAll(AgentRunConfig from, AgentRunConfig to)

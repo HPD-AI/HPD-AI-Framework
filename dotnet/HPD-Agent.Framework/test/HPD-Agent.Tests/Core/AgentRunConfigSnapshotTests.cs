@@ -43,13 +43,16 @@ public sealed class AgentRunConfigSnapshotTests
         {
             TypeInfoResolver = new DefaultJsonTypeInfoResolver()
         };
-        var projectedJsonNames = options.GetTypeInfo(typeof(AgentRunConfig)).Properties
-            .Where(static property => property.Get is not null)
+        var properties = options.GetTypeInfo(typeof(AgentRunConfig)).Properties;
+        var projectedJsonNames = properties
+            .Where(static property => property.Get is not null && !property.IsExtensionData)
             .Select(static property => property.Name)
             .Order(StringComparer.Ordinal)
             .ToArray();
 
         Assert.Equal(expectedJsonNames, projectedJsonNames);
+        // The one other member is the catch-all that reads and writes the setting sections libraries outside core declare.
+        Assert.Single(properties, static property => property.IsExtensionData);
     }
 
     [Fact]

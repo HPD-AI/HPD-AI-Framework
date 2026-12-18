@@ -69,6 +69,9 @@ public class RunLayeringAcrossLevelsTests
         Make(RunSections.Security, static layer => new AgentSecuritySettings { Approval = layer % 2 == 1 ? AgentApprovalPolicy.AutoApprove : AgentApprovalPolicy.ReviewProtectedActions }, static value => value.Approval == AgentApprovalPolicy.AutoApprove ? 1 : 0, "/security/approval", Parity),
         Make(RunSections.Goals, static layer => new GoalSettings { Policies = new GoalPolicySettings { Completion = $"p{layer}" } }, static value => int.Parse(value.Policies.Completion[1..]), "/goals/policies/completion"),
         Make(RunSections.ToolGraph, static layer => new ToolGraphSettings { MaxSteps = 10 + layer }, static value => value.MaxSteps - 10, "/toolGraph/maxSteps"),
+        // A section declared in a library outside core (HPD-Agent.ExternalSettings.Fixture) is in the registry beside the core ones and layers at every level the same way.
+        Make(ExtensionSections.Register<HPD.Agent.ExternalSettings.Fixture.BrowserSettings>().Run!, static layer => new HPD.Agent.ExternalSettings.Fixture.BrowserSettings { PageTimeoutSeconds = layer },
+            static value => value.PageTimeoutSeconds, "/browser/pageTimeoutSeconds"),
     ];
 
     public static IEnumerable<object[]> Sections => Rows.Select(static row => new object[] { row.Name });

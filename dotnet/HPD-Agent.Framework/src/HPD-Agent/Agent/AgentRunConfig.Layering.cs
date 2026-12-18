@@ -1,9 +1,21 @@
+using System.Text.Json.Serialization;
 using HPD.Agent.Providers;
 
 namespace HPD.Agent;
 
 public partial class AgentRunConfig
 {
+    /// <summary>The setting sections declared by libraries outside core, by section name. See <see cref="AgentSettingsSections"/>.</summary>
+    internal SettingsEntries ExtensionSettings { get; set; } = SettingsEntries.Empty;
+
+    /// <summary>The JSON view of <see cref="ExtensionSettings"/>: a member no core property maps is read by the run section of that name.</summary>
+    [JsonExtensionData, JsonInclude]
+    internal ExtensionSettingsJson ExtensionSettingsWire
+    {
+        get => new(() => ExtensionSettings, entries => ExtensionSettings = entries, run: true);
+        set { }
+    }
+
     /// <summary>
     /// Stacks run settings into a new configuration. A later layer wins for everything it sets and leaves the rest to
     /// the layers before it. Every setting section (tool outputs, voice, clients, security, tools, ...) is combined member by

@@ -25,6 +25,17 @@ public class AgentConfig
 
     internal AgentConfig MemberwiseCopy() => (AgentConfig)MemberwiseClone();
 
+    /// <summary>The setting sections declared by libraries outside core, by section name. See <see cref="AgentSettingsSections"/>.</summary>
+    internal SettingsEntries ExtensionSettings { get; set; } = SettingsEntries.Empty;
+
+    /// <summary>The JSON view of <see cref="ExtensionSettings"/>: a member no core property maps is read by the section of that name.</summary>
+    [JsonExtensionData, JsonInclude]
+    internal ExtensionSettingsJson ExtensionSettingsWire
+    {
+        get => new(() => ExtensionSettings, entries => ExtensionSettings = entries, run: false);
+        set { }
+    }
+
     /// <summary>
     /// Returns an independent copy of this definition that can leave the process: be written to an agent
     /// store, a file, or an HTTP response.

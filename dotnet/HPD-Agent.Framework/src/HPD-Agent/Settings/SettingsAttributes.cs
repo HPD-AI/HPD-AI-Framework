@@ -34,6 +34,15 @@ public sealed class AgentConfigAttribute : Attribute
     /// root of their path, so an unknown member reports <c>toolOutputs.enable</c> and not a generic root. Defaults to <c>settings</c>.
     /// </summary>
     public string? Section { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether this record is a section of the agent definition and of every run, declared in a library outside core. The library's
+    /// source generator then writes <c>config.Browser</c> and <c>config.WithBrowser(...)</c> on <see cref="AgentConfig"/> (and the same on
+    /// <see cref="AgentRunConfig"/> when a member carries <see cref="RunConfigAttribute"/>) and registers the section, so JSON such as
+    /// <c>{ "browser": { "headless": true } }</c> is read and written beside the core sections. Requires <see cref="Section"/>, a camelCase name unique
+    /// across every loaded library. Leave it false for a record a harness or middleware takes as its configuration, and for nested groups.
+    /// </summary>
+    public bool AgentSection { get; set; }
 }
 
 /// <summary>Marks a member of an <see cref="AgentConfigAttribute"/> record that a run may change. A member without it is definition-only.</summary>
