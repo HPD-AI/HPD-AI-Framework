@@ -246,6 +246,27 @@ public sealed record WorkflowApprovalResponseEvent : AgentWorkflowEvent, IAgentR
     public new EventKind Kind { get; init; } = EventKind.Control;
 }
 
+/// <summary>
+/// A workflow node's approval gate passed without asking anyone, because the node auto-approves its output. It is
+/// the record that nobody was asked; a gate that asks emits <see cref="WorkflowApprovalRequestedEvent"/> instead.
+/// </summary>
+[DurableEvent(Required = true)]
+[EventType("WORKFLOW_APPROVAL_AUTO_APPROVED")]
+public sealed record WorkflowApprovalAutoApprovedEvent : AgentWorkflowEvent
+{
+    public required string WorkflowName { get; init; }
+
+    /// <summary>The node whose output passed the gate.</summary>
+    public required string AgentId { get; init; }
+
+    /// <summary>The message the gate would have asked.</summary>
+    public required string Message { get; init; }
+
+    public string? Description { get; init; }
+
+    public new EventKind Kind { get; init; } = EventKind.Control;
+}
+
 /// <summary>Event emitted when a workflow approval request times out.</summary>
 [DurableEvent(Required = true)]
 [EventType("WORKFLOW_APPROVAL_TIMED_OUT")]

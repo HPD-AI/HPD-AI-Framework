@@ -83,6 +83,21 @@ public sealed record NodeApprovalRequestEvent : GraphEvent, IGraphRequestEvent
 }
 
 /// <summary>
+/// A node's approval gate passed without asking anyone, because the approval auto-approves
+/// (<see cref="HPD.Graph.Abstractions.Execution.NodeApproval.AutoApprove"/>).
+/// </summary>
+public sealed record NodeAutoApprovedEvent : GraphEvent
+{
+    /// <summary>The node whose outputs passed the gate.</summary>
+    public required string NodeId { get; init; }
+
+    /// <summary>The message the approval would have asked.</summary>
+    public required string Message { get; init; }
+
+    public string? Description { get; init; }
+}
+
+/// <summary>
 /// Response to node approval request.
 /// Sent by external handler back to waiting node.
 /// </summary>

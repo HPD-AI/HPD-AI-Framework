@@ -486,6 +486,33 @@ public sealed class WorkflowRunSettingsTests
         Assert.Contains("Be formal.", call.Instructions);
     }
 
+    // The node's gate is the workflow's own setting, written beside the node, not in its run config.
+    [Fact]
+    public async Task AFileCanAutoApproveTheNodesGate()
+    {
+        var asked = new ConcurrentQueue<WorkflowApprovalRequestedEvent>();
+        await using var runtime = await Builder(("writer", ContentClient.Text("report")))
+            .AddWorkflow("one", File("""
+                graphId: one
+                name: one
+                start: [write]
+                nodes:
+                  write:
+                    agentId: writer
+                    approval: { message: Ship it?, autoApprove: true }
+                """))
+            .BuildAsync();
+        using var subscription = runtime.Subscribe<WorkflowApprovalRequestedEvent>(asked.Enqueue);
+        var passed = new TaskCompletionSource<WorkflowApprovalAutoApprovedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var passes = runtime.Subscribe<WorkflowApprovalAutoApprovedEvent>(evt => passed.TrySetResult(evt));
+
+        var result = await runtime.RunWorkflowAsync("one", "go").Completion.WaitAsync(Wait);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Empty(asked);
+        Assert.Equal("Ship it?", (await passed.Task.WaitAsync(Wait)).Message);
+    }
+
     [Fact]
     public async Task AFileSetsAnythingARunConfigHas()
     {

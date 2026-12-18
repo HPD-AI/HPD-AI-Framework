@@ -180,14 +180,18 @@ public sealed class AgentNodeSettings
 
     /// <summary>
     /// Needs an approval before the workflow uses the agent's answer. The same as HPD-Graph's
-    /// <see cref="NodeBuilder.RequiresApproval(NodeApproval)"/>.
+    /// <see cref="NodeBuilder.RequiresApproval(NodeApproval)"/>. This is the node's gate, asked after the agent has run;
+    /// it is separate from the agent's own tool permissions, which the agent's settings decide. With
+    /// <paramref name="autoApprove"/> the gate passes without asking anyone and a <c>WorkflowApprovalAutoApprovedEvent</c>
+    /// records it; <paramref name="timeout"/> and <paramref name="onTimeout"/> then do not apply.
     /// </summary>
     public AgentNodeSettings RequiresApproval(
         string message = NodeApproval.DefaultMessage,
         TimeSpan? timeout = null,
         ApprovalTimeoutAction onTimeout = ApprovalTimeoutAction.Fail,
         Expression? when = null,
-        string? description = null)
+        string? description = null,
+        bool autoApprove = false)
     {
         Approval = new NodeApproval
         {
@@ -195,7 +199,8 @@ public sealed class AgentNodeSettings
             Timeout = timeout,
             OnTimeout = onTimeout,
             When = when,
-            Description = description
+            Description = description,
+            AutoApprove = autoApprove
         };
         return this;
     }

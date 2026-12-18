@@ -110,6 +110,7 @@ HPD.Agent.Voice.CallTransferredEvent
 HPD.Agent.Voice.SpeechOutputArtifactCapturedEvent
 HPD.Agent.Workflows.WorkflowAgentCompletedEvent
 HPD.Agent.Workflows.WorkflowAgentStartedEvent
+HPD.Agent.Workflows.WorkflowApprovalAutoApprovedEvent
 HPD.Agent.Workflows.WorkflowApprovalRequestedEvent
 HPD.Agent.Workflows.WorkflowApprovalResponseEvent
 HPD.Agent.Workflows.WorkflowApprovalTimedOutEvent

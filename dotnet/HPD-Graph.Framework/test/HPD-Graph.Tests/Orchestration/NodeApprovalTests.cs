@@ -1,6 +1,7 @@
 using HPD.Graph.Tests.Helpers;
 using HPD.Graph.Abstractions.Expressions;
 using FluentAssertions;
+using HPD.Events;
 using HPD.Events.Core;
 using HPD.Graph.Abstractions.Events;
 using HPD.Graph.Abstractions.Execution;
@@ -100,6 +101,78 @@ public class NodeApprovalTests
 
         approver.Asked.Should().BeEmpty();
         ran.Should().Equal("draft", "publish");
+    }
+
+    [Fact]
+    public async Task AnAutoApprovingGate_PassesWithoutAskingAndReportsThePass()
+    {
+        var approver = Answers(false);
+        var ran = new List<string>();
+        var services = new ServiceCollection()
+            .AddSingleton<IGraphNodeHandler<GraphContext>>(new Step("draft", ran))
+            .AddSingleton<IGraphNodeHandler<GraphContext>>(new Step("publish", ran))
+            .AddSingleton<INodeApprover>(approver)
+            .BuildServiceProvider();
+        var graph = new GraphBuilder()
+            .WithName("approval")
+            .AddHandlerNode("draft", "draft", "draft", node => node.RequiresApproval("Publish?", autoApprove: true))
+            .AddHandlerNode("publish", "publish", "publish")
+            .Start("draft")
+            .From("draft").To("publish").Done()
+            .Build();
+        using var coordinator = new EventCoordinator();
+        var inbox = coordinator.CreateInbox<NodeAutoApprovedEvent>(new EventInboxOptions());
+        var context = new GraphContext("run", graph, services) { EventCoordinator = coordinator };
+
+        await new GraphOrchestrator<GraphContext>(services).ExecuteAsync(context);
+
+        approver.Asked.Should().BeEmpty();
+        ran.Should().Equal("draft", "publish");
+        inbox.Reader.TryRead(out var passed).Should().BeTrue();
+        passed!.NodeId.Should().Be("draft");
+        passed.Message.Should().Be("Publish?");
+    }
+
+    [Fact]
+    public async Task AnAutoApprovingGate_StillHonoursItsCondition()
+    {
+        var approver = Answers(false);
+
+        var (ran, _) = await Run(node => node.RequiresApproval(
+            when: Expr.Op("equals", Expr.P("text"), Expr.V("something else")), autoApprove: true), approver);
+
+        approver.Asked.Should().BeEmpty();
+        ran.Should().Equal("draft", "publish");
+    }
+
+    [Fact]
+    public void AnAutoApprovingGate_HasNoTimeout()
+    {
+        var graph = new GraphBuilder()
+            .WithName("approval")
+            .AddHandlerNode("draft", "draft", "draft",
+                node => node.RequiresApproval(timeout: TimeSpan.FromSeconds(1), autoApprove: true))
+            .Start("draft")
+            .Build();
+
+        GraphValidator.Validate(graph).Errors.Should().Contain(error => error.Code == "APPROVAL_AUTO_WITH_TIMEOUT");
+    }
+
+    [Fact]
+    public void AutoApproval_SurvivesTheSavedConfig()
+    {
+        var graph = new GraphBuilder()
+            .WithName("approval")
+            .AddHandlerNode("draft", "draft", "draft", node => node.RequiresApproval("Publish?", autoApprove: true))
+            .Start("draft")
+            .Build();
+
+        var json = System.Text.Json.JsonSerializer.Serialize(
+            new HPD.Graph.Core.Config.GraphConfigExporter().Export(graph), GraphJsonUtilities.DefaultOptions);
+        json.Should().Contain("\"autoApprove\":true");
+        var reloaded = new HPD.Graph.Core.Config.GraphConfigCompiler().Compile(
+            System.Text.Json.JsonSerializer.Deserialize<HPD.Graph.Abstractions.Config.GraphConfig>(json, GraphJsonUtilities.DefaultOptions)!);
+        reloaded.Nodes.Single(node => node.Id == "draft").Approval!.AutoApprove.Should().BeTrue();
     }
 
     [Fact]

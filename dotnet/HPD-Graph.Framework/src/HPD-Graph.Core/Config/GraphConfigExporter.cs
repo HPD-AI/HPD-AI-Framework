@@ -67,7 +67,8 @@ public sealed class GraphConfigExporter
                     Description = approval.Description,
                     When = approval.When,
                     Timeout = approval.Timeout,
-                    OnTimeout = approval.OnTimeout
+                    OnTimeout = approval.OnTimeout,
+                    AutoApprove = approval.AutoApprove
                 }
                 : null,
             MaxExecutions = node.MaxExecutions,

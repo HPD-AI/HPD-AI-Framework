@@ -136,7 +136,8 @@ public sealed class GraphConfigCompiler
                     Description = approval.Description,
                     When = CompileExpression(approval.When, limits, $"the approval condition of node '{config.Id}'"),
                     Timeout = approval.Timeout,
-                    OnTimeout = approval.OnTimeout
+                    OnTimeout = approval.OnTimeout,
+                    AutoApprove = approval.AutoApprove
                 }
                 : null,
             MaxExecutions = config.MaxExecutions,

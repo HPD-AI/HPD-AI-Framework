@@ -1029,6 +1029,19 @@ public partial class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         if (!applies)
             return result;
 
+        // A gate that passes by itself asks nobody and waits for nothing, so there is nothing to journal or resume;
+        // the pass is reported so that it is visible.
+        if (approval.AutoApprove)
+        {
+            Emit(context, new Abstractions.Events.NodeAutoApprovedEvent
+            {
+                NodeId = node.Id,
+                Message = approval.Message,
+                Description = approval.Description
+            });
+            return result;
+        }
+
         // The node has run. What it produced is journaled before anyone is asked, so that an execution resumed while
         // waiting asks again without running it again, and an answer recorded meanwhile is not asked for at all.
         var nodeRun = NodeRunOf(context);

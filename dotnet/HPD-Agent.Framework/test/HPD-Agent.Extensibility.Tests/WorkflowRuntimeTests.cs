@@ -377,6 +377,50 @@ public sealed class WorkflowRuntimeTests
         }
     }
 
+    // The node's gate passes by itself; nobody is asked and the pass is recorded as an event on the run's root thread.
+    [Fact]
+    public async Task AnAutoApprovingGate_AsksNobody_AndRecordsThePass()
+    {
+        var (runtime, sender) = await Publisher(AgentWorkflow.Create("publish")
+            .AddAgent("write", "writer", node => node.RequiresApproval("Publish this?", autoApprove: true))
+            .AddAgent("send", "sender")
+            .Start("write")
+            .From("write").To("send").Done());
+        await using var disposal = runtime;
+        var asked = new ConcurrentQueue<WorkflowApprovalRequestedEvent>();
+        using var requests = runtime.Subscribe<WorkflowApprovalRequestedEvent>(asked.Enqueue);
+        var passed = new TaskCompletionSource<WorkflowApprovalAutoApprovedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var passes = runtime.Subscribe<WorkflowApprovalAutoApprovedEvent>(evt => passed.TrySetResult(evt));
+
+        var run = runtime.RunWorkflowAsync("publish", "go");
+        var start = await run.Started.WaitAsync(Wait);
+        var result = await run.Completion.WaitAsync(Wait);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal("sent", result.Output);
+        Assert.Empty(asked);
+        var evt = await passed.Task.WaitAsync(Wait);
+        Assert.Equal("write", evt.AgentId);
+        Assert.Equal("Publish this?", evt.Message);
+        Assert.Equal("publish", evt.WorkflowName);
+        Assert.Equal(start.RootThreadId, evt.ThreadId);
+        Assert.Single(sender.Calls);
+    }
+
+    [Fact]
+    public async Task AnAutoApprovingGate_WithATimeout_IsRefused()
+    {
+        var workflow = AgentWorkflow.Create("publish")
+            .AddAgent("write", "writer", node => node.RequiresApproval(timeout: TimeSpan.FromSeconds(1), autoApprove: true))
+            .Start("write");
+
+        var error = await Assert.ThrowsAsync<WorkflowInvalidException>(async () => await Builder()
+            .AddAgent("writer", Agent("writer", Says("the draft")), isDefault: true)
+            .AddWorkflow("publish", workflow)
+            .BuildAsync());
+        Assert.Contains("an approval that passes by itself", error.Message);
+    }
+
     [Fact]
     public async Task AnUnansweredApproval_FailsOrApprovesAsChosen()
     {

@@ -137,4 +137,6 @@ public sealed record NodeApprovalConfig
     public Expression? When { get; init; }
     public TimeSpan? Timeout { get; init; }
     public HPD.Graph.Abstractions.Execution.ApprovalTimeoutAction OnTimeout { get; init; }
+    /// <summary>See <see cref="HPD.Graph.Abstractions.Execution.NodeApproval.AutoApprove"/>.</summary>
+    public bool AutoApprove { get; init; }
 }

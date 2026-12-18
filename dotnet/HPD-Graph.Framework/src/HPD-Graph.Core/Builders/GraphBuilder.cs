@@ -941,14 +941,16 @@ public class NodeBuilder
         TimeSpan? timeout = null,
         Abstractions.Execution.ApprovalTimeoutAction onTimeout = Abstractions.Execution.ApprovalTimeoutAction.Fail,
         Expression? when = null,
-        string? description = null) =>
+        string? description = null,
+        bool autoApprove = false) =>
         RequiresApproval(new Abstractions.Execution.NodeApproval
         {
             Message = message,
             Timeout = timeout,
             OnTimeout = onTimeout,
             When = when,
-            Description = description
+            Description = description,
+            AutoApprove = autoApprove
         });
 
     /// <summary>

@@ -24,6 +24,13 @@ public sealed record NodeApproval
 
     /// <summary>What an unanswered approval counts as.</summary>
     public ApprovalTimeoutAction OnTimeout { get; init; }
+
+    /// <summary>
+    /// Passes the gate without asking anyone. When the approval applies (<see cref="When"/> holds or is absent) the graph
+    /// uses the node's outputs as approved and reports a <see cref="Events.NodeAutoApprovedEvent"/>, so that the pass is
+    /// visible. Nothing is asked, so a <see cref="Timeout"/> or <see cref="ApprovalTimeoutAction.Approve"/> does not go with it.
+    /// </summary>
+    public bool AutoApprove { get; init; }
 }
 
 public enum ApprovalTimeoutAction

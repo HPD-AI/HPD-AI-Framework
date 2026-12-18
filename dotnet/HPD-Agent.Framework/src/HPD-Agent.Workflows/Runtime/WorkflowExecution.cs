@@ -655,6 +655,14 @@ internal sealed class WorkflowExecution(
                     Duration = ended.Duration,
                     Labels = LabelsOf(ended.NodeId)
                 },
+            NodeAutoApprovedEvent approved => new WorkflowApprovalAutoApprovedEvent
+            {
+                WorkflowName = workflow.Id,
+                AgentId = Of(approved.NodeId).Path,
+                Message = approved.Message,
+                Description = approved.Description,
+                Labels = LabelsOf(approved.NodeId)
+            },
             EdgeTraversedEvent edge when !IsEndpoint(edge.FromNodeId) && !IsEndpoint(edge.ToNodeId) =>
                 new WorkflowEdgeTraversedEvent
                 {

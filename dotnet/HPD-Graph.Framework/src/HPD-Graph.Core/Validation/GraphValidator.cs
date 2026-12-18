@@ -404,6 +404,8 @@ public static class GraphValidator
                 Report("APPROVAL_WITH_FALLBACK", "approval cannot be combined with a fallback node.");
             if (approval.Timeout is { } timeout && timeout <= TimeSpan.Zero)
                 Report("APPROVAL_TIMEOUT", "the approval timeout must be positive; leave it out to wait.");
+            if (approval.AutoApprove && (approval.Timeout is not null || approval.OnTimeout != Abstractions.Execution.ApprovalTimeoutAction.Fail))
+                Report("APPROVAL_AUTO_WITH_TIMEOUT", "an approval that passes by itself asks nobody, so it has no timeout.");
             foreach (var issue in ExpressionIssues(approval.When, graph.ExpressionLimits))
                 Report($"EXPRESSION_{issue.CodeName.ToUpperInvariant()}", $"the approval condition: {issue}");
 
