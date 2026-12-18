@@ -29,8 +29,33 @@ internal static class NodeRunConfigs
     // By node id; the empty id is the configuration for every node.
     private static readonly ConditionalWeakTable<GraphBuilder, Dictionary<string, NodeCode>> Built = new();
 
+    /// <summary>The error code of a workflow-wide run config that carries the security section.</summary>
+    public const string SectionNotWorkflowSettable = "override_section_not_workflow_settable";
+
+    /// <summary>
+    /// Refuses a run config that is shared by every node of a workflow (the workflow's own, or an entry for all nodes) when it
+    /// carries the <c>security</c> section or a reset of it. A node's permissions belong to its agent: only a config for one
+    /// known node may set them.
+    /// </summary>
+    /// <param name="where">Where the config was found, used as the error path.</param>
+    public static void RefuseSecurity(AgentRunConfig config, string where)
+    {
+        if (config.Security is null && !(config.Resets ?? []).Any(IsSecurityPointer))
+            return;
+        throw Settings.Error(
+            SectionNotWorkflowSettable,
+            where + ".security",
+            $"{where}: a run config for every node of a workflow cannot set 'security'; a node's permissions are its agent's own. " +
+            "Set it in the run config of one node instead.");
+    }
+
+    private static bool IsSecurityPointer(string pointer) =>
+        pointer == "/security" || pointer.StartsWith("/security/", StringComparison.Ordinal);
+
     public static JsonNode Keep(GraphBuilder builder, string nodeId, AgentRunConfig config)
     {
+        if (nodeId.Length == 0)
+            RefuseSecurity(config, "workflow.run");
         var kept = AgentRunConfig.Layer(config);
         var nodes = Built.GetOrCreateValue(builder);
         nodes[nodeId] = (nodes.GetValueOrDefault(nodeId) ?? new NodeCode()) with { Run = kept };

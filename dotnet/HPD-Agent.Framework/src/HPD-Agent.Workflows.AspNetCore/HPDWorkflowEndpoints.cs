@@ -211,6 +211,10 @@ public static class HPDWorkflowEndpointRouteBuilderExtensions
         {
             return Results.Problem(exception.Message, statusCode: StatusCodes.Status404NotFound);
         }
+        catch (AgentRunConfigurationException exception)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { [exception.Code] = [exception.Message] });
+        }
         catch (Exception exception) when (exception is JsonException or ArgumentException)
         {
             return Results.Problem(exception.Message, statusCode: StatusCodes.Status400BadRequest);

@@ -59,6 +59,8 @@ internal static class RunConfigData
                 entry.Workflow = WorkflowSelector.Registered(workflow);
             if (item["node"]?.GetValue<string>() is { } target)
                 entry.Target = WorkflowTarget.Node(target);
+            else
+                NodeRunConfigs.RefuseSecurity(entry, "run");
             if (item["subAgents"] is JsonArray subAgents)
             {
                 entry.SubAgents = subAgents

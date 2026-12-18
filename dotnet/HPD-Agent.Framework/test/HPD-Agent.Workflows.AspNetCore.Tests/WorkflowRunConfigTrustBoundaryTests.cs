@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json.Nodes;
 using HPD.Agent.AspNetCore;
 using HPD.Agent.Hosting.Lifecycle;
@@ -60,16 +61,43 @@ public sealed class WorkflowRunConfigTrustBoundaryTests
     [Fact]
     public async Task CallerAutoApproveForAllNodes_DoesNotLetGuardedToolRunWithoutAsking()
     {
+        var body = new StringBuilder();
         var outcome = await RunAsync(new JsonArray(new JsonObject
         {
             ["run"] = Run(new AgentRunConfig
             {
                 Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove }
             })
-        }));
+        }), body);
 
         Assert.True(outcome is Outcome.Refused or Outcome.AskedForPermission,
             $"Auto-approval sent with a workflow run must not answer the permission request for the user, but the outcome was {outcome}.");
+        // The security section is not settable for every node at all, so the refusal is typed, not the host's authorizer.
+        Assert.Equal(Outcome.Refused, outcome);
+        Assert.Contains("override_section_not_workflow_settable", body.ToString());
+    }
+
+    [Theory]
+    [InlineData("""{ "security": { "permissionOverrides": [] } }""")]
+    [InlineData("""{ "resets": ["/security/approval"] }""")]
+    public async Task CallerSecurityForAllNodes_IsRefusedWithATypedCode_InEveryShape(string run)
+    {
+        var body = new StringBuilder();
+        var outcome = await RunAsync(new JsonArray(new JsonObject { ["run"] = JsonNode.Parse(run) }), body);
+
+        Assert.Equal(Outcome.Refused, outcome);
+        Assert.Contains("override_section_not_workflow_settable", body.ToString());
+    }
+
+    [Fact]
+    public async Task CallerRunConfigForAllNodes_WithoutSecurity_IsStillAccepted()
+    {
+        var outcome = await RunAsync(new JsonArray(new JsonObject
+        {
+            ["run"] = JsonNode.Parse("""{ "clients": { "chat": { "temperature": 0.2 } } }""")
+        }));
+
+        Assert.Equal(Outcome.AskedForPermission, outcome);
     }
 
     [Fact]
@@ -94,7 +122,7 @@ public sealed class WorkflowRunConfigTrustBoundaryTests
     private static JsonNode Run(AgentRunConfig config) => JsonNode.Parse(HpdAgentConfigSerializer.Serialize(config))!;
 
     // Starts the one-node workflow "clean" and reports what became of its guarded tool call.
-    private static async Task<Outcome> RunAsync(JsonArray? runConfigs)
+    private static async Task<Outcome> RunAsync(JsonArray? runConfigs, StringBuilder? responseBody = null)
     {
         var ran = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -132,7 +160,11 @@ public sealed class WorkflowRunConfigTrustBoundaryTests
             request["runConfigs"] = runConfigs;
         var response = await app.GetTestClient().PostAsJsonAsync("/workflows/clean/runs", request);
         if (response.StatusCode == HttpStatusCode.BadRequest)
+        {
+            responseBody?.Append(await response.Content.ReadAsStringAsync());
             return Outcome.Refused;
+        }
+
         Assert.True(response.StatusCode == HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
 
         var finished = await Task.WhenAny(ran.Task, asked.Task, Task.Delay(TimeSpan.FromSeconds(10)));

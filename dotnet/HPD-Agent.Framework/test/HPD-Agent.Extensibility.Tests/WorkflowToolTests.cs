@@ -279,10 +279,20 @@ public sealed class WorkflowToolTests
         using var subscription = runtime.Subscribe<PermissionRequestEvent>(
             caller, AgentEventHierarchy.ThreadAndDescendants, asked.Enqueue);
 
-        var turn = await Ask(runtime, sessionId, new WorkflowRunConfig
-        {
-            Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove }
-        });
+        // Security is set per node, never for every node: each nested workflow's two agents are named.
+        var turn = await Ask(
+            runtime,
+            sessionId,
+            new WorkflowRunConfig
+            {
+                Target = WorkflowTarget.Node("research"),
+                Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove }
+            },
+            new WorkflowRunConfig
+            {
+                Target = WorkflowTarget.Node("write"),
+                Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove }
+            });
 
         Assert.Equal("done", turn.Text);
         Assert.Empty(asked);
@@ -369,7 +379,7 @@ public sealed class WorkflowToolTests
         var sessionId = (await runtime.CreateSessionAsync()).SessionId;
 
         WorkflowRunConfig[] approve =
-            [new WorkflowRunConfig { Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove } }];
+            [new WorkflowRunConfig { Target = WorkflowTarget.Node("work"), Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove } }];
 
         var first = runtime.RunWorkflowAsync("outer", "one", sessionId, approve);
         var second = runtime.RunWorkflowAsync("outer", "two", sessionId, approve);

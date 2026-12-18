@@ -95,6 +95,18 @@ internal static class WorkflowCompiler
         var (threads, written, writtenSubAgents) = ReadSettings(graph.Config, errors);
         var run = runs?.GetValueOrDefault(string.Empty)?.Run ??
             (written is { } shared ? NodeRunConfigs.Read("Workflow", shared, context, errors) : null);
+        if (run is not null)
+        {
+            try
+            {
+                NodeRunConfigs.RefuseSecurity(run, "Workflow run");
+            }
+            catch (AgentRunConfigurationException refused)
+            {
+                errors.Add($"{refused.Code}: {refused.Message}");
+            }
+        }
+
         var subAgentRuns = runs?.GetValueOrDefault(string.Empty)?.SubAgents ??
             (writtenSubAgents is { } list ? NodeRunConfigs.ReadSubAgents("Workflow", list, context, errors) : null);
         var agents = new Dictionary<string, WorkflowNodePlan>(StringComparer.Ordinal);

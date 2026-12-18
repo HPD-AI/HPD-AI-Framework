@@ -176,11 +176,11 @@ public sealed class WorkflowRunSettingsTests
         var definitionPermission = new HPD.Agent.Permissions.PermissionOverride(new(FunctionName: "write"), true);
         using var json = System.Text.Json.JsonDocument.Parse($$"""
             [
-              { "run": { "security": { "permissionOverrides": [
+              { "node": "write", "run": { "security": { "permissionOverrides": [
                 { "selector": { "functionName": "write" }, "requiresPermission": true },
                 { "selector": { "functionName": "publish" }, "requiresPermission": true }
               ] } } },
-              { "node": "write", "run": { "security": {{security}} } }
+              { "workflow": "report", "node": "write", "run": { "security": {{security}} } }
             ]
             """);
         await using var runtime = await Builder(
@@ -218,10 +218,10 @@ public sealed class WorkflowRunSettingsTests
     {
         using var json = System.Text.Json.JsonDocument.Parse($$"""
             [
-              { "run": { "security": { "permissionOverrides": [
+              { "node": "write", "run": { "security": { "permissionOverrides": [
                 { "selector": { "functionName": "write" }, "requiresPermission": true }
               ] } } },
-              { "node": "write", "run": { "security": {{security}} } }
+              { "workflow": "report", "node": "write", "run": { "security": {{security}} } }
             ]
             """);
         await using var runtime = await Builder(
@@ -274,7 +274,7 @@ public sealed class WorkflowRunSettingsTests
     }
 
     [Fact]
-    public async Task SecurityComesFromCode_AndANodeCanRestoreTheDefault()
+    public async Task SecurityComesFromCode_AndEachNodeSetsItsOwn()
     {
         var probe = new SettingsProbe();
         await using var runtime = await Builder(
@@ -284,11 +284,11 @@ public sealed class WorkflowRunSettingsTests
 
         var result = await runtime.RunWorkflowAsync("report", "go", runConfigs:
             [
+                new WorkflowRunConfig { AllowUserQuestions = false, RuntimeMiddleware = [probe] },
                 new WorkflowRunConfig
                 {
-                    Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove },
-                    AllowUserQuestions = false,
-                    RuntimeMiddleware = [probe]
+                    Target = WorkflowTarget.Node("research"),
+                    Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove }
                 },
                 new WorkflowRunConfig
                 {
@@ -302,6 +302,99 @@ public sealed class WorkflowRunSettingsTests
         Assert.Equal(AgentApprovalPolicy.AutoApprove, turns[0].RunConfig.Security!.Approval);
         Assert.Equal(AgentApprovalPolicy.ReviewProtectedActions, turns[1].RunConfig.Security!.Approval);
         Assert.All(turns, turn => Assert.False(turn.RunConfig.AllowUserQuestions));
+    }
+
+    private static readonly AgentSecuritySettings AutoApprove = new() { Approval = AgentApprovalPolicy.AutoApprove };
+
+    // A config for every node cannot carry security, whichever workflow it names: a node's permissions are its agent's own.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnEntryForEveryNode_ThatSetsSecurity_IsRefusedWithATypedCode(bool named)
+    {
+        await using var runtime = await Builder(
+                ("researcher", ContentClient.Text("facts")), ("writer", ContentClient.Text("report")))
+            .AddWorkflow("report", Chain())
+            .BuildAsync();
+        var entry = new WorkflowRunConfig { Security = AutoApprove };
+        if (named)
+            entry.Workflow = WorkflowSelector.Registered("report");
+
+        var refused = Assert.Throws<AgentRunConfigurationException>(() => runtime.RunWorkflowAsync("report", "go", runConfigs: [entry]));
+        Assert.Equal("override_section_not_workflow_settable", refused.Code);
+        Assert.Equal("run.security", refused.Path);
+        await Assert.ThrowsAsync<AgentRunConfigurationException>(async () => await runtime.QueueWorkflowAsync(
+            "report", "go", new WorkflowQueueOptions { RunConfigs = [entry] }));
+    }
+
+    [Fact]
+    public async Task AnEntryForEveryNode_ThatResetsSecurity_IsRefused()
+    {
+        await using var runtime = await Builder(
+                ("researcher", ContentClient.Text("facts")), ("writer", ContentClient.Text("report")))
+            .AddWorkflow("report", Chain())
+            .BuildAsync();
+
+        var refused = Assert.Throws<AgentRunConfigurationException>(() => runtime.RunWorkflowAsync("report", "go",
+            runConfigs: [new WorkflowRunConfig { Resets = ["/security/sandbox/escape"] }]));
+        Assert.Equal("override_section_not_workflow_settable", refused.Code);
+    }
+
+    [Theory]
+    [InlineData("""[{ "run": { "security": { "approval": "autoApprove" } } }]""")]
+    [InlineData("""[{ "workflow": "report", "run": { "security": { "permissionOverrides": [] } } }]""")]
+    [InlineData("""[{ "run": { "resets": ["/security/approval"] } }]""")]
+    public void TheJsonReadPath_RefusesSecurityForEveryNode_WithTheSameCode(string json)
+    {
+        var refused = Assert.Throws<AgentRunConfigurationException>(
+            () => WorkflowRunConfig.Read(System.Text.Json.JsonDocument.Parse(json).RootElement));
+        Assert.Equal("override_section_not_workflow_settable", refused.Code);
+    }
+
+    [Fact]
+    public void TheJsonReadPath_AcceptsSecurityForOneNode_AndEveryNodeStillTakesOtherSections()
+    {
+        var read = WorkflowRunConfig.Read(System.Text.Json.JsonDocument.Parse("""
+            [
+              { "run": { "clients": { "chat": { "temperature": 0.2 } } } },
+              { "node": "write", "run": { "security": { "approval": "autoApprove" } } },
+              { "workflow": "report", "node": "write", "run": { "security": { "approval": "autoApprove" } } }
+            ]
+            """).RootElement);
+
+        Assert.Equal(3, read.Count);
+        Assert.Null(read[0].Security);
+        Assert.Equal(AgentApprovalPolicy.AutoApprove, read[1].Security!.Approval);
+        Assert.Equal("report", read[2].Workflow.Id);
+    }
+
+    [Fact]
+    public void TheWorkflowsSharedRunConfig_CannotSetSecurity_InCode()
+    {
+        var refused = Assert.Throws<AgentRunConfigurationException>(() => Chain().WithRunConfig(new AgentRunConfig { Security = AutoApprove }));
+        Assert.Equal("override_section_not_workflow_settable", refused.Code);
+        Assert.Equal("workflow.run.security", refused.Path);
+        Assert.Throws<AgentRunConfigurationException>(() => Chain().WithRunConfig(new AgentRunConfig { Resets = ["/security/approval"] }));
+        _ = Chain(node => node.WithRunConfig(new AgentRunConfig { Security = AutoApprove }));
+    }
+
+    [Fact]
+    public async Task TheWorkflowsSharedRunConfig_CannotSetSecurity_InAFile()
+    {
+        var error = await Assert.ThrowsAsync<WorkflowInvalidException>(async () => await Builder(("writer", ContentClient.Text("x")))
+            .AddWorkflow("one", File("""
+                graphId: one
+                name: one
+                start: [write]
+                config:
+                  run: { security: { approval: autoApprove } }
+                nodes:
+                  write:
+                    agentId: writer
+                """))
+            .BuildAsync());
+
+        Assert.Contains("override_section_not_workflow_settable", error.Message);
     }
 
     [Fact]

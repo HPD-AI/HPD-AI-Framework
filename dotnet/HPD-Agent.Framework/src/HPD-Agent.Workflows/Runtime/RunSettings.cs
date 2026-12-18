@@ -75,7 +75,10 @@ public sealed record WorkflowSelector
 /// Settings stack, and the later one wins: the agent's definition, the workflow's settings for all nodes, the node's
 /// settings, then the entries: for all workflows and all nodes, for all workflows and the node, for the workflow and
 /// all nodes, and for the workflow and the node. See <see cref="AgentRunConfig.Layer"/> for how two layers combine.
-/// Workflow run entries preserve an existing sandbox denial and accumulate tool permission overrides.
+/// A config for every node (<see cref="WorkflowTarget.All"/>), like the workflow's own shared run config, cannot set the
+/// <c>security</c> section or reset it: a node's tool permissions are its agent's own, and are refused with
+/// <c>override_section_not_workflow_settable</c>. A config for one node (<see cref="WorkflowTarget.Node"/>) may set it, and
+/// layers over the agent's own security as in any run.
 /// The caller's own run settings do not reach a workflow's agents; only these entries do.
 /// </remarks>
 public sealed class WorkflowRunConfig : AgentRunConfig, IAgentFeatureRunConfig
@@ -135,6 +138,8 @@ internal sealed record WorkflowRunSettings(
         {
             if (entry.Workflow.Id is { } id && !registered.Contains(id))
                 throw new ArgumentException($"A run config names workflow '{id}', which is not registered.");
+            if (entry.Target.NodeId is null)
+                NodeRunConfigs.RefuseSecurity(entry, "run");
             var named = entry.Workflow != WorkflowSelector.All;
             if (named && !selectors.Contains(entry.Workflow))
                 continue;
@@ -175,8 +180,8 @@ internal sealed record WorkflowRunSettings(
         AgentRunConfig? node,
         IReadOnlyList<NodeRunSettings> entries)
     {
-        // The security section is layered like every other: an entry's approval policy wins, but it can never lift a sandbox denial
-        // or drop the permission decisions beneath it (the entry must state them again), or the layering is refused.
+        // Only a config for one node carries the security section, so its layering with the agent's own never meets a shared list.
+        // An entry's approval policy wins, but it can never lift a sandbox denial or drop the permission decisions beneath it.
         var overrides = AgentRunConfig.Layer([.. entries.Select(entry => entry.Config)]);
         var config = AgentRunConfig.Layer(workflow, node, overrides);
         return config;
