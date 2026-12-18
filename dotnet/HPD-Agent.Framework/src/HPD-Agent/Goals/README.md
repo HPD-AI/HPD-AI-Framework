@@ -39,8 +39,8 @@ The model proposes success with evidence; policy accepts it only after successfu
 closure. `remainingWork` records admitted unfinished or unverified work and prevents success.
 The default blocker policy requires three matching reports in distinct consecutive executions.
 
-`AgentRunConfig.Goals` contains nullable tool access and policy-key overrides, independently
-inherited from the agent defaults. `ReadOnly` exposes only `get` and rejects forged mutations;
+`AgentRunConfig.Goals` is the same `GoalSettings` type as the agent's: tool access and policy keys a run
+leaves unset keep the agent's value. A run may only narrow `ToolAccess`. `ReadOnly` exposes only `get` and rejects forged mutations;
 `Hidden` removes the function. Policy implementations live in keyed dependency-injection
 services, not serialized configuration. Continuations capture the submitting execution's
 run configuration; restored work uses the current runtime configuration. Provider settings

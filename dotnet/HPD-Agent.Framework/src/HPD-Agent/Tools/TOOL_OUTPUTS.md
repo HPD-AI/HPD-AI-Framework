@@ -98,7 +98,7 @@ var config = new AgentConfig
 };
 ```
 
-`AgentRunConfig.ToolOutputs` and subagent policies use nullable overrides.
+`AgentRunConfig.ToolOutputs` is the same `ToolOutputSettings` type: a member the run leaves unset keeps the agent's value, and subagent defaults carry it.
 `Enabled` controls new projection only. `ContentRetrievalEnabled` independently
 controls access to existing and new references.
 

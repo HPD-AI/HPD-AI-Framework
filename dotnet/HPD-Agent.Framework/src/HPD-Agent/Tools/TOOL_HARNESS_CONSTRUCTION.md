@@ -151,7 +151,7 @@ var runConfig = new AgentRunConfig();
 
 runConfig.Harnesses
     .For<SearchHarness>()
-    .Override(new SearchSettingsOverrides
+    .Override(new SearchSettings
     {
         MaxResults = 5
     });
@@ -161,14 +161,18 @@ var result = await runtime.RunAsync(
     runConfig: runConfig);
 ```
 
-Omitted fields preserve their resolved value. Nested settings merge. Arrays and
-dictionaries replace the complete collection. A reset restores the library
-default:
+The run uses the same `SearchSettings` record as the agent. A member the run
+leaves unset keeps its resolved value, and only the members the run sets are
+written to its JSON. Nested groups layer member by member. A list follows the
+member's `[RunConfig]` rule: `Replace` swaps the list, `Narrow` must keep every
+lower item, `Subset` must stay inside the lower list. A run that sets a member
+without `[RunConfig]` is refused with `override_not_overridable` and the
+member's path. A reset returns a member to the agent definition's value:
 
 ```csharp
 runConfig.Harnesses
     .For<SearchHarness>()
-    .Override(new SearchSettingsOverrides(), "/maxResults");
+    .Override(new SearchSettings(), "/maxResults");
 ```
 
 The portable JSON/YAML form uses the same rules:
@@ -190,7 +194,7 @@ builder.WithToolHarness(harness);
 ```
 
 HPD uses and does not dispose the supplied object. Construction configuration,
-dependency replacement, and generated per-run overrides are unavailable for a
+dependency replacement, and per-run configuration are unavailable for a
 supplied instance because HPD did not create or bind it.
 
 ## Ownership
