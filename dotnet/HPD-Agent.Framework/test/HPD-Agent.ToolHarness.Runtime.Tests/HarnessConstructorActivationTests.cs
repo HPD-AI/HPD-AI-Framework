@@ -91,7 +91,7 @@ public sealed class HarnessConstructorActivationTests
 
         var run = new AgentRunConfig();
         run.Harnesses.For<ConfigurableExplicitHarness>().Override(
-            new ConfigurableExplicitSettingsOverrides { Value = 9 });
+            new ConfigurableExplicitSettings { Value = 9 });
         var error = Assert.Throws<AgentRunConfigurationException>(() => agent.CaptureRunConfig(run));
         Assert.Equal("HarnessRunOverrideNotSupported", error.Code);
     }
@@ -222,10 +222,10 @@ public sealed class DefaultActivationHarness(IDefaultActivationService dependenc
     public void Dispose() => probe.Order.Add("owner");
 }
 
-public sealed record ConfigurableExplicitSettings
+[AgentConfig]
+public sealed partial record ConfigurableExplicitSettings
 {
-    [RunOverridable]
-    public int Value { get; init; } = 1;
+    [RunConfig(Combine.Replace)] public partial int Value { get; init; } = 1;
 }
 
 public sealed class ConfigurableExplicitHarness(IConfig<ConfigurableExplicitSettings> configuration)

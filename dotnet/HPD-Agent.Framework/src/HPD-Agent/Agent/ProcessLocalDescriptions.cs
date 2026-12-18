@@ -24,6 +24,31 @@ internal static class ProcessLocalDescriptions
         return Part(path, ProcessLocalPartKinds.Function, $"Function '{function.Name}'", details);
     }
 
+    /// <summary>
+    /// Describes a process-local member of a settings section: a function as a function, a list item by item (<c>tools.additional[0]</c>),
+    /// a delegate by its method, and anything else by its type.
+    /// </summary>
+    internal static IEnumerable<ProcessLocalPart> SettingsMember(SettingsLocalValue local)
+    {
+        if (local.Value is null)
+            yield break;
+        if (local.Value is System.Collections.IEnumerable items and not string)
+        {
+            var index = 0;
+            foreach (var item in items)
+                yield return SettingsItem($"{local.Path}[{index++}]", local, item);
+            yield break;
+        }
+        yield return SettingsItem(local.Path, local, local.Value);
+    }
+
+    private static ProcessLocalPart SettingsItem(string path, SettingsLocalValue local, object item) => item switch
+    {
+        AIFunction function => Function(path, function),
+        Delegate value => DelegatePart(path, ProcessLocalPartKinds.SettingsMember, $"Run setting '{local.Path}'", value),
+        _ => Instance(path, ProcessLocalPartKinds.SettingsMember, $"Run setting '{local.Path}'", item)
+    };
+
     internal static ProcessLocalPart CapabilitySource(string path, AgentCapabilitySourceRegistration registration)
     {
         var type = TypeName(registration.Factory.GetType());

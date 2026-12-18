@@ -41,18 +41,18 @@ public sealed class ComposedMiddlewareConfigTests
 
         var typed = new AgentRunConfig();
         typed.Harnesses.For<ComposedSettingsHarness>().Middleware<ComposedLimitMiddleware>()
-            .Override(new ComposedLimitSettingsOverrides { Limit = 3 });
+            .Override(new ComposedLimitSettings { Limit = 3 });
         Assert.Equal("15:3", await Invoke(agent, agent.CaptureRunConfig(typed)));
 
         var reset = new AgentRunConfig();
         reset.Harnesses.For<ComposedSettingsHarness>().Middleware<ComposedLimitMiddleware>()
-            .Override(new ComposedLimitSettingsOverrides(), "/limit");
-        Assert.Equal("15:5", await Invoke(agent, agent.CaptureRunConfig(reset)));
+            .Override(new ComposedLimitSettings(), "/limit");
+        Assert.Equal("15:7", await Invoke(agent, agent.CaptureRunConfig(reset))); // a reset returns to the agent definition, not the library default
     }
 
     [Theory]
     [InlineData("""{"name":"ComposedSettingsHarness","config":{"middlewares":[{"name":"ComposedLimit","config":{"limit":1}}]}}""", "MiddlewareNotDeclared")]
-    [InlineData("""{"name":"ComposedSettingsHarness","config":{"middlewares":[{"name":"composedLimit","config":{"fixedMode":"x"}}]}}""", "HarnessRunOverrideNotSupported")]
+    [InlineData("""{"name":"ComposedSettingsHarness","config":{"middlewares":[{"name":"composedLimit","config":{"fixedMode":"x"}}]}}""", "override_not_overridable")]
     public async Task InvalidMiddlewareRunPatches_FailBeforeExecution(string entry, string code)
     {
         await using var agent = await Builder().WithToolHarness<ComposedSettingsHarness>().BuildAgentAsync();
@@ -80,12 +80,12 @@ public sealed class ComposedMiddlewareConfigTests
         Assert.Equal((2, "agent"), (current.Limit, current.Label));
 
         var typed = new AgentRunConfig();
-        typed.Middlewares.For<GlobalLimitMiddleware>().Override(new GlobalLimitConfigOverrides { Limit = 3 });
+        typed.Middlewares.For<GlobalLimitMiddleware>().Override(new GlobalLimitConfig { Limit = 3 });
         Assert.Equal(3, middleware.Config.For(Context(agent, agent.CaptureRunConfig(typed))).Limit);
 
         var reset = new AgentRunConfig();
-        reset.Middlewares.For<GlobalLimitMiddleware>().Override(new GlobalLimitConfigOverrides(), "/limit");
-        Assert.Equal(5, middleware.Config.For(Context(agent, agent.CaptureRunConfig(reset))).Limit);
+        reset.Middlewares.For<GlobalLimitMiddleware>().Override(new GlobalLimitConfig(), "/limit");
+        Assert.Equal(7, middleware.Config.For(Context(agent, agent.CaptureRunConfig(reset))).Limit);
 
         // The instance spans runs; only its configuration varies per run.
         Assert.Same(middleware, agent.Middlewares.OfType<GlobalLimitMiddleware>().Single());
@@ -94,7 +94,7 @@ public sealed class ComposedMiddlewareConfigTests
 
     [Theory]
     [InlineData("""{"middlewares":[{"name":"GlobalLimit","config":{"limit":1}}]}""", "MiddlewareNotRegistered")]
-    [InlineData("""{"middlewares":[{"name":"globalLimit","config":{"label":"x"}}]}""", "HarnessRunOverrideNotSupported")]
+    [InlineData("""{"middlewares":[{"name":"globalLimit","config":{"label":"x"}}]}""", "override_not_overridable")]
     [InlineData("""{"middlewares":[{"name":"globalLimit"},{"name":"globalLimit"}]}""", "DuplicateMiddleware")]
     public async Task GlobalMiddleware_InvalidRunEntriesFailBeforeExecution(string run, string code)
     {
@@ -143,15 +143,17 @@ public sealed class ComposedMiddlewareConfigTests
     }
 }
 
-public sealed record ComposedOwnerSettings
+[AgentConfig]
+public sealed partial record ComposedOwnerSettings
 {
-    [RunOverridable] public int MaxItems { get; init; } = 10;
+    [RunConfig(Combine.Replace)] public partial int MaxItems { get; init; } = 10;
 }
 
-public sealed record ComposedLimitSettings
+[AgentConfig]
+public sealed partial record ComposedLimitSettings
 {
-    [RunOverridable] public int Limit { get; init; } = 5;
-    public string FixedMode { get; init; } = "construction";
+    [RunConfig(Combine.Replace)] public partial int Limit { get; init; } = 5;
+    public partial string FixedMode { get; init; } = "construction";
 }
 
 [Middleware(Identity)]
@@ -169,10 +171,11 @@ public sealed class ComposedSettingsHarness(IConfig<ComposedOwnerSettings> setti
         $"{settings.For(context).MaxItems}:{settings.Middleware<ComposedLimitSettings>(context, ComposedLimitMiddleware.Identity).Limit}";
 }
 
-public sealed record GlobalLimitConfig
+[AgentConfig]
+public sealed partial record GlobalLimitConfig
 {
-    [RunOverridable] public int Limit { get; init; } = 5;
-    public string Label { get; init; } = "library";
+    [RunConfig(Combine.Replace)] public partial int Limit { get; init; } = 5;
+    public partial string Label { get; init; } = "library";
 }
 
 [Middleware(Identity)]

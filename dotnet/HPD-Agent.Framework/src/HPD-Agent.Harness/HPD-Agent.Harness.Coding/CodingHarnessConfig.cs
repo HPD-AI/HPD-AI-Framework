@@ -4,12 +4,13 @@ using HPD.Agent;
 using HPDOS.ToolHarnesses.Middleware;
 
 /// <summary>Portable, deeply immutable settings for the complete coding capability.</summary>
-public record CodingHarnessConfig : IConfigValidator
+[AgentConfig(Section = "coding")]
+public sealed partial record CodingHarnessConfig : IConfigValidator
 {
-    [RunOverridable] public ExecuteCommandOptions Commands { get; init; } = new();
-    [RunOverridable] public GlobSearchOptions Glob { get; init; } = new();
-    [RunOverridable] public EditFileConfig EditFile { get; init; } = new();
-    [RunOverridable] public FileMutationConfig Files { get; init; } = new();
+    public partial ExecuteCommandOptions Commands { get; init; } = new();
+    public partial GlobSearchOptions Glob { get; init; } = new();
+    public partial EditFileConfig EditFile { get; init; } = new();
+    public partial FileMutationConfig Files { get; init; } = new();
 
     public void Validate()
     {
@@ -32,14 +33,15 @@ public record CodingHarnessConfig : IConfigValidator
 }
 
 /// <summary>Limits and deterministic recovery policy for EditFile.</summary>
-public sealed record EditFileConfig
+[AgentConfig(Section = "editFile")]
+public sealed partial record EditFileConfig
 {
-    public int MaxEdits { get; init; } = 20;
-    public int MaxNormalizationNotes { get; init; } = 50;
-    public int MinRecoveryOldStringChars { get; init; } = 10;
-    public int MaxRecoveryCandidates { get; init; } = 20;
-    public int MaxReplacementCandidates { get; init; } = 20_000;
-    public EditRecoveryConfig Recovery { get; init; } = new();
+    [RunConfig(Combine.Replace)] public partial int MaxEdits { get; init; } = 20;
+    [RunConfig(Combine.Replace)] public partial int MaxNormalizationNotes { get; init; } = 50;
+    [RunConfig(Combine.Replace)] public partial int MinRecoveryOldStringChars { get; init; } = 10;
+    [RunConfig(Combine.Replace)] public partial int MaxRecoveryCandidates { get; init; } = 20;
+    [RunConfig(Combine.Replace)] public partial int MaxReplacementCandidates { get; init; } = 20_000;
+    public partial EditRecoveryConfig Recovery { get; init; } = new();
 
     public void Validate()
     {
@@ -60,17 +62,18 @@ public sealed record EditFileConfig
 }
 
 /// <summary>Enabled deterministic recovery strategies and protocol token map.</summary>
-public sealed record EditRecoveryConfig
+[AgentConfig(Section = "recovery")]
+public sealed partial record EditRecoveryConfig
 {
     public static ImmutableDictionary<string, string> DefaultDesanitizationMap { get; } =
         CreateDefaultDesanitizationMap();
 
-    public bool QuoteNormalization { get; init; } = true;
-    public bool Desanitization { get; init; } = true;
-    public bool EscapedStringNormalization { get; init; } = true;
-    public bool TrimmedBoundary { get; init; } = true;
-    public bool IndentationOnlyBlock { get; init; } = true;
-    public ImmutableDictionary<string, string> DesanitizationMap { get; init; } =
+    [RunConfig(Combine.Replace)] public partial bool QuoteNormalization { get; init; } = true;
+    [RunConfig(Combine.Replace)] public partial bool Desanitization { get; init; } = true;
+    [RunConfig(Combine.Replace)] public partial bool EscapedStringNormalization { get; init; } = true;
+    [RunConfig(Combine.Replace)] public partial bool TrimmedBoundary { get; init; } = true;
+    [RunConfig(Combine.Replace)] public partial bool IndentationOnlyBlock { get; init; } = true;
+    [RunConfig(Combine.Replace)] public partial ImmutableDictionary<string, string>? DesanitizationMap { get; init; } =
         DefaultDesanitizationMap;
 
     public void Validate()
@@ -102,14 +105,15 @@ public sealed record EditRecoveryConfig
 }
 
 /// <summary>Shared limits for EditFile and WriteFile mutations and events.</summary>
-public sealed record FileMutationConfig
+[AgentConfig(Section = "files")]
+public sealed partial record FileMutationConfig
 {
-    public long MaxMutableFileBytes { get; init; } = 50L * 1024 * 1024;
-    public int MaxEventSnapshotChars { get; init; } = 500_000;
-    public int MaxEventTextEditChars { get; init; } = 100_000;
-    public int MaxEventHunks { get; init; } = 200;
-    public int DiffContextLines { get; init; } = 3;
-    public int MaxEventNotes { get; init; } = 50;
+    [RunConfig(Combine.Replace)] public partial long MaxMutableFileBytes { get; init; } = 50L * 1024 * 1024;
+    [RunConfig(Combine.Replace)] public partial int MaxEventSnapshotChars { get; init; } = 500_000;
+    [RunConfig(Combine.Replace)] public partial int MaxEventTextEditChars { get; init; } = 100_000;
+    [RunConfig(Combine.Replace)] public partial int MaxEventHunks { get; init; } = 200;
+    [RunConfig(Combine.Replace)] public partial int DiffContextLines { get; init; } = 3;
+    [RunConfig(Combine.Replace)] public partial int MaxEventNotes { get; init; } = 50;
 
     public void Validate()
     {
@@ -129,29 +133,33 @@ public sealed record FileMutationConfig
 }
 
 /// <summary>Settings only. Provider implementations remain in the language-server registry.</summary>
-public sealed record LanguageServerSettings
+[AgentConfig(Section = "languageServer")]
+public sealed partial record LanguageServerSettings
 {
-    public bool Enabled { get; init; } = true;
-    public ImmutableArray<string> EnabledServers { get; init; } = [];
-    public ImmutableArray<string> DisabledServers { get; init; } = [];
-    public ImmutableArray<string> EnabledExperimentalServers { get; init; } = [];
-    public LanguageServerFeedbackOptions Feedback { get; init; } = new();
-    public ImmutableArray<string> WorkspaceFolders { get; init; } = [];
-    public ImmutableDictionary<string, JsonElement> WorkspaceConfiguration { get; init; } = ImmutableDictionary<string, JsonElement>.Empty;
-    public int ConfigVersion { get; init; }
+    public partial bool Enabled { get; init; } = true;
+    public partial ImmutableArray<string> EnabledServers { get; init; } = [];
+    public partial ImmutableArray<string> DisabledServers { get; init; } = [];
+    public partial ImmutableArray<string> EnabledExperimentalServers { get; init; } = [];
+    public partial LanguageServerFeedbackOptions Feedback { get; init; } = new();
+    public partial ImmutableArray<string> WorkspaceFolders { get; init; } = [];
+    public partial ImmutableDictionary<string, object>? WorkspaceConfiguration { get; init; }
+    public partial int ConfigVersion { get; init; }
 
     public LanguageServerOptions ToRuntime()
     {
-        var configurationIdentity = WorkspaceConfiguration.Count == 0 ? null : Convert.ToHexString(
+        // Values arrive from JSON as JsonElement; a code-built value of another type is written to JSON first.
+        var workspace = (WorkspaceConfiguration ?? ImmutableDictionary<string, object>.Empty)
+            .ToDictionary(pair => pair.Key, pair => pair.Value is JsonElement element ? element : JsonSerializer.SerializeToElement(pair.Value), StringComparer.Ordinal);
+        var configurationIdentity = workspace.Count == 0 ? null : Convert.ToHexString(
             System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("\n",
-                WorkspaceConfiguration.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + ":" + pair.Value.GetRawText())))));
+                workspace.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + ":" + pair.Value.GetRawText())))));
         return new LanguageServerOptions
         {
             Enabled = Enabled, EnabledServers = EnabledServers.ToImmutableHashSet(StringComparer.Ordinal),
             DisabledServers = DisabledServers.ToImmutableHashSet(StringComparer.Ordinal),
             EnabledExperimentalServers = EnabledExperimentalServers.ToImmutableHashSet(StringComparer.Ordinal),
             Feedback = Feedback, WorkspaceFolders = WorkspaceFolders,
-            WorkspaceConfiguration = WorkspaceConfiguration.ToDictionary(pair => pair.Key, pair => (object?)pair.Value.Clone(), StringComparer.Ordinal),
+            WorkspaceConfiguration = workspace.ToDictionary(pair => pair.Key, pair => (object?)pair.Value.Clone(), StringComparer.Ordinal),
             WorkspaceConfigurationIdentity = configurationIdentity, ConfigVersion = ConfigVersion
         };
     }

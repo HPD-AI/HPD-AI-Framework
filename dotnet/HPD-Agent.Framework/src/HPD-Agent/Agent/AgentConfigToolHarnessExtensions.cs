@@ -83,12 +83,12 @@ public static class AgentConfigToolHarnessExtensions
                 $"Harness '{factory.ActivationIdentity}' has no generated settings contract.");
             if (contract is ComposedHarnessConfigurationContract composed)
             {
-                var baseline = composed.Encode(composed.CreateDefaults());
-                if (reference.Config is { } existing)
-                    baseline = composed.Merge(baseline, existing, false, "config");
-                var merged = composed.Merge(baseline, composed.EncodeOwnerConfig(options.Configuration), false, "config");
-                composed.Validate(composed.Decode(merged));
-                reference.Config = merged.Clone();
+                // The supplied settings replace the harness's own part; middleware entries already on the reference are kept.
+                var current = (ComposedHarnessConfig)(reference.Config is { } existing
+                    ? composed.Decode(existing) : composed.CreateDefaults());
+                var updated = composed.WithOwner(current, options.Configuration);
+                composed.Validate(updated);
+                reference.Config = composed.Encode(updated).Clone();
             }
             else
             {
@@ -226,7 +226,8 @@ public static class AgentConfigToolHarnessExtensions
     {
         if (factory.Configuration is not ComposedHarnessConfigurationContract composed)
             throw new InvalidOperationException($"Harness '{factory.ActivationIdentity}' declares no configurable middleware.");
-        var entries = new System.Text.Json.Nodes.JsonArray();
+        var current = (ComposedHarnessConfig)(reference.Config is { } existing
+            ? composed.Decode(existing) : composed.CreateDefaults());
         foreach (var (middlewareType, middlewareConfig) in configs)
         {
             var definitions = (factory.Middleware ?? []).Concat(factory.EagerMiddleware ?? [])
@@ -235,22 +236,10 @@ public static class AgentConfigToolHarnessExtensions
             if (definitions.Length != 1)
                 throw new InvalidOperationException(
                     $"Harness '{factory.ActivationIdentity}' does not declare configurable middleware '{middlewareType}'.");
-            var definition = definitions[0];
-            definition.Contract.Validate(middlewareConfig);
-            entries.Add((System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
-            {
-                ["name"] = definition.Identity,
-                ["config"] = System.Text.Json.Nodes.JsonNode.Parse(definition.Contract.Encode(middlewareConfig).GetRawText())
-            });
+            current = composed.WithMiddleware(current, definitions[0], middlewareConfig);
         }
-        var baseline = composed.Encode(composed.CreateDefaults());
-        if (reference.Config is { } existing)
-            baseline = composed.Merge(baseline, existing, false, "config");
-        var patch = JsonSerializer.SerializeToElement(
-            new System.Text.Json.Nodes.JsonObject { ["middlewares"] = entries }, HPDJsonContext.Default.JsonObject);
-        var merged = composed.Merge(baseline, patch, false, "config");
-        composed.Validate(composed.Decode(merged));
-        reference.Config = merged.Clone();
+        composed.Validate(current);
+        reference.Config = composed.Encode(current).Clone();
     }
 
     /// <summary>Finds or adds the reference to <paramref name="factory"/>'s harness and records its metadata.</summary>

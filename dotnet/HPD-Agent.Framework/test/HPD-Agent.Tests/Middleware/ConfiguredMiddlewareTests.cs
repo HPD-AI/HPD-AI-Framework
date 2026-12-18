@@ -170,9 +170,10 @@ public sealed class TestConfiguredFirst : IAgentMiddleware;
 [Middleware("TestConfiguredSecond")]
 public sealed class TestConfiguredSecond : IAgentMiddleware;
 
-public sealed record TestConfigurableConfig
+[AgentConfig]
+public sealed partial record TestConfigurableConfig
 {
-    [RunOverridable] public int Limit { get; init; } = 3;
+    [RunConfig(Combine.Replace)] public partial int Limit { get; init; } = 3;
 }
 
 [Middleware("TestConfigurable")]

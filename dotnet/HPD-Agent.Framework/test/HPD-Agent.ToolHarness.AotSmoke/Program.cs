@@ -20,9 +20,9 @@ if (!InvalidMiddlewareSettingsAreRejected())
 var harnessClient = new HarnessClient();
 var runConfig = new AgentRunConfig();
 runConfig.Harnesses.For<DerivedExecutionHarness>().Override(
-    new ExternalExecutionSettingsOverrides { Value = 42 });
+    new ExternalExecutionSettings { Value = 42 });
 runConfig.Harnesses.For<DerivedExecutionHarness>().Middleware<AotSharedMiddleware>().Override(
-    new AotMiddlewareSettingsOverrides { Limit = 42, Mode = AotMiddlewareMode.Strict, URLValue = "harness" });
+    new AotMiddlewareSettings { Limit = 42, Mode = AotMiddlewareMode.Strict, Url = "harness" });
 
 await using (var agent = await new AgentRuntimeBuilder()
     .WithEventComposition(CoreAgentEventComposition.Instance)
@@ -31,7 +31,7 @@ await using (var agent = await new AgentRuntimeBuilder()
         Name = "cross-assembly-toolharness-aot",
         // The scripted model makes seven calls: five tool rounds, the content read, then the final answer.
         MaxAgenticIterations = 7,
-        Middlewares = [new() { Name = nameof(AotSharedMiddleware), Config = JsonDocument.Parse("{\"limit\":60,\"mode\":\"Strict\",\"uRLValue\":\"global\"}").RootElement.Clone() }]
+        Middlewares = [new() { Name = nameof(AotSharedMiddleware), Config = JsonDocument.Parse("{\"limit\":60,\"mode\":\"Strict\",\"url\":\"global\"}").RootElement.Clone() }]
     }
         .WithChatClient(harnessClient)
         .WithToolHarness<DerivedExecutionHarness>(
@@ -72,11 +72,11 @@ return success ? 0 : 1;
 static bool InvalidMiddlewareSettingsAreRejected()
 {
     var factory = HPD.Agent.Generated.MiddlewareRegistry.All.Single(value => value.MiddlewareType == typeof(AotSharedMiddleware));
-    foreach (var json in new[] { "{\"mode\":1}", "{\"mode\":\"Unknown\"}", "{\"alternateName\":\"bad\"}", "{\"limit\":1,\"limit\":2}" })
+    foreach (var json in new[] { "{\"mode\":1}", "{\"mode\":\"Unknown\"}", "{\"alternateName\":\"bad\"}", "{\"url\":1}", "{\"limit\":1,\"limit\":2}" })
     {
         using var document = JsonDocument.Parse(json);
         var contract = (ConfigContract<AotMiddlewareSettings>)factory.Config!.Contract;
-        try { ConfigJson.DecodePatch(contract, document.RootElement, "config"); return false; }
+        try { contract.ReadPatch(document.RootElement, null, "config", "resets"); return false; }
         catch (AgentRunConfigurationException) { }
     }
     return true;
@@ -110,10 +110,10 @@ static bool SubAgentHarnessOverridesRoundTrip()
 {
     var child = new SubAgentRunConfig();
     child.Harnesses.For<DerivedExecutionHarness>().Override(
-        new ExternalExecutionSettingsOverrides { Value = 43 });
+        new ExternalExecutionSettings { Value = 43 });
     var descendantDefaults = new SubAgentRunDefaults();
     descendantDefaults.Harnesses.For<DerivedExecutionHarness>().Override(
-        new ExternalExecutionSettingsOverrides { Value = 44 });
+        new ExternalExecutionSettings { Value = 44 });
     child.DescendantDefaults = descendantDefaults;
     child.HarnessOverrideLayers = [child.Harnesses];
     var codec = new AgentInputCodec(ProviderComposition.Create([]));

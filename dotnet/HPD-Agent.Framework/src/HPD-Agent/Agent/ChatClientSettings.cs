@@ -31,10 +31,10 @@ public sealed partial record ChatClientSettings : IProviderClientSettings, ISett
     [RunConfig(Combine.Replace)] public partial ImmutableDictionary<string, string>? CustomHeaders { get; init; }
 
     /// <summary>Gets the strongly typed provider-specific client configuration. A run replaces it whole; it is bound out of band by the configuration serializer, so it is not part of the wire document.</summary>
-    [ProcessLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
+    [ProcessLocal(OutOfBand = true), RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
 
     /// <summary>Identifies a trusted framework-inherited authentication reference.</summary>
-    [ProcessLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
+    [ProcessLocal(OutOfBand = true), RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
 
     /// <summary>
     /// Temperature (0.0-2.0). Higher = more creative, lower = more deterministic.
@@ -94,7 +94,7 @@ public sealed partial record ChatClientSettings : IProviderClientSettings, ISett
     [RunConfig(Combine.Replace)] public partial ReasoningOptions? Reasoning { get; init; }
 
     /// <summary>Provider-specific operation options for the selected Chat provider. A run replaces them as a whole; they are bound out of band, so they are not part of the wire document.</summary>
-    [ProcessLocal, RunConfig(Combine.Replace)] public partial IChatRequestOptions? ProviderOptions { get; init; }
+    [ProcessLocal(OutOfBand = true), RunConfig(Combine.Replace)] public partial IChatRequestOptions? ProviderOptions { get; init; }
 
     /// <summary>Gets a response format the runtime sets for one structured-output run. Never part of a definition.</summary>
     [ProcessLocal, RunConfig(Combine.Replace)] internal partial ChatResponseFormat? RuntimeResponseFormat { get; init; }

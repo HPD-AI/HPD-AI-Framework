@@ -1,3 +1,4 @@
+using HPD.Agent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -812,7 +813,8 @@ namespace HPDOS.ToolHarnesses.Middleware
 /// <summary>
 /// Tunable filesystem traversal limits for GlobSearch.
 /// </summary>
-public sealed record GlobSearchOptions
+[AgentConfig(Section = "glob")]
+public sealed partial record GlobSearchOptions
 {
     /// <summary>
     /// Default production traversal limits.
@@ -822,12 +824,12 @@ public sealed record GlobSearchOptions
     /// <summary>
     /// Maximum number of filesystem entries to collect before returning partial output.
     /// </summary>
-    public int MaxTraversalEntries { get; init; } = 50_000;
+    [RunConfig(Combine.Replace)] public partial int MaxTraversalEntries { get; init; } = 50_000;
 
     /// <summary>
     /// Maximum traversal duration in milliseconds before returning partial output.
     /// </summary>
-    public int TraversalTimeoutMilliseconds { get; init; } = 10_000;
+    [RunConfig(Combine.Replace)] public partial int TraversalTimeoutMilliseconds { get; init; } = 10_000;
 }
 
 public sealed record ResolvedGlobSearch(

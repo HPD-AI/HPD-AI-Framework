@@ -19141,6 +19141,7 @@ export interface InlineSubAgentRunConfigCollectionItemContext {
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaults {
   allowUserQuestions?: boolean | null;
   harnesses?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsHarnessesItem> | null;
+  middlewares?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsMiddlewaresItem> | null;
   toolOutputs?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputs | null;
   context?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext | null;
   collapsing?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCollapsing | null;
@@ -19599,6 +19600,12 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffC
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHarnessesItem {
+  name?: string | null;
+  config?: unknown;
+  resets?: Array<string> | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsMiddlewaresItem {
   name?: string | null;
   config?: unknown;
   resets?: Array<string> | null;

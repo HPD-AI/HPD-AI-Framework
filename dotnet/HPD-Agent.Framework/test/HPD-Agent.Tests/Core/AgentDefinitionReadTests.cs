@@ -117,7 +117,17 @@ public sealed class AgentDefinitionReadTests
         ["PrivacyConfig.ExternalPIIDetector"] = ("privacy.externalPIIDetector", ProcessLocalPartKinds.PiiDetector,
             config => config.WithExternalPIIDetector(static (_, _) => Task.FromResult<IEnumerable<PIIMatch>>([]))),
         ["ImageHandlingConfig.Strategy"] = ("imageHandling.strategy", ProcessLocalPartKinds.ImageStrategy,
-            config => config.ImageHandling = new ImageHandlingConfig { Strategy = Probe.Create<IImageStrategy>().Client })
+            config => config.ImageHandling = new ImageHandlingConfig { Strategy = Probe.Create<IImageStrategy>().Client }),
+        ["ChatClientSettings.RuntimeResponseFormat"] = ("clients.Chat.runtimeResponseFormat", ProcessLocalPartKinds.SettingsMember,
+            config => config.UpdateChatClientConfig(c => c with { RuntimeResponseFormat = ChatResponseFormat.Json })),
+        ["AgentToolsSettings.Mode"] = ("tools.mode", ProcessLocalPartKinds.SettingsMember,
+            config => config.Tools = config.Tools with { Mode = ChatToolMode.RequireAny }),
+        ["AgentToolsSettings.Additional"] = ("tools.additional[0]", ProcessLocalPartKinds.Function,
+            config => config.Tools = config.Tools with { Additional = [AIFunctionFactory.Create(() => "native", "Extra")] }),
+        ["AgentToolsSettings.ClientAppProviders"] = ("tools.clientAppProviders[0]", ProcessLocalPartKinds.SettingsMember,
+            config => config.Tools = config.Tools with { ClientAppProviders = [new HPD.Agent.ClientTools.ClientAppProviderReference { Name = "app" }] }),
+        ["StreamingSettings.Callback"] = ("streaming.callback", ProcessLocalPartKinds.SettingsMember,
+            config => config.Streaming = config.Streaming with { Callback = static _ => Task.CompletedTask })
     };
 
     /// <summary>
@@ -201,6 +211,35 @@ public sealed class AgentDefinitionReadTests
         Assert.Contains("httpClientFactory", Part(definition, "mcpOptions").Details.Keys);
         Assert.Equal("function", Part(definition, "resilience.functionRetryStrategy").Details["appliesTo"]);
         Assert.Equal("model", Part(definition, "resilience.modelRetryStrategy").Details["appliesTo"]);
+        Assert.Equal(ProcessLocalPartKinds.SettingsMember, Part(definition, "streaming.callback").Kind);
+    }
+
+    /// <summary>
+    /// A portable copy of a definition refuses, rather than silently drops, a process-local member of a settings section, and the copy a
+    /// code definition makes of itself keeps it.
+    /// </summary>
+    [Fact]
+    public void ProcessLocalMembersOfSettingsSections_AreRefusedByAPortableCopy_AndKeptByAClone()
+    {
+        var config = new AgentConfig { Name = "local" };
+        config.Tools = config.Tools with { Additional = [AIFunctionFactory.Create(() => "x", "Extra")], Mode = ChatToolMode.RequireAny };
+        config.Streaming = config.Streaming with { CoalesceDeltas = true, Callback = static _ => Task.CompletedTask };
+
+        var refused = Assert.Throws<AgentRunConfigurationException>(() => config.ToPortable());
+        Assert.Equal("tools.mode", refused.Path);
+        Assert.Throws<AgentRunConfigurationException>(() => HpdAgentConfigSerializer.Serialize(config));
+        Assert.Equal(["tools.mode", "tools.additional[0]", "streaming.callback"],
+            AgentConfigCopies.ProcessLocalParts(config).Select(static part => part.Path));
+
+        var clone = AgentConfigCopies.Clone(config);
+        Assert.Equal(1, clone.Tools.Additional.Length);
+        Assert.NotNull(clone.Streaming.Callback);
+        Assert.True(clone.Streaming.CoalesceDeltas);
+
+        var portable = AgentConfigCopies.PortablePart(config);
+        Assert.Empty(AgentConfigCopies.ProcessLocalParts(portable));
+        Assert.True(portable.Streaming.CoalesceDeltas);
+        Assert.NotNull(HpdAgentConfigSerializer.Serialize(portable));
     }
 
     [Fact]
@@ -339,16 +378,11 @@ public sealed class AgentDefinitionReadTests
             .ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
-    /// Settings-record members marked <see cref="ProcessLocalAttribute"/> that the definition walk does not describe: provider payloads
-    /// the configuration serializer carries out of band (so a definition holding them is portable), and run-only live members
-    /// (<c>AgentToolsSettings.Mode/Additional/ClientAppProviders</c>, <c>StreamingSettings.Callback</c>) that a run supplies.
+    /// Every property marked <see cref="ProcessLocalAttribute"/> reachable from <see cref="AgentConfig"/>, other than the
+    /// <see cref="ProcessLocalAttribute.OutOfBand"/> ones: those are provider payloads the configuration serializer carries with a portable
+    /// definition (<c>ProviderConfig</c>, <c>ProviderOptions</c>) and the marker the framework sets on a provider reference
+    /// (<c>AuthenticationIsInherited</c>), so a definition holding them is portable and the walk does not describe them.
     /// </summary>
-    private static bool NotWalked(PropertyInfo property) =>
-        property.Name is "ProviderConfig" or "ProviderOptions" or "AuthenticationIsInherited" or "RuntimeResponseFormat"
-        || property.DeclaringType == typeof(AgentToolsSettings)
-        || property.DeclaringType == typeof(StreamingSettings);
-
-    /// <summary>Every property marked <see cref="ProcessLocalAttribute"/> reachable from <see cref="AgentConfig"/>, other than those <see cref="NotWalked"/> lists.</summary>
     private static SortedSet<string> MarkedMembers()
     {
         var marked = new SortedSet<string>(StringComparer.Ordinal);
@@ -364,7 +398,7 @@ public sealed class AgentDefinitionReadTests
             {
                 if (property.GetCustomAttribute<ProcessLocalAttribute>() is not null)
                 {
-                    if (NotWalked(property))
+                    if (property.GetCustomAttribute<ProcessLocalAttribute>() is { OutOfBand: true })
                         continue;
                     marked.Add($"{property.DeclaringType!.Name}.{property.Name}");
                     continue;
@@ -466,6 +500,7 @@ public sealed class AgentDefinitionReadTests
                     new SkillQuery(IdPrefix: "support."))]
             });
             config.ImageHandling = new ImageHandlingConfig { Strategy = strategy };
+            config.Streaming = config.Streaming with { Callback = _ => { Interlocked.Increment(ref _invocations); return Task.CompletedTask; } };
             Definition = config;
             // Registering a capability source reads its id once; from here on, nothing may use any part.
             _source.Uses = 0;

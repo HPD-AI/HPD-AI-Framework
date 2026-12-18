@@ -485,7 +485,7 @@ public static class HpdAgentConfigSerializer
         foreach (var entry in config.Middlewares)
             entry.SourceLocations = source.Locations;
         if (config.DescendantDefaults is not null)
-            foreach (var entry in config.DescendantDefaults.Harnesses)
+            foreach (var entry in config.DescendantDefaults.Harnesses.Cast<RunOverride>().Concat(config.DescendantDefaults.Middlewares))
                 entry.SourceLocations = source.Locations;
         return config;
     }
@@ -504,23 +504,12 @@ public static class HpdAgentConfigSerializer
     private static void ValidatePortableDefinition(AgentConfig config)
     {
         AgentConfigCopies.ThrowIfProcessLocal(config);
-        ValidateNoRuntimeResponseFormat("clients", config.Clients);
-        for (var index = 0; index < config.ProviderProfiles.Count; index++)
-            ValidateNoRuntimeResponseFormat($"providerProfiles[{index}].clients", config.ProviderProfiles[index].Clients);
     }
 
     private static void ValidatePortableClients(string path, ClientsSettings clients)
     {
         ArgumentNullException.ThrowIfNull(clients);
         AgentConfigCopies.ThrowIfProcessLocal(path, clients);
-        ValidateNoRuntimeResponseFormat(path, clients);
-    }
-
-    private static void ValidateNoRuntimeResponseFormat(string path, ClientsSettings clients)
-    {
-        if (clients.Chat is { RuntimeResponseFormat: not null })
-            throw AgentConfigCopies.RuntimeOnly(
-                $"{path}.{ProviderClientFamily.Chat}.responseFormat", "a runtime response format");
     }
 
     private static string WriteObject(JsonObject root, HpdConfigFormat format) => format switch

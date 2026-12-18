@@ -521,6 +521,12 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
             var configType = HarnessConfigurationEmitter.ConfigType(harness.OwnerType);
             if (configType is null) continue;
             var invalid = HarnessConfigurationEmitter.Validate(configType, compilation.Assembly);
+            // Tier check: a record with [RunConfig] members is read through IConfig<T>, so a run's change is visible.
+            if (harness.OwnerType is { } owner && HarnessConfigurationEmitter.HasRunMembers(configType) &&
+                owner.InstanceConstructors.Where(ctor => ctor.DeclaredAccessibility == Accessibility.Public)
+                    .Any(ctor => ctor.Parameters.Any(HarnessConfigurationEmitter.IsPlain)))
+                harness.Diagnostics.Add(Diagnostic.Create(PlainWithRunMembers, owner.Locations.FirstOrDefault(),
+                    HarnessConfigurationEmitter.PlainWithRunMembers(owner, configType)));
             if (invalid is not null)
                 harness.Diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("HPDCFG001", "Invalid immutable harness settings",
                     "Harness '{0}' configuration is invalid: {1}", "HPD.Configuration", DiagnosticSeverity.Error, true),
@@ -1145,9 +1151,13 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
                     info.Diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("HPDMW003", "Invalid middleware configuration",
                         "Middleware '{0}' has an invalid configuration type: {1}.", "HPD.Configuration", DiagnosticSeverity.Error, true),
                         classDecl.GetLocation(), className, immutableError));
+                else if (HarnessConfigurationEmitter.HasRunMembers(config) && ctor.Parameters.Any(HarnessConfigurationEmitter.IsPlain))
+                    info.Diagnostics.Add(Diagnostic.Create(PlainWithRunMembers, classDecl.GetLocation(),
+                        HarnessConfigurationEmitter.PlainWithRunMembers(symbol, config)));
                 else
                 {
                     info.ConfigSymbol = config;
+                    info.ConfigIsPlain = ctor.Parameters.Any(HarnessConfigurationEmitter.IsPlain);
                     // Global construction supports a constructor whose only parameter is the configuration handle.
                     info.HasConfigConstructor = ctor.Parameters.Length == 1;
                 }
@@ -1201,11 +1211,10 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
     }
 
     /// <summary>Gets <c>T</c> when the parameter is <c>IConfig&lt;T&gt;</c>.</summary>
-    internal static INamedTypeSymbol? ConfigType(IParameterSymbol parameter) =>
-        parameter.Type is INamedTypeSymbol { IsGenericType: true } type &&
-        type.OriginalDefinition.ToDisplayString() == "HPD.Agent.IConfig<T>"
-            ? type.TypeArguments[0] as INamedTypeSymbol
-            : null;
+    internal static INamedTypeSymbol? ConfigType(IParameterSymbol parameter) => HarnessConfigurationEmitter.ParameterConfig(parameter);
+
+    private static DiagnosticDescriptor PlainWithRunMembers => new("HPDCFG020", "Component takes a settings record with run members plainly",
+        "{0}", "HPD.Configuration", DiagnosticSeverity.Error, true);
 
     /// <summary>Gets the declared identity, resolving constants through the semantic model.</summary>
     internal static string? GetMiddlewareIdentity(INamedTypeSymbol type) =>
@@ -1308,7 +1317,9 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
                 var configType = m.ConfigSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 sb.AppendLine($"                Config: global::HPD.Agent.Generated.{HarnessConfigurationEmitter.MiddlewareDefinitionName(m.FullTypeName)}.Definition,");
                 sb.AppendLine(m.HasConfigConstructor
-                    ? $"                CreateWithConfig: handle => new {fullTypeName}((global::HPD.Agent.IConfig<{configType}>)handle),"
+                    ? (m.ConfigIsPlain
+                        ? $"                CreateWithConfig: handle => new {fullTypeName}(((global::HPD.Agent.IConfig<{configType}>)handle).AgentDefaults),"
+                        : $"                CreateWithConfig: handle => new {fullTypeName}((global::HPD.Agent.IConfig<{configType}>)handle),")
                     : "                CreateWithConfig: null,");
             }
             sb.AppendLine(m.StateTypes.Count == 0
@@ -2549,7 +2560,15 @@ $@"    /// <summary>
                 var definition = "global::HPD.Agent.Generated." +
                     HarnessConfigurationEmitter.MiddlewareDefinitionName(middlewareTypeName.Replace("global::", "")) + ".Definition";
                 var configTypeName = ConfigType(sectionParameter!)!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var expression = $"context.CreateMiddlewareConfig<{configTypeName}>({definition})";
+                var configSymbol = ConfigType(sectionParameter!)!;
+                if (HarnessConfigurationEmitter.IsPlain(sectionParameter!) && HarnessConfigurationEmitter.HasRunMembers(configSymbol))
+                {
+                    diagnostics.Add(Diagnostic.Create(PlainWithRunMembers, location,
+                        HarnessConfigurationEmitter.PlainWithRunMembers(namedType, configSymbol)));
+                    continue;
+                }
+                var expression = $"context.CreateMiddlewareConfig<{configTypeName}>({definition})" +
+                    (HarnessConfigurationEmitter.IsPlain(sectionParameter!) ? ".AgentDefaults" : "");
                 string? resourceInterface = null; string? resourceImplementation = null;
                 if (resourceConstructors.Length == 1)
                 {

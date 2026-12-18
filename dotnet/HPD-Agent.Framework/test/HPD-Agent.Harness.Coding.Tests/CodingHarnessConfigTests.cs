@@ -90,36 +90,26 @@ public sealed class CodingHarnessConfigTests
     }
 
     [Fact]
-    public void Edit_settings_are_registered_for_source_generated_json()
+    public void Component_settings_round_trip_through_the_generated_contract()
     {
-        CodingToolHarnessJsonContext.Default.Options
-            .GetTypeInfo(typeof(CodingHarnessConfig))
-            .Should().NotBeNull();
-        CodingToolHarnessJsonContext.Default.Options
-            .GetTypeInfo(typeof(EditFileConfig))
-            .Should().NotBeNull();
-        CodingToolHarnessJsonContext.Default.Options
-            .GetTypeInfo(typeof(EditRecoveryConfig))
-            .Should().NotBeNull();
-        CodingToolHarnessJsonContext.Default.Options
-            .GetTypeInfo(typeof(FileMutationConfig))
-            .Should().NotBeNull();
+        var contract = HPD.Agent.Generated.HarnessSettings_CodingHarnessConfig.Contract;
+        var json = System.Text.Json.JsonDocument.Parse("""{"editFile":{"maxEdits":7,"recovery":{"desanitization":false}},"files":{"diffContextLines":9}}""").RootElement;
+
+        var config = (CodingHarnessConfig)contract.Decode(json);
+
+        config.EditFile.MaxEdits.Should().Be(7);
+        config.EditFile.Recovery.Desanitization.Should().BeFalse();
+        config.Files.DiffContextLines.Should().Be(9);
+        config.Commands.MaxActiveBackgroundCommands.Should().Be(8, "members the document leaves out keep their default");
+        contract.Encode(config).GetRawText().Should().Be("""{"editFile":{"maxEdits":7,"recovery":{"desanitization":false}},"files":{"diffContextLines":9}}""");
     }
 
     [Fact]
-    public void Edit_and_file_limits_are_run_overridable()
+    public void Edit_and_file_limits_are_run_members()
     {
-        typeof(CodingHarnessConfig)
-            .GetProperty(nameof(CodingHarnessConfig.EditFile))!
-            .GetCustomAttributes(
-                typeof(RunOverridableAttribute),
-                inherit: false)
-            .Should().ContainSingle();
-        typeof(CodingHarnessConfig)
-            .GetProperty(nameof(CodingHarnessConfig.Files))!
-            .GetCustomAttributes(
-                typeof(RunOverridableAttribute),
-                inherit: false)
-            .Should().ContainSingle();
+        var members = HPD.Agent.Generated.HarnessSettings_CodingHarnessConfig.Contract.SupportsRunOverrides;
+        members.Should().BeTrue();
+        HPD.Agent.Generated.HarnessSettings_CodingHarnessConfig.Contract.Schema.ToJsonString()
+            .Should().Contain("maxEdits").And.Contain("diffContextLines");
     }
 }

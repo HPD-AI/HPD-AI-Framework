@@ -517,10 +517,11 @@ public sealed class CompositionProbeHarness(IConfig<CompositionProbeSettings> se
 }
 
 /// <summary>Settings of <see cref="CompositionProbeHarness"/>.</summary>
-public sealed record CompositionProbeSettings
+[AgentConfig]
+public sealed partial record CompositionProbeSettings
 {
     /// <summary>The most values read at once.</summary>
-    public int Limit { get; init; } = 3;
+    public partial int Limit { get; init; } = 3;
 }
 
 /// <summary>Session state kept by <see cref="CompositionProbeStatefulMiddleware"/>.</summary>

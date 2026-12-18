@@ -14,13 +14,15 @@ namespace HPDOS.ToolHarnesses.Middleware;
 /// <summary>
 /// Config for <see cref="EnvironmentContextMiddleware"/>.
 /// </summary>
-public sealed record EnvironmentContextConfig
+[AgentConfig(Section = "environment")]
+public sealed partial record EnvironmentContextConfig
 {
-    public string? ShellExecutableOverride { get; init; }
+    public partial string? ShellExecutableOverride { get; init; }
 
-    public string? ShellKindOverride { get; init; }
+    public partial string? ShellKindOverride { get; init; }
 
-    public ImmutableArray<string>? ShellCommandArgumentsPrefixOverride { get; init; }
+    /// <summary>Arguments placed before the command for the shell; empty uses the detected shell's own.</summary>
+    public partial ImmutableArray<string> ShellCommandArgumentsPrefixOverride { get; init; }
 }
 
 /// <summary>
@@ -279,7 +281,7 @@ public sealed record EnvironmentContext
             Shell = name,
             ShellKind = kind,
             ShellExecutable = executable,
-            ShellCommandArgumentsPrefix = config?.ShellCommandArgumentsPrefixOverride?.ToArray()
+            ShellCommandArgumentsPrefix = (config?.ShellCommandArgumentsPrefixOverride is { IsDefaultOrEmpty: false } overridePrefix ? overridePrefix.ToArray() : null)
                 ?? GetDefaultShellArgumentsPrefix(kind),
             AvailableShells = [],
         };
@@ -352,7 +354,7 @@ public sealed record EnvironmentContext
             var kind = string.IsNullOrWhiteSpace(config.ShellKindOverride)
                 ? InferShellKind(executable)
                 : config.ShellKindOverride!;
-            var prefix = config.ShellCommandArgumentsPrefixOverride?.ToArray()
+            var prefix = (config.ShellCommandArgumentsPrefixOverride is { IsDefaultOrEmpty: false } overridePrefix ? overridePrefix.ToArray() : null)
                 ?? GetDefaultShellArgumentsPrefix(kind);
 
             var selected = new DetectedShell(

@@ -670,7 +670,7 @@ public partial class CodingToolHarness
         if (config.Recovery.Desanitization &&
             TryDesanitize(
                 edit.OldString,
-                config.Recovery.DesanitizationMap,
+                config.Recovery.DesanitizationMap!,
                 out var desanitized,
                 out var desanitizeKind))
         {

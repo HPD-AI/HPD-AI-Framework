@@ -18,4 +18,12 @@ namespace HPD.Agent;
 /// </para>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
-public sealed class ProcessLocalAttribute : Attribute;
+public sealed class ProcessLocalAttribute : Attribute
+{
+    /// <summary>
+    /// Gets or sets whether the member has no place in the JSON document but still travels with a portable definition: a typed provider payload the
+    /// configuration serializer binds out of band, or a marker the framework sets on a provider reference. An out-of-band member is kept by a portable
+    /// copy and is not described or refused as process-local; every other process-local member is.
+    /// </summary>
+    public bool OutOfBand { get; set; }
+}

@@ -1881,49 +1881,50 @@ public enum ExecuteCommandAction
     Stop
 }
 
-public sealed record ExecuteCommandOptions
+[AgentConfig(Section = "commands")]
+public sealed partial record ExecuteCommandOptions
 {
-    public TimeSpan DefaultTimeout { get; init; } =
+    [RunConfig(Combine.Replace)] public partial TimeSpan DefaultTimeout { get; init; } =
         TimeSpan.FromMilliseconds(CodingToolHarnessDefaultExecuteCommandOptions.DefaultTimeoutMilliseconds);
 
-    public TimeSpan MaxTimeout { get; init; } =
+    [RunConfig(Combine.Replace)] public partial TimeSpan MaxTimeout { get; init; } =
         TimeSpan.FromMilliseconds(CodingToolHarnessDefaultExecuteCommandOptions.MaxTimeoutMilliseconds);
 
-    public TimeSpan ProgressAfter { get; init; } =
+    [RunConfig(Combine.Replace)] public partial TimeSpan ProgressAfter { get; init; } =
         TimeSpan.FromMilliseconds(CodingToolHarnessDefaultExecuteCommandOptions.ProgressAfterMilliseconds);
 
-    public TimeSpan MaxReadOutputDelay { get; init; } =
+    [RunConfig(Combine.Replace)] public partial TimeSpan MaxReadOutputDelay { get; init; } =
         TimeSpan.FromMilliseconds(CodingToolHarnessDefaultExecuteCommandOptions.MaxReadOutputDelayMilliseconds);
 
-    public TimeSpan? AutoBackgroundAfter { get; init; } =
+    [RunConfig(Combine.Replace)] public partial TimeSpan? AutoBackgroundAfter { get; init; } =
         TimeSpan.FromMilliseconds(CodingToolHarnessDefaultExecuteCommandOptions.AutoBackgroundAfterMilliseconds);
 
-    public TimeSpan BackgroundStartSettleDelay { get; init; } =
+    [RunConfig(Combine.Replace)] public partial TimeSpan BackgroundStartSettleDelay { get; init; } =
         TimeSpan.FromMilliseconds(CodingToolHarnessDefaultExecuteCommandOptions.BackgroundStartSettleMilliseconds);
 
-    public TimeSpan? InactivityTimeout { get; init; } =
+    [RunConfig(Combine.Replace)] public partial TimeSpan? InactivityTimeout { get; init; } =
         TimeSpan.FromMilliseconds(CodingToolHarnessDefaultExecuteCommandOptions.InactivityTimeoutMilliseconds);
 
-    public int MaxInlineCommandOutputChars { get; init; } =
+    [RunConfig(Combine.Replace)] public partial int MaxInlineCommandOutputChars { get; init; } =
         CodingToolHarnessDefaultExecuteCommandOptions.MaxInlineCommandOutputChars;
 
-    public long MaxPersistedOutputBytes { get; init; } =
+    [RunConfig(Combine.Replace)] public partial long MaxPersistedOutputBytes { get; init; } =
         CodingToolHarnessDefaultExecuteCommandOptions.MaxPersistedOutputBytes;
 
-    public int MaxActiveBackgroundCommands { get; init; } = 8;
+    [RunConfig(Combine.Replace)] public partial int MaxActiveBackgroundCommands { get; init; } = 8;
 
-    public int MaxOutputChunkEventChars { get; init; } =
+    [RunConfig(Combine.Replace)] public partial int MaxOutputChunkEventChars { get; init; } =
         CodingToolHarnessDefaultExecuteCommandOptions.MaxOutputChunkEventChars;
 
-    public int MaxOutputChunkEventsPerSecond { get; init; } =
+    [RunConfig(Combine.Replace)] public partial int MaxOutputChunkEventsPerSecond { get; init; } =
         CodingToolHarnessDefaultExecuteCommandOptions.MaxOutputChunkEventsPerSecond;
 
-    public int MaxOutputChunkEventsPerCommand { get; init; } =
+    [RunConfig(Combine.Replace)] public partial int MaxOutputChunkEventsPerCommand { get; init; } =
         CodingToolHarnessDefaultExecuteCommandOptions.MaxOutputChunkEventsPerCommand;
 
-    public bool DisablePagers { get; init; } = true;
+    [RunConfig(Combine.Replace)] public partial bool DisablePagers { get; init; } = true;
 
-    public bool DisableInteractivePrompts { get; init; } = true;
+    [RunConfig(Combine.Replace)] public partial bool DisableInteractivePrompts { get; init; } = true;
 }
 
 internal static class CodingToolHarnessDefaultExecuteCommandOptions

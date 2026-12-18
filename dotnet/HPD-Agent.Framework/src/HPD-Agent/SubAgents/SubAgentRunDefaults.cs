@@ -10,13 +10,14 @@ namespace HPD.Agent;
 /// <see cref="Resets"/> are absolute pointers (<c>/toolOutputs/maxInlineResultBytes</c>) with the same meaning as in a run.
 /// </summary>
 /// <remarks>
-/// Every setting section of a run is carried here except <c>clients</c>, whose descendant reach is chosen by propagation scopes and
+/// Every setting section of a run, and the harness and middleware entries, are carried here except <c>clients</c>, whose descendant reach is chosen by propagation scopes and
 /// client inheritance. Process-local members (an additional tool, shared context keys) have no wire form and are refused.
 /// </remarks>
 public sealed record SubAgentRunDefaults
 {
     public bool AllowUserQuestions { get; set; }
     public List<HarnessRunOverride> Harnesses { get; set; } = [];
+    public List<MiddlewareRunOverride> Middlewares { get; set; } = [];
     [JsonConverter(typeof(RunSettingsJsonConverter<ToolOutputSettings>))]
     public ToolOutputSettings? ToolOutputs { get; set; }
     [JsonConverter(typeof(RunSettingsJsonConverter<AgentContextSettings>))]
@@ -63,7 +64,8 @@ public sealed record SubAgentRunDefaults
         var result = new SubAgentRunDefaults
         {
             AllowUserQuestions = higher.AllowUserQuestions || lower.AllowUserQuestions,
-            Harnesses = [.. lower.Harnesses.Select(static value => value.Capture()), .. higher.Harnesses.Select(static value => value.Capture())],
+            Harnesses = ComponentRunEntries.Compose(lower.Harnesses, higher.Harnesses),
+            Middlewares = ComponentRunEntries.Compose(lower.Middlewares, higher.Middlewares),
             HandoffCompaction = higher.HandoffCompaction ?? lower.HandoffCompaction
         };
         RunSections.ToDefaults(layers, result);
@@ -77,6 +79,7 @@ public sealed record SubAgentRunDefaults
         {
             AllowUserQuestions = copy.AllowUserQuestions,
             Harnesses = copy.Harnesses.Select(static value => value.Capture()).ToList(),
+            Middlewares = copy.Middlewares.Select(static value => value.Capture()).ToList(),
             HandoffCompaction = copy.HandoffCompaction,
             DescendantDefaults = copy
         };

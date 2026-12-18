@@ -194,7 +194,7 @@ public class SubAgentRuntimeTests
         var first = (await parent.CreateSessionAsync("parent-session")).Key;
         var childRun = new SubAgentRunConfig();
         childRun.Harnesses.For<SubAgentConfiguredHarness>().Override(
-            new SubAgentHarnessSettingsOverrides { MaxItems = 5 });
+            new SubAgentHarnessSettings { MaxItems = 5 });
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await parent.RunAsync(new UserMessagesInputEvent
@@ -498,10 +498,10 @@ public class SubAgentRuntimeTests
 
 }
 
-public sealed record SubAgentHarnessSettings
+[AgentConfig]
+public sealed partial record SubAgentHarnessSettings
 {
-    [RunOverridable]
-    public int MaxItems { get; init; } = 10;
+    [RunConfig(Combine.Replace)] public partial int MaxItems { get; init; } = 10;
 }
 
 public sealed class SubAgentConfiguredHarness(IConfig<SubAgentHarnessSettings> settings)

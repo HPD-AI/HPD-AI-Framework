@@ -291,8 +291,10 @@ internal static class ToolHarnessConstructionAnalyzer
             return null;
         }
 
+        if (HarnessConfigurationEmitter.IsPlain(parameter))
+            return null; // a settings record taken plainly; the tier check reports one that has run members
         if (parameter.Type.Name.EndsWith("Config", StringComparison.Ordinal))
-            return "Plain configuration constructor parameters are not supported. Use IConfig<T>.";
+            return "Plain configuration constructor parameters are not supported. Use IConfig<T> or a record marked [AgentConfig].";
 
         if (parameter.IsOptional)
             return null;
@@ -311,6 +313,10 @@ internal static class ToolHarnessConstructionAnalyzer
             return new(parameter, ToolHarnessConstructorParameterKind.HarnessConfiguration,
                 $"context.GetHarnessConfig<{configuration}>()");
         }
+
+        if (HarnessConfigurationEmitter.IsPlain(parameter))
+            return new(parameter, ToolHarnessConstructorParameterKind.HarnessConfiguration,
+                $"context.GetHarnessConfig<{type}>().AgentDefaults");
 
         if (parameter.IsOptional)
         {

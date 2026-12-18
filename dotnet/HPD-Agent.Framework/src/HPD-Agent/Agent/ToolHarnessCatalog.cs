@@ -25,10 +25,8 @@ internal sealed class ToolHarnessCatalog : IReadOnlyDictionary<string, ToolHarne
                 $"ToolHarness type '{factory.ToolHarnessType}' has conflicting identities '{existing.ActivationIdentity}' and '{identity}'.");
 
         var originalFactory = factory;
-        var middlewareSettings = (factory.Middleware ?? []).Concat(factory.EagerMiddleware ?? [])
-            .Select(descriptor => descriptor.Config).OfType<ConfigDefinition>().ToArray();
-        if (middlewareSettings.Length > 0 && factory.Configuration is not ComposedHarnessConfigurationContract)
-            factory = factory with { Configuration = new ComposedHarnessConfigurationContract(factory.Configuration, middlewareSettings) };
+        var contract = ComposedHarnessConfigurationContract.For(factory);
+        if (!ReferenceEquals(contract, factory.Configuration)) factory = factory with { Configuration = contract };
 
         _originals.Add(identity, originalFactory);
         _identities.Add(identity, factory);

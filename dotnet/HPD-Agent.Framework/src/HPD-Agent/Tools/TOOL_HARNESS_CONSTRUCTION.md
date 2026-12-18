@@ -18,7 +18,7 @@ Supported constructor parameters are:
 - `ISecretResolver` as a normal reference-type service.
 
 Required value types and `ref`, `in`, `out`, pointer, or inaccessible parameter
-types are not supported. Values such as an `int` belong in `IConfig<T>`,
+types are not supported. Values such as an `int` belong in a settings record,
 not in the service constructor.
 
 The generator emits one direct constructor call. The same contract is used for
@@ -26,21 +26,48 @@ Native AOT.
 
 ## Define settings
 
-Use a deeply immutable record with a parameterless default contract:
+A harness's or middleware's settings are one record marked `[AgentConfig]`. It is the same record in the agent
+definition and in a run; there is no second "overrides" type.
 
 ```csharp
-public sealed record SearchSettings
+[AgentConfig]
+public sealed partial record SearchSettings
 {
-    [RunOverridable]
-    public int MaxResults { get; init; } = 10;
+    [RunConfig(Combine.Replace)] public partial int MaxResults { get; init; } = 10;
+    public partial string Index { get; init; } = "main";
 }
 ```
 
-Settings may contain supported scalar values, nested immutable records,
-`ImmutableArray<T>`, and `ImmutableDictionary<string,TValue>`.
+Members are `partial` properties with `{ get; init; }`, so the generator can track which a document or a run set. Supported
+member types are the ones every settings record supports: scalars, enums, `TimeSpan`, nullable forms of those,
+`ImmutableArray<T>`, `ImmutableDictionary<string,string>?`, `ImmutableDictionary<string,object>?`, nested `[AgentConfig]` groups and
+`[SettingsValue]` records. A component's settings travel as JSON, so a `[ProcessLocal]` member is an error (`HPDCFG001`).
 
-`[RunOverridable]` opts a property into per-run overrides. Unmarked properties
-are construction-only.
+`[RunConfig(Combine.X)]` opts a member into per-run changes and says how a run's value combines with the one beneath it
+(`Replace`, `Narrow` or `Subset`). An unmarked member is construction-only; a run that sets it is refused. A reset
+(`/maxResults`, or `/middlewares/{identity}/limit` for a middleware a harness declares) returns a member to the agent definition's value.
+
+## Take the settings: two tiers
+
+A record with **no** `[RunConfig]` member cannot change per run, so the component takes it directly:
+
+```csharp
+public sealed class IndexHarness(IndexSettings settings) { ... }   // IndexSettings has no [RunConfig] member
+```
+
+A record **with** `[RunConfig]` members is taken as `IConfig<T>` and read where it is used, so a run's change is seen:
+
+```csharp
+public sealed class SearchHarness(IConfig<SearchSettings> settings, ISearchClient client)
+{
+    [AIFunction]
+    public Task<string> Search(string query, FunctionExecutionContext context)
+        => client.SearchAsync(query, settings.For(context).MaxResults);
+}
+```
+
+`settings.AgentDefaults` is the agent's value, for constructors, start and stop. Taking a record that has `[RunConfig]` members
+plainly is a compile-time error (`HPDCFG020`): the component would read the agent's value and silently ignore every run.
 
 ## Declare a ToolHarness
 

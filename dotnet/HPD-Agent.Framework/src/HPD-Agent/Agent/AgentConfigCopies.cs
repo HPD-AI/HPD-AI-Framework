@@ -40,6 +40,46 @@ internal static class AgentConfigCopies
         ProviderClientFamily.ModelCatalog
     ];
 
+    /// <summary>
+    /// The settings sections of a definition. Each is a settings record, so the process-local members it declares are found by the settings
+    /// runtime and not by a list here: one walk describes them, one clears them for a portable copy, one restores them after the JSON copy.
+    /// </summary>
+    private static readonly SectionAccess[] Sections =
+    [
+        new SectionAccess<AgentSecuritySettings>("security", static c => c.Security, static (c, v) => c.Security = v!),
+        new SectionAccess<SystemInstructionsSettings>("systemInstructions", static c => c.SystemInstructions, static (c, v) => c.SystemInstructions = v!),
+        new SectionAccess<ToolGraphSettings>("toolGraph", static c => c.ToolGraph, static (c, v) => c.ToolGraph = v),
+        new SectionAccess<Goals.GoalSettings>("goals", static c => c.Goals, static (c, v) => c.Goals = v),
+        new SectionAccess<AgentToolsSettings>("tools", static c => c.Tools, static (c, v) => c.Tools = v!),
+        new SectionAccess<ToolOutputSettings>("toolOutputs", static c => c.ToolOutputs, static (c, v) => c.ToolOutputs = v!),
+        new SectionAccess<VoiceSettings>("voice", static c => c.Voice, static (c, v) => c.Voice = v),
+        new SectionAccess<StreamingSettings>("streaming", static c => c.Streaming, static (c, v) => c.Streaming = v!),
+    ];
+
+    private abstract class SectionAccess
+    {
+        internal abstract IEnumerable<SettingsLocalValue> Local(AgentConfig config);
+        internal abstract void Restore(AgentConfig copy, AgentConfig source);
+        internal abstract void Clear(AgentConfig copy);
+    }
+
+    private sealed class SectionAccess<T>(string name, Func<AgentConfig, T?> get, Action<AgentConfig, T?> set) : SectionAccess
+        where T : class, ISettings<T>
+    {
+        internal override IEnumerable<SettingsLocalValue> Local(AgentConfig config) =>
+            get(config) is { } value ? Settings.ProcessLocalValues(value, name) : [];
+
+        internal override void Restore(AgentConfig copy, AgentConfig source)
+        {
+            if (get(source) is { } from && get(copy) is { } to) set(copy, Settings.CopyOffWire(to, from));
+        }
+
+        internal override void Clear(AgentConfig copy)
+        {
+            if (get(copy) is { } value) set(copy, Settings.ClearProcessLocal(value));
+        }
+    }
+
     /// <summary>Copies data deeply and keeps process-local members by reference.</summary>
     internal static AgentConfig Clone(AgentConfig source)
     {
@@ -57,6 +97,8 @@ internal static class AgentConfigCopies
         var copy = JsonSerializer.Deserialize(json, HPDJsonContext.Default.AgentConfig)
             ?? throw new InvalidOperationException("Failed to copy the agent definition.");
 
+        foreach (var section in Sections)
+            section.Restore(copy, source);
         copy.Clients = SubAgentClientSelections.CloneClients(source.Clients);
         copy.ProviderProfiles = (source.ProviderProfiles ?? [])
             .Select(profile => profile with { Clients = SubAgentClientSelections.CloneClients(profile.Clients) })
@@ -121,6 +163,8 @@ internal static class AgentConfigCopies
         copy.Functions = [];
         copy.CapabilitySources = [];
         copy.McpOptions = null;
+        foreach (var section in Sections)
+            section.Clear(copy);
         foreach (var reference in copy.ToolHarnesses)
         {
             reference.Instance = null;
@@ -194,6 +238,11 @@ internal static class AgentConfigCopies
             yield return ProcessLocalDescriptions.PackageValue(
                 "mcpOptions", ProcessLocalPartKinds.McpOptions, "MCP runtime policy", mcpOptions);
 
+        foreach (var section in Sections)
+            foreach (var local in section.Local(config))
+                foreach (var part in ProcessLocalDescriptions.SettingsMember(local))
+                    yield return part;
+
         var harnesses = config.ToolHarnesses ?? [];
         for (var index = 0; index < harnesses.Count; index++)
             foreach (var part in HarnessParts($"toolHarnesses[{index}]", harnesses[index]))
@@ -265,6 +314,9 @@ internal static class AgentConfigCopies
         if (config is ChatClientSettings { ConfigureOptions: { } configureOptions })
             yield return ProcessLocalDescriptions.DelegatePart(
                 $"{path}.configureOptions", ProcessLocalPartKinds.ChatOptions, "Chat options delegate", configureOptions);
+        if (config is ChatClientSettings { RuntimeResponseFormat: { } responseFormat })
+            yield return ProcessLocalDescriptions.Instance(
+                $"{path}.runtimeResponseFormat", ProcessLocalPartKinds.SettingsMember, "Response format of one structured-output run", responseFormat);
     }
 
     private static IEnumerable<ProcessLocalPart> HarnessParts(string path, ToolHarnessReference reference)
@@ -337,7 +389,7 @@ internal static class AgentConfigCopies
             config = ProviderClientSettings.WithProvider(config, config.Provider with { Authentication = null });
         return config switch
         {
-            ChatClientSettings value => Settings.Unset(value, nameof(value.Override), nameof(value.Middleware), nameof(value.ConfigureOptions)),
+            ChatClientSettings value => Settings.Unset(value, nameof(value.Override), nameof(value.Middleware), nameof(value.ConfigureOptions), nameof(value.RuntimeResponseFormat)),
             RealtimeClientSettings value => Settings.Unset(value, nameof(value.Override), nameof(value.Middleware)),
             ImageGenerationClientSettings value => Settings.Unset(value, nameof(value.Override), nameof(value.Middleware)),
             EmbeddingsClientSettings value => Settings.Unset(value, nameof(value.Override), nameof(value.Middleware)),

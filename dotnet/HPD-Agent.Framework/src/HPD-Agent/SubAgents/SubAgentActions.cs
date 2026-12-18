@@ -158,8 +158,8 @@ internal static class SubAgentRunConfigurations
             return merged;
 
         merged.Target = exact.Target;
-        merged.Harnesses.AddRange(exact.Harnesses.Select(static value => value.Capture()));
-        merged.Middlewares.AddRange(exact.Middlewares.Select(static value => value.Capture()));
+        merged.Harnesses = ComponentRunEntries.Compose(merged.Harnesses, exact.Harnesses);
+        merged.Middlewares = ComponentRunEntries.Compose(merged.Middlewares, exact.Middlewares);
         if (exact.RuntimeMiddleware is { Count: > 0 } middleware)
             merged.RuntimeMiddleware = [.. merged.RuntimeMiddleware ?? [], .. middleware];
         merged.Evaluations = exact.Evaluations ?? merged.Evaluations;

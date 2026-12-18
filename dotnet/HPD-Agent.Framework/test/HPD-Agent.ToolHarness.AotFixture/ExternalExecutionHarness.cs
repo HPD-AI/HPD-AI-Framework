@@ -5,10 +5,10 @@ using System.Text.Json.Serialization;
 
 namespace HPD.Agent.ToolHarness.AotFixture;
 
-public sealed record ExternalExecutionSettings
+[AgentConfig]
+public sealed partial record ExternalExecutionSettings
 {
-    [RunOverridable]
-    public int Value { get; init; } = 1;
+    [RunConfig(Combine.Replace)] public partial int Value { get; init; } = 1;
 }
 
 [Collapse(
@@ -148,12 +148,12 @@ public sealed class ExternalEagerMiddleware : IToolHarnessMiddleware
 
 public enum AotMiddlewareMode { Normal, Strict }
 
-public sealed record AotMiddlewareSettings
+[AgentConfig]
+public sealed partial record AotMiddlewareSettings
 {
-    [RunOverridable] public int Limit { get; init; } = 10;
-    [RunOverridable] public AotMiddlewareMode Mode { get; init; } = AotMiddlewareMode.Normal;
-    [JsonPropertyName("alternateName")]
-    [RunOverridable] public string URLValue { get; init; } = "default";
+    [RunConfig(Combine.Replace)] public partial int Limit { get; init; } = 10;
+    [RunConfig(Combine.Replace)] public partial AotMiddlewareMode Mode { get; init; } = AotMiddlewareMode.Normal;
+    [RunConfig(Combine.Replace)] public partial string Url { get; init; } = "default";
 }
 
 [Middleware("AotSharedMiddleware")]
@@ -166,7 +166,7 @@ public sealed class AotSharedMiddleware : IAgentMiddleware, IToolHarnessMiddlewa
     public Task BeforeFunctionAsync(BeforeFunctionContext context, CancellationToken cancellationToken)
     {
         var current = _config.For(context);
-        Observed.Add((current.Limit, current.Mode, current.URLValue));
+        Observed.Add((current.Limit, current.Mode, current.Url));
         return Task.CompletedTask;
     }
 }

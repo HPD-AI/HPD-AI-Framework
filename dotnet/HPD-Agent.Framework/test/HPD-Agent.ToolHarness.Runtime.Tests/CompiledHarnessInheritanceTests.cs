@@ -44,7 +44,7 @@ public sealed class CompiledHarnessInheritanceTests
         out IReadOnlyList<Diagnostic> diagnostics)
     {
         var driver = CSharpGeneratorDriver.Create(
-            [new global::HPDToolSourceGenerator().AsSourceGenerator()],
+            [new global::HPDToolSourceGenerator().AsSourceGenerator(), new HPD.Agent.SourceGenerator.SourceGeneration.AgentConfigSettingsGenerator().AsSourceGenerator()],
             parseOptions: new CSharpParseOptions(LanguageVersion.Preview));
         driver.RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var reported);
         diagnostics = reported;
@@ -111,16 +111,18 @@ public sealed class CompiledHarnessInheritanceTests
     }
 
     [Fact]
-    public async Task CompiledBase_SettingsView_UsesConcreteOwnerSnapshotAndRunOverride()
+    public async Task CompiledBase_SharedSettingsRecord_IsReadByBaseAndDerivedHarnessAndLayeredByRun()
     {
         var suffix = Guid.NewGuid().ToString("N");
         var producerCompilation = Compilation("SettingsProducer" + suffix, """
             using HPD.Agent;
             using HPD.Agent.Middleware;
             namespace SettingsPackage;
-            public record BaseSettings
+            [AgentConfig]
+            public sealed partial record BaseSettings
             {
-                [RunOverridable] public int Limit { get; init; } = 1;
+                [RunConfig(Combine.Replace)] public partial int Limit { get; init; } = 1;
+                public partial string Label { get; init; } = "base";
             }
             public class BaseSettingsHarness(IConfig<BaseSettings> configuration)
             {
@@ -135,12 +137,8 @@ public sealed class CompiledHarnessInheritanceTests
             using HPD.Agent;
             using HPD.Agent.Middleware;
             namespace SettingsConsumer;
-            public sealed record DerivedSettings : SettingsPackage.BaseSettings
-            {
-                public string Label { get; init; } = "derived";
-            }
             public sealed class DerivedSettingsHarness(
-                IConfig<DerivedSettings> configuration)
+                IConfig<SettingsPackage.BaseSettings> configuration)
                 : SettingsPackage.BaseSettingsHarness(configuration)
             {
                 [AIFunction] public string DerivedValue(FunctionExecutionContext context)
@@ -743,7 +741,7 @@ public sealed class CompiledHarnessInheritanceTests
             """, MetadataReference.CreateFromImage(producerBytes));
 
         var driver = CSharpGeneratorDriver.Create(
-            [new global::HPDToolSourceGenerator().AsSourceGenerator()],
+            [new global::HPDToolSourceGenerator().AsSourceGenerator(), new HPD.Agent.SourceGenerator.SourceGeneration.AgentConfigSettingsGenerator().AsSourceGenerator()],
             parseOptions: new CSharpParseOptions(LanguageVersion.Preview));
         driver.RunGeneratorsAndUpdateCompilation(consumer, out var generated, out var diagnostics);
         Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);

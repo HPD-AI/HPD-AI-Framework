@@ -21,7 +21,7 @@ public sealed class HarnessConfigurationTests
             {"harnesses":[{"name":"ConfiguredHarness","config":{"maxItems":3}}]}
             """)!;
         var typed = new AgentRunConfig();
-        typed.Harnesses.For<ConfiguredHarness>().Override(new HarnessTestSettingsOverrides { MaxItems = 4 });
+        typed.Harnesses.For<ConfiguredHarness>().Override(new HarnessTestSettings { MaxItems = 4 });
         var first = agent.CaptureRunConfig(json);
         var second = agent.CaptureRunConfig(typed);
         json.Harnesses.Clear(); typed.Harnesses.Clear();
@@ -33,15 +33,15 @@ public sealed class HarnessConfigurationTests
     [Theory]
     [InlineData(HpdConfigFormat.Json)]
     [InlineData(HpdConfigFormat.Yaml)]
-    public async Task RunOverrides_RoundTrip_AndResetUsesLibraryBaseline(HpdConfigFormat format)
+    public async Task RunOverrides_RoundTrip_AndResetUsesTheDefinitionValue(HpdConfigFormat format)
     {
         await using var agent = await Builder().WithToolHarness<ConfiguredHarness>(options =>
             options.Configure(new HarnessTestSettings { MaxItems = 20 })).BuildAgentAsync();
         var original = new AgentRunConfig();
-        original.Harnesses.For<ConfiguredHarness>().Override(new HarnessTestSettingsOverrides(), "/maxItems");
+        original.Harnesses.For<ConfiguredHarness>().Override(new HarnessTestSettings(), "/maxItems");
         var document = HpdAgentConfigSerializer.Serialize(original, format);
         var loaded = HpdAgentConfigSerializer.DeserializeRunConfig(document, format)!;
-        Assert.Equal("10:library", await Invoke(agent, agent.CaptureRunConfig(loaded)));
+        Assert.Equal("20:library", await Invoke(agent, agent.CaptureRunConfig(loaded)));
     }
 
     [Theory]
@@ -51,10 +51,10 @@ public sealed class HarnessConfigurationTests
     {
         var child = new SubAgentRunConfig();
         child.Harnesses.For<ConfiguredHarness>().Override(
-            new HarnessTestSettingsOverrides { MaxItems = 5 });
+            new HarnessTestSettings { MaxItems = 5 });
         var defaults = new SubAgentRunDefaults();
         defaults.Harnesses.For<ConfiguredHarness>().Override(
-            new HarnessTestSettingsOverrides { MaxItems = 3 });
+            new HarnessTestSettings { MaxItems = 3 });
         child.DescendantDefaults = defaults;
 
         var document = HpdAgentConfigSerializer.Serialize(child, format);
@@ -70,10 +70,10 @@ public sealed class HarnessConfigurationTests
     }
 
     [Theory]
-    [InlineData("{\"destination\":\"other\"}", "HarnessRunOverrideNotSupported")]
-    [InlineData("{\"MaxItems\":3}", "HarnessConfigUnknownProperty")]
-    [InlineData("{\"maxItems\":3,\"maxItems\":4}", "HarnessConfigDuplicateProperty")]
-    [InlineData("{\"maxItems\":\"three\"}", "HarnessConfigInvalidValue")]
+    [InlineData("{\"destination\":\"other\"}", "override_not_overridable")]
+    [InlineData("{\"MaxItems\":3}", "override_unknown_member")]
+    [InlineData("{\"maxItems\":3,\"maxItems\":4}", "override_duplicate_member")]
+    [InlineData("{\"maxItems\":\"three\"}", "override_invalid_value")]
     [InlineData("{\"maxItems\":0}", "invalid_test_settings")]
     public async Task InvalidRunOverrides_FailBeforeExecution(string patch, string code)
     {
@@ -137,7 +137,7 @@ public sealed class HarnessConfigurationTests
             """)!;
         var error = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
             Builder(config).WithToolHarness<ConfiguredHarness>().BuildAgentAsync());
-        Assert.Equal("HarnessConfigInvalidValue", error.Code);
+        Assert.Equal("override_invalid_value", error.Code);
         Assert.Equal("toolHarnesses[0].config.maxItems", error.Path);
         Assert.Equal(1, error.LineNumber);
     }
@@ -162,7 +162,7 @@ public sealed class HarnessConfigurationTests
             .BuildAgentAsync();
         var original = new SubAgentRunConfig();
         original.Harnesses.For<ConfiguredHarness>().Override(
-            new HarnessTestSettingsOverrides { MaxItems = 5 });
+            new HarnessTestSettings { MaxItems = 5 });
 
         var captured = AgentRunConfigSnapshot.Capture(original, ProviderComposition.Create([]))!;
         original.Harnesses.Clear();
@@ -181,7 +181,7 @@ public sealed class HarnessConfigurationTests
             .BuildAgentAsync();
         var defaults = new SubAgentRunDefaults();
         defaults.Harnesses.For<ConfiguredHarness>().Override(
-            new HarnessTestSettingsOverrides { MaxItems = 3 });
+            new HarnessTestSettings { MaxItems = 3 });
         var merged = SubAgentRuntime.CreateDescendantRunConfig(
             new SubAgentRunConfig { DescendantDefaults = defaults })!;
 
@@ -207,7 +207,7 @@ public sealed class HarnessConfigurationTests
     {
         var parentRun = new AgentRunConfig();
         parentRun.Harnesses.For<ConfiguredHarness>().Override(
-            new HarnessTestSettingsOverrides { MaxItems = 2 });
+            new HarnessTestSettings { MaxItems = 2 });
         var childRun = new SubAgentRunConfig();
         var defaults = new SubAgentRunDefaults();
 
@@ -276,15 +276,17 @@ public sealed class HarnessConfigurationTests
     }
 }
 
-public sealed record HarnessNestedSettings
+[AgentConfig]
+public sealed partial record HarnessNestedSettings
 {
-    public string Label { get; init; } = "library";
+    [RunConfig(Combine.Replace)] public partial string Label { get; init; } = "library";
 }
-public sealed record HarnessTestSettings : IConfigValidator
+[AgentConfig]
+public sealed partial record HarnessTestSettings : IConfigValidator
 {
-    [RunOverridable] public int MaxItems { get; init; } = 10;
-    [RunOverridable] public HarnessNestedSettings Nested { get; init; } = new();
-    public string Destination { get; init; } = "host";
+    [RunConfig(Combine.Replace)] public partial int MaxItems { get; init; } = 10;
+    public partial HarnessNestedSettings Nested { get; init; } = new();
+    public partial string Destination { get; init; } = "host";
     public void Validate()
     {
         if (MaxItems < 1) throw new AgentRunConfigurationException("invalid_test_settings", "config.maxItems", "Must be positive.");

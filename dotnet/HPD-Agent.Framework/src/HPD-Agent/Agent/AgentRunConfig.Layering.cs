@@ -7,8 +7,8 @@ public partial class AgentRunConfig
     /// <summary>
     /// Stacks run settings into a new configuration. A later layer wins for everything it sets and leaves the rest to
     /// the layers before it. Every setting section (tool outputs, voice, clients, security, tools, ...) is combined member by
-    /// member by its <see cref="Combine"/> rules, so a layer cannot widen what an earlier one narrowed. Middleware and harness
-    /// overrides accumulate. The layers are not changed.
+    /// member by its <see cref="Combine"/> rules, so a layer cannot widen what an earlier one narrowed. Harness and middleware entries for the
+    /// same component are combined by the component's own settings rules. The layers are not changed.
     /// </summary>
     public static AgentRunConfig Layer(params AgentRunConfig?[] layers)
     {
@@ -25,8 +25,8 @@ public partial class AgentRunConfig
 
     private static void Apply(AgentRunConfig result, AgentRunConfig layer)
     {
-        result.Harnesses.AddRange(layer.Harnesses);
-        result.Middlewares.AddRange(layer.Middlewares);
+        result.Harnesses = ComponentRunEntries.Compose(result.Harnesses, layer.Harnesses);
+        result.Middlewares = ComponentRunEntries.Compose(result.Middlewares, layer.Middlewares);
         if (layer.HarnessOverrideLayers is { Count: > 0 } overrides)
             result.HarnessOverrideLayers = [.. result.HarnessOverrideLayers ?? [], .. overrides];
         result.HarnessConfiguration = layer.HarnessConfiguration ?? result.HarnessConfiguration;

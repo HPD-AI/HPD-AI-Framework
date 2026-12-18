@@ -48,8 +48,23 @@ public abstract class SettingsMember<T> where T : class
     /// </summary>
     public virtual bool IsGroup => false;
 
+    /// <summary>
+    /// Gets whether the member is off the wire but travels with a portable definition (see <see cref="ProcessLocalAttribute.OutOfBand"/>); such a member is
+    /// not described or refused as process-local.
+    /// </summary>
+    public virtual bool OutOfBand => false;
+
     /// <summary>Returns whether the member has been set (a value or explicit null) on the instance.</summary>
     public abstract bool IsSet(T settings);
+
+    /// <summary>Carries an off-wire member that <paramref name="source"/> sets to <paramref name="target"/>, as a copy through JSON drops it; a nested group is carried member by member.</summary>
+    internal virtual T CopyOffWire(T target, T source) => target;
+
+    /// <summary>Returns <paramref name="value"/> without the process-local members it sets (an out-of-band member stays); a nested group is cleared member by member.</summary>
+    internal virtual T ClearProcessLocal(T value) => value;
+
+    /// <summary>Adds each process-local member <paramref name="value"/> sets, by wire path; a nested group contributes the ones inside it.</summary>
+    internal virtual void CollectProcessLocal(T value, string prefix, ICollection<SettingsLocalValue> into) { }
 
     internal abstract T Clear(T target);
     internal abstract T CopyFrom(T target, T source);
@@ -177,8 +192,8 @@ public static class SettingsMember
     /// by replacement but is not part of the wire format.
     /// </summary>
     public static SettingsMember<T> ProcessLocal<T, V>(string name, string property, bool run, ulong bit, bool nullable,
-        Func<T, V> get, Func<T, V, T> set, Func<T, T> clear, Func<T, bool> isSet) where T : class
-        => new ProcessLocalMember<T, V>(name, property, run, nullable, get, set, clear, isSet);
+        Func<T, V> get, Func<T, V, T> set, Func<T, T> clear, Func<T, bool> isSet, bool outOfBand = false) where T : class
+        => new ProcessLocalMember<T, V>(name, property, run, nullable, get, set, clear, isSet, outOfBand);
 
     /// <summary>A nested settings group (an <see cref="AgentConfigAttribute"/> record held by a member), layered member by member.</summary>
     public static SettingsMember<T> Group<T, G>(string name, string property, bool run, Func<T, G> get, Func<T, G, T> set)
@@ -274,6 +289,13 @@ public static class SettingsMember
             foreach (var member in G.Members) member.CollectSet(_get(value), prefix + Name + ".", into);
         }
 
+        internal override T CopyOffWire(T target, T source) => _set(target, Settings.CopyOffWire(_get(target), _get(source)));
+        internal override T ClearProcessLocal(T value) => _set(value, Settings.ClearProcessLocal(_get(value)));
+        internal override void CollectProcessLocal(T value, string prefix, ICollection<SettingsLocalValue> into)
+        {
+            foreach (var member in G.Members) member.CollectProcessLocal(_get(value), prefix + Name + ".", into);
+        }
+
         internal override void CollectLeaves(string prefix, ICollection<SettingsLeaf> into)
         {
             foreach (var member in G.Members) member.CollectLeaves(prefix + Name + ".", into);
@@ -286,9 +308,19 @@ public static class SettingsMember
     {
         private readonly Func<T, V> _get; private readonly Func<T, V, T> _set; private readonly Func<T, T> _clear; private readonly Func<T, bool> _isSet;
 
-        public ProcessLocalMember(string name, string property, bool run, bool nullable, Func<T, V> get, Func<T, V, T> set, Func<T, T> clear, Func<T, bool> isSet)
+        private readonly bool _outOfBand;
+
+        public ProcessLocalMember(string name, string property, bool run, bool nullable, Func<T, V> get, Func<T, V, T> set, Func<T, T> clear, Func<T, bool> isSet, bool outOfBand)
             : base(name, property, run, Combine.Replace, nullable)
-        { _get = get; _set = set; _clear = clear; _isSet = isSet; }
+        { _get = get; _set = set; _clear = clear; _isSet = isSet; _outOfBand = outOfBand; }
+
+        public override bool OutOfBand => _outOfBand;
+        internal override T CopyOffWire(T target, T source) => _isSet(source) ? _set(target, _get(source)) : target;
+        internal override T ClearProcessLocal(T value) => !_outOfBand && _isSet(value) ? _clear(value) : value;
+        internal override void CollectProcessLocal(T value, string prefix, ICollection<SettingsLocalValue> into)
+        {
+            if (!_outOfBand && _isSet(value)) into.Add(new SettingsLocalValue(prefix + Name, PropertyName, _get(value)));
+        }
 
         public override Type? WholeValueType => null;
         public override bool OnWire => false;
@@ -343,3 +375,6 @@ public static class SettingsMember
         internal override JsonObject Schema() => _codec.Schema();
     }
 }
+
+/// <summary>A process-local member a settings value sets: its wire-style path, its C# name, and the live value.</summary>
+internal readonly record struct SettingsLocalValue(string Path, string Member, object? Value);

@@ -280,11 +280,6 @@ public sealed class AgentInputCodec
         ("featureRunConfigs", "feature run configurations are live objects", static c => c.FeatureRunConfigs is { Count: > 0 }),
         ("runtimeMiddleware", "middleware instances run in this process", static c => c.RuntimeMiddleware is { Count: > 0 }),
         ("evaluations", "evaluation configuration holds live evaluators", static c => c.Evaluations is not null),
-        ("tools.mode", "the tool mode is not written to the wire", static c => c.Tools?.Mode is not null),
-        ("tools.additional", "additional functions run in this process", static c => c.Tools?.Additional is { Length: > 0 }),
-        ("tools.clientAppProviders", "client app providers are resolved in this process", static c => c.Tools?.ClientAppProviders is { Length: > 0 }),
-        ("context.sharedProperties", "shared properties are read from this process's context", static c => c.Context?.SharedProperties is { Count: > 0 }),
-        ("streaming.callback", "a callback is a delegate in this process", static c => c.Streaming?.Callback is not null),
     ];
 
     private static void ThrowIfNotPortable(string path, AgentRunConfig config)
@@ -292,5 +287,9 @@ public sealed class AgentInputCodec
         foreach (var (member, description, isSet) in NonPortableRunConfigMembers)
             if (isSet(config))
                 throw AgentConfigCopies.RuntimeOnly($"{path}.{member}", description);
+        // The settings sections declare their own process-local members; the settings runtime finds them.
+        foreach (var section in RunSections.All)
+            foreach (var local in section.LocalSet(config))
+                throw AgentConfigCopies.RuntimeOnly($"{path}.{local.Path}", "a run setting supplied in code has no wire form");
     }
 }

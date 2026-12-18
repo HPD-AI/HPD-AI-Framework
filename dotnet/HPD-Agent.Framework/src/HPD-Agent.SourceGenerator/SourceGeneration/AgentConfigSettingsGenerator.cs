@@ -105,7 +105,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
     private sealed class Member
     {
         public string Name = "", Camel = "", Accessibility = "public", TypeText = "", ItemTypeText = "", Codec = "", PropertyType = "";
-        public Kind Kind; public bool Run, Nullable; public int Combine; public bool IsEnum; public string GroupType = ""; public bool GroupRun;
+        public Kind Kind; public bool Run, Nullable, OutOfBand; public int Combine; public bool IsEnum; public string GroupType = ""; public bool GroupRun;
     }
 
     private static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
@@ -279,6 +279,8 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
             Nullable = type.NullableAnnotation == NullableAnnotation.Annotated || type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T },
         };
         member.TypeText = member.PropertyType;
+        member.OutOfBand = property.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == ProcessLocalAttribute
+            && a.NamedArguments.Any(pair => pair.Key == "OutOfBand" && pair.Value.Value is true));
         if (type is INamedTypeSymbol { OriginalDefinition: { Name: "ImmutableArray", ContainingNamespace: { Name: "Immutable" } } } list && list.TypeArguments.Length == 1)
             member.ItemTypeText = list.TypeArguments[0].ToDisplayString(TypeFormat);
         return member;
@@ -406,7 +408,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
                 case Kind.Group:
                     call = $"global::HPD.Agent.SettingsMember.Group<{self}, {m.GroupType}>(\"{m.Camel}\", \"{m.Name}\", {run}, {get}, {set})"; break;
                 case Kind.ProcessLocal:
-                    call = $"global::HPD.Agent.SettingsMember.ProcessLocal<{self}, {m.TypeText}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {(m.Nullable ? "true" : "false")}, {get}, {set}, {clear}, {isSet})"; break;
+                    call = $"global::HPD.Agent.SettingsMember.ProcessLocal<{self}, {m.TypeText}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {(m.Nullable ? "true" : "false")}, {get}, {set}, {clear}, {isSet}, {(m.OutOfBand ? "true" : "false")})"; break;
                 case Kind.Map:
                     call = $"global::HPD.Agent.SettingsMember.Map<{self}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {get}, {set}, {clear}, {isSet})"; break;
                 case Kind.ObjectMap:

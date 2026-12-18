@@ -147,19 +147,20 @@ public sealed record LanguageServerOptions
     public int ConfigVersion { get; init; }
 }
 
-public sealed record LanguageServerFeedbackOptions
+[AgentConfig(Section = "feedback")]
+public sealed partial record LanguageServerFeedbackOptions
 {
-    public bool Enabled { get; init; } = true;
-    public bool ShowErrors { get; init; } = true;
-    public bool ShowWarnings { get; init; }
-    public bool ShowInformation { get; init; }
-    public int MaxErrorsPerFile { get; init; } = 5;
-    public int MaxWarningsPerFile { get; init; } = 3;
-    public int MaxFeedbackCharacters { get; init; } = 8000;
-    public bool IncludeHoverInfo { get; init; } = true;
-    public bool IncludeCodeActions { get; init; } = true;
-    public bool QuickFixesOnly { get; init; } = true;
-    public TimeSpan SemanticContextTimeout { get; init; } = TimeSpan.FromSeconds(3);
+    public partial bool Enabled { get; init; } = true;
+    public partial bool ShowErrors { get; init; } = true;
+    public partial bool ShowWarnings { get; init; }
+    public partial bool ShowInformation { get; init; }
+    public partial int MaxErrorsPerFile { get; init; } = 5;
+    public partial int MaxWarningsPerFile { get; init; } = 3;
+    public partial int MaxFeedbackCharacters { get; init; } = 8000;
+    public partial bool IncludeHoverInfo { get; init; } = true;
+    public partial bool IncludeCodeActions { get; init; } = true;
+    public partial bool QuickFixesOnly { get; init; } = true;
+    public partial TimeSpan SemanticContextTimeout { get; init; } = TimeSpan.FromSeconds(3);
 }
 
 public sealed record LanguageServerDefinition

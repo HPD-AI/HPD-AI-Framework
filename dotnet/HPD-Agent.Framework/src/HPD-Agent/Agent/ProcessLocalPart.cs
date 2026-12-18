@@ -73,6 +73,9 @@ public static class ProcessLocalPartKinds
 
     /// <summary>A custom image handling strategy (<c>imageHandling.strategy</c>).</summary>
     public const string ImageStrategy = "imageStrategy";
+
+    /// <summary>A live member of a settings section that a run supplies in code (<c>tools.mode</c>, <c>tools.clientAppProviders[i]</c>, <c>streaming.callback</c>).</summary>
+    public const string SettingsMember = "settingsMember";
 }
 
 /// <summary>

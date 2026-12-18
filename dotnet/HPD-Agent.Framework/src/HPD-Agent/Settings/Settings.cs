@@ -104,6 +104,28 @@ public static class Settings
         return null;
     }
 
+    /// <summary>Lists each process-local member the instance sets, at any depth of nested groups, by <c>path.member</c>; out-of-band members are not listed.</summary>
+    internal static IReadOnlyList<SettingsLocalValue> ProcessLocalValues<T>(T settings, string path) where T : class, ISettings<T>
+    {
+        var found = new List<SettingsLocalValue>();
+        foreach (var member in T.Members) member.CollectProcessLocal(settings, path + ".", found);
+        return found;
+    }
+
+    /// <summary>Returns the instance without its process-local members, at any depth of nested groups; out-of-band members stay.</summary>
+    internal static T ClearProcessLocal<T>(T settings) where T : class, ISettings<T>
+    {
+        foreach (var member in T.Members) settings = member.ClearProcessLocal(settings);
+        return settings;
+    }
+
+    /// <summary>Carries every off-wire member <paramref name="source"/> sets to <paramref name="target"/>; the way a copy made through JSON gets back what JSON cannot hold.</summary>
+    internal static T CopyOffWire<T>(T target, T source) where T : class, ISettings<T>
+    {
+        foreach (var member in T.Members) target = member.CopyOffWire(target, source);
+        return target;
+    }
+
     /// <summary>Returns whether any member of the instance, at any depth of nested groups, is set.</summary>
     public static bool AnySet<T>(T settings) where T : class, ISettings<T>
     {

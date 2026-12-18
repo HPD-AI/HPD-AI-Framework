@@ -36,7 +36,7 @@ public class HPDToolSourceGeneratorTests
         // Pass parseOptions to the driver so generated syntax trees use the same language version
         // as the input trees, avoiding "Inconsistent language versions" with Roslyn 5.
         CSharpGeneratorDriver.Create(
-                generators: new ISourceGenerator[] { generator.AsSourceGenerator() },
+                generators: new ISourceGenerator[] { generator.AsSourceGenerator(), new HPD.Agent.SourceGenerator.SourceGeneration.AgentConfigSettingsGenerator().AsSourceGenerator() },
                 additionalTexts: Enumerable.Empty<AdditionalText>(),
                 parseOptions: parseOptions,
                 optionsProvider: null)
@@ -111,13 +111,13 @@ public class HPDToolSourceGeneratorTests
             using HPD.Agent.Middleware;
             using System.Text.Json.Serialization;
             namespace Ns;
-            public sealed record Settings { public int Limit { get; init; } = 10; }
+            [AgentConfig] public sealed partial record Settings { public partial int Limit { get; init; } = 10; }
             [Middleware(Candidate.Identity)]
             public sealed class Candidate(IConfig<Settings> config) : IAgentMiddleware, IToolHarnessMiddleware
             {
                 public const string Identity = "candidate";
             }
-            public sealed record HarnessSettings { public int Retries { get; init; } = 1; }
+            [AgentConfig] public sealed partial record HarnessSettings { public partial int Retries { get; init; } = 1; }
             [Collapse("Example", Middlewares = [typeof(Candidate)])]
             public partial class Harness(IConfig<HarnessSettings> config) { [AIFunction] public string Ping() => "pong"; }
             [ToolHarnessMiddleware(typeof(Candidate))]
@@ -145,7 +145,7 @@ public class HPDToolSourceGeneratorTests
             using HPD.Agent;
             using HPD.Agent.Middleware;
             namespace Ns;
-            public sealed record Settings { public int Limit { get; init; } }
+            [AgentConfig] public sealed partial record Settings { public partial int Limit { get; init; } }
             public sealed class Candidate(IConfig<Settings> config) : IToolHarnessMiddleware { }
             {{declaration}}
             public partial class Harness { [AIFunction] public string Ping() => "pong"; }
@@ -162,7 +162,7 @@ public class HPDToolSourceGeneratorTests
             using HPD.Agent.Middleware;
             using System.Text.Json.Serialization;
             namespace Ns;
-            public sealed record Settings { public int Limit { get; init; } }
+            [AgentConfig] public sealed partial record Settings { public partial int Limit { get; init; } }
             [Middleware("shared")]
             public sealed class First(IConfig<Settings> config) : IToolHarnessMiddleware { }
             [Middleware("shared")]
@@ -178,86 +178,110 @@ public class HPDToolSourceGeneratorTests
     }
 
     [Fact]
-    public void RunOverrides_ExposeOnlyRunSettableSettings()
+    public void SettingsRecordWithRunMembers_TakenPlainlyByAHarness_IsDiagnosed()
     {
         var source = """
             using HPD.Agent;
             namespace Ns;
-            public sealed record Paging { public int Size { get; init; } = 10; public int Max { get; init; } = 100; }
-            public sealed record Limits { [RunOverridable] public int Soft { get; init; } = 1; public int Hard { get; init; } = 2; }
-            public sealed record Locked { public int Value { get; init; } = 3; }
-            public sealed record Settings
-            {
-                [RunOverridable] public int MaxRows { get; init; } = 100;
-                public string ConnectionName { get; init; } = "default";
-                [RunOverridable] public Paging Paging { get; init; } = new();
-                public Limits Limits { get; init; } = new();
-                public Locked Locked { get; init; } = new();
-            }
-            public partial class Harness(IConfig<Settings> config) { [AIFunction] public string Ping() => "pong"; }
+            [AgentConfig] public sealed partial record Settings { [RunConfig(Combine.Replace)] public partial int MaxRows { get; init; } = 100; }
+            public partial class Harness(Settings settings) { [AIFunction] public string Ping() => "pong"; }
             """;
-        var (generated, diagnostics) = RunGenerator(source);
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-        var settings = OverridesBody(generated, "Settings");
-        Assert.Contains("@MaxRows", settings);
-        Assert.Contains("@Paging", settings);
-        Assert.Contains("@Limits", settings);
-        Assert.DoesNotContain("@ConnectionName", settings);
-        Assert.DoesNotContain("@Locked", settings);
-        // A record under a run-settable property is run-settable in full.
-        Assert.Contains("@Size", OverridesBody(generated, "Paging"));
-        Assert.Contains("@Max", OverridesBody(generated, "Paging"));
-        // Otherwise only its marked properties are.
-        Assert.Contains("@Soft", OverridesBody(generated, "Limits"));
-        Assert.DoesNotContain("@Hard", OverridesBody(generated, "Limits"));
-        Assert.DoesNotContain("class LockedOverrides", generated);
+        var (_, diagnostics) = RunGenerator(source);
+        var error = Assert.Single(diagnostics, d => d.Id == "HPDCFG020");
+        Assert.Contains("IConfig<Settings>", error.GetMessage());
     }
 
     [Fact]
-    public void RunOverrides_AreNotGeneratedWithoutRunSettableSettings()
+    public void SettingsRecordWithRunMembers_TakenPlainlyByGlobalMiddleware_IsDiagnosed()
     {
         var source = """
             using HPD.Agent;
+            using HPD.Agent.Middleware;
             namespace Ns;
-            public sealed record Settings { public int MaxRows { get; init; } = 100; }
-            public partial class Harness(IConfig<Settings> config) { [AIFunction] public string Ping() => "pong"; }
+            [AgentConfig] public sealed partial record Settings { [RunConfig(Combine.Replace)] public partial int Limit { get; init; } = 1; }
+            [Middleware("plain")] public sealed class Plain(Settings settings) : IAgentMiddleware { }
             """;
-        var (generated, diagnostics) = RunGenerator(source);
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-        Assert.DoesNotContain("class SettingsOverrides", generated);
+        var (_, diagnostics) = RunGenerator(source);
+        Assert.Contains(diagnostics, d => d.Id == "HPDCFG020");
     }
 
     [Fact]
-    public void RunOverrides_SettingALockedSettingDoesNotCompile()
+    public void SettingsRecordWithRunMembers_TakenPlainlyByAHarnessMiddleware_IsDiagnosed()
+    {
+        var source = """
+            using HPD.Agent;
+            using HPD.Agent.Middleware;
+            namespace Ns;
+            [AgentConfig] public sealed partial record Settings { [RunConfig(Combine.Replace)] public partial int Limit { get; init; } = 1; }
+            [Middleware("plain")] public sealed class Plain(Settings settings) : IToolHarnessMiddleware { }
+            [ToolHarnessMiddleware(typeof(Plain))]
+            public partial class Harness { [AIFunction] public string Ping() => "pong"; }
+            """;
+        var (_, diagnostics) = RunGenerator(source);
+        Assert.Contains(diagnostics, d => d.Id == "HPDCFG020");
+    }
+
+    [Fact]
+    public void SettingsRecordWithRunMembers_ReadThroughIConfig_IsAccepted()
     {
         var source = """
             using HPD.Agent;
             namespace Ns;
-            public sealed record Settings
-            {
-                [RunOverridable] public int MaxRows { get; init; } = 100;
-                public string ConnectionName { get; init; } = "default";
-            }
+            [AgentConfig] public sealed partial record Settings { [RunConfig(Combine.Replace)] public partial int MaxRows { get; init; } = 100; }
             public partial class Harness(IConfig<Settings> config) { [AIFunction] public string Ping() => "pong"; }
-            public static class Caller
-            {
-                public static object Allowed() => new SettingsOverrides { MaxRows = 5 };
-                public static object Locked() => new SettingsOverrides { ConnectionName = "other" };
-            }
             """;
-        var (_, diagnostics) = RunGenerator(source, includeCompilationDiagnostics: true);
-        var error = Assert.Single(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-        Assert.Equal("CS0117", error.Id);
-        Assert.Contains("ConnectionName", error.GetMessage());
+        var (generated, diagnostics) = RunGenerator(source, includeCompilationDiagnostics: true);
+        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Contains("context.GetHarnessConfig<global::Ns.Settings>()", generated);
+        Assert.DoesNotContain("AgentDefaults", generated);
     }
 
-    private static string OverridesBody(string generated, string typeName)
+    [Fact]
+    public void SettingsRecordWithoutRunMembers_TakenPlainly_IsActivatedFromTheDefinitionValue()
     {
-        var start = generated.IndexOf($"class {typeName}Overrides ", StringComparison.Ordinal);
-        Assert.True(start >= 0, $"{typeName}Overrides was not generated.");
-        var end = generated.IndexOf("ToJson()", start, StringComparison.Ordinal);
-        return generated[start..end];
+        var source = """
+            using HPD.Agent;
+            using HPD.Agent.Middleware;
+            namespace Ns;
+            [AgentConfig] public sealed partial record Settings { public partial int MaxRows { get; init; } = 100; }
+            [AgentConfig] public sealed partial record Limits { public partial int Cap { get; init; } = 1; }
+            [Middleware("plain")] public sealed class Plain(Limits limits) : IAgentMiddleware { }
+            public partial class Harness(Settings settings) { [AIFunction] public string Ping() => "pong"; }
+            """;
+        var (generated, diagnostics) = RunGenerator(source, includeCompilationDiagnostics: true);
+        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Contains("context.GetHarnessConfig<global::Ns.Settings>().AgentDefaults", generated);
+        Assert.Contains("CreateWithConfig: handle => new Ns.Plain(((global::HPD.Agent.IConfig<global::Ns.Limits>)handle).AgentDefaults)", generated);
     }
+
+    [Fact]
+    public void SettingsRecordWithAProcessLocalMember_CannotBeComponentConfiguration()
+    {
+        var source = """
+            using HPD.Agent;
+            namespace Ns;
+            [AgentConfig] public sealed partial record Settings { [ProcessLocal] public partial object? Callback { get; init; } }
+            public partial class Harness(IConfig<Settings> config) { [AIFunction] public string Ping() => "pong"; }
+            """;
+        var (_, diagnostics) = RunGenerator(source);
+        Assert.Contains(diagnostics, d => d.Id == "HPDCFG001" && d.GetMessage().Contains("ProcessLocal"));
+    }
+
+    [Fact]
+    public void ComponentSettings_GenerateOnlyAContractHolder()
+    {
+        var source = """
+            using HPD.Agent;
+            namespace Ns;
+            [AgentConfig] public sealed partial record Settings { [RunConfig(Combine.Replace)] public partial int MaxRows { get; init; } = 100; }
+            public partial class Harness(IConfig<Settings> config) { [AIFunction] public string Ping() => "pong"; }
+            """;
+        var (generated, _) = RunGenerator(source);
+        Assert.Contains("ConfigContract<global::Ns.Settings> Contract = new(", generated);
+        Assert.DoesNotContain("Overrides", generated);
+        Assert.DoesNotContain("ConfigSchema", generated);
+    }
+
 
     private static int CountOccurrences(string text, string value)
     {

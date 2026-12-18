@@ -50,6 +50,8 @@ public class MiddlewareInfo
 
     /// <summary>Whether a public constructor takes only the <c>IConfig&lt;T&gt;</c> handle.</summary>
     public bool HasConfigConstructor { get; set; }
+    /// <summary>Whether the constructor takes the settings record directly rather than IConfig&lt;T&gt;.</summary>
+    public bool ConfigIsPlain { get; set; }
 
     /// <summary>
     /// Whether this middleware requires DI (no parameterless or configuration constructor).
