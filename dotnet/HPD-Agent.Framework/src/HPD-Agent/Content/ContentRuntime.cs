@@ -18,9 +18,7 @@ internal static class ContentRuntime
         AgentContext context,
         CancellationToken cancellationToken)
     {
-        var policy = runConfig.ToolOutputs?.Resolve(context.AgentConfig?.ToolOutputs ?? new())
-            ?? context.AgentConfig?.ToolOutputs
-            ?? new ToolOutputConfig();
+        var policy = ToolOutputResolution.Resolve(context.AgentConfig?.ToolOutputs, runConfig);
         var plan = function?.HPDOptions.ContentProjectionPlan;
         if (!policy.Enabled || plan is not { HasOffloads: true })
             return EnforceInlineBudget(normalized, policy);
@@ -211,7 +209,7 @@ internal static class ContentRuntime
 
     private static NormalizedToolResult EnforceInlineBudget(
         NormalizedToolResult result,
-        ToolOutputConfig policy)
+        ToolOutputSettings policy)
     {
         if (policy.MaxInlineResultBytes is not { } cap)
             return result;

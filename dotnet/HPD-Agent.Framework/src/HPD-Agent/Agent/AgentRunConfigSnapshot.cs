@@ -14,6 +14,7 @@ internal static class AgentRunConfigSnapshot
         nameof(AgentRunConfig.Harnesses),
         nameof(AgentRunConfig.Middlewares),
         nameof(AgentRunConfig.ToolOutputs),
+        nameof(AgentRunConfig.Resets),
         nameof(AgentRunConfig.HarnessOverrideLayers),
         nameof(AgentRunConfig.HarnessOverridePath),
         nameof(AgentRunConfig.HarnessConfiguration),
@@ -46,6 +47,7 @@ internal static class AgentRunConfigSnapshot
         if (source is null)
             return null;
 
+        RunSections.Validate(source);
         var toolOutputErrors = source.ToolOutputs?.Validate("ToolOutputs").ToArray() ?? [];
         if (toolOutputErrors.Length > 0)
             throw new InvalidOperationException(string.Join(" ", toolOutputErrors));
@@ -94,6 +96,7 @@ internal static class AgentRunConfigSnapshot
             Harnesses = core.Harnesses.Select(static value => value.Capture()).ToList(),
             Middlewares = core.Middlewares.Select(static value => value.Capture()).ToList(),
             ToolOutputs = core.ToolOutputs,
+            Resets = core.Resets?.ToList(),
             HarnessOverrideLayers = CloneHarnessOverrideLayers(core.HarnessOverrideLayers),
             HarnessOverridePath = core.HarnessOverridePath,
             Security = core.Security,
@@ -125,6 +128,7 @@ internal static class AgentRunConfigSnapshot
         Harnesses = source.Harnesses.Select(value => value.Capture()).ToList(),
         Middlewares = source.Middlewares.Select(value => value.Capture()).ToList(),
         ToolOutputs = source.ToolOutputs,
+        Resets = source.Resets?.ToList(),
         HarnessOverrideLayers = CloneHarnessOverrideLayers(source.HarnessOverrideLayers),
         HarnessOverridePath = source.HarnessOverridePath,
         HarnessConfiguration = source.HarnessConfiguration,

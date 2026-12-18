@@ -8,7 +8,7 @@ public sealed record SubAgentRunDefaults
 {
     public bool AllowUserQuestions { get; init; }
     public List<HarnessRunOverride> Harnesses { get; init; } = [];
-    public ToolOutputRunPolicy? ToolOutputs { get; init; }
+    public ToolOutputSettings? ToolOutputs { get; init; }
     public AgentContextRunConfig? Context { get; init; }
     public CollapsingRunPolicy? Collapsing { get; init; }
     public ToolGraphRunPolicy? ToolGraph { get; init; }

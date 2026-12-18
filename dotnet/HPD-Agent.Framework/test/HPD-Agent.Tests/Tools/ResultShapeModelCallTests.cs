@@ -117,7 +117,7 @@ public sealed class ResultShapeModelCallTests
         client.Fake.EnqueueTextResponse("done");
 
         await RunAsync(client, Definition(agentSetting),
-            new AgentRunConfig { ToolOutputs = new ToolOutputRunPolicy { ShowResultShape = runSetting } });
+            new AgentRunConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = runSetting } });
 
         var lookup = Function(Assert.Single(client.Tools), LookupName);
         Assert.Equal(
@@ -205,12 +205,12 @@ public sealed class ResultShapeModelCallTests
 
         Assert.Same(options, shapedTools.Apply(options, new AgentConfig(), null));
         Assert.Same(options, shapedTools.Apply(options, null, null));
-        Assert.Same(options, shapedTools.Apply(options, new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = false } }, null));
+        Assert.Same(options, shapedTools.Apply(options, new AgentConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = false } }, null));
         Assert.Same(Originals[LookupName], options.Tools[0]);
         Assert.Same(Originals[FireName], options.Tools[1]);
 
         // On, but nothing to shape.
-        var on = new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = true } };
+        var on = new AgentConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = true } };
         var empty = new ChatOptions();
         Assert.Same(empty, shapedTools.Apply(empty, on, null));
         var noTools = new ChatOptions { Tools = [] };
@@ -222,7 +222,7 @@ public sealed class ResultShapeModelCallTests
     {
         var nonFunction = new HostedWebSearchTool();
         var options = new ChatOptions { Tools = [Originals[LookupName], nonFunction], ModelId = "m" };
-        var agent = new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = true } };
+        var agent = new AgentConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = true } };
         var shapedTools = new ResultShapedTools();
 
         var first = shapedTools.Apply(options, agent, null);
@@ -255,7 +255,7 @@ public sealed class ResultShapeModelCallTests
 
         // The run's setting turns it off again.
         Assert.Same(options, shapedTools.Apply(options, agent,
-            new AgentRunConfig { ToolOutputs = new ToolOutputRunPolicy { ShowResultShape = false } }));
+            new AgentRunConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = false } }));
     }
 
     [Fact]
@@ -265,7 +265,7 @@ public sealed class ResultShapeModelCallTests
         var options = new ChatOptions { Tools = [declaration] };
 
         var shapedOptions = new ResultShapedTools()
-            .Apply(options, new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = true } }, null);
+            .Apply(options, new AgentConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = true } }, null);
 
         var sent = Assert.IsAssignableFrom<AIFunctionDeclaration>(Assert.Single(shapedOptions.Tools!));
         Assert.IsNotAssignableFrom<AIFunction>(sent);
@@ -296,7 +296,7 @@ public sealed class ResultShapeModelCallTests
     {
         Name = "assistant",
         MaxAgenticIterations = 5,
-        ToolOutputs = new ToolOutputConfig { ShowResultShape = showResultShape },
+        ToolOutputs = new ToolOutputSettings { ShowResultShape = showResultShape },
         Clients = new AgentClientsConfig
         {
             Chat = new ChatClientConfig

@@ -15,9 +15,10 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
 {
     private const string AgentConfigAttribute = "HPD.Agent.AgentConfigAttribute";
     private const string RunConfigAttribute = "HPD.Agent.RunConfigAttribute";
+    private const string SettingsValueAttribute = "HPD.Agent.SettingsValueAttribute";
 
     private static readonly DiagnosticDescriptor InvalidDeclaration = new("HPDCFG010", "Invalid [AgentConfig] declaration",
-        "'{0}' is marked [AgentConfig] but {1}", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
+        "'{0}' is marked {2} but {1}", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor RunConfigOutsideAgentConfig = new("HPDCFG011", "[RunConfig] outside an [AgentConfig] record",
         "'{0}' is marked [RunConfig] but its record '{1}' is not marked [AgentConfig]", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor InvalidCombine = new("HPDCFG012", "Combine rule not valid for the member type",
@@ -27,7 +28,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor TooManyMembers = new("HPDCFG014", "Too many [AgentConfig] members",
         "'{0}' declares {1} settings; presence tracking supports at most 64", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor UnsupportedType = new("HPDCFG015", "Unsupported [AgentConfig] member type",
-        "'{0}' has type '{1}', which a settings record cannot read from JSON; use a bool, number, string, enum, TimeSpan, a nullable of those, or ImmutableArray<T> of one", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
+        "'{0}' has type '{1}', which a settings record cannot read from JSON; use a bool, number, string, enum, TimeSpan, a nullable of those, ImmutableArray<T> of one, or a sealed record marked [SettingsValue] (a whole value)", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
 
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -37,6 +38,17 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
             static (node, _) => node is TypeDeclarationSyntax,
             static (attributeContext, _) => Analyze((INamedTypeSymbol)attributeContext.TargetSymbol));
         context.RegisterSourceOutput(records, static (production, model) =>
+        {
+            foreach (var diagnostic in model.Diagnostics) production.ReportDiagnostic(diagnostic.ToDiagnostic());
+            if (model.Source is not null) production.AddSource(model.HintName, model.Source);
+        });
+
+        // A [SettingsValue] record is a nested whole value: ordinary properties, no presence, replaced as a unit by a run.
+        var values = context.SyntaxProvider.ForAttributeWithMetadataName(
+            SettingsValueAttribute,
+            static (node, _) => node is TypeDeclarationSyntax,
+            static (attributeContext, _) => Analyze((INamedTypeSymbol)attributeContext.TargetSymbol, whole: true));
+        context.RegisterSourceOutput(values, static (production, model) =>
         {
             foreach (var diagnostic in model.Diagnostics) production.ReportDiagnostic(diagnostic.ToDiagnostic());
             if (model.Source is not null) production.AddSource(model.HintName, model.Source);
@@ -98,11 +110,15 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
     private static readonly string[] CombineNames = { "Replace", "Narrow", "Subset" };
 
-    private static Model Analyze(INamedTypeSymbol type)
+    private static bool IsSettingsValue(ITypeSymbol type) =>
+        type is INamedTypeSymbol { IsRecord: true, IsSealed: true, TypeKind: TypeKind.Class, IsGenericType: false }
+        && type.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == SettingsValueAttribute);
+
+    private static Model Analyze(INamedTypeSymbol type, bool whole = false)
     {
         var diagnostics = new List<DiagnosticInfo>();
         var location = type.Locations.FirstOrDefault();
-        var hint = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", "").Replace('<', '_').Replace('>', '_') + ".AgentConfig.g.cs";
+        var hint = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", "").Replace('<', '_').Replace('>', '_') + (whole ? ".SettingsValue.g.cs" : ".AgentConfig.g.cs");
         string? Invalid()
         {
             if (!type.IsRecord || type.TypeKind != TypeKind.Class) return "is not a record class; write 'public sealed partial record'";
@@ -116,7 +132,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         var invalid = Invalid();
         if (invalid is not null)
         {
-            diagnostics.Add(new DiagnosticInfo(InvalidDeclaration, location, type.Name, invalid));
+            diagnostics.Add(new DiagnosticInfo(InvalidDeclaration, location, type.Name, invalid, whole ? "[SettingsValue]" : "[AgentConfig]"));
             return new Model(hint, null, diagnostics);
         }
 
@@ -125,13 +141,32 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         {
             var where = property.Locations.FirstOrDefault();
             var run = property.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == RunConfigAttribute);
+            if (whole)
+            {
+                // A whole value keeps ordinary properties: nothing tracks whether one is set, because a run replaces the value as a unit.
+                if (property.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal) || property.IsPartialDefinition) continue;
+                if (property.Name is "Members" or "Section")
+                { diagnostics.Add(new DiagnosticInfo(InvalidMember, where, property.Name, "collides with a member the generator writes; rename it")); continue; }
+                if (run is not null)
+                { diagnostics.Add(new DiagnosticInfo(InvalidMember, where, property.Name, "is inside a [SettingsValue] record, which a run replaces as a whole, so it cannot carry [RunConfig]")); continue; }
+                if (property.GetMethod is null || property.SetMethod is null || !property.SetMethod.IsInitOnly || property.IsReadOnly
+                    || property.DeclaredAccessibility != Accessibility.Public || property.GetMethod.DeclaredAccessibility != Accessibility.Public || property.SetMethod.DeclaredAccessibility != Accessibility.Public)
+                { diagnostics.Add(new DiagnosticInfo(InvalidMember, where, property.Name, "must be a public auto property declared exactly '{ get; init; }'")); continue; }
+                var plain = Describe(property);
+                if (plain is null)
+                { diagnostics.Add(new DiagnosticInfo(UnsupportedType, where, property.Name, property.Type.ToDisplayString())); continue; }
+                if (plain.Kind == Kind.List)
+                { diagnostics.Add(new DiagnosticInfo(InvalidMember, where, property.Name, "is a list inside a [SettingsValue] record, which is not supported: a default ImmutableArray would not compare or enumerate; make the list a member of the [AgentConfig] record or use a scalar")); continue; }
+                members.Add(plain);
+                continue;
+            }
             if (!property.IsPartialDefinition)
             {
                 if (property.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal)
                     diagnostics.Add(new DiagnosticInfo(InvalidMember, where, property.Name, "must be a 'partial' property so the generator can track whether it is set"));
                 continue;
             }
-            if (property.Name is "Presence" or "Members")
+            if (property.Name is "Presence" or "Members" or "Section")
             { diagnostics.Add(new DiagnosticInfo(InvalidMember, where, property.Name, "collides with a member the generator writes; rename it")); continue; }
             if (property.GetMethod is null || property.SetMethod is null || !property.SetMethod.IsInitOnly || property.IsReadOnly)
             { diagnostics.Add(new DiagnosticInfo(InvalidMember, where, property.Name, "must declare exactly '{ get; init; }'")); continue; }
@@ -159,7 +194,9 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
             return new Model(hint, null, diagnostics);
         }
         if (diagnostics.Count > 0) return new Model(hint, null, diagnostics);
-        return new Model(hint, Emit(type, members), diagnostics);
+        var section = type.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == AgentConfigAttribute)
+            ?.NamedArguments.FirstOrDefault(pair => pair.Key == "Section").Value.Value as string;
+        return new Model(hint, Emit(type, members, whole, string.IsNullOrWhiteSpace(section) ? "settings" : section!), diagnostics);
     }
 
     private static bool ValidCombine(Member member) => member.Combine switch
@@ -219,6 +256,14 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
             return member;
         }
         var scalar = ScalarCodec(type);
+        if (scalar is null && IsSettingsValue(type))
+        {
+            var text = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            member.Kind = Kind.Value;
+            member.Nullable = type.NullableAnnotation == NullableAnnotation.Annotated;
+            member.TypeText = member.PropertyType; member.Codec = $"global::HPD.Agent.SettingsCodecs.Whole<{text}>()";
+            return member;
+        }
         if (scalar is null) return null;
         member.Kind = type.TypeKind == TypeKind.Enum ? Kind.Enum : Kind.Value;
         member.IsEnum = type.TypeKind == TypeKind.Enum;
@@ -227,7 +272,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         return member;
     }
 
-    private static string Emit(INamedTypeSymbol type, List<Member> members)
+    private static string Emit(INamedTypeSymbol type, List<Member> members, bool whole, string section)
     {
         var self = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var sb = new StringBuilder();
@@ -237,18 +282,25 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         if (ns is not null) sb.AppendLine($"namespace {ns}").AppendLine("{");
         sb.AppendLine($"partial record {type.Name} : global::HPD.Agent.ISettings<{self}>");
         sb.AppendLine("{");
-        sb.AppendLine("    /// <summary>Which members are set; written by the generated init accessors and excluded from JSON, schema and clients.</summary>");
-        sb.AppendLine("    internal ulong Presence { get; init; }");
-        sb.AppendLine($"    private static readonly {self} s_defaults = new();");
-        for (var i = 0; i < members.Count; i++)
+        if (!whole)
         {
-            var m = members[i];
-            var getter = m.Kind == Kind.List ? $"field.IsDefault ? global::System.Collections.Immutable.ImmutableArray<{m.ItemTypeText}>.Empty : field" : "field";
-            sb.AppendLine($"    {m.Accessibility} partial {m.PropertyType} {m.Name} {{ get => {getter}; init {{ field = value; Presence |= {1UL << i}UL; }} }}");
+            sb.AppendLine("    /// <summary>Which members are set; written by the generated init accessors and excluded from JSON, schema and clients.</summary>");
+            sb.AppendLine("    internal ulong Presence { get; init; }");
         }
-        sb.AppendLine("    /// <summary>Value equality: two instances are equal when they set the same members to equal values.</summary>");
-        sb.AppendLine($"    public bool Equals({type.Name}? other) => global::HPD.Agent.Settings.AreEqual(this, other);");
-        sb.AppendLine("    public override int GetHashCode() => global::HPD.Agent.Settings.Hash(this);");
+        sb.AppendLine($"    private static readonly {self} s_defaults = new();");
+        sb.AppendLine($"    public static string Section {{ get; }} = \"{section.Replace("\\", "\\\\").Replace("\"", "\\\"")}\";");
+        if (!whole)
+        {
+            for (var i = 0; i < members.Count; i++)
+            {
+                var m = members[i];
+                var getter = m.Kind == Kind.List ? $"field.IsDefault ? global::System.Collections.Immutable.ImmutableArray<{m.ItemTypeText}>.Empty : field" : "field";
+                sb.AppendLine($"    {m.Accessibility} partial {m.PropertyType} {m.Name} {{ get => {getter}; init {{ field = value; Presence |= {1UL << i}UL; }} }}");
+            }
+            sb.AppendLine("    /// <summary>Value equality: two instances are equal when they set the same members to equal values.</summary>");
+            sb.AppendLine($"    public bool Equals({type.Name}? other) => global::HPD.Agent.Settings.AreEqual(this, other);");
+            sb.AppendLine("    public override int GetHashCode() => global::HPD.Agent.Settings.Hash(this);");
+        }
         sb.AppendLine($"    public static global::System.Collections.Generic.IReadOnlyList<global::HPD.Agent.SettingsMember<{self}>> Members {{ get; }} = new global::HPD.Agent.SettingsMember<{self}>[]");
         sb.AppendLine("    {");
         for (var i = 0; i < members.Count; i++)
@@ -256,8 +308,8 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
             var m = members[i]; var bit = $"{1UL << i}UL";
             var get = $"static t => t.{m.Name}";
             var set = $"static (t, v) => t with {{ {m.Name} = v }}";
-            var clear = $"static t => t with {{ {m.Name} = s_defaults.{m.Name}, Presence = t.Presence & ~{bit} }}";
-            var isSet = $"static t => (t.Presence & {bit}) != 0";
+            var clear = whole ? $"static t => t with {{ {m.Name} = s_defaults.{m.Name} }}" : $"static t => t with {{ {m.Name} = s_defaults.{m.Name}, Presence = t.Presence & ~{bit} }}";
+            var isSet = whole ? "static _ => true" : $"static t => (t.Presence & {bit}) != 0";
             var run = m.Run ? "true" : "false"; var combine = $"global::HPD.Agent.Combine.{CombineNames[m.Combine]}";
             string call;
             switch (m.Kind)

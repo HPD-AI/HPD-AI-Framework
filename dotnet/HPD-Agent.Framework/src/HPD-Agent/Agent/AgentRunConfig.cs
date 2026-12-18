@@ -139,8 +139,18 @@ public partial class AgentRunConfig
     /// <summary>Portable overrides for already registered global middleware, addressed by identity.</summary>
     public List<MiddlewareRunOverride> Middlewares { get; set; } = [];
 
-    /// <summary>Gets or sets per-run native tool-output behavior overrides.</summary>
-    public ToolOutputRunPolicy? ToolOutputs { get; set; }
+    /// <summary>
+    /// Gets or sets per-run native tool-output settings. A member left unset inherits the agent's value; a set member (including an
+    /// explicit null) replaces it. <see cref="Resets"/> returns a member to the agent's value.
+    /// </summary>
+    public ToolOutputSettings? ToolOutputs { get; set; }
+
+    /// <summary>
+    /// Gets or sets absolute RFC 6901 pointers that return run settings to the agent's value, for example
+    /// <c>/toolOutputs/maxInlineResultBytes</c>. The first segment names a setting section (only <c>toolOutputs</c> exists so far) and
+    /// the rest names one member. A reset undoes any value a lower run layer set for that member; a layer cannot both set and reset one.
+    /// </summary>
+    public List<string>? Resets { get; set; }
 
     /// <summary>Runtime-only portable layers applied before <see cref="Harnesses"/>.</summary>
     [JsonIgnore]

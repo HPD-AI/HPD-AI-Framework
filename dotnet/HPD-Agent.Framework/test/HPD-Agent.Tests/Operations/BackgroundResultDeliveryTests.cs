@@ -77,7 +77,7 @@ public sealed class BackgroundResultDeliveryTests
 
         await world.RunAsync("go");
 
-        Assert.Null(new ToolOutputConfig().MaxInlineResultBytes);
+        Assert.Null(new ToolOutputSettings().MaxInlineResultBytes);
         Assert.Equal(text, ForegroundResult(client, "fg"));
     }
 
@@ -89,7 +89,7 @@ public sealed class BackgroundResultDeliveryTests
         client.EnqueueToolCall("Report", "fg", Envelope(null));
         client.EnqueueTextResponse("done");
         await using var world = await World.BuildAsync(
-            client, ReportTool(() => text), new ToolOutputConfig { MaxInlineResultBytes = 1_000 });
+            client, ReportTool(() => text), new ToolOutputSettings { MaxInlineResultBytes = 1_000 });
 
         await world.RunAsync("go");
 
@@ -230,7 +230,7 @@ public sealed class BackgroundResultDeliveryTests
         private string _sessionId = "";
         public AgentRuntime Runtime { get; private init; } = null!;
 
-        public static async Task<World> BuildAsync(FakeChatClient client, AIFunction tool, ToolOutputConfig? toolOutputs = null)
+        public static async Task<World> BuildAsync(FakeChatClient client, AIFunction tool, ToolOutputSettings? toolOutputs = null)
         {
             var config = new AgentConfig { Name = "bg-result" };
             config.Clients.Chat = new ChatClientConfig

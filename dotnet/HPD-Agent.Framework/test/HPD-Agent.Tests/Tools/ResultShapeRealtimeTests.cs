@@ -121,7 +121,7 @@ public sealed class ResultShapeRealtimeTests
     {
         Name = "assistant",
         MaxAgenticIterations = 5,
-        ToolOutputs = new ToolOutputConfig { ShowResultShape = showResultShape }
+        ToolOutputs = new ToolOutputSettings { ShowResultShape = showResultShape }
     }.WithToolHarness<ShapeTools>();
 
     private sealed record ToolText(string Name, string Description);

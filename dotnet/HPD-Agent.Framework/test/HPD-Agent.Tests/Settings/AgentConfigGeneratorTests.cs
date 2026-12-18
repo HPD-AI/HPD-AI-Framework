@@ -108,4 +108,34 @@ public class AgentConfigGeneratorTests
         var code = string.Join("\n", generated.Split('\n').Where(line => !line.TrimStart().StartsWith("///", StringComparison.Ordinal)));
         Assert.DoesNotContain(" set ", code); Assert.DoesNotContain("set {", code); Assert.DoesNotContain("set =>", code); Assert.DoesNotContain("set;", code);
     }
+
+    [Fact]
+    public void SettingsValue_GeneratesAMembersTableOnly_AndAnAgentConfigMemberUsesItAsAWholeValue()
+    {
+        var (generated, ids, errors) = Run("""
+            [SettingsValue] public sealed partial record Limits { public int Calls { get; init; } = 8; public long? Cap { get; init; } }
+            [AgentConfig] public sealed partial record S { [RunConfig] public partial Limits Limits { get; init; } = new(); [RunConfig] public partial Limits? Maybe { get; init; } }
+            """);
+        Assert.Empty(ids); Assert.Empty(errors);
+        Assert.Contains("SettingsCodecs.Whole<global::Ns.Limits>()", generated);
+        Assert.Contains("SettingsMember.Value<global::Ns.Limits, int>(\"calls\"", generated);
+        Assert.Contains("static _ => true", generated);
+        Assert.Contains("SettingsMember.Value<global::Ns.S, global::Ns.Limits?>(\"maybe\"", generated);
+        // The value record keeps its own members: one Presence set exists, on S.
+        Assert.Equal(1, generated.Split("internal ulong Presence").Length - 1);
+    }
+
+    [Fact]
+    public void SettingsValue_Diagnostics()
+    {
+        Assert.Contains("HPDCFG010", Ids("[SettingsValue] public partial record V { public int A { get; init; } }"));            // not sealed
+        Assert.Contains("HPDCFG010", Ids("[SettingsValue] public sealed record V { public int A { get; init; } }"));            // not partial
+        Assert.Contains("HPDCFG013", Ids("[SettingsValue] public sealed partial record V { public int A { get; set; } }"));      // not get/init
+        Assert.Contains("HPDCFG013", Ids("[SettingsValue] public sealed partial record V { [RunConfig] public int A { get; init; } }"));
+        Assert.Contains("HPDCFG013", Ids("[SettingsValue] public sealed partial record V { public ImmutableArray<string> A { get; init; } }"));   // lists are not supported inside a whole value
+        Assert.Contains("HPDCFG015", Ids("[SettingsValue] public sealed partial record V { public object A { get; init; } = new(); }"));
+        // A nested record with no marker is not a supported member type.
+        Assert.Contains("HPDCFG015", Ids("public sealed record Plain { public int A { get; init; } }\n[AgentConfig] public sealed partial record S { public partial Plain P { get; init; } = new(); }"));
+        Assert.Empty(Ids("[SettingsValue] public sealed partial record V { public int A { get; init; } }\n[SettingsValue] public sealed partial record W { public V Inner { get; init; } = new(); }"));
+    }
 }

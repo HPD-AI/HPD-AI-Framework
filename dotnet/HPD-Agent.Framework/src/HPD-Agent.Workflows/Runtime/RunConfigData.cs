@@ -79,6 +79,7 @@ internal static class RunConfigData
             Harnesses = from.Harnesses,
             Middlewares = from.Middlewares,
             ToolOutputs = from.ToolOutputs,
+            Resets = from.Resets?.ToList(),
             AllowUserQuestions = from.AllowUserQuestions,
             EnableParentCommunication = from.EnableParentCommunication,
             Clients = from.Clients,

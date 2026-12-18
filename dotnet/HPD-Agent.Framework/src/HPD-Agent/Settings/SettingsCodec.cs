@@ -9,10 +9,13 @@ namespace HPD.Agent;
 public sealed class SettingsCodec<V>
 {
     /// <summary>Creates a codec.</summary>
-    public SettingsCodec(Func<JsonElement, string, V> read, Action<Utf8JsonWriter, V> write, Func<JsonObject> schema)
+    public SettingsCodec(Func<JsonElement, string, V> read, Action<Utf8JsonWriter, V> write, Func<JsonObject> schema, Type? wholeValueType = null)
     {
-        Read = read; Write = write; Schema = schema;
+        Read = read; Write = write; Schema = schema; WholeValueType = wholeValueType;
     }
+
+    /// <summary>Gets the record type when this codec reads a nested whole value (so a schema exporter can name it); otherwise null.</summary>
+    public Type? WholeValueType { get; }
 
     /// <summary>Reads a value, throwing <see cref="AgentRunConfigurationException"/> with the given path when the JSON does not fit.</summary>
     public Func<JsonElement, string, V> Read { get; }
@@ -65,6 +68,15 @@ public static class SettingsCodecs
         () => { var values = new JsonArray(); foreach (var name in System.Enum.GetNames<E>()) values.Add((JsonNode?)JsonValue.Create(JsonNamingPolicy.CamelCase.ConvertName(name))); return new JsonObject { ["type"] = "string", ["enum"] = values }; });
 
     internal static string EnumName<E>(E value) where E : struct, Enum => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
+
+    /// <summary>
+    /// A nested <see cref="SettingsValueAttribute"/> record read as one value with its own strict reader: camel-case members, unknown,
+    /// duplicate, null and mistyped members rejected with the full path. Members the JSON omits keep the record's own defaults.
+    /// </summary>
+    public static SettingsCodec<V> Whole<V>() where V : class, ISettings<V>, new() => new(
+        (e, path) => Settings.FromJson<V>(e, path),
+        (w, v) => Settings.WriteJson(w, v),
+        () => Settings.ValueSchema<V>(), typeof(V));
 
     /// <summary>Wraps a value codec for a <c>V?</c> member; JSON <c>null</c> is handled by the member before the codec runs.</summary>
     public static SettingsCodec<V?> Nullable<V>(SettingsCodec<V> inner) where V : struct => new(

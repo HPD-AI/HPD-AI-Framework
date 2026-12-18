@@ -145,7 +145,7 @@ public sealed class ResultShapeProviderTests
         if (strict)
             options.AdditionalProperties = new AdditionalPropertiesDictionary { ["strict"] = true };
         var shaped = new ResultShapedTools().Apply(
-            options, new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = on } }, null);
+            options, new AgentConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = on } }, null);
         if (on)
             Assert.NotSame(options, shaped);
         else

@@ -138,7 +138,7 @@ public sealed class AgentConfigSerializationTests
         var config = new AgentConfig
         {
             Name = "Content Agent",
-            ToolOutputs = new ToolOutputConfig
+            ToolOutputs = new ToolOutputSettings
             {
                 Enabled = false,
                 MaxInlineResultBytes = 4096,

@@ -235,7 +235,7 @@ public class AgentConfig
     public SkillRuntimeOptions Skills { get; set; } = new();
 
     /// <summary>Gets or sets native tool-output offloading and retrieval behavior.</summary>
-    public ToolOutputConfig ToolOutputs { get; set; } = new();
+    public ToolOutputSettings ToolOutputs { get; set; } = new();
 
     /// <summary>
     /// ToolHarnesses to include, each named by its exact activation identity (<c>Assembly:Namespace:ClassName</c>).

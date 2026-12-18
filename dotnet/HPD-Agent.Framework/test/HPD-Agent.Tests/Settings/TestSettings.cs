@@ -21,6 +21,29 @@ public sealed partial record TestSettings
     public partial long? MaxReadBytesPerTurn { get; init; }
 }
 
+/// <summary>Test-only nested whole value.</summary>
+[SettingsValue]
+[JsonConverter(typeof(SettingsJsonConverter<TestLimits>))]
+public sealed partial record TestLimits
+{
+    public int Calls { get; init; } = 8;
+    public long? Cap { get; init; }
+    public Strictness Mode { get; init; }
+}
+
+/// <summary>Test-only settings type holding whole values.</summary>
+[AgentConfig]
+[JsonConverter(typeof(SettingsJsonConverter<WholeSettings>))]
+public sealed partial record WholeSettings
+{
+    [RunConfig(Combine.Replace)] public partial TestLimits Limits { get; init; } = new();
+    [RunConfig(Combine.Replace)] public partial TestLimits? Optional { get; init; }
+    [RunConfig(Combine.Replace)] public partial bool Flag { get; init; }
+    public partial TestLimits? Locked { get; init; }
+}
+
+[JsonSerializable(typeof(WholeSettings))]
+[JsonSerializable(typeof(TestLimits))]
 [JsonSerializable(typeof(TestSettings))]
 [JsonSerializable(typeof(Dictionary<string, TestSettings>))]
 internal sealed partial class TestSettingsJsonContext : JsonSerializerContext { }

@@ -137,7 +137,7 @@ public sealed class ContentToolTests
         var errors = AgentConfigValidator.Validate(new AgentConfig
         {
             Name = "invalid-content",
-            ToolOutputs = new ToolOutputConfig
+            ToolOutputs = new ToolOutputSettings
             {
                 RetrievalLimits = new ContentRetrievalLimits
                 {
@@ -160,7 +160,7 @@ public sealed class ContentToolTests
             CreateAgentContext(store, "main"),
             new AgentRunConfig
             {
-                ToolOutputs = new ToolOutputRunPolicy
+                ToolOutputs = new ToolOutputSettings
                 {
                     Enabled = false,
                     ContentRetrievalEnabled = false
@@ -238,7 +238,7 @@ public sealed class ContentToolTests
     {
         var runConfig = new AgentRunConfig
         {
-            ToolOutputs = new ToolOutputRunPolicy
+            ToolOutputs = new ToolOutputSettings
             {
                 RetrievalLimits = limits ?? new ContentRetrievalLimits
                 {
@@ -273,7 +273,7 @@ public sealed class ContentToolTests
     {
         runConfig ??= new AgentRunConfig
         {
-            ToolOutputs = new ToolOutputRunPolicy
+            ToolOutputs = new ToolOutputSettings
             {
                 RetrievalLimits = new ContentRetrievalLimits
                 {

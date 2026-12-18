@@ -38,7 +38,7 @@ public sealed class ContentToolHarness
         ContentListOperation request,
         FunctionExecutionContext context,
         IContentStore store,
-        ToolOutputConfig policy,
+        ToolOutputSettings policy,
         CancellationToken cancellationToken)
     {
         var budget = context.ContentRetrievalBudget;
@@ -95,7 +95,7 @@ public sealed class ContentToolHarness
         ContentReadOperation request,
         FunctionExecutionContext context,
         IContentStore store,
-        ToolOutputConfig policy,
+        ToolOutputSettings policy,
         CancellationToken cancellationToken)
     {
         var budget = context.ContentRetrievalBudget;
@@ -209,10 +209,8 @@ public sealed class ContentToolHarness
         return byteResult;
     }
 
-    private static ToolOutputConfig ResolvePolicy(FunctionExecutionContext context) =>
-        context.RunConfig.ToolOutputs?.Resolve(context.ParentConfig?.ToolOutputs ?? new())
-        ?? context.ParentConfig?.ToolOutputs
-        ?? new();
+    private static ToolOutputSettings ResolvePolicy(FunctionExecutionContext context) =>
+        ToolOutputResolution.Resolve(context.ParentConfig?.ToolOutputs, context.RunConfig);
 
     private static ContentScope Scope(FunctionExecutionContext context) =>
         ContentScope.Create(context.SessionId ?? throw new UnauthorizedAccessException("content_session_required"));

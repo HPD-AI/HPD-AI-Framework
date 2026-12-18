@@ -80,7 +80,7 @@ other scopes are unaffected.
 var config = new AgentConfig
 {
     Name = "analyst",
-    ToolOutputs = new ToolOutputConfig
+    ToolOutputs = new ToolOutputSettings
     {
         Enabled = true,
         MaxInlineResultBytes = null, // default: no limit; set a positive byte cap to enforce one
@@ -121,7 +121,7 @@ Returns: { items: { id: string, title: string, updated: datetime }[], total: int
 ```
 
 Set `ToolOutputs.ShowResultShape` on the agent. A run may override it with
-`ToolOutputRunPolicy.ShowResultShape`; the run setting wins when set.
+`AgentRunConfig.ToolOutputs` (the same `ToolOutputSettings` type): a member the run leaves unset keeps the agent's value, a set member wins, and `AgentRunConfig.Resets` (for example `/toolOutputs/showResultShape`) returns it to the agent's value.
 
 | Setting | No `ToolGraph` | `ToolGraph` |
 | --- | --- | --- |

@@ -179,7 +179,7 @@ public sealed class ChannelReplyPreparationTests
         {
             Name = "agent",
             Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() },
-            ToolOutputs = new ToolOutputConfig { ShowResultShape = showResultShape }
+            ToolOutputs = new ToolOutputSettings { ShowResultShape = showResultShape }
         };
         if (tool is not null)
             config = config.WithNativeFunction(tool);

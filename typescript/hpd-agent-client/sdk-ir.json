@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:bac5efdc894e627942f4aebb51b3c64a5fcdc47c66fa8dc9cdc555cd4cfd00d0",
+  "sourceOpenApiSha256": "sha256:d7d397fe8f6dbcd69510d29c3149316d79373a3d102461a38b2959b0d69b6ace",
   "eventDigest": "65bb3943ffa6c2495b81d28ea510a128829f6449547ca43c710920e1878d5ca8",
   "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
   "api": {
@@ -2687,7 +2687,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/ToolOutputConfig"
+              "reference": "#/components/schemas/ToolOutputSettings"
             }
           },
           {
@@ -3088,7 +3088,7 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/ToolOutputConfig"
+              "reference": "#/components/schemas/ToolOutputSettings"
             }
           },
           {
@@ -3768,21 +3768,22 @@
             "name": "toolOutputs",
             "required": false,
             "type": {
-              "kind": "union",
+              "kind": "reference",
               "nullable": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/ToolOutputRunPolicy"
-                }
-              ]
+              "reference": "#/components/schemas/ToolOutputSettings"
+            }
+          },
+          {
+            "name": "resets",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": true
+              }
             }
           },
           {
@@ -7311,81 +7312,6 @@
           "createdAt",
           "sizeBytes",
           "version"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "ContentRetrievalLimits",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "maxListResultsPerCall",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "maxReadBytesPerCall",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "maxReadBytesPerTurn",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "maxReadCallsPerTurn",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "maxListCallsPerTurn",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          }
         ],
         "objectModel": true
       }
@@ -162719,6 +162645,19 @@
             }
           },
           {
+            "name": "resets",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
             "name": "allowUserQuestions",
             "required": false,
             "type": {
@@ -170148,7 +170087,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -170157,10 +170100,10 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+                "x-combine": "replace",
+                "x-runSettable": true
               }
             }
           },
@@ -170168,9 +170111,16 @@
             "name": "failureMode",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "failClosed",
+                "preserveInline"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -170179,7 +170129,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -170197,7 +170151,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           }
         ],
@@ -170208,7 +170166,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolOutputs_retrievalLimits",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "maxListResultsPerCall",
@@ -170216,11 +170174,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -170229,11 +170183,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -170242,11 +170192,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -170255,11 +170201,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -170268,11 +170210,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           }
         ],
@@ -172415,7 +172353,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -172424,10 +172366,10 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+                "x-combine": "replace",
+                "x-runSettable": true
               }
             }
           },
@@ -172435,9 +172377,16 @@
             "name": "failureMode",
             "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "failClosed",
+                "preserveInline"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -172446,7 +172395,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -172464,7 +172417,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           }
         ],
@@ -172475,7 +172432,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_toolOutputs_retrievalLimits",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "maxListResultsPerCall",
@@ -172483,11 +172440,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -172496,11 +172449,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -172509,11 +172458,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -172522,11 +172467,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -172535,11 +172476,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           }
         ],
@@ -174582,10 +174519,10 @@
       }
     },
     {
-      "componentId": "Inline_ToolOutputRunPolicy_retrievalLimits",
+      "componentId": "Inline_ToolOutputSettings_retrievalLimits",
       "schema": {
         "kind": "object",
-        "nullable": true,
+        "nullable": false,
         "properties": [
           {
             "name": "maxListResultsPerCall",
@@ -174593,11 +174530,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -174606,11 +174539,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -174619,11 +174548,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -174632,11 +174557,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -174645,11 +174566,7 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           }
         ],
@@ -189230,7 +189147,7 @@
       }
     },
     {
-      "componentId": "ToolOutputConfig",
+      "componentId": "ToolOutputSettings",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -189241,7 +189158,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -189250,10 +189171,10 @@
             "type": {
               "kind": "primitive",
               "primitive": "integer",
-              "format": "int64",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+                "x-combine": "replace",
+                "x-runSettable": true
               }
             }
           },
@@ -189261,9 +189182,16 @@
             "name": "failureMode",
             "required": false,
             "type": {
-              "kind": "reference",
+              "kind": "enum",
               "nullable": true,
-              "reference": "#/components/schemas/ToolOutputFailureMode"
+              "enumValues": [
+                "failClosed",
+                "preserveInline"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -189272,92 +189200,20 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "retrievalLimits",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/ContentRetrievalLimits"
-            }
-          },
-          {
-            "name": "showResultShape",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "ToolOutputFailureMode",
-      "schema": {
-        "kind": "primitive",
-        "primitive": "integer",
-        "nullable": false
-      }
-    },
-    {
-      "componentId": "ToolOutputRunPolicy",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "enabled",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "maxInlineResultBytes",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int64",
               "nullable": true,
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
+                "x-combine": "replace",
+                "x-runSettable": true
               }
             }
           },
           {
-            "name": "failureMode",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
-            }
-          },
-          {
-            "name": "contentRetrievalEnabled",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
             "name": "retrievalLimits",
             "required": false,
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_ToolOutputRunPolicy_retrievalLimits"
+              "reference": "#/components/schemas/Inline_ToolOutputSettings_retrievalLimits"
             }
           },
           {
@@ -189366,7 +189222,11 @@
             "type": {
               "kind": "primitive",
               "primitive": "boolean",
-              "nullable": true
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           }
         ],

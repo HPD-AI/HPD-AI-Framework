@@ -373,6 +373,52 @@ public sealed class HPDAgentOpenApiDocumentTests
     }
 
     [Fact]
+    public async Task ToolOutputSettings_IsOneSchema_UsedByTheAgentConfigAndTheRunConfig()
+    {
+        using var server = CreateFullFeatureServer();
+        using var client = server.CreateClient();
+        var json = await client.GetStringAsync("/openapi/hpd-agent-v1.json");
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+
+        // One schema per setting: no second tool-output type exists beside ToolOutputSettings.
+        Assert.Equal(
+            new[] { "ToolOutputSettings" },
+            schemas.EnumerateObject().Select(static property => property.Name)
+                .Where(static name => name.StartsWith("ToolOutput", StringComparison.Ordinal)).ToArray());
+        Assert.Equal("#/components/schemas/ToolOutputSettings",
+            schemas.GetProperty("AgentConfig").GetProperty("properties").GetProperty("toolOutputs").GetProperty("$ref").GetString());
+        var runProperty = schemas.GetProperty("AgentRunConfig").GetProperty("properties").GetProperty("toolOutputs");
+        Assert.Contains("#/components/schemas/ToolOutputSettings", runProperty.GetRawText(), StringComparison.Ordinal);
+
+        var settings = schemas.GetProperty("ToolOutputSettings");
+        Assert.Equal("object", settings.GetProperty("type").GetString());
+        Assert.False(settings.GetProperty("additionalProperties").GetBoolean());
+        var properties = settings.GetProperty("properties");
+        Assert.Equal(
+            new[] { "enabled", "maxInlineResultBytes", "failureMode", "contentRetrievalEnabled", "retrievalLimits", "showResultShape" },
+            properties.EnumerateObject().Select(static property => property.Name).ToArray());
+        Assert.False(properties.TryGetProperty("presence", out _));
+        Assert.Equal("boolean", properties.GetProperty("enabled").GetProperty("type").GetString());
+        Assert.Equal(new[] { "integer", "null" }, properties.GetProperty("maxInlineResultBytes").GetProperty("type").EnumerateArray().Select(static t => t.GetString()!).Order().ToArray());
+        Assert.Equal(new[] { "failClosed", "preserveInline" }, properties.GetProperty("failureMode").GetProperty("enum").EnumerateArray().Select(static t => t.GetString()).ToArray());
+        Assert.Equal(new[] { "boolean", "null" }, properties.GetProperty("showResultShape").GetProperty("type").EnumerateArray().Select(static t => t.GetString()!).Order().ToArray());
+        // The nested record is one value: described in place (the exporter inlines a type used once), with no run flags inside.
+        var retrieval = properties.GetProperty("retrievalLimits");
+        Assert.Equal("object", retrieval.GetProperty("type").GetString());
+        Assert.Equal(
+            new[] { "maxListResultsPerCall", "maxReadBytesPerCall", "maxReadBytesPerTurn", "maxReadCallsPerTurn", "maxListCallsPerTurn" },
+            retrieval.GetProperty("properties").EnumerateObject().Select(static property => property.Name).ToArray());
+        Assert.DoesNotContain("x-runSettable", retrieval.GetProperty("properties").GetRawText(), StringComparison.Ordinal);
+        Assert.True(properties.GetProperty("enabled").GetProperty("x-runSettable").GetBoolean());
+        Assert.Equal("replace", properties.GetProperty("enabled").GetProperty("x-combine").GetString());
+
+        var resets = schemas.GetProperty("AgentRunConfig").GetProperty("properties").GetProperty("resets");
+        Assert.Contains("array", resets.GetProperty("type").GetRawText(), StringComparison.Ordinal);
+        Assert.Contains("string", resets.GetProperty("items").GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task WriteFullFeatureContractWhenRequested()
     {
         var output = System.Environment.GetEnvironmentVariable("HPD_FULL_FEATURE_OPENAPI_OUTPUT");

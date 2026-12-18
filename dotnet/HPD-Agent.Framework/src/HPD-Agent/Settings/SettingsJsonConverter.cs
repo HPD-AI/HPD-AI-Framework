@@ -14,7 +14,7 @@ public sealed class SettingsJsonConverter<T> : JsonConverter<T> where T : class,
     public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         using var document = JsonDocument.ParseValue(ref reader);
-        return Settings.FromJson<T>(document.RootElement);
+        return Settings.FromJson<T>(document.RootElement, T.Section);
     }
 
     /// <inheritdoc />

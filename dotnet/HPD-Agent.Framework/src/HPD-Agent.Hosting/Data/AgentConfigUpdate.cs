@@ -61,7 +61,7 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SkillRuntimeOptions Skills { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ToolOutputConfig ToolOutputs { get; init; } = null!;
+    public ToolOutputSettings ToolOutputs { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<ToolHarnessReference> ToolHarnesses { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

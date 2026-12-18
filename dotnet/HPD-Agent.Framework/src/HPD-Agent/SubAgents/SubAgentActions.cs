@@ -163,7 +163,8 @@ internal static class SubAgentRunConfigurations
         if (exact.RuntimeMiddleware is { Count: > 0 } middleware)
             merged.RuntimeMiddleware = [.. merged.RuntimeMiddleware ?? [], .. middleware];
         merged.Evaluations = exact.Evaluations ?? merged.Evaluations;
-        merged.ToolOutputs = exact.ToolOutputs ?? merged.ToolOutputs;
+        RunSections.Validate(exact);
+        RunSections.Compose(merged, exact);
         merged.AllowUserQuestions = exact.AllowUserQuestions ?? merged.AllowUserQuestions;
         merged.EnableParentCommunication = exact.EnableParentCommunication ?? merged.EnableParentCommunication;
         if (!SubAgentRuntime.IsDefaultSecurity(exact.Security))
@@ -240,7 +241,9 @@ internal static class SubAgentRunConfigurations
             Harnesses = sharedSnapshot.Harnesses.Select(static value => value.Capture())
                 .Concat(exactSnapshot.Harnesses.Select(static value => value.Capture()))
                 .ToList(),
-            ToolOutputs = exactSnapshot.ToolOutputs ?? sharedSnapshot.ToolOutputs,
+            ToolOutputs = exactSnapshot.ToolOutputs is null || sharedSnapshot.ToolOutputs is null
+                ? exactSnapshot.ToolOutputs ?? sharedSnapshot.ToolOutputs
+                : Settings.Layer(sharedSnapshot.ToolOutputs, exactSnapshot.ToolOutputs, "ToolOutputs", "the shared defaults", "the exact defaults"),
             Context = exactSnapshot.Context ?? sharedSnapshot.Context,
             Collapsing = exactSnapshot.Collapsing ?? sharedSnapshot.Collapsing,
             ToolGraph = exactSnapshot.ToolGraph ?? sharedSnapshot.ToolGraph,

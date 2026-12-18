@@ -31,7 +31,7 @@ public partial class AgentRunConfig
             result.HarnessOverrideLayers = [.. result.HarnessOverrideLayers ?? [], .. overrides];
         result.HarnessConfiguration = layer.HarnessConfiguration ?? result.HarnessConfiguration;
         result.SubAgentCatalogPin = layer.SubAgentCatalogPin ?? result.SubAgentCatalogPin;
-        result.ToolOutputs = layer.ToolOutputs ?? result.ToolOutputs;
+        RunSections.Compose(result, layer);
         result.AllowUserQuestions = layer.AllowUserQuestions ?? result.AllowUserQuestions;
         result.EnableParentCommunication = layer.EnableParentCommunication ?? result.EnableParentCommunication;
         if (layer.SecurityAssigned)

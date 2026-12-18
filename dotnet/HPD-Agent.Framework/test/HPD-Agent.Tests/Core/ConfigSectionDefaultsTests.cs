@@ -87,6 +87,17 @@ public sealed class ConfigSectionDefaultsTests
                     queue.Enqueue(element);
                 continue;
             }
+            if (info.Kind == JsonTypeInfoKind.None && type.GetInterfaces().Any(static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ISettings<>)))
+            {
+                // A settings record is read by its own strict reader (no property metadata); {} must still equal a new instance.
+                foreach (var property in type.GetProperties())
+                    queue.Enqueue(property.PropertyType);
+                var settings = JsonSerializer.Deserialize("{}", info);
+                compared.Add(type);
+                if (!Equals(settings, Activator.CreateInstance(type)))
+                    failures.Add($"{type.FullName}: {{}} does not read as a new instance");
+                continue;
+            }
             if (info.Kind != JsonTypeInfoKind.Object)
                 continue;
             foreach (var property in info.Properties)
@@ -114,7 +125,7 @@ public sealed class ConfigSectionDefaultsTests
         Assert.Contains(typeof(VoiceConfig), compared);
         Assert.Contains(typeof(VoiceTurnConfig), compared);
         Assert.Contains(typeof(AgentClientsConfig), compared);
-        Assert.Contains(typeof(ToolOutputConfig), compared);
+        Assert.Contains(typeof(ToolOutputSettings), compared);
         Assert.True(compared.Count > 20, $"only {compared.Count} section types were compared");
     }
 }

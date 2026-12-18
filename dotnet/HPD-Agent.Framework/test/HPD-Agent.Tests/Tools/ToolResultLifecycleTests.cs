@@ -68,7 +68,7 @@ public sealed class ToolResultLifecycleTests : AgentTestBase
             .AddAgent("offload-test", new AgentConfig
             {
                 Name = "offload-test",
-                ToolOutputs = new ToolOutputConfig { MaxInlineResultBytes = 64 * 1024 }
+                ToolOutputs = new ToolOutputSettings { MaxInlineResultBytes = 64 * 1024 }
             }
                 .WithChatClient(new IdentifiedClient(client))
                 .WithNativeFunction(tool))
@@ -136,7 +136,7 @@ public sealed class ToolResultLifecycleTests : AgentTestBase
             .AddAgent("capture-test", new AgentConfig
             {
                 Name = "capture-test",
-                ToolOutputs = new ToolOutputConfig { MaxInlineResultBytes = 64 * 1024 }
+                ToolOutputs = new ToolOutputSettings { MaxInlineResultBytes = 64 * 1024 }
             }
                 .WithChatClient(new IdentifiedClient(client))
                 .WithNativeFunction(tool))

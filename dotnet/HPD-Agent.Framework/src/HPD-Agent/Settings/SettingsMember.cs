@@ -30,6 +30,9 @@ public abstract class SettingsMember<T> where T : class
     /// <summary>Gets whether explicit <c>null</c> is a valid value.</summary>
     public bool Nullable { get; }
 
+    /// <summary>Gets the nested record type when the member holds a whole value (a <see cref="SettingsValueAttribute"/> record); otherwise null.</summary>
+    public abstract Type? WholeValueType { get; }
+
     /// <summary>Returns whether the member has been set (a value or explicit null) on the instance.</summary>
     public abstract bool IsSet(T settings);
 
@@ -43,10 +46,16 @@ public abstract class SettingsMember<T> where T : class
     internal abstract int ValueHash(T settings);
     internal abstract JsonObject Schema();
 
-    internal JsonObject SchemaWithFlags()
+    internal JsonObject PlainSchema()
     {
         var schema = Schema();
         if (Nullable) MakeNullable(schema);
+        return schema;
+    }
+
+    internal JsonObject SchemaWithFlags()
+    {
+        var schema = PlainSchema();
         schema["x-runSettable"] = RunSettable;
         if (RunSettable) schema["x-combine"] = JsonNamingPolicy.CamelCase.ConvertName(Combine.ToString());
         return schema;
@@ -122,6 +131,7 @@ public static class SettingsMember
             _hash = hash ?? (x => x is null ? 0 : EqualityComparer<V>.Default.GetHashCode(x));
         }
 
+        public override Type? WholeValueType => _codec.WholeValueType;
         public override bool IsSet(T settings) => _isSet(settings);
         internal override T Clear(T target) => _clear(target);
         internal override T CopyFrom(T target, T source) => _set(target, _get(source));

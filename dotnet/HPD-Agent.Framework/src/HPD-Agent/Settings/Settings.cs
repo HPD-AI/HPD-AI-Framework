@@ -5,8 +5,15 @@ using System.Text.Json.Nodes;
 
 namespace HPD.Agent;
 
-/// <summary>One run layer: its settings, the reset pointers it carries and the path used in errors.</summary>
-public readonly record struct SettingsLayer<T>(T Value, ImmutableArray<string> Resets = default, string Path = "run") where T : class;
+/// <summary>The wire description of a settings type: its schema and the nested whole-value record each member holds.</summary>
+public sealed record SettingsDescription(Type Type, JsonObject Schema, IReadOnlyDictionary<string, Type> WholeValues);
+
+/// <summary>
+/// One run layer: its settings, the reset pointers it carries and the path used in errors. When a host stores the pointers with a
+/// section prefix (<c>/toolOutputs/maxInlineResultBytes</c>), <paramref name="Resets"/> holds the pointers relative to this settings object,
+/// <paramref name="ResetPrefix"/> is the prefix errors put back, and <paramref name="ResetLocation"/> is where errors say they were found.
+/// </summary>
+public readonly record struct SettingsLayer<T>(T Value, ImmutableArray<string> Resets = default, string Path = "run", string ResetPrefix = "", string? ResetLocation = null) where T : class;
 
 /// <summary>
 /// Table-driven runtime for <c>[AgentConfig]</c> records: layering, resets, strict JSON, schema, equality. It walks the generated
@@ -50,23 +57,24 @@ public static class Settings
     }
 
     /// <summary>Parses a reset pointer (RFC 6901, relative to this settings object, one camel-case member name) to its entry.</summary>
-    public static SettingsMember<T> ParseReset<T>(string? pointer, string path = "run") where T : class, ISettings<T>
+    public static SettingsMember<T> ParseReset<T>(string? pointer, string path = "run", string pointerPrefix = "", string? resetLocation = null) where T : class, ISettings<T>
     {
-        var location = path + ".resets";
+        var location = resetLocation ?? path + ".resets";
+        var shown = pointerPrefix + pointer;
         if (string.IsNullOrEmpty(pointer))
             throw Error("override_reset_invalid", location, $"{location}: the root pointer is not a valid reset; name a member.");
         if (pointer[0] != '/')
-            throw Error("override_reset_invalid", location, $"{location}: '{pointer}' is not an RFC 6901 pointer.");
+            throw Error("override_reset_invalid", location, $"{location}: '{shown}' is not an RFC 6901 pointer.");
         var segment = pointer.Substring(1);
         if (segment.Length == 0 || segment.Contains("//"))
-            throw Error("override_reset_invalid", location, $"{location}: '{pointer}' is not a valid non-root RFC 6901 pointer.");
+            throw Error("override_reset_invalid", location, $"{location}: '{shown}' is not a valid non-root RFC 6901 pointer.");
         for (var i = 0; i < segment.Length; i++)
             if (segment[i] == '~' && (i + 1 >= segment.Length || segment[i + 1] is not ('0' or '1')))
-                throw Error("override_reset_invalid", location, $"{location}: '{pointer}' is not a valid non-root RFC 6901 pointer.");
+                throw Error("override_reset_invalid", location, $"{location}: '{shown}' is not a valid non-root RFC 6901 pointer.");
         var name = segment.Replace("~1", "/").Replace("~0", "~");
         var member = Find<T>(name);
         if (member is null)
-            throw Error("override_reset_unknown", location, $"{location}: '{pointer}' does not name a member of this setting.");
+            throw Error("override_reset_unknown", location, $"{location}: '{shown}' does not name a member of this setting.");
         if (!member.RunSettable)
             throw Error("override_not_overridable", path + "." + member.Name, $"{path}.{member.Name} cannot be changed for a run, so it cannot be reset.");
         return member;
@@ -86,7 +94,7 @@ public static class Settings
             var resets = layer.Resets.IsDefault ? ImmutableArray<string>.Empty : layer.Resets;
             foreach (var pointer in resets)
             {
-                var member = ParseReset<T>(pointer, layer.Path);
+                var member = ParseReset<T>(pointer, layer.Path, layer.ResetPrefix, layer.ResetLocation);
                 var location = layer.Path + "." + member.Name;
                 if (member.IsSet(layer.Value))
                     throw Error("override_reset_conflict", location, $"{location} is both given a value and reset in the same layer.");
@@ -100,6 +108,36 @@ public static class Settings
             lowerName = layer.Path;
         }
         return result;
+    }
+
+    /// <summary>
+    /// Stacks two run layers into one layer that resolves the same way: the higher layer's resets clear the member from the lower value
+    /// and are kept (they must still restore the definition's value), its set members are layered over the lower value, and a reset the
+    /// higher layer then supersedes with a value is dropped. A higher reset of a <see cref="Combine.Narrow"/> or <see cref="Combine.Subset"/>
+    /// member the lower layer changed is refused, exactly as <see cref="Resolve{T}"/> refuses it.
+    /// </summary>
+    public static (T Value, ImmutableArray<string> Resets) Compose<T>(T lower, ImmutableArray<string> lowerResets, T higher, ImmutableArray<string> higherResets,
+        string path = "run", string pointerPrefix = "", string? resetLocation = null) where T : class, ISettings<T>
+    {
+        var kept = new Dictionary<string, string>(StringComparer.Ordinal); var order = new List<string>();
+        void Keep(SettingsMember<T> member, string pointer) { if (kept.TryAdd(member.Name, pointer)) order.Add(member.Name); }
+        foreach (var pointer in lowerResets.IsDefault ? ImmutableArray<string>.Empty : lowerResets) Keep(ParseReset<T>(pointer, path, pointerPrefix, resetLocation), pointer);
+        var value = lower;
+        foreach (var pointer in higherResets.IsDefault ? ImmutableArray<string>.Empty : higherResets)
+        {
+            var member = ParseReset<T>(pointer, path, pointerPrefix, resetLocation);
+            var location = path + "." + member.Name;
+            if (member.IsSet(higher))
+                throw Error("override_reset_conflict", location, $"{location} is both given a value and reset in the same layer.");
+            if (member.Combine != Combine.Replace && member.IsSet(value))
+                throw Error("override_narrow_violation", location, $"{location} would drop what the lower layer set; {path} cannot reset a member that only tightens.");
+            value = member.Clear(value);
+            Keep(member, pointer);
+        }
+        value = Layer(value, higher, path, "the lower layer", path);
+        foreach (var member in T.Members)
+            if (member.IsSet(higher) && kept.Remove(member.Name)) order.Remove(member.Name);
+        return (value, order.Select(name => kept[name]).ToImmutableArray());
     }
 
     /// <summary>Reads settings strictly. With <paramref name="run"/> true, a definition-only member is refused.</summary>
@@ -155,6 +193,30 @@ public static class Settings
         var properties = new JsonObject();
         foreach (var member in T.Members) properties[member.Name] = member.SchemaWithFlags();
         return new JsonObject { ["type"] = "object", ["properties"] = properties, ["additionalProperties"] = false };
+    }
+
+    /// <summary>Describes a whole value's wire shape: camel-case members, no run flags (a run never sets a member inside it).</summary>
+    internal static JsonObject ValueSchema<T>() where T : class, ISettings<T>
+    {
+        var properties = new JsonObject();
+        foreach (var member in T.Members) properties[member.Name] = member.PlainSchema();
+        return new JsonObject { ["type"] = "object", ["properties"] = properties, ["additionalProperties"] = false };
+    }
+
+    /// <summary>
+    /// Describes a settings type to a schema exporter: its schema and, for each whole-value member, the nested record type so the
+    /// exporter can name it. Uses the generated table only.
+    /// </summary>
+    public static SettingsDescription Describe<T>() where T : class, ISettings<T> => Describe<T>(JsonSchema<T>());
+
+    /// <summary>Describes a <see cref="SettingsValueAttribute"/> record: like <see cref="Describe{T}()"/> without the run flags.</summary>
+    public static SettingsDescription DescribeValue<T>() where T : class, ISettings<T> => Describe<T>(ValueSchema<T>());
+
+    private static SettingsDescription Describe<T>(JsonObject schema) where T : class, ISettings<T>
+    {
+        var whole = new Dictionary<string, Type>(StringComparer.Ordinal);
+        foreach (var member in T.Members) if (member.WholeValueType is { } type) whole[member.Name] = type;
+        return new SettingsDescription(typeof(T), schema, whole);
     }
 
     /// <summary>Value equality that treats an unset member as equal only to another unset member.</summary>

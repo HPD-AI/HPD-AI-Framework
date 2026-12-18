@@ -25,7 +25,7 @@ public sealed class ToolGraphConfigTests
 
         Assert.Equal(expected, ResultShapeSetting.ResultShapesOn(agent, run: null));
         Assert.Equal(expected, ResultShapeSetting.ResultShapesOn(agent, new AgentRunConfig()));
-        Assert.Equal(expected, ResultShapeSetting.ResultShapesOn(agent, new AgentRunConfig { ToolOutputs = new ToolOutputRunPolicy() }));
+        Assert.Equal(expected, ResultShapeSetting.ResultShapesOn(agent, new AgentRunConfig { ToolOutputs = new ToolOutputSettings() }));
     }
 
     [Theory]
@@ -36,7 +36,7 @@ public sealed class ToolGraphConfigTests
     [InlineData(true, true, false, false)]
     public void ResultShapesOn_TheRunSettingWins(bool? agentSetting, bool toolGraph, bool runSetting, bool expected)
     {
-        var run = new AgentRunConfig { ToolOutputs = new ToolOutputRunPolicy { ShowResultShape = runSetting } };
+        var run = new AgentRunConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = runSetting } };
 
         Assert.Equal(expected, ResultShapeSetting.ResultShapesOn(Agent(agentSetting, toolGraph), run));
     }
@@ -46,17 +46,18 @@ public sealed class ToolGraphConfigTests
     {
         Assert.False(ResultShapeSetting.ResultShapesOn(null, null));
         Assert.True(ResultShapeSetting.ResultShapesOn(null,
-            new AgentRunConfig { ToolOutputs = new ToolOutputRunPolicy { ShowResultShape = true } }));
+            new AgentRunConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = true } }));
     }
 
     [Fact]
-    public void ToolOutputRunPolicy_Resolve_CarriesShowResultShape()
+    public void ToolOutputSettings_Resolve_CarriesShowResultShape()
     {
-        var agent = new ToolOutputConfig { ShowResultShape = true };
+        var agent = new ToolOutputSettings { ShowResultShape = true };
 
-        Assert.True(new ToolOutputRunPolicy().Resolve(agent).ShowResultShape);
-        Assert.False(new ToolOutputRunPolicy { ShowResultShape = false }.Resolve(agent).ShowResultShape);
-        Assert.Null(new ToolOutputRunPolicy().Resolve(new ToolOutputConfig()).ShowResultShape);
+        Assert.True(ToolOutputResolution.Resolve(agent, new AgentRunConfig()).ShowResultShape);
+        Assert.True(ToolOutputResolution.Resolve(agent, new AgentRunConfig { ToolOutputs = new ToolOutputSettings() }).ShowResultShape);
+        Assert.False(ToolOutputResolution.Resolve(agent, new AgentRunConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = false } }).ShowResultShape);
+        Assert.Null(ToolOutputResolution.Resolve(new ToolOutputSettings(), new AgentRunConfig { ToolOutputs = new ToolOutputSettings() }).ShowResultShape);
     }
 
     // ── WithToolGraph ────────────────────────────────────────────────────────
@@ -97,7 +98,7 @@ public sealed class ToolGraphConfigTests
         var config = new AgentConfig
         {
             Name = "a",
-            ToolOutputs = new ToolOutputConfig { ShowResultShape = true }
+            ToolOutputs = new ToolOutputSettings { ShowResultShape = true }
         }.WithToolGraph(g => g with { MaxSteps = 8, Timeout = TimeSpan.FromSeconds(30) });
 
         var json = HpdAgentConfigSerializer.Serialize(config);
@@ -138,7 +139,7 @@ public sealed class ToolGraphConfigTests
         var run = new AgentRunConfig
         {
             ToolGraph = new ToolGraphRunPolicy { MaxConcurrency = 1 },
-            ToolOutputs = new ToolOutputRunPolicy { ShowResultShape = true }
+            ToolOutputs = new ToolOutputSettings { ShowResultShape = true }
         };
 
         var read = HpdAgentConfigSerializer.DeserializeRunConfig(HpdAgentConfigSerializer.Serialize(run))!;
@@ -204,14 +205,14 @@ public sealed class ToolGraphConfigTests
     [Fact]
     public void Validator_RefusesResultShapesOff_OnlyWithToolGraph()
     {
-        var off = new ToolOutputConfig { ShowResultShape = false };
+        var off = new ToolOutputSettings { ShowResultShape = false };
 
         Assert.Equal(
             [ResultShapesMessage],
             AgentConfigValidator.Validate(new AgentConfig { Name = "a", ToolOutputs = off }.WithToolGraph()));
         Assert.Empty(AgentConfigValidator.Validate(new AgentConfig { Name = "a", ToolOutputs = off }));
         Assert.Empty(AgentConfigValidator.Validate(
-            new AgentConfig { Name = "a", ToolOutputs = new ToolOutputConfig { ShowResultShape = true } }.WithToolGraph()));
+            new AgentConfig { Name = "a", ToolOutputs = new ToolOutputSettings { ShowResultShape = true } }.WithToolGraph()));
     }
 
     [Theory]
@@ -331,11 +332,11 @@ public sealed class ToolGraphConfigTests
     }
 
     private static AgentRunConfig ResultShapesOff() =>
-        new() { ToolOutputs = new ToolOutputRunPolicy { ShowResultShape = false } };
+        new() { ToolOutputs = new ToolOutputSettings { ShowResultShape = false } };
 
     private static AgentConfig Agent(bool? showResultShape, bool toolGraph)
     {
-        var config = new AgentConfig { ToolOutputs = new ToolOutputConfig { ShowResultShape = showResultShape } };
+        var config = new AgentConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = showResultShape } };
         return toolGraph ? config.WithToolGraph() : config;
     }
 

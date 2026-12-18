@@ -103,7 +103,7 @@ public sealed class AfterFunctionCompletionTests : AgentTestBase
             .AddAgent("after-offload", new AgentConfig
             {
                 Name = "after-offload",
-                ToolOutputs = new ToolOutputConfig { MaxInlineResultBytes = 64 * 1024 }
+                ToolOutputs = new ToolOutputSettings { MaxInlineResultBytes = 64 * 1024 }
             }
                 .WithChatClient(new IdentifiedClient(client))
                 .WithNativeFunction(tool))
