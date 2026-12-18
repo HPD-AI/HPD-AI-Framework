@@ -53,7 +53,7 @@ public static class Settings
     /// <summary>
     /// Returns a copy with the named members returned to unset (not explicit null): the member reads as its default again and a run layer
     /// that carries the copy leaves it to the layer beneath. Members are named by property name (<c>nameof(Override)</c>), so a
-    /// <see cref="SettingsLocalAttribute"/> member can be named too.
+    /// <see cref="ProcessLocalAttribute"/> member can be named too.
     /// </summary>
     public static T Unset<T>(T settings, params string[] properties) where T : class, ISettings<T>
     {
@@ -97,8 +97,8 @@ public static class Settings
         foreach (var member in T.Members) member.ValidateRun(layer, path);
     }
 
-    /// <summary>Returns the wire name of the first <see cref="SettingsLocalAttribute"/> member the instance sets, or null; such a member has no wire form.</summary>
-    public static string? FirstLocalSet<T>(T settings) where T : class, ISettings<T>
+    /// <summary>Returns the wire name of the first <see cref="ProcessLocalAttribute"/> member the instance sets, or null; such a member has no wire form.</summary>
+    public static string? FirstProcessLocalSet<T>(T settings) where T : class, ISettings<T>
     {
         foreach (var member in T.Members) if (!member.OnWire && member.IsSet(settings)) return member.PropertyName;
         return null;

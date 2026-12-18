@@ -338,7 +338,17 @@ public sealed class AgentDefinitionReadTests
             .Select(static field => (string)field.GetRawConstantValue()!)
             .ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>Every property marked <see cref="ProcessLocalAttribute"/> reachable from <see cref="AgentConfig"/>.</summary>
+    /// <summary>
+    /// Settings-record members marked <see cref="ProcessLocalAttribute"/> that the definition walk does not describe: provider payloads
+    /// the configuration serializer carries out of band (so a definition holding them is portable), and run-only live members
+    /// (<c>AgentToolsSettings.Mode/Additional/ClientAppProviders</c>, <c>StreamingSettings.Callback</c>) that a run supplies.
+    /// </summary>
+    private static bool NotWalked(PropertyInfo property) =>
+        property.Name is "ProviderConfig" or "ProviderOptions" or "AuthenticationIsInherited" or "RuntimeResponseFormat"
+        || property.DeclaringType == typeof(AgentToolsSettings)
+        || property.DeclaringType == typeof(StreamingSettings);
+
+    /// <summary>Every property marked <see cref="ProcessLocalAttribute"/> reachable from <see cref="AgentConfig"/>, other than those <see cref="NotWalked"/> lists.</summary>
     private static SortedSet<string> MarkedMembers()
     {
         var marked = new SortedSet<string>(StringComparer.Ordinal);
@@ -354,6 +364,8 @@ public sealed class AgentDefinitionReadTests
             {
                 if (property.GetCustomAttribute<ProcessLocalAttribute>() is not null)
                 {
+                    if (NotWalked(property))
+                        continue;
                     marked.Add($"{property.DeclaringType!.Name}.{property.Name}");
                     continue;
                 }

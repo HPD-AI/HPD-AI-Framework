@@ -22,7 +22,7 @@ public sealed class NonPortableRunConfigTests
                      && property.PropertyType.Name.EndsWith("Settings", StringComparison.Ordinal))
             {
                 foreach (var nested in PublicProperties(property.PropertyType))
-                    if (IsIgnored(nested) || nested.GetCustomAttribute<SettingsLocalAttribute>() is not null)
+                    if (IsIgnored(nested) || nested.GetCustomAttribute<ProcessLocalAttribute>() is not null)
                         ignored.Add($"{Camel(property.Name)}.{Camel(nested.Name)}");
             }
         }

@@ -70,18 +70,6 @@ public sealed class SettingsJsonAttribute : Attribute
 }
 
 /// <summary>
-/// Marks a member of an <see cref="AgentConfigAttribute"/> record that the settings runtime tracks and layers but never reads from or writes
-/// to JSON: a live object or delegate that only code can supply (a client, a wrapper, a callback), or a provider payload that the configuration
-/// serializer binds out of band. The member has presence like any other, is combined by replacement when it carries <see cref="RunConfigAttribute"/>,
-/// and is refused in a run when it does not. It is absent from the schema, the strict reader (a document that names it fails as an unknown member),
-/// reset pointers and the TypeScript client. Its type is not restricted.
-/// </summary>
-[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = false)]
-public sealed class SettingsLocalAttribute : Attribute
-{
-}
-
-/// <summary>
 /// Lets an <see cref="AgentConfigAttribute"/> record take part in layering beyond member-by-member combination. When a record that implements it is
 /// the higher layer, <see cref="Settings.Layer{T}"/> asks it first: a non-null result is the layered value (for example "a run that names a
 /// different provider starts the family fresh"), and the record may throw to refuse a layering that would move credentials. Null continues

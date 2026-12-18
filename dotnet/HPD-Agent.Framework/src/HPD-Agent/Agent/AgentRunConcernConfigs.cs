@@ -54,16 +54,16 @@ public sealed partial record AgentToolsSettings
     public partial string? RequiredFunctionName { get; init; }
 
     /// <summary>Gets the tool-mode override of one run. Process-local: a tool mode is not part of the run document.</summary>
-    [RunConfig(Combine.Replace), SettingsLocal] public partial ChatToolMode? Mode { get; init; }
+    [RunConfig(Combine.Replace), ProcessLocal] public partial ChatToolMode? Mode { get; init; }
 
     /// <summary>Gets the additional functions exposed for one run. Process-local; a later layer's functions replace an earlier layer's.</summary>
-    [RunConfig(Combine.Replace), SettingsLocal] public partial ImmutableArray<AIFunction> Additional { get; init; }
+    [RunConfig(Combine.Replace), ProcessLocal] public partial ImmutableArray<AIFunction> Additional { get; init; }
 
     /// <summary>Gets the client tool input for one run, replaced as a whole.</summary>
     [RunConfig(Combine.Replace)] public partial AgentClientInput? ClientInput { get; init; }
 
     /// <summary>Gets the connected client-app providers selected for one run. Process-local.</summary>
-    [RunConfig(Combine.Replace), SettingsLocal] public partial ImmutableArray<ClientAppProviderReference> ClientAppProviders { get; init; }
+    [RunConfig(Combine.Replace), ProcessLocal] public partial ImmutableArray<ClientAppProviderReference> ClientAppProviders { get; init; }
 }
 
 /// <summary>Properties of one run that middleware can read. A run-only setting: the agent definition has none.</summary>
@@ -82,7 +82,7 @@ public sealed partial record AgentContextSettings
     /// Gets the host-owned property keys deliberately shared across captures. Values must be concurrency-safe and must not contain mutable
     /// per-node authority. The host owns disposal. Process-local.
     /// </summary>
-    [RunConfig(Combine.Replace), SettingsLocal] public partial IReadOnlySet<string>? SharedProperties { get; init; }
+    [RunConfig(Combine.Replace), ProcessLocal] public partial IReadOnlySet<string>? SharedProperties { get; init; }
 }
 
 /// <summary>A custom context data value with explicit capture ownership.</summary>
@@ -116,5 +116,5 @@ public sealed partial record StreamingSettings
     [RunConfig(Combine.Replace)] public partial bool CoalesceDeltas { get; init; }
 
     /// <summary>Gets a callback that receives each event of the run. Process-local: a callback is a delegate in this process.</summary>
-    [RunConfig(Combine.Replace), SettingsLocal] public partial Func<AgentEvent, Task>? Callback { get; init; }
+    [RunConfig(Combine.Replace), ProcessLocal] public partial Func<AgentEvent, Task>? Callback { get; init; }
 }

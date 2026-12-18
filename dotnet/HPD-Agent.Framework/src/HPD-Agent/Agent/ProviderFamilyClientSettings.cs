@@ -114,10 +114,10 @@ public sealed partial record RealtimeClientSettings : IProviderClientSettings, I
     [RunConfig(Combine.Replace)] public partial ImmutableDictionary<string, string>? CustomHeaders { get; init; }
 
     /// <summary>Gets the strongly typed provider-specific client configuration. A run replaces it whole; it is bound out of band by the configuration serializer, so it is not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
 
     /// <summary>Identifies a trusted framework-inherited authentication reference.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
 
     /// <summary>Gets the output audio format.</summary>
     [RunConfig(Combine.Replace)] public partial RealtimeAudioFormatSettings? OutputAudioFormat { get; init; }
@@ -135,18 +135,16 @@ public sealed partial record RealtimeClientSettings : IProviderClientSettings, I
     [RunConfig(Combine.Replace)] public partial RealtimeTranscriptionSettings? Transcription { get; init; }
 
     /// <summary>Gets provider-specific session options. A run replaces them as a whole; they are bound out of band, so they are not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IRealtimeSessionProviderOptions? ProviderOptions { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IRealtimeSessionProviderOptions? ProviderOptions { get; init; }
 
     /// <summary>Gets a code-supplied Realtime client used instead of one the provider creates.</summary>
-    [ProcessLocal]
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial ClientOverride<IRealtimeClient>? Override { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial ClientOverride<IRealtimeClient>? Override { get; init; }
 
     /// <summary>
     /// Gets the code-supplied wrappers applied, in order, to every Realtime client the agent resolves.
     /// The first wrapper is outermost. Definition only: the wrappers shape the client built with the agent, so a run cannot set them.
     /// </summary>
-    [ProcessLocal]
-    [SettingsLocal] public partial ImmutableArray<Func<IRealtimeClient, IServiceProvider?, IRealtimeClient>> Middleware { get; init; }
+    [ProcessLocal] public partial ImmutableArray<Func<IRealtimeClient, IServiceProvider?, IRealtimeClient>> Middleware { get; init; }
 
     /// <inheritdoc />
     RealtimeClientSettings? ISettingsLayering<RealtimeClientSettings>.LayerOver(RealtimeClientSettings lower, string path)
@@ -174,10 +172,10 @@ public sealed partial record ImageGenerationClientSettings : IProviderClientSett
     [RunConfig(Combine.Replace)] public partial ImmutableDictionary<string, string>? CustomHeaders { get; init; }
 
     /// <summary>Gets the strongly typed provider-specific client configuration. A run replaces it whole; it is bound out of band by the configuration serializer, so it is not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
 
     /// <summary>Identifies a trusted framework-inherited authentication reference.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
 
     /// <summary>Gets the requested image count.</summary>
     [RunConfig(Combine.Replace)] public partial int? Count { get; init; }
@@ -192,18 +190,16 @@ public sealed partial record ImageGenerationClientSettings : IProviderClientSett
     [RunConfig(Combine.Replace)] public partial int? StreamingCount { get; init; }
 
     /// <summary>Gets provider-specific image options. A run replaces them as a whole; they are bound out of band, so they are not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IImageGenerationProviderOptions? ProviderOptions { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IImageGenerationProviderOptions? ProviderOptions { get; init; }
 
     /// <summary>Gets a code-supplied image-generation client used instead of one the provider creates.</summary>
-    [ProcessLocal]
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial ClientOverride<IImageGenerator>? Override { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial ClientOverride<IImageGenerator>? Override { get; init; }
 
     /// <summary>
     /// Gets the code-supplied wrappers applied, in order, to every image-generation client the agent resolves.
     /// The first wrapper is outermost. Definition only: the wrappers shape the client built with the agent, so a run cannot set them.
     /// </summary>
-    [ProcessLocal]
-    [SettingsLocal] public partial ImmutableArray<Func<IImageGenerator, IServiceProvider?, IImageGenerator>> Middleware { get; init; }
+    [ProcessLocal] public partial ImmutableArray<Func<IImageGenerator, IServiceProvider?, IImageGenerator>> Middleware { get; init; }
 
     /// <inheritdoc />
     ImageGenerationClientSettings? ISettingsLayering<ImageGenerationClientSettings>.LayerOver(ImageGenerationClientSettings lower, string path)
@@ -231,27 +227,25 @@ public sealed partial record EmbeddingsClientSettings : IProviderClientSettings,
     [RunConfig(Combine.Replace)] public partial ImmutableDictionary<string, string>? CustomHeaders { get; init; }
 
     /// <summary>Gets the strongly typed provider-specific client configuration. A run replaces it whole; it is bound out of band by the configuration serializer, so it is not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
 
     /// <summary>Identifies a trusted framework-inherited authentication reference.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
 
     /// <summary>Gets the requested embedding dimensions.</summary>
     [RunConfig(Combine.Replace)] public partial int? Dimensions { get; init; }
 
     /// <summary>Gets provider-specific embedding options. A run replaces them as a whole; they are bound out of band, so they are not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IEmbeddingGenerationProviderOptions? ProviderOptions { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IEmbeddingGenerationProviderOptions? ProviderOptions { get; init; }
 
     /// <summary>Gets a code-supplied embedding client used instead of one the provider creates.</summary>
-    [ProcessLocal]
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial ClientOverride<IEmbeddingGenerator>? Override { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial ClientOverride<IEmbeddingGenerator>? Override { get; init; }
 
     /// <summary>
     /// Gets the code-supplied wrappers applied, in order, to every embedding client the agent resolves.
     /// The first wrapper is outermost. Definition only: the wrappers shape the client built with the agent, so a run cannot set them.
     /// </summary>
-    [ProcessLocal]
-    [SettingsLocal] public partial ImmutableArray<Func<IEmbeddingGenerator, IServiceProvider?, IEmbeddingGenerator>> Middleware { get; init; }
+    [ProcessLocal] public partial ImmutableArray<Func<IEmbeddingGenerator, IServiceProvider?, IEmbeddingGenerator>> Middleware { get; init; }
 
     /// <inheritdoc />
     EmbeddingsClientSettings? ISettingsLayering<EmbeddingsClientSettings>.LayerOver(EmbeddingsClientSettings lower, string path)
@@ -279,10 +273,10 @@ public sealed partial record TextToSpeechClientSettings : IProviderClientSetting
     [RunConfig(Combine.Replace)] public partial ImmutableDictionary<string, string>? CustomHeaders { get; init; }
 
     /// <summary>Gets the strongly typed provider-specific client configuration. A run replaces it whole; it is bound out of band by the configuration serializer, so it is not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
 
     /// <summary>Identifies a trusted framework-inherited authentication reference.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
 
     /// <summary>Gets the voice identifier.</summary>
     [RunConfig(Combine.Replace)] public partial string? VoiceId { get; init; }
@@ -303,18 +297,16 @@ public sealed partial record TextToSpeechClientSettings : IProviderClientSetting
     [RunConfig(Combine.Replace)] public partial float? Volume { get; init; }
 
     /// <summary>Gets provider-specific synthesis options. A run replaces them as a whole; they are bound out of band, so they are not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial ITextToSpeechProviderOptions? ProviderOptions { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial ITextToSpeechProviderOptions? ProviderOptions { get; init; }
 
     /// <summary>Gets a code-supplied text-to-speech client used instead of one the provider creates.</summary>
-    [ProcessLocal]
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial ClientOverride<ITextToSpeechClient>? Override { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial ClientOverride<ITextToSpeechClient>? Override { get; init; }
 
     /// <summary>
     /// Gets the code-supplied wrappers applied, in order, to every text-to-speech client the agent resolves.
     /// The first wrapper is outermost. Definition only: the wrappers shape the client built with the agent, so a run cannot set them.
     /// </summary>
-    [ProcessLocal]
-    [SettingsLocal] public partial ImmutableArray<Func<ITextToSpeechClient, IServiceProvider?, ITextToSpeechClient>> Middleware { get; init; }
+    [ProcessLocal] public partial ImmutableArray<Func<ITextToSpeechClient, IServiceProvider?, ITextToSpeechClient>> Middleware { get; init; }
 
     /// <inheritdoc />
     TextToSpeechClientSettings? ISettingsLayering<TextToSpeechClientSettings>.LayerOver(TextToSpeechClientSettings lower, string path)
@@ -342,10 +334,10 @@ public sealed partial record SpeechToTextClientSettings : IProviderClientSetting
     [RunConfig(Combine.Replace)] public partial ImmutableDictionary<string, string>? CustomHeaders { get; init; }
 
     /// <summary>Gets the strongly typed provider-specific client configuration. A run replaces it whole; it is bound out of band by the configuration serializer, so it is not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
 
     /// <summary>Identifies a trusted framework-inherited authentication reference.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
 
     /// <summary>Gets the spoken language.</summary>
     [RunConfig(Combine.Replace)] public partial string? SpeechLanguage { get; init; }
@@ -357,18 +349,16 @@ public sealed partial record SpeechToTextClientSettings : IProviderClientSetting
     [RunConfig(Combine.Replace)] public partial string? TextLanguage { get; init; }
 
     /// <summary>Gets provider-specific recognition options. A run replaces them as a whole; they are bound out of band, so they are not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial ISpeechToTextProviderOptions? ProviderOptions { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial ISpeechToTextProviderOptions? ProviderOptions { get; init; }
 
     /// <summary>Gets a code-supplied speech-to-text client used instead of one the provider creates.</summary>
-    [ProcessLocal]
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial ClientOverride<ISpeechToTextClient>? Override { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial ClientOverride<ISpeechToTextClient>? Override { get; init; }
 
     /// <summary>
     /// Gets the code-supplied wrappers applied, in order, to every speech-to-text client the agent resolves.
     /// The first wrapper is outermost. Definition only: the wrappers shape the client built with the agent, so a run cannot set them.
     /// </summary>
-    [ProcessLocal]
-    [SettingsLocal] public partial ImmutableArray<Func<ISpeechToTextClient, IServiceProvider?, ISpeechToTextClient>> Middleware { get; init; }
+    [ProcessLocal] public partial ImmutableArray<Func<ISpeechToTextClient, IServiceProvider?, ISpeechToTextClient>> Middleware { get; init; }
 
     /// <inheritdoc />
     SpeechToTextClientSettings? ISettingsLayering<SpeechToTextClientSettings>.LayerOver(SpeechToTextClientSettings lower, string path)
@@ -396,10 +386,10 @@ public sealed partial record HostedFilesClientSettings : IProviderClientSettings
     [RunConfig(Combine.Replace)] public partial ImmutableDictionary<string, string>? CustomHeaders { get; init; }
 
     /// <summary>Gets the strongly typed provider-specific client configuration. A run replaces it whole; it is bound out of band by the configuration serializer, so it is not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
 
     /// <summary>Identifies a trusted framework-inherited authentication reference.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
 
     /// <summary>Gets the hosted-file scope.</summary>
     [RunConfig(Combine.Replace)] public partial string? Scope { get; init; }
@@ -411,18 +401,16 @@ public sealed partial record HostedFilesClientSettings : IProviderClientSettings
     [RunConfig(Combine.Replace)] public partial int? Limit { get; init; }
 
     /// <summary>Gets provider-specific hosted-file options. A run replaces them as a whole; they are bound out of band, so they are not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IHostedFileProviderOptions? ProviderOptions { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IHostedFileProviderOptions? ProviderOptions { get; init; }
 
     /// <summary>Gets a code-supplied hosted-file client used instead of one the provider creates.</summary>
-    [ProcessLocal]
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial ClientOverride<IHostedFileClient>? Override { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial ClientOverride<IHostedFileClient>? Override { get; init; }
 
     /// <summary>
     /// Gets the code-supplied wrappers applied, in order, to every hosted-file client the agent resolves.
     /// The first wrapper is outermost. Definition only: the wrappers shape the client built with the agent, so a run cannot set them.
     /// </summary>
-    [ProcessLocal]
-    [SettingsLocal] public partial ImmutableArray<Func<IHostedFileClient, IServiceProvider?, IHostedFileClient>> Middleware { get; init; }
+    [ProcessLocal] public partial ImmutableArray<Func<IHostedFileClient, IServiceProvider?, IHostedFileClient>> Middleware { get; init; }
 
     /// <inheritdoc />
     HostedFilesClientSettings? ISettingsLayering<HostedFilesClientSettings>.LayerOver(HostedFilesClientSettings lower, string path)
@@ -450,10 +438,10 @@ public sealed partial record VoiceActivityClientSettings : IProviderClientSettin
     [RunConfig(Combine.Replace)] public partial ImmutableDictionary<string, string>? CustomHeaders { get; init; }
 
     /// <summary>Gets the strongly typed provider-specific client configuration. A run replaces it whole; it is bound out of band by the configuration serializer, so it is not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
 
     /// <summary>Identifies a trusted framework-inherited authentication reference.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
 
     /// <inheritdoc />
     VoiceActivityClientSettings? ISettingsLayering<VoiceActivityClientSettings>.LayerOver(VoiceActivityClientSettings lower, string path)
@@ -481,10 +469,10 @@ public sealed partial record EndOfTurnClientSettings : IProviderClientSettings, 
     [RunConfig(Combine.Replace)] public partial ImmutableDictionary<string, string>? CustomHeaders { get; init; }
 
     /// <summary>Gets the strongly typed provider-specific client configuration. A run replaces it whole; it is bound out of band by the configuration serializer, so it is not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
 
     /// <summary>Identifies a trusted framework-inherited authentication reference.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
 
     /// <inheritdoc />
     EndOfTurnClientSettings? ISettingsLayering<EndOfTurnClientSettings>.LayerOver(EndOfTurnClientSettings lower, string path)
@@ -514,24 +502,22 @@ public sealed partial record DecisionClientSettings : IProviderClientSettings, I
     [RunConfig(Combine.Replace)] public partial ImmutableDictionary<string, string>? CustomHeaders { get; init; }
 
     /// <summary>Gets the strongly typed provider-specific client configuration. A run replaces it whole; it is bound out of band by the configuration serializer, so it is not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
 
     /// <summary>Identifies a trusted framework-inherited authentication reference.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
 
     /// <summary>Gets provider-specific decision options. A run replaces them as a whole; they are bound out of band, so they are not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IDecisionProviderOptions? ProviderOptions { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IDecisionProviderOptions? ProviderOptions { get; init; }
 
     /// <summary>Gets a code-supplied decision client used instead of one the provider creates.</summary>
-    [ProcessLocal]
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial ClientOverride<IDecisionClient>? Override { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial ClientOverride<IDecisionClient>? Override { get; init; }
 
     /// <summary>
     /// Gets the code-supplied wrappers applied, in order, to every decision client the agent resolves.
     /// The first wrapper is outermost. Definition only: the wrappers shape the client built with the agent, so a run cannot set them.
     /// </summary>
-    [ProcessLocal]
-    [SettingsLocal] public partial ImmutableArray<Func<IDecisionClient, IServiceProvider?, IDecisionClient>> Middleware { get; init; }
+    [ProcessLocal] public partial ImmutableArray<Func<IDecisionClient, IServiceProvider?, IDecisionClient>> Middleware { get; init; }
 
     /// <inheritdoc />
     DecisionClientSettings? ISettingsLayering<DecisionClientSettings>.LayerOver(DecisionClientSettings lower, string path)
@@ -560,21 +546,19 @@ public sealed partial record ModelCatalogClientSettings : IProviderClientSetting
     [RunConfig(Combine.Replace)] public partial ImmutableDictionary<string, string>? CustomHeaders { get; init; }
 
     /// <summary>Gets the strongly typed provider-specific client configuration. A run replaces it whole; it is bound out of band by the configuration serializer, so it is not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
 
     /// <summary>Identifies a trusted framework-inherited authentication reference.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
 
     /// <summary>Gets a code-supplied catalog client used instead of one the provider creates.</summary>
-    [ProcessLocal]
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial ClientOverride<IModelCatalogClient>? Override { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial ClientOverride<IModelCatalogClient>? Override { get; init; }
 
     /// <summary>
     /// Gets the code-supplied wrappers applied, in order, to every catalog client the agent resolves.
     /// The first wrapper is outermost. Definition only: the wrappers shape the client built with the agent, so a run cannot set them.
     /// </summary>
-    [ProcessLocal]
-    [SettingsLocal] public partial ImmutableArray<Func<IModelCatalogClient, IServiceProvider?, IModelCatalogClient>> Middleware { get; init; }
+    [ProcessLocal] public partial ImmutableArray<Func<IModelCatalogClient, IServiceProvider?, IModelCatalogClient>> Middleware { get; init; }
 
     /// <inheritdoc />
     ModelCatalogClientSettings? ISettingsLayering<ModelCatalogClientSettings>.LayerOver(ModelCatalogClientSettings lower, string path)

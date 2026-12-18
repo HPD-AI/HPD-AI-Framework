@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1556,
+  "TypeCount": 1555,
   "MethodCount": 6102,
-  "ConstructorCount": 1019,
+  "ConstructorCount": 1018,
   "PropertyCount": 5488,
   "FieldCount": 1064,
   "EventCount": 1,
-  "Fingerprint": "80289a87fa0a7b6d15552017db7581c25707eff8264c79cc7c0a7c566a988574",
+  "Fingerprint": "57e80be8235b530479edd185bf34c0282c50c092b7fae15b1fe79273869e46e2",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -30831,7 +30831,7 @@
         "System.String[]System.String[]static System.Boolean AreEqual\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E(System.String[]T? a,System.String[]T? b)",
         "System.String[]System.String[]static System.Boolean IsSet\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E(System.String[]T settings,System.String[]System.String member)",
         "System.String[]System.String[]static System.Int32 Hash\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E(System.String[]T settings)",
-        "System.String[]System.String[]static System.String? FirstLocalSet\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E(System.String[]T settings)",
+        "System.String[]System.String[]static System.String? FirstProcessLocalSet\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E(System.String[]T settings)",
         "System.String[]System.String[]static System.Text.Json.JsonElement ToJson\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E(System.String[]T settings)",
         "System.String[]System.String[]static System.Text.Json.Nodes.JsonObject JsonSchema\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E()",
         "System.String[]System.String[]static System.ValueTuple\u003CT,System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E\u003E Compose\u003CT\u003E where T : class,HPD.Agent.ISettings\u003CT\u003E(System.String[]T lower,System.String[]System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E lowerResets,System.String[]T higher,System.String[]System.Collections.Immutable.ImmutableArray\u003CSystem.String\u003E higherResets,System.String[]System.String path = \u0022run\u0022,System.String[]System.String pointerPrefix = \u0022\u0022,System.String[]System.String? resetLocation = null)",
@@ -30984,21 +30984,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.SettingsLocalAttribute",
-      "Attributes": [
-        "[AttributeUsageAttribute(128,AllowMultiple=false,Inherited=false)]"
-      ],
-      "BaseType": "System.Attribute",
-      "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.SettingsMember",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -31008,9 +30993,9 @@
         "System.String[]System.String[]static HPD.Agent.SettingsMember\u003CT\u003E Enum\u003CT,E\u003E where T : class where E : struct,System.Enum(System.String[]System.String name,System.String[]System.String property,System.String[]System.Boolean run,System.String[]HPD.Agent.Combine combine,System.String[]System.UInt64 bit,System.String[]System.Func\u003CT,E\u003E get,System.String[]System.Func\u003CT,E,T\u003E set,System.String[]System.Func\u003CT,T\u003E clear,System.String[]System.Func\u003CT,System.Boolean\u003E isSet)",
         "System.String[]System.String[]static HPD.Agent.SettingsMember\u003CT\u003E Group\u003CT,G\u003E where T : class where G : class,HPD.Agent.ISettings\u003CG\u003E,new()(System.String[]System.String name,System.String[]System.String property,System.String[]System.Boolean run,System.String[]System.Func\u003CT,G\u003E get,System.String[]System.Func\u003CT,G,T\u003E set)",
         "System.String[]System.String[]static HPD.Agent.SettingsMember\u003CT\u003E List\u003CT,U\u003E where T : class(System.String[]System.String name,System.String[]System.String property,System.String[]System.Boolean run,System.String[]HPD.Agent.Combine combine,System.String[]System.UInt64 bit,System.String[]System.Func\u003CT,System.Collections.Immutable.ImmutableArray\u003CU\u003E\u003E get,System.String[]System.Func\u003CT,System.Collections.Immutable.ImmutableArray\u003CU\u003E,T\u003E set,System.String[]System.Func\u003CT,T\u003E clear,System.String[]System.Func\u003CT,System.Boolean\u003E isSet,System.String[]HPD.Agent.SettingsCodec\u003CU\u003E item)",
-        "System.String[]System.String[]static HPD.Agent.SettingsMember\u003CT\u003E Local\u003CT,V\u003E where T : class(System.String[]System.String name,System.String[]System.String property,System.String[]System.Boolean run,System.String[]System.UInt64 bit,System.String[]System.Boolean nullable,System.String[]System.Func\u003CT,V\u003E get,System.String[]System.Func\u003CT,V,T\u003E set,System.String[]System.Func\u003CT,T\u003E clear,System.String[]System.Func\u003CT,System.Boolean\u003E isSet)",
         "System.String[]System.String[]static HPD.Agent.SettingsMember\u003CT\u003E Map\u003CT\u003E where T : class(System.String[]System.String name,System.String[]System.String property,System.String[]System.Boolean run,System.String[]System.UInt64 bit,System.String[]System.Func\u003CT,System.Collections.Immutable.ImmutableDictionary\u003CSystem.String,System.String\u003E\u003E get,System.String[]System.Func\u003CT,System.Collections.Immutable.ImmutableDictionary\u003CSystem.String,System.String\u003E,T\u003E set,System.String[]System.Func\u003CT,T\u003E clear,System.String[]System.Func\u003CT,System.Boolean\u003E isSet)",
         "System.String[]System.String[]static HPD.Agent.SettingsMember\u003CT\u003E ObjectMap\u003CT\u003E where T : class(System.String[]System.String name,System.String[]System.String property,System.String[]System.Boolean run,System.String[]System.UInt64 bit,System.String[]System.Func\u003CT,System.Collections.Immutable.ImmutableDictionary\u003CSystem.String,System.Object\u003E\u003E get,System.String[]System.Func\u003CT,System.Collections.Immutable.ImmutableDictionary\u003CSystem.String,System.Object\u003E,T\u003E set,System.String[]System.Func\u003CT,T\u003E clear,System.String[]System.Func\u003CT,System.Boolean\u003E isSet)",
+        "System.String[]System.String[]static HPD.Agent.SettingsMember\u003CT\u003E ProcessLocal\u003CT,V\u003E where T : class(System.String[]System.String name,System.String[]System.String property,System.String[]System.Boolean run,System.String[]System.UInt64 bit,System.String[]System.Boolean nullable,System.String[]System.Func\u003CT,V\u003E get,System.String[]System.Func\u003CT,V,T\u003E set,System.String[]System.Func\u003CT,T\u003E clear,System.String[]System.Func\u003CT,System.Boolean\u003E isSet)",
         "System.String[]System.String[]static HPD.Agent.SettingsMember\u003CT\u003E Value\u003CT,V\u003E where T : class(System.String[]System.String name,System.String[]System.String property,System.String[]System.Boolean run,System.String[]System.UInt64 bit,System.String[]System.Boolean nullable,System.String[]System.Func\u003CT,V\u003E get,System.String[]System.Func\u003CT,V,T\u003E set,System.String[]System.Func\u003CT,T\u003E clear,System.String[]System.Func\u003CT,System.Boolean\u003E isSet,System.String[]HPD.Agent.SettingsCodec\u003CV\u003E codec)"
       ],
       "Properties": [],

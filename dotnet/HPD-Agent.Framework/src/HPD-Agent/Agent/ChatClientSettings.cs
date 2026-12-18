@@ -31,10 +31,10 @@ public sealed partial record ChatClientSettings : IProviderClientSettings, ISett
     [RunConfig(Combine.Replace)] public partial ImmutableDictionary<string, string>? CustomHeaders { get; init; }
 
     /// <summary>Gets the strongly typed provider-specific client configuration. A run replaces it whole; it is bound out of band by the configuration serializer, so it is not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IProviderConfig? ProviderConfig { get; init; }
 
     /// <summary>Identifies a trusted framework-inherited authentication reference.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] internal partial bool AuthenticationIsInherited { get; init; }
 
     /// <summary>
     /// Temperature (0.0-2.0). Higher = more creative, lower = more deterministic.
@@ -94,28 +94,25 @@ public sealed partial record ChatClientSettings : IProviderClientSettings, ISett
     [RunConfig(Combine.Replace)] public partial ReasoningOptions? Reasoning { get; init; }
 
     /// <summary>Provider-specific operation options for the selected Chat provider. A run replaces them as a whole; they are bound out of band, so they are not part of the wire document.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial IChatRequestOptions? ProviderOptions { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial IChatRequestOptions? ProviderOptions { get; init; }
 
     /// <summary>Gets a response format the runtime sets for one structured-output run. Never part of a definition.</summary>
-    [SettingsLocal, RunConfig(Combine.Replace)] internal partial ChatResponseFormat? RuntimeResponseFormat { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] internal partial ChatResponseFormat? RuntimeResponseFormat { get; init; }
 
     /// <summary>Gets a code-supplied Chat client used instead of one the provider creates.</summary>
-    [ProcessLocal]
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial ClientOverride<IChatClient>? Override { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial ClientOverride<IChatClient>? Override { get; init; }
 
     /// <summary>
     /// Gets the code-supplied wrappers applied, in order, to every Chat client the agent resolves.
     /// The first wrapper is outermost. Definition only: the wrappers shape the client built with the agent, so a run cannot set them.
     /// </summary>
-    [ProcessLocal]
-    [SettingsLocal] public partial ImmutableArray<Func<IChatClient, IServiceProvider?, IChatClient>> Middleware { get; init; }
+    [ProcessLocal] public partial ImmutableArray<Func<IChatClient, IServiceProvider?, IChatClient>> Middleware { get; init; }
 
     /// <summary>
     /// Gets a code-supplied callback that adjusts the final <see cref="ChatOptions"/> before each
     /// model call. Typed provider options remain the serializable way to set chat options.
     /// </summary>
-    [ProcessLocal]
-    [SettingsLocal, RunConfig(Combine.Replace)] public partial Action<ChatOptions>? ConfigureOptions { get; init; }
+    [ProcessLocal, RunConfig(Combine.Replace)] public partial Action<ChatOptions>? ConfigureOptions { get; init; }
 
     /// <summary>Creates settings with no member set.</summary>
     public ChatClientSettings() { }

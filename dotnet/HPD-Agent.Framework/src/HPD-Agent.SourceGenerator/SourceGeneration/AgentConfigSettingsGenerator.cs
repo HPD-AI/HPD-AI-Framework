@@ -17,7 +17,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
     private const string RunConfigAttribute = "HPD.Agent.RunConfigAttribute";
     private const string SettingsValueAttribute = "HPD.Agent.SettingsValueAttribute";
     private const string SettingsJsonAttribute = "HPD.Agent.SettingsJsonAttribute";
-    private const string SettingsLocalAttribute = "HPD.Agent.SettingsLocalAttribute";
+    private const string ProcessLocalAttribute = "HPD.Agent.ProcessLocalAttribute";
 
     private static readonly DiagnosticDescriptor InvalidDeclaration = new("HPDCFG010", "Invalid [AgentConfig] declaration",
         "'{0}' is marked {2} but {1}", "HPD.Agent.Config", DiagnosticSeverity.Error, true);
@@ -100,7 +100,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         public override int GetHashCode() => HintName.GetHashCode() ^ (Source?.GetHashCode() ?? 0);
     }
 
-    private enum Kind { Value, List, Enum, Group, Map, ObjectMap, Local }
+    private enum Kind { Value, List, Enum, Group, Map, ObjectMap, ProcessLocal }
 
     private sealed class Member
     {
@@ -200,8 +200,8 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
                 || property.SetMethod.DeclaredAccessibility != property.DeclaredAccessibility && property.SetMethod.DeclaredAccessibility != Accessibility.NotApplicable)
             { diagnostics.Add(new DiagnosticInfo(InvalidMember, where, property.Name, "must be public or internal with accessors of the same accessibility")); continue; }
 
-            var local = property.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == SettingsLocalAttribute);
-            var member = local ? DescribeLocal(property) : Describe(property, allowGroup: true);
+            var local = property.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == ProcessLocalAttribute);
+            var member = local ? DescribeProcessLocal(property) : Describe(property, allowGroup: true);
             if (member is null)
             { diagnostics.Add(new DiagnosticInfo(UnsupportedType, where, property.Name, property.Type.ToDisplayString())); continue; }
             if (member.Kind == Kind.Group)
@@ -213,8 +213,8 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
                 continue;
             }
             member.Run = run is not null;
-            if (member.Kind == Kind.Local && run is { ConstructorArguments: { Length: 1 } localArguments } && localArguments[0].Value is int localRule && localRule != 0)
-            { diagnostics.Add(new DiagnosticInfo(InvalidMember, where, property.Name, "is a [SettingsLocal] member, which a run replaces as a whole; only Combine.Replace is valid")); continue; }
+            if (member.Kind == Kind.ProcessLocal && run is { ConstructorArguments: { Length: 1 } localArguments } && localArguments[0].Value is int localRule && localRule != 0)
+            { diagnostics.Add(new DiagnosticInfo(InvalidMember, where, property.Name, "is a [ProcessLocal] member, which a run replaces as a whole; only Combine.Replace is valid")); continue; }
             if (run is { ConstructorArguments: { Length: 1 } arguments } && arguments[0].Value is int rule) member.Combine = rule;
             if (member.Run && !ValidCombine(member))
             {
@@ -239,7 +239,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
     private static bool ValidCombine(Member member) => member.Combine switch
     {
         0 => true,
-        _ when member.Kind == Kind.Local => false,
+        _ when member.Kind == Kind.ProcessLocal => false,
         1 => member.Kind == Kind.List || member.Kind == Kind.Enum && !member.Nullable,
         2 => member.Kind == Kind.List,
         _ => false,
@@ -268,14 +268,14 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         return null;
     }
 
-    private static Member DescribeLocal(IPropertySymbol property)
+    private static Member DescribeProcessLocal(IPropertySymbol property)
     {
         var type = property.Type;
         var member = new Member
         {
             Name = property.Name, Camel = char.ToLowerInvariant(property.Name[0]) + property.Name.Substring(1),
             Accessibility = property.DeclaredAccessibility == Accessibility.Internal ? "internal" : "public",
-            PropertyType = type.ToDisplayString(TypeFormat), Kind = Kind.Local,
+            PropertyType = type.ToDisplayString(TypeFormat), Kind = Kind.ProcessLocal,
             Nullable = type.NullableAnnotation == NullableAnnotation.Annotated || type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T },
         };
         member.TypeText = member.PropertyType;
@@ -383,7 +383,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
                     sb.AppendLine($"    {m.Accessibility} partial {m.PropertyType} {m.Name} {{ get => field; init {{ field = value ?? throw new global::System.ArgumentNullException(nameof(value)); }} }}");
                     continue;
                 }
-                var getter = m.Kind == Kind.List || m.Kind == Kind.Local && m.ItemTypeText.Length > 0 ? $"field.IsDefault ? global::System.Collections.Immutable.ImmutableArray<{m.ItemTypeText}>.Empty : field" : "field";
+                var getter = m.Kind == Kind.List || m.Kind == Kind.ProcessLocal && m.ItemTypeText.Length > 0 ? $"field.IsDefault ? global::System.Collections.Immutable.ImmutableArray<{m.ItemTypeText}>.Empty : field" : "field";
                 sb.AppendLine($"    {m.Accessibility} partial {m.PropertyType} {m.Name} {{ get => {getter}; init {{ field = value; Presence |= {1UL << i}UL; }} }}");
             }
             sb.AppendLine("    /// <summary>Value equality: two instances are equal when they set the same members to equal values.</summary>");
@@ -405,8 +405,8 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
             {
                 case Kind.Group:
                     call = $"global::HPD.Agent.SettingsMember.Group<{self}, {m.GroupType}>(\"{m.Camel}\", \"{m.Name}\", {run}, {get}, {set})"; break;
-                case Kind.Local:
-                    call = $"global::HPD.Agent.SettingsMember.Local<{self}, {m.TypeText}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {(m.Nullable ? "true" : "false")}, {get}, {set}, {clear}, {isSet})"; break;
+                case Kind.ProcessLocal:
+                    call = $"global::HPD.Agent.SettingsMember.ProcessLocal<{self}, {m.TypeText}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {(m.Nullable ? "true" : "false")}, {get}, {set}, {clear}, {isSet})"; break;
                 case Kind.Map:
                     call = $"global::HPD.Agent.SettingsMember.Map<{self}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {get}, {set}, {clear}, {isSet})"; break;
                 case Kind.ObjectMap:

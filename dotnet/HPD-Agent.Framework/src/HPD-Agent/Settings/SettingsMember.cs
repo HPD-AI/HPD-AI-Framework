@@ -31,7 +31,7 @@ public abstract class SettingsMember<T> where T : class
     public bool Nullable { get; }
 
     /// <summary>
-    /// Gets whether the member is part of the wire format. A <see cref="SettingsLocalAttribute"/> member is tracked and layered but is never read,
+    /// Gets whether the member is part of the wire format. A <see cref="ProcessLocalAttribute"/> member is tracked and layered but is never read,
     /// written, described in the schema or named by a reset pointer.
     /// </summary>
     public virtual bool OnWire => true;
@@ -173,12 +173,12 @@ public static class SettingsMember
         };
 
     /// <summary>
-    /// An entry for a <see cref="SettingsLocalAttribute"/> member: a live object or out-of-band payload of any type that is tracked and combined
+    /// An entry for a <see cref="ProcessLocalAttribute"/> member: a live object or out-of-band payload of any type that is tracked and combined
     /// by replacement but is not part of the wire format.
     /// </summary>
-    public static SettingsMember<T> Local<T, V>(string name, string property, bool run, ulong bit, bool nullable,
+    public static SettingsMember<T> ProcessLocal<T, V>(string name, string property, bool run, ulong bit, bool nullable,
         Func<T, V> get, Func<T, V, T> set, Func<T, T> clear, Func<T, bool> isSet) where T : class
-        => new LocalMember<T, V>(name, property, run, nullable, get, set, clear, isSet);
+        => new ProcessLocalMember<T, V>(name, property, run, nullable, get, set, clear, isSet);
 
     /// <summary>A nested settings group (an <see cref="AgentConfigAttribute"/> record held by a member), layered member by member.</summary>
     public static SettingsMember<T> Group<T, G>(string name, string property, bool run, Func<T, G> get, Func<T, G, T> set)
@@ -282,11 +282,11 @@ public static class SettingsMember
         internal override void ValidateRun(T layer, string path) => Settings.ValidateRun(_get(layer), path + "." + Name);
     }
 
-    private sealed class LocalMember<T, V> : SettingsMember<T> where T : class
+    private sealed class ProcessLocalMember<T, V> : SettingsMember<T> where T : class
     {
         private readonly Func<T, V> _get; private readonly Func<T, V, T> _set; private readonly Func<T, T> _clear; private readonly Func<T, bool> _isSet;
 
-        public LocalMember(string name, string property, bool run, bool nullable, Func<T, V> get, Func<T, V, T> set, Func<T, T> clear, Func<T, bool> isSet)
+        public ProcessLocalMember(string name, string property, bool run, bool nullable, Func<T, V> get, Func<T, V, T> set, Func<T, T> clear, Func<T, bool> isSet)
             : base(name, property, run, Combine.Replace, nullable)
         { _get = get; _set = set; _clear = clear; _isSet = isSet; }
 

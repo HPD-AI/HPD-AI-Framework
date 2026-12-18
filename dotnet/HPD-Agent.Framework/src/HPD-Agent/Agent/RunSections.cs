@@ -83,7 +83,7 @@ internal sealed class RunSection<T> : RunSection where T : class, ISettings<T>, 
     }
 
     internal override string? LocalSetInDefaults(SubAgentRunDefaults defaults)
-        => _getDefaults?.Invoke(defaults) is { } value ? Settings.FirstLocalSet(value) : null;
+        => _getDefaults?.Invoke(defaults) is { } value ? Settings.FirstProcessLocalSet(value) : null;
 
     internal override void Capture(AgentRunConfig run, ProviderComposition? composition)
     {
