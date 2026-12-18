@@ -154,7 +154,7 @@ public static class SettingsMember
     public static SettingsMember<T> List<T, U>(string name, string property, bool run, Combine combine, ulong bit,
         Func<T, ImmutableArray<U>> get, Func<T, ImmutableArray<U>, T> set, Func<T, T> clear, Func<T, bool> isSet, SettingsCodec<U> item) where T : class
         => new TypedMember<T, ImmutableArray<U>>(name, property, run, combine, false, get, set, clear, isSet, SettingsCodecs.List(item),
-            combine == Combine.Replace ? null : ListRule<T, U>(combine, get),
+            combine == Combine.Replace ? null : ListRule<T, U>(combine, get, isSet),
             (x, y) => Items(x).SequenceEqual(Items(y)),
             x => { var hash = new HashCode(); foreach (var item in Items(x)) hash.Add(item); return hash.ToHashCode(); });
 
@@ -169,9 +169,12 @@ public static class SettingsMember
                     throw Settings.Error("override_narrow_violation", path, $"{path} would drop \"{before}\" set by {lowerLayer}; {higherLayer} must keep it.");
             });
 
-    private static Action<T, T, string, string, string> ListRule<T, U>(Combine combine, Func<T, ImmutableArray<U>> get) where T : class
+    private static Action<T, T, string, string, string> ListRule<T, U>(Combine combine, Func<T, ImmutableArray<U>> get, Func<T, bool> isSet) where T : class
         => (lower, higher, path, lowerLayer, higherLayer) =>
         {
+            // A Subset member that no lower layer set is unrestricted, so the higher list is accepted as it is and becomes the bound for
+            // the layers above it. An allow list that was set empty is set, and allows nothing.
+            if (combine == Combine.Subset && !isSet(lower)) return;
             var low = Items(get(lower)); var high = Items(get(higher));
             if (combine == Combine.Narrow)
             {

@@ -107,6 +107,27 @@ public class SettingsTests
     }
 
     [Fact]
+    public void Subset_OverAnUnsetLowerLayer_IsUnrestricted_AndBoundsTheLayersAbove()
+    {
+        // The library default is not a restriction: nothing set the list, so the first list that does is accepted as it is.
+        var unset = new TestSettings();
+        Assert.False(HpdSettings.IsSet(unset, "allowedTools"));
+        var first = HpdSettings.Layer(unset, new TestSettings { AllowedTools = A("x", "y") });
+        Assert.Equal(new[] { "x", "y" }, first.AllowedTools.ToArray());
+
+        // Later layers must be a subset of it.
+        var third = Fails(() => HpdSettings.Resolve(unset, [new(new TestSettings { AllowedTools = A("x", "y") }, default, "run[0]"), new(new TestSettings { AllowedTools = A("x", "z") }, default, "run[1]")]));
+        Assert.Equal("override_subset_violation", third.Code);
+        Assert.Equal(new[] { "x" }, HpdSettings.Resolve(unset, [new(new TestSettings { AllowedTools = A("x", "y") }, default, "run[0]"), new(new TestSettings { AllowedTools = A("x") }, default, "run[1]")]).AllowedTools.ToArray());
+
+        // An explicitly empty list is set and allows nothing.
+        var empty = new TestSettings { AllowedTools = [] };
+        Assert.True(HpdSettings.IsSet(empty, "allowedTools"));
+        Assert.Equal("override_subset_violation", Fails(() => HpdSettings.Layer(empty, new TestSettings { AllowedTools = A("x") })).Code);
+        Assert.Empty(HpdSettings.Layer(empty, new TestSettings { AllowedTools = [] }).AllowedTools);
+    }
+
+    [Fact]
     public void Resolve_ThreeLayers_AppliesInOrder_AndLayerKeepsPresenceUnion()
     {
         var definition = new TestSettings { MaxInlineResultBytes = 100, DeniedTools = A("shell"), MaxReadBytesPerTurn = 7 };

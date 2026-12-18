@@ -233,6 +233,24 @@ public class ExternalSettingsTests
     }
 
     [Fact]
+    public void Layer_SubsetOverAnUnsetLowerRun_IsUnrestricted_AndAnExplicitEmptyListAllowsNothing()
+    {
+        var first = AgentRunConfig.Layer(new AgentRunConfig(), Run(b => b with { AllowedSchemes = ["https", "http"] }));
+        Assert.Equal(["https", "http"], first.Browser!.AllowedSchemes.ToArray());
+
+        var narrowed = AgentRunConfig.Layer(Run(b => b with { AllowedSchemes = ["https", "http"] }), Run(b => b with { AllowedSchemes = ["https"] }));
+        Assert.Equal(["https"], narrowed.Browser!.AllowedSchemes.ToArray());
+        Assert.Equal("override_subset_violation", Fails(() => AgentRunConfig.Layer(
+            Run(b => b with { AllowedSchemes = ["https"] }), Run(b => b with { AllowedSchemes = ["https", "ftp"] }))).Code);
+
+        // An unset definition places no bound on a run, an empty one allows nothing.
+        var open = new AgentConfig();
+        Assert.Equal(["ftp"], AgentSettingsSections.Resolve<BrowserSettings>(open, Run(b => b with { AllowedSchemes = ["ftp"] })).AllowedSchemes.ToArray());
+        var closed = new AgentConfig().WithBrowser(b => b with { AllowedSchemes = [] });
+        Assert.Equal("override_subset_violation", Fails(() => AgentSettingsSections.Resolve<BrowserSettings>(closed, Run(b => b with { AllowedSchemes = ["https"] }))).Code);
+    }
+
+    [Fact]
     public void Layer_ANarrowedMemberCannotBeResetByAHigherLayer_AnUnrelatedResetIsKept()
     {
         var narrowed = Run(b => b with { BlockedHosts = ["a.test"], Headless = true });

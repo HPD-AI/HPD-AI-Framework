@@ -47,7 +47,11 @@ export interface WorkflowRunConfigEntry {
   clientInheritance?: Record<string, string>;
 }
 
-/** Watch and answer the run through the routes of its root thread. */
+/**
+ * Watch and answer the run through the routes of its root thread. The root thread carries the run's own events and node
+ * approvals. The node agents run on threads beneath it, so their tool permission prompts reach a client only if it
+ * observes the root with `hierarchy: 'threadAndDescendants'` (the default, `'exactThread'`, does not show them).
+ */
 export interface AcceptedWorkflowRun {
   runId: string;
   sessionId: string;

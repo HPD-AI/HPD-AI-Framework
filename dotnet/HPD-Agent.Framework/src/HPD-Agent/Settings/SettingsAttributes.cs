@@ -7,7 +7,10 @@ public enum Combine
     Replace,
     /// <summary>The higher layer keeps every lower item and may only add (deny lists; non-nullable enums ordered loosest to strictest).</summary>
     Narrow,
-    /// <summary>Every higher item must already be in the lower layer (allow lists).</summary>
+    /// <summary>
+    /// Every higher item must already be in the lower layer (allow lists). A list no lower layer set is unrestricted: the higher list is
+    /// accepted as it is and bounds the layers above it. A list that was set empty allows nothing.
+    /// </summary>
     Subset,
 }
 
