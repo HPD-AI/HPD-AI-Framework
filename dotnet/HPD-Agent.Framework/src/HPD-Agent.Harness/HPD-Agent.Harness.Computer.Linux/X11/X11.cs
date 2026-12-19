@@ -36,6 +36,8 @@ internal static unsafe partial class Xlib
     [LibraryImport(Lib)] public static partial nint XGetImage(nint display, nuint drawable, int x, int y, uint width, uint height, nuint planeMask, int format);
     [LibraryImport(Lib)] public static partial int XDestroyImage(nint image);
     [LibraryImport(Tst)] public static partial int XTestQueryExtension(nint display, int* eventBase, int* errorBase, int* major, int* minor);
+    [LibraryImport(Tst)] public static partial int XTestFakeMotionEvent(nint display, int screen, int x, int y, nuint delay);
+    [LibraryImport(Tst)] public static partial int XTestFakeButtonEvent(nint display, uint button, int isPress, nuint delay);
     [LibraryImport(Tst)] public static partial int XTestFakeKeyEvent(nint display, uint keycode, int isPress, nuint delay);
 
     public const int ZPixmap = 2;

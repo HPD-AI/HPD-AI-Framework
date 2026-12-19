@@ -271,6 +271,25 @@ public sealed class CaptureLedger
         }
     }
 
+    /// <summary>A capture's image size, native bounds and window; false when unknown or expired.</summary>
+    public bool TryGet(string captureId, out int width, out int height, out Rect native, out WindowId? window)
+    {
+        lock (_gate)
+        {
+            var ok = _entries.TryGetValue(captureId, out var e);
+            (width, height, native, window) = (e.Width, e.Height, e.Native, e.Window);
+            return ok;
+        }
+    }
+
+    /// <summary>The model-image point that maps to a native point (the inverse of <see cref="Map"/>), for planning from known bounds.</summary>
+    public static (double X, double Y) ToImage(CapturedImage capture, double nativeX, double nativeY)
+    {
+        ArgumentNullException.ThrowIfNull(capture);
+        var n = capture.NativeBounds;
+        return ((nativeX - n.X + 0.5) * capture.Width / n.Width - 0.5, (nativeY - n.Y + 0.5) * capture.Height / n.Height - 0.5);
+    }
+
     /// <summary>The window a capture was taken of (null for a display or region).</summary>
     public WindowId? WindowOf(string captureId)
     {

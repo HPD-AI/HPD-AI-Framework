@@ -229,6 +229,33 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
             }
         }
 
+        // ---- pointer: capture, plan a click on the checkbox from its bounds, click, read the state back
+        if (input is not null && capture is not null)
+        {
+            var d = Deadline.After(TimeSpan.FromSeconds(30));
+            var headed = InputRouteCatalog.Allowed("headed");
+            var stale = await input.SendAsync(new ClickInput(new ScreenPoint(1, 1, "cap-0")), window.Id, headed, d);
+            Check(stale.Refusal == RefusalCode.LayoutChanged, "a click on an unknown capture is refused", $"{Token(stale)}: {stale.Hint}");
+            _tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), d);
+            var box = _tree.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox);
+            var shot = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window.Id), TimeSpan.FromSeconds(1), d);
+            if (box is null || !box.Bounds.IsKnown || !shot.IsKnown) Check(false, "click the checkbox through a capture", $"box {box?.Bounds}, capture {shot}");
+            else
+            {
+                var was = box.States.Present.Contains(State.Checked);
+                var b = box.Bounds.Value;
+                // A checkbox toggles from its box or its label: aim a little inside the left edge, at mid height.
+                var (u, v) = CaptureLedger.ToImage(shot.Value!, b.X + Math.Min(8, b.Width / 2), b.Y + b.Height / 2);
+                var click = await input.SendAsync(new ClickInput(new ScreenPoint(Math.Floor(u), Math.Floor(v), shot.Value!.CaptureId)), window.Id, headed, d);
+                await Task.Delay(400);
+                _tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), d);
+                var after = _tree.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox);
+                var now = after?.States.Present.Contains(State.Checked);
+                Check(click.Delivery != Delivery.NotDelivered && now == !was, "click the checkbox through a capture: the state flips",
+                    $"{click.Effect} via {click.Route}: {click.Hint}; checked {was} -> {now}");
+            }
+        }
+
         // ---- a changed name is stale
         if (Find("Fixture button")?.Identity is { } button)
         {

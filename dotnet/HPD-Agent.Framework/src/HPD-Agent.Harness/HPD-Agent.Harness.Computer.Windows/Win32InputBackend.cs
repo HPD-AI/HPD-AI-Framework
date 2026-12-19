@@ -17,7 +17,8 @@ namespace HPD.Agent.ToolHarness.Computer.Windows;
 /// <c>win_sendinput_unicode</c>), chosen from the generated ladders by <see cref="InputPlanner"/>. Before
 /// anything is sent: the target's token integrity must not be higher than ours (UIPI drops such input
 /// silently), and the target window must be foreground (made so only when focus_steal is allowed).
-/// Pointer input waits for capture (a coordinate names the capture it was planned on).
+/// Pointer points are mapped through the <see cref="CaptureLedger"/> of the capture they name, as absolute
+/// virtual-desktop coordinates (MOUSEEVENTF_VIRTUALDESK, spec coordinates.rules).
 /// </summary>
 [SupportedOSPlatform("windows10.0")]
 public sealed class Win32InputBackend : IInputBackend
@@ -26,6 +27,10 @@ public sealed class Win32InputBackend : IInputBackend
     private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { "win_sendinput", "win_sendinput_unicode" };
     private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(4); // spec timing.key_gap_ms, CUA_windows
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly CaptureLedger? _ledger;
+
+    /// <param name="ledger">The capture backend's ledger; without it pointer input is refused.</param>
+    public Win32InputBackend(CaptureLedger? ledger = null) => _ledger = ledger;
 
     public IReadOnlyList<InputRoute> AvailableRoutes { get; } = InputRouteCatalog.All.Where(r => Implemented.Contains(r.Id)).ToList();
 
@@ -37,7 +42,6 @@ public sealed class Win32InputBackend : IInputBackend
         if (!plan.Chosen) return Outcome.Refused(plan.Refusal!.Value, $"{Platform}.{kind.ToString().ToLowerInvariant()}", plan.Detail);
         var route = plan.Route!.Id;
         if (request is KeyChordInput chord && InputPlanner.IsBlocked("windows", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, route);
-        if (request is not (KeyChordInput or TextInput)) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "pointer input needs a capture (not built yet)");
         if (target is null || !TryHwnd(target.Value, out var pid, out var hwnd)) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "a global route needs a UIA window id");
         if (Integrity(pid) is var theirs && theirs < 0) return Outcome.Refused(RefusalCode.UipiBlocked, route, "the target's integrity level cannot be read");
         if (theirs > Integrity(Environment.ProcessId)) return Outcome.Refused(RefusalCode.UipiBlocked, route);
@@ -48,6 +52,7 @@ public sealed class Win32InputBackend : IInputBackend
                 return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, (allowed & Effect.FocusSteal) == 0 ? "the target is not foreground; focus_steal is not allowed" : "the window did not come to the foreground");
             return request switch
             {
+                ClickInput or ScrollInput or DragInput => await PointerAsync(request, route, cancellationToken).ConfigureAwait(false),
                 KeyChordInput c => await ChordAsync(c, route, cancellationToken).ConfigureAwait(false),
                 TextInput t => await TextAsync(t.Text, route, deadline, cancellationToken).ConfigureAwait(false),
                 _ => Outcome.Refused(RefusalCode.ActionUnsupported, route),
@@ -55,6 +60,94 @@ public sealed class Win32InputBackend : IInputBackend
         }
         finally { _gate.Release(); }
     }
+
+    // ---------------------------------------------------------------- pointer
+
+    private async Task<Outcome> PointerAsync(InputRequest request, string route, CancellationToken ct)
+    {
+        if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
+        var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, _ => (IReadOnlyList<ScreenPoint>)[] };
+        var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, w => TryHwnd(w, out _, out var h) && PInvoke.GetWindowRect(new HWND(h), out var r) ? new Rect(r.left, r.top, r.right - r.left, r.bottom - r.top) : null);
+        if (refusal is not null) return refusal;
+        var at = mapped![0];
+        switch (request)
+        {
+            case ClickInput c:
+            {
+                if (c.Count is < 1 or > 3) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "click count is 1 to 3");
+                var mods = new List<(ushort Vk, bool Ext)>();
+                foreach (var m in c.Modifiers ?? [])
+                    if (NativeKeyCodes.WindowsVirtualKey(m) is { } vk) mods.Add((vk, NativeKeyCodes.WindowsExtended(m)));
+                    else return Outcome.Refused(RefusalCode.UnsupportedKey, route, $"no virtual key for {m}");
+                Mouse(at, MOUSE_EVENT_FLAGS.MOUSEEVENTF_MOVE);
+                foreach (var (vk, e) in mods) Key(vk, e, down: true);
+                var (down, up, data) = Buttons(c.Button);
+                for (var i = 0; i < c.Count; i++)
+                {
+                    Mouse(at, down, data);
+                    await Task.Delay(10, ct).ConfigureAwait(false); // spec timing.click_hold_ms
+                    Mouse(at, up, data);
+                    if (i + 1 < c.Count) await Task.Delay(20, ct).ConfigureAwait(false); // spec timing.multi_click_gap_ms
+                }
+                for (var i = mods.Count - 1; i >= 0; i--) Key(mods[i].Vk, mods[i].Ext, down: false);
+                return Delivered(route, $"clicked {c.Count}x at {at.X:0.#},{at.Y:0.#}");
+            }
+            case ScrollInput s:
+            {
+                if (Math.Abs(s.NotchesX) > PointerPlan.MaxNotches || Math.Abs(s.NotchesY) > PointerPlan.MaxNotches) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "1 to 50 notches");
+                Mouse(at, MOUSE_EVENT_FLAGS.MOUSEEVENTF_MOVE);
+                // WHEEL_DELTA 120 per notch (spec pointer.scroll.windows); a positive wheel scrolls up, so down is negative.
+                if (s.NotchesY != 0) Mouse(at, MOUSE_EVENT_FLAGS.MOUSEEVENTF_WHEEL, unchecked((uint)(-s.NotchesY * 120)));
+                if (s.NotchesX != 0) Mouse(at, MOUSE_EVENT_FLAGS.MOUSEEVENTF_HWHEEL, unchecked((uint)(s.NotchesX * 120)));
+                return Delivered(route, $"scrolled {s.NotchesX},{s.NotchesY} notches at {at.X:0.#},{at.Y:0.#}");
+            }
+            case DragInput d:
+            {
+                var path = PointerPlan.Interpolate(mapped, d.Duration, out var step);
+                var (down, up, data) = Buttons(d.Button);
+                Mouse(path[0], MOUSE_EVENT_FLAGS.MOUSEEVENTF_MOVE);
+                Mouse(path[0], down, data);
+                try
+                {
+                    await Task.Delay(PointerPlan.PickupMs, ct).ConfigureAwait(false);
+                    foreach (var p in path.Skip(1)) { Mouse(p, MOUSE_EVENT_FLAGS.MOUSEEVENTF_MOVE); await Task.Delay(step, ct).ConfigureAwait(false); }
+                    await Task.Delay(500, ct).ConfigureAwait(false); // spec pointer.drag.params.drop_dwell_ms
+                }
+                finally { Mouse(path[^1], up, data); }
+                return Delivered(route, $"dragged through {mapped.Count} points in {path.Count - 1} steps");
+            }
+            default:
+                return Outcome.Refused(RefusalCode.ActionUnsupported, route);
+        }
+    }
+
+    private static (MOUSE_EVENT_FLAGS Down, MOUSE_EVENT_FLAGS Up, uint Data) Buttons(PointerButton b) => b switch
+    {
+        PointerButton.Left => (MOUSE_EVENT_FLAGS.MOUSEEVENTF_LEFTDOWN, MOUSE_EVENT_FLAGS.MOUSEEVENTF_LEFTUP, 0),
+        PointerButton.Right => (MOUSE_EVENT_FLAGS.MOUSEEVENTF_RIGHTDOWN, MOUSE_EVENT_FLAGS.MOUSEEVENTF_RIGHTUP, 0),
+        PointerButton.Middle => (MOUSE_EVENT_FLAGS.MOUSEEVENTF_MIDDLEDOWN, MOUSE_EVENT_FLAGS.MOUSEEVENTF_MIDDLEUP, 0),
+        PointerButton.Back => (MOUSE_EVENT_FLAGS.MOUSEEVENTF_XDOWN, MOUSE_EVENT_FLAGS.MOUSEEVENTF_XUP, 1),  // XBUTTON1
+        _ => (MOUSE_EVENT_FLAGS.MOUSEEVENTF_XDOWN, MOUSE_EVENT_FLAGS.MOUSEEVENTF_XUP, 2),                     // XBUTTON2
+    };
+
+    /// <summary>One mouse event at a virtual-desktop pixel, as SendInput's normalized absolute coordinates over the virtual desktop.</summary>
+    private static unsafe void Mouse((double X, double Y) p, MOUSE_EVENT_FLAGS flags, uint data = 0)
+    {
+        double vx = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_XVIRTUALSCREEN), vy = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_YVIRTUALSCREEN);
+        double vw = Math.Max(2, PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXVIRTUALSCREEN)), vh = Math.Max(2, PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYVIRTUALSCREEN));
+        var input = new INPUT { type = INPUT_TYPE.INPUT_MOUSE };
+        input.Anonymous.mi = new MOUSEINPUT
+        {
+            dx = (int)Math.Round((p.X - vx) * 65535 / (vw - 1)),
+            dy = (int)Math.Round((p.Y - vy) * 65535 / (vh - 1)),
+            mouseData = data,
+            dwFlags = flags | MOUSE_EVENT_FLAGS.MOUSEEVENTF_ABSOLUTE | MOUSE_EVENT_FLAGS.MOUSEEVENTF_VIRTUALDESK,
+        };
+        PInvoke.SendInput(1, &input, sizeof(INPUT));
+    }
+
+    private static Outcome Delivered(string route, string what) =>
+        new(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"{what}; pointer input has no generic proof: read the target or capture again");
 
     private static async Task<Outcome> ChordAsync(KeyChordInput chord, string route, CancellationToken ct)
     {

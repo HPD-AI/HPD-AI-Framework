@@ -11,7 +11,8 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 /// <c>mac_cgevent_unicode_pid</c>), chosen from the generated ladders by <see cref="InputPlanner"/>. Keys go to
 /// the HID tap and need the target application frontmost (made so through AXFrontmost only when focus_steal is
 /// allowed); text is a Unicode string posted to the target process, which must have a focused element.
-/// Both need the Accessibility permission. Pointer input waits for capture.
+/// Both need the Accessibility permission. Pointer points are mapped through the <see cref="CaptureLedger"/> of the
+/// capture they name, in global points (spec coordinates.spaces.desktop_points).
 /// </summary>
 [SupportedOSPlatform("macos")]
 public sealed class AxInputBackend : IInputBackend
@@ -21,6 +22,10 @@ public sealed class AxInputBackend : IInputBackend
     private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(8); // spec timing.key_gap_ms, CUA_mac
     private const int ChunkUnits = 64; // spec text.rules: HCU macOS chunk size
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly CaptureLedger? _ledger;
+
+    /// <param name="ledger">The capture backend's ledger; without it pointer input is refused.</param>
+    public AxInputBackend(CaptureLedger? ledger = null) => _ledger = ledger;
 
     public IReadOnlyList<InputRoute> AvailableRoutes { get; } =
         AX.AXIsProcessTrusted() != 0 ? InputRouteCatalog.All.Where(r => Implemented.Contains(r.Id)).ToList() : [];
@@ -34,7 +39,6 @@ public sealed class AxInputBackend : IInputBackend
         if (!plan.Chosen) return Outcome.Refused(plan.Refusal!.Value, $"{Platform}.{kind.ToString().ToLowerInvariant()}", plan.Detail);
         var route = plan.Route!.Id;
         if (request is KeyChordInput chord && InputPlanner.IsBlocked("macos", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, route);
-        if (request is not (KeyChordInput or TextInput)) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "pointer input needs a capture (not built yet)");
         if (target is null || !TryPid(target.Value, out var pid)) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "needs an AX window id");
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -43,13 +47,103 @@ public sealed class AxInputBackend : IInputBackend
             {
                 if (!await FrontmostAsync(pid, allowed, cancellationToken).ConfigureAwait(false))
                     return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, (allowed & Effect.FocusSteal) == 0 ? "the app is not frontmost; focus_steal is not allowed" : "the app did not come to the front");
-                return await ChordAsync((KeyChordInput)request, route, cancellationToken).ConfigureAwait(false);
+                return request is KeyChordInput k
+                    ? await ChordAsync(k, route, cancellationToken).ConfigureAwait(false)
+                    : await PointerAsync(request, route, cancellationToken).ConfigureAwait(false);
             }
             if (!HasFocusedElement(pid)) return Outcome.Refused(RefusalCode.FocusUnproven, route, "the app has no focused element");
             return await TextAsync(pid, ((TextInput)request).Text, route, deadline, cancellationToken).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
     }
+
+    // ---------------------------------------------------------------- pointer
+
+    private async Task<Outcome> PointerAsync(InputRequest request, string route, CancellationToken ct)
+    {
+        if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
+        var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, _ => (IReadOnlyList<ScreenPoint>)[] };
+        var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, WindowFrame);
+        if (refusal is not null) return refusal;
+        var at = mapped![0];
+        switch (request)
+        {
+            case ClickInput c:
+            {
+                if (c.Count is < 1 or > 3) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "click count is 1 to 3");
+                if (c.Button is PointerButton.Back or PointerButton.Forward) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "macOS has no back/forward buttons (spec pointer.buttons)");
+                var flags = (c.Modifiers ?? []).Aggregate(0UL, (f, m) => f | FlagOf(m));
+                var (down, up, button) = Buttons(c.Button);
+                MouseEvent(CG.MouseMoved, at, button, 0, flags);
+                for (var i = 1; i <= c.Count; i++)
+                {
+                    MouseEvent(down, at, button, i, flags); // click state 1..N on each pair (spec pointer.multi_click.macos)
+                    await Task.Delay(28, ct).ConfigureAwait(false); // spec timing.click_hold_ms, CUA_mac
+                    MouseEvent(up, at, button, i, flags);
+                    if (i < c.Count) await Task.Delay(80, ct).ConfigureAwait(false); // spec timing.multi_click_gap_ms, CUA_mac
+                }
+                return Delivered(route, $"clicked {c.Count}x at {at.X:0.#},{at.Y:0.#}");
+            }
+            case ScrollInput s:
+            {
+                if (Math.Abs(s.NotchesX) > PointerPlan.MaxNotches || Math.Abs(s.NotchesY) > PointerPlan.MaxNotches) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "1 to 50 notches");
+                MouseEvent(CG.MouseMoved, at, CG.ButtonLeft, 0, 0);
+                // Line units, one per notch; positive wheel1 scrolls up (spec pointer.scroll.macos, unproven: measure per app).
+                using var ev = CFRef.Own(CG.CGEventCreateScrollWheelEvent2(0, CG.ScrollUnitLine, 2, -s.NotchesY, -s.NotchesX, 0));
+                if (!ev.IsInvalid) CG.CGEventPost(CG.HidEventTap, ev.Ptr);
+                return Delivered(route, $"scrolled {s.NotchesX},{s.NotchesY} notches at {at.X:0.#},{at.Y:0.#}");
+            }
+            case DragInput d:
+            {
+                if (d.Button is PointerButton.Back or PointerButton.Forward) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "macOS has no back/forward buttons");
+                var path = PointerPlan.Interpolate(mapped, d.Duration, out var step);
+                var (down, up, button) = Buttons(d.Button);
+                var dragged = d.Button switch { PointerButton.Left => CG.LeftDragged, PointerButton.Right => CG.RightDragged, _ => CG.OtherDragged };
+                MouseEvent(CG.MouseMoved, path[0], button, 0, 0);
+                MouseEvent(down, path[0], button, 1, 0);
+                try
+                {
+                    await Task.Delay(PointerPlan.PickupMs, ct).ConfigureAwait(false);
+                    foreach (var p in path.Skip(1)) { MouseEvent(dragged, p, button, 1, 0); await Task.Delay(step, ct).ConfigureAwait(false); }
+                    await Task.Delay(500, ct).ConfigureAwait(false); // spec pointer.drag.params.drop_dwell_ms
+                }
+                finally { MouseEvent(up, path[^1], button, 1, 0); }
+                return Delivered(route, $"dragged through {mapped.Count} points in {path.Count - 1} steps");
+            }
+            default:
+                return Outcome.Refused(RefusalCode.ActionUnsupported, route);
+        }
+    }
+
+    private static (uint Down, uint Up, uint Button) Buttons(PointerButton b) => b switch
+    {
+        PointerButton.Right => (CG.RightDown, CG.RightUp, CG.ButtonRight),
+        PointerButton.Middle => (CG.OtherDown, CG.OtherUp, CG.ButtonCenter),
+        _ => (CG.LeftDown, CG.LeftUp, CG.ButtonLeft),
+    };
+
+    private static void MouseEvent(uint type, (double X, double Y) at, uint button, int clickState, ulong flags)
+    {
+        using var ev = CFRef.Own(CG.CGEventCreateMouseEvent(0, type, new CGPoint { X = at.X, Y = at.Y }, button));
+        if (ev.IsInvalid) return;
+        if (clickState > 0) CG.CGEventSetIntegerValueField(ev.Ptr, CG.MouseEventClickState, clickState);
+        if (flags != 0) CG.CGEventSetFlags(ev.Ptr, flags);
+        CG.CGEventPost(CG.HidEventTap, ev.Ptr);
+    }
+
+    /// <summary>The AX window's frame now (for the layout check against the capture).</summary>
+    private static Rect? WindowFrame(WindowId id)
+    {
+        if (!AxBackend.TryDecodeWindow(id, out var pid, out _, out var index)) return null;
+        using var app = AxBackend.App(pid);
+        var ws = AxBackend.Windows(app);
+        if (!ws.IsKnown) return null;
+        try { return index < ws.Value!.Count && AxNodeFacts.Read(ws.Value[index], null).Bounds is { IsKnown: true } b ? b.Value : null; }
+        finally { foreach (var w in ws.Value!) w.Dispose(); }
+    }
+
+    private static Outcome Delivered(string route, string what) =>
+        new(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"{what}; pointer input has no generic proof: read the target or capture again");
 
     private static async Task<Outcome> ChordAsync(KeyChordInput chord, string route, CancellationToken ct)
     {

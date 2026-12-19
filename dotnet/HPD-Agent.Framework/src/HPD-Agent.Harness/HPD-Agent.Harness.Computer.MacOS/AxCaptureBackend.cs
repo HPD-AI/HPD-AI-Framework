@@ -52,6 +52,7 @@ public sealed class AxCaptureBackend : ICaptureBackend
                 break;
         }
         var settled = await CaptureCore.SettleAsync(() => Shoot(args, deadline), settle, deadline, cancellationToken).ConfigureAwait(false);
+        if (!settled.IsKnown && windowNumber != 0) settled = Evidence<(RawFrame, bool)>.Unknown($"{settled.Reason} (window {windowNumber.ToString(CultureInfo.InvariantCulture)}, frame {bounds})");
         if (!settled.IsKnown) return settled.IsAbsent ? Evidence<CapturedImage>.Absent(settled.Reason) : Evidence<CapturedImage>.Unknown(settled.Reason);
         if (windowNumber != 0 && AxBackend.TryDecodeWindow(target.Window!.Value, out var p2, out _, out var i2) && Frame(p2, i2) is var after && after != bounds)
             return Evidence<CapturedImage>.Unknown("the window moved or resized during the capture; bytes discarded");

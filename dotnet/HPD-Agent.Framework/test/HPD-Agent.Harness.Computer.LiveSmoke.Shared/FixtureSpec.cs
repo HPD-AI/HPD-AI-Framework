@@ -194,5 +194,7 @@ public static class FixtureSpec
         new("minimize has no AT-SPI route (a window manager hint)", WindowTitle, AccessibleAction.MinimizeWindow, Expected.Refused, Linux),
         new("restore the window", WindowTitle, AccessibleAction.RestoreWindow, Expected.Confirmed, NotLinux),
         new("maximize the window", WindowTitle, AccessibleAction.MaximizeWindow, Expected.Confirmed, NotLinux),
+        // Back to a normal window for capture and input (AppKit's maximize is full screen: its own Space).
+        new("restore it again", WindowTitle, AccessibleAction.RestoreWindow, Expected.Confirmed, NotLinux),
     ];
 }

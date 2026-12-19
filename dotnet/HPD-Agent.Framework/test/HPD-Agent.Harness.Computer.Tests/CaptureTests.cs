@@ -73,3 +73,31 @@ public class CaptureTests
         moving.Value.Quiescent.Should().BeFalse();
     }
 }
+
+/// <summary>Pointer planning: mapping through the ledger, the layout check, drag interpolation.</summary>
+public class PointerPlanTests
+{
+    [Fact]
+    public void A_moved_window_is_layout_changed_and_nothing_is_mapped()
+    {
+        var ledger = new CaptureLedger();
+        var w = new WindowId("w");
+        var id = ledger.Register(100, 100, new Rect(10, 10, 100, 100), w);
+        var ok = PointerPlan.Map(ledger, [new ScreenPoint(50, 50, id)], "r", _ => new Rect(10, 10, 100, 100));
+        ok.Points.Should().ContainSingle().Which.Should().Be((60.0, 60.0));
+        var moved = PointerPlan.Map(ledger, [new ScreenPoint(50, 50, id)], "r", _ => new Rect(40, 10, 100, 100));
+        moved.Refusal!.Refusal.Should().Be(RefusalCode.LayoutChanged);
+        var mixed = PointerPlan.Map(ledger, [new ScreenPoint(1, 1, id), new ScreenPoint(1, 1, "cap-x")], "r", _ => null);
+        mixed.Refusal!.Refusal.Should().Be(RefusalCode.LayoutChanged);
+    }
+
+    [Fact]
+    public void A_drag_is_interpolated_one_step_per_16_ms_and_ends_on_the_target()
+    {
+        var path = PointerPlan.Interpolate([(0, 0), (100, 0), (100, 100)], TimeSpan.FromMilliseconds(320), out var step);
+        path.Should().HaveCount(21);
+        path[^1].Should().Be((100.0, 100.0));
+        path[10].Should().Be((100.0, 0.0));
+        step.Should().Be(TimeSpan.FromMilliseconds(16));
+    }
+}

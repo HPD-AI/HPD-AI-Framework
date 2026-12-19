@@ -196,6 +196,15 @@ internal static unsafe partial class CG
 
     [LibraryImport(Lib)] internal static partial nint CGEventCreateKeyboardEvent(nint source, ushort virtualKey, byte keyDown);
     [LibraryImport(Lib)] internal static partial void CGEventSetFlags(nint ev, ulong flags);
+    [LibraryImport(Lib)] internal static partial nint CGEventCreateMouseEvent(nint source, uint type, CGPoint point, uint button);
+    [LibraryImport(Lib)] internal static partial void CGEventSetIntegerValueField(nint ev, uint field, long value);
+    [LibraryImport(Lib)] internal static partial nint CGEventCreateScrollWheelEvent2(nint source, uint units, uint wheelCount, int wheel1, int wheel2, int wheel3);
+
+    // CGEventType, CGMouseButton, CGEventField, CGScrollEventUnit
+    internal const uint LeftDown = 1, LeftUp = 2, RightDown = 3, RightUp = 4, MouseMoved = 5, LeftDragged = 6, RightDragged = 7, OtherDown = 25, OtherUp = 26, OtherDragged = 27;
+    internal const uint ButtonLeft = 0, ButtonRight = 1, ButtonCenter = 2;
+    internal const uint MouseEventClickState = 1; // kCGMouseEventClickState
+    internal const uint ScrollUnitLine = 1;       // kCGScrollEventUnitLine
     [LibraryImport(Lib)] internal static partial void CGEventPost(uint tap, nint ev);
     [LibraryImport(Lib)] internal static partial void CGEventPostToPid(int pid, nint ev);
     [LibraryImport(Lib)] internal static partial void CGEventKeyboardSetUnicodeString(nint ev, nuint length, char* unicodeString);

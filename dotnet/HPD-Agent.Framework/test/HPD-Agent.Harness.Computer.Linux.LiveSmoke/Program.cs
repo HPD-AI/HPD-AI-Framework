@@ -21,8 +21,8 @@ using var app = Process.Start(new ProcessStartInfo(python, [fixture]) { UseShell
 try
 {
     await using var backend = await AtspiBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
-    await using var input = X11InputBackend.TryOpen();
     await using var capture = X11CaptureBackend.TryOpen();
+    await using var input = X11InputBackend.TryOpen(capture?.Ledger);
     return await new SmokeRunner(SmokeOs.Linux, backend, app, input, capture).RunAsync(record);
 }
 finally

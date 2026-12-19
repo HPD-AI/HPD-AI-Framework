@@ -10,7 +10,8 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// The route comes from the generated ladder via <see cref="InputPlanner"/>; both routes need the target window
 /// to hold the X input focus (it is given focus only when the policy allows <see cref="Effect.FocusSteal"/>).
 /// A character the keymap lacks borrows a spare keycode, which is restored afterwards (spec keys.linux_rules).
-/// Pointer input waits for capture (a coordinate names the capture it was planned on).
+/// Pointer points are mapped through the <see cref="CaptureLedger"/> of the capture they name (spec coordinates),
+/// and refused with layout_changed when the captured window has moved since.
 /// </summary>
 public sealed class X11InputBackend : IInputBackend
 {
@@ -24,16 +25,20 @@ public sealed class X11InputBackend : IInputBackend
 
     static X11InputBackend() => Xlib.XInitThreads();
 
-    private X11InputBackend(nint display, IReadOnlyList<InputRoute> routes)
+    private readonly CaptureLedger? _ledger;
+
+    private X11InputBackend(nint display, IReadOnlyList<InputRoute> routes, CaptureLedger? ledger)
     {
         _display = display;
         AvailableRoutes = routes;
+        _ledger = ledger;
     }
 
     public IReadOnlyList<InputRoute> AvailableRoutes { get; }
 
     /// <summary>Opens the X display (DISPLAY); null when there is none or XTest is missing.</summary>
-    public static unsafe X11InputBackend? TryOpen()
+    /// <param name="ledger">The capture backend's ledger; without it pointer input is refused.</param>
+    public static unsafe X11InputBackend? TryOpen(CaptureLedger? ledger = null)
     {
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))) return null;
         nint d;
@@ -46,7 +51,7 @@ public sealed class X11InputBackend : IInputBackend
         catch (DllNotFoundException) { xtest = false; }
         if (!xtest) { Xlib.XCloseDisplay(d); return null; }
         var routes = InputRouteCatalog.All.Where(r => Implemented.Contains(r.Id)).ToList();
-        return new X11InputBackend(d, routes);
+        return new X11InputBackend(d, routes, ledger);
     }
 
     public async ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken cancellationToken = default)
@@ -58,7 +63,6 @@ public sealed class X11InputBackend : IInputBackend
         if (!plan.Chosen) return Outcome.Refused(plan.Refusal!.Value, $"{Platform}.{kind.ToString().ToLowerInvariant()}", plan.Detail);
         var route = plan.Route!.Id;
         if (request is KeyChordInput chord && InputPlanner.IsBlocked("linux", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, route);
-        if (request is not (KeyChordInput or TextInput)) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "pointer input needs a capture (not built yet)");
         if (target is null) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "a global route needs the target window");
         if (!X11Windows.TryPid(target.Value, out var pid)) return Outcome.Refused(RefusalCode.StaleElement, route, "not an AT-SPI window id");
         return await Task.Run(() => Send(request, pid, route, allowed, deadline), cancellationToken).WaitAsync(deadline.Remaining, cancellationToken).ConfigureAwait(false);
@@ -82,6 +86,8 @@ public sealed class X11InputBackend : IInputBackend
             }
             switch (request)
             {
+                case ClickInput or ScrollInput or DragInput:
+                    return Pointer(request, route);
                 case KeyChordInput chord:
                 {
                     var mods = new List<byte>();
@@ -125,6 +131,92 @@ public sealed class X11InputBackend : IInputBackend
             }
         }
     }
+
+    // ---------------------------------------------------------------- pointer
+
+    private static uint Button(PointerButton b) => b switch
+    {
+        PointerButton.Left => 1, PointerButton.Middle => 2, PointerButton.Right => 3, PointerButton.Back => 8, _ => 9, // spec pointer.buttons keysym_button
+    };
+
+    private Outcome Pointer(InputRequest request, string route)
+    {
+        if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
+        var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, _ => (IReadOnlyList<ScreenPoint>)[] };
+        var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, w => X11Windows.TryPid(w, out var pid) && X11Windows.Find(_display, pid) is var x && x != 0 && X11Windows.TryBounds(_display, x, out var b) ? b : null);
+        if (refusal is not null) return refusal;
+        var at = mapped![0];
+        switch (request)
+        {
+            case ClickInput c:
+            {
+                if (c.Count is < 1 or > 3) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "click count is 1 to 3");
+                var mods = new List<byte>();
+                foreach (var m in c.Modifiers ?? [])
+                    if (NativeKeyCodes.X11Keysym(m) is { } ms && Xlib.XKeysymToKeycode(_display, ms) is var mc && mc != 0) mods.Add(mc);
+                    else return Outcome.Refused(RefusalCode.UnsupportedKey, route, $"no keycode for {m}");
+                Move(at);
+                foreach (var mc in mods) Key(mc, true);
+                for (var i = 0; i < c.Count; i++)
+                {
+                    Press(Button(c.Button), true);
+                    Thread.Sleep(10); // spec timing.click_hold_ms
+                    Press(Button(c.Button), false);
+                    if (i + 1 < c.Count) Thread.Sleep(50); // press-to-press well under 300 ms (spec pointer.multi_click.linux_x11)
+                }
+                for (var i = mods.Count - 1; i >= 0; i--) Key(mods[i], false);
+                return Delivered(route, $"clicked {c.Count}x at {at.X:0.#},{at.Y:0.#}");
+            }
+            case ScrollInput s:
+            {
+                if (Math.Abs(s.NotchesX) > PointerPlan.MaxNotches || Math.Abs(s.NotchesY) > PointerPlan.MaxNotches) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "1 to 50 notches");
+                Move(at);
+                // One button click per notch (spec pointer.scroll.linux_x11): 4 up, 5 down, 6 left, 7 right.
+                for (var i = 0; i < Math.Abs(s.NotchesY); i++) Click(s.NotchesY > 0 ? 5u : 4u);
+                for (var i = 0; i < Math.Abs(s.NotchesX); i++) Click(s.NotchesX > 0 ? 7u : 6u);
+                return Delivered(route, $"scrolled {s.NotchesX},{s.NotchesY} notches at {at.X:0.#},{at.Y:0.#}");
+            }
+            case DragInput d:
+            {
+                var path = PointerPlan.Interpolate(mapped, d.Duration, out var step);
+                Move(path[0]);
+                Press(Button(d.Button), true);
+                Thread.Sleep(PointerPlan.PickupMs);
+                try { foreach (var p in path.Skip(1)) { Move(p); Thread.Sleep(step); } }
+                finally
+                {
+                    Thread.Sleep(150); // spec pointer.drag.params.drop_dwell_ms, linux
+                    Press(Button(d.Button), false);
+                }
+                return Delivered(route, $"dragged through {mapped.Count} points in {path.Count - 1} steps");
+            }
+            default:
+                return Outcome.Refused(RefusalCode.ActionUnsupported, route);
+        }
+    }
+
+    private void Move((double X, double Y) p)
+    {
+        Xlib.XTestFakeMotionEvent(_display, -1, (int)Math.Round(p.X), (int)Math.Round(p.Y), 0);
+        Xlib.XSync(_display, 0);
+        Thread.Sleep(KeyGap);
+    }
+
+    private void Press(uint button, bool down)
+    {
+        Xlib.XTestFakeButtonEvent(_display, button, down ? 1 : 0, 0);
+        Xlib.XSync(_display, 0);
+    }
+
+    private void Click(uint button)
+    {
+        Press(button, true);
+        Press(button, false);
+        Thread.Sleep(KeyGap);
+    }
+
+    private static Outcome Delivered(string route, string what) =>
+        new(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"{what}; pointer input has no generic proof: read the target or capture again");
 
     private static Outcome Partial(string route, int sent, string text, string why) =>
         new(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], RefusalCode.TextDropped, $"{sent} of {TextUnits.CodePoints(text)} code points sent ({why})");
