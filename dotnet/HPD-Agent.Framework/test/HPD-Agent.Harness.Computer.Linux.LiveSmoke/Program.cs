@@ -80,6 +80,27 @@ try
     void Expect(Outcome o, ActionEffect effect, string what) =>
         Check(o.Effect == effect, what, $"{o.Effect} via {o.Route}{(o.Evidence.Count > 0 ? ": " + o.Evidence[0].Detail : "")}{(o.Hint is null ? "" : " | " + o.Hint)}");
 
+    // ---- properties, through the generated sources (before any action changes them)
+    async Task<Evidence<string>> Prop(string name, Property property)
+    {
+        var id = tree.Nodes.First(n => n.Name.Value == name).Identity;
+        var live = await backend.ResolveAsync(id, Deadline.After(TimeSpan.FromSeconds(5)));
+        if (!live.IsKnown) return Evidence<string>.Unknown(live.ToString());
+        return (await backend.ReadPropertiesAsync(live.Value!, [property], Deadline.After(TimeSpan.FromSeconds(5))))[property];
+    }
+    void ExpectProp(Evidence<string> e, string expected, string what) => Check(e.IsKnown && e.Value == expected, what, e.ToString());
+    ExpectProp(await Prop("Fixture entry", Property.Value), "hello", "entry value");
+    var secretValue = await Prop("Fixture password", Property.Value);
+    Check(secretValue.IsAbsent && !(secretValue.Reason ?? "").Contains("s3cret"), "password value is never read", secretValue.ToString());
+    ExpectProp(await Prop("Fixture slider", Property.Value), "40", "slider value");
+    ExpectProp(await Prop("Fixture slider", Property.Range), "0..100", "slider range");
+    ExpectProp(await Prop("Fixture link", Property.Url), "https://example.invalid", "link url");
+    ExpectProp(await Prop("Fixture table", Property.RowCount), "3", "table row count");
+    ExpectProp(await Prop("Fixture table", Property.ColumnCount), "2", "table column count");
+    ExpectProp(await Prop("Fixture button", Property.ProcessId), app.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), "process id");
+    var withProps = await backend.ReadTreeAsync(window.Id, new TreeQuery(Properties: new HashSet<Property> { Property.NativeId, Property.Level }), Deadline.After(TimeSpan.FromSeconds(20)));
+    Check(withProps.Nodes.Count == tree.Nodes.Count && withProps.Nodes.All(n => n.Properties.Count == 2), "tree walk reads requested properties for every node", $"{withProps.Nodes.Count} nodes");
+
     Expect(await Do("Fixture checkbox", AccessibleAction.Toggle), ActionEffect.Confirmed, "toggle checkbox (checked -> unchecked)");
     Expect(await Do("Fixture checkbox", AccessibleAction.Check), ActionEffect.Confirmed, "check checkbox (toggles back on)");
     var again = await Do("Fixture checkbox", AccessibleAction.Check);

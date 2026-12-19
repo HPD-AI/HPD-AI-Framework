@@ -29,7 +29,7 @@ public class UiaBackendTests
     [Fact]
     public void Every_pattern_the_generated_rules_and_routes_use_is_read()
     {
-        var read = UiaProperties.Patterns.Select(p => p.Pattern).ToHashSet();
+        var read = UiaProperties.Patterns.Select(p => p.Name).ToHashSet();
         UiaConditions().Where(c => c.Kind == ConditionKind.Pattern).Select(c => c.Name)
             .Concat(NativeActionRoutes.All.Where(r => r.Platform == AccessibilityPlatform.Uia).SelectMany(r => r.Steps).Where(s => s.Mechanism == "pattern").Select(s => s.Target))
             .Distinct().Where(n => !read.Contains(n)).Should().BeEmpty();
@@ -128,7 +128,7 @@ public class UiaBackendTests
     [Fact]
     public void Every_pattern_property_belongs_to_a_pattern_the_backend_reads()
     {
-        var read = UiaProperties.Patterns.Select(p => p.Pattern).ToHashSet();
+        var read = UiaProperties.Patterns.Select(p => p.Name).ToHashSet();
         UiaProperties.Read.Select(p => UiaProperties.OwnerPattern(p.Name)).OfType<string>().Where(o => !read.Contains(o)).Should().BeEmpty();
     }
 

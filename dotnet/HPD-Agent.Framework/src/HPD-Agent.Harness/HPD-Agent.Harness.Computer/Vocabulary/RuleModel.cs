@@ -128,3 +128,55 @@ public enum ReadbackProof
 /// <summary>The generated read-back rule of one action, in canonical terms, the same on every OS.</summary>
 /// <param name="SecureUnverifiable">A secure field is never read back: the outcome is unverifiable.</param>
 public sealed record ReadbackRule(AccessibleAction Action, ReadbackProof Proof, IReadOnlyList<State> States, bool SecureUnverifiable, string? Note);
+
+/// <summary>How a canonical property's value is written (spec <c>properties.*.type</c>).</summary>
+public enum PropertyType
+{
+    /// <summary>Free text.</summary>
+    Text,
+
+    /// <summary>A number, invariant culture.</summary>
+    Number,
+
+    /// <summary>An integer, invariant culture.</summary>
+    Integer,
+
+    /// <summary>A rectangle <c>x,y,width,height</c>.</summary>
+    Rect,
+
+    /// <summary>A range <c>min..max</c>.</summary>
+    Range,
+
+    /// <summary>A URL.</summary>
+    Url,
+}
+
+/// <summary>What kind of native member a property source reads.</summary>
+public enum PropertySourceKind
+{
+    /// <summary>A UIA property or an AT-SPI D-Bus property.</summary>
+    Property,
+
+    /// <summary>An AT-SPI method.</summary>
+    Method,
+
+    /// <summary>An AX attribute.</summary>
+    Attribute,
+
+    /// <summary>Computed by the backend (named in <see cref="PropertySource.Members"/>).</summary>
+    Computed,
+
+    /// <summary>An AX C function.</summary>
+    Function,
+}
+
+/// <summary>
+/// One native source of a canonical property, from the spec. Sources of one property and
+/// platform are tried in order; see <see cref="PropertyResolver"/>.
+/// </summary>
+/// <param name="Members">The native member(s): two for a range or rect read from two members.</param>
+/// <param name="Key">The object-attribute key, for AT-SPI <c>Accessible.GetAttributes</c>.</param>
+/// <param name="Gate">Read only when this holds (a UIA pattern or AT-SPI interface).</param>
+/// <param name="Decode">A named decoder (<c>heading_level</c>).</param>
+/// <param name="Count">The attribute is an array and the property is its length.</param>
+public sealed record PropertySource(Property Property, AccessibilityPlatform Platform, PropertySourceKind Kind, IReadOnlyList<string> Members, string? Key, NativeCondition? Gate, string? Decode, bool Count, bool Unproven);

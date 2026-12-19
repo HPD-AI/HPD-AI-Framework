@@ -132,7 +132,10 @@ public sealed class UiaBackend : IAccessibilityBackend
             var role = RoleResolver.Resolve(AccessibilityPlatform.Uia, f);
             var states = States(role.Role, f);
             var me = nodes.Count;
-            nodes.Add(new ObservedNode(me, parent, depth, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, index), f.NativeRole, null, Detail(f)));
+            var props = query.Properties is { Count: > 0 } wanted
+                ? await ReadPropertiesAsync(el, f, wanted, deadline, cancellationToken).ConfigureAwait(false)
+                : NoProperties;
+            nodes.Add(new ObservedNode(me, parent, depth, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, index), f.NativeRole, null, Detail(f), props));
 
             if (depth + 1 > query.MaxDepth) { incomplete ??= "max_depth"; continue; }
             // A virtualizing container lists only realized items: what is missing is unknown, not absent (lessons ledger E4).
@@ -206,6 +209,52 @@ public sealed class UiaBackend : IAccessibilityBackend
         if (f.AutomationId is { IsKnown: true, Value.Length: > 0 } a) fields["automation_id"] = a.Value!;
         return new ElementIdentity(window, f.RuntimeId.IsKnown ? f.RuntimeId.Value! : "", fields);
     }
+
+    // ---------------------------------------------------------------- properties
+
+    private static readonly IReadOnlyDictionary<Property, Evidence<string>> NoProperties = new Dictionary<Property, Evidence<string>>();
+
+    public async ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (element is not UiaElement el) throw new ArgumentException("Not a UIA element.", nameof(element));
+        var fresh = await UiaCall.Run(() => UiaNodeFacts.FromCache(el.Element.BuildUpdatedCache(_cache), null), deadline, cancellationToken).ConfigureAwait(false);
+        if (!fresh.IsKnown) return properties.Distinct().ToDictionary(p => p, _ => fresh.IsAbsent ? Evidence<string>.Absent(fresh.Reason) : Evidence<string>.Unknown(fresh.Reason));
+        return await ReadPropertiesAsync(el.Element, fresh.Value!, properties, deadline, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Members this backend reads for a property source; a unit test checks the generated sources against it.</summary>
+    internal static bool Handles(PropertySource s) =>
+        s.Kind == PropertySourceKind.Property && (s.Decode is null or "heading_level") && s.Members.All(m => UiaProperties.NotCached.Contains(m) || UiaProperties.Read.Any(r => r.Name == m));
+
+    private ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(IUIAutomationElement el, UiaNodeFacts f, IEnumerable<Property> properties, Deadline deadline, CancellationToken ct) =>
+        PropertyResolver.ResolveAllAsync(AccessibilityPlatform.Uia, properties, f, f.IsPassword, async source =>
+        {
+            if (!Handles(source)) return Evidence<string>.Unknown($"source {string.Join("+", source.Members)} not handled by the UIA backend");
+            var member = source.Members[0];
+            if (source.Members.Count == 2) // a range: two numbers
+            {
+                var lo = f.Number(source.Members[0]);
+                var hi = f.Number(source.Members[1]);
+                return lo.IsKnown && hi.IsKnown ? Evidence<string>.Known(PropertyFormat.Range(lo.Value, hi.Value)) : Evidence<string>.Unknown("range unreadable");
+            }
+            if (member == "BoundingRectangle") return f.Bounds.Map(PropertyFormat.Rect);
+            if (member == "ValueValue") // live, never cached; the resolver has already refused a secure element
+            {
+                var got = await UiaCall.Run(() =>
+                {
+                    var v = el.GetCurrentPropertyValue(UIA_PROPERTY_ID.UIA_ValueValuePropertyId);
+                    try { return UiaProperties.Render("ValueValue", ref v); }
+                    finally { v.Dispose(); }
+                }, deadline, ct).ConfigureAwait(false);
+                return got.IsKnown ? got.Value : got.IsAbsent ? Evidence<string>.Absent(got.Reason) : Evidence<string>.Unknown(got.Reason);
+            }
+            var e = f.Prop(member);
+            if (source.Decode == "heading_level" && e.IsKnown)
+                return e.Value!.StartsWith("HeadingLevel", StringComparison.Ordinal) && int.TryParse(e.Value.AsSpan("HeadingLevel".Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)
+                    ? Evidence<string>.Known(PropertyFormat.Integer(n))
+                    : Evidence<string>.Absent("not a heading");
+            return e;
+        });
 
     // ---------------------------------------------------------------- resolve
 

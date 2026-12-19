@@ -19,64 +19,46 @@ namespace HPD.Agent.ToolHarness.Computer.Windows;
 [SupportedOSPlatform("windows10.0")]
 internal static class UiaProperties
 {
-    /// <summary>Properties read for every element (name = UIA_{name}PropertyId).</summary>
-    public static readonly (string Name, UIA_PROPERTY_ID Id)[] Read =
+    /// <summary>Properties the backend itself needs beyond what the generated tables name.</summary>
+    private static readonly string[] BackendProperties =
     [
-        ("ControlType", UIA_PROPERTY_ID.UIA_ControlTypePropertyId),
-        ("LocalizedControlType", UIA_PROPERTY_ID.UIA_LocalizedControlTypePropertyId),
-        ("Name", UIA_PROPERTY_ID.UIA_NamePropertyId),
-        ("AutomationId", UIA_PROPERTY_ID.UIA_AutomationIdPropertyId),
-        ("ClassName", UIA_PROPERTY_ID.UIA_ClassNamePropertyId),
-        ("FrameworkId", UIA_PROPERTY_ID.UIA_FrameworkIdPropertyId),
-        ("ProcessId", UIA_PROPERTY_ID.UIA_ProcessIdPropertyId),
-        ("NativeWindowHandle", UIA_PROPERTY_ID.UIA_NativeWindowHandlePropertyId),
-        ("IsEnabled", UIA_PROPERTY_ID.UIA_IsEnabledPropertyId),
-        ("HasKeyboardFocus", UIA_PROPERTY_ID.UIA_HasKeyboardFocusPropertyId),
-        ("IsKeyboardFocusable", UIA_PROPERTY_ID.UIA_IsKeyboardFocusablePropertyId),
-        ("IsPassword", UIA_PROPERTY_ID.UIA_IsPasswordPropertyId),
-        ("IsOffscreen", UIA_PROPERTY_ID.UIA_IsOffscreenPropertyId),
-        ("IsDialog", UIA_PROPERTY_ID.UIA_IsDialogPropertyId),
-        ("HeadingLevel", UIA_PROPERTY_ID.UIA_HeadingLevelPropertyId),
-        ("IsRequiredForForm", UIA_PROPERTY_ID.UIA_IsRequiredForFormPropertyId),
-        ("IsDataValidForForm", UIA_PROPERTY_ID.UIA_IsDataValidForFormPropertyId),
-        ("HelpText", UIA_PROPERTY_ID.UIA_HelpTextPropertyId),
-        ("FullDescription", UIA_PROPERTY_ID.UIA_FullDescriptionPropertyId),
-        ("ToggleToggleState", UIA_PROPERTY_ID.UIA_ToggleToggleStatePropertyId),
-        ("ExpandCollapseExpandCollapseState", UIA_PROPERTY_ID.UIA_ExpandCollapseExpandCollapseStatePropertyId),
-        ("SelectionItemIsSelected", UIA_PROPERTY_ID.UIA_SelectionItemIsSelectedPropertyId),
-        ("SelectionCanSelectMultiple", UIA_PROPERTY_ID.UIA_SelectionCanSelectMultiplePropertyId),
-        ("ValueIsReadOnly", UIA_PROPERTY_ID.UIA_ValueIsReadOnlyPropertyId),
-        ("RangeValueValue", UIA_PROPERTY_ID.UIA_RangeValueValuePropertyId),
-        ("RangeValueSmallChange", UIA_PROPERTY_ID.UIA_RangeValueSmallChangePropertyId),
-        ("ScrollVerticalScrollPercent", UIA_PROPERTY_ID.UIA_ScrollVerticalScrollPercentPropertyId),
-        ("ScrollHorizontalScrollPercent", UIA_PROPERTY_ID.UIA_ScrollHorizontalScrollPercentPropertyId),
-        ("WindowIsModal", UIA_PROPERTY_ID.UIA_WindowIsModalPropertyId),
-        ("GridRowCount", UIA_PROPERTY_ID.UIA_GridRowCountPropertyId),
-        ("LegacyIAccessibleState", UIA_PROPERTY_ID.UIA_LegacyIAccessibleStatePropertyId),
+        "ControlType", "LocalizedControlType", "FrameworkId", "NativeWindowHandle", "IsKeyboardFocusable",
+        "RangeValueSmallChange", "ScrollVerticalScrollPercent", "ScrollHorizontalScrollPercent", "LegacyIAccessibleState",
     ];
 
+    /// <summary>Patterns the backend itself needs beyond what the generated tables name.</summary>
+    private static readonly string[] BackendPatterns = ["Table", "Text", "ItemContainer", "VirtualizedItem"];
+
+    /// <summary>
+    /// Never cached: BoundingRectangle is read through its typed getter, and ValueValue is read live and
+    /// only for a non-secure element (a cache request reads every element, password fields included).
+    /// </summary>
+    internal static readonly HashSet<string> NotCached = new(StringComparer.Ordinal) { "BoundingRectangle", "ValueValue" };
+
+    /// <summary>
+    /// Properties read for every element: those the generated rules and property sources name
+    /// (<see cref="NativeReferences.UiaProperties"/>) plus the backend's own. A new rule is read without a code change.
+    /// </summary>
+    public static readonly (string Name, UIA_PROPERTY_ID Id)[] Read = Resolve(
+        NativeReferences.UiaProperties.Concat(BackendProperties).Where(n => !NotCached.Contains(n)), n => $"UIA_{n}PropertyId", out UnresolvedProperties);
+
     /// <summary>Pattern availability flags read for every element (UIA_Is{pattern}PatternAvailablePropertyId).</summary>
-    public static readonly (string Pattern, UIA_PROPERTY_ID Id)[] Patterns =
-    [
-        ("Invoke", UIA_PROPERTY_ID.UIA_IsInvokePatternAvailablePropertyId),
-        ("Toggle", UIA_PROPERTY_ID.UIA_IsTogglePatternAvailablePropertyId),
-        ("ExpandCollapse", UIA_PROPERTY_ID.UIA_IsExpandCollapsePatternAvailablePropertyId),
-        ("SelectionItem", UIA_PROPERTY_ID.UIA_IsSelectionItemPatternAvailablePropertyId),
-        ("Selection", UIA_PROPERTY_ID.UIA_IsSelectionPatternAvailablePropertyId),
-        ("Value", UIA_PROPERTY_ID.UIA_IsValuePatternAvailablePropertyId),
-        ("RangeValue", UIA_PROPERTY_ID.UIA_IsRangeValuePatternAvailablePropertyId),
-        ("Window", UIA_PROPERTY_ID.UIA_IsWindowPatternAvailablePropertyId),
-        ("Grid", UIA_PROPERTY_ID.UIA_IsGridPatternAvailablePropertyId),
-        ("GridItem", UIA_PROPERTY_ID.UIA_IsGridItemPatternAvailablePropertyId),
-        ("Table", UIA_PROPERTY_ID.UIA_IsTablePatternAvailablePropertyId),
-        ("TableItem", UIA_PROPERTY_ID.UIA_IsTableItemPatternAvailablePropertyId),
-        ("Scroll", UIA_PROPERTY_ID.UIA_IsScrollPatternAvailablePropertyId),
-        ("ScrollItem", UIA_PROPERTY_ID.UIA_IsScrollItemPatternAvailablePropertyId),
-        ("LegacyIAccessible", UIA_PROPERTY_ID.UIA_IsLegacyIAccessiblePatternAvailablePropertyId),
-        ("Text", UIA_PROPERTY_ID.UIA_IsTextPatternAvailablePropertyId),
-        ("ItemContainer", UIA_PROPERTY_ID.UIA_IsItemContainerPatternAvailablePropertyId),
-        ("VirtualizedItem", UIA_PROPERTY_ID.UIA_IsVirtualizedItemPatternAvailablePropertyId),
-    ];
+    public static readonly (string Name, UIA_PROPERTY_ID Id)[] Patterns = Resolve(
+        NativeReferences.UiaPatterns.Concat(BackendPatterns), n => $"UIA_Is{n}PatternAvailablePropertyId", out UnresolvedPatterns);
+
+    /// <summary>Names the generated tables use that the Win32 metadata has no id for. Must be empty (unit test).</summary>
+    internal static readonly string[] UnresolvedProperties, UnresolvedPatterns;
+
+    private static (string, UIA_PROPERTY_ID)[] Resolve(IEnumerable<string> names, Func<string, string> member, out string[] unresolved)
+    {
+        var found = new List<(string, UIA_PROPERTY_ID)>();
+        var missing = new List<string>();
+        foreach (var name in names.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+            if (Enum.TryParse<UIA_PROPERTY_ID>(member(name), out var id)) found.Add((name, id));
+            else missing.Add(name);
+        unresolved = [.. missing];
+        return [.. found];
+    }
 
     // Pattern properties, longest prefix first (SelectionItem before Selection).
     private static readonly string[] PatternPrefixes =

@@ -636,19 +636,84 @@ states:
 # Properties (read side). Each read is Evidence<T>.
 # ---------------------------------------------------------------------------
 properties:
-  name:        { uia: { property: Name },              atspi: { property: Accessible.Name },        ax: { attribute: AXTitle, also: [AXDescription, "AXTitleUIElement.AXValue"] } }
-  description: { uia: { property: FullDescription, also: [HelpText] }, atspi: { property: Accessible.Description }, ax: { attribute: AXHelp } }
-  value:       { uia: { property: ValueValue, gate: { pattern: Value } }, atspi: { method: Text.GetText, or: Value.CurrentValue }, ax: { attribute: AXValue } }
-  native_id:   { uia: { property: AutomationId },      atspi: { property: Accessible.AccessibleId, also: "GetAttributes key id (older toolkits)" }, ax: { attribute: AXIdentifier, also: [AXDOMIdentifier], verify: true, note: "AXDOMIdentifier is WebKit-emitted" } }
-  bounds:      { uia: { property: BoundingRectangle }, atspi: { method: Component.GetExtents },     ax: { attribute: [AXPosition, AXSize] } }
-  placeholder: { uia: null,                            atspi: { method: Accessible.GetAttributes, key: placeholder-text }, ax: { attribute: AXPlaceholderValue } }
-  help:        { uia: { property: HelpText },          atspi: { property: Accessible.HelpText },                                  ax: { attribute: AXHelp } }
-  level:       { uia: { property: HeadingLevel, decode: "HeadingLevelN -> N; HeadingLevel_None -> absent" },      atspi: { method: Accessible.GetAttributes, key: level }, ax: { attribute: AXDisclosureLevel } }
-  range:       { uia: { pattern: RangeValue },         atspi: { interface: Value },                  ax: { attribute: [AXMinValue, AXMaxValue] } }
-  row_count:   { uia: { property: GridRowCount },      atspi: { property: Table.NRows },             ax: { attribute: AXRows, count: true } }
-  column_count: { uia: { property: GridColumnCount },  atspi: { property: Table.NColumns },          ax: { attribute: AXColumns, count: true } }
-  url:         { uia: null,                            atspi: { interface: Hyperlink },              ax: { attribute: AXURL } }
-  process_id:  { uia: { property: ProcessId },         atspi: { computed: "org.freedesktop.DBus.GetConnectionUnixProcessID on the app bus name", note: "AT-SPI has no pid member" }, ax: { function: AXUIElementGetPid } }
+  # Each OS lists its sources in order: the first whose gate holds and that answers a
+  # non-empty value wins; an unreadable source makes the result Unknown unless a later
+  # one answers. An empty list = the OS does not expose it (Absent).
+  #   property: UIA property name | AT-SPI Interface.Property (two for a range)
+  #   method:   AT-SPI Interface.Method        attribute: AX attribute (two for a range/rect)
+  #   key:      object-attribute key (Accessible.GetAttributes)
+  #   gate:     { pattern: P } | { interface: I }: read only when the element has it
+  #   decode:   heading_level (HeadingLevelN -> N, HeadingLevel_None -> absent)
+  #   computed: bus_process_id (pid of the app's bus name)   function: AX C function
+  #   count:    the attribute is an array; the property is its length
+  # type: text | number | integer | rect (x,y,w,h) | range (min..max) | url
+  # secure: never_read = never read for an element with state secure.
+  name:
+    type: text
+    uia:   [{ property: Name }]
+    atspi: [{ property: Accessible.Name }]
+    ax:    [{ attribute: AXTitle }, { attribute: AXDescription }]
+  description:
+    type: text
+    uia:   [{ property: FullDescription }, { property: HelpText }]
+    atspi: [{ property: Accessible.Description }]
+    ax:    [{ attribute: AXHelp }]
+  value:
+    type: text
+    secure: never_read
+    uia:   [{ property: ValueValue, gate: { pattern: Value } }, { property: RangeValueValue, gate: { pattern: RangeValue } }]
+    atspi: [{ method: Text.GetText, gate: { interface: Text } }, { property: Value.CurrentValue, gate: { interface: Value } }]
+    ax:    [{ attribute: AXValue }]
+  native_id:
+    type: text
+    uia:   [{ property: AutomationId }]
+    atspi: [{ property: Accessible.AccessibleId }, { method: Accessible.GetAttributes, key: id, note: "older toolkits" }]
+    ax:    [{ attribute: AXIdentifier }, { attribute: AXDOMIdentifier, verify: true, note: "WebKit-emitted" }]
+  bounds:
+    type: rect
+    uia:   [{ property: BoundingRectangle }]
+    atspi: [{ method: Component.GetExtents, gate: { interface: Component } }]
+    ax:    [{ attribute: [AXPosition, AXSize] }]
+  placeholder:
+    type: text
+    uia:   []
+    atspi: [{ method: Accessible.GetAttributes, key: placeholder-text }]
+    ax:    [{ attribute: AXPlaceholderValue }]
+  help:
+    type: text
+    uia:   [{ property: HelpText }]
+    atspi: [{ property: Accessible.HelpText }]
+    ax:    [{ attribute: AXHelp }]
+  level:
+    type: integer
+    uia:   [{ property: HeadingLevel, decode: heading_level }]
+    atspi: [{ method: Accessible.GetAttributes, key: level }]
+    ax:    [{ attribute: AXDisclosureLevel }]
+  range:
+    type: range
+    uia:   [{ property: [RangeValueMinimum, RangeValueMaximum], gate: { pattern: RangeValue } }]
+    atspi: [{ property: [Value.MinimumValue, Value.MaximumValue], gate: { interface: Value } }]
+    ax:    [{ attribute: [AXMinValue, AXMaxValue] }]
+  row_count:
+    type: integer
+    uia:   [{ property: GridRowCount, gate: { pattern: Grid } }]
+    atspi: [{ property: Table.NRows, gate: { interface: Table } }]
+    ax:    [{ attribute: AXRows, count: true }]
+  column_count:
+    type: integer
+    uia:   [{ property: GridColumnCount, gate: { pattern: Grid } }]
+    atspi: [{ property: Table.NColumns, gate: { interface: Table } }]
+    ax:    [{ attribute: AXColumns, count: true }]
+  url:
+    type: url
+    uia:   []
+    atspi: [{ method: Hyperlink.GetURI, gate: { interface: Hyperlink } }]
+    ax:    [{ attribute: AXURL }]
+  process_id:
+    type: integer
+    uia:   [{ property: ProcessId }]
+    atspi: [{ computed: bus_process_id, note: "AT-SPI has no pid member" }]
+    ax:    [{ function: AXUIElementGetPid }]
 
 # ---------------------------------------------------------------------------
 # Semantic actions (accessibility routes only; no physical input).

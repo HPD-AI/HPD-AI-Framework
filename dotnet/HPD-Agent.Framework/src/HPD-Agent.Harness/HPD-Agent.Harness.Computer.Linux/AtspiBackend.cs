@@ -112,7 +112,10 @@ public sealed class AtspiBackend : IAccessibilityBackend
             var role = RoleResolver.Resolve(AccessibilityPlatform.Atspi, f);
             var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, role.Role, f);
             var me = nodes.Count;
-            nodes.Add(new ObservedNode(me, parent, depth, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, index), f.NativeRole, null, Detail(f)));
+            var props = query.Properties is { Count: > 0 } wanted
+                ? await ReadPropertiesAsync(f, wanted, deadline, cancellationToken).ConfigureAwait(false)
+                : NoProperties;
+            nodes.Add(new ObservedNode(me, parent, depth, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, index), f.NativeRole, null, Detail(f), props));
             // A large self-managed container is not walked (lessons ledger E4); its reason says how big it is.
             if (!f.Children.IsKnown) { incomplete ??= f.Children.Reason ?? "children unreadable"; continue; }
             if (f.Children.Value!.Length == 0) continue;
@@ -122,6 +125,65 @@ public sealed class AtspiBackend : IAccessibilityBackend
         }
         return new ObservedTree(window, nodes, incomplete is null, incomplete);
     }
+
+    // ---------------------------------------------------------------- properties
+
+    private static readonly IReadOnlyDictionary<Property, Evidence<string>> NoProperties = new Dictionary<Property, Evidence<string>>();
+
+    /// <summary>Native members this backend reads for a property source; a unit test checks the generated sources against it.</summary>
+    internal static readonly HashSet<string> HandledMembers = new(StringComparer.Ordinal)
+    {
+        "Accessible.Name", "Accessible.Description", "Accessible.AccessibleId", "Accessible.HelpText", "Accessible.GetAttributes",
+        "Text.GetText", "Value.CurrentValue", "Value.MinimumValue", "Value.MaximumValue", "Component.GetExtents",
+        "Table.NRows", "Table.NColumns", "Hyperlink.GetURI", "bus_process_id",
+    };
+
+    public async ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (element is not AtspiElement el) throw new ArgumentException("Not an AT-SPI element.", nameof(element));
+        var f = await AtspiNodeFacts.ReadAsync(_a11y, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, cancellationToken).ConfigureAwait(false);
+        if (f.NativeRole is null) return properties.Distinct().ToDictionary(p => p, _ => Evidence<string>.Absent("gone"));
+        return await ReadPropertiesAsync(f, properties, deadline, cancellationToken).ConfigureAwait(false);
+    }
+
+    private ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(AtspiNodeFacts f, IEnumerable<Property> properties, Deadline d, CancellationToken ct) =>
+        PropertyResolver.ResolveAllAsync(AccessibilityPlatform.Atspi, properties, f, secure: f.NativeRole == "PASSWORD_TEXT", async source =>
+        {
+            if (source.Members.Any(m => !HandledMembers.Contains(m)))
+                return Evidence<string>.Unknown($"source {string.Join("+", source.Members)} not handled by the AT-SPI backend");
+            var value = new AtspiValue(_a11y, f.Bus, f.Path);
+            async Task<Evidence<string>> Number(Func<Task<double>> get) => (await AtspiCall.Run(get, d, ct).ConfigureAwait(false)).Map(PropertyFormat.Number);
+            switch (source.Members[0])
+            {
+                case "Accessible.Name": return f.Name;
+                case "Accessible.Description": return f.Description;
+                case "Accessible.AccessibleId": return f.AccessibleId;
+                case "Accessible.HelpText": return await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetHelpTextAsync, d, ct).ConfigureAwait(false);
+                case "Accessible.GetAttributes":
+                    return f.Attributes.IsKnown
+                        ? f.Attributes.Value!.TryGetValue(source.Key ?? "", out var attr) ? Evidence<string>.Known(attr) : Evidence<string>.Absent($"no {source.Key} attribute")
+                        : Evidence<string>.Unknown(f.Attributes.Reason);
+                case "Text.GetText":
+                {
+                    var text = new Text(_a11y, f.Bus, f.Path);
+                    var count = await AtspiCall.Run(text.GetCharacterCountAsync, d, ct).ConfigureAwait(false);
+                    return count.IsKnown ? await AtspiCall.Run(() => text.GetTextAsync(0, count.Value), d, ct).ConfigureAwait(false) : Evidence<string>.Unknown(count.Reason);
+                }
+                case "Value.CurrentValue": return await Number(value.GetCurrentValueAsync).ConfigureAwait(false);
+                case "Value.MinimumValue":
+                {
+                    var lo = await AtspiCall.Run(value.GetMinimumValueAsync, d, ct).ConfigureAwait(false);
+                    var hi = await AtspiCall.Run(value.GetMaximumValueAsync, d, ct).ConfigureAwait(false);
+                    return lo.IsKnown && hi.IsKnown ? Evidence<string>.Known(PropertyFormat.Range(lo.Value, hi.Value)) : Evidence<string>.Unknown("range unreadable");
+                }
+                case "Component.GetExtents": return f.Bounds.Map(PropertyFormat.Rect);
+                case "Table.NRows": return (await AtspiCall.Run(new Table(_a11y, f.Bus, f.Path).GetNRowsAsync, d, ct).ConfigureAwait(false)).Map(n => PropertyFormat.Integer(n));
+                case "Table.NColumns": return (await AtspiCall.Run(new Table(_a11y, f.Bus, f.Path).GetNColumnsAsync, d, ct).ConfigureAwait(false)).Map(n => PropertyFormat.Integer(n));
+                case "Hyperlink.GetURI": return await AtspiCall.Run(() => new Hyperlink(_a11y, f.Bus, f.Path).GetURIAsync(0), d, ct).ConfigureAwait(false);
+                case "bus_process_id": return (await AtspiCall.Run(() => _daemon.GetConnectionUnixProcessIDAsync(f.Bus), d, ct).ConfigureAwait(false)).Map(pid => PropertyFormat.Integer(pid));
+                default: return Evidence<string>.Unknown($"{source.Members[0]} not handled");
+            }
+        });
 
     /// <summary>Raw native facts kept for diagnostics and conformance recording.</summary>
     private static Dictionary<string, IReadOnlyList<string>> Detail(AtspiNodeFacts f) => new(StringComparer.Ordinal)

@@ -94,13 +94,15 @@ public sealed record ObservedNode(
     ElementIdentity Identity,
     string? NativeRole,
     string? NativeSubrole,
-    IReadOnlyDictionary<string, IReadOnlyList<string>> NativeDetail);
+    IReadOnlyDictionary<string, IReadOnlyList<string>> NativeDetail,
+    IReadOnlyDictionary<Property, Evidence<string>> Properties);
 
+/// <param name="Properties">Canonical properties to read for every node (each costs native reads; name, description and bounds are always read).</param>
 /// <param name="MaxManagedChildren">
 /// A container that manages its descendants (virtualized) is walked only when it reports at most this
 /// many children; above it the walk stops there and the tree is incomplete.
 /// </param>
-public sealed record TreeQuery(int MaxNodes = 2000, int MaxDepth = 40, int MaxManagedChildren = 1200);
+public sealed record TreeQuery(int MaxNodes = 2000, int MaxDepth = 40, int MaxManagedChildren = 1200, IReadOnlySet<Property>? Properties = null);
 
 /// <summary>
 /// An observed window tree. <see cref="Complete"/> is false when the walk was cut short;
@@ -139,6 +141,9 @@ public interface IAccessibilityBackend : IAsyncDisposable
     ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken cancellationToken = default);
 
     ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken cancellationToken = default);
+
+    /// <summary>Reads canonical properties of a resolved element through the generated sources (<see cref="PropertyResolver"/>).</summary>
+    ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken cancellationToken = default);
 }
 
 // ---------------------------------------------------------------- physical input

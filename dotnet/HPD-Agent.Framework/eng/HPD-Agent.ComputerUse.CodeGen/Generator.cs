@@ -25,6 +25,7 @@ internal sealed class Generator(string schemaDir, string header)
         var roles = _a11y.Map("roles")!.Entries().ToList();
         var states = _a11y.Map("states")!.Entries().ToList();
         var actions = _a11y.Map("actions")!.Entries().ToList();
+        var properties = _a11y.Map("properties")!.Entries().ToList();
         var keys = ExpandKeys();
         var modifiers = _phys.Map("modifiers")!.Entries().Where(e => e.Key != "rules").ToList();
         var routes = _phys.Map("routes")!.Entries().Where(e => e.Key != "ladders").ToList();
@@ -36,6 +37,9 @@ internal sealed class Generator(string schemaDir, string header)
             ["NativeStateRules.g.cs"] = StateRules(states),
             ["NativeActionRoutes.g.cs"] = ActionRoutes(actions),
             ["ActionReadback.g.cs"] = ActionReadback(actions),
+            ["PropertyVocabulary.g.cs"] = PropertyVocabulary(properties),
+            ["NativePropertySources.g.cs"] = PropertySources(properties),
+            ["NativeReferences.g.cs"] = NativeReferences(roles, states, actions, properties),
             ["AtspiNumbers.g.cs"] = AtspiNumbers(),
             ["UiaEnums.g.cs"] = UiaEnums(roles),
             ["PhysicalVocabulary.g.cs"] = PhysicalVocabulary(keys, modifiers),
@@ -239,6 +243,118 @@ internal sealed class Generator(string schemaDir, string header)
             b.Append("        AccessibleAction.").Append(Pascal(action)).Append(" => All[").Append(i++.ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine("],");
         }
         b.AppendLine("        _ => null,\n    };\n}");
+        return b.ToString();
+    }
+
+    // ---------------------------------------------------------------- properties
+
+    private static readonly string[] PropertyTypes = ["text", "number", "integer", "rect", "range", "url"];
+    private static readonly string[] SourceKinds = ["property", "method", "attribute", "computed", "function"];
+
+    private string PropertyVocabulary(List<(string Key, YamlNode Value)> properties)
+    {
+        var b = Begin(PublicNs);
+        b.AppendLine("/// <summary>Canonical element properties, read through the generated per-OS sources.</summary>");
+        b.AppendLine("public enum Property\n{");
+        foreach (var (k, v) in properties)
+            b.Append("    /// <summary><c>").Append(k).Append("</c> (").Append(v.Str("type")).AppendLine(").</summary>").Append("    ").Append(Pascal(k)).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("public static partial class PropertyInfo\n{");
+        b.AppendLine("    public static readonly Property[] All = [" + string.Join(", ", properties.Select(p => "Property." + Pascal(p.Key))) + "];\n");
+        b.AppendLine("    public static string Token(Property property) => property switch\n    {");
+        foreach (var (k, _) in properties) b.Append("        Property.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
+        b.AppendLine("        _ => property.ToString(),\n    };\n");
+        b.AppendLine("    public static PropertyType Type(Property property) => property switch\n    {");
+        foreach (var (k, v) in properties)
+        {
+            var type = v.Str("type") ?? "";
+            if (!PropertyTypes.Contains(type)) throw new InvalidOperationException($"properties.{k}: unknown type '{type}'.");
+            b.Append("        Property.").Append(Pascal(k)).Append(" => PropertyType.").Append(Pascal(type)).AppendLine(",");
+        }
+        b.AppendLine("        _ => PropertyType.Text,\n    };\n");
+        b.AppendLine("    /// <summary>Never read for an element with state secure (spec <c>secure: never_read</c>).</summary>");
+        b.AppendLine("    public static bool NeverReadWhenSecure(Property property) => property is " +
+            (properties.Where(p => p.Value.Str("secure") == "never_read").Select(p => "Property." + Pascal(p.Key)).DefaultIfEmpty("(Property)(-1)").Aggregate((x, y) => x + " or " + y)) + ";\n");
+        b.AppendLine("    public static bool TryParse(string token, out Property property)\n    {");
+        b.AppendLine("        switch (token)\n        {");
+        foreach (var (k, _) in properties) b.Append("            case ").Append(Q(k)).Append(": property = Property.").Append(Pascal(k)).AppendLine("; return true;");
+        b.AppendLine("            default: property = default; return false;\n        }\n    }\n}");
+        return b.ToString();
+    }
+
+    private string PropertySources(List<(string Key, YamlNode Value)> properties)
+    {
+        var b = Begin(NativeNs, "using HPD.Agent.ToolHarness.Computer.Vocabulary;");
+        b.AppendLine("/// <summary>Per-OS sources of each canonical property, in the order they are tried.</summary>");
+        b.AppendLine("internal static class NativePropertySources\n{");
+        b.AppendLine("    public static readonly PropertySource[] All =\n    [");
+        foreach (var (k, v) in properties)
+            for (var i = 0; i < AxOs.Length; i++)
+                foreach (var src in v.Get(AxOs[i]).Items())
+                {
+                    var kind = SourceKinds.FirstOrDefault(sk => src.Get(sk) is not null) ?? throw new InvalidOperationException($"properties.{k}.{AxOs[i]}: source without a member.");
+                    var members = Yaml.Strings(src.Get(kind));
+                    var gate = src.Get("gate") is YamlMappingNode gm && gm.Entries().FirstOrDefault() is var ge && ge.Key is not null
+                        ? Cond(ge.Key == "pattern" ? "Pattern" : ge.Key == "interface" ? "Interface" : throw new InvalidOperationException($"properties.{k}: unknown gate '{ge.Key}'."), Scalar(ge.Value))
+                        : "null";
+                    b.Append("        new(Property.").Append(Pascal(k)).Append(", AccessibilityPlatform.").Append(PlatformName[i])
+                     .Append(", PropertySourceKind.").Append(Pascal(kind)).Append(", ").Append(Arr(members)).Append(", ")
+                     .Append(src.Str("key") is { } key ? Q(key) : "null").Append(", ").Append(gate).Append(", ")
+                     .Append(src.Str("decode") is { } dec ? Q(dec) : "null").Append(", ")
+                     .Append(src.Flag("count") ? "true" : "false").Append(", ").Append(src.Flag("verify") ? "true" : "false").AppendLine("),");
+                }
+        b.AppendLine("    ];\n");
+        b.AppendLine("    public static IEnumerable<PropertySource> For(AccessibilityPlatform platform, Property property) =>");
+        b.AppendLine("        All.Where(s => s.Platform == platform && s.Property == property);\n}");
+        return b.ToString();
+    }
+
+    /// <summary>
+    /// Every native token the generated tables name, per OS: what a backend must be able to read.
+    /// A UIA backend caches exactly these properties (plus its own), so a new rule is read without a code change.
+    /// </summary>
+    private string NativeReferences(List<(string Key, YamlNode Value)> roles, List<(string Key, YamlNode Value)> states,
+        List<(string Key, YamlNode Value)> actions, List<(string Key, YamlNode Value)> properties)
+    {
+        var uiaProps = new SortedSet<string>(StringComparer.Ordinal);
+        var uiaPatterns = new SortedSet<string>(StringComparer.Ordinal);
+        void FromConditions(IEnumerable<YamlNode> conds)
+        {
+            foreach (var c in conds)
+                foreach (var (k, v) in c.Entries())
+                    switch (k)
+                    {
+                        case "pattern": uiaPatterns.Add(Scalar(v)); break;
+                        case "property_true": uiaProps.Add(Scalar(v)); break;
+                        case "property_equals": case "property_in": foreach (var (pk, _) in v.Entries()) uiaProps.Add(pk); break;
+                    }
+        }
+        foreach (var (_, v) in roles)
+            foreach (var rule in v.Get("uia").Items()) { FromConditions(rule.Get("when").Items()); FromConditions(rule.Get("unless").Items()); }
+        foreach (var (_, v) in states)
+            if (v.Get("uia") is YamlMappingNode st)
+            {
+                FromConditions([st]);
+                FromConditions(st.Get("gate") is { } gate ? [gate] : []);
+            }
+        foreach (var (_, v) in actions)
+            if (v.Get("uia") is YamlMappingNode blk)
+                foreach (var step in blk.Get("route").Items())
+                    if (step.Str("pattern") is { } pat) uiaPatterns.Add(pat);
+        foreach (var (_, v) in properties)
+            foreach (var src in v.Get("uia").Items())
+            {
+                foreach (var m in Yaml.Strings(src.Get("property"))) uiaProps.Add(m);
+                if (src.Get("gate")?.Str("pattern") is { } gp) uiaPatterns.Add(gp);
+            }
+
+        var b = Begin(NativeNs);
+        b.AppendLine("/// <summary>Native tokens the generated tables name, per OS.</summary>");
+        b.AppendLine("internal static class NativeReferences\n{");
+        b.AppendLine("    /// <summary>UIA property names (UIA_{name}PropertyId) the rules and property sources read.</summary>");
+        b.Append("    public static readonly string[] UiaProperties = ").Append(Arr(uiaProps)).AppendLine(";\n");
+        b.AppendLine("    /// <summary>UIA patterns the rules, routes and property gates test (UIA_Is{name}PatternAvailablePropertyId).</summary>");
+        b.Append("    public static readonly string[] UiaPatterns = ").Append(Arr(uiaPatterns)).AppendLine(";\n}");
         return b.ToString();
     }
 
