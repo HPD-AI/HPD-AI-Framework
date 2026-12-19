@@ -124,7 +124,7 @@ Generated from the pinned vocabularies. A count is the number of native rules or
 | `win_postmessage` | windows | pointer, keyboard | none | win32_classic_window | yes |  |
 | `win_synthetic_pointer` | windows | pointer | none | window_unoccluded | yes |  |
 | `mac_cgevent_hid` | macos | keyboard, pointer | focus_steal, cursor_move | tcc_accessibility, foreground_window | no |  |
-| `mac_cgevent_pid` | macos | keyboard, pointer | none | tcc_accessibility, keyboard_focus_verified | yes |  |
+| `mac_cgevent_pid` | macos | keyboard | none | tcc_accessibility, keyboard_focus_verified | yes |  |
 | `mac_skylight_pid` | macos | keyboard, pointer | none | tcc_accessibility | yes | private SPI |
 | `mac_cgevent_unicode_pid` | macos | text | none | tcc_accessibility, keyboard_focus_verified | yes |  |
 | `mac_paste` | macos | text | clipboard_write | tcc_accessibility | yes |  |

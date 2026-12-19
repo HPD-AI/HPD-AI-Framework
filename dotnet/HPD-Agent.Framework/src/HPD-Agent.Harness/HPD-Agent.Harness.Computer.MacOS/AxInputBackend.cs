@@ -52,15 +52,13 @@ public sealed class AxInputBackend : IInputBackend
                             ? await ChordAsync(k, r.Id, cancellationToken).ConfigureAwait(false)
                             : await PointerAsync(request, r.Id, cancellationToken).ConfigureAwait(false);
                     case "mac_cgevent_pid":
-                        if (request is KeyChordInput key)
-                        {
-                            // The exact window must be the app's key window, or a key can land in a sibling (spec mac_cgevent_pid; CUA).
-                            if (!IsKeyWindow(target.Value)) return InputPlanner.Skip("the target is not the app's key window");
-                            return await ChordAsync(key, r.Id, cancellationToken, pid).ConfigureAwait(false);
-                        }
-                        if (AxCaptureBackend.Frame(target.Value) is not { } frame || AxCaptureBackend.WindowNumber(pid, frame) is not { } number)
-                            return InputPlanner.Skip("the target window is not on screen");
-                        return await PointerAsync(request, r.Id, cancellationToken, pid, number).ConfigureAwait(false);
+                    {
+                        // Keys only: AppKit ignores public post-to-pid clicks (spec mac_cgevent_pid notes, live run).
+                        if (request is not KeyChordInput key) return InputPlanner.Skip("AppKit ignores clicks posted to a process");
+                        // The exact window must be the app's key window, or a key can land in a sibling (spec mac_cgevent_pid; CUA).
+                        if (!IsKeyWindow(target.Value)) return InputPlanner.Skip("the target is not the app's key window");
+                        return await ChordAsync(key, r.Id, cancellationToken, pid).ConfigureAwait(false);
+                    }
                     default: // mac_cgevent_unicode_pid
                         if (!HasFocusedElement(pid)) return Outcome.Refused(RefusalCode.FocusUnproven, r.Id, "the app has no focused element");
                         return await TextAsync(pid, ((TextInput)request).Text, r.Id, deadline, cancellationToken).ConfigureAwait(false);

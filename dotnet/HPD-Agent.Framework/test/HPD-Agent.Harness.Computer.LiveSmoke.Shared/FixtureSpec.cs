@@ -173,7 +173,8 @@ public static class FixtureSpec
 
     public static readonly PointerSpec[] Pointers =
     [
-        new("headless click goes in the background", "headless", "flips", NotLinux),
+        new("headless click goes in the background", "headless", "flips", Windows),
+        new("headless click is refused: AppKit ignores clicks posted to a process", "headless", "policy_denied", MacOS),
         new("headless click is refused: GTK drops send_event", "headless", "policy_denied", Linux),
         new("click the checkbox through a capture: the state flips", "headed", "flips", All),
     ];
