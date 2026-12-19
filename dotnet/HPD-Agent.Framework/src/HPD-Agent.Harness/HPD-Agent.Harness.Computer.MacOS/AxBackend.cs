@@ -176,7 +176,8 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
 
     /// <summary>
     /// The window an id names. AXWindows can be re-ordered (AppKit full screen re-lists an app's windows), so the
-    /// index is used only while the window there still has the recorded title; otherwise the window with that title.
+    /// index is used only while the window there still has the recorded title; otherwise the window with that title,
+    /// or the app's only window.
     /// </summary>
     internal static Evidence<CFRef> WindowAt(WindowId id)
     {
@@ -186,7 +187,9 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         if (!ws.IsKnown) return Evidence<CFRef>.Unknown(ws.Reason);
         var list = ws.Value!;
         bool Titled(CFRef w) => title is null || AxCall.CopyText(w.Ptr, "AXTitle") is { IsKnown: true } t && t.Value == title;
-        var pick = index < list.Count && Titled(list[index]) ? list[index] : list.FirstOrDefault(Titled);
+        // An app's only window is unambiguous even when its title is not the recorded one: in AppKit full screen
+        // the app lists a single untitled window while it moves to its Space (live AX run, ledger O36).
+        var pick = index < list.Count && Titled(list[index]) ? list[index] : list.FirstOrDefault(Titled) ?? (list.Count == 1 ? list[0] : null);
         var seen = pick is null ? string.Join(", ", list.Select(w => AxCall.CopyText(w.Ptr, "AXTitle").ToString())) : "";
         foreach (var w in list) if (!ReferenceEquals(w, pick)) w.Dispose();
         return pick is not null ? Evidence<CFRef>.Known(pick) : Evidence<CFRef>.Absent($"gone (no window titled {title} among {list.Count}: {seen})");
