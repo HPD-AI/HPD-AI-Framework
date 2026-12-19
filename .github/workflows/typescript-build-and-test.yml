@@ -1,16 +1,8 @@
 name: TypeScript Build and Test
 
+# Runs only when started by hand: automatic push/pull_request runs were turned off to save Actions minutes.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - 'typescript/hpd-agent-*/**'
-      - 'dotnet/HPD-Agent.Framework/src/**'
-      - 'dotnet/HPD-Agent.Framework/eng/check-typescript-sdk.sh'
-      - 'dotnet/HPD-Agent.Framework/test/HPD-Agent.AspNetCore.OpenApi.Tests/**'
-      - '.github/workflows/typescript-build-and-test.yml'
-      - 'global.json'
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true

@@ -1,12 +1,8 @@
 name: Certify HPD Base Providers
 
+# Runs only when started by hand: automatic push/pull_request runs were turned off to save Actions minutes.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - 'dotnet/HPD-Base.Framework/**'
-      - '.github/workflows/base-provider-certification.yml'
-
 permissions:
   contents: read
 

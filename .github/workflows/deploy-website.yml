@@ -1,12 +1,7 @@
 name: Deploy Website
 
+# Runs only when started by hand: automatic push/pull_request runs were turned off to save Actions minutes.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "website/**"
-      - ".github/workflows/deploy-website.yml"
   workflow_dispatch:
 
 permissions:

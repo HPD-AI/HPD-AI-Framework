@@ -1,5 +1,6 @@
 name: Build and Test
 
+# Runs only when started by hand: automatic push/pull_request runs were turned off to save Actions minutes.
 on:
   workflow_dispatch:
     inputs:
@@ -45,11 +46,6 @@ on:
         required: false
         type: boolean
         default: false
-  pull_request:
-  push:
-    branches:
-      - main
-
 env:
   COVERAGE_FRAMEWORK: net10.0
   COVERAGE_THRESHOLD: 30
