@@ -5,6 +5,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using HPD.Media.Rtp;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Tests.Shared;
 using HPD.Media.Transport;
@@ -96,10 +97,14 @@ public sealed class WebRtcPeerConnectionSmokeTests
         Dtls = role => new PresentingHandshake(role, peer.RawData),
         Srtp = new PlainProtectors(),
         Certificate = own,
-        Audio = new SdpAudioOfferOptions
+        FormatRules = AudioSdpFormatRules.Default,
+        Audio = new SdpMediaOfferOptions
         {
-            PayloadTypes = new byte[] { 0 },
-            RtpMaps = new[] { new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
+            Kind = SdpMediaKind.Audio,
+            Formats = new[]
+            {
+                new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
+            }
         },
         BindAddress = IPAddress.Loopback,
         IceServers = iceServer is null ? ReadOnlyMemory<IceServerOptions>.Empty : new[] { iceServer },

@@ -27,7 +27,7 @@ public sealed partial class WebRtcPeerConnectionTests
     private static readonly DataChannelOptions Reliable = new() { Id = 100, Label = "_reliable" };
     private static readonly DataChannelOptions Lossy = new() { Id = 101, Label = "_lossy", Ordered = false, MaxRetransmits = 0 };
 
-    private static WebRtcPeerConnectionOptions DataOptions(SdpAudioOfferOptions? audio = null) =>
+    private static WebRtcPeerConnectionOptions DataOptions(SdpMediaOfferOptions? audio = null) =>
         Options(audio) with { EnableDataChannelSection = true };
 
     [OpusFact]

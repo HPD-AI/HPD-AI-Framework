@@ -23,6 +23,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.LiveKit\HPD-Media.LiveKit.csproj" />
+    <!-- The fake SFU's peer connection answers audio, so it takes the audio SDP rules. -->
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Rtp.Audio.Sdp\HPD-Media.Rtp.Audio.Sdp.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\tools\HPD-RealtimeMedia.ProtobufGenerator\HPD-RealtimeMedia.ProtobufGenerator.csproj" />
     <!-- The fake SFU's side of the peer connection keys DTLS-SRTP like a real one. -->
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Dtls.BouncyCastle\HPD-Media.Dtls.BouncyCastle.csproj" />

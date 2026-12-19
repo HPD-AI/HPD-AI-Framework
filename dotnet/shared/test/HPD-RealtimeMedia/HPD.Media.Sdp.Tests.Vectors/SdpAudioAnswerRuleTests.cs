@@ -1,11 +1,12 @@
 #nullable enable
 
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 
 namespace HPD.Media.Sdp.Tests.Vectors;
 
 /// <summary>
-/// The auxiliary-format answer rules of <see cref="SdpAudioNegotiation.TryAnswer"/> (pjmedia
+/// The auxiliary-format answer rules of <see cref="SdpMediaNegotiator.TryAnswer"/> with <see cref="AudioSdpFormatRules.Default"/> (pjmedia
 /// sdp_neg.c:1643, 1715-1780), single-codec answers, and remote-order preference.
 /// </summary>
 public sealed class SdpAudioAnswerRuleTests
@@ -59,11 +60,11 @@ a=sendrecv
     public void ChromeOffer_AnsweredWithOpus_KeepsOnlyTelephoneEvent48000()
     {
         SdpMediaSection offer = ParseAudio(ChromeOffer, tolerant: false);
-        SdpAudioOfferOptions local = Local(
+        SdpMediaOfferOptions local = Local(
             [Opus, TelephoneEvent(110, 48000), TelephoneEvent(126, 8000)],
             [Fmtp(111, "minptime=10;useinbandfec=1"), Fmtp(110, "0-15"), Fmtp(126, "0-15")]);
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, local, "UDP/TLS/RTP/SAVPF", out SdpMediaSection answer));
+        Assert.True(Answer(offer, local, "UDP/TLS/RTP/SAVPF", out SdpMediaSection answer));
 
         Assert.Equal([111, 110], answer.PayloadTypes.ToArray());
         Assert.Equal(48000, answer.RtpMaps.Span[1].ClockRate);
@@ -77,11 +78,11 @@ a=sendrecv
     public void ChromeOffer_AnsweredWithPcmu_KeepsOnlyTelephoneEvent8000()
     {
         SdpMediaSection offer = ParseAudio(ChromeOffer, tolerant: false);
-        SdpAudioOfferOptions local = Local(
+        SdpMediaOfferOptions local = Local(
             [Pcmu, TelephoneEvent(101, 8000), TelephoneEvent(110, 48000)],
             [Fmtp(101, "0-15"), Fmtp(110, "0-15")]);
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, local, "UDP/TLS/RTP/SAVPF", out SdpMediaSection answer));
+        Assert.True(Answer(offer, local, "UDP/TLS/RTP/SAVPF", out SdpMediaSection answer));
 
         Assert.Equal([0, 126], answer.PayloadTypes.ToArray());
         Assert.Equal(8000, answer.RtpMaps.Span[1].ClockRate);
@@ -93,10 +94,10 @@ a=sendrecv
     {
         SdpMediaSection offer = ParseAudio(ChromeOffer, tolerant: false);
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, Local([Opus, Cn8000]), "UDP/TLS/RTP/SAVPF", out SdpMediaSection opusAnswer));
+        Assert.True(Answer(offer, Local([Opus, Cn8000]), "UDP/TLS/RTP/SAVPF", out SdpMediaSection opusAnswer));
         Assert.Equal([111], opusAnswer.PayloadTypes.ToArray());
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, Local([Pcmu, Cn8000]), "UDP/TLS/RTP/SAVPF", out SdpMediaSection pcmuAnswer));
+        Assert.True(Answer(offer, Local([Pcmu, Cn8000]), "UDP/TLS/RTP/SAVPF", out SdpMediaSection pcmuAnswer));
         Assert.Equal([0, 13], pcmuAnswer.PayloadTypes.ToArray());
         Assert.Equal("CN", pcmuAnswer.RtpMaps.Span[1].EncodingName);
     }
@@ -116,7 +117,7 @@ a=fmtp:101 0-15
 """;
         SdpMediaSection offer = ParseAudio(Offer);
 
-        Assert.False(SdpAudioNegotiation.TryAnswer(offer, Local([Pcmu, TelephoneEvent(101, 8000), Cn8000]), "RTP/AVP", out _));
+        Assert.False(Answer(offer, Local([Pcmu, TelephoneEvent(101, 8000), Cn8000]), "RTP/AVP", out _));
     }
 
     [Fact]
@@ -134,7 +135,7 @@ a=rtpmap:101 telephone-event/8000
 """;
         SdpMediaSection offer = ParseAudio(Offer);
 
-        Assert.False(SdpAudioNegotiation.TryAnswer(offer, Local([Pcmu, TelephoneEvent(101, 8000)]), "RTP/AVP", out _));
+        Assert.False(Answer(offer, Local([Pcmu, TelephoneEvent(101, 8000)]), "RTP/AVP", out _));
     }
 
     [Fact]
@@ -153,9 +154,9 @@ a=rtpmap:101 telephone-event/8000
 a=fmtp:101 0-16
 """;
         SdpMediaSection offer = ParseAudio(Offer);
-        SdpAudioOfferOptions local = Local([Opus, TelephoneEvent(110, 48000), TelephoneEvent(126, 8000)]);
+        SdpMediaOfferOptions local = Local([Opus, TelephoneEvent(110, 48000), TelephoneEvent(126, 8000)]);
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, local, "RTP/AVP", out SdpMediaSection answer));
+        Assert.True(Answer(offer, local, "RTP/AVP", out SdpMediaSection answer));
 
         Assert.Equal([107, 101], answer.PayloadTypes.ToArray());
         Assert.Equal(8000, answer.RtpMaps.Span[1].ClockRate);
@@ -178,7 +179,7 @@ a=fmtp:101 0-16
         SdpMediaSection offer = PcmuWithTelephoneEvent(offered);
         SdpFmtp[] fmtps = localEvents is null ? [] : [Fmtp(101, localEvents)];
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, Local([Pcmu, TelephoneEvent(101, 8000)], fmtps), "RTP/AVP", out SdpMediaSection answer));
+        Assert.True(Answer(offer, Local([Pcmu, TelephoneEvent(101, 8000)], fmtps), "RTP/AVP", out SdpMediaSection answer));
 
         Assert.Equal([0, 96], answer.PayloadTypes.ToArray());
         Assert.Equal(expected, FmtpOf(answer, 96));
@@ -189,7 +190,7 @@ a=fmtp:101 0-16
     {
         SdpMediaSection offer = PcmuWithTelephoneEvent("16");
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, Local([Pcmu, TelephoneEvent(101, 8000)], [Fmtp(101, "0-15")]), "RTP/AVP", out SdpMediaSection answer));
+        Assert.True(Answer(offer, Local([Pcmu, TelephoneEvent(101, 8000)], [Fmtp(101, "0-15")]), "RTP/AVP", out SdpMediaSection answer));
 
         Assert.Equal([0], answer.PayloadTypes.ToArray());
         Assert.Empty(answer.Fmtps.ToArray());
@@ -210,11 +211,10 @@ a=rtpmap:96 telephone-event/8000
 """;
         SdpMediaSection offer = ParseAudio(Offer);
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, Local([Pcmu, TelephoneEvent(101, 8000)]), "RTP/AVP", out SdpMediaSection answer));
+        Assert.True(Answer(offer, Local([Pcmu, TelephoneEvent(101, 8000)]), "RTP/AVP", out SdpMediaSection answer));
         Assert.Equal([0, 101], answer.PayloadTypes.ToArray());
 
-        SdpAudioOfferOptions remoteOrder = Local([Pcmu, TelephoneEvent(101, 8000)]) with { PreferRemoteOrder = true };
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, remoteOrder, "RTP/AVP", out SdpMediaSection remoteOrderAnswer));
+        Assert.True(Answer(offer, Local([Pcmu, TelephoneEvent(101, 8000)]), "RTP/AVP", out SdpMediaSection remoteOrderAnswer, new SdpAnswerPolicy { PreferRemoteOrder = true }));
         Assert.Equal([0, 101], remoteOrderAnswer.PayloadTypes.ToArray());
     }
 
@@ -235,18 +235,18 @@ a=rtpmap:111 opus/48000/2
         SdpMediaSection offer = ParseAudio(Offer);
         var red = new SdpRtpMap { PayloadType = 63, EncodingName = "red", ClockRate = 48000, ChannelCount = 2 };
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, Local([red, Opus]), "RTP/AVP", out SdpMediaSection answer));
+        Assert.True(Answer(offer, Local([red, Opus]), "RTP/AVP", out SdpMediaSection answer));
         Assert.Equal([111], answer.PayloadTypes.ToArray());
-        Assert.False(SdpAudioNegotiation.TryAnswer(offer, Local([red, Pcmu]), "RTP/AVP", out _));
+        Assert.False(Answer(offer, Local([red, Pcmu]), "RTP/AVP", out _));
     }
 
     [Fact]
     public void SingleCodec_KeepsTheFirstLocalCodecAndItsTelephoneEvent()
     {
         SdpMediaSection offer = ParseAudio(AsteriskStyleOffer("0 8 101"));
-        SdpAudioOfferOptions local = Local([Pcma, Pcmu, TelephoneEvent(101, 8000)], [Fmtp(101, "0-15")]) with { SingleCodec = true };
+        SdpMediaOfferOptions local = Local([Pcma, Pcmu, TelephoneEvent(101, 8000)], [Fmtp(101, "0-15")]);
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, local, "RTP/AVP", out SdpMediaSection answer));
+        Assert.True(Answer(offer, local, "RTP/AVP", out SdpMediaSection answer, new SdpAnswerPolicy { SingleCodec = true }));
 
         Assert.Equal([8, 101], answer.PayloadTypes.ToArray());
         Assert.Equal("0-15", FmtpOf(answer, 101));
@@ -256,9 +256,9 @@ a=rtpmap:111 opus/48000/2
     public void SingleCodec_WithRemoteOrder_KeepsTheOfferersFirstCodec()
     {
         SdpMediaSection offer = ParseAudio(AsteriskStyleOffer("0 8 101"));
-        SdpAudioOfferOptions local = Local([Pcma, Pcmu, TelephoneEvent(101, 8000)]) with { SingleCodec = true, PreferRemoteOrder = true };
+        SdpMediaOfferOptions local = Local([Pcma, Pcmu, TelephoneEvent(101, 8000)]);
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, local, "RTP/AVP", out SdpMediaSection answer));
+        Assert.True(Answer(offer, local, "RTP/AVP", out SdpMediaSection answer, new SdpAnswerPolicy { SingleCodec = true, PreferRemoteOrder = true }));
 
         Assert.Equal([0, 101], answer.PayloadTypes.ToArray());
     }
@@ -267,12 +267,12 @@ a=rtpmap:111 opus/48000/2
     public void MultipleCodecs_FollowLocalOrderByDefaultAndRemoteOrderWhenAsked()
     {
         SdpMediaSection offer = ParseAudio(AsteriskStyleOffer("0 8 101"));
-        SdpAudioOfferOptions local = Local([Pcma, Pcmu, TelephoneEvent(101, 8000)]);
+        SdpMediaOfferOptions local = Local([Pcma, Pcmu, TelephoneEvent(101, 8000)]);
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, local, "RTP/AVP", out SdpMediaSection localOrder));
+        Assert.True(Answer(offer, local, "RTP/AVP", out SdpMediaSection localOrder));
         Assert.Equal([8, 0, 101], localOrder.PayloadTypes.ToArray());
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, local with { PreferRemoteOrder = true }, "RTP/AVP", out SdpMediaSection remoteOrder));
+        Assert.True(Answer(offer, local, "RTP/AVP", out SdpMediaSection remoteOrder, new SdpAnswerPolicy { PreferRemoteOrder = true }));
         Assert.Equal([0, 8, 101], remoteOrder.PayloadTypes.ToArray());
     }
 
@@ -281,9 +281,9 @@ a=rtpmap:111 opus/48000/2
     {
         // The single kept codec is the first that matches, not the first offered.
         SdpMediaSection offer = ParseAudio(AsteriskStyleOffer("18 8 0 101", "a=rtpmap:18 G729/8000"));
-        SdpAudioOfferOptions local = Local([Pcmu, Pcma, TelephoneEvent(101, 8000)]) with { SingleCodec = true, PreferRemoteOrder = true };
+        SdpMediaOfferOptions local = Local([Pcmu, Pcma, TelephoneEvent(101, 8000)]);
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, local, "RTP/AVP", out SdpMediaSection answer));
+        Assert.True(Answer(offer, local, "RTP/AVP", out SdpMediaSection answer, new SdpAnswerPolicy { SingleCodec = true, PreferRemoteOrder = true }));
 
         Assert.Equal([8, 101], answer.PayloadTypes.ToArray());
     }
@@ -297,9 +297,9 @@ a=rtpmap:111 opus/48000/2
             "m=audio 12228 RTP/AVP 0 101\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:101 telephone-event/8000\r\n" +
             "a=fmtp:101 0-16\r\na=silenceSupp:off - - - -\r\na=ptime:20\r\na=sendrecv";
         SdpMediaSection offer = ParseAudio(Offer);
-        SdpAudioOfferOptions local = Local([Pcmu, Pcma, TelephoneEvent(101, 8000)], [Fmtp(101, "0-15")]) with { Mid = null, SingleCodec = true, Port = 30000 };
+        SdpMediaOfferOptions local = Local([Pcmu, Pcma, TelephoneEvent(101, 8000)], [Fmtp(101, "0-15")]) with { Mid = null, Port = 30000 };
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, local, "RTP/AVP", out SdpMediaSection answer));
+        Assert.True(Answer(offer, local, "RTP/AVP", out SdpMediaSection answer, new SdpAnswerPolicy { SingleCodec = true }));
 
         Assert.Equal([0, 101], answer.PayloadTypes.ToArray());
         Assert.Equal("0-15", FmtpOf(answer, 101));
@@ -327,11 +327,11 @@ a=inactive
         SdpMediaSection offer = ParseAudio(Offer);
         var g723 = new SdpRtpMap { PayloadType = 4, EncodingName = "G723", ClockRate = 8000 };
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, Local([Pcmu, g723]) with { Port = 54344 }, "RTP/AVP", out SdpMediaSection answer));
+        Assert.True(Answer(offer, Local([Pcmu, g723]) with { Port = 54344 }, "RTP/AVP", out SdpMediaSection answer));
         Assert.Equal([0, 4], answer.PayloadTypes.ToArray());
         Assert.Equal(SdpMediaDirection.Inactive, answer.Direction);
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, Local([Pcmu, g723]) with { SingleCodec = true }, "RTP/AVP", out SdpMediaSection single));
+        Assert.True(Answer(offer, Local([Pcmu, g723]), "RTP/AVP", out SdpMediaSection single, new SdpAnswerPolicy { SingleCodec = true }));
         Assert.Equal([0], single.PayloadTypes.ToArray());
     }
 
@@ -357,11 +357,11 @@ a=rtpmap:32 MPV/90000
         SdpMediaSection audio = description.MediaSections.Span[0];
         SdpMediaSection video = description.MediaSections.Span[1];
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(audio, Local([Pcmu, Pcma]) with { SingleCodec = true, Port = 49174 }, "RTP/AVP", out SdpMediaSection answer));
+        Assert.True(Answer(audio, Local([Pcmu, Pcma]) with { Port = 49174 }, "RTP/AVP", out SdpMediaSection answer, new SdpAnswerPolicy { SingleCodec = true }));
         Assert.Equal([0], answer.PayloadTypes.ToArray());
         Assert.Equal(49174, answer.Port);
-        Assert.False(SdpAudioNegotiation.TryAnswer(video, Local([Pcmu]), "RTP/AVP", out _));
-        SdpMediaSection rejected = SdpAudioNegotiation.CreateRejected(video);
+        Assert.False(Answer(video, Local([Pcmu]), "RTP/AVP", out _));
+        SdpMediaSection rejected = SdpMediaNegotiator.CreateRejected(video);
         Assert.Equal(0, rejected.Port);
         Assert.Equal([31, 32], rejected.PayloadTypes.ToArray());
     }
@@ -371,7 +371,7 @@ a=rtpmap:32 MPV/90000
     {
         SdpMediaSection offer = ParseAudio(AsteriskStyleOffer("0 13 101"));
 
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, Local([Pcmu, TelephoneEvent(101, 8000), Cn8000]), "RTP/AVP", out SdpMediaSection answer));
+        Assert.True(Answer(offer, Local([Pcmu, TelephoneEvent(101, 8000), Cn8000]), "RTP/AVP", out SdpMediaSection answer));
 
         Assert.Equal([0, 101, 13], answer.PayloadTypes.ToArray());
     }
@@ -406,15 +406,21 @@ a=rtpmap:32 MPV/90000
         return description.MediaSections.Span[0];
     }
 
-    private static SdpAudioOfferOptions Local(SdpRtpMap[] maps, SdpFmtp[]? fmtps = null)
+    private static SdpMediaOfferOptions Local(SdpRtpMap[] maps, SdpFmtp[]? fmtps = null)
     {
-        return new SdpAudioOfferOptions
+        return new SdpMediaOfferOptions
         {
-            PayloadTypes = maps.Select(static map => map.PayloadType).ToArray(),
-            RtpMaps = maps,
-            Fmtps = fmtps ?? []
+            Kind = SdpMediaKind.Audio,
+            Formats = maps.Select(map => new SdpMediaFormat
+            {
+                RtpMap = map,
+                Fmtp = (fmtps ?? []).FirstOrDefault(fmtp => fmtp.PayloadType == map.PayloadType).Parameters
+            }).ToArray()
         };
     }
+
+    private static bool Answer(in SdpMediaSection offer, SdpMediaOfferOptions local, string protocol, out SdpMediaSection answer, SdpAnswerPolicy? policy = null) =>
+        SdpMediaNegotiator.TryAnswer(offer, local, protocol, policy ?? SdpAnswerPolicy.Default, AudioSdpFormatRules.Default, out answer);
 
     private static SdpRtpMap TelephoneEvent(byte payloadType, int clockRate)
     {

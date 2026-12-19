@@ -3,12 +3,12 @@
 using System.Globalization;
 using System.Text;
 
-namespace HPD.Media.Sdp;
+namespace HPD.Media.Rtp.Audio.Sdp;
 
 /// <summary>
 /// The RFC 4733 event list of a telephone-event fmtp (<c>0-15,66,70-72</c>), as a 256-bit set. Used by
-/// the answer rules to intersect offered and local events; SDP keeps no dependency on the RTP payload
-/// packages, so this is a private copy of the fmtp grammar (RFC 4733 section 7.1.1).
+/// the telephone-event answer rule to intersect offered and local events; it is a private copy of the fmtp
+/// grammar (RFC 4733 section 7.1.1), so the SDP package needs no RTP payload package.
 /// </summary>
 internal readonly struct TelephoneEventSet : IEquatable<TelephoneEventSet>
 {

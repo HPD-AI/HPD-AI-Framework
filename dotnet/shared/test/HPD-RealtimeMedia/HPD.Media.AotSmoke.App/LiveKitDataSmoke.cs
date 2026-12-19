@@ -9,6 +9,7 @@ using HPD.Media.LiveKit;
 using HPD.Media.LiveKit.Protocol;
 using HPD.Media.LiveKit.Tests.Fakes;
 using HPD.Media.Sctp;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
 using HPD.Media.Transport;
@@ -85,10 +86,14 @@ internal static class LiveKitDataSmoke
     {
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Srtp = new SmokeSrtp(),
-        Audio = new SdpAudioOfferOptions
+        FormatRules = AudioSdpFormatRules.Default,
+        Audio = new SdpMediaOfferOptions
         {
-            PayloadTypes = new byte[] { 111 },
-            RtpMaps = new[] { new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 } }
+            Kind = SdpMediaKind.Audio,
+            Formats = new[]
+            {
+                new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 } }
+            }
         },
         BindAddress = IPAddress.Loopback,
         EnableDataChannelSection = data

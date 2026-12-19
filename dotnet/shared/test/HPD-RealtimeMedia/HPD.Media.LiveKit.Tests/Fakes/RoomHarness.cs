@@ -6,6 +6,7 @@ using System.Threading.Channels;
 using HPD.Media.Dtls.BouncyCastle;
 using HPD.Media.LiveKit.Protocol;
 using HPD.Media.Sctp;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
 using HPD.Media.Transport;
@@ -23,15 +24,14 @@ internal sealed class RoomHarness : IAsyncDisposable
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
 
-    public static readonly SdpAudioOfferOptions Opus = new()
+    public static readonly SdpMediaOfferOptions Opus = new()
     {
-        PayloadTypes = new byte[] { 111, 0 },
-        RtpMaps = new[]
+        Kind = SdpMediaKind.Audio,
+        Formats = new[]
         {
-            new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
-            new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
-        },
-        Fmtps = new[] { new SdpFmtp { PayloadType = 111, Parameters = "minptime=10;useinbandfec=1" } }
+            new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 }, Fmtp = "minptime=10;useinbandfec=1" },
+            new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
+        }
     };
 
     private readonly Channel<LiveKitRoomEvent> events = Channel.CreateUnbounded<LiveKitRoomEvent>();
@@ -73,6 +73,7 @@ internal sealed class RoomHarness : IAsyncDisposable
     {
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Srtp = new SrtpProvider(),
+        FormatRules = AudioSdpFormatRules.Default,
         Audio = Opus,
         BindAddress = IPAddress.Loopback,
         EnableDataChannelSection = data

@@ -934,7 +934,10 @@ public static class WebRtcSdpNegotiation
 public sealed class WebRtcDescriptionOptions
 {
     /// <summary>Gets the local audio: codecs, direction, and header extensions.</summary>
-    public required SdpAudioOfferOptions Audio { get; init; }
+    public required SdpMediaOfferOptions Audio { get; init; }
+
+    /// <summary>Gets the rules of the offered and accepted formats (<see cref="SdpMediaNegotiator.TryAnswer"/>).</summary>
+    public required SdpFormatRules FormatRules { get; init; }
 
     /// <summary>Gets the SDP origin value.</summary>
     public string Origin { get; init; } = "- 0 0 IN IP4 127.0.0.1";
@@ -974,7 +977,7 @@ public sealed class WebRtcDescriptionOptions
 }
 
 /// <summary>
-/// Writes local WebRTC SDP offers and answers: the WebRTC profile over <see cref="SdpAudioNegotiation"/>.
+/// Writes local WebRTC SDP offers and answers: the WebRTC profile over <see cref="SdpMediaNegotiator"/>.
 /// </summary>
 public static class WebRtcSessionDescriptionBuilder
 {
@@ -994,6 +997,7 @@ public static class WebRtcSessionDescriptionBuilder
         description = default;
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Audio);
+        ArgumentNullException.ThrowIfNull(options.FormatRules);
         ArgumentNullException.ThrowIfNull(writer);
 
         // WebRTC bundles by mid (RFC 8829 section 5.2.1), so the offered audio must carry one.
@@ -1003,7 +1007,7 @@ public static class WebRtcSessionDescriptionBuilder
             return false;
         }
 
-        SdpMediaSection offered = SdpAudioNegotiation.CreateOffer(options.Audio, options.Protocol);
+        SdpMediaSection offered = SdpMediaNegotiator.CreateOffer(options.Audio, options.Protocol);
         if (!TryAddProfile(options, offered, options.Setup, out SdpMediaSection audio))
         {
             status = SdpStatus.InvalidSyntax;
@@ -1039,6 +1043,7 @@ public static class WebRtcSessionDescriptionBuilder
         description = default;
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Audio);
+        ArgumentNullException.ThrowIfNull(options.FormatRules);
         ArgumentNullException.ThrowIfNull(writer);
 
         if (remoteOffer.Description.Type != WebRtcSessionDescriptionType.Offer ||
@@ -1059,7 +1064,7 @@ public static class WebRtcSessionDescriptionBuilder
                 candidate.SdpMedia.Kind != SdpMediaKind.Audio ||
                 candidate.IsRejected ||
                 !TryResolveAnswerSetup(candidate.Setup, options.Setup, out WebRtcDtlsSetup setup) ||
-                !SdpAudioNegotiation.TryAnswer(candidate.SdpMedia, options.Audio, options.Protocol, out SdpMediaSection section))
+                !SdpMediaNegotiator.TryAnswer(candidate.SdpMedia, options.Audio, options.Protocol, SdpAnswerPolicy.Default, options.FormatRules, out SdpMediaSection section))
             {
                 continue;
             }
@@ -1086,7 +1091,7 @@ public static class WebRtcSessionDescriptionBuilder
         {
             sections[i] = i == audioIndex
                 ? audio
-                : SdpAudioNegotiation.CreateRejected(remoteMedia[i].SdpMedia);
+                : SdpMediaNegotiator.CreateRejected(remoteMedia[i].SdpMedia);
         }
 
         string[] bundleMids = audio.Mid is { } mid && ContainsMid(remoteOffer.Sdp.BundleMids.Span, mid)

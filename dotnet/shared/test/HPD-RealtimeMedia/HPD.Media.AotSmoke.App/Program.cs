@@ -1055,10 +1055,14 @@ static WebRtcPeerConnectionOptions SmokePeerConnectionOptions() => new()
 {
     Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
     Srtp = new SmokeSrtpProvider(),
-    Audio = new SdpAudioOfferOptions
+    FormatRules = AudioSdpFormatRules.Default,
+    Audio = new SdpMediaOfferOptions
     {
-        PayloadTypes = new byte[] { 0 },
-        RtpMaps = new[] { new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
+        Kind = SdpMediaKind.Audio,
+        Formats = new[]
+        {
+            new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
+        }
     },
     BindAddress = IPAddress.Loopback
 };
@@ -1668,13 +1672,13 @@ static RtpAudioSessionOptions SmokeSessionOptions(IDatagramPath path, IRtpKeying
 
 static RtpAudioMediaMap CreateSmokeMediaMap(RtpAudioCodec codec)
 {
-    var local = new SdpAudioOfferOptions
+    var local = new SdpMediaOfferOptions
     {
-        PayloadTypes = new byte[] { codec.RtpMap.PayloadType },
-        RtpMaps = new[] { codec.RtpMap }
+        Kind = SdpMediaKind.Audio,
+        Formats = new[] { new SdpMediaFormat { RtpMap = codec.RtpMap } }
     };
-    SdpMediaSection offer = SdpAudioNegotiation.CreateOffer(local, "RTP/AVP");
-    Require(SdpAudioNegotiation.TryAnswer(offer, local, "RTP/AVP", out SdpMediaSection answer), $"The {codec.RtpMap.EncodingName} audio offer was not answered.");
+    SdpMediaSection offer = SdpMediaNegotiator.CreateOffer(local, "RTP/AVP");
+    Require(SdpMediaNegotiator.TryAnswer(offer, local, "RTP/AVP", SdpAnswerPolicy.Default, AudioSdpFormatRules.Default, out SdpMediaSection answer), $"The {codec.RtpMap.EncodingName} audio offer was not answered.");
     Require(
         RtpAudioMediaMap.TryCreate(answer, offer, RtpAudioNegotiationRole.Answerer, answer.Direction, answer.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map) == RtpAudioMediaMapStatus.Success,
         $"The {codec.RtpMap.EncodingName} audio media map was not created.");
@@ -2007,41 +2011,10 @@ static WebRtcDescriptionOptions CreateSmokeAudioDescriptionOptions()
 {
     return new WebRtcDescriptionOptions
     {
-        Audio = new SdpAudioOfferOptions
+        FormatRules = AudioSdpFormatRules.Default,
+        Audio = new SdpMediaOfferOptions
         {
-            PayloadTypes = new byte[] { 111, 0 },
-            RtpMaps = new[]
-            {
-                new SdpRtpMap
-                {
-                    PayloadType = 111,
-                    EncodingName = "opus",
-                    ClockRate = 48000,
-                    ChannelCount = 2
-                },
-                new SdpRtpMap
-                {
-                    PayloadType = 0,
-                    EncodingName = "PCMU",
-                    ClockRate = 8000
-                }
-            },
-            Fmtps = new[]
-            {
-                new SdpFmtp
-                {
-                    PayloadType = 111,
-                    Parameters = "minptime=10;useinbandfec=1"
-                }
-            },
-            RtcpFeedback = new[]
-            {
-                new SdpRtcpFeedback
-                {
-                    PayloadType = 111,
-                    Type = "transport-cc"
-                }
-            },
+            Kind = SdpMediaKind.Audio,
             ExtMaps = new[]
             {
                 new SdpExtMap
@@ -2049,6 +2022,11 @@ static WebRtcDescriptionOptions CreateSmokeAudioDescriptionOptions()
                     Id = 1,
                     Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level"
                 }
+            },
+            Formats = new[]
+            {
+                new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 }, Fmtp = "minptime=10;useinbandfec=1", RtcpFeedback = new[] { new SdpRtcpFeedback { PayloadType = 111, Type = "transport-cc" } } },
+                new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
             }
         },
         LocalIceCredentials = new IceCredentials

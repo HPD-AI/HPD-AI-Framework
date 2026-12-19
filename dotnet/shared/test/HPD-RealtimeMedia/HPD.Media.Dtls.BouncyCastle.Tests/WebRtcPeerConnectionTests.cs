@@ -11,6 +11,7 @@ using HPD.Media.Rtcp;
 using HPD.Media.Rtcp.Feedback;
 using HPD.Media.Rtp;
 using HPD.Media.Rtp.Audio;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
 using HPD.Media.Tests.Shared;
@@ -32,21 +33,23 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
     private const int SampleRate = 48000;
 
-    private static readonly SdpAudioOfferOptions OpusAndPcmu = new()
+    private static readonly SdpMediaOfferOptions OpusAndPcmu = new()
     {
-        PayloadTypes = new byte[] { 111, 0 },
-        RtpMaps = new[]
+        Kind = SdpMediaKind.Audio,
+        Formats = new[]
         {
-            new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
-            new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
-        },
-        Fmtps = new[] { new SdpFmtp { PayloadType = 111, Parameters = "minptime=10;useinbandfec=1" } }
+            new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 }, Fmtp = "minptime=10;useinbandfec=1" },
+            new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
+        }
     };
 
-    private static readonly SdpAudioOfferOptions PcmuOnly = new()
+    private static readonly SdpMediaOfferOptions PcmuOnly = new()
     {
-        PayloadTypes = new byte[] { 0 },
-        RtpMaps = new[] { new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
+        Kind = SdpMediaKind.Audio,
+        Formats = new[]
+        {
+            new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
+        }
     };
 
     [OpusFact]
@@ -525,10 +528,11 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
 
     // ---- helpers ----
 
-    private static WebRtcPeerConnectionOptions Options(SdpAudioOfferOptions? audio = null) => new()
+    private static WebRtcPeerConnectionOptions Options(SdpMediaOfferOptions? audio = null) => new()
     {
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Srtp = new SrtpProvider(),
+        FormatRules = AudioSdpFormatRules.Default,
         Audio = audio ?? OpusAndPcmu,
         BindAddress = IPAddress.Loopback
     };

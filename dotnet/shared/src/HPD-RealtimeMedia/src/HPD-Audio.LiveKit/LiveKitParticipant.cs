@@ -121,26 +121,22 @@ internal static class LiveKitMedia
         [.. options.Codecs.Where(codec => IsOpus(codec) && codec.IsAvailable())];
 
     /// <summary>The audio the room's peer connection offers and accepts: the available Opus codecs, with in-band FEC.</summary>
-    public static SdpAudioOfferOptions OfferFormats(IReadOnlyList<RtpAudioCodec> opus)
+    public static SdpMediaOfferOptions OfferFormats(IReadOnlyList<RtpAudioCodec> opus)
     {
-        var payloadTypes = new byte[opus.Count];
-        var rtpMaps = new SdpRtpMap[opus.Count];
-        var fmtps = new List<SdpFmtp>();
+        var formats = new SdpMediaFormat[opus.Count];
         for (int i = 0; i < opus.Count; i++)
         {
             RtpAudioCodec codec = opus[i];
-            payloadTypes[i] = codec.RtpMap.PayloadType;
-            rtpMaps[i] = codec.RtpMap;
             string parameters = codec.FmtpParameters ?? "minptime=10;useinbandfec=1";
             if (!parameters.Contains("useinbandfec", StringComparison.OrdinalIgnoreCase))
             {
                 parameters += ";useinbandfec=1";
             }
 
-            fmtps.Add(new SdpFmtp { PayloadType = codec.RtpMap.PayloadType, Parameters = parameters });
+            formats[i] = new SdpMediaFormat { RtpMap = codec.RtpMap, Fmtp = parameters };
         }
 
-        return new SdpAudioOfferOptions { PayloadTypes = payloadTypes, RtpMaps = rtpMaps, Fmtps = fmtps.ToArray() };
+        return new SdpMediaOfferOptions { Kind = SdpMediaKind.Audio, Formats = formats };
     }
 
     /// <summary>The call id of a participant's call: <c>lk:{room}:{identity}</c>, stable across their rejoins and this side's.</summary>

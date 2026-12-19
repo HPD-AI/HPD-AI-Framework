@@ -4,6 +4,7 @@ using System.Net;
 using System.Text;
 using HPD.Media.Dtls.BouncyCastle;
 using HPD.Media.Sctp;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.WebRTC;
 
@@ -91,10 +92,14 @@ internal static class SctpSmoke
     {
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Srtp = new SmokeSrtpProvider(),
-        Audio = new SdpAudioOfferOptions
+        FormatRules = AudioSdpFormatRules.Default,
+        Audio = new SdpMediaOfferOptions
         {
-            PayloadTypes = new byte[] { 0 },
-            RtpMaps = new[] { new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
+            Kind = SdpMediaKind.Audio,
+            Formats = new[]
+            {
+                new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
+            }
         },
         BindAddress = IPAddress.Loopback,
         EnableDataChannelSection = true

@@ -1,6 +1,7 @@
 using System.Net;
 using HPD.Audio.Calls;
 using HPD.Media.LiveKit;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.WebRTC;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -351,6 +352,7 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
                     Dtls = calls.Dtls,
                     Srtp = LiveKitMedia.SrtpProtectors.Instance,
                     Audio = LiveKitMedia.OfferFormats(opus),
+                    FormatRules = AudioSdpFormatRules.Default,
                     Certificate = calls.Certificate,
                     SrtpProfiles = calls.SrtpProfiles,
                     BindAddress = calls.BindAddress,

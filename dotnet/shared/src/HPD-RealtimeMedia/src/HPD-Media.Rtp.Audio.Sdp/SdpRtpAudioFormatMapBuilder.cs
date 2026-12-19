@@ -246,7 +246,7 @@ public static class SdpRtpAudioFormatMapBuilder
         }
 
         return !declared &&
-            SdpAudioNegotiation.TryResolveRtpMap(ReadOnlySpan<SdpRtpMap>.Empty, payloadType, out resolved) &&
+            SdpMediaNegotiator.TryResolveRtpMap(ReadOnlySpan<SdpRtpMap>.Empty, payloadType, AudioSdpFormatRules.Default, out resolved) &&
             TryMapAuxiliary(resolved.EncodingName, out kind);
     }
 
@@ -319,7 +319,7 @@ public static class SdpRtpAudioFormatMapBuilder
             return RtpMapResolution.Resolved;
         }
 
-        if (!declared && SdpAudioNegotiation.TryResolveRtpMap(ReadOnlySpan<SdpRtpMap>.Empty, payloadType, out resolved))
+        if (!declared && SdpMediaNegotiator.TryResolveRtpMap(ReadOnlySpan<SdpRtpMap>.Empty, payloadType, AudioSdpFormatRules.Default, out resolved))
         {
             return RtpMapResolution.Resolved;
         }
