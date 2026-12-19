@@ -1029,6 +1029,9 @@ window_ops:
 # Events. They drive wait/settle; they are never a source of data.
 # ---------------------------------------------------------------------------
 events:
+  settle:
+    quiet_ms: 400        # a change after the input, then this long with no further change (HCU)
+    backlog_limit: 2000  # more queued signals than this: mark every app dirty instead of trusting a partial count
   rules:
     - >
       An event is a dirty bit, not data: it means "something in this app may have

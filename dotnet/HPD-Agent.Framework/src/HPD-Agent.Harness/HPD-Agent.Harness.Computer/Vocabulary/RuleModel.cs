@@ -180,3 +180,25 @@ public enum PropertySourceKind
 /// <param name="Decode">A named decoder (<c>heading_level</c>).</param>
 /// <param name="Count">The attribute is an array and the property is its length.</param>
 public sealed record PropertySource(Property Property, AccessibilityPlatform Platform, PropertySourceKind Kind, IReadOnlyList<string> Members, string? Key, NativeCondition? Gate, string? Decode, bool Count, bool Unproven);
+
+/// <summary>How a backend hears a native event.</summary>
+public enum EventMechanism
+{
+    /// <summary>A UIA automation event (UIA_{name}EventId).</summary>
+    UiaEvent,
+
+    /// <summary>UIA AutomationPropertyChanged for one property (UIA_{name}PropertyId).</summary>
+    UiaPropertyChanged,
+
+    /// <summary>A Win32 WinEvent hook (EVENT_SYSTEM_*).</summary>
+    WinEvent,
+
+    /// <summary>An AT-SPI D-Bus event signal (<c>Object:StateChanged</c> = interface org.a11y.atspi.Event.Object, member StateChanged).</summary>
+    AtspiSignal,
+
+    /// <summary>An AX notification.</summary>
+    AxNotification,
+}
+
+/// <summary>The native events that signal one canonical event kind on one OS, from the spec.</summary>
+public sealed record NativeEventSource(EventKind Kind, AccessibilityPlatform Platform, EventMechanism Mechanism, IReadOnlyList<string> Names, bool Unproven);

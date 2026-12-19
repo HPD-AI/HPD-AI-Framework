@@ -36,7 +36,7 @@ public sealed class UiaElement : LiveElement
 /// bounded by the caller's <see cref="Deadline"/> and by UIA's own timeouts.
 /// </summary>
 [SupportedOSPlatform("windows10.0")]
-public sealed class UiaBackend : IAccessibilityBackend
+public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEvents
 {
 
     // LegacyIAccessibleState bits (oleacc STATE_SYSTEM_*), used by the spec's hand-written hooks.

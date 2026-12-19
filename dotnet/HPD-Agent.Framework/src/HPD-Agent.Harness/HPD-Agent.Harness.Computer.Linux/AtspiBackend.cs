@@ -26,7 +26,7 @@ public sealed class AtspiElement : LiveElement
 /// actions follow the generated AT-SPI route ladders and are verified by reading
 /// state back. Every call is bounded by the caller's <see cref="Deadline"/>.
 /// </summary>
-public sealed class AtspiBackend : IAccessibilityBackend
+public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibilityEvents
 {
     private const string RegistryBus = "org.a11y.atspi.Registry";
     private const string RootPath = "/org/a11y/atspi/accessible/root";

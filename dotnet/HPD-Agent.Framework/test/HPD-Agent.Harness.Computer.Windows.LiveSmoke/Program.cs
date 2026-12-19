@@ -123,7 +123,18 @@ internal static class Smoke
             var withProps = await backend.ReadTreeAsync(window.Id, new TreeQuery(Properties: new HashSet<Property> { Property.NativeId, Property.Level }), Deadline.After(TimeSpan.FromSeconds(30)));
             Check(withProps.Nodes.Count == tree.Nodes.Count && withProps.Nodes.All(n => n.Properties.Count == 2), "tree walk reads requested properties for every node", $"{withProps.Nodes.Count} nodes");
 
+            // ---- events: dirty bits from the generated event table, and the settle wait
+            await using var changes = await backend.SubscribeAsync(window.Id, new HashSet<EventKind> { EventKind.PropertyChanged, EventKind.StructureChanged, EventKind.FocusChanged }, Deadline.After(TimeSpan.FromSeconds(5)));
+            Check(changes.Listening.Contains(EventKind.PropertyChanged), "subscribed to property changes", string.Join(",", changes.Listening));
+            var idle = await changes.Feed.SettleAsync(DateTimeOffset.UtcNow, Deadline.After(TimeSpan.FromSeconds(1)));
+            Check(idle == SettleResult.NoChange, "no input: no change", $"{idle}, {changes.Feed.Count} signal(s)");
+            changes.Feed.Drain(out _);
+            var beforeToggle = DateTimeOffset.UtcNow;
             Expect(await Do("Fixture checkbox", AccessibleAction.Toggle), ActionEffect.Confirmed, "toggle checkbox (checked -> unchecked)");
+            var settled = await changes.Feed.SettleAsync(beforeToggle, Deadline.After(TimeSpan.FromSeconds(5)));
+            var heard = changes.Feed.Drain(out var overflowed);
+            Check(settled == SettleResult.Settled && heard.Any(h => h.Kind == EventKind.PropertyChanged) && !overflowed, "a toggle is heard and then settles",
+                $"{settled}; {string.Join(", ", heard.Select(h => h.Native).Distinct())}");
             Expect(await Do("Fixture checkbox", AccessibleAction.Check), ActionEffect.Confirmed, "check checkbox (toggles back on)");
             var again = await Do("Fixture checkbox", AccessibleAction.Check);
             Check(again.Effect == ActionEffect.Confirmed && again.Delivery == Delivery.NotDelivered, "check an already-checked checkbox sends nothing", again.Evidence.FirstOrDefault()?.Detail);

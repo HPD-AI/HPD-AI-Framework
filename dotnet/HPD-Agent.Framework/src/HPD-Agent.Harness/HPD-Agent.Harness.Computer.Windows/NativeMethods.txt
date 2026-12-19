@@ -38,3 +38,9 @@ SafeArrayGetLBound
 SafeArrayGetUBound
 SafeArrayAccessData
 SafeArrayUnaccessData
+IUIAutomationEventHandler
+IUIAutomationFocusChangedEventHandler
+IUIAutomationPropertyChangedEventHandler
+IUIAutomationStructureChangedEventHandler
+UIA_EVENT_ID
+StructureChangeType

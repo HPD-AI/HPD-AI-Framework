@@ -40,6 +40,7 @@ internal sealed class Generator(string schemaDir, string header)
             ["PropertyVocabulary.g.cs"] = PropertyVocabulary(properties),
             ["NativePropertySources.g.cs"] = PropertySources(properties),
             ["NativeReferences.g.cs"] = NativeReferences(roles, states, actions, properties),
+            ["EventVocabulary.g.cs"] = EventVocabulary(),
             ["AtspiNumbers.g.cs"] = AtspiNumbers(),
             ["UiaEnums.g.cs"] = UiaEnums(roles),
             ["PhysicalVocabulary.g.cs"] = PhysicalVocabulary(keys, modifiers),
@@ -243,6 +244,64 @@ internal sealed class Generator(string schemaDir, string header)
             b.Append("        AccessibleAction.").Append(Pascal(action)).Append(" => All[").Append(i++.ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine("],");
         }
         b.AppendLine("        _ => null,\n    };\n}");
+        return b.ToString();
+    }
+
+    // ---------------------------------------------------------------- events
+
+    private string EventVocabulary()
+    {
+        var events = _a11y.Map("events")!;
+        var kinds = events.Map("kinds")!.Entries().ToList();
+        var settle = events.Map("settle") ?? throw new InvalidOperationException("events.settle is required.");
+        int Positive(string key) => int.TryParse(settle.Str(key), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n) && n > 0
+            ? n : throw new InvalidOperationException($"events.settle.{key}: a positive integer is required.");
+
+        var b = Begin(PublicNs);
+        b.AppendLine("/// <summary>Canonical change signals. An event is a dirty bit, never data: re-read on it (spec events.rules).</summary>");
+        b.AppendLine("public enum EventKind\n{");
+        foreach (var (k, v) in kinds)
+            b.Append("    /// <summary><c>").Append(k).Append("</c>").Append(v.Str("note") is { } n ? ": " + Xml(n) : "").AppendLine("</summary>").Append("    ").Append(Pascal(k)).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("public static partial class EventInfo\n{");
+        b.AppendLine("    public static readonly EventKind[] All = [" + string.Join(", ", kinds.Select(k => "EventKind." + Pascal(k.Key))) + "];\n");
+        b.AppendLine("    public static string Token(EventKind kind) => kind switch\n    {");
+        foreach (var (k, _) in kinds) b.Append("        EventKind.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
+        b.AppendLine("        _ => kind.ToString(),\n    };\n");
+        b.AppendLine("    /// <summary>Settled = a change after the input, then this long with no further change (spec events.settle.quiet_ms).</summary>");
+        b.Append("    public static readonly TimeSpan SettleQuiet = TimeSpan.FromMilliseconds(").Append(Positive("quiet_ms")).AppendLine(");\n");
+        b.AppendLine("    /// <summary>More queued signals than this: every app is marked dirty instead of trusting a partial count (spec events.settle.backlog_limit).</summary>");
+        b.Append("    public static readonly int BacklogLimit = ").Append(Positive("backlog_limit")).AppendLine(";\n");
+        b.AppendLine("    /// <summary>The native events behind each kind, per OS.</summary>");
+        b.AppendLine("    public static IEnumerable<NativeEventSource> Sources(AccessibilityPlatform platform, EventKind kind) =>");
+        b.AppendLine("        NativeEventSources.All.Where(s => s.Platform == platform && s.Kind == kind);\n}");
+        b.AppendLine();
+        return b.ToString() + NativeEventTable(kinds);
+    }
+
+    private static string NativeEventTable(List<(string Key, YamlNode Value)> kinds)
+    {
+        var b = new System.Text.StringBuilder();
+        b.AppendLine("/// <summary>Per-OS native events of each canonical kind.</summary>");
+        b.AppendLine("public static class NativeEventSources\n{");
+        b.AppendLine("    public static readonly NativeEventSource[] All =\n    [");
+        for (var i = 0; i < AxOs.Length; i++)
+            foreach (var (k, v) in kinds)
+            {
+                if (v.Get(AxOs[i]) is not YamlMappingNode blk) throw new InvalidOperationException($"events.kinds.{k}.{AxOs[i]}: missing.");
+                var (mech, names) = AxOs[i] switch
+                {
+                    "uia" when blk.Str("property") is { } prop => ("UiaPropertyChanged", new List<string> { prop }),
+                    "uia" when blk.Str("win32") is not null => ("WinEvent", new List<string> { blk.Str("event") ?? throw new InvalidOperationException($"events.kinds.{k}.uia: win32 needs event.") }),
+                    "uia" => ("UiaEvent", Yaml.Strings(blk.Get("uia_event"))),
+                    "atspi" => ("AtspiSignal", Yaml.Strings(blk.Get("atspi_event"))),
+                    _ => ("AxNotification", Yaml.Strings(blk.Get("ax_notification"))),
+                };
+                if (names.Count == 0) throw new InvalidOperationException($"events.kinds.{k}.{AxOs[i]}: no native event.");
+                b.Append("        new(EventKind.").Append(Pascal(k)).Append(", AccessibilityPlatform.").Append(PlatformName[i]).Append(", EventMechanism.").Append(mech)
+                 .Append(", ").Append(Arr(names)).Append(", ").Append(blk.Flag("verify") ? "true" : "false").AppendLine("),");
+            }
+        b.AppendLine("    ];\n}");
         return b.ToString();
     }
 

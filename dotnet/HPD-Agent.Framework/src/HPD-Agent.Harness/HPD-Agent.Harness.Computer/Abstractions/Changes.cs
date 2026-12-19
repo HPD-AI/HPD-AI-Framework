@@ -1,0 +1,124 @@
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer;
+
+/// <summary>
+/// One change signal: "something in this app may have changed, re-read". It carries no value
+/// from the event payload, on purpose (spec events.rules; HCU ui_events.py).
+/// </summary>
+/// <param name="Native">The native event, for diagnostics (<c>Object:StateChanged</c>, <c>StructureChanged</c>).</param>
+public sealed record ChangeSignal(EventKind Kind, int? ProcessId, string Native, DateTimeOffset At);
+
+/// <summary>How a wait for the UI to settle ended.</summary>
+public enum SettleResult
+{
+    /// <summary>A change after the input, then <see cref="EventInfo.SettleQuiet"/> with no further change.</summary>
+    Settled,
+
+    /// <summary>Nothing changed before the deadline. Not proof that nothing happened: some apps emit no events.</summary>
+    NoChange,
+
+    /// <summary>Changes kept coming until the deadline.</summary>
+    StillChanging,
+}
+
+/// <summary>
+/// The signals one subscription has heard. Thread-safe: backends publish from their event
+/// threads, the agent drains and waits. When more than <see cref="EventInfo.BacklogLimit"/>
+/// signals are queued, the feed stops queueing and reports <see cref="Overflowed"/>: every app
+/// is then dirty (spec events.settle.backlog_limit).
+/// </summary>
+public sealed class ChangeFeed
+{
+    private readonly object _gate = new();
+    private readonly List<ChangeSignal> _queue = [];
+    private readonly int _limit;
+    private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public ChangeFeed(int? backlogLimit = null) => _limit = backlogLimit ?? EventInfo.BacklogLimit;
+
+    /// <summary>True when signals were dropped: treat every app as changed.</summary>
+    public bool Overflowed { get; private set; }
+
+    /// <summary>When the last signal arrived, or null.</summary>
+    public DateTimeOffset? LastChange { get; private set; }
+
+    /// <summary>Total signals heard (including dropped ones).</summary>
+    public long Count { get; private set; }
+
+    public void Publish(ChangeSignal signal)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+        TaskCompletionSource wake;
+        lock (_gate)
+        {
+            Count++;
+            LastChange = signal.At;
+            if (_queue.Count < _limit) _queue.Add(signal);
+            else Overflowed = true;
+            wake = _changed;
+            _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        wake.TrySetResult();
+    }
+
+    /// <summary>Takes the queued signals and clears the overflow mark. <paramref name="overflowed"/>: some were dropped.</summary>
+    public IReadOnlyList<ChangeSignal> Drain(out bool overflowed)
+    {
+        lock (_gate)
+        {
+            var taken = _queue.ToArray();
+            _queue.Clear();
+            overflowed = Overflowed;
+            Overflowed = false;
+            return taken;
+        }
+    }
+
+    /// <summary>
+    /// Waits for a change after <paramref name="since"/> and then <paramref name="quiet"/> without one
+    /// (default <see cref="EventInfo.SettleQuiet"/>). A repaint or a signal is never proof of readiness;
+    /// this only ends a wait early (spec events.rules).
+    /// </summary>
+    public async Task<SettleResult> SettleAsync(DateTimeOffset since, Deadline deadline, TimeSpan? quiet = null, CancellationToken cancellationToken = default)
+    {
+        var q = quiet ?? EventInfo.SettleQuiet;
+        while (true)
+        {
+            Task next;
+            DateTimeOffset? last;
+            lock (_gate) { next = _changed.Task; last = LastChange; }
+            var now = DateTimeOffset.UtcNow;
+            if (last is { } l && l >= since)
+            {
+                var quietFor = now - l;
+                if (quietFor >= q) return SettleResult.Settled;
+                if (deadline.Expired) return SettleResult.StillChanging;
+                var wait = q - quietFor < deadline.Remaining ? q - quietFor : deadline.Remaining;
+                await Task.WhenAny(next, Task.Delay(wait, cancellationToken)).ConfigureAwait(false);
+            }
+            else
+            {
+                if (deadline.Expired) return SettleResult.NoChange;
+                await Task.WhenAny(next, Task.Delay(deadline.Remaining, cancellationToken)).ConfigureAwait(false);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+    }
+}
+
+/// <summary>A live subscription to change signals. Dispose to stop listening.</summary>
+public interface IChangeSubscription : IAsyncDisposable
+{
+    ChangeFeed Feed { get; }
+
+    /// <summary>The kinds this backend can actually hear on this OS; others were asked for but are not delivered.</summary>
+    IReadOnlySet<EventKind> Listening { get; }
+}
+
+/// <summary>Change signals from the accessibility layer of one OS, mapped through the generated event table.</summary>
+public interface IAccessibilityEvents
+{
+    /// <summary>Starts listening for <paramref name="kinds"/>, for one window's app or (null) every app.</summary>
+    ValueTask<IChangeSubscription> SubscribeAsync(WindowId? window, IReadOnlySet<EventKind> kinds, Deadline deadline, CancellationToken cancellationToken = default);
+}
