@@ -202,7 +202,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
                 foreach (var i in FixtureSpec.Inputs.Where(i => Here(i.On)))
                 {
                     var d = Deadline.After(TimeSpan.FromSeconds(20));
-                    var headed = InputRouteCatalog.Allowed("headed");
+                    var headed = InputRouteCatalog.Allowed(i.Policy);
                     Outcome o;
                     string got;
                     switch (i.Check)
@@ -217,11 +217,12 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
                             o = await input.SendAsync(Chord(i.Arg), window.Id, headed, d);
                             await Task.Delay(300);
                             var after = (await backend.ReadPropertiesAsync(entryLive.Value!, [Property.Value], d))[Property.Value];
-                            got = before.IsKnown && after.IsKnown && before.Value!.Length > 0 && after.Value == before.Value[..^1] ? "removes_last" : $"{Token(o)}: {before} -> {after}";
+                            got = o.Delivery == Delivery.NotDelivered ? Token(o)
+                                : before.IsKnown && after.IsKnown && before.Value!.Length > 0 && after.Value == before.Value[..^1] ? "removes_last" : $"{Token(o)}: {before} -> {after}";
                             break;
                         }
                         default:
-                            o = await input.SendAsync(Chord(i.Arg), window.Id, i.Check == InputCheck.Headless ? InputRouteCatalog.Allowed("headless") : headed, d);
+                            o = await input.SendAsync(Chord(i.Arg), window.Id, headed, d);
                             got = Token(o);
                             break;
                     }
@@ -233,27 +234,26 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
         // ---- pointer: capture, plan a click on the checkbox from its bounds, click, read the state back
         if (input is not null && capture is not null)
         {
-            var d = Deadline.After(TimeSpan.FromSeconds(30));
-            var headed = InputRouteCatalog.Allowed("headed");
-            var stale = await input.SendAsync(new ClickInput(new ScreenPoint(1, 1, "cap-0")), window.Id, headed, d);
+            var d0 = Deadline.After(TimeSpan.FromSeconds(30));
+            var stale = await input.SendAsync(new ClickInput(new ScreenPoint(1, 1, "cap-0")), window.Id, InputRouteCatalog.Allowed("headed"), d0);
             Check(stale.Refusal == RefusalCode.LayoutChanged, "a click on an unknown capture is refused", $"{Token(stale)}: {stale.Hint}");
-            _tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), d);
-            var box = _tree.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox);
-            var shot = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window.Id), TimeSpan.FromSeconds(1), d);
-            if (box is null || !box.Bounds.IsKnown || !shot.IsKnown) Check(false, "click the checkbox through a capture", $"box {box?.Bounds}, capture {shot}");
-            else
+            foreach (var ps in FixtureSpec.Pointers.Where(p => Here(p.On)))
             {
+                var d = Deadline.After(TimeSpan.FromSeconds(30));
+                _tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), d);
+                var box = _tree.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox);
+                var shot = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window.Id), TimeSpan.FromSeconds(1), d);
+                if (box is null || !box.Bounds.IsKnown || !shot.IsKnown) { Check(false, ps.What, $"box {box?.Bounds}, capture {shot}"); continue; }
                 var was = box.States.Present.Contains(State.Checked);
                 var b = box.Bounds.Value;
                 // A checkbox toggles from its box or its label: aim a little inside the left edge, at mid height.
                 var (u, v) = CaptureLedger.ToImage(shot.Value!, b.X + Math.Min(8, b.Width / 2), b.Y + b.Height / 2);
-                var click = await input.SendAsync(new ClickInput(new ScreenPoint(Math.Floor(u), Math.Floor(v), shot.Value!.CaptureId)), window.Id, headed, d);
+                var click = await input.SendAsync(new ClickInput(new ScreenPoint(Math.Floor(u), Math.Floor(v), shot.Value!.CaptureId)), window.Id, InputRouteCatalog.Allowed(ps.Policy), d);
                 await Task.Delay(400);
                 _tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), d);
-                var after = _tree.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox);
-                var now = after?.States.Present.Contains(State.Checked);
-                Check(click.Delivery != Delivery.NotDelivered && now == !was, "click the checkbox through a capture: the state flips",
-                    $"{click.Effect} via {click.Route}: {click.Hint}; checked {was} -> {now}");
+                var now = _tree.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox)?.States.Present.Contains(State.Checked);
+                var got = click.Delivery == Delivery.NotDelivered ? Token(click) : now == !was ? "flips" : $"no flip ({was} -> {now})";
+                Check(got == ps.Expect, ps.What, $"{got}; {click.Effect} via {click.Route}: {click.Hint}");
             }
         }
 

@@ -49,6 +49,39 @@ public static class InputPlanner
             : new(null, RefusalCode.BackgroundUnavailable, $"none of {string.Join(", ", ladder)} is available in this session");
     }
 
+    /// <summary>
+    /// Runs a request down the ladder: background rungs first, then foreground ones, each only if the session offers
+    /// it and the policy allows its effects. <paramref name="attempt"/> runs one rung; a rung whose requirements do not
+    /// hold answers <see cref="Skip"/> and the next is tried. When none applies the request is refused: policy_denied
+    /// when a rung needed an effect the policy does not allow, else background_unavailable; the hint names every reason.
+    /// </summary>
+    public static async ValueTask<Outcome> RunAsync(string platform, InputKind kind, Effect allowed, IReadOnlyCollection<InputRoute> available,
+        Func<InputRoute, ValueTask<Outcome>> attempt)
+    {
+        ArgumentNullException.ThrowIfNull(available);
+        ArgumentNullException.ThrowIfNull(attempt);
+        var token = kind.ToString().ToLowerInvariant();
+        var ladder = InputRouteCatalog.Ladder(platform, token + "_background").Concat(InputRouteCatalog.Ladder(platform, token)).Distinct().ToList();
+        if (ladder.Count == 0) return Outcome.Refused(RefusalCode.ActionUnsupported, $"{platform}.{token}", $"no {token} routes on {platform}");
+        var reasons = new List<string>();
+        var denied = false;
+        foreach (var id in ladder)
+        {
+            if (available.FirstOrDefault(r => r.Id == id) is not { } route) { reasons.Add($"{id}: not available here"); continue; }
+            if ((route.Effects & ~allowed) != 0) { denied = true; reasons.Add($"{id}: needs {route.Effects & ~allowed}"); continue; }
+            var o = await attempt(route).ConfigureAwait(false);
+            if (o.Refusal == RefusalCode.BackgroundUnavailable && o.Route == SkipRoute) { reasons.Add($"{id}: {o.Hint}"); continue; }
+            return o;
+        }
+        var hint = $"allowed: {allowed}; " + string.Join("; ", reasons);
+        return denied ? Outcome.Refused(RefusalCode.PolicyDenied, $"{platform}.{token}", hint) : Outcome.Refused(RefusalCode.BackgroundUnavailable, $"{platform}.{token}", hint);
+    }
+
+    private const string SkipRoute = "(skip)";
+
+    /// <summary>What a rung answers when its requirements do not hold: try the next one.</summary>
+    public static Outcome Skip(string why) => Outcome.Refused(RefusalCode.BackgroundUnavailable, SkipRoute, why);
+
     /// <summary>Whether a chord is on this OS's generated blocked list (key equal, held modifiers a superset).</summary>
     public static bool IsBlocked(string os, KeyChordInput chord)
     {

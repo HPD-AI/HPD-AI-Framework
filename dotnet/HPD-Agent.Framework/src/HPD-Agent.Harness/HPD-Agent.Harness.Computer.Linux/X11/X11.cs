@@ -42,6 +42,40 @@ internal static unsafe partial class Xlib
 
     public const int ZPixmap = 2;
 
+    // XEvent is a 192-byte union. XKeyEvent/XButtonEvent (LP64): type 0, serial 8, send_event 16, display 24, window 32,
+    // root 40, subwindow 48, time 56, x 64, y 68, x_root 72, y_root 76, state 80, keycode/button 84, same_screen 88.
+    public const int EventSize = 192;
+    public const nint KeyPressMask = 1, KeyReleaseMask = 2, ButtonPressMask = 4, ButtonReleaseMask = 8;
+
+    [LibraryImport(Lib)] public static partial int XSendEvent(nint display, nuint w, int propagate, nint eventMask, byte* ev);
+
+    public static void FillKey(byte* ev, bool press, nint display, nuint window, nuint root, uint state, uint keycode)
+    {
+        new Span<byte>(ev, EventSize).Clear();
+        *(int*)ev = press ? 2 : 3; // KeyPress, KeyRelease
+        *(int*)(ev + 16) = 1;
+        *(nint*)(ev + 24) = display;
+        *(nuint*)(ev + 32) = window;
+        *(nuint*)(ev + 40) = root;
+        *(uint*)(ev + 80) = state;
+        *(uint*)(ev + 84) = keycode;
+        *(int*)(ev + 88) = 1;
+    }
+
+    public static void FillButton(byte* ev, bool press, nint display, nuint window, nuint root, int x, int y, int xRoot, int yRoot, uint button)
+    {
+        new Span<byte>(ev, EventSize).Clear();
+        *(int*)ev = press ? 4 : 5; // ButtonPress, ButtonRelease
+        *(int*)(ev + 16) = 1;
+        *(nint*)(ev + 24) = display;
+        *(nuint*)(ev + 32) = window;
+        *(nuint*)(ev + 40) = root;
+        *(int*)(ev + 64) = x; *(int*)(ev + 68) = y; *(int*)(ev + 72) = xRoot; *(int*)(ev + 76) = yRoot;
+        *(uint*)(ev + 80) = press ? 0u : 256u << (int)(button - 1 > 4 ? 0 : button - 1); // Button1Mask.. held on release
+        *(uint*)(ev + 84) = button;
+        *(int*)(ev + 88) = 1;
+    }
+
     /// <summary>XImage (LP64): width 0, height 4, data 16, bytes_per_line 44, bits_per_pixel 48, red/green/blue masks 56/64/72.</summary>
     public const int ImageData = 16, ImageBytesPerLine = 44, ImageBitsPerPixel = 48, ImageRedMask = 56, ImageBlueMask = 72;
 

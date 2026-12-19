@@ -642,14 +642,14 @@ routes:
     notes: ["AD's preferred Wayland route; never bypassed for Mutter's consent-free ScreenCast (AD L29-28)."]
 
   ladders:
-    windows:   { keyboard: [win_sendinput], pointer_background: [win_synthetic_pointer, win_postmessage], pointer: [win_sendinput], text: [win_sendinput_unicode, win_wm_char_edit] }
+    windows:   { keyboard_background: [win_postmessage], keyboard: [win_sendinput], pointer_background: [win_synthetic_pointer, win_postmessage], pointer: [win_sendinput], text: [win_sendinput_unicode, win_wm_char_edit] }
     macos:     { keyboard_background: [mac_cgevent_pid, mac_skylight_pid], keyboard: [mac_cgevent_hid], pointer_background: [mac_cgevent_pid, mac_skylight_pid], pointer: [mac_cgevent_hid], text: [mac_cgevent_unicode_pid, mac_paste] }
     linux_x11: { keyboard_background: [x11_xi2_mpx, x11_xsendevent], keyboard: [x11_xtest], pointer: [x11_xtest], text: [x11_pty, x11_xtest_keymap, x11_ibus_compose] }
     linux_wayland:
       keyboard: [wl_virtual_keyboard, kwin_input_gate, libei_portal, mutter_remote_desktop, wtype]
       pointer:  [wl_virtual_pointer, kwin_input_gate, hyprland_plugin, libei_portal]
       text:     [wl_virtual_keyboard, libei_portal, wtype]
-    note: "The order is a preference; each rung applies only if its `requires` hold. Background rungs never escalate to a foreground rung without the permission middleware approving the added effects."
+    note: "The order is a preference; each rung applies only if its `requires` hold (checked at send time: a rung whose requirements fail is skipped with its reason). Background rungs never escalate to a foreground rung without the permission middleware approving the added effects."
 
 # ---------------------------------------------------------------------------
 # Interaction policy -> allowed effects (AD's model; HPD maps it to permissions)

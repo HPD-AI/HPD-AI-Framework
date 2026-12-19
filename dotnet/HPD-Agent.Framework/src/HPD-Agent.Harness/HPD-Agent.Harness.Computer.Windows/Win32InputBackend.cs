@@ -24,7 +24,7 @@ namespace HPD.Agent.ToolHarness.Computer.Windows;
 public sealed class Win32InputBackend : IInputBackend
 {
     private const string Platform = "windows";
-    private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { "win_sendinput", "win_sendinput_unicode" };
+    private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { "win_sendinput", "win_sendinput_unicode", "win_wm_char_edit", "win_postmessage" };
     private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(4); // spec timing.key_gap_ms, CUA_windows
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CaptureLedger? _ledger;
@@ -38,15 +38,27 @@ public sealed class Win32InputBackend : IInputBackend
     {
         ArgumentNullException.ThrowIfNull(request);
         var kind = InputPlanner.KindOf(request);
-        var plan = InputPlanner.Choose(Platform, kind, allowed, AvailableRoutes);
-        if (!plan.Chosen) return Outcome.Refused(plan.Refusal!.Value, $"{Platform}.{kind.ToString().ToLowerInvariant()}", plan.Detail);
-        var route = plan.Route!.Id;
-        if (request is KeyChordInput chord && InputPlanner.IsBlocked("windows", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, route);
-        if (target is null || !TryHwnd(target.Value, out var pid, out var hwnd)) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "a global route needs a UIA window id");
-        if (Integrity(pid) is var theirs && theirs < 0) return Outcome.Refused(RefusalCode.UipiBlocked, route, "the target's integrity level cannot be read");
-        if (theirs > Integrity(Environment.ProcessId)) return Outcome.Refused(RefusalCode.UipiBlocked, route);
+        var where = $"{Platform}.{kind.ToString().ToLowerInvariant()}";
+        if (request is KeyChordInput chord && InputPlanner.IsBlocked("windows", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, where);
+        if (target is null || !TryHwnd(target.Value, out var pid, out var hwnd)) return Outcome.Refused(RefusalCode.ForegroundUnavailable, where, "input needs a UIA window id");
+        // UIPI drops input and posted messages from a lower integrity level alike: check before any rung.
+        if (Integrity(pid) is var theirs && theirs < 0) return Outcome.Refused(RefusalCode.UipiBlocked, where, "the target's integrity level cannot be read");
+        if (theirs > Integrity(Environment.ProcessId)) return Outcome.Refused(RefusalCode.UipiBlocked, where);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
+        {
+            return await InputPlanner.RunAsync(Platform, kind, allowed, AvailableRoutes, async r => r.Id switch
+            {
+                "win_wm_char_edit" => request is TextInput t ? WmChar(hwnd, t.Text, r.Id, deadline) : InputPlanner.Skip("text only"),
+                "win_postmessage" => await PostAsync(hwnd, request, r.Id, cancellationToken).ConfigureAwait(false),
+                _ => await GlobalAsync(request, hwnd, r.Id, allowed, deadline, cancellationToken).ConfigureAwait(false),
+            }).ConfigureAwait(false);
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task<Outcome> GlobalAsync(InputRequest request, nint hwnd, string route, Effect allowed, Deadline deadline, CancellationToken cancellationToken)
+    {
         {
             if (!await ForegroundAsync(hwnd, allowed, deadline, cancellationToken).ConfigureAwait(false))
                 return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, (allowed & Effect.FocusSteal) == 0 ? "the target is not foreground; focus_steal is not allowed" : "the window did not come to the foreground");
@@ -58,7 +70,122 @@ public sealed class Win32InputBackend : IInputBackend
                 _ => Outcome.Refused(RefusalCode.ActionUnsupported, route),
             };
         }
-        finally { _gate.Release(); }
+    }
+
+    // ---------------------------------------------------------------- background: window messages
+
+    /// <summary>Window classes whose input does not come from posted messages (spec win_postmessage notes: CUA would_be_silently_dropped).</summary>
+    private static readonly string[] MessageDeaf = ["Chrome_WidgetWin_", "CefBrowser", "HwndWrapper", "TkTopLevel", "TkChild", "gdkWindow", "TApplication", "TForm"];
+
+    private static unsafe string ClassOf(HWND h)
+    {
+        var buf = stackalloc char[256];
+        var n = PInvoke.GetClassName(h, buf, 256);
+        return new string(buf, 0, Math.Max(0, n));
+    }
+
+    /// <summary>The control holding keyboard focus in the target window's thread (even while the window is in the background).</summary>
+    private static unsafe HWND FocusOf(nint hwnd)
+    {
+        var thread = PInvoke.GetWindowThreadProcessId(new HWND(hwnd), null);
+        var info = new GUITHREADINFO { cbSize = (uint)sizeof(GUITHREADINFO) };
+        if (!PInvoke.GetGUIThreadInfo(thread, ref info) || info.hwndFocus.IsNull) return HWND.Null;
+        return PInvoke.GetAncestor(info.hwndFocus, GET_ANCESTOR_FLAGS.GA_ROOT) == PInvoke.GetAncestor(new HWND(hwnd), GET_ANCESTOR_FLAGS.GA_ROOT) ? info.hwndFocus : HWND.Null;
+    }
+
+    /// <summary>Text into a native Edit/RichEdit control as WM_CHAR, one UTF-16 unit each (spec win_wm_char_edit; HCU).</summary>
+    private static unsafe Outcome WmChar(nint hwnd, string text, string route, Deadline deadline)
+    {
+        var focus = FocusOf(hwnd);
+        if (focus.IsNull) return InputPlanner.Skip("no focused control in the target window");
+        var cls = ClassOf(focus);
+        if (!cls.Contains("EDIT", StringComparison.OrdinalIgnoreCase)) return InputPlanner.Skip($"the focused control ({cls}) is not a native edit control");
+        var sent = 0;
+        foreach (var unit in text)
+        {
+            if (deadline.Expired) break;
+            nuint result;
+            if (PInvoke.SendMessageTimeout(focus, PInvoke.WM_CHAR, unit, 1, SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG, 1000, &result) == 0)
+                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], RefusalCode.TextDropped, $"the control stopped answering after {sent} UTF-16 units");
+            sent++;
+        }
+        return sent == text.Length
+            ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "typed as WM_CHAR; read the field back (route evidence field_readback)")
+            : new Outcome(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], RefusalCode.TextDropped, "deadline");
+    }
+
+    /// <summary>
+    /// Keys and plain clicks as posted messages to a classic Win32 window (spec win_postmessage): no modifier state can be
+    /// carried, and toolkits that read input elsewhere (Chromium, WPF, Tk, GTK, VCL) are skipped.
+    /// </summary>
+    private async Task<Outcome> PostAsync(nint hwnd, InputRequest request, string route, CancellationToken ct)
+    {
+        var root = new HWND(hwnd);
+        var rootClass = ClassOf(root);
+        if (MessageDeaf.Any(p => rootClass.StartsWith(p, StringComparison.Ordinal))) return InputPlanner.Skip($"{rootClass} windows do not take input from posted messages");
+        switch (request)
+        {
+            case KeyChordInput k:
+            {
+                if (k.Modifiers.Count > 0) return InputPlanner.Skip("posted messages cannot carry modifier state");
+                if (NativeKeyCodes.WindowsVirtualKey(k.Key) is not { } vk) return Outcome.Refused(RefusalCode.UnsupportedKey, route);
+                var focus = FocusOf(hwnd);
+                if (focus.IsNull) return InputPlanner.Skip("no focused control in the target window");
+                var scan = PInvoke.MapVirtualKey(vk, MAP_VIRTUAL_KEY_TYPE.MAPVK_VK_TO_VSC);
+                var ext = NativeKeyCodes.WindowsExtended(k.Key) ? 1u << 24 : 0;
+                PInvoke.PostMessage(focus, PInvoke.WM_KEYDOWN, vk, (nint)(1 | (scan << 16) | ext));
+                await Task.Delay(KeyGap, ct).ConfigureAwait(false);
+                PInvoke.PostMessage(focus, PInvoke.WM_KEYUP, vk, (nint)(1 | (scan << 16) | ext | (1u << 30) | (1u << 31)));
+                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "posted WM_KEYDOWN/WM_KEYUP; read the target");
+            }
+            case ClickInput c:
+            {
+                if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
+                if ((c.Modifiers ?? []).Count > 0) return InputPlanner.Skip("posted messages cannot carry modifier state");
+                if (c.Button is PointerButton.Back or PointerButton.Forward) return InputPlanner.Skip("posted messages carry left, right and middle clicks");
+                var (mapped, refusal) = PointerPlan.Map(_ledger, [c.Point], route, w => TryHwnd(w, out _, out var h) && PInvoke.GetWindowRect(new HWND(h), out var r) ? new Rect(r.left, r.top, r.right - r.left, r.bottom - r.top) : null);
+                if (refusal is not null) return refusal;
+                var (child, cx, cy) = ChildAt(root, mapped![0]);
+                var childClass = ClassOf(child);
+                if (MessageDeaf.Any(p => childClass.StartsWith(p, StringComparison.Ordinal))) return InputPlanner.Skip($"{childClass} does not take input from posted messages");
+                var (down, up, mk) = c.Button switch
+                {
+                    // MK_RBUTTON 0x2, MK_MBUTTON 0x10, MK_LBUTTON 0x1 (WinUser.h)
+                    PointerButton.Right => (PInvoke.WM_RBUTTONDOWN, PInvoke.WM_RBUTTONUP, 0x2u),
+                    PointerButton.Middle => (PInvoke.WM_MBUTTONDOWN, PInvoke.WM_MBUTTONUP, 0x10u),
+                    _ => (PInvoke.WM_LBUTTONDOWN, PInvoke.WM_LBUTTONUP, 0x1u),
+                };
+                var lp = (nint)((cy << 16) | (cx & 0xFFFF));
+                for (var i = 0; i < c.Count; i++)
+                {
+                    PInvoke.PostMessage(child, PInvoke.WM_MOUSEMOVE, 0, lp);
+                    PInvoke.PostMessage(child, down, (nuint)mk, lp);
+                    await Task.Delay(10, ct).ConfigureAwait(false);
+                    PInvoke.PostMessage(child, up, 0, lp);
+                    if (i + 1 < c.Count) await Task.Delay(20, ct).ConfigureAwait(false);
+                }
+                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"posted a click to {childClass} at {cx},{cy}; read the target or capture again");
+            }
+            default:
+                return InputPlanner.Skip("posted messages carry keys and clicks, not scrolls or drags");
+        }
+    }
+
+    /// <summary>The deepest child window at a screen point, and the point in its client coordinates.</summary>
+    private static (HWND Window, int X, int Y) ChildAt(HWND root, (double X, double Y) screen)
+    {
+        var current = root;
+        for (var depth = 0; depth < 32; depth++)
+        {
+            var p = new System.Drawing.Point((int)Math.Round(screen.X), (int)Math.Round(screen.Y));
+            PInvoke.ScreenToClient(current, ref p);
+            var next = PInvoke.RealChildWindowFromPoint(current, p);
+            if (next.IsNull || next == current) return (current, p.X, p.Y);
+            current = next;
+        }
+        var q = new System.Drawing.Point((int)Math.Round(screen.X), (int)Math.Round(screen.Y));
+        PInvoke.ScreenToClient(current, ref q);
+        return (current, q.X, q.Y);
     }
 
     // ---------------------------------------------------------------- pointer

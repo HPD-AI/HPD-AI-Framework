@@ -16,7 +16,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 public sealed class X11InputBackend : IInputBackend
 {
     private const string Platform = "linux_x11";
-    private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { "x11_xtest", "x11_xtest_keymap" };
+    private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { "x11_xtest", "x11_xtest_keymap", "x11_xsendevent" };
     private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(10); // spec timing.key_gap_ms, CUA_x11
 
     private readonly object _gate = new();
@@ -59,13 +59,89 @@ public sealed class X11InputBackend : IInputBackend
         ArgumentNullException.ThrowIfNull(request);
         ObjectDisposedException.ThrowIf(_disposed, this);
         var kind = InputPlanner.KindOf(request);
-        var plan = InputPlanner.Choose(Platform, kind, allowed, AvailableRoutes);
-        if (!plan.Chosen) return Outcome.Refused(plan.Refusal!.Value, $"{Platform}.{kind.ToString().ToLowerInvariant()}", plan.Detail);
-        var route = plan.Route!.Id;
-        if (request is KeyChordInput chord && InputPlanner.IsBlocked("linux", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, route);
-        if (target is null) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "a global route needs the target window");
-        if (!X11Windows.TryPid(target.Value, out var pid)) return Outcome.Refused(RefusalCode.StaleElement, route, "not an AT-SPI window id");
-        return await Task.Run(() => Send(request, pid, route, allowed, deadline), cancellationToken).WaitAsync(deadline.Remaining, cancellationToken).ConfigureAwait(false);
+        var where = $"{Platform}.{kind.ToString().ToLowerInvariant()}";
+        if (request is KeyChordInput chord && InputPlanner.IsBlocked("linux", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, where);
+        if (target is null) return Outcome.Refused(RefusalCode.ForegroundUnavailable, where, "input needs the target window");
+        if (!X11Windows.TryPid(target.Value, out var pid)) return Outcome.Refused(RefusalCode.StaleElement, where, "not an AT-SPI window id");
+        return await InputPlanner.RunAsync(Platform, kind, allowed, AvailableRoutes, route => new ValueTask<Outcome>(
+            Task.Run(() => route.Id == "x11_xsendevent" ? SendEvent(request, pid, route.Id) : Send(request, pid, route.Id, allowed, deadline), cancellationToken)
+                .WaitAsync(deadline.Remaining, cancellationToken))).ConfigureAwait(false);
+    }
+
+    // ---------------------------------------------------------------- x11_xsendevent (background)
+
+    /// <summary>
+    /// Toolkits that drop synthetic (send_event) input (spec x11_xsendevent notes: GTK 3/4, Chromium, Electron, CEF),
+    /// recognized by the libraries the target process has mapped.
+    /// </summary>
+    internal static string? DropsSendEvent(int pid)
+    {
+        string maps;
+        try { maps = File.ReadAllText($"/proc/{pid.ToString(CultureInfo.InvariantCulture)}/maps"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "the target's libraries cannot be read, so its toolkit is unknown"; }
+        foreach (var (lib, name) in new[] { ("libgtk-3", "GTK 3"), ("libgtk-4", "GTK 4"), ("libcef", "CEF"), ("libelectron", "Electron"), ("/chrome", "Chromium"), ("libQt6WebEngine", "Chromium (QtWebEngine)"), ("libQt5WebEngine", "Chromium (QtWebEngine)") })
+            if (maps.Contains(lib, StringComparison.Ordinal)) return $"{name} drops synthetic send_event input";
+        return null;
+    }
+
+    private unsafe Outcome SendEvent(InputRequest request, int pid, string route)
+    {
+        if (DropsSendEvent(pid) is { } why) return InputPlanner.Skip(why);
+        lock (_gate)
+        {
+            var window = X11Windows.Find(_display, pid);
+            if (window == 0) return Outcome.Refused(RefusalCode.StaleElement, route, $"no viewable X window for pid {pid}");
+            var ev = stackalloc byte[Xlib.EventSize];
+            switch (request)
+            {
+                case KeyChordInput chord:
+                {
+                    uint state = 0;
+                    foreach (var m in chord.Modifiers) state |= m switch
+                    {
+                        Modifier.Shift or Modifier.LeftShift or Modifier.RightShift => 1u,      // ShiftMask
+                        Modifier.Ctrl or Modifier.LeftCtrl or Modifier.RightCtrl => 4u,         // ControlMask
+                        Modifier.Alt or Modifier.LeftAlt or Modifier.RightAlt => 8u,            // Mod1Mask
+                        _ => 64u,                                                                // Mod4Mask (Super)
+                    };
+                    if (NativeKeyCodes.X11Keysym(chord.Key) is not { } sym || Xlib.XKeysymToKeycode(_display, sym) is var code && code == 0)
+                        return InputPlanner.Skip("no keycode emits this key on the live keymap");
+                    var focus = FocusWithin(window);
+                    foreach (var press in new[] { true, false })
+                    {
+                        Xlib.FillKey(ev, press, _display, focus, Xlib.XDefaultRootWindow(_display), state, code);
+                        if (Xlib.XSendEvent(_display, focus, 1, press ? Xlib.KeyPressMask : Xlib.KeyReleaseMask, ev) == 0) return Outcome.Refused(RefusalCode.BackgroundUnavailable, route, "XSendEvent failed");
+                    }
+                    Xlib.XSync(_display, 0);
+                    return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "a synthetic key (send_event); some toolkits ignore it: read the target");
+                }
+                case ClickInput c when _ledger is not null && c.Count == 1 && (c.Modifiers ?? []).Count == 0:
+                {
+                    var (mapped, refusal) = PointerPlan.Map(_ledger, [c.Point], route, w => X11Windows.TryBounds(_display, window, out var b) ? b : null);
+                    if (refusal is not null) return refusal;
+                    if (!X11Windows.TryBounds(_display, window, out var wb)) return Outcome.Refused(RefusalCode.StaleElement, route, "the window is gone");
+                    var (x, y) = mapped![0];
+                    foreach (var press in new[] { true, false })
+                    {
+                        Xlib.FillButton(ev, press, _display, window, Xlib.XDefaultRootWindow(_display), (int)(x - wb.X), (int)(y - wb.Y), (int)x, (int)y, Button(c.Button));
+                        Xlib.XSendEvent(_display, window, 1, press ? Xlib.ButtonPressMask : Xlib.ButtonReleaseMask, ev);
+                    }
+                    Xlib.XSync(_display, 0);
+                    return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "a synthetic click (send_event); read the target");
+                }
+                default:
+                    return InputPlanner.Skip("send_event carries single keys and single plain clicks only");
+            }
+        }
+    }
+
+    /// <summary>The X focus window if it lies inside the target, else the target itself.</summary>
+    private unsafe nuint FocusWithin(nuint window)
+    {
+        nuint focus;
+        int revert;
+        Xlib.XGetInputFocus(_display, &focus, &revert);
+        return focus > Xlib.PointerRoot && HasFocus(window) ? focus : window;
     }
 
     private Outcome Send(InputRequest request, int pid, string route, Effect allowed, Deadline deadline)

@@ -47,4 +47,30 @@ public class InputPlannerTests
         Vocabulary.Native.NativeKeyCodes.WindowsExtended(Key.Left).Should().BeTrue();
         Vocabulary.Native.NativeKeyCodes.WindowsExtended(Key.A).Should().BeFalse();
     }
+
+    [Fact]
+    public async Task A_skipped_background_rung_falls_to_the_next_and_policy_decides_the_refusal()
+    {
+        var tried = new List<string>();
+        var routes = Routes("win_postmessage", "win_sendinput");
+        var o = await InputPlanner.RunAsync("windows", InputKind.Keyboard, Effect.None, routes, r =>
+        {
+            tried.Add(r.Id);
+            return new(InputPlanner.Skip("no focused control"));
+        });
+        tried.Should().Equal("win_postmessage");
+        o.Refusal.Should().Be(RefusalCode.PolicyDenied, "win_sendinput needs effects the headless policy does not allow");
+        o.Hint.Should().Contain("no focused control");
+
+        var headed = await InputPlanner.RunAsync("windows", InputKind.Keyboard, InputRouteCatalog.Allowed("headed"), routes, r =>
+            new(r.Id == "win_postmessage" ? InputPlanner.Skip("modifiers") : new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, r.Id, [])));
+        headed.Route.Should().Be("win_sendinput");
+    }
+
+    [Fact]
+    public async Task With_nothing_applicable_and_nothing_denied_it_is_background_unavailable()
+    {
+        var o = await InputPlanner.RunAsync("windows", InputKind.Keyboard, InputRouteCatalog.Allowed("headed"), Routes("win_postmessage"), _ => new(InputPlanner.Skip("deaf class")));
+        o.Refusal.Should().Be(RefusalCode.BackgroundUnavailable);
+    }
 }

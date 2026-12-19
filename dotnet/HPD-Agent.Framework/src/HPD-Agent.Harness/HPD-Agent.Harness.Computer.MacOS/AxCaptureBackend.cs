@@ -91,7 +91,7 @@ public sealed class AxCaptureBackend : ICaptureBackend
     }
 
     /// <summary>The window-server number of the pid's normal-layer window with this frame (kCGWindowBounds is in global points too).</summary>
-    private static uint? WindowNumber(int pid, Rect frame)
+    internal static uint? WindowNumber(int pid, Rect frame)
     {
         var info = CG.CGWindowListCopyWindowInfo(CG.OnScreenOnly | CG.ExcludeDesktopElements, 0);
         if (info == 0) return null;

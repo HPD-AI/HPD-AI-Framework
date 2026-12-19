@@ -60,21 +60,24 @@ public sealed record TextSpec(string What, string Control, TextCheck Check, stri
 /// <summary>How an input row is sent and judged.</summary>
 public enum InputCheck
 {
-    /// <summary>Type Arg into the entry (headed policy) and read it back: Expect "confirmed".</summary>
+    /// <summary>Type Arg into the entry and read it back: Expect "confirmed" or a refusal token.</summary>
     Type,
 
-    /// <summary>Press chord Arg in the entry (headed policy): Expect "removes_last" (the field lost its last character).</summary>
+    /// <summary>Press chord Arg in the entry: Expect "removes_last" (the field lost its last character) or a refusal token.</summary>
     Key,
 
-    /// <summary>Press chord Arg with the headed policy: Expect a refusal token.</summary>
+    /// <summary>Press chord Arg: Expect a refusal token.</summary>
     Chord,
-
-    /// <summary>Press chord Arg with the headless policy (no effects allowed): Expect a refusal token.</summary>
-    Headless,
 }
 
-/// <summary>Physical input through the generated ladders, after the actions (the entry is focused first).</summary>
-public sealed record InputSpec(string What, InputCheck Check, string Arg, string Expect, SmokeOs[] On);
+/// <summary>
+/// Physical input through the generated ladders, after the actions (the entry is focused first), under an
+/// interaction policy: "headed" allows every effect, "headless" none, so only background routes may run.
+/// </summary>
+public sealed record InputSpec(string What, InputCheck Check, string Arg, string Expect, SmokeOs[] On, string Policy = "headed");
+
+/// <summary>A click on the checkbox planned from a capture, under a policy: Expect "flips" or a refusal token.</summary>
+public sealed record PointerSpec(string What, string Policy, string Expect, SmokeOs[] On);
 
 /// <summary>One action, in order: actions change the fixture, so later rows see earlier effects.</summary>
 public sealed record ActionSpec(string What, string Control, AccessibleAction Action, Expected Result, SmokeOs[] On, string? Value = null);
@@ -157,11 +160,22 @@ public static class FixtureSpec
 
     public static readonly InputSpec[] Inputs =
     [
-        new("headless keyboard input is refused by policy", InputCheck.Headless, "a", "policy_denied", All),
+        // Background routes: WM_KEYDOWN/WM_CHAR on Windows, post-to-pid on macOS; GTK drops send_event, so X11 has none.
+        new("headless typing goes in the background", InputCheck.Type, " bg", "confirmed", NotLinux, "headless"),
+        new("headless backspace goes in the background", InputCheck.Key, "backspace", "removes_last", NotLinux, "headless"),
+        new("headless typing is refused: GTK drops send_event", InputCheck.Type, " bg", "policy_denied", Linux, "headless"),
+        new("headless keys are refused: GTK drops send_event", InputCheck.Key, "backspace", "policy_denied", Linux, "headless"),
         new("a blocked shortcut is refused", InputCheck.Chord, "alt+f4", "blocked_combo", NotMacOS),
         new("a blocked shortcut is refused", InputCheck.Chord, "meta+q", "blocked_combo", MacOS),
         new("type into the entry, read back", InputCheck.Type, " and keys é✓", "confirmed", All),
         new("backspace removes the last character", InputCheck.Key, "backspace", "removes_last", All),
+    ];
+
+    public static readonly PointerSpec[] Pointers =
+    [
+        new("headless click goes in the background", "headless", "flips", NotLinux),
+        new("headless click is refused: GTK drops send_event", "headless", "policy_denied", Linux),
+        new("click the checkbox through a capture: the state flips", "headed", "flips", All),
     ];
 
     public static readonly ActionSpec[] Actions =
