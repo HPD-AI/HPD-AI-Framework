@@ -139,8 +139,9 @@ public sealed class UiaBackend : IAccessibilityBackend
             if (depth + 1 > query.MaxDepth) { incomplete ??= "max_depth"; continue; }
             // A virtualizing container lists only realized items: what is missing is unknown, not absent (lessons ledger E4).
             var virtualized = f.Has("ItemContainer");
-            var limit = virtualized ? query.MaxManagedChildren : int.MaxValue;
-            var kids = await UiaCall.Run(() => Children(el, limit + 1), deadline, cancellationToken).ConfigureAwait(false);
+            // Read one past the limit to tell "exactly at the limit" from "more"; never overflow (int.MaxValue + 1 read nothing).
+            var limit = virtualized ? query.MaxManagedChildren : query.MaxNodes;
+            var kids = await UiaCall.Run(() => Children(el, ChildReadLimit(limit)), deadline, cancellationToken).ConfigureAwait(false);
             if (!kids.IsKnown) { incomplete ??= $"children unreadable ({kids})"; continue; }
             if (virtualized) incomplete ??= kids.Value!.Count > limit ? $"virtualized: more than {limit} realized items" : "virtualized: only realized items are listed";
             var children = kids.Value!.Count > limit ? kids.Value.GetRange(0, limit) : kids.Value;
@@ -149,6 +150,8 @@ public sealed class UiaBackend : IAccessibilityBackend
         }
         return new ObservedTree(window, nodes, incomplete is null, incomplete);
     }
+
+    internal static int ChildReadLimit(int limit) => limit >= int.MaxValue - 1 ? int.MaxValue : Math.Max(limit, 0) + 1;
 
     private List<IUIAutomationElement> Children(IUIAutomationElement el, int max)
     {

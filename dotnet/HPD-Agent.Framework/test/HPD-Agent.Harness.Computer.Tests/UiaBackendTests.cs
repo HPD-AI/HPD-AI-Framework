@@ -131,4 +131,13 @@ public class UiaBackendTests
         var read = UiaProperties.Patterns.Select(p => p.Pattern).ToHashSet();
         UiaProperties.Read.Select(p => UiaProperties.OwnerPattern(p.Name)).OfType<string>().Where(o => !read.Contains(o)).Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData(1200, 1201)]
+    [InlineData(0, 1)]
+    [InlineData(int.MaxValue, int.MaxValue)] // the first Windows run read no children: int.MaxValue + 1 overflowed
+    public void Child_read_limit_never_overflows(int limit, int expected)
+    {
+        UiaBackend.ChildReadLimit(limit).Should().Be(expected);
+    }
 }
