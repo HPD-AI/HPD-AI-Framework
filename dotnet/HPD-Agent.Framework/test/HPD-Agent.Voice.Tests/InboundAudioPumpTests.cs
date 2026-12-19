@@ -230,27 +230,29 @@ public sealed class InboundAudioPumpTests
     }
 
     /// <summary>A connected call whose inbound audio the test writes.</summary>
-    private sealed class FeedingCall : HPD.Audio.Calls.AudioCall
+    private sealed class FeedingCall : HPD.Calls.Call
     {
         public FeedingCall()
             : base(
                 "call-" + Guid.NewGuid().ToString("N"),
-                HPD.Audio.Calls.AudioCallDirection.Inbound,
-                new HPD.Audio.Calls.AudioCallIdentity("test", new HPD.Audio.Calls.AudioCallParty { Number = "+1" }, new HPD.Audio.Calls.AudioCallParty { Number = "+2" }),
+                HPD.Calls.CallDirection.Inbound,
+                new HPD.Calls.CallIdentity("test", new HPD.Calls.CallParty { Number = "+1" }, new HPD.Calls.CallParty { Number = "+2" }),
                 new FeedingOptions())
         {
             CreateAudioEndpoints(TestAudio.Format(16_000, 1), canReceive: true, canSend: true);
             SetConnected();
         }
 
-        public override HPD.Audio.Calls.AudioCallStatistics Statistics => new(0, 0, null);
+        public override HPD.Calls.CallStatistics Statistics => new(null);
+
+        protected override HPD.Calls.AudioStatistics ReadAudioStatistics() => new(0, 0, 0);
 
         public void Feed(byte[] pcm) =>
             Assert.True(InboundFrameSink!.TryWrite(new AudioFrameView(pcm, TestAudio.Format(16_000, 1), pcm.Length / 2)));
 
         protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
 
-        private sealed record FeedingOptions : HPD.Audio.Calls.AudioCallOptions;
+        private sealed record FeedingOptions : HPD.Calls.CallOptions;
     }
     [Fact]
     public async Task Pause_StopsReadingTheCall_UntilResume_AndTheConsumersStayOpen()

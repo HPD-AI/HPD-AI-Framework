@@ -4,13 +4,13 @@ using System.Net.WebSockets;
 using System.Text.RegularExpressions;
 using HPD.Agent.Channels;
 using HPD.Agent.Voice.Pipeline;
-using HPD.Audio.Calls;
-using HPD.Audio.Carriers;
-using HPD.Audio.Carriers.Twilio;
-using HPD.Audio.Carriers.Twilio.Tests;
-using HPD.Audio.LiveKit;
-using HPD.Audio.LiveKit.Tests;
-using HPD.Audio.Sip;
+using HPD.Calls;
+using HPD.Calls.Carriers;
+using HPD.Calls.Carriers.Twilio;
+using HPD.Calls.Carriers.Twilio.Tests;
+using HPD.Calls.LiveKit;
+using HPD.Calls.LiveKit.Tests;
+using HPD.Calls.Sip;
 using HPD.Media.LiveKit.Protocol;
 using HPD.Media.LiveKit.Tests.Fakes;
 using HPD.RealtimeMedia;
@@ -49,7 +49,7 @@ public sealed partial class CallRouteTests
         var agentAddress = "127.0.0.1:" + agent.Stack.Listeners[0].BoundEndPoint.Port;
 
         var call = await phone.Endpoint.DialAsync(
-            new AudioCallDialRequest { To = $"sip:+15550001111@{agentAddress}", From = "+15552223333" });
+            new CallDialRequest { To = $"sip:+15550001111@{agentAddress}", From = "+15552223333" });
         await call.WaitForConnectedAsync().WaitAsync(Wait);
 
         var setup = await OneTurnAsync(runtime, pipeline, "sip");
@@ -110,11 +110,11 @@ public sealed partial class CallRouteTests
         await using var twilio = await ConnectTwilioAsync(runtime);
         await WaitUntilAsync(() => !pipeline.Setups.IsEmpty, "the call is answered");
         Assert.True(pipeline.Setups.TryPeek(out var setup));
-        Assert.Equal(AudioPlaybackAccuracy.CarrierConfirmed, setup!.Call.Playback.Accuracy);
+        Assert.Equal(AudioPlaybackAccuracy.CarrierConfirmed, setup!.Call.Audio.Playback.Accuracy);
 
         // Voice's player (the one heard text is measured through) plays a second of audio; Twilio has all of it at once.
         var player = new Pipeline.Realtime.CallAudioPlayer(setup.Call);
-        var playing = player.PlayAsync(Frames(HPD.Audio.Carriers.Twilio.Tests.TestAudio.Tone(8000)), CancellationToken.None);
+        var playing = player.PlayAsync(Frames(HPD.Calls.Carriers.Twilio.Tests.TestAudio.Tone(8000)), CancellationToken.None);
         await WaitUntilAsync(() => twilio.Fake.MediaCount > 0, "Twilio receives the audio");
         await Task.Delay(250);
         var cut = await player.ClearAsync(CancellationToken.None);
@@ -139,7 +139,7 @@ public sealed partial class CallRouteTests
         Assert.Equal(dialed, call.Id);
 
         Assert.Equal("twilio", call.Route);
-        Assert.Equal(AudioCallDirection.Outbound, call.Direction);
+        Assert.Equal(CallDirection.Outbound, call.Direction);
         var placed = Assert.Single(api.Requests);
         Assert.EndsWith("/Calls.json", placed.Url, StringComparison.Ordinal);
         Assert.Contains(placed.Form, field => field.Key == "To" && field.Value == "+15552220000");
@@ -345,7 +345,7 @@ public sealed partial class CallRouteTests
     {
         await Task.Yield();
         for (var offset = 0; offset < samples.Length; offset += 160)
-            yield return HPD.Audio.Carriers.Twilio.Tests.TestAudio.Frame(samples[offset..Math.Min(samples.Length, offset + 160)]);
+            yield return HPD.Calls.Carriers.Twilio.Tests.TestAudio.Frame(samples[offset..Math.Min(samples.Length, offset + 160)]);
     }
 
     [GeneratedRegex("<Stream url=\"(wss://[^\"]+/phone/twilio/media/[A-Za-z0-9_-]+)\">")]

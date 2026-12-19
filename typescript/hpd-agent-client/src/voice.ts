@@ -2,9 +2,9 @@
 // It is the only part of the package that imports the realtime client (`@hpd/realtime-media-client`, an optional peer
 // dependency), and nothing in the main entry point imports it, so a text-only bundle holds no WebRTC code.
 import {
-  RealtimeAudioCall,
-  type RealtimeAudioCallOptions,
-  type RealtimeAudioCallState,
+  RealtimeCall,
+  type RealtimeCallOptions,
+  type RealtimeCallState,
 } from '@hpd/realtime-media-client';
 import { Thread, type AgentClient, type RespondResult } from './client.js';
 import type { HpdAgentEvent, HpdAgentResponseInput } from './generated/events.js';
@@ -69,7 +69,7 @@ export interface VoiceEvents {
 export type VoiceHandlers = { [Event in keyof VoiceEvents]?: (value: VoiceEvents[Event]) => void };
 
 /** Options for {@link connectVoice}: the thread, the agent, and the realtime call's options except its endpoint. */
-export interface ConnectVoiceOptions extends Omit<RealtimeAudioCallOptions, 'endpoint'> {
+export interface ConnectVoiceOptions extends Omit<RealtimeCallOptions, 'endpoint'> {
   readonly sessionId: string;
   readonly threadId: string;
   /** The agent that answers the whole call; omitted, the host chooses (by default its default agent). */
@@ -115,7 +115,7 @@ export class VoiceCall {
   private readonly executions = new Set<string>();
   private readonly generated = new Map<string, string>();
   private readonly spoken = new Map<string, string>();
-  private realtime: RealtimeAudioCall | null = null;
+  private realtime: RealtimeCall | null = null;
   private observation: ThreadObservation | null = null;
   private connected = false;
   private ended = false;
@@ -129,7 +129,7 @@ export class VoiceCall {
   ) {}
 
   /** The realtime call: microphone, playback, statistics, DTMF. */
-  get call(): RealtimeAudioCall {
+  get call(): RealtimeCall {
     if (!this.realtime) throw new Error('The call is not connected yet.');
     return this.realtime;
   }
@@ -185,7 +185,7 @@ export class VoiceCall {
   }
 
   /** @internal */
-  async start(options: Omit<RealtimeAudioCallOptions, 'endpoint'>, agentId: string | undefined): Promise<void> {
+  async start(options: Omit<RealtimeCallOptions, 'endpoint'>, agentId: string | undefined): Promise<void> {
     const transport = this.client.api.transport;
     const state = await this.thread.state();
     for (const { request } of state.pendingRequests) this.track(request, { origin: this.key, path: [this.key] });
@@ -210,7 +210,7 @@ export class VoiceCall {
     const path = `/sessions/${encodeURIComponent(this.key.sessionId)}/threads/${encodeURIComponent(this.key.threadId)}/voice`;
     const own = options.headers;
     try {
-      this.realtime = await RealtimeAudioCall.connect({
+      this.realtime = await RealtimeCall.connect({
         ...options,
         endpoint: transport.resolveUrl(path, query),
         fetch: options.fetch ?? transport.clientFetch(),
@@ -232,7 +232,7 @@ export class VoiceCall {
     return { sessionId: this.thread.sessionId, threadId: this.thread.id };
   }
 
-  private onCallState(state: RealtimeAudioCallState): void {
+  private onCallState(state: RealtimeCallState): void {
     if (state === 'connected') this.connected = true;
     if (state === 'closed' || state === 'failed') void this.end();
     else this.update();

@@ -5,7 +5,7 @@
     <AssemblyName>HPD.RealtimeMedia.AspNetCore</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-RealtimeMedia.AspNetCore</PackageId>
-    <Description>Browser and carrier calls for HPD realtime media in ASP.NET Core: AddWebRtc, AddTwilio, and AddCarriers on AddAudioCalls, and one MapAudioCalls that maps POST, PATCH, and DELETE /offer and the carrier webhooks and media WebSockets under /phone, with ProblemDetails refusals and the OpenAPI document the HPD realtime media clients are generated from.</Description>
+    <Description>Browser and carrier calls for HPD realtime media in ASP.NET Core: AddWebRtc, AddTwilio, and AddCarriers on AddCalls, and one MapCalls that maps POST, PATCH, and DELETE /offer and the carrier webhooks and media WebSockets under /phone, with ProblemDetails refusals and the OpenAPI document the HPD realtime media clients are generated from.</Description>
     <PackageTags>hpd;media;webrtc;audio;realtime-media;aspnetcore;openapi;telephony;websocket</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
@@ -20,10 +20,10 @@
     <!-- The consuming application owns the XML-comment source generator. -->
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" ExcludeAssets="analyzers" Condition="'$(TargetFramework)' == 'net11.0'" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" ExcludeAssets="analyzers" Condition="'$(TargetFramework)' == 'net10.0'" />
-    <ProjectReference Include="..\HPD-Audio.Calls\HPD-Audio.Calls.csproj" />
-    <ProjectReference Include="..\HPD-Audio.Carriers\HPD-Audio.Carriers.csproj" />
-    <ProjectReference Include="..\HPD-Audio.Sip\HPD-Audio.Sip.csproj" />
-    <ProjectReference Include="..\HPD-Audio.WebRTC\HPD-Audio.WebRTC.csproj" />
+    <ProjectReference Include="..\HPD-Calls\HPD-Calls.csproj" />
+    <ProjectReference Include="..\HPD-Calls.Carriers\HPD-Calls.Carriers.csproj" />
+    <ProjectReference Include="..\HPD-Calls.Sip\HPD-Calls.Sip.csproj" />
+    <ProjectReference Include="..\HPD-Calls.WebRTC\HPD-Calls.WebRTC.csproj" />
     <ProjectReference Include="..\HPD-RealtimeMedia\HPD-RealtimeMedia.csproj" />
     <ProjectReference Include="..\HPD-RealtimeMedia.Hosting\HPD-RealtimeMedia.Hosting.csproj" />
   </ItemGroup>

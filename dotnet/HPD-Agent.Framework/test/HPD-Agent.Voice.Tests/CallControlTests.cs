@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using System.Net;
 using HPD.Agent.Channels;
-using HPD.Audio.Calls;
-using HPD.Audio.Sip;
+using HPD.Calls;
+using HPD.Calls.Sip;
 using HPD.Media.Sip;
 using static HPD.Agent.Voice.Tests.VoiceTestRuntime;
 
@@ -71,7 +71,7 @@ public sealed class CallControlTests
         Assert.False(control.CanTransfer);
         var error = await Assert.ThrowsAsync<NotSupportedException>(() => control.TransferAsync("sip:queue@pbx.example.com").AsTask());
         Assert.Contains("only SIP calls", error.Message, StringComparison.Ordinal);
-        Assert.Equal(AudioCallState.Connected, call.State);
+        Assert.Equal(CallState.Connected, call.State);
 
         await call.HangUpAsync();
         await answering.WaitAsync(Wait);
@@ -106,7 +106,7 @@ public sealed class CallControlTests
         await control.TransferAsync(queue.Uri("support-queue")).AsTask().WaitAsync(Wait);
 
         await WaitUntilAsync(() => events.OfType<CallEndedEvent>().Any(), "the call ends");
-        Assert.Equal(AudioCallEnd.Transferred, call.End);
+        Assert.Equal(CallEnd.Transferred, call.End);
         var transferred = Assert.Single(events.OfType<CallTransferredEvent>());
         Assert.Equal(call.Id, transferred.CallId);
         Assert.Equal(queue.Uri("support-queue"), transferred.Target);
@@ -138,8 +138,8 @@ public sealed class CallControlTests
         var control = await ControlAsync(runtime, "+15552220000");
         var error = await Assert.ThrowsAsync<CallTransferException>(() => control.TransferAsync("sip:queue@127.0.0.1").AsTask().WaitAsync(Wait));
         Assert.Equal(603, error.StatusCode);
-        Assert.Equal(AudioCallState.Connected, call.State);
-        Assert.False(control.CanTransfer && call.State != AudioCallState.Connected);
+        Assert.Equal(CallState.Connected, call.State);
+        Assert.False(control.CanTransfer && call.State != CallState.Connected);
         await call.HangUpAsync();
     }
 
@@ -172,12 +172,12 @@ public sealed class CallControlTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => control.BridgeAsync("+15550000000").AsTask());
 
         // The other party hangs up: the caller is the agent's again.
-        await other.HangUpAsync(AudioCallEnd.RemoteHungUp);
+        await other.HangUpAsync(CallEnd.RemoteHungUp);
         await WaitUntilAsync(() => events.OfType<CallBridgeEndedEvent>().Any(), "the bridge ends");
         Assert.Equal("bridged-party", events.OfType<CallBridgeEndedEvent>().Single().EndedBy);
         await WaitUntilAsync(() => !control.IsBridged, "the call is the agent's again");
         Assert.Equal(1, pump.Resumes);
-        Assert.Equal(AudioCallState.Connected, call.State);
+        Assert.Equal(CallState.Connected, call.State);
         Assert.Null(dialer.Answering.Single().Exception);
 
         await call.HangUpAsync();
@@ -199,7 +199,7 @@ public sealed class CallControlTests
         await control.BridgeAsync("+15553334444").AsTask().WaitAsync(Wait);
         var other = dialer.Calls.Single();
 
-        await call.HangUpAsync(AudioCallEnd.RemoteHungUp);
+        await call.HangUpAsync(CallEnd.RemoteHungUp);
         await answering.WaitAsync(Wait);
 
         await other.WaitForEndAsync().WaitAsync(Wait);
@@ -226,7 +226,7 @@ public sealed class CallControlTests
         Assert.Equal("+15553334444", error.To);
         Assert.False(control.IsBridged);
         Assert.Equal(1, pump.Resumes);
-        Assert.Equal(AudioCallState.Connected, call.State);
+        Assert.Equal(CallState.Connected, call.State);
 
         await call.HangUpAsync();
         await answering.WaitAsync(Wait);
@@ -260,7 +260,7 @@ public sealed class CallControlTests
     }
 
     /// <summary>Places connected fake calls and hands each to the runtime, as a call host runs a dialed call's handler.</summary>
-    private sealed class BridgeDialer : IAudioCallDialer
+    private sealed class BridgeDialer : ICallDialer
     {
         public AgentRuntime? Runtime { get; set; }
 
@@ -272,29 +272,31 @@ public sealed class CallControlTests
 
         public IReadOnlyList<string> Routes => ["test"];
 
-        public ValueTask<AudioCall> DialAsync(AudioCallDialRequest request, CancellationToken cancellationToken = default)
+        public CallMediaKinds Media => CallMediaKinds.Audio;
+
+        public ValueTask<Call> DialAsync(CallDialRequest request, CancellationToken cancellationToken = default)
         {
             if (Fail)
-                throw new AudioCallException(AudioCallFailure.RemoteBusy, "busy");
-            var call = new FakeCall(request.To, request.Id, AudioCallDirection.Outbound);
+                throw new CallException(CallFailure.RemoteBusy, "busy");
+            var call = new FakeCall(request.To, request.Id, CallDirection.Outbound);
             Calls.Enqueue(call);
             Answering.Enqueue(Runtime!.AnswerCallAsync(call, CancellationToken.None));
-            return ValueTask.FromResult<AudioCall>(call);
+            return ValueTask.FromResult<Call>(call);
         }
     }
 
     /// <summary>A SIP endpoint on loopback with its own call host: a phone or a PBX queue.</summary>
     internal sealed class SipNode : IAsyncDisposable
     {
-        private SipNode(AudioCallHost host, SipEndpoint endpoint)
+        private SipNode(CallHost host, SipEndpoint endpoint)
         {
             Host = host;
             Endpoint = endpoint;
         }
 
-        public ConcurrentQueue<AudioCall> Calls { get; } = new();
+        public ConcurrentQueue<Call> Calls { get; } = new();
 
-        public AudioCallHost Host { get; }
+        public CallHost Host { get; }
 
         public SipEndpoint Endpoint { get; }
 
@@ -305,7 +307,7 @@ public sealed class CallControlTests
         public static SipEndpointOptions Options() => new()
         {
             Listeners = [new SipListenerOptions { Protocol = SipTransportProtocol.Udp, EndPoint = new IPEndPoint(IPAddress.Loopback, 0) }],
-            Calls = new SipAudioCallOptions { BindAddress = IPAddress.Loopback, Inactivity = null, RtcpInterval = TimeSpan.FromMilliseconds(500) },
+            Calls = new SipCallOptions { BindAddress = IPAddress.Loopback, Inactivity = null, RtcpInterval = TimeSpan.FromMilliseconds(500) },
             Stack = new SipStackOptions
             {
                 Listeners = [],
@@ -317,7 +319,7 @@ public sealed class CallControlTests
         public static async Task<SipNode> StartAsync(string name, bool transfers = false)
         {
             SipNode? node = null;
-            var host = new AudioCallHost(async (call, token) =>
+            var host = new CallHost(async (call, token) =>
             {
                 node!.Calls.Enqueue(call);
                 try

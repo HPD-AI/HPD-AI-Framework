@@ -1,7 +1,7 @@
 # Contracts
 
-- `hpd-realtime-media-v2.json` is the OpenAPI 3.1 contract of the WebRTC signaling routes that
-  `MapAudioCalls` serves for each `AddWebRtc` route (published in the OpenAPI document with
+- `hpd-realtime-media-v3.json` is the OpenAPI 3.1 contract of the WebRTC signaling routes that
+  `MapCalls` serves for each `AddWebRtc` route (published in the OpenAPI document with
   `OpenApi = true`). The HPD realtime media clients are generated from it.
 - `conformance/signaling.json` holds the signaling fixtures every client runs; the server's tests
   check the same fixtures against its own types and endpoint.

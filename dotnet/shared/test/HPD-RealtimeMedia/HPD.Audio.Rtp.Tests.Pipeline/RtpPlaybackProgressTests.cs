@@ -3,7 +3,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Media.Rtp.Audio.Sdp;
@@ -83,20 +83,20 @@ public sealed class RtpPlaybackProgressTests
 
         for (int i = 0; i < 25; i++)
         {
-            Assert.True(call.OutboundAudio.TryWrite(Tone(i)));
+            Assert.True(call.Audio.Outbound.TryWrite(Tone(i)));
         }
 
-        AudioPlaybackMark mark = call.Playback.Mark("half second");
+        AudioPlaybackMark mark = call.Audio.Playback.Mark("half second");
         Assert.Equal(Frame * 25, mark.Position);
         Assert.False(mark.Reached.IsCompleted);
-        Assert.Equal(AudioPlaybackAccuracy.Sent, call.Playback.Accuracy);
+        Assert.Equal(AudioPlaybackAccuracy.Sent, call.Audio.Playback.Accuracy);
 
         Assert.Equal(AudioPlaybackMarkOutcome.Played, await mark.Reached.WaitAsync(Timeout));
         long arrived = pair.Peer.ReceivedRtpPackets;
         Assert.InRange(arrived, 23, 25);
         await WaitUntilAsync(() => pair.Peer.ReceivedRtpPackets == 25);
-        Assert.Equal(Frame * 25, call.Playback.Played);
-        Assert.Equal(TimeSpan.Zero, call.Playback.Queued);
+        Assert.Equal(Frame * 25, call.Audio.Playback.Played);
+        Assert.Equal(TimeSpan.Zero, call.Audio.Playback.Queued);
     }
 
     [Fact]
@@ -108,13 +108,13 @@ public sealed class RtpPlaybackProgressTests
         call.Open();
         for (int i = 0; i < 50; i++)
         {
-            Assert.True(call.OutboundAudio.TryWrite(Tone(i)));
+            Assert.True(call.Audio.Outbound.TryWrite(Tone(i)));
         }
 
-        AudioPlaybackMark end = call.Playback.Mark();
+        AudioPlaybackMark end = call.Audio.Playback.Mark();
         await Task.Delay(300);
 
-        AudioPlaybackClear cut = await call.ClearOutboundAudioAsync();
+        AudioPlaybackClear cut = await call.Audio.ClearAsync();
 
         Assert.Equal(Frame * 50, cut.PlayedAt + cut.Discarded);
         Assert.InRange(cut.PlayedAt, Frame * 10, Frame * 20);
@@ -122,7 +122,7 @@ public sealed class RtpPlaybackProgressTests
         Assert.Equal(AudioPlaybackMarkOutcome.Cleared, await end.Reached.WaitAsync(Timeout));
         await Task.Delay(200);
         Assert.Equal(cut.PlayedAt, Frame * pair.Peer.ReceivedRtpPackets);
-        Assert.Equal(cut.PlayedAt, call.Playback.Played);
+        Assert.Equal(cut.PlayedAt, call.Audio.Playback.Played);
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class RtpPlaybackProgressTests
         {
             try
             {
-                await foreach (AudioPlaybackEvent change in call.Playback.ReadEventsAsync(stop.Token))
+                await foreach (AudioPlaybackEvent change in call.Audio.Playback.ReadEventsAsync(stop.Token))
                 {
                     events.Enqueue(change);
                 }
@@ -153,7 +153,7 @@ public sealed class RtpPlaybackProgressTests
         {
             for (int i = 0; i < 10; i++)
             {
-                Assert.True(call.OutboundAudio.TryWrite(Tone(i)));
+                Assert.True(call.Audio.Outbound.TryWrite(Tone(i)));
             }
 
             await WaitUntilAsync(() => events.Count(change => change.Kind == AudioPlaybackEventKind.Drained) == burst + 1);
@@ -175,10 +175,10 @@ public sealed class RtpPlaybackProgressTests
         call.Attach(pair.Sender);
         call.Open();
 
-        AudioPlaybackResult result = await call.PlayAsync(AudioSources.Tone(440, Pcm8k, TimeSpan.FromMilliseconds(500))).WaitAsync(Timeout);
+        AudioPlaybackResult result = await call.Audio.PlayAsync(AudioSources.Tone(440, Pcm8k, TimeSpan.FromMilliseconds(500))).WaitAsync(Timeout);
 
         Assert.Equal(new AudioPlaybackResult(TimeSpan.FromMilliseconds(500), AudioPlaybackOutcome.Completed), result);
-        Assert.Equal(TimeSpan.FromMilliseconds(500), call.Playback.Played);
+        Assert.Equal(TimeSpan.FromMilliseconds(500), call.Audio.Playback.Played);
         await WaitUntilAsync(() => pair.Peer.ReceivedRtpPackets == 25);
     }
 
@@ -190,9 +190,9 @@ public sealed class RtpPlaybackProgressTests
         call.Attach(pair.Sender);
         call.Open();
 
-        Task<AudioPlaybackResult> playing = call.PlayAsync(AudioSources.Tone(440, Pcm8k, TimeSpan.FromSeconds(2)));
+        Task<AudioPlaybackResult> playing = call.Audio.PlayAsync(AudioSources.Tone(440, Pcm8k, TimeSpan.FromSeconds(2)));
         await Task.Delay(500);
-        AudioPlaybackClear cut = await call.ClearOutboundAudioAsync();
+        AudioPlaybackClear cut = await call.Audio.ClearAsync();
         AudioPlaybackResult result = await playing.WaitAsync(Timeout);
 
         Assert.Equal(AudioPlaybackOutcome.Cleared, result.Outcome);
@@ -215,9 +215,9 @@ public sealed class RtpPlaybackProgressTests
             ramp[i] = (short)(i + 1);
         }
 
-        Task<AudioPlaybackResult> playing = call.PlayAsync(ramp, Pcm8k);
+        Task<AudioPlaybackResult> playing = call.Audio.PlayAsync(ramp, Pcm8k);
         await Task.Delay(300);
-        AudioPlaybackPause pause = await call.PauseOutboundAudioAsync();
+        AudioPlaybackPause pause = await call.Audio.PauseAsync();
 
         // Sent accuracy: the pause falls on a sent packet, and what had not been sent is held, at most the 200 ms queue.
         Assert.True(pause.Paused);
@@ -225,15 +225,15 @@ public sealed class RtpPlaybackProgressTests
         Assert.InRange(pause.Held, Frame, TimeSpan.FromMilliseconds(220));
         Assert.Equal(0, pause.PausedAt.Ticks % Frame.Ticks);
         await Task.Delay(300);
-        Assert.Equal(pause.PausedAt, call.Playback.Played);
+        Assert.Equal(pause.PausedAt, call.Audio.Playback.Played);
         Assert.Equal(pause.PausedAt, Frame * pair.Peer.ReceivedRtpPackets);
         Assert.False(playing.IsCompleted);
 
-        Assert.True(call.ResumeOutboundAudio());
+        Assert.True(call.Audio.Resume());
         AudioPlaybackResult result = await playing.WaitAsync(Timeout);
 
         Assert.Equal(new AudioPlaybackResult(TimeSpan.FromSeconds(1), AudioPlaybackOutcome.Completed), result);
-        Assert.Equal(TimeSpan.FromSeconds(1), call.Playback.Played);
+        Assert.Equal(TimeSpan.FromSeconds(1), call.Audio.Playback.Played);
         await WaitUntilAsync(() => pair.Peer.ReceivedRtpPackets == 50);
         await WaitUntilAsync(() => heard.Count >= ramp.Length);
         Assert.Equal(ramp, heard.Samples());
@@ -248,30 +248,30 @@ public sealed class RtpPlaybackProgressTests
         call.Open();
         for (int i = 0; i < 10; i++)
         {
-            Assert.True(call.OutboundAudio.TryWrite(Tone(i)));
+            Assert.True(call.Audio.Outbound.TryWrite(Tone(i)));
         }
 
         await WaitUntilAsync(() => first.Peer.ReceivedRtpPackets == 10);
         for (int i = 0; i < 50; i++)
         {
-            Assert.True(call.OutboundAudio.TryWrite(Tone(i)));
+            Assert.True(call.Audio.Outbound.TryWrite(Tone(i)));
         }
 
-        AudioPlaybackMark stranded = call.Playback.Mark();
+        AudioPlaybackMark stranded = call.Audio.Playback.Mark();
 
         // A replacement session at another rate (the call resamples to it): the old queue goes with the old session.
         await using var second = await Pair.StartAsync(paced: true, codec: RtpAudioCodec.L16(16000));
         call.Attach(second.Sender);
         Assert.Equal(AudioPlaybackMarkOutcome.Cleared, await stranded.Reached.WaitAsync(Timeout));
-        TimeSpan carried = call.Playback.Played;
+        TimeSpan carried = call.Audio.Playback.Played;
         Assert.InRange(carried, Frame * 10, Frame * 60);
 
         for (int i = 0; i < 5; i++)
         {
-            Assert.True(call.OutboundAudio.TryWrite(Tone(i)));
+            Assert.True(call.Audio.Outbound.TryWrite(Tone(i)));
         }
 
-        AudioPlaybackMark next = call.Playback.Mark();
+        AudioPlaybackMark next = call.Audio.Playback.Mark();
         Assert.InRange(next.Position, carried + (Frame * 4), carried + (Frame * 5));
         Assert.Equal(AudioPlaybackMarkOutcome.Played, await next.Reached.WaitAsync(Timeout));
     }
@@ -286,7 +286,7 @@ public sealed class RtpPlaybackProgressTests
         var drained = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
         Task reading = Task.Run(async () =>
         {
-            await foreach (AudioPlaybackEvent change in call.Playback.ReadEventsAsync())
+            await foreach (AudioPlaybackEvent change in call.Audio.Playback.ReadEventsAsync())
             {
                 if (change.Kind == AudioPlaybackEventKind.Drained)
                 {
@@ -298,11 +298,11 @@ public sealed class RtpPlaybackProgressTests
 
         for (int i = 0; i < 5; i++)
         {
-            Assert.True(call.OutboundAudio.TryWrite(Tone(i)));
+            Assert.True(call.Audio.Outbound.TryWrite(Tone(i)));
         }
 
-        Assert.Equal(Frame * 5, call.Playback.Played);
-        Assert.Equal(AudioPlaybackMarkOutcome.Played, await call.Playback.Mark().Reached);
+        Assert.Equal(Frame * 5, call.Audio.Playback.Played);
+        Assert.Equal(AudioPlaybackMarkOutcome.Played, await call.Audio.Playback.Mark().Reached);
         Assert.Equal(Frame * 5, await drained.Task.WaitAsync(Timeout));
         await call.HangUpAsync();
         await reading.WaitAsync(Timeout);
@@ -383,12 +383,12 @@ public sealed class RtpPlaybackProgressTests
         }
     }
 
-    private sealed record PlaybackOptions : RtpAudioCallOptions;
+    private sealed record PlaybackOptions : RtpCallOptions;
 
-    private sealed class PlaybackRtpCall : RtpAudioCall
+    private sealed class PlaybackRtpCall : RtpCall
     {
         public PlaybackRtpCall()
-            : base("rtp-playback", AudioCallDirection.Outbound, new AudioCallIdentity("test"), new PlaybackOptions()) =>
+            : base("rtp-playback", CallDirection.Outbound, new CallIdentity("test"), new PlaybackOptions()) =>
             CreateAudioEndpoints(Pcm8k, canReceive: true, canSend: true);
 
         public void Attach(RtpAudioSession session) => SetSession(session);

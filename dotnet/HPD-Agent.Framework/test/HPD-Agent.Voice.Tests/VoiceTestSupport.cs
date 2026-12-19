@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 using HPD.Agent.Channels;
 using HPD.Agent.Middleware;
 using HPD.Agent.Voice.Pipeline;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using Microsoft.Extensions.AI;
 using Pipe = System.Threading.Channels;
@@ -11,32 +11,34 @@ using Pipe = System.Threading.Channels;
 namespace HPD.Agent.Voice.Tests;
 
 /// <summary>A connected call the test hangs up.</summary>
-internal sealed class FakeCall : AudioCall
+internal sealed class FakeCall : Call
 {
     private static readonly AudioFormat Pcm16k = new() { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 16000, ChannelCount = 1 };
 
-    public FakeCall(string from, string? id = null, AudioCallDirection direction = AudioCallDirection.Inbound)
+    public FakeCall(string from, string? id = null, CallDirection direction = CallDirection.Inbound)
         : base(
             id ?? "call-" + Guid.NewGuid().ToString("N"),
             direction,
-            new AudioCallIdentity(
+            new CallIdentity(
                 "test",
-                direction == AudioCallDirection.Inbound ? new AudioCallParty { Number = from } : new AudioCallParty { Number = "+10000000000" },
-                direction == AudioCallDirection.Inbound ? new AudioCallParty { Number = "+10000000000" } : new AudioCallParty { Number = from }),
+                direction == CallDirection.Inbound ? new CallParty { Number = from } : new CallParty { Number = "+10000000000" },
+                direction == CallDirection.Inbound ? new CallParty { Number = "+10000000000" } : new CallParty { Number = from }),
             new FakeCallOptions())
     {
         CreateAudioEndpoints(Pcm16k, canReceive: true, canSend: true);
         SetConnected();
     }
 
-    public override AudioCallStatistics Statistics => new(0, 0, null);
+    public override CallStatistics Statistics => new(null);
+
+    protected override AudioStatistics ReadAudioStatistics() => new(0, 0, 0);
 
     /// <summary>The caller presses a key.</summary>
     public void Press(DtmfDigit digit) => PublishDtmf(new DtmfEvent(digit, DtmfSource.Rfc4733, DateTimeOffset.UtcNow, null));
 
     protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
 
-    private sealed record FakeCallOptions : AudioCallOptions;
+    private sealed record FakeCallOptions : CallOptions;
 }
 
 internal static class VoiceTestRuntime

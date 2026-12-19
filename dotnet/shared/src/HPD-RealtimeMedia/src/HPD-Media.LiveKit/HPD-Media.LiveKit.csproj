@@ -19,7 +19,7 @@
     <InternalsVisibleTo Include="HPD-Agent.Voice.Tests" />
     <InternalsVisibleTo Include="HPD.Media.AotSmoke.App" />
     <!-- The LiveKit call tests run the in-process signal server of HPD.Media.LiveKit.Tests (linked), which speaks the protocol types. -->
-    <InternalsVisibleTo Include="HPD.Audio.LiveKit.Tests" />
+    <InternalsVisibleTo Include="HPD.Calls.LiveKit.Tests" />
   </ItemGroup>
 
   <ItemGroup>

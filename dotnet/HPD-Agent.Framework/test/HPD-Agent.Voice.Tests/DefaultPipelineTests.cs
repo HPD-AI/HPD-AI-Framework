@@ -5,7 +5,7 @@ using HPD.Agent.Providers;
 using HPD.Agent.Voice.Pipeline;
 using HPD.Agent.Voice.Pipeline.Turns;
 using HPD.Agent.Voice.Providers;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.TurnDetection;
 using HPD.Audio.VoiceActivity;
@@ -363,7 +363,7 @@ public sealed class DefaultPipelineTests
 }
 
 /// <summary>A connected call the test speaks into; its outbound audio goes to a sink that takes it as played.</summary>
-internal sealed class LiveCall : AudioCall
+internal sealed class LiveCall : Call
 {
     private static readonly AudioFormat Pcm16k = new() { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 16000, ChannelCount = 1 };
     private const int FrameSamples = 320;
@@ -372,9 +372,9 @@ internal sealed class LiveCall : AudioCall
     public LiveCall(string from)
         : base(
             "call-" + Guid.NewGuid().ToString("N"),
-            AudioCallDirection.Inbound,
-            new AudioCallIdentity("test", new AudioCallParty { Number = from }, new AudioCallParty { Number = "+10000000000" }),
-            new LiveCallOptions { InboundFrameCapacity = 10_000 })
+            CallDirection.Inbound,
+            new CallIdentity("test", new CallParty { Number = from }, new CallParty { Number = "+10000000000" }),
+            new LiveCallOptions { Audio = new CallAudioOptions { InboundFrameCapacity = 10_000 } })
     {
         CreateAudioEndpoints(Pcm16k, canReceive: true, canSend: true);
         AttachOutbound(Sink);
@@ -384,7 +384,9 @@ internal sealed class LiveCall : AudioCall
 
     public RecordingAudioSink Sink { get; } = new(Pcm16k);
 
-    public override AudioCallStatistics Statistics => new(0, 0, null);
+    public override CallStatistics Statistics => new(null);
+
+    protected override AudioStatistics ReadAudioStatistics() => new(0, 0, 0);
 
     /// <summary>Speaks (a loud tone) or stays quiet for <paramref name="duration"/>, faster than real time.</summary>
     public async Task SpeakAsync(TimeSpan duration, bool voice)
@@ -402,7 +404,7 @@ internal sealed class LiveCall : AudioCall
 
     protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
 
-    private sealed record LiveCallOptions : AudioCallOptions;
+    private sealed record LiveCallOptions : CallOptions;
 }
 
 /// <summary>Takes the call's outbound audio and counts how much arrived.</summary>

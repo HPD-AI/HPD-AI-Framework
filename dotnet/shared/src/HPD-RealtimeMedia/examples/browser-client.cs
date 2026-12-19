@@ -21,10 +21,10 @@
 // Docs: /getting-started/call-from-the-browser, /clients/typescript/, /guides/restart-and-recovery,
 // /guides/call-quality
 
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
-using HPD.Audio.WebRTC;
+using HPD.Calls.WebRTC;
 using HPD.RealtimeMedia;
 using Microsoft.Extensions.FileProviders;
 
@@ -40,22 +40,22 @@ var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5208");
 
 // A Sender Report every 2 seconds or so, instead of 5, so round-trip time shows up sooner.
-WebRtcAudioCallOptions options = RealtimeMediaDefaults.WebRtc with
+WebRtcCallOptions options = RealtimeMediaDefaults.WebRtc with
 {
     RtcpInterval = TimeSpan.FromSeconds(2)
 };
 
 int callCount = 0;
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
     int number = Interlocked.Increment(ref callCount);
     Console.WriteLine($"call {number}: connected");
-    Task quality = LogQualityAsync(number, (RtpAudioCall)call, TimeSpan.FromSeconds(5), ct);
+    Task quality = LogQualityAsync(number, (RtpCall)call, TimeSpan.FromSeconds(5), ct);
 
     // An ICE restart happens while this loop runs; frames keep arriving.
-    await foreach (AudioFrame frame in call.ReadAudioAsync())
+    await foreach (AudioFrame frame in call.Audio.ReadAsync())
     {
-        call.OutboundAudio.TryWrite(frame);
+        call.Audio.Outbound.TryWrite(frame);
     }
 
     Console.WriteLine($"call {number}: ended: {call.End} {call.Failure}");
@@ -66,20 +66,21 @@ var app = builder.Build();
 
 app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(client), RequestPath = "/client" });
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapAudioCalls(); // POST, PATCH, and DELETE /offer
+app.MapCalls(); // POST, PATCH, and DELETE /offer
 app.Run();
 return 0;
 
-static async Task LogQualityAsync(int number, RtpAudioCall call, TimeSpan every, CancellationToken cancellationToken)
+static async Task LogQualityAsync(int number, RtpCall call, TimeSpan every, CancellationToken cancellationToken)
 {
     // The server's jitter is in RTP clock units; for Opus, PCMU, and PCMA the clock is the sample rate.
-    int clockRate = call.OutboundAudio.PreferredFormat!.Value.SampleRate;
+    int clockRate = call.Audio.Outbound.PreferredFormat!.Value.SampleRate;
     using var timer = new PeriodicTimer(every);
     try
     {
         while (await timer.WaitForNextTickAsync(cancellationToken))
         {
-            AudioCallStatistics statistics = call.Statistics;
+            CallStatistics statistics = call.Statistics;
+            AudioStatistics audio = call.Audio.Statistics;
             string rtt = statistics.RoundTripTime is { } time ? $"{time.TotalMilliseconds:F1} ms" : "none yet";
             string toBrowser = "no report yet";
             if (call.Session?.RemoteReceptionReport is { } report)
@@ -89,7 +90,7 @@ static async Task LogQualityAsync(int number, RtpAudioCall call, TimeSpan every,
                 toBrowser = $"lost {lost:P1} ({report.CumulativePacketsLost} total), jitter {jitterMs:F1} ms, highest seq {report.ExtendedHighestSequenceNumberReceived}";
             }
 
-            Console.WriteLine($"call {number}: rtt {rtt}; to browser: {toBrowser}; from browser: {statistics.ReceivedPackets} received, {statistics.DroppedPackets} dropped");
+            Console.WriteLine($"call {number}: rtt {rtt}; to browser: {toBrowser}; from browser: {audio.ReceivedPackets} received, {audio.DroppedPackets} dropped");
         }
     }
     catch (OperationCanceledException)
@@ -112,7 +113,7 @@ partial class Program
         <p id="stats">no stats yet</p>
         <pre id="log"></pre>
         <script type="module">
-        import { RealtimeAudioCall, RealtimeMediaError } from '/client/index.js';
+        import { RealtimeCall, RealtimeMediaError } from '/client/index.js';
 
         const $ = id => document.getElementById(id);
         const log = text => $('log').textContent += text + '\n';
@@ -133,7 +134,7 @@ partial class Program
         $('call').onclick = async () => {
           $('call').disabled = true;
           try {
-            call = await RealtimeAudioCall.connect({ endpoint: '/offer' });
+            call = await RealtimeCall.connect({ endpoint: '/offer' });
           } catch (error) {
             $('call').disabled = false;
             log(error instanceof RealtimeMediaError ? `refused: ${error.reason}: ${error.message}` : String(error));

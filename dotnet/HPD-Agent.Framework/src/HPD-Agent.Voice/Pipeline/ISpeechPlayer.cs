@@ -1,11 +1,11 @@
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 
 namespace HPD.Agent.Voice.Pipeline;
 
 /// <summary>
 /// Plays synthesized speech on the call (tracker item 5): one playback at a time, through the call's
-/// <c>AudioCall.PlayAsync</c>, with the call's playback marks for what was heard.
+/// <c>Call.Audio.PlayAsync</c>, with the call's playback marks for what was heard.
 /// </summary>
 internal interface ISpeechPlayer
 {

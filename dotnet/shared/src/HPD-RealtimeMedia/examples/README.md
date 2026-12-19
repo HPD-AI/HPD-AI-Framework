@@ -23,7 +23,7 @@ except the ones that need a provider account.
 | File | Demonstrates | Port |
 | --- | --- | --- |
 | [`echo-call.cs`](echo-call.cs) | Answer a call from Chrome and echo the caller's voice. | 5201 |
-| [`tone-call.cs`](tone-call.cs) | Play a 440 Hz tone with `PlayAsync` and measure the caller's level. | 5202 |
+| [`tone-call.cs`](tone-call.cs) | Play a 440 Hz tone with `Audio.PlayAsync` and measure the caller's level. | 5202 |
 | [`record-call.cs`](record-call.cs) | Record each caller to a WAV file. | 5203 |
 | [`play-file.cs`](play-file.cs) | Play a WAV file into each call with `WavAudioSource`, converted to the call's format. | 5204 |
 
@@ -43,7 +43,7 @@ except the ones that need a provider account.
 | [`answer-phone-call.cs`](answer-phone-call.cs) | Answer a Twilio number: print who called, echo, hang up on #; needs a Twilio account and a public HTTPS tunnel. | 5211 |
 | [`phone-agent.cs`](phone-agent.cs) | A phone service on the generic host: a handler class with injected services, a WAV greeting, a SIP trunk from configuration. | 5218 (SIP) |
 | [`sip-answer.cs`](sip-answer.cs) | Answer SIP calls from a PBX, a trunk, or a softphone: echo plus a DTMF menu; no trunk needed on localhost. | 5213 (SIP) |
-| [`sip-dial.cs`](sip-dial.cs) | Place a call with `IAudioCallDialer` and print its progress and outcome; `--check` tests audio and DTMF against `sip-answer.cs`. | 5214 (SIP) |
+| [`sip-dial.cs`](sip-dial.cs) | Place a call with `ICallDialer` and print its progress and outcome; `--check` tests audio and DTMF against `sip-answer.cs`. | 5214 (SIP) |
 | [`dial-and-bridge.cs`](dial-and-bridge.cs) | A browser call places a phone call (SIP or Twilio) and is bridged to it with `AudioBridge`. | 5215, 5216 (SIP) |
 | [`sip-transfer.cs`](sip-transfer.cs) | Answer a SIP call, then blind-transfer the caller with REFER when they press 1. | 5217 (SIP) |
 

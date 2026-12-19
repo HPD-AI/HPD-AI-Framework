@@ -21,12 +21,12 @@ builder.WebHost.UseUrls("http://localhost:5201");
 
 // The handler runs once the call connects, and the call hangs up when it returns. A handler that
 // throws while its call is up is logged as an error, and its call ends.
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
     Console.WriteLine("Call connected");
-    await foreach (AudioFrame frame in call.ReadAudioAsync())
+    await foreach (AudioFrame frame in call.Audio.ReadAsync())
     {
-        call.OutboundAudio.TryWrite(frame);
+        call.Audio.Outbound.TryWrite(frame);
     }
 
     Console.WriteLine($"Call ended: {call.End} {call.Failure}");
@@ -35,8 +35,8 @@ builder.Services.AddAudioCalls(async (call, ct) =>
 var app = builder.Build();
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapAudioCalls(); // POST, PATCH, and DELETE /offer
-app.MapOpenApi();    // /openapi/hpd-realtime-media-v2.json
+app.MapCalls(); // POST, PATCH, and DELETE /offer
+app.MapOpenApi();    // /openapi/hpd-realtime-media-v3.json
 app.Run();
 
 partial class Program

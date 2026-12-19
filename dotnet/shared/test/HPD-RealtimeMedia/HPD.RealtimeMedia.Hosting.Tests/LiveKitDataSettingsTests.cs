@@ -1,7 +1,7 @@
 #nullable enable
 
 using System.Collections.Concurrent;
-using HPD.Audio.LiveKit;
+using HPD.Calls.LiveKit;
 using HPD.Media.WebRTC;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,7 +13,7 @@ namespace HPD.RealtimeMedia.Hosting.Tests;
 /// <summary>
 /// The LiveKit settings of data and ICE over TCP (design T-S9 section 9): <c>Data</c> (default true) and
 /// <c>Network:IceTcp</c> (default <c>Enabled</c>) map to <see cref="LiveKitOptions.Data"/> and
-/// <see cref="LiveKitAudioCallOptions.IceTcp"/> with errors naming the key, and <c>Data</c> off while <c>Sip:TrunkId</c> is
+/// <see cref="LiveKitCallOptions.IceTcp"/> with errors naming the key, and <c>Data</c> off while <c>Sip:TrunkId</c> is
 /// set is a startup warning (no DTMF on dialed calls).
 /// </summary>
 public sealed class LiveKitDataSettingsTests
@@ -85,7 +85,7 @@ public sealed class LiveKitDataSettingsTests
         values["LiveKit:ApiKey"] = "APIkey";
         values["LiveKit:ApiSecret"] = "secret";
         builder.Configuration.AddInMemoryCollection(values);
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("LiveKit"));
+        builder.Services.AddCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("LiveKit"));
         using IHost host = builder.Build();
         await host.StartAsync();
         await host.StopAsync();

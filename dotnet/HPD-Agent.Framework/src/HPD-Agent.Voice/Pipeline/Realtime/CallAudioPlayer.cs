@@ -1,16 +1,16 @@
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 
 namespace HPD.Agent.Voice.Pipeline.Realtime;
 
 /// <summary>
-/// Plays audio on the call through <c>AudioCall.PlayAsync</c>, one playback at a time. The frames stream into the
+/// Plays audio on the call through <c>Call.Audio.PlayAsync</c>, one playback at a time. The frames stream into the
 /// playback as they come; the call converts them to its own format (PCM16 at 8 to 48 kHz is accepted). When the frames
 /// fail part way, the audio already written plays out and <see cref="PlayAsync"/> then throws the frames' failure.
 /// </summary>
 /// <remarks>
 /// <para>
-/// A pause maps to <c>AudioCall.PauseOutboundAudioAsync</c> and <c>ResumeOutboundAudio</c>. The call pauses only the
+/// A pause maps to <c>Call.Audio.PauseAsync</c> and <c>Call.Audio.Resume</c>. The call pauses only the
 /// playbacks running, so a playback started while paused waits here, with its frames buffering, until the resume or a
 /// clear.
 /// </para>
@@ -23,7 +23,7 @@ namespace HPD.Agent.Voice.Pipeline.Realtime;
 /// </remarks>
 /// <param name="call">The call.</param>
 /// <param name="played">Gets each frame as the call reads it to play; null for none.</param>
-internal sealed class CallAudioPlayer(AudioCall call, Action<AudioFrame>? played = null) : ISpeechPlayer
+internal sealed class CallAudioPlayer(Call call, Action<AudioFrame>? played = null) : ISpeechPlayer
 {
     private bool _held;
 
@@ -73,7 +73,7 @@ internal sealed class CallAudioPlayer(AudioCall call, Action<AudioFrame>? played
             startedAt = _startedAt;
             running = _running;
         }
-        var pause = await call.PauseOutboundAudioAsync(cancellationToken).ConfigureAwait(false);
+        var pause = await call.Audio.PauseAsync(cancellationToken).ConfigureAwait(false);
         if (!running || !pause.Paused)
             return new SpeechPlayerPause(TimeSpan.Zero, false);
         var played = pause.PausedAt - startedAt;
@@ -92,7 +92,7 @@ internal sealed class CallAudioPlayer(AudioCall call, Action<AudioFrame>? played
             _unpaused = NewSignal();
         }
         unpaused.TrySetResult(true);
-        call.ResumeOutboundAudio();
+        call.Audio.Resume();
         return true;
     }
 
@@ -154,7 +154,7 @@ internal sealed class CallAudioPlayer(AudioCall call, Action<AudioFrame>? played
         }
         // A playback waiting for the resume ends cleared, having played nothing.
         unpaused.TrySetResult(false);
-        return call.ClearOutboundAudioAsync(cancellationToken);
+        return call.Audio.ClearAsync(cancellationToken);
     }
 
     // Starts the call's playback, after the pause when paused. The check and the start are one step under the lock, so a
@@ -171,9 +171,9 @@ internal sealed class CallAudioPlayer(AudioCall call, Action<AudioFrame>? played
                     return new AudioPlaybackResult(TimeSpan.Zero, AudioPlaybackOutcome.Cleared);
                 if (!_paused)
                 {
-                    _startedAt = call.Playback.Played;
+                    _startedAt = call.Audio.Playback.Played;
                     _running = true;
-                    playing = call.PlayAsync(played is null ? pipe : new TappedSource(pipe, played), cancellationToken);
+                    playing = call.Audio.PlayAsync(played is null ? pipe : new TappedSource(pipe, played), cancellationToken);
                 }
                 unpaused = _unpaused.Task;
             }

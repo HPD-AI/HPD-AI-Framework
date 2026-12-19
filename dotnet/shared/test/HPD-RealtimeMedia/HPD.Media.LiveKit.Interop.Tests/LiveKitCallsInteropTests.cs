@@ -2,8 +2,8 @@
 
 using System.Collections.Concurrent;
 using System.Net;
-using HPD.Audio.Calls;
-using HPD.Audio.LiveKit;
+using HPD.Calls;
+using HPD.Calls.LiveKit;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.RealtimeMedia;
@@ -15,7 +15,7 @@ namespace HPD.Media.LiveKit.Interop.Tests;
 
 /// <summary>
 /// LiveKit calls through a real SFU (<c>livekit-server</c> 1.14.1 in Docker, design T-S9 sections 7 and 12): a hosted
-/// application (<c>AddAudioCalls&lt;EchoHandler&gt;().AddLiveKit</c>) joins a room, and raw room clients play the users. A user
+/// application (<c>AddCalls&lt;EchoHandler&gt;().AddLiveKit</c>) joins a room, and raw room clients play the users. A user
 /// hears their own echo at the T-S7 bar (SNR ≥ 30 dB) on a private track; a second user gets their own call and cannot hear
 /// the first one's track; a recorder (egress) hears every track; users leaving, room deletion and host stop end the calls as
 /// the ending table says; a host at <c>MaxCalls</c> refuses the second user.
@@ -33,7 +33,7 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
         await using HostedAgent agent = await HostedAgent.StartAsync(server, room, output);
         await using InteropParticipant alice = await JoinUserAsync(room, "alice");
 
-        LiveKitAudioCall aliceCall = await agent.CallAsync(room, "alice");
+        LiveKitCall aliceCall = await agent.CallAsync(room, "alice");
         await aliceCall.WaitForConnectedAsync().WaitAsync(Timeout);
         Assert.Equal("livekit", aliceCall.Route);
         Assert.Equal("alice", aliceCall.From!.UserId);
@@ -50,13 +50,13 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
         await InteropAudio.StreamToneAsync(aliceSpeaks.OutboundAudio!, 600, ToneFrames).WaitAsync(Timeout);
         await Task.Delay(800);
         double snr = InteropAudio.Snr(heard.Samples(), 600);
-        output.WriteLine($"alice -> agent -> alice 600 Hz at {snr:F1} dB; the call received {aliceCall.Statistics.ReceivedPackets} packets");
+        output.WriteLine($"alice -> agent -> alice 600 Hz at {snr:F1} dB; the call received {aliceCall.Audio.Statistics.ReceivedPackets} packets");
         Assert.True(snr >= 30, $"alice's echo: {snr:F1} dB.");
-        Assert.True(aliceCall.Statistics.ReceivedPackets > 0);
+        Assert.True(aliceCall.Audio.Statistics.ReceivedPackets > 0);
 
         // bob gets his own call and his own track, and may not subscribe to alice's.
         await using InteropParticipant bob = await JoinUserAsync(room, "bob");
-        LiveKitAudioCall bobCall = await agent.CallAsync(room, "bob");
+        LiveKitCall bobCall = await agent.CallAsync(room, "bob");
         await bobCall.WaitForConnectedAsync().WaitAsync(Timeout);
         Assert.Equal(2, agent.Host.ActiveCalls);
         await bob.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:bob", Timeout);
@@ -67,9 +67,9 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
         // alice leaves: her call ends as hung up by her; bob's goes on.
         await alice.Room.LeaveAsync();
         await aliceCall.WaitForEndAsync().WaitAsync(Timeout);
-        Assert.Equal(AudioCallEnd.RemoteHungUp, aliceCall.End);
+        Assert.Equal(CallEnd.RemoteHungUp, aliceCall.End);
         Assert.Null(aliceCall.Failure);
-        Assert.NotEqual(AudioCallState.Closed, bobCall.State);
+        Assert.NotEqual(CallState.Closed, bobCall.State);
     }
 
     [DockerFact]
@@ -98,12 +98,12 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
         string room = NewRoom();
         await using HostedAgent agent = await HostedAgent.StartAsync(server, room, output);
         await using InteropParticipant alice = await JoinUserAsync(room, "alice");
-        LiveKitAudioCall call = await agent.CallAsync(room, "alice");
+        LiveKitCall call = await agent.CallAsync(room, "alice");
         await call.WaitForConnectedAsync().WaitAsync(Timeout);
 
         await server.DeleteRoomAsync(room);
         await call.WaitForEndAsync().WaitAsync(Timeout);
-        Assert.Equal(AudioCallEnd.RemoteHungUp, call.End);
+        Assert.Equal(CallEnd.RemoteHungUp, call.End);
         Assert.Null(call.Failure);
     }
 
@@ -113,12 +113,12 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
         string room = NewRoom();
         HostedAgent agent = await HostedAgent.StartAsync(server, room, output);
         await using InteropParticipant alice = await JoinUserAsync(room, "alice");
-        LiveKitAudioCall call = await agent.CallAsync(room, "alice");
+        LiveKitCall call = await agent.CallAsync(room, "alice");
         await call.WaitForConnectedAsync().WaitAsync(Timeout);
         string agentIdentity = call.To!.UserId!;
 
         await agent.DisposeAsync();
-        Assert.Equal(AudioCallEnd.HostStopped, call.End);
+        Assert.Equal(CallEnd.HostStopped, call.End);
         LiveKitParticipantLeftEvent left = await alice.NextEventAsync<LiveKitParticipantLeftEvent>(e => e.Participant.Identity == agentIdentity, Timeout);
         Assert.Equal(LiveKitDisconnectReason.ClientInitiated, left.Reason);
     }
@@ -145,13 +145,13 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
     private static string NewRoom() => "hpd-calls-" + Guid.NewGuid().ToString("N")[..8];
 
     /// <summary>Echoes what the caller says.</summary>
-    private sealed class EchoHandler : IAudioCallHandler
+    private sealed class EchoHandler : ICallHandler
     {
-        public async Task HandleAsync(AudioCall call, CancellationToken cancellationToken)
+        public async Task HandleAsync(Call call, CancellationToken cancellationToken)
         {
-            await foreach (AudioFrame frame in call.ReadAudioAsync(cancellationToken))
+            await foreach (AudioFrame frame in call.Audio.ReadAsync(cancellationToken))
             {
-                call.OutboundAudio.TryWrite(frame);
+                call.Audio.Outbound.TryWrite(frame);
             }
         }
     }
@@ -165,17 +165,17 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
         private HostedAgent(IHost host)
         {
             this.host = host;
-            Host = host.Services.GetRequiredService<AudioCallHost>();
+            Host = host.Services.GetRequiredService<CallHost>();
         }
 
-        public AudioCallHost Host { get; }
+        public CallHost Host { get; }
 
         public static async Task<HostedAgent> StartAsync(LiveKitServerFixture server, string room, ITestOutputHelper output, int? maxCalls = null)
         {
             var log = new EventCapture(line => output.WriteLine($"agent {line}"));
             HostApplicationBuilder builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder();
             builder.Services.AddSingleton<Microsoft.Extensions.Logging.ILoggerFactory>(log);
-            builder.Services.AddAudioCalls<EchoHandler>(options => options with { MaxCalls = maxCalls })
+            builder.Services.AddCalls<EchoHandler>(options => options with { MaxCalls = maxCalls })
                 .AddLiveKit(_ => new LiveKitOptions
                 {
                     Url = server.Url,
@@ -191,21 +191,21 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
             return new HostedAgent(host);
         }
 
-        public async Task<LiveKitAudioCall> CallAsync(string room, string identity)
+        public async Task<LiveKitCall> CallAsync(string room, string identity)
         {
             string id = $"lk:{room}:{identity}";
             using var timeout = new CancellationTokenSource(Timeout);
-            AudioCall? call;
+            Call? call;
             while (!Host.TryGetCall(id, out call))
             {
                 await Task.Delay(20, timeout.Token);
             }
 
-            return (LiveKitAudioCall)call;
+            return (LiveKitCall)call;
         }
 
         /// <summary>Waits until the call's room receives the participant's track.</summary>
-        public static async Task WaitForTrackAsync(LiveKitAudioCall call)
+        public static async Task WaitForTrackAsync(LiveKitCall call)
         {
             using var timeout = new CancellationTokenSource(Timeout);
             while (!call.Room.RemoteTracksOf(call.Participant.Identity).Any())

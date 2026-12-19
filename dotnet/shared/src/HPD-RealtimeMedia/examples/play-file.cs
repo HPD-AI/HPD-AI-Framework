@@ -16,7 +16,7 @@
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
 // Docs: /guides/play-audio, /getting-started/work-with-audio, /concepts/audio-frames
 
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 
 string? file = args.ElementAtOrDefault(0);
@@ -48,9 +48,9 @@ else
 var builder = WebApplication.CreateBuilder();
 builder.WebHost.UseUrls("http://localhost:5204");
 
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
-    Console.WriteLine($"Call connected; sending {call.OutboundAudio.PreferredFormat?.SampleRate} Hz, {call.OutboundAudio.PreferredFormat?.ChannelCount} ch");
+    Console.WriteLine($"Call connected; sending {call.Audio.Outbound.PreferredFormat?.SampleRate} Hz, {call.Audio.Outbound.PreferredFormat?.ChannelCount} ch");
 
     // Each playback returns once its audio played. It ends early with CallEnded when the caller hangs up.
     AudioPlaybackOutcome outcome = AudioPlaybackOutcome.Completed;
@@ -65,25 +65,25 @@ builder.Services.AddAudioCalls(async (call, ct) =>
 var app = builder.Build();
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapAudioCalls();
+app.MapCalls();
 app.Run();
 return 0;
 
-static async Task<AudioPlaybackOutcome> PlayFileAsync(AudioCall call, string path, CancellationToken ct)
+static async Task<AudioPlaybackOutcome> PlayFileAsync(Call call, string path, CancellationToken ct)
 {
     // A source plays once; open the file again for each loop.
     await using var wav = new WavAudioSource(path);
-    return (await call.PlayAsync(wav, ct)).Outcome;
+    return (await call.Audio.PlayAsync(wav, ct)).Outcome;
 }
 
 // C4 to C6 and back, half a second a note.
-static async Task<AudioPlaybackOutcome> PlayArpeggioAsync(AudioCall call, CancellationToken ct)
+static async Task<AudioPlaybackOutcome> PlayArpeggioAsync(Call call, CancellationToken ct)
 {
     var format = new AudioFormat { SampleRate = 48000, ChannelCount = 1, SampleFormat = AudioSampleFormat.Pcm16 };
     foreach (double note in (double[])[261.63, 329.63, 392.00, 523.25, 659.25, 783.99, 1046.50, 783.99, 659.25, 523.25])
     {
         await using IAudioSource tone = AudioSources.Tone(note, format, TimeSpan.FromMilliseconds(500));
-        if ((await call.PlayAsync(tone, ct)).Outcome is not AudioPlaybackOutcome.Completed and var outcome)
+        if ((await call.Audio.PlayAsync(tone, ct)).Outcome is not AudioPlaybackOutcome.Completed and var outcome)
         {
             return outcome;
         }

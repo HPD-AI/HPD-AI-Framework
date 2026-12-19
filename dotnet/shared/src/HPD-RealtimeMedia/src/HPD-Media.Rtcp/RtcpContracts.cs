@@ -1212,6 +1212,25 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
         hasTelemetry = true;
     }
 
+    /// <summary>
+    /// Gets the packets lost from the current source so far: the packets expected from its sequence numbers less the
+    /// packets received (RFC 3550 appendix A.3), never below zero. It is zero until the source is valid.
+    /// </summary>
+    /// <remarks>Reading it changes nothing; unlike a receiver report, it does not start a new reporting interval.</remarks>
+    public long PacketsLost
+    {
+        get
+        {
+            if (!hasSource || probation != 0)
+            {
+                return 0;
+            }
+
+            uint expected = sequenceCycles + maxSequenceNumber - baseSequenceNumber + 1;
+            return Math.Max(0, (long)expected - packetsReceived);
+        }
+    }
+
     /// <inheritdoc />
     public void OnRtpPacket(in RtpPacket packet, uint arrivalTimestampInRtpClock)
     {

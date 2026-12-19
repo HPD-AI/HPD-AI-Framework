@@ -4,7 +4,7 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using HPD.Audio.WebRTC;
+using HPD.Calls.WebRTC;
 using HPD.Media.Dtls.BouncyCastle.Tests.Logging;
 using HPD.Media.Transport;
 using HPD.Media.Sdp;
@@ -129,14 +129,14 @@ public sealed partial class WebRtcPeerConnectionTests
     [Fact]
     public async Task BrowserCalls_KeepIceTcpOff_ByDefault_AndTakeItWhenAsked()
     {
-        WebRtcAudioCallOptions defaults = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback };
+        WebRtcCallOptions defaults = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback };
         Assert.Equal(IceTcpPolicy.Disabled, defaults.IceTcp);
-        await using (WebRtcAudioCall call = await WebRtcAudioCall.OfferAsync(defaults))
+        await using (WebRtcCall call = await WebRtcCall.OfferAsync(defaults))
         {
             Assert.DoesNotContain("tcptype", call.LocalDescription, StringComparison.Ordinal);
         }
 
-        await using WebRtcAudioCall withTcp = await WebRtcAudioCall.OfferAsync(defaults with { IceTcp = IceTcpPolicy.Enabled });
+        await using WebRtcCall withTcp = await WebRtcCall.OfferAsync(defaults with { IceTcp = IceTcpPolicy.Enabled });
         Assert.Contains("tcptype active", withTcp.LocalDescription, StringComparison.Ordinal);
     }
 

@@ -1,9 +1,9 @@
 #nullable enable
 
 using System.Diagnostics.Metrics;
-using HPD.Audio.Calls;
-using HPD.Audio.Carriers;
-using HPD.Audio.Carriers.Twilio;
+using HPD.Calls;
+using HPD.Calls.Carriers;
+using HPD.Calls.Carriers.Twilio;
 using HPD.RealtimeMedia.AspNetCore;
 using HPD.RealtimeMedia.Hosting;
 using Microsoft.AspNetCore.Builder;
@@ -48,7 +48,7 @@ internal sealed class CarrierRegistration
 }
 
 /// <summary>Runs the <see cref="CarrierCallEndpoint"/> as a front end, built when its routes are mapped.</summary>
-internal sealed class CarrierFrontEnd(CarrierRegistration registration, IServiceProvider provider) : IAudioCallFrontEnd
+internal sealed class CarrierFrontEnd(CarrierRegistration registration, IServiceProvider provider) : ICallFrontEnd
 {
     private const string DefaultPattern = "/phone";
     private readonly object gate = new();
@@ -65,7 +65,10 @@ internal sealed class CarrierFrontEnd(CarrierRegistration registration, IService
     /// <summary>Gets the Twilio carrier, or null when Twilio is not added.</summary>
     public TwilioCarrier? Twilio => Endpoint.Carriers.OfType<TwilioCarrier>().FirstOrDefault();
 
-    public IReadOnlyList<IAudioCallDialer> Dialers => [.. Endpoint.Carriers.OfType<IAudioCallDialer>()];
+    /// <inheritdoc />
+    public CallMediaKinds Media => CallMediaKinds.Audio;
+
+    public IReadOnlyList<ICallDialer> Dialers => [.. Endpoint.Carriers.OfType<ICallDialer>()];
 
     /// <summary>Returns true the first time a media socket arrives without the WebSocket middleware, so it is logged once.</summary>
     public bool ReportMissingWebSockets() => Interlocked.Exchange(ref missingWebSocketsReported, 1) == 0;
@@ -78,7 +81,7 @@ internal sealed class CarrierFrontEnd(CarrierRegistration registration, IService
         {
             if (mapped)
             {
-                throw new InvalidOperationException("The carrier routes are already mapped; call MapAudioCalls once.");
+                throw new InvalidOperationException("The carrier routes are already mapped; call MapCalls once.");
             }
 
             CarrierCallEndpoint built = Build(pattern);
@@ -93,7 +96,7 @@ internal sealed class CarrierFrontEnd(CarrierRegistration registration, IService
         {
             if (!mapped)
             {
-                throw new InvalidOperationException("Carriers were added (AddTwilio or AddCarriers), but their routes are not mapped: call app.MapAudioCalls() after builder.Build().");
+                throw new InvalidOperationException("Carriers were added (AddTwilio or AddCarriers), but their routes are not mapped: call app.MapCalls() after builder.Build().");
             }
         }
 
@@ -126,7 +129,7 @@ internal sealed class CarrierFrontEnd(CarrierRegistration registration, IService
                 if (pattern is not null && !string.Equals(pattern, builtFor, StringComparison.Ordinal))
                 {
                     throw new InvalidOperationException(
-                        $"The carrier endpoint was already built for '{builtFor}' before MapAudioCalls mapped it at '{pattern}'; map the routes before placing calls.");
+                        $"The carrier endpoint was already built for '{builtFor}' before MapCalls mapped it at '{pattern}'; map the routes before placing calls.");
                 }
 
                 return endpoint;
@@ -183,7 +186,7 @@ internal sealed class CarrierFrontEnd(CarrierRegistration registration, IService
                     builder.Path = routePattern;
                 }
 
-                endpoint = new CarrierCallEndpoint(provider.GetRequiredService<AudioCallHost>(), builder.Build());
+                endpoint = new CarrierCallEndpoint(provider.GetRequiredService<CallHost>(), builder.Build());
                 builtFor = routePattern;
                 return endpoint;
             }

@@ -23,7 +23,7 @@ server it keeps answering a client that retransmits its final flight, for at lea
 timeout; as the client it does not linger:
 
 ```csharp
-WebRtcAudioCallOptions options = new()
+WebRtcCallOptions options = new()
 {
     Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(new BouncyCastleDtlsOptions { HandshakeTimeout = TimeSpan.FromSeconds(5) }),
     Codecs = [RtpAudioCodec.Pcmu()]
@@ -39,5 +39,5 @@ which is how SCTP data channels travel (RFC 8261). Disposing it sends `close_not
 
 ## Use When
 
-Use this package when you build `WebRtcAudioCallOptions` yourself instead of starting from
+Use this package when you build `WebRtcCallOptions` yourself instead of starting from
 `RealtimeMediaDefaults.WebRtc`, or when you run a DTLS-SRTP handshake on your own datagram path.

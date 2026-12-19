@@ -30,7 +30,7 @@
 using System.Text;
 using System.Text.Json;
 using HPD.Audio.Primitives;
-using HPD.Audio.WebRTC;
+using HPD.Calls.WebRTC;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5209");
@@ -53,11 +53,11 @@ if (url is null ||
     return 1;
 }
 
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
     // The answer is the call's local description: it holds only the relay candidate.
     Console.WriteLine("Call connected through the relay; answer candidates:");
-    foreach (string line in ((WebRtcAudioCall)call).LocalDescription.Split("\r\n"))
+    foreach (string line in ((WebRtcCall)call).LocalDescription.Split("\r\n"))
     {
         if (line.StartsWith("a=candidate:", StringComparison.Ordinal))
         {
@@ -65,9 +65,9 @@ builder.Services.AddAudioCalls(async (call, ct) =>
         }
     }
 
-    await foreach (AudioFrame frame in call.ReadAudioAsync())
+    await foreach (AudioFrame frame in call.Audio.ReadAsync())
     {
-        call.OutboundAudio.TryWrite(frame);
+        call.Audio.Outbound.TryWrite(frame);
     }
 
     Console.WriteLine($"Call ended: {call.End} {call.Failure}");
@@ -80,7 +80,7 @@ var app = builder.Build();
 // time, never into the source.
 string iceServers = IceServersJson(url, username, password);
 app.MapGet("/", () => Results.Content(Page.Replace("ICE_SERVERS_JSON", iceServers), "text/html"));
-app.MapAudioCalls(); // POST, PATCH, and DELETE /offer
+app.MapCalls(); // POST, PATCH, and DELETE /offer
 app.Run();
 return 0;
 

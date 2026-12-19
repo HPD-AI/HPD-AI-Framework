@@ -2,8 +2,8 @@
 
 using System.Collections.Concurrent;
 using System.Net;
-using HPD.Audio.Calls;
-using HPD.Audio.LiveKit;
+using HPD.Calls;
+using HPD.Calls.LiveKit;
 using HPD.Media.LiveKit;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -112,11 +112,11 @@ public sealed class LiveKitSipHostingTests
         Dictionary<string, string?> values = Base();
         values["LiveKit:Sip:TrunkId"] = "ST_abc";
         builder.Configuration.AddInMemoryCollection(values);
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("LiveKit"));
+        builder.Services.AddCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("LiveKit"));
         builder.Services.AddHttpClient("HPD.RealtimeMedia.LiveKit").ConfigurePrimaryHttpMessageHandler(() => handler);
         using IHost host = builder.Build();
 
-        IAudioCallDialer dialer = host.Services.GetRequiredService<IAudioCallDialer>();
+        ICallDialer dialer = host.Services.GetRequiredService<ICallDialer>();
         Assert.Equal(["livekit"], dialer.Routes);
         LiveKitServerClient server = host.Services.GetRequiredService<LiveKitServerClient>();
         Assert.Same(server, host.Services.GetRequiredKeyedService<LiveKitServerClient>("livekit"));
@@ -129,7 +129,7 @@ public sealed class LiveKitSipHostingTests
         Assert.Equal("application/protobuf", handler.ContentTypes.Single());
 
         // The request is validated by the dialer of the route.
-        await Assert.ThrowsAsync<ArgumentException>(() => dialer.DialAsync(new AudioCallDialRequest { To = "sip:bob@example.com", Route = "livekit" }).AsTask());
+        await Assert.ThrowsAsync<ArgumentException>(() => dialer.DialAsync(new CallDialRequest { To = "sip:bob@example.com", Route = "livekit" }).AsTask());
     }
 
     [Fact]
@@ -145,12 +145,12 @@ public sealed class LiveKitSipHostingTests
             ["B:Url"] = "wss://b.example.com",
             ["B:RouteName"] = "b"
         });
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask)
+        builder.Services.AddCalls((_, _) => Task.CompletedTask)
             .AddLiveKit(builder.Configuration.GetSection("A"))
             .AddLiveKit(builder.Configuration.GetSection("B"));
         using IHost host = builder.Build();
 
-        Assert.Empty(host.Services.GetRequiredService<IAudioCallDialer>().Routes);
+        Assert.Empty(host.Services.GetRequiredService<ICallDialer>().Routes);
         Assert.NotNull(host.Services.GetRequiredKeyedService<LiveKitServerClient>("a"));
         InvalidOperationException missing = Assert.Throws<InvalidOperationException>(() => host.Services.GetRequiredKeyedService<LiveKitServerClient>("b"));
         Assert.Contains("ApiKey and ApiSecret", missing.Message, StringComparison.Ordinal);
@@ -174,11 +174,11 @@ public sealed class LiveKitSipHostingTests
             ["B:RouteName"] = "livekit-onprem",
             ["B:Sip:TrunkId"] = "ST_b"
         });
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask)
+        builder.Services.AddCalls((_, _) => Task.CompletedTask)
             .AddLiveKit(builder.Configuration.GetSection("A"))
             .AddLiveKit(builder.Configuration.GetSection("B"));
         using IHost host = builder.Build();
-        Assert.Equal(["livekit-cloud", "livekit-onprem"], host.Services.GetRequiredService<IAudioCallDialer>().Routes);
+        Assert.Equal(["livekit-cloud", "livekit-onprem"], host.Services.GetRequiredService<ICallDialer>().Routes);
         Assert.NotSame(host.Services.GetRequiredKeyedService<LiveKitServerClient>("livekit-cloud"), host.Services.GetRequiredKeyedService<LiveKitServerClient>("livekit-onprem"));
     }
 
@@ -191,7 +191,7 @@ public sealed class LiveKitSipHostingTests
             ["LiveKit:Url"] = "wss://livekit.example.com",
             ["LiveKit:Sip:TrunkId"] = "ST_abc"
         });
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("LiveKit"));
+        builder.Services.AddCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("LiveKit"));
         using IHost host = builder.Build();
         Exception error = await Assert.ThrowsAnyAsync<Exception>(() => host.StartAsync());
         Assert.Contains("LiveKit:Sip:TrunkId", error.Message, StringComparison.Ordinal);

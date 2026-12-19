@@ -1,7 +1,7 @@
 #nullable enable
 
-using HPD.Audio.Carriers;
-using HPD.Audio.Carriers.Twilio;
+using HPD.Calls.Carriers;
+using HPD.Calls.Carriers.Twilio;
 using static HPD.RealtimeMedia.Hosting.SettingsReader;
 
 namespace HPD.RealtimeMedia.AspNetCore;
@@ -67,7 +67,7 @@ public sealed class TwilioSettings
     public CarrierCallSettings? Calls { get; set; }
 }
 
-/// <summary>The options of each carrier call (<c>CarrierAudioCallOptions</c>).</summary>
+/// <summary>The options of each carrier call (<c>CarrierCallOptions</c>).</summary>
 public sealed class CarrierCallSettings
 {
     /// <summary>Gets or sets the sample rate the handler reads and writes, or the carrier's rate when unset.</summary>
@@ -178,7 +178,7 @@ internal static class TwilioSettingsMapper
         byte[]? tokenKey = Secret(settings.TokenKey, Key(path, "TokenKey"), 32);
         TimeSpan? tokenLifetime = Duration(settings.TokenLifetime, Key(path, "TokenLifetime"));
         bool? logCallerIdentity = Bool(settings.LogCallerIdentity, Key(path, "LogCallerIdentity"));
-        CarrierAudioCallOptions? calls = MapCalls(settings.Calls, Key(path, "Calls"));
+        CarrierCallOptions? calls = MapCalls(settings.Calls, Key(path, "Calls"));
         return new TwilioConfiguration(carrier, builder =>
         {
             builder.PublicBaseUrl = publicBaseUrl ?? builder.PublicBaseUrl;
@@ -196,14 +196,14 @@ internal static class TwilioSettingsMapper
         });
     }
 
-    private static CarrierAudioCallOptions? MapCalls(CarrierCallSettings? settings, string path)
+    private static CarrierCallOptions? MapCalls(CarrierCallSettings? settings, string path)
     {
         if (settings is null)
         {
             return null;
         }
 
-        var calls = new CarrierAudioCallOptions();
+        var calls = new CarrierCallOptions();
         CarrierPlayoutOptions? playout = null;
         if (settings.InboundPlayout is { } inbound)
         {
@@ -228,8 +228,11 @@ internal static class TwilioSettingsMapper
             MaxMessageBytes = Int(settings.MaxMessageBytes, Key(path, "MaxMessageBytes"), 1024, 16 * 1024 * 1024) ?? calls.MaxMessageBytes,
             ConcealTimestampGaps = Bool(settings.ConcealTimestampGaps, Key(path, "ConcealTimestampGaps")) ?? calls.ConcealTimestampGaps,
             MaxConcealedGap = Duration(settings.MaxConcealedGap, Key(path, "MaxConcealedGap")) ?? calls.MaxConcealedGap,
-            InboundFrameCapacity = Int(settings.InboundFrameCapacity, Key(path, "InboundFrameCapacity"), 1, 10_000) ?? calls.InboundFrameCapacity,
-            DetectInBandDtmf = Bool(settings.DetectInBandDtmf, Key(path, "DetectInBandDtmf")) ?? calls.DetectInBandDtmf,
+            Audio = calls.Audio with
+            {
+                InboundFrameCapacity = Int(settings.InboundFrameCapacity, Key(path, "InboundFrameCapacity"), 1, 10_000) ?? calls.Audio.InboundFrameCapacity,
+                DetectInBandDtmf = Bool(settings.DetectInBandDtmf, Key(path, "DetectInBandDtmf")) ?? calls.Audio.DetectInBandDtmf
+            },
             ResamplerQuality = Enum<HPD.Audio.Resampling.AudioResamplerQuality>(settings.ResamplerQuality, Key(path, "ResamplerQuality")) ?? calls.ResamplerQuality,
             InboundPlayout = playout ?? calls.InboundPlayout
         };

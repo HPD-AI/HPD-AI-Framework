@@ -1,6 +1,6 @@
 #nullable enable
 
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;

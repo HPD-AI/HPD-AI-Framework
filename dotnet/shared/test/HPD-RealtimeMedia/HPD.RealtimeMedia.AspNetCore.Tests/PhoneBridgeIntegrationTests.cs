@@ -8,13 +8,13 @@ using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using HPD.Audio.Bridging;
-using HPD.Audio.Calls;
-using HPD.Audio.Carriers;
-using HPD.Audio.Carriers.Tests;
-using HPD.Audio.Carriers.Twilio;
-using HPD.Audio.Carriers.Twilio.Tests;
+using HPD.Calls;
+using HPD.Calls.Carriers;
+using HPD.Calls.Carriers.Tests;
+using HPD.Calls.Carriers.Twilio;
+using HPD.Calls.Carriers.Twilio.Tests;
 using HPD.Audio.Primitives;
-using HPD.Audio.WebRTC;
+using HPD.Calls.WebRTC;
 using HPD.RealtimeMedia.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -26,8 +26,8 @@ namespace HPD.RealtimeMedia.AspNetCore.Tests;
 
 /// <summary>
 /// A phone call and a browser call bridged on one host: the emulated Twilio drives a carrier call
-/// through <c>AddTwilio</c> and <c>MapAudioCalls</c> with signed webhooks and a signed media socket, a
-/// loopback <see cref="WebRtcAudioCall"/> stands in for the browser through <c>AddWebRtc</c> with
+/// through <c>AddTwilio</c> and <c>MapCalls</c> with signed webhooks and a signed media socket, a
+/// loopback <see cref="WebRtcCall"/> stands in for the browser through <c>AddWebRtc</c> with
 /// Opus, and the application's handler pairs the two with <see cref="AudioBridge.RunAsync"/>.
 /// </summary>
 public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
@@ -74,10 +74,10 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
         await rig.Browser.WaitForEndAsync().WaitAsync(TimeSpan.FromSeconds(1));
         output.WriteLine($"browser leg closed {TestAudio.Milliseconds(Stopwatch.GetTimestamp() - stopped):F0} ms after the stop");
 
-        Assert.Equal(AudioCallState.Closed, rig.Browser.State);
-        Assert.Equal(AudioCallEnd.HungUp, rig.Browser.End);
+        Assert.Equal(CallState.Closed, rig.Browser.State);
+        Assert.Equal(CallEnd.HungUp, rig.Browser.End);
         await rig.Phone.WaitForEndAsync().WaitAsync(Timeout);
-        Assert.Equal(AudioCallEnd.RemoteHungUp, rig.Phone.End);
+        Assert.Equal(CallEnd.RemoteHungUp, rig.Phone.End);
         await rig.Bridged.WaitAsync(Timeout);
         Assert.Equal(0, rig.Api.Count);
     }
@@ -99,8 +99,8 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
         await TestAudio.WaitUntilAsync(() => rig.Api.Count >= 1, Timeout, "No REST hang-up reached Twilio.");
         output.WriteLine($"REST hang-up {TestAudio.Milliseconds(rig.Api.Requests[0].Timestamp - hungUp):F0} ms after the DELETE");
 
-        Assert.Equal(AudioCallEnd.RemoteHungUp, rig.Browser.End);
-        Assert.Equal(AudioCallEnd.HungUp, rig.Phone.End);
+        Assert.Equal(CallEnd.RemoteHungUp, rig.Browser.End);
+        Assert.Equal(CallEnd.HungUp, rig.Phone.End);
         RecordedRequest hangUp = Assert.Single(rig.Api.Requests);
         Assert.Equal(HttpMethod.Post, hangUp.Method);
         Assert.EndsWith($"/2010-04-01/Accounts/{TwilioTestValues.AccountSid}/Calls/{TwilioTestValues.CallSid}.json", hangUp.Url, StringComparison.Ordinal);
@@ -141,19 +141,19 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The host (test server, <c>AddAudioCalls</c> with WebRTC and Twilio, a handler that pairs
+    /// The host (test server, <c>AddCalls</c> with WebRTC and Twilio, a handler that pairs
     /// a phone call with a browser call), a connected loopback browser sending 440 Hz, and the
     /// emulated Twilio sending 1 kHz in real time.
     /// </summary>
     private sealed class Rig : IAsyncDisposable
     {
         private readonly WebApplication app;
-        private readonly WebRtcAudioCall client;
+        private readonly WebRtcCall client;
         private readonly CancellationTokenSource sending = new();
         private Task browserAudio = Task.CompletedTask;
         private Task phoneAudio = Task.CompletedTask;
 
-        private Rig(WebApplication app, WebRtcAudioCall client, FakeTwilioApi api, Pairing pairing)
+        private Rig(WebApplication app, WebRtcCall client, FakeTwilioApi api, Pairing pairing)
         {
             this.app = app;
             this.client = client;
@@ -175,10 +175,10 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
         public short[] PhoneTone { get; } = TestAudio.Tone(PhoneRate);
 
         /// <summary>Gets the host's browser leg.</summary>
-        public AudioCall Browser { get; private set; } = null!;
+        public Call Browser { get; private set; } = null!;
 
         /// <summary>Gets the host's phone leg.</summary>
-        public CarrierAudioCall Phone { get; private set; } = null!;
+        public CarrierCall Phone { get; private set; } = null!;
 
         /// <summary>Gets a task that completes when the host's bridge returns.</summary>
         public Task Bridged => Pairing.Bridged;
@@ -189,17 +189,17 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
             var pairing = new Pairing();
             WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
             builder.WebHost.UseTestServer();
-            builder.Services.AddAudioCalls(pairing.HandleAsync)
+            builder.Services.AddCalls(pairing.HandleAsync)
 
                 // The browser leg plays received audio out in real time into the bridge: jitter buffer on.
                 .AddWebRtc(webrtc => webrtc with { Calls = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback, JitterBuffer = new() } })
                 .AddTwilio(_ => TwilioTestValues.Options(api));
             WebApplication app = builder.Build();
             app.UseWebSockets();
-            app.MapAudioCalls();
+            app.MapCalls();
             await app.StartAsync();
 
-            WebRtcAudioCall client = await WebRtcAudioCall.OfferAsync(
+            WebRtcCall client = await WebRtcCall.OfferAsync(
                 RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback, JitterBuffer = new() });
             var rig = new Rig(app, client, api, pairing);
             try
@@ -243,8 +243,8 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
             await client.WaitForConnectedAsync().WaitAsync(Timeout);
             Browser = await Pairing.Browser.WaitAsync(Timeout);
             Assert.Equal((string)answer["pc_id"]!, Browser.Id);
-            Assert.NotNull(client.OutboundAudio?.PreferredFormat);
-            AudioFormat format = client.OutboundAudio!.PreferredFormat!.Value;
+            Assert.NotNull(client.Audio.Outbound?.PreferredFormat);
+            AudioFormat format = client.Audio.Outbound!.PreferredFormat!.Value;
             Assert.Equal(48000, format.SampleRate);
             Assert.Equal(2, format.ChannelCount);
             browserAudio = Task.Run(() => SendBrowserToneAsync(format, sending.Token));
@@ -331,7 +331,7 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
                             }
                         }
 
-                        client.OutboundAudio!.TryWrite(new AudioFrame
+                        client.Audio.Outbound!.TryWrite(new AudioFrame
                         {
                             Data = MemoryMarshal.AsBytes(interleaved.AsSpan()).ToArray(),
                             Format = format,
@@ -352,7 +352,7 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
             {
                 while (true)
                 {
-                    AudioReadResult read = await client.InboundAudio!.ReadAsync(cancellationToken);
+                    AudioReadResult read = await client.Audio.Inbound!.ReadAsync(cancellationToken);
                     if (!read.HasFrame)
                     {
                         return;
@@ -362,7 +362,7 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
                     BrowserHeard.TryWrite(new AudioFrameView(frame.Data.Span, frame.Format, frame.SamplesPerChannel));
                 }
             }
-            catch (Exception exception) when (exception is OperationCanceledException or AudioCallException or ObjectDisposedException)
+            catch (Exception exception) when (exception is OperationCanceledException or CallException or ObjectDisposedException)
             {
             }
         }
@@ -371,14 +371,14 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
     /// <summary>The host's handler: it pairs the first phone call with the first browser call and bridges them.</summary>
     private sealed class Pairing
     {
-        private readonly TaskCompletionSource<AudioCall> browser = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource<CarrierAudioCall> phone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<Call> browser = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<CarrierCall> phone = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource bridged = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task<AudioCall> Browser => browser.Task;
+        public Task<Call> Browser => browser.Task;
 
-        public Task<CarrierAudioCall> Phone => phone.Task;
+        public Task<CarrierCall> Phone => phone.Task;
 
         /// <summary>Gets a task that completes when the bridge has started.</summary>
         public Task Started => started.Task;
@@ -386,12 +386,12 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
         /// <summary>Gets a task that completes when the bridge returns, faulted when it failed.</summary>
         public Task Bridged => bridged.Task;
 
-        public async Task HandleAsync(AudioCall call, CancellationToken cancellationToken)
+        public async Task HandleAsync(Call call, CancellationToken cancellationToken)
         {
-            if (call is CarrierAudioCall carrierCall)
+            if (call is CarrierCall carrierCall)
             {
                 phone.TrySetResult(carrierCall);
-                AudioCall partner = await browser.Task.WaitAsync(cancellationToken);
+                Call partner = await browser.Task.WaitAsync(cancellationToken);
                 try
                 {
                     await partner.WaitForConnectedAsync(cancellationToken);

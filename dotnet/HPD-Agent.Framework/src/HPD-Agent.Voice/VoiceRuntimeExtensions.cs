@@ -1,10 +1,10 @@
 using HPD.Agent.Channels;
-using HPD.Audio.Calls;
-using HPD.Audio.Carriers;
-using HPD.Audio.Carriers.Twilio;
-using HPD.Audio.LiveKit;
-using HPD.Audio.Sip;
-using HPD.Audio.WebRTC;
+using HPD.Calls;
+using HPD.Calls.Carriers;
+using HPD.Calls.Carriers.Twilio;
+using HPD.Calls.LiveKit;
+using HPD.Calls.Sip;
+using HPD.Calls.WebRTC;
 
 namespace HPD.Agent.Voice;
 
@@ -18,7 +18,7 @@ public static partial class VoiceRuntimeExtensions
         /// hang-ups from your signalling endpoint.
         /// </summary>
         /// <exception cref="InvalidOperationException">No WebRTC route was added.</exception>
-        public WebRtcAudioCallEndpoint WebRtcCalls =>
+        public WebRtcCallEndpoint WebRtcCalls =>
             FeatureOf(runtime)?.Route<WebRtcCallsRoute>()?.Endpoint ?? throw new InvalidOperationException(
                 "The runtime has no WebRTC route: add one with AgentRuntimeBuilder.AddWebRtcCalls(options).");
 
@@ -67,7 +67,7 @@ public static partial class VoiceRuntimeExtensions
     /// Answers browser calls over WebRTC, on a call host the runtime owns. Reach the route with
     /// <c>runtime.WebRtcCalls</c> to pass it the browser's signalling.
     /// </summary>
-    public static AgentRuntimeBuilder AddWebRtcCalls(this AgentRuntimeBuilder builder, WebRtcAudioCallOptions options)
+    public static AgentRuntimeBuilder AddWebRtcCalls(this AgentRuntimeBuilder builder, WebRtcCallOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         Feature(builder).AddRoute(host => new WebRtcCallsRoute(host, options));
@@ -135,7 +135,7 @@ public static partial class VoiceRuntimeExtensions
     /// <param name="cancellationToken">The call host's token, cancelled when the call ends.</param>
     public static async Task AnswerCallAsync(
         this AgentRuntime runtime,
-        AudioCall call,
+        Call call,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(runtime);
@@ -153,20 +153,20 @@ public static partial class VoiceRuntimeExtensions
     /// <param name="binding">Who talks on this call; null for the voice options' binding.</param>
     /// <param name="cancellationToken">Cancels placing the call.</param>
     /// <returns>The call, admitted and still connecting.</returns>
-    public static Task<AudioCall> DialAsync(
+    public static Task<Call> DialAsync(
         this AgentRuntime runtime,
         string to,
         ChannelBinding? binding = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(to);
-        return runtime.DialAsync(new AudioCallDialRequest { To = to }, binding, cancellationToken);
+        return runtime.DialAsync(new CallDialRequest { To = to }, binding, cancellationToken);
     }
 
     /// <summary>Places the call <paramref name="request"/> describes; see <see cref="DialAsync(AgentRuntime, string, ChannelBinding?, CancellationToken)"/>.</summary>
-    public static async Task<AudioCall> DialAsync(
+    public static async Task<Call> DialAsync(
         this AgentRuntime runtime,
-        AudioCallDialRequest request,
+        CallDialRequest request,
         ChannelBinding? binding = null,
         CancellationToken cancellationToken = default)
     {

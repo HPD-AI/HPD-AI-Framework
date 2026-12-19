@@ -2,9 +2,9 @@
 
 using System.Collections.Concurrent;
 using System.Net;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
-using HPD.Audio.Sip;
+using HPD.Calls.Sip;
 using HPD.Media.Tests.Shared.Sip;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,7 +34,7 @@ public sealed class DesignSampleTests
         {
             // ---- Design section 3.2 ----
             var builder = Host.CreateApplicationBuilder(args);
-            builder.Services.AddAudioCalls<Agent>()
+            builder.Services.AddCalls<Agent>()
                 .AddSip(builder.Configuration.GetSection("Sip"));
             // ---- the application's own parts ----
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -54,9 +54,9 @@ public sealed class DesignSampleTests
 
             SipEndpoint endpoint = host.Services.GetRequiredService<SipEndpoint>();
             await using ScriptedSipPeer peer = ScriptedSipPeer.Start(new ScriptedSipPeerOptions { BindAddress = IPAddress.Loopback, UserName = "+15550001234" });
-            ScriptedSipCall call = await peer.InviteAsync(AudioCallsHostingTests.Invite(AudioCallsHostingTests.SipTarget(endpoint)));
+            ScriptedSipCall call = await peer.InviteAsync(CallsHostingTests.Invite(CallsHostingTests.SipTarget(endpoint)));
 
-            AudioCall conversed = await speech.Conversed.Task.WaitAsync(Timeout);
+            Call conversed = await speech.Conversed.Task.WaitAsync(Timeout);
             Assert.Equal("sip:lab", conversed.Route);
             Assert.True(speech.PlayedBeforeConversation >= TimeSpan.FromMilliseconds(180), $"The greeting played {speech.PlayedBeforeConversation}.");
             Assert.Contains(logs.Entries, entry => entry.Category.EndsWith(".Agent", StringComparison.Ordinal) && entry.Message.Contains("via sip:lab", StringComparison.Ordinal));
@@ -102,21 +102,21 @@ public sealed class DesignSampleTests
 public interface IMySpeechService
 {
     /// <summary>Converses with the caller.</summary>
-    Task ConverseAsync(AudioCall call, CancellationToken cancellationToken);
+    Task ConverseAsync(Call call, CancellationToken cancellationToken);
 }
 
 /// <summary>Records the conversation, then hangs up.</summary>
 internal sealed class RecordingSpeechService : IMySpeechService
 {
-    public TaskCompletionSource<AudioCall> Conversed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource<Call> Conversed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public TimeSpan PlayedBeforeConversation { get; private set; }
 
-    public async Task ConverseAsync(AudioCall call, CancellationToken cancellationToken)
+    public async Task ConverseAsync(Call call, CancellationToken cancellationToken)
     {
         // The greeting played before the conversation starts.
-        PlayedBeforeConversation = call.Playback.Played;
-        await foreach (AudioFrame frame in call.ReadAudioAsync(cancellationToken))
+        PlayedBeforeConversation = call.Audio.Playback.Played;
+        await foreach (AudioFrame frame in call.Audio.ReadAsync(cancellationToken))
         {
             break;
         }
@@ -126,12 +126,12 @@ internal sealed class RecordingSpeechService : IMySpeechService
 }
 
 // ---- Design section 3.2, verbatim ----
-sealed class Agent(ILogger<Agent> log, IMySpeechService speech) : IAudioCallHandler
+sealed class Agent(ILogger<Agent> log, IMySpeechService speech) : ICallHandler
 {
-    public async Task HandleAsync(AudioCall call, CancellationToken ct)
+    public async Task HandleAsync(Call call, CancellationToken ct)
     {
         log.LogInformation("Call {Id} from {From} via {Route}", call.Id, call.From, call.Route);
-        await call.PlayAsync(new WavAudioSource("greeting.wav"), ct);
+        await call.Audio.PlayAsync(new WavAudioSource("greeting.wav"), ct);
         await speech.ConverseAsync(call, ct);
     }
 }

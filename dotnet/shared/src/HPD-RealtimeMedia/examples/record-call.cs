@@ -18,7 +18,7 @@
 // Docs: /getting-started/work-with-audio, /concepts/audio-frames
 
 using System.Buffers.Binary;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -26,7 +26,7 @@ builder.WebHost.UseUrls("http://localhost:5203");
 
 string folder = Path.Combine(Here(), "recordings");
 
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
     Console.WriteLine("Call connected");
     Directory.CreateDirectory(folder);
@@ -39,19 +39,19 @@ builder.Services.AddAudioCalls(async (call, ct) =>
 var app = builder.Build();
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapAudioCalls();
+app.MapCalls();
 app.Run();
 
 // Reads frames until the call ends, then returns the recorded duration.
-static async Task<TimeSpan> RecordAsync(AudioCall call, string path)
+static async Task<TimeSpan> RecordAsync(Call call, string path)
 {
     await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
     // The sizes are unknown until the call ends: write a placeholder header and patch it then.
     file.Write(new byte[WavHeaderSize]);
 
-    AudioFormat format = call.InboundAudio.Format;
+    AudioFormat format = call.Audio.Inbound.Format;
     long dataBytes = 0;
-    await foreach (AudioFrame frame in call.ReadAudioAsync())
+    await foreach (AudioFrame frame in call.Audio.ReadAsync())
     {
         if (dataBytes == 0)
         {

@@ -1,7 +1,7 @@
 #nullable enable
 
 using System.Diagnostics;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
 using HPD.Media.Rtp.Audio;

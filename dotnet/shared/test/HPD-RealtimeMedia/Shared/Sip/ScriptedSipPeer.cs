@@ -7,7 +7,7 @@ using System.Net.Sockets;
 using System.Threading.Channels;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
-using HPD.Audio.Sip;
+using HPD.Calls.Sip;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;

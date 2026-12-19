@@ -1,6 +1,6 @@
 #nullable enable
 
-using HPD.Audio.WebRTC;
+using HPD.Calls.WebRTC;
 using HPD.Media.WebRTC;
 using HPD.RealtimeMedia.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,7 +14,7 @@ namespace HPD.RealtimeMedia.AspNetCore;
 /// </summary>
 public sealed class WebRtcSettings : RtpMediaSettings
 {
-    /// <summary>Gets or sets the route pattern, such as <c>/offer</c>; default the <c>webRtcPattern</c> of <c>MapAudioCalls</c>.</summary>
+    /// <summary>Gets or sets the route pattern, such as <c>/offer</c>; default the <c>webRtcPattern</c> of <c>MapCalls</c>.</summary>
     public string? Pattern { get; set; }
 
     /// <summary>Gets or sets whether the signaling operations are published in the OpenAPI document. Default false.</summary>
@@ -71,7 +71,7 @@ internal static class WebRtcSettingsMapper
             throw Error(Key(path, "Pattern"), $"'{pattern}' must start with '/'.");
         }
 
-        WebRtcAudioCallOptions calls = ApplyRtp(options.Calls, settings, path, Codec);
+        WebRtcCallOptions calls = ApplyRtp(options.Calls, settings, path, Codec);
         calls = calls with
         {
             GatheringTimeout = Duration(settings.GatheringTimeout, Key(path, "GatheringTimeout")) ?? calls.GatheringTimeout,

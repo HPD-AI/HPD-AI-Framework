@@ -48,16 +48,16 @@
     <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj" />
     <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Media.Dtls.BouncyCastle/HPD-Media.Dtls.BouncyCastle.csproj" />
     <ProjectReference Include="../../../shared/src/HPD-RealtimeMedia/src/HPD-Media.Srtp/HPD-Media.Srtp.csproj" />
-    <Compile Include="$(RealtimeMediaTests)/HPD.Audio.Carriers.Twilio.Tests/Shared/FakeTwilio.cs" Link="RealtimeMedia/FakeTwilio.cs" />
-    <Compile Include="$(RealtimeMediaTests)/HPD.Audio.Carriers.Twilio.Tests/Shared/FakeTwilioApi.cs" Link="RealtimeMedia/FakeTwilioApi.cs" />
-    <Compile Include="$(RealtimeMediaTests)/HPD.Audio.Carriers.Twilio.Tests/Shared/LoopbackStream.cs" Link="RealtimeMedia/LoopbackStream.cs" />
-    <Compile Include="$(RealtimeMediaTests)/HPD.Audio.Carriers.Twilio.Tests/Shared/TestAudio.cs" Link="RealtimeMedia/TestAudio.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Calls.Carriers.Twilio.Tests/Shared/FakeTwilio.cs" Link="RealtimeMedia/FakeTwilio.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Calls.Carriers.Twilio.Tests/Shared/FakeTwilioApi.cs" Link="RealtimeMedia/FakeTwilioApi.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Calls.Carriers.Twilio.Tests/Shared/LoopbackStream.cs" Link="RealtimeMedia/LoopbackStream.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Calls.Carriers.Twilio.Tests/Shared/TestAudio.cs" Link="RealtimeMedia/TestAudio.cs" />
     <Compile Include="$(RealtimeMediaTests)/HPD.Media.LiveKit.Tests/Fakes/FakeLiveKitServer.cs" Link="RealtimeMedia/FakeLiveKitServer.cs" />
     <Compile Include="$(RealtimeMediaTests)/HPD.Media.LiveKit.Tests/Fakes/FakeRoom.cs" Link="RealtimeMedia/FakeRoom.cs" />
     <Compile Include="$(RealtimeMediaTests)/HPD.Media.LiveKit.Tests/Fakes/RoomHarness.cs" Link="RealtimeMedia/RoomHarness.cs" />
     <Compile Include="$(RealtimeMediaTests)/HPD.Media.LiveKit.Tests/Fakes/FakeTwirpServer.cs" Link="RealtimeMedia/FakeTwirpServer.cs" />
-    <Compile Include="$(RealtimeMediaTests)/HPD.Audio.LiveKit.Tests/CallsHarness.cs" Link="RealtimeMedia/CallsHarness.cs" />
-    <Compile Include="$(RealtimeMediaTests)/HPD.Audio.LiveKit.Tests/LogCapture.cs" Link="RealtimeMedia/LogCapture.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Calls.LiveKit.Tests/CallsHarness.cs" Link="RealtimeMedia/CallsHarness.cs" />
+    <Compile Include="$(RealtimeMediaTests)/HPD.Calls.LiveKit.Tests/LogCapture.cs" Link="RealtimeMedia/LogCapture.cs" />
   </ItemGroup>
 
 </Project>

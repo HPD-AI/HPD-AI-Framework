@@ -146,7 +146,7 @@ public sealed class JitterBufferSettings
     public string? IdleTimeout { get; set; }
 }
 
-/// <summary>The media of SIP calls (<c>SipAudioCallOptions</c>).</summary>
+/// <summary>The media of SIP calls (<c>SipCallOptions</c>).</summary>
 public sealed class SipMediaSettings : RtpMediaSettings
 {
     /// <summary>Gets or sets SRTP with SDES keys: <c>Off</c>, <c>BestEffort</c>, or <c>Required</c>. Default <c>Off</c>.</summary>

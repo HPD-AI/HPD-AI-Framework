@@ -7,16 +7,16 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using HPD.Audio.Bridging;
-using HPD.Audio.Calls;
-using HPD.Audio.Carriers;
-using HPD.Audio.Carriers.Twilio;
+using HPD.Calls;
+using HPD.Calls.Carriers;
+using HPD.Calls.Carriers.Twilio;
 using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
 using HPD.Audio.Resampling;
 using HPD.Audio.Rtp;
-using HPD.Audio.Sip;
-using HPD.Audio.WebRTC;
+using HPD.Calls.Sip;
+using HPD.Calls.WebRTC;
 using HPD.Media.Dtls.BouncyCastle;
 using HPD.Media.Rtcp;
 using HPD.Media.Rtcp.Feedback;
@@ -86,7 +86,7 @@ SmokeDtmfTones();
 SmokeComfortNoise();
 SmokeResampler();
 DetectorSmoke.Run();
-SmokeWebRtcAudioCall();
+SmokeWebRtcCall();
 SmokeRfc4733Calls();
 SmokeCarrierCall();
 HostingSmoke.Run();
@@ -1245,20 +1245,20 @@ static void SmokeSdesRtpAudioSessions()
 static void SmokeRfc4733Calls()
 {
     // Two calls with telephone-event negotiated: digits sent on one arrive on the other as RFC 4733 DtmfEvents.
-    WebRtcAudioCallOptions options = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback, RtcpInterval = TimeSpan.FromMilliseconds(200) };
+    WebRtcCallOptions options = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback, RtcpInterval = TimeSpan.FromMilliseconds(200) };
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-    WebRtcAudioCall offerer = WebRtcAudioCall.OfferAsync(options, null, cancellationToken: timeout.Token).GetAwaiter().GetResult();
-    WebRtcAudioCall? answerer = null;
+    WebRtcCall offerer = WebRtcCall.OfferAsync(options, null, cancellationToken: timeout.Token).GetAwaiter().GetResult();
+    WebRtcCall? answerer = null;
     try
     {
         Require(offerer.LocalDescription.Contains("telephone-event/48000", StringComparison.Ordinal), "The WebRTC offer did not carry telephone-event/48000.");
-        answerer = WebRtcAudioCall.AnswerAsync(offerer.LocalDescription, options, null, cancellationToken: timeout.Token).GetAwaiter().GetResult();
+        answerer = WebRtcCall.AnswerAsync(offerer.LocalDescription, options, null, cancellationToken: timeout.Token).GetAwaiter().GetResult();
         offerer.AcceptAnswerAsync(answerer.LocalDescription, timeout.Token).GetAwaiter().GetResult();
         Task.WhenAll(offerer.WaitForConnectedAsync(timeout.Token), answerer.WaitForConnectedAsync(timeout.Token)).GetAwaiter().GetResult();
-        Require(offerer.CanSendDtmf, "The call cannot send DTMF with telephone-event negotiated.");
+        Require(offerer.Dtmf.CanSend, "The call cannot send DTMF with telephone-event negotiated.");
 
         Task<List<DtmfEvent>> received = SmokeReadDigitsAsync(answerer, 4, timeout.Token);
-        offerer.SendDtmfAsync("12#9", null, timeout.Token).AsTask().GetAwaiter().GetResult();
+        offerer.Dtmf.SendAsync("12#9", null, timeout.Token).AsTask().GetAwaiter().GetResult();
         List<DtmfEvent> digits = received.WaitAsync(timeout.Token).GetAwaiter().GetResult();
         Require(string.Concat(digits.Select(dtmf => DtmfDigits.ToChar(dtmf.Digit))) == "12#9", "The RFC 4733 digits did not arrive in order.");
         Require(
@@ -1273,10 +1273,10 @@ static void SmokeRfc4733Calls()
     }
 }
 
-static async Task<List<DtmfEvent>> SmokeReadDigitsAsync(AudioCall call, int count, CancellationToken cancellationToken)
+static async Task<List<DtmfEvent>> SmokeReadDigitsAsync(Call call, int count, CancellationToken cancellationToken)
 {
     var digits = new List<DtmfEvent>();
-    await foreach (DtmfEvent dtmf in call.ReadDtmfAsync(cancellationToken))
+    await foreach (DtmfEvent dtmf in call.Dtmf.ReadAsync(cancellationToken))
     {
         digits.Add(dtmf);
         if (digits.Count == count)
@@ -1686,22 +1686,22 @@ static RtpAudioMediaMap CreateSmokeMediaMap(RtpAudioCodec codec)
 }
 
 
-static void SmokeWebRtcAudioCall()
+static void SmokeWebRtcCall()
 {
-    WebRtcAudioCallOptions options = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback };
+    WebRtcCallOptions options = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback };
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 
     // The answering side: a host whose handler echoes every frame, admitted through the endpoint.
-    var handled = new TaskCompletionSource<AudioCallEnd?>(TaskCreationOptions.RunContinuationsAsynchronously);
-    var host = new AudioCallHost(async (call, ct) =>
+    var handled = new TaskCompletionSource<CallEnd?>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var host = new CallHost(async (call, ct) =>
     {
         try
         {
             await call.WaitForConnectedAsync(ct);
             while (true)
             {
-                AudioReadResult frame = await call.InboundAudio!.ReadAsync(ct);
-                if (!frame.HasFrame || !call.OutboundAudio!.TryWrite(frame.Frame))
+                AudioReadResult frame = await call.Audio.Inbound!.ReadAsync(ct);
+                if (!frame.HasFrame || !call.Audio.Outbound!.TryWrite(frame.Frame))
                 {
                     return;
                 }
@@ -1711,9 +1711,9 @@ static void SmokeWebRtcAudioCall()
         {
             _ = call.WaitForEndAsync().ContinueWith(_ => handled.TrySetResult(call.End), TaskScheduler.Default);
         }
-    }, new AudioCallHostOptions { MaxCalls = 1 });
-    var endpoint = new WebRtcAudioCallEndpoint(host, options);
-    WebRtcAudioCall offerer = WebRtcAudioCall.OfferAsync(options, "pc_smoke_offerer", cancellationToken: timeout.Token).GetAwaiter().GetResult();
+    }, new CallHostOptions { MaxCalls = 1 });
+    var endpoint = new WebRtcCallEndpoint(host, options);
+    WebRtcCall offerer = WebRtcCall.OfferAsync(options, "pc_smoke_offerer", cancellationToken: timeout.Token).GetAwaiter().GetResult();
     try
     {
         Require(offerer.Id == "pc_smoke_offerer", "The offering call did not keep its id.");
@@ -1724,23 +1724,23 @@ static void SmokeWebRtcAudioCall()
             endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = offerer.LocalDescription }, caller: null, timeout.Token).GetAwaiter().GetResult();
             throw new InvalidOperationException("The host admitted a second call beyond MaxCalls = 1.");
         }
-        catch (AudioCallException ex) when (ex.Reason == AudioCallFailure.Busy)
+        catch (CallException ex) when (ex.Reason == CallFailure.Busy)
         {
         }
 
         offerer.AcceptAnswerAsync(answer.Sdp, timeout.Token).GetAwaiter().GetResult();
         offerer.WaitForConnectedAsync(timeout.Token).GetAwaiter().GetResult();
-        if (!host.TryGetCall(answer.PcId, out AudioCall? answerer) || answerer is not WebRtcAudioCall)
+        if (!host.TryGetCall(answer.PcId, out Call? answerer) || answerer is not WebRtcCall)
         {
             throw new InvalidOperationException("The host does not hold the answered call.");
         }
 
-        Require(CarriesAudio(offerer.OutboundAudio!, offerer.InboundAudio!, timeout.Token), "The call did not carry audio there and back.");
-        Require(offerer.Statistics.ReceivedPackets > 0 && answerer.Statistics.ReceivedPackets > 0, "The call statistics did not count received packets.");
+        Require(CarriesAudio(offerer.Audio.Outbound!, offerer.Audio.Inbound!, timeout.Token), "The call did not carry audio there and back.");
+        Require(offerer.Audio.Statistics.ReceivedPackets > 0 && answerer.Audio.Statistics.ReceivedPackets > 0, "The call statistics did not count received packets.");
 
         endpoint.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        Require(host.ActiveCalls == 0 && answerer.State == AudioCallState.Closed, "Disposing the endpoint did not end its call.");
-        Require(handled.Task.WaitAsync(timeout.Token).GetAwaiter().GetResult() == AudioCallEnd.HostStopped, "The ended call did not report HostStopped.");
+        Require(host.ActiveCalls == 0 && answerer.State == CallState.Closed, "Disposing the endpoint did not end its call.");
+        Require(handled.Task.WaitAsync(timeout.Token).GetAwaiter().GetResult() == CallEnd.HostStopped, "The ended call did not report HostStopped.");
     }
     finally
     {
@@ -1751,11 +1751,11 @@ static void SmokeWebRtcAudioCall()
 
     string json = System.Text.Json.JsonSerializer.Serialize(
         new WebRtcOfferResponse { Sdp = "v=0", PcId = "pc_1" },
-        WebRtcAudioCallJsonContext.Default.WebRtcOfferResponse);
+        WebRtcCallJsonContext.Default.WebRtcOfferResponse);
     Require(json.Contains("\"pc_id\":\"pc_1\"", StringComparison.Ordinal), "The endpoint JSON lost its pipecat names.");
     WebRtcCandidateRequest? candidates = System.Text.Json.JsonSerializer.Deserialize(
         """{"pc_id":"pc_1","candidates":[{"candidate":"candidate:1 1 udp 1 192.0.2.1 9 typ host","sdp_mid":"0","sdp_mline_index":0}]}""",
-        WebRtcAudioCallJsonContext.Default.WebRtcCandidateRequest);
+        WebRtcCallJsonContext.Default.WebRtcCandidateRequest);
     Require(candidates is { PcId: "pc_1" } && candidates.Candidates[0].SdpMLineIndex == 0, "The endpoint candidate JSON did not parse.");
 }
 
@@ -1795,10 +1795,10 @@ static void SmokeCarrierCall()
 
     // A call through the endpoint: a signed webhook mints a token, the signed upgrade spends it,
     // and the media socket (a loopback WebSocket pair) admits a carrier call into the host.
-    var admitted = new TaskCompletionSource<CarrierAudioCall>(TaskCreationOptions.RunContinuationsAsynchronously);
-    var host = new AudioCallHost(async (call, ct) =>
+    var admitted = new TaskCompletionSource<CarrierCall>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var host = new CallHost(async (call, ct) =>
     {
-        admitted.TrySetResult((CarrierAudioCall)call);
+        admitted.TrySetResult((CarrierCall)call);
         await call.WaitForEndAsync();
     });
     var endpoint = new CarrierCallEndpoint(host, new CarrierCallEndpointOptions { Carriers = [carrier] });
@@ -1843,8 +1843,8 @@ static void SmokeCarrierCall()
         using var twilio = new SmokeTwilioPeer(client);
         twilio.Send("""{"event":"connected","protocol":"Call","version":"1.0.0"}""");
         twilio.Send($$$"""{"event":"start","sequenceNumber":"1","start":{"accountSid":"{{{accountSid}}}","streamSid":"{{{SmokeTwilioPeer.StreamSid}}}","callSid":"{{{callSid}}}","tracks":["inbound"],"mediaFormat":{"encoding":"audio/x-mulaw","sampleRate":8000,"channels":1},"customParameters":{"hpd_from":"+14158675309","hpd_to":"+18005551212","hpd_direction":"inbound"}},"streamSid":"{{{SmokeTwilioPeer.StreamSid}}}"}""");
-        CarrierAudioCall call = admitted.Task.WaitAsync(timeout.Token).GetAwaiter().GetResult();
-        Require(call.Id == callSid && call.Info.From == "+14158675309" && call.Info.MediaFormat.SampleRate == 8000 && call.State == AudioCallState.Connected, "The admitted carrier call does not describe the stream's start.");
+        CarrierCall call = admitted.Task.WaitAsync(timeout.Token).GetAwaiter().GetResult();
+        Require(call.Id == callSid && call.Info.From == "+14158675309" && call.Info.MediaFormat.SampleRate == 8000 && call.State == CallState.Connected, "The admitted carrier call does not describe the stream's start.");
 
         // Inbound: five 20 ms mu-law messages of a 1 kHz tone arrive as 8 kHz frames.
         byte[] mulaw = new byte[160];
@@ -1861,12 +1861,12 @@ static void SmokeCarrierCall()
 
         for (int i = 0; i < 5; i++)
         {
-            AudioReadResult read = call.InboundAudio!.ReadAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+            AudioReadResult read = call.Audio.Inbound!.ReadAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
             Require(read.HasFrame && read.Frame.Format.SampleRate == 8000 && read.Frame.Format.ChannelCount == 1 && read.Frame.SamplesPerChannel == 160, "A Twilio media message did not arrive as a 20 ms 8 kHz frame.");
         }
 
         // DTMF from the caller. The reader subscribes on its first MoveNextAsync, before the digit.
-        IAsyncEnumerator<DtmfEvent> digits = call.ReadDtmfAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        IAsyncEnumerator<DtmfEvent> digits = call.Dtmf.ReadAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
         Task<bool> next = digits.MoveNextAsync().AsTask();
         twilio.Send($$$"""{"event":"dtmf","streamSid":"{{{SmokeTwilioPeer.StreamSid}}}","sequenceNumber":"7","dtmf":{"track":"inbound_track","digit":"5"}}""");
         Require(next.GetAwaiter().GetResult() && digits.Current.Digit == DtmfDigit.Five && digits.Current.Source == DtmfSource.Carrier, "The Twilio DTMF digit did not arrive as a carrier digit.");
@@ -1874,22 +1874,22 @@ static void SmokeCarrierCall()
 
         // Outbound: frames go out as 160-byte media messages, a flush completes on the mark echo,
         // and a clear reaches Twilio.
-        var frame = new AudioFrame { Data = new byte[320], Format = call.OutboundAudio!.PreferredFormat!.Value, SamplesPerChannel = 160 };
+        var frame = new AudioFrame { Data = new byte[320], Format = call.Audio.Outbound!.PreferredFormat!.Value, SamplesPerChannel = 160 };
         for (int i = 0; i < 5; i++)
         {
-            call.OutboundAudio.WriteAsync(frame, timeout.Token).AsTask().GetAwaiter().GetResult();
+            call.Audio.Outbound.WriteAsync(frame, timeout.Token).AsTask().GetAwaiter().GetResult();
         }
 
-        call.OutboundAudio.FlushAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+        call.Audio.Outbound.FlushAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
         Require(twilio.MediaMessages == 5 && twilio.PayloadBytes == 800 && twilio.MarksEchoed >= 1 && call.CarrierStatistics.MarksAcknowledged >= 1, "The outbound frames or the flush mark did not reach Twilio.");
-        call.ClearOutboundAudioAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+        call.Audio.ClearAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
         SmokeWaitUntil(() => twilio.Clears == 1, timeout.Token, "The clear did not reach Twilio.");
 
         // DTMF to the caller: Twilio's media stream has no digit message, so the digits go out as dual tones in
         // the outbound audio, which a detector reads back from the mu-law Twilio received.
-        Require(call.CanSendDtmf, "The carrier call cannot send DTMF tones.");
+        Require(call.Dtmf.CanSend, "The carrier call cannot send DTMF tones.");
         int mediaBeforeDigits = twilio.MediaMessages;
-        call.SendDtmfAsync("123", null, timeout.Token).AsTask().GetAwaiter().GetResult();
+        call.Dtmf.SendAsync("123", null, timeout.Token).AsTask().GetAwaiter().GetResult();
         SmokeWaitUntil(() => twilio.MediaMessages >= mediaBeforeDigits + 22, timeout.Token, "The DTMF tones did not reach Twilio.");
         short[] toneAudio = twilio.ReceivedAudio()[(mediaBeforeDigits * 160)..];
         List<DtmfEvent> toneDigits = SmokeDetectDtmf(toneAudio, 8000);
@@ -1901,7 +1901,7 @@ static void SmokeCarrierCall()
         twilio.Send($$$"""{"event":"stop","sequenceNumber":"8","streamSid":"{{{SmokeTwilioPeer.StreamSid}}}","stop":{"accountSid":"{{{accountSid}}}","callSid":"{{{callSid}}}"}}""");
         call.WaitForEndAsync().WaitAsync(timeout.Token).GetAwaiter().GetResult();
         media.WaitAsync(timeout.Token).GetAwaiter().GetResult();
-        Require(call.End == AudioCallEnd.RemoteHungUp && host.ActiveCalls == 0 && api.Requests.Count == 0, "Twilio's stop did not end the call as a remote hang-up without REST.");
+        Require(call.End == CallEnd.RemoteHungUp && host.ActiveCalls == 0 && api.Requests.Count == 0, "Twilio's stop did not end the call as a remote hang-up without REST.");
     }
     finally
     {
@@ -1967,9 +1967,9 @@ static void SmokeBridge()
         double toPhoneGain = 20 * Math.Log10(SmokeRms(phone.Sent.Samples().AsSpan(800, 4800)) / sentRms);
         Require(Math.Abs(toBrowserGain) <= 1 && Math.Abs(toPhoneGain) <= 1, $"The bridge changed the level by {toBrowserGain:F2} dB to the browser and {toPhoneGain:F2} dB to the phone.");
 
-        phone.HangUpAsync(AudioCallEnd.RemoteHungUp).AsTask().GetAwaiter().GetResult();
+        phone.HangUpAsync(CallEnd.RemoteHungUp).AsTask().GetAwaiter().GetResult();
         bridge.Completion.WaitAsync(timeout.Token).GetAwaiter().GetResult();
-        Require(ReferenceEquals(bridge.EndedBy, phone) && browser.End == AudioCallEnd.HungUp, "The phone hanging up did not hang up the browser leg.");
+        Require(ReferenceEquals(bridge.EndedBy, phone) && browser.End == CallEnd.HungUp, "The phone hanging up did not hang up the browser leg.");
     }
     finally
     {
@@ -2502,12 +2502,12 @@ internal sealed class SmokeTwilioApi : HttpMessageHandler
 }
 
 /// <summary>A call leg the smoke drives: audio written into its inbound side, and what it sends recorded.</summary>
-internal sealed class SmokeBridgeLeg : AudioCall
+internal sealed class SmokeBridgeLeg : Call
 {
     private readonly AudioFormat format;
 
     public SmokeBridgeLeg(string id, AudioFormat format)
-        : base(id, AudioCallDirection.Inbound, new AudioCallIdentity("smoke"), new SmokeBridgeLegOptions { InboundFrameCapacity = 200 })
+        : base(id, CallDirection.Inbound, new CallIdentity("smoke"), new SmokeBridgeLegOptions { Audio = new CallAudioOptions { InboundFrameCapacity = 200 } })
     {
         this.format = format;
         Sent = new SmokeRecordingSink(format);
@@ -2516,7 +2516,9 @@ internal sealed class SmokeBridgeLeg : AudioCall
 
     public SmokeRecordingSink Sent { get; }
 
-    public override AudioCallStatistics Statistics => default;
+    public override CallStatistics Statistics => default;
+
+    protected override AudioStatistics ReadAudioStatistics() => default;
 
     public void Connect()
     {
@@ -2530,7 +2532,7 @@ internal sealed class SmokeBridgeLeg : AudioCall
 
     protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
 
-    private sealed record SmokeBridgeLegOptions : AudioCallOptions;
+    private sealed record SmokeBridgeLegOptions : CallOptions;
 }
 
 /// <summary>A clearable sink that copies every frame it is given.</summary>

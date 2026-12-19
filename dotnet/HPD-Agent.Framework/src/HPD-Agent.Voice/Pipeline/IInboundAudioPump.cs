@@ -4,13 +4,13 @@ namespace HPD.Agent.Voice.Pipeline;
 
 /// <summary>
 /// The call's inbound audio, read once and given to every consumer (tracker item 2). It is the call's only
-/// <c>AudioCall.ReadAudioAsync</c> reader; each consumer (turn evidence, STT, realtime leg, recorder) subscribes before
+/// <c>Call.Audio.ReadAsync</c> reader; each consumer (turn evidence, STT, realtime leg, recorder) subscribes before
 /// <see cref="RunAsync"/> and reads its own bounded buffer, so a slow consumer never stalls the others or the call.
 /// </summary>
 /// <remarks>
 /// Every consumer gets the same frames: the call's audio converted once to 16 kHz mono PCM16 (the rate VAD, end of turn
 /// and STT read), in pooled buffers shared by the consumers. A frame's <see cref="InboundAudioFrame.Pcm"/> is valid until
-/// the consumer reads its next frame from the same reader (as with <c>AudioCall.ReadAudioAsync</c>, until the next
+/// the consumer reads its next frame from the same reader (as with <c>Call.Audio.ReadAsync</c>, until the next
 /// <c>MoveNext</c> of <c>ReadAllAsync</c>); a consumer that keeps audio longer copies it. Each reader has one reading task.
 /// </remarks>
 internal interface IInboundAudioPump : IAsyncDisposable

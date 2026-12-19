@@ -1,4 +1,4 @@
-using HPD.Audio.Calls;
+using HPD.Calls;
 
 namespace HPD.Agent.Voice;
 
@@ -20,7 +20,7 @@ internal interface ICallSessionControl
 /// <see cref="ICallControl"/> over one call. Hang-up and DTMF go straight to the call; transfer and bridge go through the
 /// call's session (<see cref="VoiceCallSession"/>), which holds the pipeline they pause and the events they write.
 /// </summary>
-internal sealed class CallControl(AudioCall call, ICallSessionControl? session = null) : ICallControl
+internal sealed class CallControl(Call call, ICallSessionControl? session = null) : ICallControl
 {
     public string CallId => call.Id;
 
@@ -42,9 +42,9 @@ internal sealed class CallControl(AudioCall call, ICallSessionControl? session =
     public ValueTask SendDtmfAsync(string digits, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(digits);
-        if (!call.CanSendDtmf)
+        if (!call.Dtmf.CanSend)
             throw new NotSupportedException($"Calls on route '{call.Route}' cannot send DTMF digits.");
-        return call.SendDtmfAsync(digits, cancellationToken: cancellationToken);
+        return call.Dtmf.SendAsync(digits, cancellationToken: cancellationToken);
     }
 
     public ValueTask BridgeAsync(string to, CancellationToken cancellationToken = default)
@@ -55,5 +55,5 @@ internal sealed class CallControl(AudioCall call, ICallSessionControl? session =
     }
 
     public ValueTask HangUpAsync(CancellationToken cancellationToken = default) =>
-        call.HangUpAsync(AudioCallEnd.HungUp, cancellationToken);
+        call.HangUpAsync(CallEnd.HungUp, cancellationToken);
 }

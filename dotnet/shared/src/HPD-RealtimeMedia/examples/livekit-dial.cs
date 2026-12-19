@@ -3,7 +3,7 @@
 #:package Microsoft.Extensions.Hosting@10.0.13
 #:project ../src/HPD-RealtimeMedia.Hosting/HPD-RealtimeMedia.Hosting.csproj
 
-// LiveKit dial: place a phone call through LiveKit SIP with IAudioCallDialer, print its progress and
+// LiveKit dial: place a phone call through LiveKit SIP with ICallDialer, print its progress and
 // how it ends, then talk.
 //
 // You need a LiveKit server with LiveKit SIP connected to it, and a LiveKit SIP outbound trunk
@@ -38,8 +38,8 @@
 //   dotnet add package Microsoft.Extensions.Hosting
 // Docs: /guides/livekit-sip, /guides/livekit-rooms, /reference/audio-call-dialer
 
-using HPD.Audio.Calls;
-using HPD.Audio.LiveKit;
+using HPD.Calls;
+using HPD.Calls.LiveKit;
 using HPD.Audio.Primitives;
 using HPD.Media.LiveKit;
 
@@ -55,26 +55,26 @@ livekit["ApiSecret"] ??= "secret";
 IConfigurationSection dial = builder.Configuration.GetSection("Dial");
 
 // Runs once the phone answers: a tone, then an echo, with each key pressed sent back.
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
     _ = Task.Run(async () =>
     {
-        await foreach (DtmfEvent key in call.ReadDtmfAsync())
+        await foreach (DtmfEvent key in call.Dtmf.ReadAsync())
         {
             char digit = DtmfDigits.ToChar(key.Digit);
             Console.WriteLine($"Key {digit} ({key.Source})");
-            await call.SendDtmfAsync(digit.ToString());
+            await call.Dtmf.SendAsync(digit.ToString());
         }
     });
 
     await using (IAudioSource tone = AudioSources.Tone(440, new AudioFormat { SampleRate = 48000, ChannelCount = 1, SampleFormat = AudioSampleFormat.Pcm16 }, TimeSpan.FromMilliseconds(400)))
     {
-        await call.PlayAsync(tone, ct);
+        await call.Audio.PlayAsync(tone, ct);
     }
 
-    await foreach (AudioFrame frame in call.ReadAudioAsync())
+    await foreach (AudioFrame frame in call.Audio.ReadAsync())
     {
-        call.OutboundAudio.TryWrite(frame);
+        call.Audio.Outbound.TryWrite(frame);
     }
 })
     .AddLiveKit(livekit);
@@ -92,10 +92,10 @@ if (dial["To"] is not { } to)
     return 1;
 }
 
-AudioCall call;
+Call call;
 try
 {
-    var request = new AudioCallDialRequest
+    var request = new CallDialRequest
     {
         To = to,
         From = dial["From"],
@@ -103,7 +103,7 @@ try
         DigitsAfterAnswer = dial["Digits"],
         Parameters = dial["Room"] is { } room ? new Dictionary<string, string> { [LiveKitDialer.RoomParameter] = room } : new Dictionary<string, string>()
     };
-    call = await host.Services.GetRequiredService<IAudioCallDialer>().DialAsync(request);
+    call = await host.Services.GetRequiredService<ICallDialer>().DialAsync(request);
 }
 catch (ArgumentException exception)
 {
@@ -111,7 +111,7 @@ catch (ArgumentException exception)
     Console.WriteLine($"Not dialed: {exception.Message}");
     return 1;
 }
-catch (AudioCallException exception)
+catch (CallException exception)
 {
     // Refused before anything was dialed: the room could not be created or joined.
     Console.WriteLine($"Outcome: {exception.Reason} ({exception.Message})");
@@ -119,7 +119,7 @@ catch (AudioCallException exception)
 }
 
 // The room and the phone leg's progress are LiveKit members: cast for them.
-var placed = (LiveKitAudioCall)call;
+var placed = (LiveKitCall)call;
 Console.WriteLine($"Calling {call.To?.Number ?? to} via {call.Route} in room {placed.Room.Name}");
 placed.ParticipantChanged += leg => Console.WriteLine($"Status: {leg.Attribute(LiveKitSipAttributes.CallStatus)}");
 
@@ -127,7 +127,7 @@ try
 {
     await call.WaitForConnectedAsync();
 }
-catch (AudioCallException exception)
+catch (CallException exception)
 {
     Console.WriteLine($"Outcome: {exception.Reason} ({exception.Message})");
     return 1;

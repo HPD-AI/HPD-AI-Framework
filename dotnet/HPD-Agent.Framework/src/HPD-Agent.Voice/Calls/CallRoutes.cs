@@ -1,9 +1,9 @@
-using HPD.Audio.Calls;
-using HPD.Audio.Carriers;
-using HPD.Audio.Carriers.Twilio;
-using HPD.Audio.LiveKit;
-using HPD.Audio.Sip;
-using HPD.Audio.WebRTC;
+using HPD.Calls;
+using HPD.Calls.Carriers;
+using HPD.Calls.Carriers.Twilio;
+using HPD.Calls.LiveKit;
+using HPD.Calls.Sip;
+using HPD.Calls.WebRTC;
 using HPD.Media.LiveKit;
 
 namespace HPD.Agent.Voice;
@@ -16,18 +16,18 @@ namespace HPD.Agent.Voice;
 internal interface IVoiceCallRoute : IAsyncDisposable
 {
     /// <summary>The route's dialers; empty when it does not place calls.</summary>
-    IReadOnlyList<IAudioCallDialer> Dialers { get; }
+    IReadOnlyList<ICallDialer> Dialers { get; }
 
     /// <summary>Starts the route when the runtime starts.</summary>
     Task StartAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>Browser calls on the runtime's call host (<c>AddWebRtcCalls</c>); the application passes it the browser's signalling.</summary>
-internal sealed class WebRtcCallsRoute(AudioCallHost host, WebRtcAudioCallOptions options) : IVoiceCallRoute
+internal sealed class WebRtcCallsRoute(CallHost host, WebRtcCallOptions options) : IVoiceCallRoute
 {
-    public WebRtcAudioCallEndpoint Endpoint { get; } = new(host, options);
+    public WebRtcCallEndpoint Endpoint { get; } = new(host, options);
 
-    public IReadOnlyList<IAudioCallDialer> Dialers => [];
+    public IReadOnlyList<ICallDialer> Dialers => [];
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -35,11 +35,11 @@ internal sealed class WebRtcCallsRoute(AudioCallHost host, WebRtcAudioCallOption
 }
 
 /// <summary>Phone calls over SIP on the runtime's call host (<c>AddSipCalls</c>); the endpoint listens from the runtime's start and dials.</summary>
-internal sealed class SipCallsRoute(AudioCallHost host, SipEndpointOptions options) : IVoiceCallRoute
+internal sealed class SipCallsRoute(CallHost host, SipEndpointOptions options) : IVoiceCallRoute
 {
     public SipEndpoint Endpoint { get; } = new(host, options);
 
-    public IReadOnlyList<IAudioCallDialer> Dialers => [Endpoint];
+    public IReadOnlyList<ICallDialer> Dialers => [Endpoint];
 
     public Task StartAsync(CancellationToken cancellationToken) => Endpoint.StartAsync(cancellationToken).AsTask();
 
@@ -54,7 +54,7 @@ internal sealed class CarrierCallsRoute : IVoiceCallRoute
 {
     private readonly IReadOnlyList<Carrier> _carriers;
 
-    public CarrierCallsRoute(AudioCallHost host, CarrierCallsBuilder builder)
+    public CarrierCallsRoute(CallHost host, CarrierCallsBuilder builder)
     {
         _carriers = [.. builder.Carriers];
         try
@@ -71,8 +71,8 @@ internal sealed class CarrierCallsRoute : IVoiceCallRoute
     public CarrierCallEndpoint Endpoint { get; }
 
     // A carrier assigns each placed call's id itself (Twilio's CallSid).
-    public IReadOnlyList<IAudioCallDialer> Dialers =>
-        [.. _carriers.OfType<IAudioCallDialer>().Select(dialer => new CallIdAssigningDialer(dialer))];
+    public IReadOnlyList<ICallDialer> Dialers =>
+        [.. _carriers.OfType<ICallDialer>().Select(dialer => new CallIdAssigningDialer(dialer))];
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -89,7 +89,7 @@ internal sealed class CarrierCallsRoute : IVoiceCallRoute
     }
 
     /// <summary>The Twilio route: a carrier endpoint serving one <see cref="TwilioCarrier"/>.</summary>
-    public static CarrierCallsRoute Twilio(AudioCallHost host, TwilioCarrierOptions options, Action<CarrierCallsBuilder>? configure)
+    public static CarrierCallsRoute Twilio(CallHost host, TwilioCarrierOptions options, Action<CarrierCallsBuilder>? configure)
     {
         var builder = new CarrierCallsBuilder();
         configure?.Invoke(builder);
@@ -110,7 +110,7 @@ internal sealed class LiveKitCallsRoute : IVoiceCallRoute
 {
     private readonly LiveKitServerClient? _server;
 
-    public LiveKitCallsRoute(AudioCallHost host, LiveKitOptions options)
+    public LiveKitCallsRoute(CallHost host, LiveKitOptions options)
     {
         options.Validate();
         if (!string.IsNullOrWhiteSpace(options.ApiKey) && !string.IsNullOrWhiteSpace(options.ApiSecret))
@@ -142,7 +142,7 @@ internal sealed class LiveKitCallsRoute : IVoiceCallRoute
 
     public LiveKitDialer? Dialer { get; }
 
-    public IReadOnlyList<IAudioCallDialer> Dialers => Dialer is null ? [] : [Dialer];
+    public IReadOnlyList<ICallDialer> Dialers => Dialer is null ? [] : [Dialer];
 
     public Task StartAsync(CancellationToken cancellationToken) => Rooms.StartAsync(cancellationToken);
 
@@ -163,10 +163,12 @@ internal sealed class LiveKitCallsRoute : IVoiceCallRoute
 /// A dialer that assigns each call's id itself and refuses one in the request, such as a carrier (Twilio's CallSid). Voice
 /// learns the id only when the dial returns, so a call it places this way is answered once the dial has returned.
 /// </summary>
-internal sealed class CallIdAssigningDialer(IAudioCallDialer inner) : IAudioCallDialer
+internal sealed class CallIdAssigningDialer(ICallDialer inner) : ICallDialer
 {
     public IReadOnlyList<string> Routes => inner.Routes;
 
-    public ValueTask<AudioCall> DialAsync(AudioCallDialRequest request, CancellationToken cancellationToken = default) =>
+    public CallMediaKinds Media => inner.Media;
+
+    public ValueTask<Call> DialAsync(CallDialRequest request, CancellationToken cancellationToken = default) =>
         inner.DialAsync(request, cancellationToken);
 }

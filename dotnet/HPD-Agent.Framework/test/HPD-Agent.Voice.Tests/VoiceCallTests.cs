@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using HPD.Agent.Channels;
 using HPD.Agent.Middleware;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using static HPD.Agent.Voice.Tests.VoiceTestRuntime;
 
 namespace HPD.Agent.Voice.Tests;
@@ -222,7 +222,7 @@ public sealed class VoiceCallTests
         await runtime.DisposeAsync();
         await answering.WaitAsync(Wait);
 
-        Assert.Equal(AudioCallState.Closed, call.State);
+        Assert.Equal(CallState.Closed, call.State);
         Assert.Equal(CallEndReason.Shutdown, Assert.Single(hooks.Ended).Reason);
     }
 
@@ -237,8 +237,8 @@ public sealed class VoiceCallTests
         var second = new FakeCall(Caller);
         await runtime.AnswerCallAsync(second).WaitAsync(Wait);
 
-        Assert.Equal(AudioCallState.Closed, second.State);
-        Assert.NotEqual(AudioCallState.Closed, first.State);
+        Assert.Equal(CallState.Closed, second.State);
+        Assert.NotEqual(CallState.Closed, first.State);
         await first.HangUpAsync();
         await answering.WaitAsync(Wait);
     }
@@ -247,7 +247,7 @@ public sealed class VoiceCallTests
     public async Task OutboundCall_IsKeyedByWhoWasCalled()
     {
         await using var runtime = await BuildAsync();
-        var call = new FakeCall("+15550001111", direction: AudioCallDirection.Outbound);
+        var call = new FakeCall("+15550001111", direction: CallDirection.Outbound);
 
         var answering = runtime.AnswerCallAsync(call);
         await WaitUntilAsync(() => runtime.Channels.TryGet(new ChannelKey("call", "+15550001111"), out _), "the callee's channel opens");
@@ -289,22 +289,24 @@ public sealed class VoiceCallTests
         runtime.ChannelStore.GetAsync(new ChannelKey("call", Caller)).AsTask().Result?.SessionId;
 
     /// <summary>Dials by answering a fake outbound call on the runtime, as a call host runs a dialed call's handler.</summary>
-    private sealed class FakeDialer : IAudioCallDialer
+    private sealed class FakeDialer : ICallDialer
     {
         public AgentRuntime? Runtime { get; set; }
 
-        public ConcurrentQueue<AudioCallDialRequest> Requests { get; } = new();
+        public ConcurrentQueue<CallDialRequest> Requests { get; } = new();
 
         public Task? Answering { get; private set; }
 
         public IReadOnlyList<string> Routes => ["test"];
 
-        public ValueTask<AudioCall> DialAsync(AudioCallDialRequest request, CancellationToken cancellationToken = default)
+        public CallMediaKinds Media => CallMediaKinds.Audio;
+
+        public ValueTask<Call> DialAsync(CallDialRequest request, CancellationToken cancellationToken = default)
         {
             Requests.Enqueue(request);
-            var call = new FakeCall(request.To, request.Id, AudioCallDirection.Outbound);
+            var call = new FakeCall(request.To, request.Id, CallDirection.Outbound);
             Answering = Runtime!.AnswerCallAsync(call, CancellationToken.None);
-            return ValueTask.FromResult<AudioCall>(call);
+            return ValueTask.FromResult<Call>(call);
         }
     }
 }

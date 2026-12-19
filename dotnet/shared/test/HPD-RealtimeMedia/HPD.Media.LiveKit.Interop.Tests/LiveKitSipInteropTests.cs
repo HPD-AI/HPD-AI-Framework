@@ -4,8 +4,8 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.RegularExpressions;
-using HPD.Audio.Calls;
-using HPD.Audio.LiveKit;
+using HPD.Calls;
+using HPD.Calls.LiveKit;
 using HPD.Audio.Primitives;
 using HPD.RealtimeMedia;
 using Xunit.Abstractions;
@@ -15,9 +15,9 @@ namespace HPD.Media.LiveKit.Interop.Tests;
 /// <summary>
 /// Phone calls through LiveKit SIP with Asterisk as the phone network (design T-S9 sections 7.5, 7.6 and 12; fixture
 /// <see cref="LiveKitSipFixture"/>): a dialed call to an answering extension connects and its audio is clear both ways
-/// (SNR ≥ 30 dB each way, and on the echo round trip); busy is <see cref="AudioCallFailure.RemoteBusy"/>, an unanswered call
-/// <see cref="AudioCallFailure.NoAnswer"/>; hanging up removes the phone leg (Asterisk receives the BYE); a transfer sends a
-/// REFER and the call ends <see cref="AudioCallEnd.Transferred"/>; a call from Asterisk into the inbound trunk becomes a
+/// (SNR ≥ 30 dB each way, and on the echo round trip); busy is <see cref="CallFailure.RemoteBusy"/>, an unanswered call
+/// <see cref="CallFailure.NoAnswer"/>; hanging up removes the phone leg (Asterisk receives the BYE); a transfer sends a
+/// REFER and the call ends <see cref="CallEnd.Transferred"/>; a call from Asterisk into the inbound trunk becomes a
 /// SIP participant's call with the caller's number.
 /// </summary>
 [Collection(LiveKitSipCollection.Name)]
@@ -30,24 +30,24 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
     {
         await sip.ResetAsteriskAsync();
         await using Agent agent = await Agent.StartAsync(sip, output);
-        LiveKitAudioCall call = await agent.DialAsync("100");
+        LiveKitCall call = await agent.DialAsync("100");
         await call.WaitForConnectedAsync().WaitAsync(Timeout);
-        Assert.Equal(AudioCallDirection.Outbound, call.Direction);
+        Assert.Equal(CallDirection.Outbound, call.Direction);
         Assert.Equal(LiveKitParticipantKind.Sip, call.Participant.Kind);
         Assert.Equal(LiveKitSipCallStatus.Active, call.Participant.Attribute(LiveKitSipAttributes.CallStatus));
 
         // The application's 600 Hz tone goes to the phone, which echoes it back.
         await Task.Delay(500);
         agent.Heard(call).Clear();
-        await InteropAudio.StreamToneAsync(call.OutboundAudio, 600, 200).WaitAsync(Timeout);
+        await InteropAudio.StreamToneAsync(call.Audio.Outbound, 600, 200).WaitAsync(Timeout);
         await Task.Delay(1000);
         double echo = InteropAudio.Snr(agent.Heard(call).Samples(), 600);
-        output.WriteLine($"room -> phone -> room echo, 600 Hz: {echo:F1} dB; {call.Statistics.ReceivedPackets} packets received");
+        output.WriteLine($"room -> phone -> room echo, 600 Hz: {echo:F1} dB; {call.Audio.Statistics.ReceivedPackets} packets received");
         Assert.True(echo >= 30, $"The echo through the phone leg: {echo:F1} dB.");
 
         int byesBefore = Count(await sip.AsteriskLogAsync(), ByeFromLiveKit);
         await call.HangUpAsync();
-        Assert.Equal(AudioCallEnd.HungUp, call.End);
+        Assert.Equal(CallEnd.HungUp, call.End);
         await EventuallyAsync(async () => Count(await sip.AsteriskLogAsync(), ByeFromLiveKit) > byesBefore, "Asterisk did not receive the BYE.");
         await EventuallyAsync(async () => (await sip.AsteriskCommandAsync("core show channels count")).Contains("0 active calls", StringComparison.Ordinal),
             "Asterisk still has the call.");
@@ -59,7 +59,7 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
     {
         await sip.ResetAsteriskAsync();
         await using Agent agent = await Agent.StartAsync(sip, output);
-        LiveKitAudioCall call = await agent.DialAsync("110");
+        LiveKitCall call = await agent.DialAsync("110");
         await call.WaitForConnectedAsync().WaitAsync(Timeout);
         await Task.Delay(TimeSpan.FromSeconds(6));
         double snr = InteropAudio.Snr(agent.Heard(call).Samples(), 1000);
@@ -73,13 +73,13 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
     {
         await sip.ResetAsteriskAsync();
         await using Agent agent = await Agent.StartAsync(sip, output);
-        LiveKitAudioCall call = await agent.DialAsync("120");
+        LiveKitCall call = await agent.DialAsync("120");
         await call.WaitForConnectedAsync().WaitAsync(Timeout);
-        await InteropAudio.StreamToneAsync(call.OutboundAudio, 600, 250).WaitAsync(Timeout);
+        await InteropAudio.StreamToneAsync(call.Audio.Outbound, 600, 250).WaitAsync(Timeout);
 
         // Asterisk records 6 s (8 kHz 16-bit WAV) and hangs up: the call ends as hung up by the phone.
         await call.WaitForEndAsync().WaitAsync(Timeout);
-        Assert.Equal(AudioCallEnd.RemoteHungUp, call.End);
+        Assert.Equal(CallEnd.RemoteHungUp, call.End);
         byte[] wav = await sip.AsteriskFileAsync("/tmp/hpd-uplink.wav");
         short[] samples = WavSamples(wav, out int rate);
         double snr = InteropAudio.Snr(samples, 600, rate);
@@ -92,10 +92,10 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
     {
         await sip.ResetAsteriskAsync();
         await using Agent agent = await Agent.StartAsync(sip, output);
-        LiveKitAudioCall call = await agent.DialAsync("200");
-        AudioCallException failure = await Assert.ThrowsAsync<AudioCallException>(() => call.WaitForConnectedAsync().WaitAsync(Timeout));
+        LiveKitCall call = await agent.DialAsync("200");
+        CallException failure = await Assert.ThrowsAsync<CallException>(() => call.WaitForConnectedAsync().WaitAsync(Timeout));
         output.WriteLine(failure.Message);
-        Assert.Equal(AudioCallFailure.RemoteBusy, failure.Reason);
+        Assert.Equal(CallFailure.RemoteBusy, failure.Reason);
         await agent.Dialer.Background.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.Empty(agent.Rooms.Rooms);
     }
@@ -105,11 +105,11 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
     {
         await sip.ResetAsteriskAsync();
         await using Agent agent = await Agent.StartAsync(sip, output);
-        LiveKitAudioCall call = await agent.DialAsync("300", TimeSpan.FromSeconds(5));
+        LiveKitCall call = await agent.DialAsync("300", TimeSpan.FromSeconds(5));
         await EventuallyAsync(() => Task.FromResult(call.Participant.Attribute(LiveKitSipAttributes.CallStatus) == LiveKitSipCallStatus.Ringing), "The call never rang.");
-        AudioCallException failure = await Assert.ThrowsAsync<AudioCallException>(() => call.WaitForConnectedAsync().WaitAsync(Timeout));
+        CallException failure = await Assert.ThrowsAsync<CallException>(() => call.WaitForConnectedAsync().WaitAsync(Timeout));
         output.WriteLine(failure.Message);
-        Assert.Equal(AudioCallFailure.NoAnswer, failure.Reason);
+        Assert.Equal(CallFailure.NoAnswer, failure.Reason);
         await EventuallyAsync(async () => (await sip.AsteriskCommandAsync("core show channels count")).Contains("0 active calls", StringComparison.Ordinal),
             "Asterisk still rings.");
     }
@@ -119,13 +119,13 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
     {
         await sip.ResetAsteriskAsync();
         await using Agent agent = await Agent.StartAsync(sip, output);
-        LiveKitAudioCall call = await agent.DialAsync("100");
+        LiveKitCall call = await agent.DialAsync("100");
         await call.WaitForConnectedAsync().WaitAsync(Timeout);
         Assert.True(call.CanTransfer);
         int refersBefore = Count(await sip.AsteriskLogAsync(), ReferFromLiveKit);
 
         await call.TransferAsync($"sip:400@{sip.AsteriskIp}").AsTask().WaitAsync(TimeSpan.FromSeconds(60));
-        Assert.Equal(AudioCallEnd.Transferred, call.End);
+        Assert.Equal(CallEnd.Transferred, call.End);
         string log = await sip.AsteriskLogAsync();
         Assert.True(Count(log, ReferFromLiveKit) > refersBefore, "Asterisk received no REFER.");
         Assert.Contains("Executing [400@from-livekit", log, StringComparison.Ordinal);
@@ -142,10 +142,10 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
         try
         {
             await sip.AsteriskCommandAsync($"channel originate PJSIP/{LiveKitSipFixture.TrunkNumber}@livekit application Echo");
-            LiveKitAudioCall call = await agent.NextCallAsync();
+            LiveKitCall call = await agent.NextCallAsync();
             await call.WaitForConnectedAsync().WaitAsync(Timeout);
             output.WriteLine($"inbound call {call.Id}: from {call.From?.Number} ({call.From?.UserId}) to {call.To?.Number}");
-            Assert.Equal(AudioCallDirection.Inbound, call.Direction);
+            Assert.Equal(CallDirection.Inbound, call.Direction);
             Assert.Equal(LiveKitParticipantKind.Sip, call.Participant.Kind);
             Assert.Equal(LiveKitSipFixture.CallerNumber, call.From!.Number);
             Assert.Equal(LiveKitSipFixture.TrunkNumber, call.To!.Number);
@@ -208,8 +208,8 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
     private sealed class Agent : IAsyncDisposable
     {
         private readonly ConcurrentDictionary<string, PcmCapture> heard = new();
-        private readonly System.Threading.Channels.Channel<LiveKitAudioCall> calls = System.Threading.Channels.Channel.CreateUnbounded<LiveKitAudioCall>();
-        private AudioCallHost host = null!;
+        private readonly System.Threading.Channels.Channel<LiveKitCall> calls = System.Threading.Channels.Channel.CreateUnbounded<LiveKitCall>();
+        private CallHost host = null!;
 
         public LiveKitRooms Rooms { get; private set; } = null!;
 
@@ -219,7 +219,7 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
         {
             var agent = new Agent();
             var log = new EventCapture(line => output.WriteLine($"agent {line}"));
-            agent.host = new AudioCallHost(agent.HandleAsync, new AudioCallHostOptions { LoggerFactory = log });
+            agent.host = new CallHost(agent.HandleAsync, new CallHostOptions { LoggerFactory = log });
             agent.Rooms = new LiveKitRooms(agent.host, new LiveKitOptions
             {
                 Url = sip.Url,
@@ -233,12 +233,12 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
             return Task.FromResult(agent);
         }
 
-        public async Task<LiveKitAudioCall> DialAsync(string extension, TimeSpan? ringing = null) =>
-            (LiveKitAudioCall)await Dialer.DialAsync(new AudioCallDialRequest { To = extension, RingingTimeout = ringing }).AsTask().WaitAsync(Timeout);
+        public async Task<LiveKitCall> DialAsync(string extension, TimeSpan? ringing = null) =>
+            (LiveKitCall)await Dialer.DialAsync(new CallDialRequest { To = extension, RingingTimeout = ringing }).AsTask().WaitAsync(Timeout);
 
-        public PcmCapture Heard(AudioCall call) => heard.GetOrAdd(call.Id, _ => new PcmCapture());
+        public PcmCapture Heard(Call call) => heard.GetOrAdd(call.Id, _ => new PcmCapture());
 
-        public async Task<LiveKitAudioCall> NextCallAsync() => await calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
+        public async Task<LiveKitCall> NextCallAsync() => await calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
 
         public async ValueTask DisposeAsync()
         {
@@ -246,13 +246,13 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
             await host.DisposeAsync();
         }
 
-        private async Task HandleAsync(AudioCall call, CancellationToken cancellationToken)
+        private async Task HandleAsync(Call call, CancellationToken cancellationToken)
         {
-            calls.Writer.TryWrite((LiveKitAudioCall)call);
+            calls.Writer.TryWrite((LiveKitCall)call);
             PcmCapture capture = Heard(call);
             try
             {
-                await foreach (AudioFrame frame in call.ReadAudioAsync(cancellationToken))
+                await foreach (AudioFrame frame in call.Audio.ReadAsync(cancellationToken))
                 {
                     capture.TryWrite(new AudioFrameView(frame.Data.Span, frame.Format, frame.SamplesPerChannel));
                 }

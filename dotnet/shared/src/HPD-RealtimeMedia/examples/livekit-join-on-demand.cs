@@ -29,8 +29,8 @@
 
 using System.Text;
 using System.Text.Json.Serialization;
-using HPD.Audio.Calls;
-using HPD.Audio.LiveKit;
+using HPD.Calls;
+using HPD.Calls.LiveKit;
 using HPD.Media.LiveKit;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -42,10 +42,10 @@ livekit["Url"] ??= "ws://127.0.0.1:7880";
 livekit["ApiKey"] ??= "devkey";
 livekit["ApiSecret"] ??= "secret";
 
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
     // Data messages are LiveKit members: cast for them.
-    var person = (LiveKitAudioCall)call;
+    var person = (LiveKitCall)call;
     Console.WriteLine($"Call {call.Id} from {person.Participant.Identity} in {person.Room.Name}");
     await person.SendDataAsync("hello from the agent"u8.ToArray(), topic: "agent", cancellationToken: ct);
 

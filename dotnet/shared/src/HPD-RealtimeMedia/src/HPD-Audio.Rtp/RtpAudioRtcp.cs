@@ -66,6 +66,7 @@ internal sealed class RtpAudioRtcp
     private IPacketProtectorFactory? previousProtectors;
     private long previousDeadline;
     private RtcpReceptionReporter? reporter;
+    private long retiredLost;
     private uint remoteSsrc;
     private int audioClockRate;
     private long roundTripTicks = -1;
@@ -113,6 +114,18 @@ internal sealed class RtpAudioRtcp
         }
     }
 
+    /// <summary>Gets the inbound packets lost so far, across every remote stream the session has seen (RFC 3550 appendix A.3).</summary>
+    public long LostPackets
+    {
+        get
+        {
+            lock (gate)
+            {
+                return retiredLost + (reporter?.PacketsLost ?? 0);
+            }
+        }
+    }
+
     /// <summary>Gets the peer's latest reception report block about the local stream.</summary>
     public RtcpReceptionReportBlock? RemoteReport
     {
@@ -139,7 +152,8 @@ internal sealed class RtpAudioRtcp
         {
             if (reporter is null || ssrc != remoteSsrc)
             {
-                // A new remote stream starts its statistics afresh.
+                // A new remote stream starts its statistics afresh; what the old one lost stays in the count.
+                retiredLost += reporter?.PacketsLost ?? 0;
                 reporter = new RtcpReceptionReporter();
                 remoteSsrc = ssrc;
                 audioClockRate = 0;
@@ -167,6 +181,7 @@ internal sealed class RtpAudioRtcp
     {
         lock (gate)
         {
+            retiredLost += reporter?.PacketsLost ?? 0;
             reporter = null;
         }
     }

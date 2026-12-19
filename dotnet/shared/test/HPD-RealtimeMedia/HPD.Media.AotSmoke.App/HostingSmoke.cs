@@ -1,14 +1,14 @@
 #nullable enable
 
 using System.Diagnostics.Metrics;
-using HPD.Audio.Calls;
-using HPD.Audio.Sip;
+using HPD.Calls;
+using HPD.Calls.Sip;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 /// <summary>
-/// The hosting block of the AOT smoke app: the generic host with <c>AddAudioCalls</c> and two SIP endpoints from in-memory
+/// The hosting block of the AOT smoke app: the generic host with <c>AddCalls</c> and two SIP endpoints from in-memory
 /// configuration (bound through the configuration binding source generator), one call from one endpoint to the other with
 /// audio frames received on both sides, and the host's metrics recorded through the application's meter factory.
 /// </summary>
@@ -20,7 +20,7 @@ internal static class HostingSmoke
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         CancellationToken token = timeout.Token;
-        var connected = new List<AudioCall>();
+        var connected = new List<Call>();
         var heard = new TaskCompletionSource[] { new(TaskCreationOptions.RunContinuationsAsynchronously), new(TaskCreationOptions.RunContinuationsAsynchronously) };
 
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
@@ -38,7 +38,7 @@ internal static class HostingSmoke
             ["Caller:Media:BindAddress"] = "127.0.0.1",
             ["Caller:Media:Codecs:0"] = "PCMU"
         });
-        builder.Services.AddAudioCalls(async (call, ct) =>
+        builder.Services.AddCalls(async (call, ct) =>
             {
                 int side;
                 lock (connected)
@@ -53,10 +53,10 @@ internal static class HostingSmoke
                 {
                     while (!ct.IsCancellationRequested)
                     {
-                        await call.PlayAsync(silence, new HPD.Audio.Primitives.AudioFormat { SampleRate = 8000, ChannelCount = 1, SampleFormat = HPD.Audio.Primitives.AudioSampleFormat.Pcm16 }, ct);
+                        await call.Audio.PlayAsync(silence, new HPD.Audio.Primitives.AudioFormat { SampleRate = 8000, ChannelCount = 1, SampleFormat = HPD.Audio.Primitives.AudioSampleFormat.Pcm16 }, ct);
                     }
                 }, ct);
-                await foreach (HPD.Audio.Primitives.AudioFrame _ in call.ReadAudioAsync(ct))
+                await foreach (HPD.Audio.Primitives.AudioFrame _ in call.Audio.ReadAsync(ct))
                 {
                     heard[Math.Min(side, 1)].TrySetResult();
                     break;
@@ -74,7 +74,7 @@ internal static class HostingSmoke
         {
             InstrumentPublished = (instrument, meterListener) =>
             {
-                if (instrument.Meter.Scope == meters && instrument.Meter.Name == AudioCallDiagnostics.MeterName && instrument.Name == "hpd.calls.admitted")
+                if (instrument.Meter.Scope == meters && instrument.Meter.Name == CallDiagnostics.MeterName && instrument.Name == "hpd.calls.admitted")
                 {
                     meterListener.EnableMeasurementEvents(instrument);
                 }
@@ -88,14 +88,14 @@ internal static class HostingSmoke
         SipEndpoint caller = host.Services.GetRequiredKeyedService<SipEndpoint>("caller");
         int port = callee.Stack.Listeners[0].BoundEndPoint.Port;
 
-        AudioCall call = await caller.DialAsync(new AudioCallDialRequest { To = $"sip:agent@127.0.0.1:{port}", From = "smoke" }, token);
+        Call call = await caller.DialAsync(new CallDialRequest { To = $"sip:agent@127.0.0.1:{port}", From = "smoke" }, token);
         await call.WaitForConnectedAsync(token);
         await Task.WhenAll(heard[0].Task, heard[1].Task).WaitAsync(token);
         Require(Interlocked.Read(ref admitted) == 2, $"The host's metrics recorded {Interlocked.Read(ref admitted)} admitted calls, not 2.");
         Require(call.Route == "sip", "The placed call's route is not 'sip'.");
 
         await host.StopAsync(token);
-        Require(call.End == AudioCallEnd.HostStopped, $"The call ended with {call.End}, not HostStopped.");
+        Require(call.End == CallEnd.HostStopped, $"The call ended with {call.End}, not HostStopped.");
         Console.WriteLine("Hosting smoke passed: generic host, AddSip from configuration, one call between two endpoints, metrics through IMeterFactory.");
     }
 

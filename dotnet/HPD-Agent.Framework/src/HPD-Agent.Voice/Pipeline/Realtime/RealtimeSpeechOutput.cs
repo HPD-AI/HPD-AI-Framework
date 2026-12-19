@@ -2,7 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using HPD.Agent.Channels;
 using HPD.Agent.Voice.Pipeline.Outbound;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using Microsoft.Extensions.Logging;
 using Pipe = System.Threading.Channels;

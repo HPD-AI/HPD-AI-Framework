@@ -19,7 +19,7 @@
 // hpd.call.setup.duration, hpd.calls.ended, and hpd.call.duration), and each call setup span prints
 // when it stops ("trace call.setup 90 ms Ok hpd.call.id=sip-... hpd.call.route=sip ..."). Tags hold
 // routes, directions, and outcomes, never numbers or addresses. http://localhost:5219/health lists
-// the health checks: audio-calls-host and sip-sip, each Healthy.
+// the health checks: calls-host and sip-sip, each Healthy.
 //
 // The console here comes from in-box listeners (MeterListener, ActivityListener) and the console
 // logger, so the example needs no other package. In production, export the same meter and
@@ -32,7 +32,7 @@
 
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
@@ -53,20 +53,20 @@ sip["Listen"] ??= "127.0.0.1:5220";
 sip["Media:BindAddress"] ??= "127.0.0.1";
 sip["AcceptCallsWithoutTrunk"] ??= "true";
 
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
-    await foreach (AudioFrame frame in call.ReadAudioAsync(ct))
+    await foreach (AudioFrame frame in call.Audio.ReadAsync(ct))
     {
-        call.OutboundAudio.TryWrite(frame);
+        call.Audio.Outbound.TryWrite(frame);
     }
 })
     .AddWebRtc()
     .AddSip(sip);
-builder.Services.AddHealthChecks().AddAudioCalls();
+builder.Services.AddHealthChecks().AddCalls();
 
 var app = builder.Build();
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapAudioCalls(); // POST, PATCH, and DELETE /offer
+app.MapCalls(); // POST, PATCH, and DELETE /offer
 app.MapHealthChecks("/health", new HealthCheckOptions
 {
     ResponseWriter = (context, report) => context.Response.WriteAsync(
@@ -85,7 +85,7 @@ static MeterListener ListenToMetrics()
     {
         InstrumentPublished = (instrument, listener) =>
         {
-            if (instrument.Meter.Name == AudioCallDiagnostics.MeterName)
+            if (instrument.Meter.Name == CallDiagnostics.MeterName)
             {
                 listener.EnableMeasurementEvents(instrument);
             }
@@ -115,7 +115,7 @@ static ActivityListener ListenToTraces()
 {
     var listener = new ActivityListener
     {
-        ShouldListenTo = source => source.Name == AudioCallDiagnostics.ActivitySourceName,
+        ShouldListenTo = source => source.Name == CallDiagnostics.ActivitySourceName,
         Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
         ActivityStopped = activity => Console.WriteLine(
             $"trace {activity.OperationName} {activity.Duration.TotalMilliseconds:F0} ms {activity.Status} {Tags(activity.TagObjects)}")

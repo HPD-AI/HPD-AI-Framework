@@ -1,5 +1,5 @@
-using HPD.Audio.Calls;
-using HPD.Audio.WebRTC;
+using HPD.Calls;
+using HPD.Calls.WebRTC;
 
 namespace HPD.Agent.Voice;
 
@@ -38,7 +38,7 @@ public static partial class VoiceRuntimeExtensions
     /// <exception cref="KeyNotFoundException">The runtime does not know <paramref name="agentId"/>.</exception>
     public static async Task AnswerCallAsync(
         this AgentRuntime runtime,
-        AudioCall call,
+        Call call,
         ThreadKey thread,
         string? agentId = null,
         CancellationToken cancellationToken = default)
@@ -52,7 +52,7 @@ public static partial class VoiceRuntimeExtensions
 
     /// <summary>
     /// Answers a browser's offer with a call that joins <paramref name="thread"/>, as
-    /// <see cref="AnswerCallAsync(AgentRuntime, AudioCall, ThreadKey, string?, CancellationToken)"/> runs it, or
+    /// <see cref="AnswerCallAsync(AgentRuntime, Call, ThreadKey, string?, CancellationToken)"/> runs it, or
     /// renegotiates a call. <c>POST /sessions/{s}/threads/{t}/voice</c> is this over HTTP.
     /// </summary>
     /// <remarks>
@@ -71,10 +71,10 @@ public static partial class VoiceRuntimeExtensions
     /// </param>
     /// <param name="cancellationToken">Cancels answering.</param>
     /// <returns>The answer, with the call's id.</returns>
-    /// <exception cref="AudioCallException">
-    /// The session, thread or agent does not exist (<see cref="AudioCallFailure.NotFound"/>); no agent was named and
-    /// none is chosen (<see cref="AudioCallFailure.InvalidRequest"/>); a channel, such as another call's, is open on
-    /// the thread (<see cref="AudioCallFailure.InvalidState"/>); or the endpoint refused the offer.
+    /// <exception cref="CallException">
+    /// The session, thread or agent does not exist (<see cref="CallFailure.NotFound"/>); no agent was named and
+    /// none is chosen (<see cref="CallFailure.InvalidRequest"/>); a channel, such as another call's, is open on
+    /// the thread (<see cref="CallFailure.InvalidState"/>); or the endpoint refused the offer.
     /// </exception>
     /// <exception cref="InvalidOperationException">
     /// <paramref name="endpoint"/> is null and the runtime has no WebRTC route.
@@ -82,10 +82,10 @@ public static partial class VoiceRuntimeExtensions
     public static async Task<WebRtcOfferResponse> AnswerWebRtcOfferAsync(
         this AgentRuntime runtime,
         WebRtcOfferRequest request,
-        AudioCallParty? caller,
+        CallParty? caller,
         ThreadKey thread,
         string? agentId = null,
-        WebRtcAudioCallEndpoint? endpoint = null,
+        WebRtcCallEndpoint? endpoint = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(runtime);
@@ -97,12 +97,12 @@ public static partial class VoiceRuntimeExtensions
 
         var feature = await runtime.GetOrAddFeatureAsync(() => new VoiceFeature(), cancellationToken).ConfigureAwait(false);
         if (await feature.CheckAsync(target, cancellationToken).ConfigureAwait(false) is { } problem)
-            throw new AudioCallException(
+            throw new CallException(
                 problem.Problem switch
                 {
-                    CallThreadProblem.ThreadNotFound or CallThreadProblem.AgentNotFound => AudioCallFailure.NotFound,
-                    CallThreadProblem.InUse => AudioCallFailure.InvalidState,
-                    _ => AudioCallFailure.InvalidRequest
+                    CallThreadProblem.ThreadNotFound or CallThreadProblem.AgentNotFound => CallFailure.NotFound,
+                    CallThreadProblem.InUse => CallFailure.InvalidState,
+                    _ => CallFailure.InvalidRequest
                 },
                 problem.Message);
         return await endpoint.HandleOfferAsync(

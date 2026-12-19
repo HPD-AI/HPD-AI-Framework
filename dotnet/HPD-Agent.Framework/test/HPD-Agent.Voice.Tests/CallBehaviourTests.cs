@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 using HPD.Agent.Channels;
 using HPD.Agent.Permissions;
 using HPD.Agent.Voice.Pipeline;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using Microsoft.Extensions.AI;
 using static HPD.Agent.Voice.Tests.VoiceTestRuntime;
 

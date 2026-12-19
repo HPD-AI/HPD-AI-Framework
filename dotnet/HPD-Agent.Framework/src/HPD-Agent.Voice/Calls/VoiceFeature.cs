@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using HPD.Agent.Channels;
 using HPD.Agent.Voice.Pipeline;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -15,9 +15,9 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
 {
     private readonly object _gate = new();
     private readonly List<Action<VoiceOptions>> _configure = [];
-    private readonly List<(Type Type, Func<AudioCallHost, IVoiceCallRoute> Create)> _routeFactories = [];
+    private readonly List<(Type Type, Func<CallHost, IVoiceCallRoute> Create)> _routeFactories = [];
     private readonly List<IVoiceCallRoute> _routes = [];
-    private readonly ConcurrentDictionary<ChannelKey, AudioCall> _active = new();
+    private readonly ConcurrentDictionary<ChannelKey, Call> _active = new();
     private readonly ConcurrentDictionary<string, Task> _sessions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<ChannelKey, long> _lastCallEnded = new();
     private readonly ConcurrentDictionary<string, ChannelBinding> _dialBindings = new(StringComparer.Ordinal);
@@ -28,7 +28,7 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
     private readonly ConcurrentDictionary<Task, byte> _idAssigningDials = new();
     private readonly CancellationTokenSource _stopping = new();
     private AgentRuntimeFeatureContext? _context;
-    private AudioCallHost? _host;
+    private CallHost? _host;
     private bool _disposed;
 
     /// <summary>The options, once the runtime is built.</summary>
@@ -91,7 +91,7 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
     /// and disposed with it. A route that may be added once (<paramref name="once"/>) refuses a second.
     /// </summary>
     /// <exception cref="InvalidOperationException">A route of this type was added already and <paramref name="once"/> is true.</exception>
-    public void AddRoute<TRoute>(Func<AudioCallHost, TRoute> create, bool once = false)
+    public void AddRoute<TRoute>(Func<CallHost, TRoute> create, bool once = false)
         where TRoute : class, IVoiceCallRoute
     {
         ArgumentNullException.ThrowIfNull(create);
@@ -123,10 +123,10 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
 
             if (_routeFactories.Count > 0)
             {
-                var hostOptions = options.Host ?? new AudioCallHostOptions();
+                var hostOptions = options.Host ?? new CallHostOptions();
                 if (hostOptions.LoggerFactory is null)
                     hostOptions = hostOptions with { LoggerFactory = context.LoggerFactory };
-                _host = new AudioCallHost((call, token) => AnswerAsync(call, token), hostOptions);
+                _host = new CallHost((call, token) => AnswerAsync(call, token), hostOptions);
                 foreach (var (_, create) in _routeFactories)
                     _routes.Add(create(_host));
             }
@@ -141,17 +141,17 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
     }
 
     /// <summary>Runs one call to its end: the handler of every call host voice answers for.</summary>
-    public Task AnswerAsync(AudioCall call, CancellationToken cancellationToken)
+    public Task AnswerAsync(Call call, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(call);
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (call.Direction == AudioCallDirection.Outbound && !_idAssigningDials.IsEmpty &&
+        if (call.Direction == CallDirection.Outbound && !_idAssigningDials.IsEmpty &&
             !_bridgeLegs.ContainsKey(call.Id) && !_dialBindings.ContainsKey(call.Id))
             return AnswerWhenDialedAsync(call, cancellationToken);
         return AnswerNowAsync(call, cancellationToken);
     }
 
-    private async Task AnswerWhenDialedAsync(AudioCall call, CancellationToken cancellationToken)
+    private async Task AnswerWhenDialedAsync(Call call, CancellationToken cancellationToken)
     {
         try
         {
@@ -164,7 +164,7 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
         await AnswerNowAsync(call, cancellationToken).ConfigureAwait(false);
     }
 
-    private Task AnswerNowAsync(AudioCall call, CancellationToken cancellationToken)
+    private Task AnswerNowAsync(Call call, CancellationToken cancellationToken)
     {
         if (_bridgeLegs.TryRemove(call.Id, out _))
             return HoldBridgeLegAsync(call, cancellationToken);
@@ -187,8 +187,8 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
     }
 
     /// <summary>Places a call; its handler answers it with <paramref name="binding"/>, or the voice options' binding.</summary>
-    public async Task<AudioCall> DialAsync(
-        AudioCallDialRequest request,
+    public async Task<Call> DialAsync(
+        CallDialRequest request,
         ChannelBinding? binding,
         CancellationToken cancellationToken)
     {
@@ -219,10 +219,10 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
     }
 
     // Places a call whose id the dialer assigns; outbound calls admitted meanwhile wait until it is registered.
-    private async Task<AudioCall> DialAssigningIdAsync(
-        IAudioCallDialer dialer,
-        AudioCallDialRequest request,
-        Action<AudioCall> register,
+    private async Task<Call> DialAssigningIdAsync(
+        ICallDialer dialer,
+        CallDialRequest request,
+        Action<Call> register,
         CancellationToken cancellationToken)
     {
         var registered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -247,7 +247,7 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
     /// Places the other leg of a bridge. Its handler (this feature's, when the dialer's host is voice's) runs no agent on it:
     /// it keeps the call up until it ends, and the bridge carries its audio.
     /// </summary>
-    public async Task<AudioCall> DialBridgeLegAsync(string to, CancellationToken cancellationToken)
+    public async Task<Call> DialBridgeLegAsync(string to, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var dialer = Dialer() ?? throw new NotSupportedException(
@@ -256,7 +256,7 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
         if (dialer is CallIdAssigningDialer)
         {
             return await DialAssigningIdAsync(
-                dialer, new AudioCallDialRequest { To = to }, call => _bridgeLegs[call.Id] = 0, cancellationToken)
+                dialer, new CallDialRequest { To = to }, call => _bridgeLegs[call.Id] = 0, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -264,7 +264,7 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
         _bridgeLegs[id] = 0;
         try
         {
-            return await dialer.DialAsync(new AudioCallDialRequest { To = to, Id = id }, cancellationToken).ConfigureAwait(false);
+            return await dialer.DialAsync(new CallDialRequest { To = to, Id = id }, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -277,7 +277,7 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
     public void ForgetBridgeLeg(string callId) => _bridgeLegs.TryRemove(callId, out _);
 
     // A bridge leg's handler: the call stays up until it ends; returning would end it.
-    private static async Task HoldBridgeLegAsync(AudioCall call, CancellationToken cancellationToken)
+    private static async Task HoldBridgeLegAsync(Call call, CancellationToken cancellationToken)
     {
         try
         {
@@ -289,17 +289,17 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
         }
     }
 
-    private IAudioCallDialer? Dialer() =>
+    private ICallDialer? Dialer() =>
         Options.Dialer
         ?? _routes.SelectMany(route => route.Dialers).FirstOrDefault()
-        ?? Context.Services.GetService(typeof(IAudioCallDialer)) as IAudioCallDialer;
+        ?? Context.Services.GetService(typeof(ICallDialer)) as ICallDialer;
 
     /// <summary>Claims <paramref name="key"/> for <paramref name="call"/>; false when another call of that caller is live.</summary>
-    public bool TryBeginCall(ChannelKey key, AudioCall call) => _active.TryAdd(key, call);
+    public bool TryBeginCall(ChannelKey key, Call call) => _active.TryAdd(key, call);
 
-    public void EndCall(ChannelKey key, AudioCall call)
+    public void EndCall(ChannelKey key, Call call)
     {
-        _active.TryRemove(new KeyValuePair<ChannelKey, AudioCall>(key, call));
+        _active.TryRemove(new KeyValuePair<ChannelKey, Call>(key, call));
         _lastCallEnded[key] = TimeProvider.GetTimestamp();
     }
 
@@ -342,7 +342,7 @@ internal sealed partial class VoiceFeature : IAgentRuntimeFeature
         {
             try
             {
-                await call.HangUpAsync(AudioCallEnd.HostStopped).ConfigureAwait(false);
+                await call.HangUpAsync(CallEnd.HostStopped).ConfigureAwait(false);
             }
             catch (Exception exception)
             {

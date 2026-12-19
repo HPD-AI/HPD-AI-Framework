@@ -4,8 +4,8 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
-using HPD.Audio.Calls;
-using HPD.Audio.LiveKit;
+using HPD.Calls;
+using HPD.Calls.LiveKit;
 using HPD.Media.LiveKit;
 using HPD.Media.WebRTC;
 using Microsoft.Extensions.Configuration;
@@ -152,7 +152,7 @@ public sealed class LiveKitHostingTests
     {
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["LiveKit:Url"] = "wss://livekit.example.com", ["LiveKit:TrackVisibility"] = "Everyone" });
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("LiveKit"));
+        builder.Services.AddCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("LiveKit"));
         using IHost host = builder.Build();
 
         OptionsValidationException failure = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
@@ -164,7 +164,7 @@ public sealed class LiveKitHostingTests
     {
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Rooms:Url"] = "wss://livekit.example.com" });
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("Rooms"), options => options with { IdentityPrefix = " " });
+        builder.Services.AddCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("Rooms"), options => options with { IdentityPrefix = " " });
         using IHost host = builder.Build();
 
         ArgumentException failure = await Assert.ThrowsAsync<ArgumentException>(() => host.StartAsync());
@@ -178,7 +178,7 @@ public sealed class LiveKitHostingTests
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["LiveKit:Url"] = "ws://127.0.0.1:7880", ["LiveKit:Name"] = "configured" });
         LiveKitOptions? received = null;
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("LiveKit"), options =>
+        builder.Services.AddCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("LiveKit"), options =>
         {
             received = options;
             return options with { Name = "changed" };
@@ -211,7 +211,7 @@ public sealed class LiveKitHostingTests
             ["LiveKit:Url"] = "ws://livekit.example.com",
             ["LiveKit:TrackVisibility"] = "Room"
         });
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("LiveKit"));
+        builder.Services.AddCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("LiveKit"));
         using IHost host = builder.Build();
         await host.StartAsync();
         await host.StopAsync();
@@ -226,7 +226,7 @@ public sealed class LiveKitHostingTests
         local.Logging.ClearProviders();
         local.Logging.AddProvider(quiet);
         local.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["LiveKit:Url"] = "ws://127.0.0.1:7880" });
-        local.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddLiveKit(local.Configuration.GetSection("LiveKit"));
+        local.Services.AddCalls((_, _) => Task.CompletedTask).AddLiveKit(local.Configuration.GetSection("LiveKit"));
         using IHost localHost = local.Build();
         await localHost.StartAsync();
         await localHost.StopAsync();
@@ -379,10 +379,10 @@ public sealed class LiveKitHostingTests
             ["OnPrem:ApiSecret"] = "s2",
             ["OnPrem:Rooms:0"] = "support"
         });
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask)
+        builder.Services.AddCalls((_, _) => Task.CompletedTask)
             .AddLiveKit(builder.Configuration.GetSection("Cloud"))
             .AddLiveKit(builder.Configuration.GetSection("OnPrem"));
-        builder.Services.AddHealthChecks().AddAudioCalls();
+        builder.Services.AddHealthChecks().AddCalls();
         using IHost host = builder.Build();
 
         LiveKitRooms cloud = host.Services.GetRequiredKeyedService<LiveKitRooms>("livekit");
@@ -399,13 +399,13 @@ public sealed class LiveKitHostingTests
         Assert.Equal("support", cloud.Rooms.Single().Name);
         Assert.Equal("support", onPrem.Rooms.Single().Name);
         HealthReport report = await host.Services.GetRequiredService<HealthCheckService>().CheckHealthAsync();
-        Assert.Equal(HealthStatus.Healthy, report.Entries[AudioCallsHealthChecksBuilderExtensions.LiveKitCheck].Status);
+        Assert.Equal(HealthStatus.Healthy, report.Entries[CallsHealthChecksBuilderExtensions.LiveKitCheck].Status);
         Assert.Equal(HealthStatus.Healthy, report.Entries["livekit-livekit-onprem"].Status);
         await host.StopAsync();
 
         HostApplicationBuilder duplicate = Host.CreateApplicationBuilder();
         duplicate.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["A:Url"] = "wss://a.example.com", ["B:Url"] = "wss://b.example.com" });
-        duplicate.Services.AddAudioCalls((_, _) => Task.CompletedTask)
+        duplicate.Services.AddCalls((_, _) => Task.CompletedTask)
             .AddLiveKit(duplicate.Configuration.GetSection("A"))
             .AddLiveKit(duplicate.Configuration.GetSection("B"));
         using IHost failing = duplicate.Build();
@@ -418,7 +418,7 @@ public sealed class LiveKitHostingTests
     public async Task AddLiveKit_FromAFactory_UsesItsOptions()
     {
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddLiveKit(_ => new LiveKitOptions
+        builder.Services.AddCalls((_, _) => Task.CompletedTask).AddLiveKit(_ => new LiveKitOptions
         {
             Url = new Uri("ws://127.0.0.1:7880"),
             RouteName = "coded",
@@ -434,9 +434,9 @@ public sealed class LiveKitHostingTests
     [Fact]
     public void HealthCheckNames_AreLiveKitForTheDefaultRoute()
     {
-        Assert.Equal("livekit", AudioCallsHealthChecksBuilderExtensions.LiveKitCheckName("livekit"));
-        Assert.Equal("livekit", AudioCallsHealthChecksBuilderExtensions.LiveKitCheckName("LiveKit"));
-        Assert.Equal("livekit-cloud", AudioCallsHealthChecksBuilderExtensions.LiveKitCheckName("cloud"));
+        Assert.Equal("livekit", CallsHealthChecksBuilderExtensions.LiveKitCheckName("livekit"));
+        Assert.Equal("livekit", CallsHealthChecksBuilderExtensions.LiveKitCheckName("LiveKit"));
+        Assert.Equal("livekit-cloud", CallsHealthChecksBuilderExtensions.LiveKitCheckName("cloud"));
     }
 
     private static IHost Build(Dictionary<string, string?> values)
@@ -446,8 +446,8 @@ public sealed class LiveKitHostingTests
         values["LiveKit:ApiKey"] = "APIkey";
         values["LiveKit:ApiSecret"] = "secret";
         builder.Configuration.AddInMemoryCollection(values);
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("LiveKit"));
-        builder.Services.AddHealthChecks().AddAudioCalls();
+        builder.Services.AddCalls((_, _) => Task.CompletedTask).AddLiveKit(builder.Configuration.GetSection("LiveKit"));
+        builder.Services.AddHealthChecks().AddCalls();
         return builder.Build();
     }
 

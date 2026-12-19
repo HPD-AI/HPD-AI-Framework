@@ -19,13 +19,13 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Text.Json;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
 using HPD.Audio.Bridging;
 using HPD.Audio.Rtp;
-using HPD.Audio.Sip;
-using HPD.Audio.WebRTC;
+using HPD.Calls.Sip;
+using HPD.Calls.WebRTC;
 using HPD.Media.Sip;
 using HPD.Media.Transport;
 using HPD.RealtimeMedia;
@@ -60,8 +60,8 @@ if (libOpusPath is not null && !LibOpusCodecProviderFactory.TryCreate(new LibOpu
 
 // The defaults bring Opus from the bundled libopus; --libopus swaps in another build.
 var probe = new Probe();
-WebRtcAudioCallOptions defaults = RealtimeMediaDefaults.WebRtc;
-WebRtcAudioCallOptions options = defaults with
+WebRtcCallOptions defaults = RealtimeMediaDefaults.WebRtc;
+WebRtcCallOptions options = defaults with
 {
     AdvertisedAddress = address,
     RtcpInterval = TimeSpan.FromSeconds(2),
@@ -72,15 +72,15 @@ string codec = opus?.Version ?? RealtimeMediaDefaults.OpusVersion ?? "PCMU";
 // One handler runs every call, whichever route admitted it: browser calls on either offer route, and in the SIP bridge
 // scenario the SIP calls the bridge places (which the bridge drives, so their handler only waits).
 SipBridge? sipBridge = sipPeer is null ? null : new SipBridge(address, sipPeer, sipExtension, recording);
-WebRtcAudioCall? offered = null;
+WebRtcCall? offered = null;
 
 WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls($"http://localhost:{port}");
-IAudioCallsBuilder audioCalls = builder.Services
-    .AddAudioCalls((call, ct) => call switch
+ICallsBuilder audioCalls = builder.Services
+    .AddCalls((call, ct) => call switch
     {
-        WebRtcAudioCall browser when sipBridge is not null => sipBridge.RunAsync(browser, ct),
-        WebRtcAudioCall browser => RunProbe(browser, ct),
+        WebRtcCall browser when sipBridge is not null => sipBridge.RunAsync(browser, ct),
+        WebRtcCall browser => RunProbe(browser, ct),
         _ => Task.Delay(Timeout.Infinite, ct)
     })
     // The whole server side of a browser call, at /offer (in the OpenAPI document) and, AES-GCM only, at /gcm/offer.
@@ -98,19 +98,19 @@ sipBridge?.Attach(app.Services.GetRequiredService<SipEndpoint>());
 string client = Path.Combine(FindRepository(), "typescript", "hpd-realtime-media-client", "dist");
 app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(client), RequestPath = "/client" });
 app.MapGet("/", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("index.html")!, "text/html; charset=utf-8"));
-app.MapAudioCalls();
+app.MapCalls();
 app.MapOpenApi();
 
 // HPD as offerer, outside the client's scope: the page answers by hand.
 app.MapGet("/hpd-offer", async () =>
 {
     probe.Mode = "HPD offers";
-    offered = await WebRtcAudioCall.OfferAsync(options);
+    offered = await WebRtcCall.OfferAsync(options);
     return Results.Text(offered.LocalDescription, "application/sdp");
 });
 app.MapPost("/hpd-answer", async (HttpRequest request) =>
 {
-    WebRtcAudioCall call = offered ?? throw new InvalidOperationException("No HPD offer is pending.");
+    WebRtcCall call = offered ?? throw new InvalidOperationException("No HPD offer is pending.");
     await call.AcceptAnswerAsync(await new StreamReader(request.Body).ReadToEndAsync());
     _ = Task.Run(async () => { await probe.RunAsync(call, CancellationToken.None); await call.DisposeAsync(); });
     return Results.Text("ok");
@@ -130,7 +130,7 @@ Console.WriteLine($"HPD WebRTC harness on http://localhost:{port}/ (ICE address 
                   (sipPeer is null ? string.Empty : $"; SIP bridge to sip:{sipExtension}@{sipPeer}"));
 await app.RunAsync();
 
-Task RunProbe(WebRtcAudioCall browser, CancellationToken ct)
+Task RunProbe(WebRtcCall browser, CancellationToken ct)
 {
     probe.Mode = "browser offers";
     return probe.RunAsync(browser, ct);
@@ -179,14 +179,14 @@ internal sealed class Probe
     private readonly object gate = new();
     private readonly List<short> received = [];
     private readonly List<DtmfEvent> digits = [];
-    private WebRtcAudioCall? current;
+    private WebRtcCall? current;
     private int sampleRate;
 
     public string? Mode { get; set; } = "browser offers";
 
     public string? Error { get; set; }
 
-    public async Task RunAsync(WebRtcAudioCall call, CancellationToken cancellationToken)
+    public async Task RunAsync(WebRtcCall call, CancellationToken cancellationToken)
     {
         lock (gate)
         {
@@ -197,11 +197,11 @@ internal sealed class Probe
         }
 
         await call.WaitForConnectedAsync(cancellationToken);
-        _ = Task.Run(() => SendToneAsync(call.OutboundAudio!));
+        _ = Task.Run(() => SendToneAsync(call.Audio.Outbound!));
         _ = Task.Run(() => ReadDigitsAsync(call, cancellationToken));
         while (true)
         {
-            AudioReadResult frame = await call.InboundAudio!.ReadAsync(cancellationToken);
+            AudioReadResult frame = await call.Audio.Inbound!.ReadAsync(cancellationToken);
             if (!frame.HasFrame)
             {
                 return;
@@ -228,7 +228,7 @@ internal sealed class Probe
     /// <summary>Sends DTMF digits on the current call and reports how it went, for the page's DTMF scenario.</summary>
     public async Task<string> SendDtmfAsync(string digitsToSend)
     {
-        WebRtcAudioCall? call;
+        WebRtcCall? call;
         lock (gate)
         {
             call = current;
@@ -241,13 +241,13 @@ internal sealed class Probe
             return JsonSerializer.Serialize(result, HarnessJson.Default.DictionaryStringObject);
         }
 
-        result["canSendDtmf"] = call.CanSendDtmf;
+        result["canSendDtmf"] = call.Dtmf.CanSend;
         result["sendTelephoneEvent"] = call.Session?.MediaMap.SendTelephoneEvent is { } format ? $"{format.PayloadType} telephone-event/{format.ClockRate}" : null;
-        long droppedBefore = call.Statistics.DroppedPackets;
+        long droppedBefore = call.Audio.Statistics.DroppedPackets;
         var started = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            await call.SendDtmfAsync(digitsToSend);
+            await call.Dtmf.SendAsync(digitsToSend);
             result["sent"] = true;
         }
         catch (Exception ex)
@@ -257,7 +257,7 @@ internal sealed class Probe
         }
 
         result["elapsedMs"] = Math.Round(started.Elapsed.TotalMilliseconds, 1);
-        result["droppedDuring"] = call.Statistics.DroppedPackets - droppedBefore;
+        result["droppedDuring"] = call.Audio.Statistics.DroppedPackets - droppedBefore;
         return JsonSerializer.Serialize(result, HarnessJson.Default.DictionaryStringObject);
     }
 
@@ -271,9 +271,10 @@ internal sealed class Probe
                 status["state"] = call.State.ToString();
                 status["failure"] = call.Failure?.ToString();
                 status["end"] = call.End?.ToString();
-                AudioCallStatistics statistics = call.Statistics;
-                status["receivedRtpPackets"] = statistics.ReceivedPackets;
-                status["droppedRtpPackets"] = statistics.DroppedPackets;
+                CallStatistics statistics = call.Statistics;
+                AudioStatistics audio = call.Audio.Statistics;
+                status["receivedRtpPackets"] = audio.ReceivedPackets;
+                status["droppedRtpPackets"] = audio.DroppedPackets;
                 status["roundTripMs"] = statistics.RoundTripTime is { } rtt ? Math.Round(rtt.TotalMilliseconds, 1) : null;
                 status["browserReportLost"] = call.Session?.RemoteReceptionReport?.CumulativePacketsLost;
                 status["browserReportJitter"] = call.Session?.RemoteReceptionReport?.InterarrivalJitter;
@@ -292,7 +293,7 @@ internal sealed class Probe
 
             status["dtmf"] = new string([.. digits.Select(dtmf => DtmfDigits.ToChar(dtmf.Digit))]);
             status["dtmfEvents"] = digits.Select(dtmf => $"{DtmfDigits.ToChar(dtmf.Digit)} {dtmf.Source} {dtmf.Duration?.TotalMilliseconds:F0} ms").ToList();
-            status["canSendDtmf"] = current?.CanSendDtmf;
+            status["canSendDtmf"] = current?.Dtmf.CanSend;
             status["inboundSampleRate"] = sampleRate == 0 ? null : sampleRate;
             status["inboundToneRatio"] = ToneRatio();
         }
@@ -300,11 +301,11 @@ internal sealed class Probe
         return JsonSerializer.Serialize(status, HarnessJson.Default.DictionaryStringObject);
     }
 
-    private async Task ReadDigitsAsync(WebRtcAudioCall call, CancellationToken cancellationToken)
+    private async Task ReadDigitsAsync(WebRtcCall call, CancellationToken cancellationToken)
     {
         try
         {
-            await foreach (DtmfEvent dtmf in call.ReadDtmfAsync(cancellationToken))
+            await foreach (DtmfEvent dtmf in call.Dtmf.ReadAsync(cancellationToken))
             {
                 lock (gate)
                 {
@@ -385,8 +386,8 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
     private readonly List<string> pbxDigits = [];
     private readonly List<string> bridgeEvents = [];
     private SipEndpoint? endpoint;
-    private WebRtcAudioCall? browser;
-    private SipAudioCall? sip;
+    private WebRtcCall? browser;
+    private SipCall? sip;
     private AudioBridge? bridge;
     private DateTimeOffset started;
     private TimeSpan? sipSetup;
@@ -405,7 +406,7 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
     /// <summary>Sets the endpoint the bridge places its calls on, once the application is built.</summary>
     public void Attach(SipEndpoint sipEndpoint) => endpoint = sipEndpoint;
 
-    public async Task RunAsync(WebRtcAudioCall call, CancellationToken cancellationToken)
+    public async Task RunAsync(WebRtcCall call, CancellationToken cancellationToken)
     {
         lock (gate)
         {
@@ -424,7 +425,7 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
         {
             await call.WaitForConnectedAsync(cancellationToken);
             var dialing = System.Diagnostics.Stopwatch.StartNew();
-            SipAudioCall placed = await endpoint!.PlaceCallAsync(new SipDialRequest { To = $"sip:{extension}@{peer}", From = "hpd" }, cancellationToken);
+            SipCall placed = await endpoint!.PlaceCallAsync(new SipDialRequest { To = $"sip:{extension}@{peer}", From = "hpd" }, cancellationToken);
             lock (gate)
             {
                 sip = placed;
@@ -512,11 +513,11 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
         return JsonSerializer.Serialize(status, HarnessJson.Default.DictionaryStringObject);
     }
 
-    private async Task ReadDigitsAsync(AudioCall call, List<string> into, CancellationToken cancellationToken)
+    private async Task ReadDigitsAsync(Call call, List<string> into, CancellationToken cancellationToken)
     {
         try
         {
-            await foreach (DtmfEvent dtmf in call.ReadDtmfAsync(cancellationToken))
+            await foreach (DtmfEvent dtmf in call.Dtmf.ReadAsync(cancellationToken))
             {
                 lock (gate)
                 {

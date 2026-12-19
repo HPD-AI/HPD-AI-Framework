@@ -366,6 +366,36 @@ public sealed class RtcpReceptionReporterSequenceTests
         }
     }
 
+    // RFC 3550 appendix A.3: the loss a call reports as AudioStatistics.LostPackets is expected less received, read without
+    // taking the reporting interval a receiver report takes.
+    [Fact]
+    public void PacketsLost_IsTheCumulativeLoss_AndReadingItDoesNotStartAReportingInterval()
+    {
+        var reporter = new RtcpReceptionReporter();
+        Assert.Equal(0, reporter.PacketsLost);
+
+        Feed(reporter, 500);
+        Assert.Equal(0, reporter.PacketsLost);
+
+        FeedRange(reporter, 501, 8);
+        Assert.Equal(0, reporter.PacketsLost);
+
+        // 509 to 514 never arrive.
+        FeedRange(reporter, 515, 5);
+        Assert.Equal(6, reporter.PacketsLost);
+        Assert.Equal(6, reporter.PacketsLost);
+
+        Assert.True(TryReport(reporter, out RtcpReceptionReportBlock block));
+        Assert.Equal(6, block.CumulativePacketsLost);
+        // The first packet is the probation packet and is not counted, so the first interval expects 19 packets.
+        Assert.Equal((6 << 8) / 19, block.FractionLost);
+        Assert.Equal(6, reporter.PacketsLost);
+
+        // A duplicate never lowers it below zero.
+        Feed(reporter, 519);
+        Assert.Equal(6, reporter.PacketsLost);
+    }
+
     private static void Feed(RtcpReceptionReporter reporter, ushort sequence) =>
         reporter.OnRtpPacket(Ssrc, sequence, sequence * 160u, sequence * 160u);
 

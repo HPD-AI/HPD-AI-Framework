@@ -1,8 +1,8 @@
 #nullable enable
 
 using System.Net;
-using HPD.Audio.Calls;
-using HPD.Audio.LiveKit;
+using HPD.Calls;
+using HPD.Calls.LiveKit;
 using HPD.RealtimeMedia;
 using Xunit.Abstractions;
 
@@ -154,7 +154,7 @@ public sealed class LiveKitServerApiInteropTests(LiveKitServerFixture server, IT
     public async Task Dialing_CreatesAndJoinsTheRoom_AdmitsTheCall_FailsItAsLiveKitSays_AndDeletesTheRoom()
     {
         var log = new EventCapture(line => output.WriteLine($"agent {line}"));
-        await using var host = new AudioCallHost(static (call, ct) => call.WaitForEndAsync(CancellationToken.None), new AudioCallHostOptions { LoggerFactory = log });
+        await using var host = new CallHost(static (call, ct) => call.WaitForEndAsync(CancellationToken.None), new CallHostOptions { LoggerFactory = log });
         await using var rooms = new LiveKitRooms(host, new LiveKitOptions
         {
             Url = server.Url,
@@ -165,13 +165,13 @@ public sealed class LiveKitServerApiInteropTests(LiveKitServerFixture server, IT
             LoggerFactory = log
         });
         var dialer = new LiveKitDialer(rooms);
-        AudioCall call = await dialer.DialAsync(new AudioCallDialRequest { To = "+15551234567", Id = "interop-" + Guid.NewGuid().ToString("N")[..8] }).AsTask().WaitAsync(Timeout);
+        Call call = await dialer.DialAsync(new CallDialRequest { To = "+15551234567", Id = "interop-" + Guid.NewGuid().ToString("N")[..8] }).AsTask().WaitAsync(Timeout);
         string room = "hpd-dial-" + call.Id;
-        Assert.Equal(AudioCallDirection.Outbound, call.Direction);
+        Assert.Equal(CallDirection.Outbound, call.Direction);
 
-        AudioCallException failure = await Assert.ThrowsAsync<AudioCallException>(() => call.WaitForConnectedAsync().WaitAsync(Timeout));
+        CallException failure = await Assert.ThrowsAsync<CallException>(() => call.WaitForConnectedAsync().WaitAsync(Timeout));
         output.WriteLine($"dial failed: {failure.Reason} {failure.Message}");
-        Assert.Equal(AudioCallFailure.Unreachable, failure.Reason);
+        Assert.Equal(CallFailure.Unreachable, failure.Reason);
         await dialer.Background.WaitAsync(TimeSpan.FromSeconds(60));
         using LiveKitServerClient client = Client();
         Assert.Empty(await client.ListRoomsAsync([room]));

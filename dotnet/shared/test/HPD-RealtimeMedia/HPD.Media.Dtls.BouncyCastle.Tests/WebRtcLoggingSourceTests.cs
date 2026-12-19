@@ -8,7 +8,7 @@ namespace HPD.Media.Dtls.BouncyCastle.Tests.Logging;
 
 /// <summary>
 /// The log events of the WebRTC and RTP packages (T-S8 8.1 and 11.1), checked by scanning the sources (no reflection), so a
-/// new event in any file is checked without updating a list here: WebRTC owns 5000-5199 (HPD.Audio.WebRTC 5000-5149,
+/// new event in any file is checked without updating a list here: WebRTC owns 5000-5199 (HPD.Calls.WebRTC 5000-5149,
 /// HPD.Media.WebRTC 5150-5199), RTP owns 5200-5399, and the WebRTC peer connection (HPD.Media.WebRTC, including TURN over
 /// TCP and TLS) owns 5700-5799.
 /// </summary>
@@ -16,7 +16,7 @@ public sealed partial class WebRtcLoggingSourceTests
 {
     private static readonly (string Project, (int First, int Last)[] Ids)[] Ranges =
     [
-        ("HPD-Audio.WebRTC", [(5000, 5149)]),
+        ("HPD-Calls.WebRTC", [(5000, 5149)]),
         ("HPD-Media.WebRTC", [(5150, 5199), (5700, 5799)]),
         ("HPD-Audio.Rtp", [(5200, 5399)])
     ];
@@ -46,7 +46,7 @@ public sealed partial class WebRtcLoggingSourceTests
             }
         }
 
-        Assert.True(events.Count(e => e.Project == "HPD-Audio.WebRTC") >= 20, "The scan found too few WebRTC events; it is not reading the sources.");
+        Assert.True(events.Count(e => e.Project == "HPD-Calls.WebRTC") >= 20, "The scan found too few WebRTC events; it is not reading the sources.");
         Assert.True(events.Count(e => e.Project == "HPD-Media.WebRTC") >= 4, "The scan found too few ICE gathering events.");
         Assert.True(events.Count(e => e.Project == "HPD-Audio.Rtp") >= 10, "The scan found too few RTP events.");
         Assert.Empty(events.GroupBy(e => e.Id).Where(g => g.Count() > 1).Select(g => $"{g.Key}: {string.Join(", ", g.Select(e => e.Name))}"));

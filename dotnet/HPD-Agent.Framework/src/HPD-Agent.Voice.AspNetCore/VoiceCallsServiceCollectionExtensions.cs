@@ -1,5 +1,5 @@
 using HPD.Agent.Hosting.Lifecycle;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.RealtimeMedia.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -11,7 +11,7 @@ public static class VoiceCallsServiceCollectionExtensions
     /// <summary>
     /// Adds the application's call host, whose calls the hosted agent runtime answers (<c>AddHPDAgentRuntime</c>; add
     /// <c>AddVoice</c> to its recipe to set the voice options). Voice owns the application's single
-    /// <c>AddAudioCalls</c> registration: add routes to the builder this returns, such as <c>AddWebRtc</c>,
+    /// <c>AddCalls</c> registration: add routes to the builder this returns, such as <c>AddWebRtc</c>,
     /// <c>AddTwilio</c> or <c>AddSip</c>, and map them with <see cref="VoiceCallsEndpointRouteBuilderExtensions.MapVoiceCalls"/>.
     /// </summary>
     /// <param name="services">The application's services.</param>
@@ -19,15 +19,15 @@ public static class VoiceCallsServiceCollectionExtensions
     /// <param name="configure">Receives the call host options and returns those to use; null for the defaults.</param>
     /// <returns>The builder routes are added to.</returns>
     /// <exception cref="InvalidOperationException">Audio calls were already added.</exception>
-    public static IAudioCallsBuilder AddVoiceCalls(
+    public static ICallsBuilder AddVoiceCalls(
         this IServiceCollection services,
         string? runtimeName = null,
-        Func<AudioCallHostOptions, AudioCallHostOptions>? configure = null)
+        Func<CallHostOptions, CallHostOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         var voiceRuntime = new VoiceCallsRuntime(runtimeName);
         // Resolved for each call, so a call answers on the runtime that is running when it arrives.
-        var calls = services.AddAudioCalls(
+        var calls = services.AddCalls(
             provider =>
             {
                 var runtime = voiceRuntime.Resolve(provider);

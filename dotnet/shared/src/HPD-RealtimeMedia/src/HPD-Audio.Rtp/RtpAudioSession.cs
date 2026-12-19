@@ -5,7 +5,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Threading.Channels;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
 using HPD.Media.Rtcp;
@@ -231,6 +231,13 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
     /// (<see cref="RtpJitterBufferStatistics.StrayPackets"/>).
     /// </summary>
     public long DroppedRtpPackets => Interlocked.Read(ref droppedRtpPackets);
+
+    /// <summary>
+    /// Gets the number of inbound RTP packets the network lost, as the sequence numbers of the remote stream show
+    /// (RFC 3550 appendix A.3: packets expected less packets received). Zero until the stream is valid, and zero on a
+    /// session with no RTCP.
+    /// </summary>
+    public long LostRtpPackets => rtcp?.LostPackets ?? 0;
 
     /// <summary>
     /// Gets the number of authenticated RTP packets whose payload type the map does not receive (RED, stray video,

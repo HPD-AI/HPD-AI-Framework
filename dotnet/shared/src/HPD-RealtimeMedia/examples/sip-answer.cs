@@ -39,7 +39,7 @@
 
 using System.Net;
 using System.Text;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -58,13 +58,13 @@ if (!trunks && !IPAddress.IsLoopback(IPEndPoint.Parse(sip["Listen"]!).Address))
 
 sip["AcceptCallsWithoutTrunk"] ??= (!trunks).ToString();
 
-builder.Services.AddAudioCalls(AnswerAsync)
+builder.Services.AddCalls(AnswerAsync)
     .AddSip(sip);
 builder.Build().Run();
 return 0;
 
 // Runs once each call connects; the call hangs up when it returns.
-static async Task AnswerAsync(AudioCall call, CancellationToken ct)
+static async Task AnswerAsync(Call call, CancellationToken ct)
 {
     Console.WriteLine($"Call from {call.From} to {call.To} via {call.Route}");
     Console.WriteLine("Connected: you hear yourself; digits then # read them back, * toggles the echo, 0 hangs up");
@@ -73,11 +73,11 @@ static async Task AnswerAsync(AudioCall call, CancellationToken ct)
     // The echo: every inbound frame goes straight back out, in the call's format.
     Task echoing = Task.Run(async () =>
     {
-        await foreach (AudioFrame frame in call.ReadAudioAsync())
+        await foreach (AudioFrame frame in call.Audio.ReadAsync())
         {
             if (Volatile.Read(ref echo))
             {
-                call.OutboundAudio.TryWrite(frame);
+                call.Audio.Outbound.TryWrite(frame);
             }
         }
     }, CancellationToken.None);
@@ -85,8 +85,8 @@ static async Task AnswerAsync(AudioCall call, CancellationToken ct)
     var entry = new StringBuilder();
     try
     {
-        // ReadDtmfAsync ends when the call closes; a digit sent both as RFC 4733 and SIP INFO arrives once.
-        await foreach (DtmfEvent dtmf in call.ReadDtmfAsync(ct))
+        // Dtmf.ReadAsync ends when the call closes; a digit sent both as RFC 4733 and SIP INFO arrives once.
+        await foreach (DtmfEvent dtmf in call.Dtmf.ReadAsync(ct))
         {
             char key = DtmfDigits.ToChar(dtmf.Digit);
             Console.WriteLine($"Key {key} ({dtmf.Source})");
@@ -95,14 +95,14 @@ static async Task AnswerAsync(AudioCall call, CancellationToken ct)
                 case '#' when entry.Length > 0:
                     string digits = entry.ToString();
                     entry.Clear();
-                    await call.SendDtmfAsync(digits, TimeSpan.FromMilliseconds(120), ct);
+                    await call.Dtmf.SendAsync(digits, TimeSpan.FromMilliseconds(120), ct);
                     Console.WriteLine($"Entry {digits}, sent back");
                     break;
                 case '*':
                     Volatile.Write(ref echo, !Volatile.Read(ref echo));
                     if (!Volatile.Read(ref echo))
                     {
-                        await call.ClearOutboundAudioAsync(ct);
+                        await call.Audio.ClearAsync(ct);
                     }
 
                     Console.WriteLine($"Echo {(Volatile.Read(ref echo) ? "on" : "off")}");
@@ -118,7 +118,7 @@ static async Task AnswerAsync(AudioCall call, CancellationToken ct)
             }
         }
     }
-    catch (Exception exception) when (exception is OperationCanceledException or AudioCallException)
+    catch (Exception exception) when (exception is OperationCanceledException or CallException)
     {
         // The call ended, possibly while digits were being sent back.
     }

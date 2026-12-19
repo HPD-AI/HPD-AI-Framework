@@ -3,7 +3,7 @@
 #:package Microsoft.Extensions.Hosting@10.0.13
 #:project ../src/HPD-RealtimeMedia.Hosting/HPD-RealtimeMedia.Hosting.csproj
 
-// SIP dial: place a call with IAudioCallDialer, print its progress and outcome, then talk.
+// SIP dial: place a call with ICallDialer, print its progress and outcome, then talk.
 //
 //   dotnet run dotnet/shared/src/HPD-RealtimeMedia/examples/sip-dial.cs
 //
@@ -33,9 +33,9 @@
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
-using HPD.Audio.Sip;
+using HPD.Calls.Sip;
 using HPD.Media.Sip;
 
 bool check = args.Contains("--check");
@@ -52,18 +52,18 @@ IConfigurationSection dial = builder.Configuration.GetSection("Dial");
 // end asks for. It talks until the call ends: a tone out, the level heard back each second, and the
 // far end's keys.
 var echoHeard = new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
-    if (call is SipAudioCall { Info.TransferredFrom: not null })
+    if (call is SipCall { Info.TransferredFrom: not null })
     {
         Console.WriteLine($"The call was transferred: connected to {call.To}");
     }
 
     await using IAudioSource tone = AudioSources.Tone(440, new AudioFormat { SampleRate = 8000, ChannelCount = 1, SampleFormat = AudioSampleFormat.Pcm16 });
-    Task playing = call.PlayAsync(tone, ct);
+    Task playing = call.Audio.PlayAsync(tone, ct);
     _ = Task.Run(async () =>
     {
-        await foreach (DtmfEvent dtmf in call.ReadDtmfAsync())
+        await foreach (DtmfEvent dtmf in call.Dtmf.ReadAsync())
         {
             Console.WriteLine($"Key {DtmfDigits.ToChar(dtmf.Digit)} from the far end ({dtmf.Source})");
         }
@@ -91,13 +91,13 @@ builder.Services.AddAudioCalls(async (call, ct) =>
 using IHost host = builder.Build();
 await host.StartAsync();
 
-AudioCall call;
+Call call;
 try
 {
-    var request = new AudioCallDialRequest { To = dial["To"] ?? "sip:echo@127.0.0.1:5213", From = dial["From"], DigitsAfterAnswer = dial["Digits"] };
-    call = await host.Services.GetRequiredService<IAudioCallDialer>().DialAsync(request);
+    var request = new CallDialRequest { To = dial["To"] ?? "sip:echo@127.0.0.1:5213", From = dial["From"], DigitsAfterAnswer = dial["Digits"] };
+    call = await host.Services.GetRequiredService<ICallDialer>().DialAsync(request);
 }
-catch (AudioCallException exception)
+catch (CallException exception)
 {
     // Refused before an INVITE went out: a trunk limit, no free RTP ports, or SRTP over plain signaling.
     Console.WriteLine($"Outcome: {exception.Reason} ({exception.Message})");
@@ -105,7 +105,7 @@ catch (AudioCallException exception)
 }
 
 // Progress and the SIP outcome are SIP members: cast for them.
-var placed = (SipAudioCall)call;
+var placed = (SipCall)call;
 Console.WriteLine($"Calling {call.To} from {call.From} via {call.Route}");
 _ = Task.Run(async () =>
 {
@@ -122,7 +122,7 @@ try
 {
     await call.WaitForConnectedAsync();
 }
-catch (AudioCallException exception)
+catch (CallException exception)
 {
     SipSessionTermination? end = placed.Termination;
     string status = end?.StatusCode is { } code ? $"SIP {code} {end.Response?.ReasonPhrase}" : end?.Cause.ToString() ?? "no response";
@@ -139,7 +139,7 @@ if (!check)
     try
     {
         await call.WaitForEndAsync(done.Token);
-        await Task.Delay(call.End == AudioCallEnd.Transferred ? Timeout.Infinite : 0, done.Token);
+        await Task.Delay(call.End == CallEnd.Transferred ? Timeout.Infinite : 0, done.Token);
     }
     catch (OperationCanceledException)
     {
@@ -151,7 +151,7 @@ await host.StopAsync(); // ends the call a transfer moved to
 return passed ? 0 : 1;
 
 // The end-to-end check against sip-answer.cs: the tone's echo comes back, and DTMF 42# is read back as 42.
-static async Task<bool> CheckAsync(AudioCall call, Task<double> echoHeard)
+static async Task<bool> CheckAsync(Call call, Task<double> echoHeard)
 {
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     try
@@ -167,7 +167,7 @@ static async Task<bool> CheckAsync(AudioCall call, Task<double> echoHeard)
     var readBack = new StringBuilder();
     Task reading = Task.Run(async () =>
     {
-        await foreach (DtmfEvent dtmf in call.ReadDtmfAsync(timeout.Token))
+        await foreach (DtmfEvent dtmf in call.Dtmf.ReadAsync(timeout.Token))
         {
             if (readBack.Append(DtmfDigits.ToChar(dtmf.Digit)).Length == 2)
             {
@@ -177,7 +177,7 @@ static async Task<bool> CheckAsync(AudioCall call, Task<double> echoHeard)
     });
     try
     {
-        await call.SendDtmfAsync("42#", TimeSpan.FromMilliseconds(120), timeout.Token);
+        await call.Dtmf.SendAsync("42#", TimeSpan.FromMilliseconds(120), timeout.Token);
         await reading;
     }
     catch (OperationCanceledException)
@@ -189,14 +189,14 @@ static async Task<bool> CheckAsync(AudioCall call, Task<double> echoHeard)
 }
 
 // The loudest frame (RMS of its samples) heard within the window, or null once the call's audio ends.
-static async Task<double?> LoudestAsync(AudioCall call, TimeSpan window, CancellationToken cancellationToken)
+static async Task<double?> LoudestAsync(Call call, TimeSpan window, CancellationToken cancellationToken)
 {
     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
     timeout.CancelAfter(window);
     double loudest = 0;
     try
     {
-        await foreach (AudioFrame frame in call.ReadAudioAsync(timeout.Token))
+        await foreach (AudioFrame frame in call.Audio.ReadAsync(timeout.Token))
         {
             ReadOnlySpan<short> samples = MemoryMarshal.Cast<byte, short>(frame.Data.Span); // PCM16, little-endian
             double sum = 0;

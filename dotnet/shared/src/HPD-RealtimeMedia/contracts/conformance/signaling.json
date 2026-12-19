@@ -1,6 +1,6 @@
 {
-  "description": "Signaling conformance fixtures for hpd-realtime-media-v2. Every client language runs these, and the server's tests check them against WebRtcAudioCallEndpoint and AudioCallProblem.",
-  "contractVersion": "2.3.0",
+  "description": "Signaling conformance fixtures for hpd-realtime-media-v3. Every client language runs these, and the server's tests check them against WebRtcCallEndpoint and CallProblem.",
+  "contractVersion": "3.0.0",
   "fixtures": [
     {
       "kind": "request",
@@ -298,6 +298,14 @@
       "contentType": "application/problem+json",
       "body": "{\"type\": \"urn:hpd:realtime-media:connection_lost\", \"title\": \"connection lost\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"connection_lost\"}",
       "expectedReason": "connection_lost"
+    },
+    {
+      "kind": "refusal",
+      "name": "media_not_supported is HTTP 400 with the reason",
+      "status": 400,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:media_not_supported\", \"title\": \"media not supported\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"media_not_supported\"}",
+      "expectedReason": "media_not_supported"
     },
     {
       "kind": "refusal",

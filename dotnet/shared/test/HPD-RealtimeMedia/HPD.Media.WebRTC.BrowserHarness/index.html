@@ -44,7 +44,7 @@
   <pre id="status">idle</pre>
 </main>
 <script type="module">
-import { RealtimeAudioCall } from '/client/index.js';
+import { RealtimeCall } from '/client/index.js';
 
 const state = {
   phase: 'idle', mode: null, error: null, pcId: null, connection: null, codec: null,
@@ -112,7 +112,7 @@ async function startBrowserOffers() {
   state.mode = 'browser offers'; state.phase = 'starting'; render();
   await setUpAudio();
   const endpoint = new URLSearchParams(location.search).get('srtp') === 'gcm' ? '/gcm/offer' : '/offer';
-  call = await RealtimeAudioCall.connect({ endpoint, microphone: outgoing.stream });
+  call = await RealtimeCall.connect({ endpoint, microphone: outgoing.stream });
   pc = call.peerConnection;
   state.connection = call.state;
   call.on('state', s => { state.connection = s; render(); });

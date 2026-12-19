@@ -13,15 +13,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\HPD-Audio.WebRTC\HPD-Audio.WebRTC.csproj" />
-    <ProjectReference Include="..\HPD-Audio.LiveKit\HPD-Audio.LiveKit.csproj" />
-    <ProjectReference Include="..\HPD-Audio.Sip\HPD-Audio.Sip.csproj" />
+    <ProjectReference Include="..\HPD-Calls.WebRTC\HPD-Calls.WebRTC.csproj" />
+    <ProjectReference Include="..\HPD-Calls.LiveKit\HPD-Calls.LiveKit.csproj" />
+    <ProjectReference Include="..\HPD-Calls.Sip\HPD-Calls.Sip.csproj" />
     <ProjectReference Include="..\HPD-Audio.Bridging\HPD-Audio.Bridging.csproj" />
     <ProjectReference Include="..\HPD-Media.Dtls.BouncyCastle\HPD-Media.Dtls.BouncyCastle.csproj" />
     <ProjectReference Include="..\HPD-Audio.Codecs.Opus\HPD-Audio.Codecs.Opus.csproj" />
     <ProjectReference Include="..\HPD-Audio.Codecs.Opus.Native\HPD-Audio.Codecs.Opus.Native.csproj" />
-    <ProjectReference Include="..\HPD-Audio.Carriers\HPD-Audio.Carriers.csproj" />
-    <ProjectReference Include="..\HPD-Audio.Carriers.Twilio\HPD-Audio.Carriers.Twilio.csproj" />
+    <ProjectReference Include="..\HPD-Calls.Carriers\HPD-Calls.Carriers.csproj" />
+    <ProjectReference Include="..\HPD-Calls.Carriers.Twilio\HPD-Calls.Carriers.Twilio.csproj" />
   </ItemGroup>
 
   <ItemGroup>

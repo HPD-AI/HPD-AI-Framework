@@ -3,7 +3,7 @@
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Media.Rtp.Audio.Sdp;
@@ -63,16 +63,16 @@ public sealed class RtpPlaybackAllocationTests(ITestOutputHelper output)
         int events = 0;
         Task reading = Task.Run(async () =>
         {
-            await foreach (AudioPlaybackEvent _ in call.Playback.ReadEventsAsync())
+            await foreach (AudioPlaybackEvent _ in call.Audio.Playback.ReadEventsAsync())
             {
                 Interlocked.Increment(ref events);
             }
         });
 
         await using var source = new ToneSource(Pcm8k);
-        Task<AudioPlaybackResult> playing = call.PlayAsync(source);
+        Task<AudioPlaybackResult> playing = call.Audio.PlayAsync(source);
         await WaitForPacketsAsync(peer, Warmup);
-        AudioPlaybackMark ahead = call.Playback.Mark();
+        AudioPlaybackMark ahead = call.Audio.Playback.Mark();
         _ = ahead;
 
         long before = GC.GetTotalAllocatedBytes(precise: true);
@@ -80,7 +80,7 @@ public sealed class RtpPlaybackAllocationTests(ITestOutputHelper output)
         await WaitForPacketsAsync(peer, packets + Measured);
         long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
 
-        TimeSpan played = call.Playback.Played;
+        TimeSpan played = call.Audio.Playback.Played;
         await call.HangUpAsync();
         AudioPlaybackResult result = await playing.WaitAsync(TimeSpan.FromSeconds(10));
         await reading.WaitAsync(TimeSpan.FromSeconds(10));
@@ -111,7 +111,7 @@ public sealed class RtpPlaybackAllocationTests(ITestOutputHelper output)
         }
     }
 
-    private sealed record PlaybackOptions : RtpAudioCallOptions;
+    private sealed record PlaybackOptions : RtpCallOptions;
 
     private sealed class CountingViewSink : IAudioFrameViewSink
     {
@@ -124,10 +124,10 @@ public sealed class RtpPlaybackAllocationTests(ITestOutputHelper output)
         }
     }
 
-    private sealed class PlaybackCall : RtpAudioCall
+    private sealed class PlaybackCall : RtpCall
     {
         public PlaybackCall()
-            : base("rtp-alloc", AudioCallDirection.Outbound, new AudioCallIdentity("test"), new PlaybackOptions()) =>
+            : base("rtp-alloc", CallDirection.Outbound, new CallIdentity("test"), new PlaybackOptions()) =>
             CreateAudioEndpoints(Pcm8k, canReceive: false, canSend: true);
 
         public void Attach(RtpAudioSession session) => SetSession(session);

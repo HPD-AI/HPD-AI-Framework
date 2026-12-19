@@ -1,6 +1,6 @@
 #nullable enable
 
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Rtp;
 using HPD.Media.Srtp;
 using HPD.Media.Transport;
@@ -52,7 +52,7 @@ internal sealed class SessionDtlsSrtpKeying : IRtpKeying
     }
 
     /// <inheritdoc />
-    /// <exception cref="AudioCallException">With <see cref="AudioCallFailure.DtlsFailed"/>: the handshake, the fingerprint check, or key derivation failed.</exception>
+    /// <exception cref="CallException">With <see cref="CallFailure.DtlsFailed"/>: the handshake, the fingerprint check, or key derivation failed.</exception>
     public async ValueTask<IPacketProtectorFactory> EstablishAsync(IDatagramPath keyingPath, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(keyingPath);
@@ -71,12 +71,12 @@ internal sealed class SessionDtlsSrtpKeying : IRtpKeying
         }
         catch (Exception ex)
         {
-            throw new AudioCallException(AudioCallFailure.DtlsFailed, "The DTLS-SRTP handshake failed: " + ex.Message);
+            throw new CallException(CallFailure.DtlsFailed, "The DTLS-SRTP handshake failed: " + ex.Message);
         }
 
         if (!Verifier.Verify(handshake.PeerProof, ExpectedPeerIdentity).IsVerified)
         {
-            throw new AudioCallException(AudioCallFailure.DtlsFailed, "The peer's certificate does not match the fingerprint in its description.");
+            throw new CallException(CallFailure.DtlsFailed, "The peer's certificate does not match the fingerprint in its description.");
         }
 
         IPacketProtectorFactory protectors;
@@ -87,7 +87,7 @@ internal sealed class SessionDtlsSrtpKeying : IRtpKeying
         }
         catch (Exception ex)
         {
-            throw new AudioCallException(AudioCallFailure.DtlsFailed, "The SRTP keys could not be derived: " + ex.Message);
+            throw new CallException(CallFailure.DtlsFailed, "The SRTP keys could not be derived: " + ex.Message);
         }
 
         lock (gate)

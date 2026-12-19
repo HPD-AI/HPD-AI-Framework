@@ -6,7 +6,7 @@ using HPD.Agent.Channels;
 using HPD.Agent.ErrorHandling;
 using HPD.Agent.Providers;
 using HPD.Agent.Voice.Pipeline.Realtime;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
@@ -87,7 +87,7 @@ internal sealed class OutboundSpeech : IOutboundSpeech
     /// <param name="synthesizer">The call's text-to-speech; owned and disposed with this.</param>
     /// <param name="player">Plays on the call.</param>
     /// <param name="clock">
-    /// How much audio the call has played in all (<c>AudioCall.Playback.Played</c>): gives progress events and live heard
+    /// How much audio the call has played in all (<c>Call.Audio.Playback.Played</c>): gives progress events and live heard
     /// text while a message plays. Without it both are known only when a message's playback ends.
     /// </param>
     /// <param name="options">Timing.</param>
@@ -158,7 +158,7 @@ internal sealed class OutboundSpeech : IOutboundSpeech
         var synthesizer = TextToSpeechSynthesizer.Create(client, config, setup.Call.Id, logger);
         var call = setup.Call;
         return new OutboundSpeech(
-            call.Id, setup.Events, setup.Voice.Output, synthesizer, setup.Player ?? new CallAudioPlayer(call), () => call.Playback.Played,
+            call.Id, setup.Events, setup.Voice.Output, synthesizer, setup.Player ?? new CallAudioPlayer(call), () => call.Audio.Playback.Played,
             new OutboundSpeechOptions { TimeProvider = timeProvider ?? TimeProvider.System }, logger, setup.ReplyAudio);
     }
 

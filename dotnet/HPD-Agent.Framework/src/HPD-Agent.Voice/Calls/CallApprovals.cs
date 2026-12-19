@@ -1,7 +1,7 @@
 using System.Text;
 using HPD.Agent.Channels;
 using HPD.Agent.Voice.Pipeline;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using Microsoft.Extensions.Logging;
 
 namespace HPD.Agent.Voice;
@@ -54,7 +54,7 @@ internal sealed class CallApprovals : IAsyncDisposable
 
     private readonly AgentChannel _channel;
     private readonly ChannelParticipant _caller;
-    private readonly AudioCall _call;
+    private readonly Call _call;
     private readonly VoiceSettings _voice;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
@@ -76,7 +76,7 @@ internal sealed class CallApprovals : IAsyncDisposable
         _voice = setup.Voice;
         _time = time;
         _logger = logger;
-        var phoneLine = setup.Call is not HPD.Audio.WebRTC.WebRtcAudioCall;
+        var phoneLine = setup.Call is not HPD.Calls.WebRTC.WebRtcCall;
         var mode = setup.Voice.Approvals;
         // A chat call hears the answer through its speech to text; a realtime call commits it to the realtime session as an
         // answer, not a turn, and hears the session's transcript of it (RealtimeCallLeg).
@@ -101,7 +101,7 @@ internal sealed class CallApprovals : IAsyncDisposable
             return;
         try
         {
-            await foreach (var dtmf in _call.ReadDtmfAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (var dtmf in _call.Dtmf.ReadAsync(cancellationToken).ConfigureAwait(false))
                 await PressAsync(dtmf.Digit, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

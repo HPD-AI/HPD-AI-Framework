@@ -2,8 +2,8 @@
 
 using System.Collections.Concurrent;
 using System.Net;
-using HPD.Audio.Calls;
-using HPD.Audio.Sip;
+using HPD.Calls;
+using HPD.Calls.Sip;
 using HPD.Media.Sip;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -18,9 +18,9 @@ public sealed class SipEndpointHostingTests
     [Fact]
     public async Task AddSip_StartsWithTheHost_RunsCallsThroughTheHostsHandler_StopsWithTheHost()
     {
-        var handled = new ConcurrentQueue<AudioCall>();
+        var handled = new ConcurrentQueue<Call>();
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
-        builder.Services.AddAudioCalls(async (call, token) =>
+        builder.Services.AddCalls(async (call, token) =>
             {
                 handled.Enqueue(call);
                 await Task.Delay(System.Threading.Timeout.Infinite, token);
@@ -42,17 +42,17 @@ public sealed class SipEndpointHostingTests
         int port = endpoints[0].Stack.Listeners[0].BoundEndPoint.Port;
         Assert.NotEqual(0, port);
 
-        SipAudioCall outgoing = await endpoints[1].PlaceCallAsync(new SipDialRequest { To = $"sip:bob@127.0.0.1:{port}", From = "alice" });
+        SipCall outgoing = await endpoints[1].PlaceCallAsync(new SipDialRequest { To = $"sip:bob@127.0.0.1:{port}", From = "alice" });
         await outgoing.WaitForConnectedAsync().WaitAsync(Timeout);
         await Eventually(() => handled.Count == 2, "the host's handler runs both calls");
-        SipAudioCall incoming = handled.OfType<SipAudioCall>().Single(call => call.Direction == AudioCallDirection.Inbound);
+        SipCall incoming = handled.OfType<SipCall>().Single(call => call.Direction == CallDirection.Inbound);
         Assert.Equal("bob", incoming.Info.CalledUri.User);
 
         // Routes stop in reverse order: the second endpoint ends its call (BYE), which the first one's call hears.
         await host.StopAsync();
-        Assert.Equal(AudioCallEnd.HostStopped, outgoing.End);
-        Assert.Equal(AudioCallEnd.RemoteHungUp, incoming.End);
-        Assert.Equal(AudioCallState.Closed, incoming.State);
+        Assert.Equal(CallEnd.HostStopped, outgoing.End);
+        Assert.Equal(CallEnd.RemoteHungUp, incoming.End);
+        Assert.Equal(CallState.Closed, incoming.State);
         await Assert.ThrowsAsync<ObjectDisposedException>(async () => await endpoints[0].PlaceCallAsync(new SipDialRequest { To = "sip:bob@127.0.0.1" }));
     }
 
@@ -60,7 +60,7 @@ public sealed class SipEndpointHostingTests
     public async Task AddSip_InvalidOptions_FailTheHostStart()
     {
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddSip(_ => Options() with { Listeners = [] });
+        builder.Services.AddCalls((_, _) => Task.CompletedTask).AddSip(_ => Options() with { Listeners = [] });
 
         using IHost host = builder.Build();
         await Assert.ThrowsAsync<ArgumentException>(() => host.StartAsync());
@@ -70,7 +70,7 @@ public sealed class SipEndpointHostingTests
     {
         Listeners = [new SipListenerOptions { Protocol = SipTransportProtocol.Udp, EndPoint = new IPEndPoint(IPAddress.Loopback, 0) }],
         AcceptCallsWithoutTrunk = true,
-        Calls = new SipAudioCallOptions { BindAddress = IPAddress.Loopback, Inactivity = null }
+        Calls = new SipCallOptions { BindAddress = IPAddress.Loopback, Inactivity = null }
     };
 
     private static async Task Eventually(Func<bool> condition, string what)

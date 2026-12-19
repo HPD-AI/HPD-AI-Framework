@@ -1,15 +1,15 @@
 {
   "irVersion": "1.0",
-  "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:913e70055c54a3b197732c442d2f37357b2dd3bf90ae83346f0c1ba5eb488818",
+  "generatorVersion": "0.2.0",
+  "sourceOpenApiSha256": "sha256:7b2c31a6252d7c750a6f0b546fd7c3acbffa5dc23bff40223027e72b1a2e11df",
   "api": {
     "title": "HPD Realtime Media signaling",
-    "apiVersion": "2.3.0",
+    "apiVersion": "3.0.0",
     "openApiVersion": "3.1.2"
   },
   "types": [
     {
-      "componentId": "AudioCallFailure",
+      "componentId": "CallFailure",
       "schema": {
         "kind": "enum",
         "primitive": "string",
@@ -33,13 +33,14 @@
           "unreachable",
           "authentication_failed",
           "not_acceptable",
-          "connection_lost"
+          "connection_lost",
+          "media_not_supported"
         ],
         "description": "Why a call operation failed. On the wire each reason is a snake_case string, such as `unknown_call`."
       }
     },
     {
-      "componentId": "AudioCallProblem",
+      "componentId": "CallProblem",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -91,7 +92,7 @@
             "type": {
               "kind": "reference",
               "nullable": false,
-              "reference": "AudioCallFailure",
+              "reference": "CallFailure",
               "description": "Gets why the request was refused."
             }
           }
@@ -347,8 +348,8 @@
   ],
   "problem": {
     "mediaType": "application/problem+json",
-    "componentId": "AudioCallProblem",
-    "reasonComponentId": "AudioCallFailure",
+    "componentId": "CallProblem",
+    "reasonComponentId": "CallFailure",
     "reasons": [
       "offer_rejected",
       "answer_rejected",
@@ -368,7 +369,8 @@
       "unreachable",
       "authentication_failed",
       "not_acceptable",
-      "connection_lost"
+      "connection_lost",
+      "media_not_supported"
     ]
   }
 }

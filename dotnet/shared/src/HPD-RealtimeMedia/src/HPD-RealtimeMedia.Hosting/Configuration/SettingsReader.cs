@@ -173,14 +173,14 @@ internal static class SettingsReader
 
     // Applies the RTP media keys every RTP call kind shares to <paramref name="options"/>.
     public static TOptions ApplyRtp<TOptions>(TOptions options, RtpMediaSettings? settings, string path, Func<string, string, RtpAudioCodec> codec)
-        where TOptions : RtpAudioCallOptions
+        where TOptions : RtpCallOptions
     {
         if (settings is null)
         {
             return options;
         }
 
-        RtpAudioCallOptions result = options;
+        RtpCallOptions result = options;
         if (Ports(settings.Ports, Key(path, "Ports")) is { } ports)
         {
             result = result with { Ports = ports };
@@ -219,12 +219,12 @@ internal static class SettingsReader
 
         if (Bool(settings.DetectInBandDtmf, Key(path, "DetectInBandDtmf")) is { } detect)
         {
-            result = result with { DetectInBandDtmf = detect };
+            result = result with { Audio = result.Audio with { DetectInBandDtmf = detect } };
         }
 
         if (Int(settings.InboundFrameCapacity, Key(path, "InboundFrameCapacity"), 1, 10_000) is { } capacity)
         {
-            result = result with { InboundFrameCapacity = capacity };
+            result = result with { Audio = result.Audio with { InboundFrameCapacity = capacity } };
         }
 
         if (Enum<HPD.Audio.Resampling.AudioResamplerQuality>(settings.ResamplerQuality, Key(path, "ResamplerQuality")) is { } quality)

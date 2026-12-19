@@ -10,7 +10,7 @@ using HPD.Audio.Codecs.G711;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
-using HPD.Audio.WebRTC;
+using HPD.Calls.WebRTC;
 using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;

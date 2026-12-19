@@ -39,8 +39,8 @@ public sealed class RtpSessionOutboundAllocationTests(ITestOutputHelper output)
             RtpAudioCodec.Pcmu(),
             offerer: options => Options(options, static _ => { }),
             answerer: options => Options(options, _ => Interlocked.Increment(ref received)));
-        Audio.Calls.DtmfDigit[] warmup = RtpSessionOutboundDtmfTests.Parse("0123456789");
-        Audio.Calls.DtmfDigit[] digits = RtpSessionOutboundDtmfTests.Parse("0123456789");
+        HPD.Calls.DtmfDigit[] warmup = RtpSessionOutboundDtmfTests.Parse("0123456789");
+        HPD.Calls.DtmfDigit[] digits = RtpSessionOutboundDtmfTests.Parse("0123456789");
         await pair.Offerer.SendDtmfAsync(warmup, TimeSpan.FromMilliseconds(60));
         await InboundKit.WaitUntilAsync(() => Volatile.Read(ref received) == 10, "The warm-up digits did not arrive.");
         await Task.Delay(300);

@@ -19,22 +19,22 @@
 // Docs: /guides/bridge-calls, /getting-started/work-with-audio
 
 using HPD.Audio.Bridging;
-using HPD.Audio.Calls;
+using HPD.Calls;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5206");
 
 var lobby = new Lobby();
-builder.Services.AddAudioCalls(BridgeAsync)
+builder.Services.AddCalls(BridgeAsync)
     .AddWebRtc();
 var app = builder.Build();
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapAudioCalls(); // POST, PATCH, and DELETE /offer
+app.MapCalls(); // POST, PATCH, and DELETE /offer
 app.Run();
 
 // Runs once each call connects.
-async Task BridgeAsync(AudioCall call, CancellationToken ct)
+async Task BridgeAsync(Call call, CancellationToken ct)
 {
     if (lobby.Join(call) is not { } partner)
     {
@@ -75,10 +75,10 @@ async Task BridgeAsync(AudioCall call, CancellationToken ct)
 sealed class Lobby
 {
     private readonly Lock gate = new();
-    private AudioCall? waiting;
+    private Call? waiting;
 
     // Returns the waiting caller to bridge with, or null when this caller now waits.
-    public AudioCall? Join(AudioCall call)
+    public Call? Join(Call call)
     {
         lock (gate)
         {
@@ -93,7 +93,7 @@ sealed class Lobby
         }
     }
 
-    public void Leave(AudioCall call)
+    public void Leave(Call call)
     {
         lock (gate)
         {

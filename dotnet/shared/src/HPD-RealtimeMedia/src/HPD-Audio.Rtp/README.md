@@ -2,7 +2,7 @@
 
 RTP audio sessions for HPD realtime media: `RtpAudioSession` runs audio over any datagram path,
 with pluggable keying (`IRtpKeying`), RTCP reports, and the inbound and outbound audio pumps.
-Call kinds build on it; `RtpAudioCall` is their shared base. A call's audio endpoints outlive its
+Call kinds build on it; `RtpCall` is their shared base. A call's audio endpoints outlive its
 sessions: a replacement session re-attaches to the same endpoints, and one that decodes or encodes at
 another rate or channel count (a codec switch from 16 kHz to 8 kHz, or stereo Opus on a mono call) is
 converted at the call's edge: resampled, and mixed between mono and stereo (stereo is averaged to mono,
@@ -14,7 +14,7 @@ recovering lost packets from forward error correction or concealing them; it is 
 `RtpAudioSessionOptions.Pacing` (`RtpPacingOptions`) sends outbound frames written ahead of real
 time one frame duration apart, with backpressure, talkspurt markers, and an `IClearableAudioSink`
 that drops the queue; it is off by default on a session and on by default for calls
-(`RtpAudioCallOptions.Pacing`).
+(`RtpCallOptions.Pacing`).
 
 `RtpAudioMediaMap` is built from both SDP sections: inbound audio is decoded with the local
 section's payload types plus the remote's numbers for the same codecs, outbound audio is sent with
@@ -38,8 +38,8 @@ RTP flowing while the application is quiet (encoded silence, or RFC 3389 comfort
 negotiated). `RtpAudioSession.SendDtmfAsync` sends DTMF as RFC 4733 events on the audio stream
 (start packet with the marker, growing durations, three end packets one packet time apart, long
 events in 0xFFFF segments), or as in-band tones on G.711 and L16 when no telephone-event is
-negotiated (`RtpDtmfOptions`); `RtpAudioCall.SendDtmfAsync` uses it, and
-`AudioCallOptions.DetectInBandDtmf` adds an in-band detector on the inbound audio.
+negotiated (`RtpDtmfOptions`); `RtpCall.SendDtmfAsync` uses it, and
+`CallOptions.Audio.DetectInBandDtmf` adds an in-band detector on the inbound audio.
 
 `RtpAudioSessionOptions.LoggerFactory` logs the session's start and stop, keying failures, path and remote
 changes, renegotiated media, stream resynchronization after a sequence restart, and alerts under `HPD.Audio.Rtp.RtpAudioSession`, with event ids 5200-5399 and

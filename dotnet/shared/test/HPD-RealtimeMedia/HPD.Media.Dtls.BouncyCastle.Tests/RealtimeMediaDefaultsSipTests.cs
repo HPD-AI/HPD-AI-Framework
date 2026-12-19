@@ -4,7 +4,7 @@ using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.G711;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
-using HPD.Audio.Sip;
+using HPD.Calls.Sip;
 using HPD.RealtimeMedia;
 using Xunit;
 
@@ -16,7 +16,7 @@ public sealed class RealtimeMediaDefaultsSipTests
     [Fact]
     public void Sip_OffersPcmuThenPcma_AndNoOpus()
     {
-        SipAudioCallOptions options = RealtimeMediaDefaults.Sip;
+        SipCallOptions options = RealtimeMediaDefaults.Sip;
 
         Assert.Collection(
             options.Codecs,
@@ -39,7 +39,7 @@ public sealed class RealtimeMediaDefaultsSipTests
         Assert.DoesNotContain(options.Codecs, codec => codec.RtpMap.EncodingName.Equals("opus", StringComparison.OrdinalIgnoreCase));
 
         // The rest are the SIP call defaults.
-        var plain = new SipAudioCallOptions();
+        var plain = new SipCallOptions();
         Assert.Equal(plain.Encryption, options.Encryption);
         Assert.Equal(plain.PacketTime, options.PacketTime);
         Assert.Equal(plain.TelephoneEvents, options.TelephoneEvents);
@@ -48,12 +48,12 @@ public sealed class RealtimeMediaDefaultsSipTests
     [Fact]
     public void Sip_ReturnsANewInstanceOnEachRead_AdjustableWithWith()
     {
-        SipAudioCallOptions first = RealtimeMediaDefaults.Sip;
-        SipAudioCallOptions second = RealtimeMediaDefaults.Sip;
+        SipCallOptions first = RealtimeMediaDefaults.Sip;
+        SipCallOptions second = RealtimeMediaDefaults.Sip;
         Assert.NotSame(first, second);
         Assert.NotSame(first.Codecs, second.Codecs);
 
-        SipAudioCallOptions adjusted = first with { Encryption = SipMediaEncryption.BestEffort, Codecs = [RtpAudioCodec.Pcma()] };
+        SipCallOptions adjusted = first with { Encryption = SipMediaEncryption.BestEffort, Codecs = [RtpAudioCodec.Pcma()] };
         Assert.Equal(SipMediaEncryption.BestEffort, adjusted.Encryption);
         Assert.Equal(2, RealtimeMediaDefaults.Sip.Codecs.Count);
     }

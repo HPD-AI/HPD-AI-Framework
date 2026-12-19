@@ -4,8 +4,8 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
 using System.Threading.Channels;
-using HPD.Audio.Calls;
-using HPD.Audio.LiveKit;
+using HPD.Calls;
+using HPD.Calls.LiveKit;
 using HPD.RealtimeMedia;
 using HPD.RealtimeMedia.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -139,7 +139,7 @@ public sealed class LiveKitDataInteropTests(LiveKitServerFixture server, ITestOu
         var log = new EventCapture(line => output.WriteLine($"agent {line}"));
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Services.AddSingleton<Microsoft.Extensions.Logging.ILoggerFactory>(log);
-        builder.Services.AddAudioCalls((call, ct) => call.WaitForEndAsync(ct))
+        builder.Services.AddCalls((call, ct) => call.WaitForEndAsync(ct))
             .AddLiveKit(_ => new LiveKitOptions
             {
                 Url = server.Url,
@@ -153,9 +153,9 @@ public sealed class LiveKitDataInteropTests(LiveKitServerFixture server, ITestOu
         try
         {
             LiveKitRooms rooms = host.Services.GetRequiredService<LiveKitRooms>();
-            AudioCallHost calls = host.Services.GetRequiredService<AudioCallHost>();
+            CallHost calls = host.Services.GetRequiredService<CallHost>();
             await using InteropParticipant bob = await InteropParticipant.JoinAsync(server, room, "bob", output);
-            LiveKitAudioCall call = await CallAsync(calls, $"lk:{room}:bob");
+            LiveKitCall call = await CallAsync(calls, $"lk:{room}:bob");
             await call.WaitForConnectedAsync().WaitAsync(Timeout);
             LiveKitRoom joined = call.Room;
             Assert.True(joined.DataEnabled);
@@ -204,7 +204,7 @@ public sealed class LiveKitDataInteropTests(LiveKitServerFixture server, ITestOu
             Assert.Null(notice.Message.SenderIdentity);
             await joined.SendDataAsync("room-wide"u8.ToArray(), topic: "room");
             Assert.Empty((await bob.NextEventAsync<LiveKitDataReceivedEvent>(e => e.Message.Topic == "room")).Message.DestinationIdentities);
-            Assert.False(call.CanSendDtmf, "A standard participant has no phone keys.");
+            Assert.False(call.Dtmf.CanSend, "A standard participant has no phone keys.");
         }
         finally
         {
@@ -309,16 +309,16 @@ public sealed class LiveKitDataInteropTests(LiveKitServerFixture server, ITestOu
         return messages;
     }
 
-    private static async Task<LiveKitAudioCall> CallAsync(AudioCallHost host, string id)
+    private static async Task<LiveKitCall> CallAsync(CallHost host, string id)
     {
         using var timeout = new CancellationTokenSource(Timeout);
-        AudioCall? call;
+        Call? call;
         while (!host.TryGetCall(id, out call))
         {
             await Task.Delay(20, timeout.Token);
         }
 
-        return (LiveKitAudioCall)call;
+        return (LiveKitCall)call;
     }
 
     private static Channel<T> Collect<T>(IAsyncEnumerable<T> source)

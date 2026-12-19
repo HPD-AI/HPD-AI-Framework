@@ -1,5 +1,5 @@
 using HPD.Agent.Channels;
-using HPD.Audio.Calls;
+using HPD.Calls;
 
 namespace HPD.Agent.Voice;
 
@@ -31,7 +31,7 @@ internal sealed partial class VoiceFeature
     /// </summary>
     /// <exception cref="InvalidOperationException">The thread does not exist, no agent answers, or the thread is in use.</exception>
     /// <exception cref="KeyNotFoundException">The named agent does not exist.</exception>
-    public async Task AnswerOnThreadAsync(AudioCall call, CallThread target, CancellationToken cancellationToken)
+    public async Task AnswerOnThreadAsync(Call call, CallThread target, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(call);
         ObjectDisposedException.ThrowIf(_disposed, this);

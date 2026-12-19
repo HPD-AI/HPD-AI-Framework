@@ -6,7 +6,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using HPD.Audio.Rtp;
-using HPD.Audio.WebRTC;
+using HPD.Calls.WebRTC;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Sdp;
 using HPD.Media.Dtls.BouncyCastle.Tests.Logging;
@@ -284,15 +284,15 @@ public sealed partial class WebRtcPeerConnectionTests
     }
 
     [Fact]
-    public async Task WebRtcAudioCall_ReportsTheCnameOfItsDescription_InRtcp()
+    public async Task WebRtcCall_ReportsTheCnameOfItsDescription_InRtcp()
     {
-        WebRtcAudioCallOptions callOptions = RealtimeMediaDefaults.WebRtc with
+        WebRtcCallOptions callOptions = RealtimeMediaDefaults.WebRtc with
         {
             BindAddress = IPAddress.Loopback,
             RtcpInterval = TimeSpan.FromMilliseconds(200),
             Codecs = [RtpAudioCodec.Pcmu()]
         };
-        await using WebRtcAudioCall call = await WebRtcAudioCall.OfferAsync(callOptions);
+        await using WebRtcCall call = await WebRtcCall.OfferAsync(callOptions);
         await using WebRtcPeerConnection browser = WebRtcPeerConnection.Create(Options(PcmuOnly));
         WebRtcRemoteOfferResult remote = await browser.SetRemoteOfferAsync(call.LocalDescription);
         Assert.Single(remote.Added).Direction = SdpMediaDirection.SendRecv;
