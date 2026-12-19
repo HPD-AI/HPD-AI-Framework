@@ -10,7 +10,7 @@ public sealed partial class AxBackend
     /// <summary>Text steps this backend runs; a unit test checks the generated routes against it.</summary>
     internal static readonly HashSet<string> HandledTextMembers = new(StringComparer.Ordinal)
     {
-        "AXNumberOfCharacters", "AXValue", "AXStringForRange", "AXSelectedTextRange",
+        "AXNumberOfCharacters", "AXValue", "AXStringForRange", "AXSelectedTextRange", "AXVisibleCharacterRange", "AXBoundsForRange", "AXRangeForPosition",
     };
 
     // AX ranges count UTF-16 units (spec text.units.ax): every step converts against the element's text.
@@ -38,6 +38,29 @@ public sealed partial class AxBackend
                 return Evidence<TextAnswer>.Known(new TextAnswer(Length: TextUnits.CodePoints(text)));
             case TextOperation.ReadRange:
                 return Evidence<TextAnswer>.Known(new TextAnswer(Text: TextUnits.Slice(text, target.Start, target.Length), Start: target.Start));
+            case TextOperation.RangeBounds:
+            {
+                var a = TextUnits.Utf16Index(text, target.Start);
+                var b = TextUnits.Utf16Index(text, target.Start + target.Length);
+                using var range = AxCall.RangeValue(a, b - a);
+                var v = AxCall.CopyParameterized(ptr, route.Member, range.Ptr);
+                if (!v.IsKnown) return v.IsAbsent ? Evidence<TextAnswer>.Absent(v.Reason) : Evidence<TextAnswer>.Unknown(v.Reason);
+                using var r = v.Value!;
+                return AxCall.RectOf(r.Ptr) is { } rect
+                    ? Evidence<TextAnswer>.Known(new TextAnswer(Start: target.Start, Length: target.Length, Bounds: rect))
+                    : Evidence<TextAnswer>.Unknown("AXBoundsForRange is not a rect");
+            }
+            case TextOperation.OffsetAtPoint:
+            {
+                using var point = AxCall.PointValue(target.X, target.Y);
+                var v = AxCall.CopyParameterized(ptr, route.Member, point.Ptr);
+                if (!v.IsKnown) return v.IsAbsent ? Evidence<TextAnswer>.Absent(v.Reason) : Evidence<TextAnswer>.Unknown(v.Reason);
+                using var r = v.Value!;
+                return AxCall.RangeOf(r.Ptr) is { } hit
+                    ? Evidence<TextAnswer>.Known(new TextAnswer(Start: TextUnits.CodePointIndex(text, (int)hit.Location)))
+                    : Evidence<TextAnswer>.Unknown("AXRangeForPosition is not a range");
+            }
+            case TextOperation.VisibleRange:
             case TextOperation.ReadSelection:
             case TextOperation.ReadCaret:
             {

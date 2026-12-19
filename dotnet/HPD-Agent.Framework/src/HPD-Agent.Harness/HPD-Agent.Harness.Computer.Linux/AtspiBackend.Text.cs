@@ -10,6 +10,7 @@ public sealed partial class AtspiBackend
     {
         "Text.CharacterCount", "Text.GetText", "Text.GetSelection", "Text.CaretOffset",
         "Text.SetSelection", "Text.AddSelection", "Text.SetCaretOffset",
+        "Text.GetBoundedRanges", "Text.GetRangeExtents", "Text.GetOffsetAtPoint", "Text.ScrollSubstringTo", "Text.GetCharacterExtents",
     };
 
     // AT-SPI Text offsets count characters, i.e. code points (spec text.units.atspi): no conversion.
@@ -47,6 +48,44 @@ public sealed partial class AtspiBackend
                 }
                 case "AddSelection": return await Write(() => t.AddSelectionAsync(target.Start, target.Start + target.Length), member).ConfigureAwait(false);
                 case "SetCaretOffset": return await Write(() => t.SetCaretOffsetAsync(target.Start), member).ConfigureAwait(false);
+                // Coordinates: ATSPI_COORD_TYPE_SCREEN (0), the space Component.GetExtents bounds use.
+                case "GetBoundedRanges":
+                {
+                    if (!f.Bounds.IsKnown) return Evidence<TextAnswer>.Unknown("the element's extents are unknown");
+                    var b = f.Bounds.Value;
+                    // Unclipped (ATSPI_TEXT_CLIP_NONE): GTK 3 drops the last character when clipped (spec note).
+                    var ranges = await AtspiCall.Run(() => t.GetBoundedRangesAsync((int)b.X, (int)b.Y, (int)b.Width, (int)b.Height, 0, 0, 0), deadline, cancellationToken).ConfigureAwait(false);
+                    if (!ranges.IsKnown) return ranges.IsAbsent ? Evidence<TextAnswer>.Absent(ranges.Reason) : Evidence<TextAnswer>.Unknown(ranges.Reason);
+                    if (ranges.Value!.Length == 0) return Evidence<TextAnswer>.Known(new TextAnswer(Start: 0, Length: 0));
+                    var start = ranges.Value.Min(r => r.Item1);
+                    var end = ranges.Value.Max(r => r.Item2);
+                    return Evidence<TextAnswer>.Known(new TextAnswer(Start: start, Length: end - start));
+                }
+                case "GetRangeExtents":
+                    return await Run(() => t.GetRangeExtentsAsync(target.Start, target.Start + target.Length, 0), e => new TextAnswer(Start: target.Start, Length: target.Length, Bounds: new Rect(e.Item1, e.Item2, e.Item3, e.Item4))).ConfigureAwait(false);
+                case "GetOffsetAtPoint":
+                {
+                    var at = await AtspiCall.Run(() => t.GetOffsetAtPointAsync((int)Math.Round(target.X), (int)Math.Round(target.Y), 0), deadline, cancellationToken).ConfigureAwait(false);
+                    if (at.IsKnown && at.Value < 0) return Evidence<TextAnswer>.Absent("no character at the point");
+                    return at.Map(o => new TextAnswer(Start: o));
+                }
+                case "GetCharacterExtents":
+                {
+                    // Hit-test each character, at most the first 2000 (a page of an entry or a visible stretch).
+                    var n = await AtspiCall.Run(t.GetCharacterCountAsync, deadline, cancellationToken).ConfigureAwait(false);
+                    if (!n.IsKnown) return n.IsAbsent ? Evidence<TextAnswer>.Absent(n.Reason) : Evidence<TextAnswer>.Unknown(n.Reason);
+                    for (var i = 0; i < Math.Min(n.Value, 2000); i++)
+                    {
+                        var index = i;
+                        var e = await AtspiCall.Run(() => t.GetCharacterExtentsAsync(index, 0), deadline, cancellationToken).ConfigureAwait(false);
+                        if (!e.IsKnown) return e.IsAbsent ? Evidence<TextAnswer>.Absent(e.Reason) : Evidence<TextAnswer>.Unknown(e.Reason);
+                        var (x, y, w, h) = e.Value;
+                        if (target.X >= x && target.X < x + w && target.Y >= y && target.Y < y + h) return Evidence<TextAnswer>.Known(new TextAnswer(Start: i));
+                    }
+                    return Evidence<TextAnswer>.Absent("no character at the point");
+                }
+                // ATSPI_SCROLL_ANYWHERE (6): the least scrolling that shows the substring.
+                case "ScrollSubstringTo": return await Write(() => t.ScrollSubstringToAsync(target.Start, target.Start + target.Length, 6), member).ConfigureAwait(false);
                 default: return Evidence<TextAnswer>.Unknown($"{member} not handled");
             }
 

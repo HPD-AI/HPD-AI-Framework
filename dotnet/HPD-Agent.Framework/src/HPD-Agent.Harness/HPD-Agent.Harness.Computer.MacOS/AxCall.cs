@@ -174,6 +174,29 @@ internal static class AxCall
         return value == 0 ? Evidence<CFRef>.Absent("no value") : Evidence<CFRef>.Known(CFRef.Own(value));
     }
 
+    /// <summary>A new AXValue holding a CGPoint (owned).</summary>
+    public static unsafe CFRef PointValue(double x, double y)
+    {
+        var pt = new CGPoint { X = x, Y = y };
+        return CFRef.Own(AX.AXValueCreate(AXValueType.CGPoint, &pt));
+    }
+
+    /// <summary>An AXValue's CGRect, or null.</summary>
+    public static unsafe Rect? RectOf(nint v)
+    {
+        if (CF.CFGetTypeID(v) != AX.AXValueGetTypeID()) return null;
+        CG.CGRect r;
+        return AX.AXValueGetValue(v, AXValueType.CGRect, &r) != 0 ? new Rect(r.X, r.Y, r.Width, r.Height) : null;
+    }
+
+    /// <summary>An AXValue's CFRange, or null.</summary>
+    public static unsafe CFRange? RangeOf(nint v)
+    {
+        if (CF.CFGetTypeID(v) != AX.AXValueGetTypeID()) return null;
+        CFRange r;
+        return AX.AXValueGetValue(v, AXValueType.CFRange, &r) != 0 ? r : null;
+    }
+
     /// <summary>A new AXValue holding a CFRange (owned).</summary>
     public static unsafe CFRef RangeValue(long location, long length)
     {

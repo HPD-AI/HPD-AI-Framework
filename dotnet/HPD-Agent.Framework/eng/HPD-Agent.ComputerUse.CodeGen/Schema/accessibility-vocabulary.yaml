@@ -990,7 +990,9 @@ text:
   #   property: an AT-SPI D-Bus property or UIA property; attribute / parameterized_attribute: AX;
   #   write_attribute: an AX attribute written with the target range.
   # returns: count (code points), text (a page: text, start, total), range (start, length),
-  #          offset (a caret), none (a write: proven by reading the operation named by proof).
+  #          offset (a caret or a hit), rect (screen bounds of the target range),
+  #          none (a write: proven by reading the operation named by proof).
+  # Points (offset_at_point) and rects are in the backend's accessibility screen coordinates.
   # Writes take a target: a code-point range and the unique substring at it (UIA finds ranges by text).
   operations:
     length:
@@ -1027,12 +1029,31 @@ text:
       uia:   [{ pattern: Text, call: FindText, then: Select, note: "the range collapsed to its start; the document end when the target is empty" }]
       atspi: [{ interface: Text, call: SetCaretOffset }]
       ax:    [{ write_attribute: AXSelectedTextRange, note: "length 0" }]
+    visible_range:
+      returns: range
+      uia:   [{ pattern: Text, call: GetVisibleRanges, note: "from the first range's start to the last range's end" }]
+      atspi: [{ interface: Text, call: GetBoundedRanges, note: "over the element's own extents, unclipped: GTK 3 drops the last character when clipped (live run)" }]
+      ax:    [{ attribute: AXVisibleCharacterRange }]
+    range_bounds:
+      returns: rect
+      uia:   [{ pattern: Text, call: FindText, then: GetBoundingRectangles, note: "the union of the line rectangles" }]
+      atspi: [{ interface: Text, call: GetRangeExtents }]
+      ax:    [{ parameterized_attribute: AXBoundsForRange }]
+    offset_at_point:
+      returns: offset
+      uia:   [{ pattern: Text, call: RangeFromPoint }]
+      atspi: [{ interface: Text, call: GetOffsetAtPoint },
+              { interface: Text, call: GetCharacterExtents, note: "hit-test each visible character: GtkEntry answers -1 at a character's own centre (live run)" }]
+      ax:    [{ parameterized_attribute: AXRangeForPosition }]
+    scroll_text_into_view:
+      returns: none
+      proof: visible_range
+      uia:   [{ pattern: Text, call: FindText, then: ScrollIntoView }]
+      atspi: [{ interface: Text, call: ScrollSubstringTo }]
+      ax:    []
+      note: "Already visible is done without sending (the proof holds before). AX has no text-range scroll; selecting the range scrolls an NSTextView, which is select_range's effect. GtkEntry's ScrollSubstringTo returns false (live run)."
   # Not generated yet (prose; the native members are the starting point):
   planned:
-    visible_range:          { uia: "Text.GetVisibleRanges", atspi: "Text.GetBoundedRanges", ax: AXVisibleCharacterRange }
-    range_bounds:           { uia: "range.GetBoundingRectangles", atspi: "Text.GetRangeExtents", ax: AXBoundsForRange }
-    offset_at_point:        { uia: "Text.RangeFromPoint", atspi: "Text.GetOffsetAtPoint", ax: AXRangeForPosition }
-    scroll_text_into_view:  { uia: "range.ScrollIntoView", atspi: "Text.ScrollSubstringTo", ax: "AXScrollToVisible (verify)" }
     select_across_elements: { uia: "container DocumentRange spanning both (verify)", atspi: "unsupported: one object only; HCU uses the caret and Ctrl+Shift+Down", ax: "unsupported (HCU refuses)" }
     native_edit_read:       { uia: "WM_GETTEXT via SendMessageTimeoutW for native Edit/RichEdit (the 4096-unit Value cap)", atspi: null, ax: null }
 

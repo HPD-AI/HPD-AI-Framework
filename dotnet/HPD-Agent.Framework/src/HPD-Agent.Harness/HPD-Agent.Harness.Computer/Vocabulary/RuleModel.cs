@@ -298,8 +298,11 @@ public enum TextResult
     /// <summary>A code-point range (start, length).</summary>
     Range,
 
-    /// <summary>A caret offset.</summary>
+    /// <summary>A caret offset, or the offset under a point.</summary>
     Offset,
+
+    /// <summary>Screen bounds of the target range.</summary>
+    Rect,
 
     /// <summary>A write, proven by reading its proof operation.</summary>
     None,

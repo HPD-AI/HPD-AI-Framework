@@ -545,7 +545,7 @@ internal sealed class Generator(string schemaDir, string header)
 
     // ---------------------------------------------------------------- text
 
-    private static readonly string[] TextResults = ["count", "text", "range", "offset", "none"];
+    private static readonly string[] TextResults = ["count", "text", "range", "offset", "rect", "none"];
     private static readonly (string Key, string Kind)[] TextMembers =
         [("call", "Call"), ("property", "Property"), ("parameterized_attribute", "ParameterizedAttribute"), ("write_attribute", "WriteAttribute"), ("attribute", "Attribute")];
 

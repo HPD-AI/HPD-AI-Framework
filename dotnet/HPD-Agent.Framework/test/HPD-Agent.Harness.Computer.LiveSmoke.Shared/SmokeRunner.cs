@@ -103,9 +103,35 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
                     else Check(page.IsKnown && page.Value!.Text == t.Expect && page.Value.Next is null, t.What, shown);
                     break;
                 }
+                case TextCheck.Visible:
+                {
+                    var v = await TextOperations.VisibleAsync(backend, live.Value!, d);
+                    var got = v.IsKnown ? $"{v.Value!.Start}+{v.Value.Length}" : v.ToString();
+                    Check(got == t.Expect, t.What, got);
+                    break;
+                }
+                case TextCheck.Bounds:
+                case TextCheck.OffsetAt:
+                {
+                    var b = await TextOperations.BoundsAsync(backend, live.Value!, t.Arg, d);
+                    if (!b.IsKnown || b.Value!.Bounds is not { } r) { Check(false, t.What, b.ToString()); break; }
+                    if (t.Check == TextCheck.Bounds)
+                    {
+                        var field = _tree.Nodes.FirstOrDefault(n => n.Name.Value == t.Control && n.Bounds.IsKnown)?.Bounds;
+                        var inside = r.Width > 0 && r.Height > 0 && field is { IsKnown: true } fb
+                            && r.X >= fb.Value.X - 2 && r.Y >= fb.Value.Y - 2 && r.X + r.Width <= fb.Value.X + fb.Value.Width + 2 && r.Y + r.Height <= fb.Value.Y + fb.Value.Height + 2;
+                        Check((inside ? "inside" : "outside") == t.Expect, t.What, $"{r} in {field}");
+                        break;
+                    }
+                    var at = await TextOperations.OffsetAtAsync(backend, live.Value!, r.X + r.Width / 2, r.Y + r.Height / 2, d);
+                    var got = at.IsKnown ? at.Value!.Start.ToString(CultureInfo.InvariantCulture) : at.ToString();
+                    Check(got == t.Expect, t.What, $"{got} at the centre of {r}");
+                    break;
+                }
                 default:
                 {
-                    var o = t.Check == TextCheck.Select
+                    var o = t.Check == TextCheck.Scroll ? await TextOperations.ScrollIntoViewAsync(backend, live.Value!, t.Arg, d)
+                        : t.Check == TextCheck.Select
                         ? await TextOperations.SelectAsync(backend, live.Value!, t.Arg, d)
                         : await TextOperations.SetCaretAsync(backend, live.Value!, int.Parse(t.Arg, CultureInfo.InvariantCulture), d);
                     var got = o.Effect == ActionEffect.Confirmed ? "confirmed" : o.Refusal is { } rc ? RefusalInfo.Token(rc) : o.Effect.ToString();

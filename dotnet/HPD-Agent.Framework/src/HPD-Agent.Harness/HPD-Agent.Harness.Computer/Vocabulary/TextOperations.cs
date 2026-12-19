@@ -37,14 +37,17 @@ public static class TextUnits
     }
 }
 
-/// <summary>What a text operation is given: a code-point range and, for writes, the unique text at it.</summary>
-public readonly record struct TextTarget(int Start, int Length, string Substring = "");
+/// <summary>
+/// What a text operation is given: a code-point range and the unique text at it (UIA finds ranges by text), or for
+/// offset_at_point a screen point in the backend's accessibility coordinates.
+/// </summary>
+public readonly record struct TextTarget(int Start, int Length, string Substring = "", double X = 0, double Y = 0);
 
 /// <summary>
 /// A text operation's answer: <see cref="Text"/> for text, <see cref="Start"/>/<see cref="Length"/> for a range,
 /// <see cref="Start"/> for an offset, <see cref="Length"/> for a count, <see cref="Route"/> for a write.
 /// </summary>
-public sealed record TextAnswer(string? Text = null, int Start = 0, int Length = 0, string? Route = null);
+public sealed record TextAnswer(string? Text = null, int Start = 0, int Length = 0, string? Route = null, Rect? Bounds = null);
 
 /// <summary>A page of text (spec: at most 4000 code points, with the total and where the next page starts).</summary>
 public sealed record TextPage(string Text, int Start, int Total)
@@ -149,6 +152,53 @@ public static class TextOperations
         var target = new TextTarget(offset, 0, UniqueFrom(all.Value!, TextUnits.Utf16Index(all.Value!, offset)));
         return await WriteAsync(backend, element, TextOperation.SetCaret, target, deadline, ct,
             got => got.Start == offset, got => $"caret at {got.Start}").ConfigureAwait(false);
+    }
+
+    /// <summary>The visible part of the text, as a code-point range.</summary>
+    public static ValueTask<Evidence<TextAnswer>> VisibleAsync(IAccessibilityBackend backend, LiveElement element, Deadline deadline, CancellationToken ct = default) =>
+        backend.TextAsync(element, TextOperation.VisibleRange, default, deadline, ct);
+
+    /// <summary>The code-point offset under a screen point.</summary>
+    public static ValueTask<Evidence<TextAnswer>> OffsetAtAsync(IAccessibilityBackend backend, LiveElement element, double x, double y, Deadline deadline, CancellationToken ct = default) =>
+        backend.TextAsync(element, TextOperation.OffsetAtPoint, new TextTarget(0, 0, "", x, y), deadline, ct);
+
+    /// <summary>The screen bounds of the one occurrence of <paramref name="text"/> (absent or repeated text is Absent).</summary>
+    public static async ValueTask<Evidence<TextAnswer>> BoundsAsync(IAccessibilityBackend backend, LiveElement element, string text, Deadline deadline, CancellationToken ct = default)
+    {
+        var target = await UniqueAsync(backend, element, text, deadline, ct).ConfigureAwait(false);
+        if (!target.IsKnown) return target.IsAbsent ? Evidence<TextAnswer>.Absent(target.Reason) : Evidence<TextAnswer>.Unknown(target.Reason);
+        return await backend.TextAsync(element, TextOperation.RangeBounds, target.Value, deadline, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Scrolls the one occurrence of <paramref name="text"/> into view; proven by the visible range containing it.</summary>
+    public static async ValueTask<Outcome> ScrollIntoViewAsync(IAccessibilityBackend backend, LiveElement element, string text, Deadline deadline, CancellationToken ct = default)
+    {
+        const string route = "text.scroll_text_into_view";
+        var target = await UniqueAsync(backend, element, text, deadline, ct).ConfigureAwait(false);
+        if (!target.IsKnown)
+            return target.Reason is { } r && r.StartsWith("text_", StringComparison.Ordinal)
+                ? Outcome.Refused(r.StartsWith("text_ambiguous", StringComparison.Ordinal) ? RefusalCode.TextAmbiguous : RefusalCode.TextNotFound, route)
+                : Unreadable(route, target);
+        var t = target.Value;
+        // Already visible: done without sending (the proof holds before), as for state proofs (Readback.AlreadyDone).
+        var before = await VisibleAsync(backend, element, deadline, ct).ConfigureAwait(false);
+        if (before.IsKnown && before.Value!.Start <= t.Start && t.Start + t.Length <= before.Value.Start + before.Value.Length)
+            return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new EvidenceItem("visible_range", $"already visible: {before.Value.Start}+{before.Value.Length}")]);
+        return await WriteAsync(backend, element, TextOperation.ScrollTextIntoView, t, deadline, ct,
+            got => got.Start <= t.Start && t.Start + t.Length <= got.Start + got.Length,
+            got => $"visible {got.Start}+{got.Length} contains {t.Start}+{t.Length}").ConfigureAwait(false);
+    }
+
+    /// <summary>The target of the one occurrence of a piece of text: Absent("text_not_found"/"text_ambiguous") otherwise.</summary>
+    private static async ValueTask<Evidence<TextTarget>> UniqueAsync(IAccessibilityBackend backend, LiveElement element, string text, Deadline deadline, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(text);
+        var all = await ReadAllAsync(backend, element, deadline, ct).ConfigureAwait(false);
+        if (!all.IsKnown) return all.IsAbsent ? Evidence<TextTarget>.Absent(all.Reason) : Evidence<TextTarget>.Unknown(all.Reason);
+        var at = all.Value!.IndexOf(text, StringComparison.Ordinal);
+        if (at < 0) return Evidence<TextTarget>.Absent("text_not_found");
+        if (all.Value.IndexOf(text, at + 1, StringComparison.Ordinal) >= 0) return Evidence<TextTarget>.Absent("text_ambiguous");
+        return Evidence<TextTarget>.Known(new TextTarget(TextUnits.CodePointIndex(all.Value, at), TextUnits.CodePoints(text), text));
     }
 
     /// <summary>The shortest text starting at <paramref name="utf16"/> that occurs once ("" at the end): how UIA finds a position.</summary>

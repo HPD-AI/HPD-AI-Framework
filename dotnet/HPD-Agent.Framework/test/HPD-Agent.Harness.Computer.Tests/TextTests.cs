@@ -65,7 +65,7 @@ public class TextTests
     [SupportedOSPlatform("windows10.0")] // analyzer only
     public void The_uia_backend_runs_every_generated_step() =>
         NativeTextRoutes.All.Where(r => r.Platform == AccessibilityPlatform.Uia)
-            .Where(r => !UiaBackend.HandledTextMembers.Contains($"{r.Owner}.{r.Member}") || r.Then is not (null or "Select"))
+            .Where(r => !UiaBackend.HandlesText(r))
             .Select(r => r.Member).Should().BeEmpty();
 
     [Fact]

@@ -52,6 +52,18 @@ public enum TextCheck
 
     /// <summary>Put the caret at offset Arg: Expect is "confirmed" or a refusal token.</summary>
     Caret,
+
+    /// <summary>The visible range: Expect is "start+length".</summary>
+    Visible,
+
+    /// <summary>Bounds of the text Arg: Expect is "inside" (a non-empty rect within the element).</summary>
+    Bounds,
+
+    /// <summary>The offset under the centre of the text Arg's bounds: Expect is that offset.</summary>
+    OffsetAt,
+
+    /// <summary>Scroll the text Arg into view: Expect is "confirmed" or a refusal token.</summary>
+    Scroll,
 }
 
 /// <summary>A text operation through the shared executors, in order (selections change the field).</summary>
@@ -154,6 +166,10 @@ public static class FixtureSpec
         new("an absent piece is refused", "Fixture entry", TextCheck.Select, "xyz", "text_not_found", All),
         new("caret to the end", "Fixture entry", TextCheck.Caret, "5", "confirmed", All),
         new("caret to the start", "Fixture entry", TextCheck.Caret, "0", "confirmed", All),
+        new("the whole short text is visible", "Fixture entry", TextCheck.Visible, "", "0+5", All),
+        new("bounds of a piece lie inside the field", "Fixture entry", TextCheck.Bounds, "ell", "inside", All),
+        new("the offset under a character is that character", "Fixture entry", TextCheck.OffsetAt, "e", "1", All),
+        new("a visible piece is already in view: nothing sent", "Fixture entry", TextCheck.Scroll, "llo", "confirmed", All),
         new("a secure field is never read", "Fixture password", TextCheck.Read, "", null, All),
         new("a secure field is never searched", "Fixture password", TextCheck.Select, "s3cret", "secure_text", All),
     ];
