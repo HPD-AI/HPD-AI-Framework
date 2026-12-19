@@ -151,6 +151,13 @@ public interface IAccessibilityBackend : IAsyncDisposable
     /// <paramref name="cell"/> is read only by operations that take a cell.
     /// </summary>
     ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Runs one text operation through the generated steps (<see cref="TextOperations.RunAsync"/>); offsets and lengths are
+    /// code points, converted at the edge. A secure element answers Absent(<see cref="TextOperations.SecureReason"/>) and is
+    /// never read. The shared paging, select-by-text and caret executors are in <see cref="TextOperations"/>.
+    /// </summary>
+    ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A 0-based cell address.</summary>

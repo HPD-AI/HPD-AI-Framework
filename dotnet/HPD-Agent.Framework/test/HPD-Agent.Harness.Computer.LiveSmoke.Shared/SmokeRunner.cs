@@ -87,6 +87,33 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
             else if (t.Value is ["*"]) Check(e.IsKnown, what, shown);
             else Check(e.IsKnown && e.Value!.SequenceEqual(t.Value), what, shown);
         }
+        // ---- text through the generated steps and the shared executors
+        foreach (var t in FixtureSpec.Texts.Where(t => Here(t.On)))
+        {
+            var live = await Live(t.Control);
+            if (!live.IsKnown) { Check(false, t.What, live.ToString()); continue; }
+            var d = Deadline.After(TimeSpan.FromSeconds(10));
+            switch (t.Check)
+            {
+                case TextCheck.Read:
+                {
+                    var page = await TextOperations.ReadAsync(backend, live.Value!, 0, TextOperations.PageSize, d);
+                    var shown = page.IsKnown ? $"\"{page.Value!.Text}\" of {page.Value.Total}" : page.ToString();
+                    if (t.Expect is null) Check(page.IsAbsent && page.Reason == TextOperations.SecureReason && !shown.Contains("s3cret", StringComparison.Ordinal), t.What, shown);
+                    else Check(page.IsKnown && page.Value!.Text == t.Expect && page.Value.Next is null, t.What, shown);
+                    break;
+                }
+                default:
+                {
+                    var o = t.Check == TextCheck.Select
+                        ? await TextOperations.SelectAsync(backend, live.Value!, t.Arg, d)
+                        : await TextOperations.SetCaretAsync(backend, live.Value!, int.Parse(t.Arg, CultureInfo.InvariantCulture), d);
+                    var got = o.Effect == ActionEffect.Confirmed ? "confirmed" : o.Refusal is { } rc ? RefusalInfo.Token(rc) : o.Effect.ToString();
+                    Check(got == t.Expect, t.What, $"{o.Effect}/{o.Delivery} via {o.Route}: {string.Join("; ", o.Evidence.Select(e => e.Detail))} {o.Hint}");
+                    break;
+                }
+            }
+        }
         var withProps = await backend.ReadTreeAsync(window.Id, new TreeQuery(Properties: new HashSet<Property> { Property.NativeId, Property.Level }), Deadline.After(TimeSpan.FromSeconds(30)));
         // Toolkits add or drop transient elements between walks (AppKit), so compare the reads, not the counts.
         Check(withProps.Nodes.Count > 1 && withProps.Nodes.All(n => n.Properties.Count == 2), "tree walk reads requested properties for every node", $"{withProps.Nodes.Count} nodes");
@@ -164,6 +191,20 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
             if (node == _tree.Nodes.Last(n => n.Name.Value == name)) return e;
         }
         return Evidence<string>.Unknown("not observed");
+    }
+
+    /// <summary>The first element with the name that resolves and answers a text length (the field, not its label).</summary>
+    private async Task<Evidence<LiveElement>> Live(string name)
+    {
+        Evidence<LiveElement> last = Evidence<LiveElement>.Unknown("not observed");
+        foreach (var node in _tree.Nodes.Where(n => n.Name.Value == name))
+        {
+            last = await backend.ResolveAsync(node.Identity, Deadline.After(TimeSpan.FromSeconds(5)));
+            if (!last.IsKnown) continue;
+            var len = await backend.TextAsync(last.Value!, TextOperation.Length, default, Deadline.After(TimeSpan.FromSeconds(5)));
+            if (len.IsKnown || len.Reason == TextOperations.SecureReason) return last;
+        }
+        return last;
     }
 
     private async Task<Evidence<IReadOnlyList<string>>> Table(string name, TableOperation operation, TableCellAddress cell)

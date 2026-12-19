@@ -41,6 +41,22 @@ public sealed record PropertySpec(string Control, Property Property, string? Val
 /// <summary>A table read through the generated steps. Value null: must be Absent; ["*"]: any known answer.</summary>
 public sealed record TableSpec(TableOperation Operation, int Row, int Column, string[]? Value, SmokeOs[] On, string? Why = null);
 
+/// <summary>What a text row does.</summary>
+public enum TextCheck
+{
+    /// <summary>Read the first page: Expect is its text, or null for Absent.</summary>
+    Read,
+
+    /// <summary>Select Arg by its text: Expect is "confirmed" or a refusal token.</summary>
+    Select,
+
+    /// <summary>Put the caret at offset Arg: Expect is "confirmed" or a refusal token.</summary>
+    Caret,
+}
+
+/// <summary>A text operation through the shared executors, in order (selections change the field).</summary>
+public sealed record TextSpec(string What, string Control, TextCheck Check, string Arg, string? Expect, SmokeOs[] On);
+
 /// <summary>One action, in order: actions change the fixture, so later rows see earlier effects.</summary>
 public sealed record ActionSpec(string What, string Control, AccessibleAction Action, Expected Result, SmokeOs[] On, string? Value = null);
 
@@ -105,6 +121,19 @@ public static class FixtureSpec
         new(TableOperation.ColumnHeaders, 0, 0, ["Name", "Value"], All),
         new(TableOperation.SelectedRows, 0, 0, ["*"], NotWindows, "whatever the toolkit selected first"),
         new(TableOperation.SelectedRows, 0, 0, null, Windows, "WinForms DataGridView offers no UIA Selection pattern"),
+    ];
+
+    /// <summary>Text of the entry ("hello") and the password field, before any action changes them.</summary>
+    public static readonly TextSpec[] Texts =
+    [
+        new("read the entry", "Fixture entry", TextCheck.Read, "", "hello", All),
+        new("select a unique piece", "Fixture entry", TextCheck.Select, "ell", "confirmed", All),
+        new("a repeated piece is refused", "Fixture entry", TextCheck.Select, "l", "text_ambiguous", All),
+        new("an absent piece is refused", "Fixture entry", TextCheck.Select, "xyz", "text_not_found", All),
+        new("caret to the end", "Fixture entry", TextCheck.Caret, "5", "confirmed", All),
+        new("caret to the start", "Fixture entry", TextCheck.Caret, "0", "confirmed", All),
+        new("a secure field is never read", "Fixture password", TextCheck.Read, "", null, All),
+        new("a secure field is never searched", "Fixture password", TextCheck.Select, "s3cret", "secure_text", All),
     ];
 
     public static readonly ActionSpec[] Actions =

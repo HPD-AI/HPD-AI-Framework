@@ -52,3 +52,7 @@ IUIAutomationGridPattern
 IUIAutomationTablePattern
 IUIAutomationSelectionPattern
 IUIAutomationElementArray
+IUIAutomationTextPattern
+IUIAutomationTextRange
+IUIAutomationTextRangeArray
+TextPatternRangeEndpoint

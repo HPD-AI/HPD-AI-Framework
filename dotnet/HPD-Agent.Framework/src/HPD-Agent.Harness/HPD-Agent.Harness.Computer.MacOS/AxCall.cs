@@ -165,6 +165,22 @@ internal static class AxCall
         return Evidence<List<CFRef>>.Known(list);
     }
 
+    /// <summary>Copies a parameterized attribute with a CF parameter (borrowed).</summary>
+    public static unsafe Evidence<CFRef> CopyParameterized(nint element, string attribute, nint parameter)
+    {
+        nint value;
+        var e = AX.AXUIElementCopyParameterizedAttributeValue(element, CF.Str(attribute), parameter, &value);
+        if (e != AXError.Success) return Classify<CFRef>(e);
+        return value == 0 ? Evidence<CFRef>.Absent("no value") : Evidence<CFRef>.Known(CFRef.Own(value));
+    }
+
+    /// <summary>A new AXValue holding a CFRange (owned).</summary>
+    public static unsafe CFRef RangeValue(long location, long length)
+    {
+        var r = new CFRange { Location = (nint)location, Length = (nint)length };
+        return CFRef.Own(AX.AXValueCreate(AXValueType.CFRange, &r));
+    }
+
     /// <summary>Copies a parameterized attribute whose parameter is an array of integers (AXCellForColumnAndRow: [column, row]).</summary>
     public static unsafe Evidence<CFRef> CopyParameterized(nint element, string attribute, params long[] parameter)
     {
