@@ -548,6 +548,11 @@ internal static class NativeKeyCodes
         _ => null,
     };
 
+    /// <summary>Windows: sent with KEYEVENTF_EXTENDEDKEY (without it NumLock turns navigation keys into keypad digits).</summary>
+    public static bool WindowsExtended(Key key) => key is Key.ForwardDelete or Key.Insert or Key.Home or Key.End or Key.Pageup or Key.Pagedown or Key.Left or Key.Right or Key.Up or Key.Down or Key.NumLock or Key.PrintScreen or Key.KpEnter or Key.KpDivide;
+
+    public static bool WindowsExtended(Modifier modifier) => modifier is Modifier.Meta or Modifier.RightCtrl or Modifier.RightAlt or Modifier.LeftMeta or Modifier.RightMeta;
+
     /// <summary>The modifier <see cref="Modifier.Primary"/> resolves to per OS.</summary>
     public static Modifier Primary(bool macOS) => macOS ? Modifier.Meta : Modifier.Ctrl;
 }

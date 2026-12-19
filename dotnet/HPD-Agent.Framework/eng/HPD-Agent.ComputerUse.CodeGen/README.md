@@ -20,7 +20,7 @@ What each generated file holds, and who applies it:
 | `NativeReferences.g.cs` | every UIA property and pattern the rules and sources name | the UIA backend's cache request |
 | `EventVocabulary.g.cs` | `events.kinds` and `events.settle` | `ChangeFeed`, each backend's listener |
 | `AtspiNumbers.g.cs`, `UiaEnums.g.cs` | pinned native value snapshots | the AT-SPI and UIA backends |
-| `PhysicalVocabulary.g.cs`, `NativeKeyCodes.g.cs`, `InputRoutes.g.cs` | the physical spec | input backends (not built yet) |
+| `PhysicalVocabulary.g.cs`, `NativeKeyCodes.g.cs`, `InputRoutes.g.cs` | the physical spec (incl. Windows extended keys) | `InputPlanner`, the X11, SendInput and CGEvent input backends |
 
 The generator refuses what the backends could not apply: unknown proof kinds,
 states, property types, gates, decoders, enum values missing from the metadata.

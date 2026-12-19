@@ -754,7 +754,7 @@ internal sealed class Generator(string schemaDir, string header)
 
     // ---------------------------------------------------------------- physical
 
-    private sealed record KeyDef(string Token, string Member, List<string> Aliases, Dictionary<string, string> Native, string? Only, bool Ambiguous, List<string> AmbiguousWith, bool Unproven = false);
+    private sealed record KeyDef(string Token, string Member, List<string> Aliases, Dictionary<string, string> Native, string? Only, bool Ambiguous, List<string> AmbiguousWith, bool Unproven = false, bool Extended = false);
 
     private List<KeyDef> ExpandKeys()
     {
@@ -781,7 +781,7 @@ internal sealed class Generator(string schemaDir, string header)
             var native = new Dictionary<string, string>();
             foreach (var kind in new[] { "vk", "keysym", "evdev", "kvk" }) if (v.Str(kind) is { } t) native[kind] = t;
             var amb = v.List("ambiguous");
-            keys.Add(new(k, KeyMember(k), v.List("aliases"), native, null, amb.Count > 0, amb, v.Flag("verify")));
+            keys.Add(new(k, KeyMember(k), v.List("aliases"), native, null, amb.Count > 0, amb, v.Flag("verify"), v.Flag("extended")));
         }
         return keys;
     }
@@ -847,6 +847,13 @@ internal sealed class Generator(string schemaDir, string header)
                 if (v.Str(kind) is { } n) b.Append("        Modifier.").Append(ModMember(m)).Append(" => ").Append(Resolve(values[kind], n)).Append(", // ").AppendLine(n);
             b.AppendLine("        _ => null,\n    };\n");
         }
+        // Windows: keys sent with KEYEVENTF_EXTENDEDKEY (keys.windows_rules.extended_flag, or a key's own extended: true).
+        var extendedVk = Yaml.Strings(_phys.Map("keys")!.Map("windows_rules")!.Get("extended_flag")).ToHashSet(StringComparer.Ordinal);
+        var extendedModifiers = modifiers.Where(m => m.Value.Str("vk") is { } n && extendedVk.Contains(n)).Select(m => "Modifier." + ModMember(m.Key)).ToList();
+        var extendedKeys = keys.Where(k => !k.Ambiguous && k.Native.TryGetValue("vk", out var vk) && (k.Extended || extendedVk.Contains(vk))).Select(k => "Key." + k.Member).ToList();
+        b.AppendLine("    /// <summary>Windows: sent with KEYEVENTF_EXTENDEDKEY (without it NumLock turns navigation keys into keypad digits).</summary>");
+        b.AppendLine("    public static bool WindowsExtended(Key key) => " + (extendedKeys.Count == 0 ? "false" : "key is " + string.Join(" or ", extendedKeys)) + ";\n");
+        b.AppendLine("    public static bool WindowsExtended(Modifier modifier) => " + (extendedModifiers.Count == 0 ? "false" : "modifier is " + string.Join(" or ", extendedModifiers)) + ";\n");
         b.AppendLine("    /// <summary>The modifier <see cref=\"Modifier.Primary\"/> resolves to per OS.</summary>");
         var res = modifiers.First(m => m.Key == "primary").Value.Map("resolves")!;
         b.Append("    public static Modifier Primary(bool macOS) => macOS ? Modifier.").Append(ModMember(res.Str("macos")!)).Append(" : Modifier.").Append(ModMember(res.Str("windows")!)).AppendLine(";");

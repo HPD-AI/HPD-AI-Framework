@@ -28,7 +28,8 @@ internal static class Main
         try
         {
             await using var backend = AxBackend.Connect();
-            return await new SmokeRunner(SmokeOs.MacOS, backend, app).RunAsync(record);
+            await using var input = new AxInputBackend();
+            return await new SmokeRunner(SmokeOs.MacOS, backend, app, input).RunAsync(record);
         }
         finally
         {

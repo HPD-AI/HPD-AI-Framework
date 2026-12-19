@@ -55,6 +55,7 @@ internal static unsafe partial class AX
 
     [LibraryImport(Lib)] internal static partial byte AXIsProcessTrusted();
     [LibraryImport(Lib)] internal static partial nint AXUIElementCreateApplication(int pid);
+    [LibraryImport(Lib)] internal static partial nint AXUIElementCreateSystemWide();
     [LibraryImport(Lib)] internal static partial nuint AXUIElementGetTypeID();
     [LibraryImport(Lib)] internal static partial AXError AXUIElementCopyAttributeValue(nint element, nint attribute, nint* value);
     [LibraryImport(Lib)] internal static partial AXError AXUIElementCopyParameterizedAttributeValue(nint element, nint parameterizedAttribute, nint parameter, nint* result);
@@ -177,6 +178,19 @@ internal static unsafe partial class CG
     internal const uint ExcludeDesktopElements = 16; // kCGWindowListExcludeDesktopElements
 
     [LibraryImport(Lib)] internal static partial nint CGWindowListCopyWindowInfo(uint option, uint relativeToWindow);
+
+    // CGEvent.h, CGEventTypes.h
+    internal const uint HidEventTap = 0;            // kCGHIDEventTap
+    internal const ulong FlagShift = 0x20000;       // kCGEventFlagMaskShift
+    internal const ulong FlagControl = 0x40000;     // kCGEventFlagMaskControl
+    internal const ulong FlagAlternate = 0x80000;   // kCGEventFlagMaskAlternate
+    internal const ulong FlagCommand = 0x100000;    // kCGEventFlagMaskCommand
+
+    [LibraryImport(Lib)] internal static partial nint CGEventCreateKeyboardEvent(nint source, ushort virtualKey, byte keyDown);
+    [LibraryImport(Lib)] internal static partial void CGEventSetFlags(nint ev, ulong flags);
+    [LibraryImport(Lib)] internal static partial void CGEventPost(uint tap, nint ev);
+    [LibraryImport(Lib)] internal static partial void CGEventPostToPid(int pid, nint ev);
+    [LibraryImport(Lib)] internal static partial void CGEventKeyboardSetUnicodeString(nint ev, nuint length, char* unicodeString);
 }
 
 [SupportedOSPlatform("macos")]

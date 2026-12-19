@@ -12,7 +12,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// read-back, refusals and staleness against <see cref="FixtureSpec"/>. Only core interfaces are used,
 /// so the three OS mains differ only in how they create the backend and start the fixture.
 /// </summary>
-public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Process fixture)
+public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Process fixture, IInputBackend? input = null)
 {
     private readonly List<string> _failures = [];
     private ObservedTree _tree = null!;
@@ -159,6 +159,46 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
         }
         if (changes is not null) await changes.DisposeAsync();
 
+        // ---- physical input through the generated ladders
+        if (input is null) Check(false, "an input backend is available");
+        else
+        {
+            var entryLive = await Live("Fixture entry");
+            Check(entryLive.IsKnown, "entry resolves for input", entryLive.ToString());
+            if (entryLive.IsKnown)
+            {
+                await backend.PerformAsync(entryLive.Value!, new AccessibleActionRequest(AccessibleAction.Focus), Deadline.After(TimeSpan.FromSeconds(5)));
+                foreach (var i in FixtureSpec.Inputs.Where(i => Here(i.On)))
+                {
+                    var d = Deadline.After(TimeSpan.FromSeconds(20));
+                    var headed = InputRouteCatalog.Allowed("headed");
+                    Outcome o;
+                    string got;
+                    switch (i.Check)
+                    {
+                        case InputCheck.Type:
+                            o = await TextTyping.TypeAsync(input, backend, entryLive.Value!, window.Id, i.Arg, headed, d);
+                            got = o.Effect == ActionEffect.Confirmed ? "confirmed" : Token(o);
+                            break;
+                        case InputCheck.Key:
+                        {
+                            var before = (await backend.ReadPropertiesAsync(entryLive.Value!, [Property.Value], d))[Property.Value];
+                            o = await input.SendAsync(Chord(i.Arg), window.Id, headed, d);
+                            await Task.Delay(300);
+                            var after = (await backend.ReadPropertiesAsync(entryLive.Value!, [Property.Value], d))[Property.Value];
+                            got = before.IsKnown && after.IsKnown && before.Value!.Length > 0 && after.Value == before.Value[..^1] ? "removes_last" : $"{Token(o)}: {before} -> {after}";
+                            break;
+                        }
+                        default:
+                            o = await input.SendAsync(Chord(i.Arg), window.Id, i.Check == InputCheck.Headless ? InputRouteCatalog.Allowed("headless") : headed, d);
+                            got = Token(o);
+                            break;
+                    }
+                    Check(got == i.Expect, i.What, $"{got}; {o.Effect}/{o.Delivery} via {o.Route}: {string.Join("; ", o.Evidence.Select(e => e.Detail))} {o.Hint}");
+                }
+            }
+        }
+
         // ---- a changed name is stale
         if (Find("Fixture button")?.Identity is { } button)
         {
@@ -191,6 +231,19 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
             if (node == _tree.Nodes.Last(n => n.Name.Value == name)) return e;
         }
         return Evidence<string>.Unknown("not observed");
+    }
+
+    private static string Token(Outcome o) => o.Refusal is { } r ? RefusalInfo.Token(r) : o.Effect.ToString();
+
+    /// <summary>"alt+f4" as a chord: every token but the last is a modifier.</summary>
+    private static KeyChordInput Chord(string combo)
+    {
+        var parts = combo.Split('+');
+        var mods = new List<Modifier>();
+        foreach (var p in parts[..^1])
+            if (KeyInfo.Parse(p, out _, out var m, out _) == KeyParseResult.Modifier) mods.Add(m);
+        KeyInfo.Parse(parts[^1], out var key, out _, out _);
+        return new KeyChordInput(mods, key);
     }
 
     /// <summary>The first element with the name that resolves and answers a text length (the field, not its label).</summary>

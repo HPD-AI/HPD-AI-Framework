@@ -57,6 +57,25 @@ public enum TextCheck
 /// <summary>A text operation through the shared executors, in order (selections change the field).</summary>
 public sealed record TextSpec(string What, string Control, TextCheck Check, string Arg, string? Expect, SmokeOs[] On);
 
+/// <summary>How an input row is sent and judged.</summary>
+public enum InputCheck
+{
+    /// <summary>Type Arg into the entry (headed policy) and read it back: Expect "confirmed".</summary>
+    Type,
+
+    /// <summary>Press chord Arg in the entry (headed policy): Expect "removes_last" (the field lost its last character).</summary>
+    Key,
+
+    /// <summary>Press chord Arg with the headed policy: Expect a refusal token.</summary>
+    Chord,
+
+    /// <summary>Press chord Arg with the headless policy (no effects allowed): Expect a refusal token.</summary>
+    Headless,
+}
+
+/// <summary>Physical input through the generated ladders, after the actions (the entry is focused first).</summary>
+public sealed record InputSpec(string What, InputCheck Check, string Arg, string Expect, SmokeOs[] On);
+
 /// <summary>One action, in order: actions change the fixture, so later rows see earlier effects.</summary>
 public sealed record ActionSpec(string What, string Control, AccessibleAction Action, Expected Result, SmokeOs[] On, string? Value = null);
 
@@ -134,6 +153,15 @@ public static class FixtureSpec
         new("caret to the start", "Fixture entry", TextCheck.Caret, "0", "confirmed", All),
         new("a secure field is never read", "Fixture password", TextCheck.Read, "", null, All),
         new("a secure field is never searched", "Fixture password", TextCheck.Select, "s3cret", "secure_text", All),
+    ];
+
+    public static readonly InputSpec[] Inputs =
+    [
+        new("headless keyboard input is refused by policy", InputCheck.Headless, "a", "policy_denied", All),
+        new("a blocked shortcut is refused", InputCheck.Chord, "alt+f4", "blocked_combo", NotMacOS),
+        new("a blocked shortcut is refused", InputCheck.Chord, "meta+q", "blocked_combo", MacOS),
+        new("type into the entry, read back", InputCheck.Type, " and keys é✓", "confirmed", All),
+        new("backspace removes the last character", InputCheck.Key, "backspace", "removes_last", All),
     ];
 
     public static readonly ActionSpec[] Actions =
