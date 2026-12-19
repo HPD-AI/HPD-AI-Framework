@@ -117,7 +117,7 @@ jobs:
           dotnet build "$SMOKE" -c Release
           BIN="$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke"
           "$SMOKE/macos-grant-accessibility.sh" "$BIN"
-          "$BIN" --fixture "$RUNNER_TEMP/hpd-ax-fixture" --record "$RUNNER_TEMP/ax-dump.json"
+          HPD_SCK_TRACE=1 "$BIN" --fixture "$RUNNER_TEMP/hpd-ax-fixture" --record "$RUNNER_TEMP/ax-dump.json"
       - name: Live smoke (Native AOT)
         if: always()
         run: |

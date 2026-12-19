@@ -15,6 +15,13 @@ public sealed partial class AxCaptureBackend
 
     private static readonly bool SckAvailable = LoadSck();
 
+    private static readonly bool Trace = Environment.GetEnvironmentVariable("HPD_SCK_TRACE") is not null;
+
+    private static void Step(string what)
+    {
+        if (Trace) Console.Error.WriteLine("  sck: " + what);
+    }
+
     private static bool LoadSck()
     {
         try
@@ -29,11 +36,13 @@ public sealed partial class AxCaptureBackend
     private static unsafe Evidence<RawFrame> Sck(uint windowNumber, Rect frame)
     {
         if (!SckAvailable) return Evidence<RawFrame>.Absent("ScreenCaptureKit's screenshot API needs macOS 14");
+        Step("shareable content");
         using var content = new ObjC.Completion();
         ObjC.Send(ObjC.Class("SCShareableContent"), "getShareableContentWithCompletionHandler:", ObjC.ObjectErrorBlock(content));
         if (!content.Wait(SckTimeout)) return Evidence<RawFrame>.Unknown("SCShareableContent did not answer within 5 s");
         if (content.Result == 0) return Evidence<RawFrame>.Unknown($"SCShareableContent: {ObjC.Describe(content.Error)}");
 
+        Step("windows");
         var windows = ObjC.Send(content.Result, "windows");
         nint window = 0;
         var n = ObjC.SendNUIntResult(windows, "count");
@@ -44,6 +53,7 @@ public sealed partial class AxCaptureBackend
         }
         if (window == 0) return Evidence<RawFrame>.Absent($"window {windowNumber} is not in ScreenCaptureKit's shareable content");
 
+        Step("filter and configuration");
         var main = CG.CGMainDisplayID();
         var scale = Math.Max(1.0, CG.CGDisplayPixelsWide(main) / Math.Max(1.0, CG.CGDisplayBounds(main).Width));
         var filter = ObjC.Send(ObjC.Send(ObjC.Class("SCContentFilter"), "alloc"), "initWithDesktopIndependentWindow:", window);
@@ -53,10 +63,12 @@ public sealed partial class AxCaptureBackend
             ObjC.SendNUInt(config, "setWidth:", (nuint)Math.Round(frame.Width * scale));
             ObjC.SendNUInt(config, "setHeight:", (nuint)Math.Round(frame.Height * scale));
             ObjC.SendBool(config, "setShowsCursor:", false);
+            Step("screenshot");
             using var shot = new ObjC.Completion();
             ObjC.Send(ObjC.Class("SCScreenshotManager"), "captureImageWithFilter:configuration:completionHandler:", filter, config, ObjC.ObjectErrorBlock(shot));
             if (!shot.Wait(SckTimeout)) return Evidence<RawFrame>.Unknown("SCScreenshotManager did not answer within 5 s");
             if (shot.Result == 0) return Evidence<RawFrame>.Unknown($"SCScreenshotManager: {ObjC.Describe(shot.Error)}");
+            Step("draw");
             return Draw(shot.Result);
         }
         finally

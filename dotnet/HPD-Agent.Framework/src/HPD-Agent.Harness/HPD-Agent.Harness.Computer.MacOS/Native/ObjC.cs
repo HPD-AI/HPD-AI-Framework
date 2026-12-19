@@ -67,33 +67,47 @@ internal static unsafe class ObjC
     }
 
     /// <summary>The two-object result of a completion handler (an object and an NSError), both retained.</summary>
+    /// <remarks>
+    /// A handler can arrive after the caller gave up waiting: then it releases what it was given and does nothing else.
+    /// The wait handle is never disposed, so a late handler cannot touch a disposed object.
+    /// </remarks>
     public sealed class Completion : IDisposable
     {
         private readonly ManualResetEventSlim _done = new();
+        private readonly object _gate = new();
+        private bool _abandoned;
         public nint Result { get; private set; }
         public nint Error { get; private set; }
 
         internal void Set(nint result, nint error)
         {
-            Result = result == 0 ? 0 : CF.CFRetain(result);
-            Error = error == 0 ? 0 : CF.CFRetain(error);
-            _done.Set();
+            lock (_gate)
+            {
+                if (_abandoned) return; // the caller left: nothing was retained, nothing to keep
+                Result = result == 0 ? 0 : CF.CFRetain(result);
+                Error = error == 0 ? 0 : CF.CFRetain(error);
+                _done.Set();
+            }
         }
 
         public bool Wait(TimeSpan timeout) => _done.Wait(timeout);
 
         public void Dispose()
         {
-            if (Result != 0) CF.CFRelease(Result);
-            if (Error != 0) CF.CFRelease(Error);
-            _done.Dispose();
+            lock (_gate)
+            {
+                _abandoned = true;
+                if (Result != 0) CF.CFRelease(Result);
+                if (Error != 0) CF.CFRelease(Error);
+                Result = Error = 0;
+            }
         }
     }
 
     /// <summary>
     /// A global block for <c>^(id result, NSError *error)</c> (also a CGImageRef result: CF objects are retained the same
-    /// way). The block outlives the call: it is freed only when the handler ran, or leaked if it never runs (bounded: one
-    /// small allocation per timed-out capture).
+    /// way). The block memory is never freed: the framework may still read it after the handler returned (Block_release
+    /// reads its flags), so freeing it in the handler crashed the process (CI run). 48 bytes per capture call.
     /// </summary>
     public static nint ObjectErrorBlock(Completion completion)
     {
@@ -109,12 +123,18 @@ internal static unsafe class ObjC
     [UnmanagedCallersOnly]
     private static void InvokeObjectError(Block* block, nint result, nint error)
     {
-        var handle = GCHandle.FromIntPtr(block->Context);
-        try { ((Completion)handle.Target!).Set(result, error); }
-        finally
+        // Nothing may escape an [UnmanagedCallersOnly] callback: an exception here ends the process.
+        try
         {
-            handle.Free();
-            NativeMemory.Free(block);
+            var context = Interlocked.Exchange(ref block->Context, 0);
+            if (context == 0) return; // a second call: the handler already ran
+            var handle = GCHandle.FromIntPtr(context);
+            try { (handle.Target as Completion)?.Set(result, error); }
+            finally { handle.Free(); }
+        }
+        catch (Exception)
+        {
+            // Swallowed by design: the waiting caller times out and reports Unknown.
         }
     }
 
