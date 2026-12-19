@@ -52,9 +52,18 @@ internal static class Smoke
             if (window is null) return Finish();
             Check(window.Title.Value == "HPD A11y Fixture", "window title", window.Title.ToString());
 
-            var sw = Stopwatch.StartNew();
-            var tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
-            Console.WriteLine($"observed {tree.Nodes.Count} nodes in {sw.ElapsedMilliseconds} ms, complete={tree.Complete} {tree.IncompleteReason}");
+            // The top-level window can be listed before WinForms has created its child controls.
+            ObservedTree tree;
+            var waited = Stopwatch.StartNew();
+            while (true)
+            {
+                var sw = Stopwatch.StartNew();
+                tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
+                Console.WriteLine($"observed {tree.Nodes.Count} nodes in {sw.ElapsedMilliseconds} ms, complete={tree.Complete} {tree.IncompleteReason}");
+                if (tree.Nodes.Count > 1 || waited.Elapsed > TimeSpan.FromSeconds(10)) break;
+                await Task.Delay(500);
+            }
+            Check(tree.Nodes.Count > 1, "window has children", $"{tree.Nodes.Count} node(s) after {waited.ElapsedMilliseconds} ms");
             if (record is not null) await Record(tree, record);
             Check(tree.Complete, "tree complete", tree.IncompleteReason);
             Check(tree.Nodes.All(n => n.Role.Matched), "every node matched a vocabulary rule",
@@ -108,7 +117,7 @@ internal static class Smoke
             var unsupported = await Do("Fixture progress", AccessibleAction.Expand);
             Check(unsupported.Refusal == RefusalCode.ActionUnsupported && unsupported.Delivery == Delivery.NotDelivered, "unsupported action refused before sending", unsupported.Hint);
 
-            var button = Find("Fixture button")!.Identity;
+            if (Find("Fixture button")?.Identity is not { } button) { Check(false, "changed name resolves as stale", "button not observed"); return Finish(); }
             var forged = button with { Fields = new Dictionary<string, string>(button.Fields) { ["name"] = "Something else" } };
             var stale = await backend.ResolveAsync(forged, Deadline.After(TimeSpan.FromSeconds(5)));
             Check(stale.IsAbsent && (stale.Reason ?? "").StartsWith("stale", StringComparison.Ordinal), "changed name resolves as stale", stale.ToString());

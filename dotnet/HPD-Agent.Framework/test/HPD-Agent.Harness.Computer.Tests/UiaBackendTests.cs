@@ -109,4 +109,26 @@ public class UiaBackendTests
         e.Kind.ToString().Should().Be(kind);
         e.Reason.Should().Be(reason);
     }
+
+    [Theory]
+    [InlineData("ToggleToggleState", "Toggle")]
+    [InlineData("SelectionItemIsSelected", "SelectionItem")]
+    [InlineData("SelectionCanSelectMultiple", "Selection")]
+    [InlineData("ValueIsReadOnly", "Value")]
+    [InlineData("RangeValueValue", "RangeValue")]
+    [InlineData("ExpandCollapseExpandCollapseState", "ExpandCollapse")]
+    [InlineData("LegacyIAccessibleState", "LegacyIAccessible")]
+    [InlineData("IsEnabled", null)]
+    [InlineData("HeadingLevel", null)]
+    public void Pattern_properties_belong_to_their_pattern(string property, string? pattern)
+    {
+        UiaProperties.OwnerPattern(property).Should().Be(pattern);
+    }
+
+    [Fact]
+    public void Every_pattern_property_belongs_to_a_pattern_the_backend_reads()
+    {
+        var read = UiaProperties.Patterns.Select(p => p.Pattern).ToHashSet();
+        UiaProperties.Read.Select(p => UiaProperties.OwnerPattern(p.Name)).OfType<string>().Where(o => !read.Contains(o)).Should().BeEmpty();
+    }
 }

@@ -78,6 +78,27 @@ internal static class UiaProperties
         ("VirtualizedItem", UIA_PROPERTY_ID.UIA_IsVirtualizedItemPatternAvailablePropertyId),
     ];
 
+    // Pattern properties, longest prefix first (SelectionItem before Selection).
+    private static readonly string[] PatternPrefixes =
+        ["SelectionItem", "Selection", "ToggleToggle", "ExpandCollapse", "RangeValue", "Value", "Scroll", "Window", "Grid", "LegacyIAccessible"];
+
+    /// <summary>
+    /// The pattern a property belongs to (<c>ToggleToggleState</c> -> <c>Toggle</c>), or null for a core property.
+    /// UIA answers a pattern property with a default even when the element lacks the pattern
+    /// (ToggleState Indeterminate, ExpandCollapseState LeafNode); that default is not evidence.
+    /// </summary>
+    internal static string? OwnerPattern(string property) =>
+        PatternPrefixes.FirstOrDefault(p => property.StartsWith(p, StringComparison.Ordinal)) is { } prefix
+            ? prefix == "ToggleToggle" ? "Toggle" : prefix
+            : null;
+
+    /// <summary>
+    /// Optional core properties: read with ignoreDefaultValue, so a provider that does not set
+    /// them answers "not supported" (Absent) instead of a UIA default such as IsDataValidForForm=false.
+    /// </summary>
+    internal static readonly HashSet<string> NoDefault = new(StringComparer.Ordinal)
+        { "IsDataValidForForm", "IsRequiredForForm", "HeadingLevel", "IsDialog", "FullDescription", "HelpText" };
+
     /// <summary>One cache request with every property above, for the element only, with full references.</summary>
     public static IUIAutomationCacheRequest CreateCacheRequest(IUIAutomation automation)
     {
@@ -176,9 +197,6 @@ internal sealed class UiaNodeFacts : INativeFacts
     /// <summary>Reads every cached value of an element built with <see cref="UiaProperties.CreateCacheRequest"/>. Runs in-process.</summary>
     public static UiaNodeFacts FromCache(IUIAutomationElement el, Role? parentRole)
     {
-        var props = new Dictionary<string, Evidence<string>>(StringComparer.Ordinal);
-        foreach (var (name, id) in UiaProperties.Read) props[name] = Cached(el, id, v => UiaProperties.Render(name, ref v));
-
         Evidence<HashSet<string>> patterns;
         var set = new HashSet<string>(StringComparer.Ordinal);
         string? failed = null;
@@ -189,6 +207,17 @@ internal sealed class UiaNodeFacts : INativeFacts
             else if (e.IsUnknown) failed ??= $"Is{pattern}PatternAvailable: {e.Reason}";
         }
         patterns = failed is null ? Evidence<HashSet<string>>.Known(set) : Evidence<HashSet<string>>.Unknown(failed);
+
+        var props = new Dictionary<string, Evidence<string>>(StringComparer.Ordinal);
+        foreach (var (name, id) in UiaProperties.Read)
+        {
+            if (UiaProperties.OwnerPattern(name) is { } owner && !(patterns.IsKnown && set.Contains(owner)))
+            {
+                props[name] = patterns.IsKnown ? Evidence<string>.Absent($"no {owner} pattern") : Evidence<string>.Unknown(patterns.Reason);
+                continue;
+            }
+            props[name] = Cached(el, id, v => UiaProperties.Render(name, ref v), ignoreDefault: UiaProperties.NoDefault.Contains(name));
+        }
 
         var runtimeId = Cached(el, UIA_PROPERTY_ID.UIA_RuntimeIdPropertyId, RuntimeIdString);
         Evidence<Rect> bounds;
@@ -203,12 +232,12 @@ internal sealed class UiaNodeFacts : INativeFacts
         return new UiaNodeFacts(props, patterns, runtimeId, bounds, parentRole);
     }
 
-    private static Evidence<string> Cached(IUIAutomationElement el, UIA_PROPERTY_ID id, Func<ComVariant, Evidence<string>> render)
+    private static Evidence<string> Cached(IUIAutomationElement el, UIA_PROPERTY_ID id, Func<ComVariant, Evidence<string>> render, bool ignoreDefault = false)
     {
         ComVariant v = default;
         try
         {
-            v = el.GetCachedPropertyValue(id);
+            v = ignoreDefault ? el.GetCachedPropertyValueEx(id, true) : el.GetCachedPropertyValue(id);
             return render(v);
         }
         catch (Exception e)
