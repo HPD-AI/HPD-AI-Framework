@@ -159,7 +159,8 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
         }
         if (changes is not null) await changes.DisposeAsync();
 
-        // The window actions reshape the tree (AppKit full screen moves its elements): observe again, as a caller would.
+        // The window actions reshape the tree (AppKit full screen moves its elements): let the window settle and observe again, as a caller would.
+        window = await SettledWindowAsync() ?? window;
         _tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
 
         // ---- capture: the fixture window and the display, mapped back through the ledger
@@ -275,15 +276,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
         if (!live.IsKnown && (live.Reason ?? "").StartsWith("stale", StringComparison.Ordinal))
         {
             // What the stale hint asks of a caller: observe again (the window list too), then act on the fresh identity.
-            // A window in transition (AppKit full screen lists an untitled stand-in for a while) settles: wait for it, bounded.
-            WindowInfo? again = null;
-            for (var attempt = 0; attempt < 12; attempt++)
-            {
-                again = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows
-                    .Where(w => w.ProcessId == fixture.Id).OrderByDescending(w => w.Title.Value == FixtureSpec.WindowTitle).FirstOrDefault();
-                if (again?.Title.Value == FixtureSpec.WindowTitle) break;
-                await Task.Delay(500);
-            }
+            var again = await SettledWindowAsync();
             _tree = await backend.ReadTreeAsync(again?.Id ?? _tree.Window, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
             // A window-level action acts on the tree's root, the window itself, whatever its title reads now.
             node = Find(name) ?? (name == FixtureSpec.WindowTitle && _tree.Nodes.Count > 0 ? _tree.Nodes[0] : null);
@@ -312,6 +305,23 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
             if (node == _tree.Nodes.Last(n => n.Name.Value == name)) return e;
         }
         return Evidence<string>.Unknown("not observed");
+    }
+
+    /// <summary>
+    /// The fixture's window once it lists with its title again, bounded (6 s): a window in transition (AppKit's
+    /// full-screen enter and exit list an untitled stand-in for a while) settles before it is observed.
+    /// </summary>
+    private async Task<WindowInfo?> SettledWindowAsync()
+    {
+        WindowInfo? found = null;
+        for (var attempt = 0; attempt < 12; attempt++)
+        {
+            found = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows
+                .Where(w => w.ProcessId == fixture.Id).OrderByDescending(w => w.Title.Value == FixtureSpec.WindowTitle).FirstOrDefault();
+            if (found?.Title.Value == FixtureSpec.WindowTitle) break;
+            await Task.Delay(500);
+        }
+        return found;
     }
 
     private static string Token(Outcome o) => o.Refusal is { } r ? RefusalInfo.Token(r) : o.Effect.ToString();
