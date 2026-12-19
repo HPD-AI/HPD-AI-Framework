@@ -804,8 +804,8 @@ errors:
 # `readback` = how the effect is verified, in canonical terms, after re-reading the element:
 #   none                   nothing generic proves it          -> unverifiable
 #   state_flips: [s...]    "on" (any listed state present) differs from before
-#   state_present: s       s is present (positive evidence)
-#   state_absent: s        s is known absent (Unknown is not absent)
+#   state_present: s       s is present (positive evidence); states: [..] every one present
+#   state_absent: s        s is known absent (Unknown is not absent); states: [..] every one absent
 #   value_equals           value equals the request (numbers compared as numbers);
 #                          `secure: unverifiable` = never read a secure field back
 #   value_increases / value_decreases   numeric value moved that way
@@ -945,8 +945,11 @@ actions:
   restore_window:
     uia:   { route: [{ pattern: Window, call: SetWindowVisualState, value: Normal }] }
     atspi: { route: [] }
-    ax:    { route: [{ set_attribute: { AXMinimized: false }, when: [{ attribute_settable: AXMinimized }] }] }
-    readback: { proof: state_absent, state: minimized }
+    ax:    { route: [{ set_attribute: { AXFullScreen: false }, verify: true, when: [{ attribute_equals: { AXFullScreen: true } }, { attribute_settable: AXFullScreen }],
+                       note: "macOS maximize is full screen (states.maximized): restoring leaves it" },
+                     { set_attribute: { AXMinimized: false }, when: [{ attribute_settable: AXMinimized }] }] }
+    # Restored = neither minimized nor maximized (a proof of 'not minimized' alone confirmed a window still full screen: live AX run).
+    readback: { proof: state_absent, states: [minimized, maximized] }
 
 # ===========================================================================
 # v0.2 additions: text, tables, virtualization, window operations, events.

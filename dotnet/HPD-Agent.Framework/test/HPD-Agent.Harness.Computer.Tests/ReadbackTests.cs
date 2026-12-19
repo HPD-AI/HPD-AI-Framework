@@ -127,4 +127,23 @@ public class ReadbackTests
         var noListing = await Readback.VerifyAsync(new AccessibleActionRequest(AccessibleAction.CloseWindow), "r", Snap(), NoRead, null, Deadline.After(TimeSpan.FromSeconds(5)));
         noListing.Effect.Should().Be(ActionEffect.Unverifiable);
     }
+
+    [Fact]
+    public void Restore_needs_every_listed_state_absent()
+    {
+        var rule = Rule(AccessibleAction.RestoreWindow);
+        rule.States.Should().Equal(State.Minimized, State.Maximized);
+        Readback.Evaluate(rule, Snap([State.Maximized]), Snap([State.Maximized]), null).IsAbsent.Should().BeTrue("a window still full screen is not restored");
+        Readback.Evaluate(rule, Snap([State.Maximized]), Snap([], [State.Maximized]), null).IsUnknown.Should().BeTrue();
+        Readback.Evaluate(rule, Snap([State.Maximized]), Snap([]), null).IsKnown.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_state_absent_action_is_already_done_only_on_known_absence()
+    {
+        var req = new AccessibleActionRequest(AccessibleAction.RestoreWindow);
+        Readback.AlreadyDone(req, "r", Snap([])).Should().NotBeNull();
+        Readback.AlreadyDone(req, "r", Snap([State.Maximized])).Should().BeNull();
+        Readback.AlreadyDone(req, "r", Snap([], [State.Maximized])).Should().BeNull("unknown is not absent");
+    }
 }

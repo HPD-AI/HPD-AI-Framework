@@ -60,10 +60,13 @@ public static class Readback
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(before);
-        if (ActionReadback.For(request.Action) is not { Proof: ReadbackProof.StatePresent } rule) return null;
-        var state = rule.States[0];
-        return before.States.Present.Contains(state)
-            ? new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new("state_readback", $"already {StateInfo.Token(state)}")])
+        if (ActionReadback.For(request.Action) is not { Proof: ReadbackProof.StatePresent or ReadbackProof.StateAbsent } rule) return null;
+        var present = rule.Proof == ReadbackProof.StatePresent;
+        // Already so only on positive evidence for every listed state: absent means known absent, never unknown.
+        var done = rule.States.All(st => present ? before.States.Present.Contains(st) : !before.States.Present.Contains(st) && !before.States.Unknown.Contains(st));
+        return done
+            ? new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route,
+                [new("state_readback", $"already {string.Join(" and ", rule.States.Select(st => (present ? "" : "not ") + StateInfo.Token(st)))}")])
             : null;
     }
 
@@ -89,15 +92,19 @@ public static class Readback
             }
             case ReadbackProof.StatePresent:
             {
-                var s = rule.States[0];
-                if (after.States.Present.Contains(s)) return Proven("state_readback", StateInfo.Token(s));
-                return after.States.Unknown.Contains(s) ? Evidence<EvidenceItem>.Unknown($"{StateInfo.Token(s)} unreadable") : Evidence<EvidenceItem>.Absent("unchanged");
+                // Every listed state must hold.
+                if (rule.States.FirstOrDefault(s => !after.States.Present.Contains(s)) is var missing && rule.States.All(s => after.States.Present.Contains(s)))
+                    return Proven("state_readback", string.Join(" and ", rule.States.Select(StateInfo.Token)));
+                return after.States.Unknown.Contains(missing) ? Evidence<EvidenceItem>.Unknown($"{StateInfo.Token(missing)} unreadable") : Evidence<EvidenceItem>.Absent("unchanged");
             }
             case ReadbackProof.StateAbsent:
             {
-                var s = rule.States[0];
-                if (after.States.Present.Contains(s)) return Evidence<EvidenceItem>.Absent("unchanged");
-                return after.States.Unknown.Contains(s) ? Evidence<EvidenceItem>.Unknown($"{StateInfo.Token(s)} unreadable") : Proven("state_readback", $"not {StateInfo.Token(s)}");
+                // Every listed state must be known absent.
+                if (rule.States.Any(s => after.States.Present.Contains(s)))
+                    return Evidence<EvidenceItem>.Absent($"still {string.Join(" and ", rule.States.Where(s => after.States.Present.Contains(s)).Select(StateInfo.Token))}");
+                if (rule.States.FirstOrDefault(s => after.States.Unknown.Contains(s)) is var unknown && after.States.Unknown.Contains(unknown))
+                    return Evidence<EvidenceItem>.Unknown($"{StateInfo.Token(unknown)} unreadable");
+                return Proven("state_readback", string.Join(" and ", rule.States.Select(s => "not " + StateInfo.Token(s))));
             }
             case ReadbackProof.ValueEquals:
             {

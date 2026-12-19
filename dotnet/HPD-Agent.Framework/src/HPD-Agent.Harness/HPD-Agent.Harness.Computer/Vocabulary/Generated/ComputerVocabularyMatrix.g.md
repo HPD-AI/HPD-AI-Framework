@@ -103,7 +103,7 @@ Generated from the pinned vocabularies. A count is the number of native rules or
 | `resize_window` | 2 | 1 | 1 |
 | `minimize_window` | 1 | — | 1 |
 | `maximize_window` | 1 | — | 1 |
-| `restore_window` | 1 | — | 1 |
+| `restore_window` | 1 | — | 2 |
 
 ## Keys
 
