@@ -73,8 +73,13 @@ public static class CaptureCore
         ArgumentNullException.ThrowIfNull(f);
         var scale = Math.Min(1.0, Math.Min((double)ModelWidth / f.Width, (double)ModelHeight / f.Height));
         if (scale >= 1.0) return f;
-        var w = Math.Max(1, (int)Math.Round(f.Width * scale));
-        var h = Math.Max(1, (int)Math.Round(f.Height * scale));
+        return Resize(f, Math.Max(1, (int)Math.Round(f.Width * scale)), Math.Max(1, (int)Math.Round(f.Height * scale)));
+    }
+
+    /// <summary>The frame scaled down to w x h with a box filter.</summary>
+    public static RawFrame Resize(RawFrame f, int w, int h)
+    {
+        ArgumentNullException.ThrowIfNull(f);
         var dst = new byte[w * h * 4];
         for (var y = 0; y < h; y++)
         {
@@ -234,11 +239,39 @@ public static class CaptureCore
         ArgumentNullException.ThrowIfNull(ledger);
         var (frame, quiet) = settled;
         if (IsBlack(frame)) return Evidence<CapturedImage>.Unknown("a uniformly black frame (a permission denial or an undrawn window), not an image");
-        var image = FitModel(frame);
-        var bytes = Png(image);
+        var (image, media, bytes) = Encode(FitModel(frame));
         var id = ledger.Register(image.Width, image.Height, nativeBounds, window);
-        return Evidence<CapturedImage>.Known(new CapturedImage(id, "image/png", bytes, image.Width, image.Height, nativeBounds,
+        return Evidence<CapturedImage>.Known(new CapturedImage(id, media, bytes, image.Width, image.Height, nativeBounds,
             nativeBounds.Width / image.Width, nativeBounds.Height / image.Height, quiet));
+    }
+
+    /// <summary>The image budget in base64 characters (spec capture.rules: HCU 480,000).</summary>
+    public const int ImageBudgetBase64 = 480_000;
+
+    /// <summary>JPEG qualities tried in order when PNG is over budget (spec capture.rules).</summary>
+    public static readonly int[] JpegQualities = [85, 70, 55, 40];
+
+    /// <summary>
+    /// PNG when it fits the budget, else the first JPEG quality that fits; when none does, the image is scaled to
+    /// three quarters and tried again. The returned frame is the one encoded, so the ledger maps its pixels.
+    /// </summary>
+    public static (RawFrame Image, string MediaType, byte[] Bytes) Encode(RawFrame image)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        static bool Fits(byte[] b) => (b.Length + 2) / 3 * 4 <= ImageBudgetBase64;
+        while (true)
+        {
+            var png = Png(image);
+            if (Fits(png)) return (image, "image/png", png);
+            byte[] jpeg = [];
+            foreach (var q in JpegQualities)
+            {
+                jpeg = Jpeg.Encode(image, q);
+                if (Fits(jpeg)) return (image, "image/jpeg", jpeg);
+            }
+            if (image.Width <= 64 || image.Height <= 64) return (image, "image/jpeg", jpeg);
+            image = Resize(image, Math.Max(1, image.Width * 3 / 4), Math.Max(1, image.Height * 3 / 4));
+        }
     }
 
     private static Evidence<T> Fail<T>(Evidence<RawFrame> e) => e.IsAbsent ? Evidence<T>.Absent(e.Reason) : Evidence<T>.Unknown(e.Reason);
