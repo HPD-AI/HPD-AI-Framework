@@ -278,7 +278,8 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
             var again = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows
                 .Where(w => w.ProcessId == fixture.Id).OrderByDescending(w => w.Title.Value == FixtureSpec.WindowTitle).FirstOrDefault();
             _tree = await backend.ReadTreeAsync(again?.Id ?? _tree.Window, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
-            node = Find(name);
+            // A window-level action acts on the tree's root, the window itself, whatever its title reads now.
+            node = Find(name) ?? (name == FixtureSpec.WindowTitle && _tree.Nodes.Count > 0 ? _tree.Nodes[0] : null);
             if (node is null)
             {
                 var all = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows.Where(w => w.ProcessId == fixture.Id);
