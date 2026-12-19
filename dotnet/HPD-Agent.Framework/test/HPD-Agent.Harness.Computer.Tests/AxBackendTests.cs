@@ -57,3 +57,18 @@ public class AxBackendTests
             }).Should().BeTrue($"{c.Kind} {c.Name} is a route precondition the AX backend must read");
     }
 }
+
+/// <summary>AX window ids keep the title, so a window whose AXWindows index moved is found again.</summary>
+public class AxWindowIdTests
+{
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("macos")] // analyzer only: string handling
+    public void A_window_id_round_trips_with_a_title_that_has_separators()
+    {
+        var id = HPD.Agent.ToolHarness.Computer.MacOS.AxBackend.EncodeWindow(42, 7, 1, "A|B title");
+        HPD.Agent.ToolHarness.Computer.MacOS.AxBackend.TryDecodeWindow(id, out var pid, out var start, out var index, out var title).Should().BeTrue();
+        (pid, start, index, title).Should().Be((42, 7L, 1, "A|B title"));
+        HPD.Agent.ToolHarness.Computer.MacOS.AxBackend.TryDecodeWindow(new WindowId("ax|42|7|1"), out _, out _, out _, out var none).Should().BeTrue();
+        none.Should().BeNull();
+    }
+}

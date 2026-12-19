@@ -132,15 +132,7 @@ public sealed class AxInputBackend : IInputBackend
     }
 
     /// <summary>The AX window's frame now (for the layout check against the capture).</summary>
-    private static Rect? WindowFrame(WindowId id)
-    {
-        if (!AxBackend.TryDecodeWindow(id, out var pid, out _, out var index)) return null;
-        using var app = AxBackend.App(pid);
-        var ws = AxBackend.Windows(app);
-        if (!ws.IsKnown) return null;
-        try { return index < ws.Value!.Count && AxNodeFacts.Read(ws.Value[index], null).Bounds is { IsKnown: true } b ? b.Value : null; }
-        finally { foreach (var w in ws.Value!) w.Dispose(); }
-    }
+    private static Rect? WindowFrame(WindowId id) => AxCaptureBackend.Frame(id);
 
     private static Outcome Delivered(string route, string what) =>
         new(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"{what}; pointer input has no generic proof: read the target or capture again");

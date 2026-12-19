@@ -34,8 +34,8 @@ public sealed class AxCaptureBackend : ICaptureBackend
         switch (target.Kind)
         {
             case CaptureTargetKind.Window:
-                if (target.Window is null || !AxBackend.TryDecodeWindow(target.Window.Value, out var pid, out _, out var index)) return Evidence<CapturedImage>.Absent("needs an AX window id");
-                if (Frame(pid, index) is not { } frame) return Evidence<CapturedImage>.Absent("stale: the window is gone");
+                if (target.Window is null || !AxBackend.TryDecodeWindow(target.Window.Value, out var pid, out _, out _)) return Evidence<CapturedImage>.Absent("needs an AX window id");
+                if (Frame(target.Window.Value) is not { } frame) return Evidence<CapturedImage>.Absent("stale: the window is gone");
                 bounds = frame;
                 if (WindowNumber(pid, frame) is not { } number) return Evidence<CapturedImage>.Absent("the window is not on screen");
                 windowNumber = number;
@@ -54,7 +54,7 @@ public sealed class AxCaptureBackend : ICaptureBackend
         var settled = await CaptureCore.SettleAsync(() => Shoot(args, deadline), settle, deadline, cancellationToken).ConfigureAwait(false);
         if (!settled.IsKnown && windowNumber != 0) settled = Evidence<(RawFrame, bool)>.Unknown($"{settled.Reason} (window {windowNumber.ToString(CultureInfo.InvariantCulture)}, frame {bounds})");
         if (!settled.IsKnown) return settled.IsAbsent ? Evidence<CapturedImage>.Absent(settled.Reason) : Evidence<CapturedImage>.Unknown(settled.Reason);
-        if (windowNumber != 0 && AxBackend.TryDecodeWindow(target.Window!.Value, out var p2, out _, out var i2) && Frame(p2, i2) is var after && after != bounds)
+        if (windowNumber != 0 && Frame(target.Window!.Value) is var after && after != bounds)
             return Evidence<CapturedImage>.Unknown("the window moved or resized during the capture; bytes discarded");
         return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window);
     }
@@ -81,18 +81,13 @@ public sealed class AxCaptureBackend : ICaptureBackend
     }
 
     /// <summary>The AX window's frame in global points.</summary>
-    private static Rect? Frame(int pid, int index)
+    internal static Rect? Frame(WindowId id)
     {
-        using var app = AxBackend.App(pid);
-        var ws = AxBackend.Windows(app);
-        if (!ws.IsKnown) return null;
-        try
-        {
-            if (index >= ws.Value!.Count) return null;
-            var f = AxNodeFacts.Read(ws.Value[index], null);
-            return f.Bounds.IsKnown ? f.Bounds.Value : null;
-        }
-        finally { foreach (var w in ws.Value!) w.Dispose(); }
+        var w = AxBackend.WindowAt(id);
+        if (!w.IsKnown) return null;
+        using var el = w.Value!;
+        var f = AxNodeFacts.Read(el, null);
+        return f.Bounds.IsKnown ? f.Bounds.Value : null;
     }
 
     /// <summary>The window-server number of the pid's normal-layer window with this frame (kCGWindowBounds is in global points too).</summary>

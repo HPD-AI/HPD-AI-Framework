@@ -117,7 +117,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             for (var i = 0; i < read.Value!.Count; i++)
             {
                 var f = read.Value[i];
-                windows.Add(new WindowInfo(EncodeWindow(pid, start, i), pid, f.Name, f.Bounds, f.Attr("AXMain").Map(v => v == "true")));
+                windows.Add(new WindowInfo(EncodeWindow(pid, start, i, f.Name.IsKnown ? f.Name.Value : null), pid, f.Name, f.Bounds, f.Attr("AXMain").Map(v => v == "true")));
             }
         }
         return new WindowInventory(windows, issues.Count == 0, issues);
@@ -129,7 +129,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
     {
         if (!TryDecodeWindow(window, out var pid, out var start, out var index)) return new ObservedTree(window, [], false, "not an AX window id");
         if (LibC.ProcessStart(pid) != start) return new ObservedTree(window, [], false, "the window's process exited or was restarted");
-        var root = await AxCall.Run(() => WindowElement(pid, index), deadline, cancellationToken).ConfigureAwait(false);
+        var root = await AxCall.Run(() => WindowAt(window), deadline, cancellationToken).ConfigureAwait(false);
         if (!root.IsKnown) return new ObservedTree(window, [], false, $"window: {root}");
 
         var nodes = new List<ObservedNode>();
@@ -174,12 +174,21 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         return new ObservedTree(window, nodes, incomplete is null, incomplete);
     }
 
-    private static Evidence<CFRef> WindowElement(int pid, int index)
+    /// <summary>
+    /// The window an id names. AXWindows can be re-ordered (AppKit full screen re-lists an app's windows), so the
+    /// index is used only while the window there still has the recorded title; otherwise the window with that title.
+    /// </summary>
+    internal static Evidence<CFRef> WindowAt(WindowId id)
     {
+        if (!TryDecodeWindow(id, out var pid, out _, out var index, out var title)) return Evidence<CFRef>.Absent("not an AX window id");
         using var app = App(pid);
         var ws = Windows(app);
         if (!ws.IsKnown) return Evidence<CFRef>.Unknown(ws.Reason);
-        return index < ws.Value!.Count ? Evidence<CFRef>.Known(ws.Value[index]) : Evidence<CFRef>.Absent("gone");
+        var list = ws.Value!;
+        bool Titled(CFRef w) => title is null || AxCall.CopyText(w.Ptr, "AXTitle") is { IsKnown: true } t && t.Value == title;
+        var pick = index < list.Count && Titled(list[index]) ? list[index] : list.FirstOrDefault(Titled);
+        foreach (var w in list) if (!ReferenceEquals(w, pick)) w.Dispose();
+        return pick is not null ? Evidence<CFRef>.Known(pick) : Evidence<CFRef>.Absent("gone");
     }
 
     /// <summary>Generated rules, then the spec's hand-written AX hook: offscreen = outside the window's bounds.</summary>
@@ -231,7 +240,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         if (!identity.Fields.TryGetValue("index_path", out var path)) return Evidence<LiveElement>.Absent("no index path");
         var found = await AxCall.Run(() =>
         {
-            var w = WindowElement(pid, index);
+            var w = WindowAt(identity.Window);
             if (!w.IsKnown) return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Absent(w.Reason);
             var windowBounds = AxNodeFacts.Read(w.Value!, null).Bounds;
             var el = w.Value!;
@@ -470,17 +479,23 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
 
     // ---------------------------------------------------------------- identity helpers
 
-    private static WindowId EncodeWindow(int pid, long start, int index) =>
-        new(string.Join('|', "ax", pid.ToString(CultureInfo.InvariantCulture), start.ToString(CultureInfo.InvariantCulture), index.ToString(CultureInfo.InvariantCulture)));
+    /// <summary>ax|pid|process start|AXWindows index|escaped title (the title re-finds a window whose index moved).</summary>
+    internal static WindowId EncodeWindow(int pid, long start, int index, string? title) =>
+        new(string.Join('|', "ax", pid.ToString(CultureInfo.InvariantCulture), start.ToString(CultureInfo.InvariantCulture), index.ToString(CultureInfo.InvariantCulture),
+            title is null ? "" : "t" + Uri.EscapeDataString(title)));
 
-    internal static bool TryDecodeWindow(WindowId id, out int pid, out long start, out int index)
+    internal static bool TryDecodeWindow(WindowId id, out int pid, out long start, out int index) => TryDecodeWindow(id, out pid, out start, out index, out _);
+
+    internal static bool TryDecodeWindow(WindowId id, out int pid, out long start, out int index, out string? title)
     {
-        pid = 0; start = 0; index = 0;
+        pid = 0; start = 0; index = 0; title = null;
         var p = id.Value.Split('|');
-        return p.Length == 4 && p[0] == "ax"
-            && int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out pid)
-            && long.TryParse(p[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out start)
-            && int.TryParse(p[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out index);
+        if (p.Length is not (4 or 5) || p[0] != "ax"
+            || !int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out pid)
+            || !long.TryParse(p[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out start)
+            || !int.TryParse(p[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out index)) return false;
+        if (p.Length == 5 && p[4].StartsWith('t')) title = Uri.UnescapeDataString(p[4][1..]);
+        return true;
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
