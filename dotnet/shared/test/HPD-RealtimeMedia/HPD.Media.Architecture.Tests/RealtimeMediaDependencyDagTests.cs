@@ -22,17 +22,20 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Audio.Resampling"] = ["HPD.Audio.Primitives"],
             ["HPD.Calls.Carriers"] = ["HPD.Calls", "HPD.Audio.Codecs", "HPD.Audio.Codecs.G711", "HPD.Audio.Primitives", "HPD.Audio.Resampling"],
             ["HPD.Calls.Carriers.Twilio"] = ["HPD.Calls.Carriers"],
-            ["HPD.Audio.Rtp"] = ["HPD.Calls", "HPD.Audio.Codecs", "HPD.Audio.Codecs.G711", "HPD.Audio.Primitives", "HPD.Audio.Resampling", "HPD.Media.Rtcp", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport"],
-            ["HPD.Calls.Sip"] = ["HPD.Calls", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.Sdes", "HPD.Media.Sdp", "HPD.Media.Sip", "HPD.Media.Srtp", "HPD.Media.Transport"],
-            // LiveKit calls: rooms and calls on the room client, RTP sessions on its streams; codecs and DTLS come through options.
-            ["HPD.Calls.LiveKit"] = ["HPD.Calls", "HPD.Audio.Codecs", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Media.LiveKit", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
+            // The audio pipeline: decoders, jitter buffer, DTMF and send scheduling on the senders and receivers of an RTP transport.
+            ["HPD.Audio.Rtp"] = ["HPD.Calls", "HPD.Audio.Codecs", "HPD.Audio.Codecs.G711", "HPD.Audio.Primitives", "HPD.Audio.Resampling", "HPD.Media.Rtcp", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.RtpTransport", "HPD.Media.Sdp"],
+            // The RTP call: the base of every call whose audio runs on an audio pipeline (SIP, WebRTC and LiveKit calls).
+            ["HPD.Calls.Rtp"] = ["HPD.Calls", "HPD.Audio.Codecs", "HPD.Audio.Codecs.G711", "HPD.Audio.Primitives", "HPD.Audio.Resampling", "HPD.Audio.Rtp", "HPD.Media.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.RtpTransport", "HPD.Media.Sdp", "HPD.Media.Transport"],
+            ["HPD.Calls.Sip"] = ["HPD.Calls", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Calls.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.RtpTransport", "HPD.Media.Sdes", "HPD.Media.Sdp", "HPD.Media.Sip", "HPD.Media.Srtp", "HPD.Media.Transport"],
+            // LiveKit calls: rooms and calls on the room client, audio pipelines on its transceivers; codecs and DTLS come through options.
+            ["HPD.Calls.LiveKit"] = ["HPD.Calls", "HPD.Audio.Codecs", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Calls.Rtp", "HPD.Media.LiveKit", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.RtpTransport", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
             // Detectors: voice activity reads frames through the primitives and the resampler; the end-of-turn contract stands
             // alone; each model package adds ONNX Runtime on top of its base package only.
             ["HPD.Audio.VoiceActivity"] = ["HPD.Audio.Primitives", "HPD.Audio.Resampling"],
             ["HPD.Audio.VoiceActivity.Silero"] = ["HPD.Audio.VoiceActivity"],
             ["HPD.Audio.TurnDetection"] = [],
             ["HPD.Audio.TurnDetection.SmartTurn"] = ["HPD.Audio.TurnDetection"],
-            ["HPD.Calls.WebRTC"] = ["HPD.Calls", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
+            ["HPD.Calls.WebRTC"] = ["HPD.Calls", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Calls.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.RtpTransport", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
             ["HPD.RealtimeMedia"] = ["HPD.Audio.Bridging", "HPD.Calls.Carriers", "HPD.Calls.Carriers.Twilio", "HPD.Audio.Codecs.Opus", "HPD.Audio.Codecs.Opus.Native", "HPD.Calls.LiveKit", "HPD.Calls.Sip", "HPD.Calls.WebRTC", "HPD.Media.Dtls.BouncyCastle"],
             ["HPD.Audio.Codecs.Opus.Native"] = [],
             ["HPD.RealtimeMedia.Hosting"] = ["HPD.Calls", "HPD.Calls.LiveKit", "HPD.Calls.Sip", "HPD.RealtimeMedia"],
@@ -51,13 +54,13 @@ public sealed class RealtimeMediaDependencyDagTests
             // The media-neutral RTP transport: senders, receivers, pacer, RTCP, keying and latching over one datagram path. Negotiated
             // parameters arrive as typed values and keys as packet protector factories, so it references no SDP, WebRTC or audio project.
             ["HPD.Media.RtpTransport"] = ["HPD.Buffers", "HPD.Media.Diagnostics", "HPD.Media.Rtcp", "HPD.Media.Rtcp.Feedback", "HPD.Media.Rtp", "HPD.Media.Rtp.Repair", "HPD.Media.Srtp", "HPD.Media.Transport"],
-            // The bundled peer connection resends NACKed packets with the feedback parser and repair requests, and runs data
-            // channels on the SCTP association (T-S9 N2).
-            ["HPD.Media.WebRTC"] = ["HPD.Media.Rtcp", "HPD.Media.Rtcp.Feedback", "HPD.Media.Rtp", "HPD.Media.Rtp.Repair", "HPD.Media.Sctp", "HPD.Media.Sdp", "HPD.Media.Stun", "HPD.Media.Transport"],
+            // The bundled peer connection runs its media on one RTP transport (senders, receivers, NACK, RTCP) and its data channels
+            // on the SCTP association.
+            ["HPD.Media.WebRTC"] = ["HPD.Media.RtpTransport", "HPD.Media.Sctp", "HPD.Media.Sdp", "HPD.Media.Stun", "HPD.Media.Transport"],
             // SCTP over DTLS application data: it knows only the secure transport contract.
             ["HPD.Media.Sctp"] = ["HPD.Media.Transport"],
             // The LiveKit room client: the signal connection and room engine drive the bundled peer connection; no audio types.
-            ["HPD.Media.LiveKit"] = ["HPD.Media.Sdp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
+            ["HPD.Media.LiveKit"] = ["HPD.Media.RtpTransport", "HPD.Media.Sdp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
             ["HPD.Media.Stun"] = [],
             ["HPD.Media.Sip"] = ["HPD.Buffers", "HPD.Media.Diagnostics", "HPD.Media.Stun"],
             ["HPD.Media.Dtls.BouncyCastle"] = ["HPD.Media.Transport"],
@@ -89,6 +92,8 @@ public sealed class RealtimeMediaDependencyDagTests
         AssertNoTransitiveReference(projects, "HPD.Media.Sdes", name => name is "HPD.Media.Srtp" or "HPD.Media.WebRTC" || (name.StartsWith("HPD.Audio.", StringComparison.Ordinal) || name.StartsWith("HPD.Calls", StringComparison.Ordinal)));
         AssertNoTransitiveReference(projects, "HPD.Media.Srtp", name => name is "HPD.Media.WebRTC" or "HPD.Media.Sdp" or "HPD.Media.Rtp" || (name.StartsWith("HPD.Audio.", StringComparison.Ordinal) || name.StartsWith("HPD.Calls", StringComparison.Ordinal)));
         AssertNoTransitiveReference(projects, "HPD.Media.WebRTC", name => name is "HPD.Audio.Codecs.Opus" or "HPD.Media.Rtp.Audio" or "HPD.Events");
+        // The peer connection knows no audio or call project: codecs come through its options as capabilities.
+        AssertNoTransitiveReference(projects, "HPD.Media.WebRTC", name => name.StartsWith("HPD.Audio.", StringComparison.Ordinal) || name.StartsWith("HPD.Calls", StringComparison.Ordinal));
         // The RTP transport reaches no SDP, WebRTC, audio, call, Opus, DTLS or SCTP project (design section 9).
         AssertNoTransitiveReference(projects, "HPD.Media.RtpTransport", name =>
             name is "HPD.Media.Sdp" or "HPD.Media.WebRTC" or "HPD.Media.Sctp" ||
@@ -107,7 +112,7 @@ public sealed class RealtimeMediaDependencyDagTests
         AssertNoTransitiveReference(projects, "HPD.Audio.Codecs.Opus", name => name.StartsWith("HPD.Media.", StringComparison.Ordinal));
         AssertNoTransitiveReference(projects, "HPD.Audio.Resampling", name => name is not ("HPD.Audio.Primitives" or "HPD.Buffers"));
         AssertNoTransitiveReference(projects, "HPD.Calls", name => name.StartsWith("HPD.Media.", StringComparison.Ordinal) || name.StartsWith("HPD.Audio.Codecs", StringComparison.Ordinal));
-        AssertNoTransitiveReference(projects, "HPD.Calls.Carriers", name => (name.StartsWith("HPD.Media.", StringComparison.Ordinal) && name != "HPD.Media.Diagnostics") || name.StartsWith("HPD.Audio.Codecs.Opus", StringComparison.Ordinal) || name.StartsWith("HPD.Calls.Carriers.", StringComparison.Ordinal) || name is "HPD.Audio.Rtp" or "HPD.Calls.WebRTC" or "HPD.Audio.Bridging");
+        AssertNoTransitiveReference(projects, "HPD.Calls.Carriers", name => (name.StartsWith("HPD.Media.", StringComparison.Ordinal) && name != "HPD.Media.Diagnostics") || name.StartsWith("HPD.Audio.Codecs.Opus", StringComparison.Ordinal) || name.StartsWith("HPD.Calls.Carriers.", StringComparison.Ordinal) || name is "HPD.Audio.Rtp" or "HPD.Calls.Rtp" or "HPD.Calls.WebRTC" or "HPD.Audio.Bridging");
         HashSet<string> carrierClosure = [.. GetTransitiveRealtimeReferences(projects, "HPD.Calls.Carriers"), "HPD.Calls.Carriers"];
         foreach (string provider in projects.Keys.Where(name => name.StartsWith("HPD.Calls.Carriers.", StringComparison.Ordinal)))
         {
@@ -115,8 +120,13 @@ public sealed class RealtimeMediaDependencyDagTests
             AssertNoTransitiveReference(projects, provider, name => !carrierClosure.Contains(name));
         }
 
-        AssertNoTransitiveReference(projects, "HPD.Audio.Bridging", name => name.StartsWith("HPD.Media.", StringComparison.Ordinal) || name.StartsWith("HPD.Audio.Codecs", StringComparison.Ordinal) || name.StartsWith("HPD.Calls.Carriers", StringComparison.Ordinal) || name is "HPD.Audio.Rtp" or "HPD.Calls.WebRTC");
-        AssertNoTransitiveReference(projects, "HPD.Audio.Rtp", name => name is "HPD.Media.WebRTC" or "HPD.Media.Dtls.BouncyCastle" or "HPD.Audio.Codecs.Opus");
+        AssertNoTransitiveReference(projects, "HPD.Audio.Bridging", name => name.StartsWith("HPD.Media.", StringComparison.Ordinal) || name.StartsWith("HPD.Audio.Codecs", StringComparison.Ordinal) || name.StartsWith("HPD.Calls.Carriers", StringComparison.Ordinal) || name is "HPD.Audio.Rtp" or "HPD.Calls.Rtp" or "HPD.Calls.WebRTC");
+        AssertNoTransitiveReference(projects, "HPD.Audio.Rtp", name => name is "HPD.Media.WebRTC" or "HPD.Media.Dtls.BouncyCastle" or "HPD.Audio.Codecs.Opus" or "HPD.Media.Sctp" || name.StartsWith("HPD.Calls.", StringComparison.Ordinal));
+        // The RTP call stands on the audio pipeline and the transport: no WebRTC, SIP, LiveKit, carrier, Opus or DTLS project.
+        AssertNoTransitiveReference(projects, "HPD.Calls.Rtp", name =>
+            name is "HPD.Media.WebRTC" or "HPD.Media.Dtls.BouncyCastle" or "HPD.Audio.Codecs.Opus" or "HPD.Media.Sip" or "HPD.Media.LiveKit" or "HPD.Media.Sctp" ||
+            name.StartsWith("HPD.Calls.", StringComparison.Ordinal) && name != "HPD.Calls.Rtp" ||
+            name.StartsWith("HPD.RealtimeMedia", StringComparison.Ordinal));
         AssertNoTransitiveReference(projects, "HPD.Calls.Sip", name => name is "HPD.Media.WebRTC" or "HPD.Media.Dtls.BouncyCastle" or "HPD.Audio.Codecs.Opus" or "HPD.Calls.WebRTC" || name.StartsWith("HPD.Calls.Carriers", StringComparison.Ordinal));
         AssertNoTransitiveReference(projects, "HPD.Calls.WebRTC", name => name is "HPD.Audio.Codecs.Opus" or "HPD.Events");
         AssertNoTransitiveReference(projects, "HPD.Calls.WebRTC", name => name is "HPD.Media.Dtls.BouncyCastle");
@@ -133,13 +143,31 @@ public sealed class RealtimeMediaDependencyDagTests
         AssertNoTransitiveReference(projects, "HPD.Audio.TurnDetection.SmartTurn", name => name != "HPD.Audio.TurnDetection");
         // LiveKit protocol support has no audio types; codecs come from the audio layer above it.
         AssertNoTransitiveReference(projects, "HPD.Media.LiveKit", name => (name.StartsWith("HPD.Audio.", StringComparison.Ordinal) || name.StartsWith("HPD.Calls", StringComparison.Ordinal)) || name.Contains("Opus", StringComparison.Ordinal));
-        // DTLS and SRTP come through the peer connection's options, so the room client carries no TLS or SRTP implementation.
-        AssertNoTransitiveReference(projects, "HPD.Media.LiveKit", name => name is "HPD.Media.Dtls.BouncyCastle" or "HPD.Media.Srtp");
+        // DTLS comes through the peer connection's options, so the room client carries no TLS implementation. The SRTP engine is the
+        // RTP transport's (its keying creates the protectors), so the room client reaches it through the transport.
+        AssertNoTransitiveReference(projects, "HPD.Media.LiveKit", name => name is "HPD.Media.Dtls.BouncyCastle");
         // LiveKit calls get Opus and DTLS through their options, as WebRTC calls do, and need no web server: a LiveKit client is
         // outbound only, so it runs in a worker service.
         AssertNoTransitiveReference(projects, "HPD.Calls.LiveKit", name =>
             name.Contains("Opus", StringComparison.Ordinal) ||
             name is "HPD.Media.Dtls.BouncyCastle" or "HPD.RealtimeMedia" or "HPD.RealtimeMedia.Hosting" or "HPD.RealtimeMedia.AspNetCore" or "HPD.Calls.WebRTC" or "HPD.Calls.Sip");
+    }
+
+    [Fact]
+    public void MediaTransport_DeclaresNoRtpType()
+    {
+        // The datagram transport contract is protocol-neutral: no public type of HPD.Media.Transport carries an RTP name. A source scan
+        // pins it without reflection.
+        string root = Path.Combine(FindSourceRoot().FullName, "HPD-Media.Transport");
+        var declaration = new System.Text.RegularExpressions.Regex(
+            @"^\s*(?:public|internal)\s+(?:(?:sealed|static|abstract|readonly|partial|ref|unsafe)\s+)*(?:class|struct|interface|enum|record(?:\s+struct)?)\s+(?<name>\w*Rtp\w*)",
+            System.Text.RegularExpressions.RegexOptions.Multiline);
+        string[] found = [.. Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
+                           !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .SelectMany(path => declaration.Matches(File.ReadAllText(path)).Select(match => $"{Path.GetFileName(path)}: {match.Groups["name"].Value}"))];
+
+        Assert.Empty(found);
     }
 
     [Fact]

@@ -19,6 +19,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Text.Json;
+using HPD.Calls.Rtp;
 using HPD.Calls;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
@@ -242,7 +243,7 @@ internal sealed class Probe
         }
 
         result["canSendDtmf"] = call.Dtmf.CanSend;
-        result["sendTelephoneEvent"] = call.Session?.MediaMap.SendTelephoneEvent is { } format ? $"{format.PayloadType} telephone-event/{format.ClockRate}" : null;
+        result["sendTelephoneEvent"] = call.Pipeline?.MediaMap.SendTelephoneEvent is { } format ? $"{format.PayloadType} telephone-event/{format.ClockRate}" : null;
         long droppedBefore = call.Audio.Statistics.DroppedPackets;
         var started = System.Diagnostics.Stopwatch.StartNew();
         try
@@ -276,17 +277,17 @@ internal sealed class Probe
                 status["receivedRtpPackets"] = audio.ReceivedPackets;
                 status["droppedRtpPackets"] = audio.DroppedPackets;
                 status["roundTripMs"] = statistics.RoundTripTime is { } rtt ? Math.Round(rtt.TotalMilliseconds, 1) : null;
-                status["browserReportLost"] = call.Session?.RemoteReceptionReport?.CumulativePacketsLost;
-                status["browserReportJitter"] = call.Session?.RemoteReceptionReport?.InterarrivalJitter;
+                status["browserReportLost"] = call.Pipeline?.RemoteReceptionReport?.CumulativePacketsLost;
+                status["browserReportJitter"] = call.Pipeline?.RemoteReceptionReport?.InterarrivalJitter;
                 if (call.PeerConnection.Handshake is { } dtls)
                 {
                     status["srtpProfile"] = dtls.NegotiatedSrtpProfile.ToString();
                     status["dtlsRole"] = dtls.LocalRole.ToString();
                 }
 
-                if (call.Session is { } session)
+                if (call.Pipeline is { } session && call.Transport is { } transport)
                 {
-                    status["iceRemote"] = session.Path.RemoteEndPoint.ToString();
+                    status["iceRemote"] = transport.Path.RemoteEndPoint.ToString();
                     status["mediaMapVersion"] = session.MediaMap.Version;
                 }
             }
@@ -485,7 +486,7 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
             status["sipEnd"] = sip?.End?.ToString();
             status["sipSetupMs"] = sipSetup is { } setup ? Math.Round(setup.TotalMilliseconds) : null;
             status["sipEndedBy"] = sip?.Termination?.EndedBy.ToString();
-            status["sipSendPayloadType"] = sip?.Session?.MediaMap.PrimarySendPayloadType;
+            status["sipSendPayloadType"] = sip?.Pipeline?.MediaMap.PrimarySendPayloadType;
             if (bridge is { } running)
             {
                 AudioBridgeStatistics statistics = running.Statistics;

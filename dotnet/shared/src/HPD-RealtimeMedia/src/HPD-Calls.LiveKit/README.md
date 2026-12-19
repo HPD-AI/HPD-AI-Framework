@@ -62,7 +62,7 @@ sealed class Agent : ICallHandler
 ## Who Hears What
 
 Each call publishes its own Opus track (48 kHz, 20 ms, in-band FEC, DTX as the server's answer allows) named
-`hpd:{identity}`, with its own RTP session: `Audio.ClearAsync` clears only that call, `Audio.Playback` reports what was
+`hpd:{identity}`, with its own audio pipeline: `Audio.ClearAsync` clears only that call, `Audio.Playback` reports what was
 sent, and every packet carries its RFC 6464 audio level for the server's active speaker detection.
 
 | `TrackVisibility` | Who may subscribe to a call's track |

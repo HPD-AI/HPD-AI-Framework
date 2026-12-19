@@ -202,6 +202,7 @@ jobs:
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.LiveKit/HPD-Media.LiveKit.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Dtls.BouncyCastle/HPD-Media.Dtls.BouncyCastle.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Rtp/HPD-Audio.Rtp.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Calls.Rtp/HPD-Calls.Rtp.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Calls.Sip/HPD-Calls.Sip.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Calls.WebRTC/HPD-Calls.WebRTC.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Calls.LiveKit/HPD-Calls.LiveKit.csproj"

@@ -81,7 +81,7 @@ public readonly record struct RtpTelephoneEventFormat(byte PayloadType, int Cloc
 /// </para>
 /// <para>The map is immutable and safe to share between threads.</para>
 /// </remarks>
-public sealed class RtpAudioMediaMap
+public sealed partial class RtpAudioMediaMap
 {
     private const int PayloadTypeCount = 128;
 

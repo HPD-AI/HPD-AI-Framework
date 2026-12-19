@@ -1,5 +1,8 @@
 #nullable enable
 
+using HPD.Media.TestSupport;
+using HPD.Media.RtpTransport;
+using HPD.Calls.Rtp;
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
@@ -447,7 +450,7 @@ public sealed class WebRtcCallRouteTests
         Assert.Single(logs.WithId(5055));
 
         CapturedLog started = Assert.Single(logs.WithId(5200));
-        Assert.Equal("HPD.Audio.Rtp.RtpAudioSession", started.Category);
+        Assert.Equal("HPD.Audio.Rtp.AudioPipeline", started.Category);
         Assert.Equal(response.PcId, started.Scope("CallId"));
         Assert.Equal("webrtc", started.Scope("Route"));
         CapturedLog stopped = Assert.Single(logs.WithId(5202));

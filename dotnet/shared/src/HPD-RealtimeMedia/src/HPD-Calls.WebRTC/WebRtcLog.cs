@@ -12,14 +12,15 @@ namespace HPD.Calls.WebRTC;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Event ids.</b> WebRTC owns the event id range 5000-5199 and RTP the range 5200-5399; no other package uses them:
+/// <b>Event ids.</b> WebRTC owns the event id range 5000-5199, the audio pipeline 5200-5399, and the RTP transport 5800-5899; no other package uses them:
 /// </para>
 /// <list type="table">
 /// <listheader><term>Ids</term><description>Area</description></listheader>
 /// <item><term>5000-5049</term><description>The signaling endpoint (<see cref="WebRtcCallEndpoint"/>).</description></item>
 /// <item><term>5050-5149</term><description>WebRTC calls (<see cref="WebRtcCall"/>).</description></item>
 /// <item><term>5150-5199</term><description>ICE candidate gathering (<c>HPD.Media.WebRTC.FullIceDatagramPathFactory</c>).</description></item>
-/// <item><term>5200-5399</term><description>RTP audio sessions (<c>HPD.Audio.Rtp.RtpAudioSession</c>).</description></item>
+/// <item><term>5200-5399</term><description>Audio pipelines (<c>HPD.Audio.Rtp.AudioPipeline</c>).</description></item>
+/// <item><term>5800-5899</term><description>RTP transports (<c>HPD.Media.RtpTransport.*</c>).</description></item>
 /// </list>
 /// <para>
 /// <b>Levels.</b> Information reports a call restarted by its client and the endpoint stopping; Warning reports a failed

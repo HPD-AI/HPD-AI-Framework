@@ -10,7 +10,7 @@ HPD.Audio.Codecs.Tests.Allocation
 HPD.Audio.Codecs.Opus.Tests
 HPD.Audio.Resampling.Tests            AudioResampler response, streaming, and the adapters
 HPD.Audio.Pump.Tests.Allocation
-HPD.Audio.Rtp.Tests.Pipeline          RtpAudioSession, the RTP audio pumps, RTCP
+HPD.Audio.Rtp.Tests.Pipeline          AudioPipeline, the RTP audio pumps, RtpCall
 HPD.Calls.Carriers.Tests              CarrierCall, CarrierCallEndpoint, stream tokens, marks
 HPD.Calls.Carriers.Twilio.Tests       TwilioCarrier, Twilio Media Streams, dialing, the Twilio conformance fixtures
 HPD.Audio.Bridging.Tests              AudioBridge, ChannelMixingAudioSink

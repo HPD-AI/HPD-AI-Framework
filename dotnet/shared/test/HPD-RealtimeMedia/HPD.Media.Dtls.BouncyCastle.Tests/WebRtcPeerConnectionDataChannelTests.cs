@@ -1,5 +1,8 @@
 #nullable enable
 
+using HPD.Media.TestSupport;
+using HPD.Media.RtpTransport;
+using HPD.Calls.Rtp;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
@@ -27,7 +30,7 @@ public sealed partial class WebRtcPeerConnectionTests
     private static readonly DataChannelOptions Reliable = new() { Id = 100, Label = "_reliable" };
     private static readonly DataChannelOptions Lossy = new() { Id = 101, Label = "_lossy", Ordered = false, MaxRetransmits = 0 };
 
-    private static WebRtcPeerConnectionOptions DataOptions(SdpMediaOfferOptions? audio = null) =>
+    private static WebRtcPeerConnectionOptions DataOptions(IReadOnlyList<RtpCodecCapability>? audio = null) =>
         Options(audio) with { EnableDataChannelSection = true };
 
     [OpusFact]
@@ -36,7 +39,7 @@ public sealed partial class WebRtcPeerConnectionTests
         var logs = new CapturingLoggerFactory(LogLevel.Debug);
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(DataOptions() with { LoggerFactory = logs });
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(DataOptions());
-        WebRtcTransceiver offeredAudio = offerer.AddTransceiver();
+        WebRtcTransceiver offeredAudio = Add(offerer);
         Task<DataChannel>[] opening =
         [
             offerer.OpenDataChannelAsync(Reliable).AsTask(),
@@ -60,8 +63,8 @@ public sealed partial class WebRtcPeerConnectionTests
         IAudioCodecFactory codecs = RtpAudioCodec.Combine(RealtimeMediaDefaults.Codecs);
         var heardByAnswerer = new PcmCapture();
         var heardByOfferer = new PcmCapture();
-        await using RtpAudioSession offererSession = await StartSessionAsync(offeredAudio, codecs, heardByOfferer);
-        await using RtpAudioSession answererSession = await StartSessionAsync(answeredAudio, codecs, heardByAnswerer);
+        await using AudioPipeline offererSession = StartPipeline(offeredAudio, codecs, heardByOfferer);
+        await using AudioPipeline answererSession = StartPipeline(answeredAudio, codecs, heardByAnswerer);
 
         Task tones = Task.WhenAll(
             StreamToneAsync(offererSession.OutboundAudio!, 440, 100),
@@ -96,7 +99,7 @@ public sealed partial class WebRtcPeerConnectionTests
         double atOfferer = Snr(heardByOfferer.Samples(), 660);
         output.WriteLine($"audio with data: {atAnswerer:F1} dB / {atOfferer:F1} dB; SCTP retransmissions {offerer.Sctp.RetransmittedChunks}/{answerer.Sctp!.RetransmittedChunks}");
         Assert.True(atAnswerer >= 30 && atOfferer >= 30, $"{atAnswerer:F1} dB / {atOfferer:F1} dB");
-        Assert.Equal(0, offerer.RejectedSrtpPackets + answerer.RejectedSrtpPackets);
+        Assert.Equal(0, offerer.Transport.Statistics.RejectedSrtpPackets + answerer.Transport.Statistics.RejectedSrtpPackets);
     }
 
     [Fact]
@@ -104,7 +107,7 @@ public sealed partial class WebRtcPeerConnectionTests
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(DataOptions(PcmuOnly) with { IceTcp = IceTcpPolicy.Enabled });
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(DataOptions(PcmuOnly));
-        _ = offerer.AddTransceiver();
+        _ = Add(offerer);
         await Task.WhenAll(offerer.WaitForGatheringCompleteAsync(), answerer.WaitForGatheringCompleteAsync()).WaitAsync(Timeout);
         IPEndPoint answererUdp = answerer.LocalCandidates.Single(c => c.CandidateType == IceCandidateType.Host && !c.IsTcp).EndPoint!;
         await using var bridge = new TcpToUdpBridge(answererUdp);
@@ -143,7 +146,7 @@ public sealed partial class WebRtcPeerConnectionTests
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(DataOptions(PcmuOnly));
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(DataOptions(PcmuOnly));
-        _ = offerer.AddTransceiver();
+        _ = Add(offerer);
         Task<DataChannel> offererChannel = offerer.OpenDataChannelAsync(Reliable).AsTask();
         Task<DataChannel> answererChannel = answerer.OpenDataChannelAsync(Reliable).AsTask();
         await NegotiateAsync(offerer, answerer);
@@ -180,7 +183,7 @@ public sealed partial class WebRtcPeerConnectionTests
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(DataOptions(PcmuOnly) with { MaxMessageSize = 65536 });
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(DataOptions(PcmuOnly) with { MaxMessageSize = 65536 });
-        _ = offerer.AddTransceiver();
+        _ = Add(offerer);
         Task<DataChannel> offererChannel = offerer.OpenDataChannelAsync(Reliable).AsTask();
         Task<DataChannel> answererChannel = answerer.OpenDataChannelAsync(Reliable).AsTask();
         await NegotiateAsync(offerer, answerer);
@@ -220,7 +223,7 @@ public sealed partial class WebRtcPeerConnectionTests
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(DataOptions(PcmuOnly) with { MaxMessageSize = 1000 });
         WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(DataOptions(PcmuOnly));
-        _ = offerer.AddTransceiver();
+        _ = Add(offerer);
         Task<DataChannel> offererChannel = offerer.OpenDataChannelAsync(Reliable).AsTask();
         Task<DataChannel> answererChannel = answerer.OpenDataChannelAsync(Reliable).AsTask();
         await NegotiateAsync(offerer, answerer);
@@ -241,7 +244,7 @@ public sealed partial class WebRtcPeerConnectionTests
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(DataOptions(PcmuOnly));
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        _ = offerer.AddTransceiver();
+        _ = Add(offerer);
         Assert.Null(answerer.Sctp);
         Assert.Throws<InvalidOperationException>(() => answerer.OpenDataChannelAsync(Reliable));
         (_, _, WebRtcSessionDescription answer) = await NegotiateAsync(offerer, answerer);
@@ -256,7 +259,7 @@ public sealed partial class WebRtcPeerConnectionTests
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        _ = offerer.AddTransceiver();
+        _ = Add(offerer);
         await Task.WhenAll(offerer.WaitForGatheringCompleteAsync(), answerer.WaitForGatheringCompleteAsync()).WaitAsync(Timeout);
         IPEndPoint answererUdp = answerer.LocalCandidates.Single(c => c.CandidateType == IceCandidateType.Host && !c.IsTcp).EndPoint!;
         await using var gate = new UdpGate(answererUdp);

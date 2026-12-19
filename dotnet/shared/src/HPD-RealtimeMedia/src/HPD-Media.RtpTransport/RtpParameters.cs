@@ -269,6 +269,10 @@ public sealed record RtpTransportParameters
 /// Maps wall-clock time to the RTP timestamp of a sender, so an RTCP sender report's NTP and RTP timestamps correspond to
 /// the same instant (RFC 3550 section 6.4.1). The audio pipeline supplies it from its send schedule.
 /// </summary>
+/// <remarks>
+/// The transport asks from its RTCP timer, outside every lock of the sender, so an implementation may take the lock it holds
+/// while it sends through the sender.
+/// </remarks>
 public interface IRtpSenderClock
 {
     /// <summary>Gets the RTP timestamp that corresponds to the wall-clock instant <paramref name="at"/>.</summary>
@@ -276,4 +280,18 @@ public interface IRtpSenderClock
     /// <param name="rtpTimestamp">The RTP timestamp, in the clock of the sender's codec.</param>
     /// <returns>False when the sender has no timeline yet; the transport then extrapolates from the last packet sent.</returns>
     bool TryGetRtpTimestamp(DateTimeOffset at, out uint rtpTimestamp);
+}
+
+/// <summary>
+/// Hears that a sender is about to stop sending, so its owner can finish what is in flight while the sender still accepts
+/// packets, such as the end packets of a telephone event (RFC 4733 section 2.5.1.4).
+/// </summary>
+/// <remarks>
+/// <see cref="RtpTransport.Apply"/> calls it synchronously, before the new state is applied and outside every lock of the
+/// sender, so an implementation may send through the sender from inside the call.
+/// </remarks>
+public interface IRtpSenderObserver
+{
+    /// <summary>Called when the sender is sending and the next <see cref="RtpTransport.Apply"/> stops it (no send direction, or no codec).</summary>
+    void SendingStopping();
 }

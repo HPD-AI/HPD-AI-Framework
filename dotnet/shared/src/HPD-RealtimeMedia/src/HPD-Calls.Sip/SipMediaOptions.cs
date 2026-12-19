@@ -2,6 +2,8 @@
 
 using System.Net;
 using HPD.Audio.Rtp;
+using HPD.Calls.Rtp;
+using HPD.Media.RtpTransport;
 using HPD.Media.Rtp;
 using HPD.Media.Sdes;
 
@@ -155,7 +157,7 @@ public sealed record SipMediaOptions
     /// Gets how outbound audio is paced, or null to send each frame as it is written. On by default: audio written
     /// faster than real time goes out one packet time apart.
     /// </summary>
-    public RtpPacingOptions? Pacing { get; init; } = new();
+    public AudioSendScheduling? Scheduling { get; init; } = new();
 
     /// <summary>Gets the mean RTCP report interval. The default is 5 s.</summary>
     public TimeSpan RtcpInterval { get; init; } = TimeSpan.FromSeconds(5);
@@ -276,9 +278,9 @@ public sealed record SipMediaOptions
             throw new ArgumentOutOfRangeException("options.Dtmf.Mode", Dtmf.Mode, "The DTMF mode is not defined.");
         }
 
-        if (Pacing is { } pacing && pacing.MaxQueuedDuration <= TimeSpan.Zero)
+        if (Scheduling is { } scheduling && scheduling.MaxQueuedDuration <= TimeSpan.Zero)
         {
-            throw new ArgumentOutOfRangeException("options.Pacing.MaxQueuedDuration", pacing.MaxQueuedDuration, "The queued duration must be positive.");
+            throw new ArgumentOutOfRangeException("options.Scheduling.MaxQueuedDuration", scheduling.MaxQueuedDuration, "The queued duration must be positive.");
         }
 
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(RtcpInterval, TimeSpan.Zero, "options.RtcpInterval");

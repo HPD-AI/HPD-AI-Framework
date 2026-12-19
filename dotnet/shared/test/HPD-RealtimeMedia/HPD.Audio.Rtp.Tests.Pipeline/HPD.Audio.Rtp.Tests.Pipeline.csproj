@@ -24,6 +24,14 @@
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Rtp\HPD-Audio.Rtp.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Calls.WebRTC\HPD-Calls.WebRTC.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Rtp\HPD-Media.Rtp.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Calls.Rtp\HPD-Calls.Rtp.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.RtpTransport\HPD-Media.RtpTransport.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Rtp.Audio\HPD-Media.Rtp.Audio.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Shared/MediaSession.cs" Link="Shared/MediaSession.cs" />
+    <Compile Include="../Shared/ManualTimeProvider.cs" Link="Shared/ManualTimeProvider.cs" />
   </ItemGroup>
 
 </Project>

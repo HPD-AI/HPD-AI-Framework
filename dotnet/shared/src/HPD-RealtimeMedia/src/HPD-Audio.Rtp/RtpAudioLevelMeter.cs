@@ -2,7 +2,7 @@
 
 using System.Buffers.Binary;
 using HPD.Audio.Primitives;
-using HPD.Media.Transport;
+using HPD.Media.RtpTransport;
 
 namespace HPD.Audio.Rtp;
 

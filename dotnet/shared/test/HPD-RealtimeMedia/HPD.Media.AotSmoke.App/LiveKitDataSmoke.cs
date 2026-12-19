@@ -4,6 +4,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using HPD.Media.RtpTransport;
 using HPD.Media.Dtls.BouncyCastle;
 using HPD.Media.LiveKit;
 using HPD.Media.LiveKit.Protocol;
@@ -87,13 +88,9 @@ internal static class LiveKitDataSmoke
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Srtp = new SmokeSrtp(),
         FormatRules = AudioSdpFormatRules.Default,
-        Audio = new SdpMediaOfferOptions
+        Codecs = new RtpCodecCapabilities
         {
-            Kind = SdpMediaKind.Audio,
-            Formats = new[]
-            {
-                new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 } }
-            }
+            Audio = [new RtpCodecCapability { Kind = RtpMediaKind.Audio, MimeType = "audio/opus", ClockRate = 48000, Channels = 2, PayloadType = 111 }]
         },
         BindAddress = IPAddress.Loopback,
         EnableDataChannelSection = data
@@ -218,7 +215,7 @@ internal static class LiveKitDataSmoke
 
     private sealed class SmokeSrtp : IWebRtcPacketProtectorFactoryProvider
     {
-        public IPacketProtectorFactory Create(SrtpProtectionMaterial material) =>
+        public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize) =>
             new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
     }
 }

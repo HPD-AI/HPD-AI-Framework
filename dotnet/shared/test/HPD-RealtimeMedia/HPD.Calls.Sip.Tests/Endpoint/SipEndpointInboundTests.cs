@@ -1,5 +1,7 @@
 #nullable enable
 
+using HPD.Media.RtpTransport;
+using HPD.Calls.Rtp;
 using HPD.Calls;
 using HPD.Calls.Sip.Tests.Calls;
 using HPD.Media.Sip;
@@ -365,9 +367,9 @@ public sealed class SipEndpointInboundTests
         await using EndpointNode callee = await EndpointNode.StartAsync("callee", configure: o => o with
         {
             Trunks = [LoopbackInbound()],
-            Calls = SipMediaDefaults with { Codecs = [HPD.Audio.Rtp.RtpAudioCodec.Pcmu()] }
+            Calls = SipMediaDefaults with { Codecs = [HPD.Calls.Rtp.RtpAudioCodec.Pcmu()] }
         });
-        SipTrunk alawOnly = callee.TrunkTo() with { Media = SipMediaDefaults with { Codecs = [HPD.Audio.Rtp.RtpAudioCodec.Pcma()] } };
+        SipTrunk alawOnly = callee.TrunkTo() with { Media = SipMediaDefaults with { Codecs = [HPD.Calls.Rtp.RtpAudioCodec.Pcma()] } };
         await using EndpointNode caller = await EndpointNode.StartAsync("caller", configure: o => o with { Trunks = [alawOnly] });
 
         SipCall outgoing = await caller.Endpoint.PlaceCallAsync(Dial("+15552220000"));

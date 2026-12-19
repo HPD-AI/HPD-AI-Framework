@@ -1,49 +1,56 @@
 # HPD-Audio.Rtp
 
-RTP audio sessions for HPD realtime media: `RtpAudioSession` runs audio over any datagram path,
-with pluggable keying (`IRtpKeying`), RTCP reports, and the inbound and outbound audio pumps.
-Call kinds build on it; `RtpCall` is their shared base. A call's audio endpoints outlive its
-sessions: a replacement session re-attaches to the same endpoints, and one that decodes or encodes at
-another rate or channel count (a codec switch from 16 kHz to 8 kHz, or stereo Opus on a mono call) is
-converted at the call's edge: resampled, and mixed between mono and stereo (stereo is averaged to mono,
-mono is copied to both channels, with `HPD-Audio.Primitives`' `ChannelMixingAudioSink`), so the endpoint
-format never changes during a call.
+The audio pipeline of HPD realtime media. `AudioPipeline` runs one RTP audio stream on the `RtpSender` and the `RtpReceiver`s
+of an `RtpTransport` (`HPD-Media.RtpTransport`): the transport owns the path, keying, SSRCs, sequence numbers, RTCP, NACK
+and scheduling; the pipeline owns what is audio: decoders, the jitter buffer, concealment, comfort noise, DTMF, idle fill, packet-time
+regrouping, and the send schedule. `RtpAudioMediaMap` is the audio view of a negotiation.
 
-`RtpAudioSessionOptions.JitterBuffer` buffers inbound packets and plays them out on a 10 ms loop,
-recovering lost packets from forward error correction or concealing them; it is off by default.
-`RtpAudioSessionOptions.Pacing` (`RtpPacingOptions`) sends outbound frames written ahead of real
-time one frame duration apart, with backpressure, talkspurt markers, and an `IClearableAudioSink`
-that drops the queue; it is off by default on a session and on by default for calls
-(`RtpCallOptions.Pacing`).
+```csharp
+RtpTransport transport = RtpTransport.Create(new RtpTransportOptions { Path = path, Keying = RtpKeying.None });
+RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio });
+RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
+transport.Apply(map.CreateTransportParameters(sender, receiver));
+AudioPipeline pipeline = AudioPipeline.Start(new AudioPipelineOptions
+{
+    Sender = sender,
+    Receivers = [receiver],
+    MediaMap = map,
+    Codecs = codecs
+});
+// read pipeline.InboundAudio, write pipeline.OutboundAudio
+```
 
-`RtpAudioMediaMap` is built from both SDP sections: inbound audio is decoded with the local
-section's payload types plus the remote's numbers for the same codecs, outbound audio is sent with
-the remote's. Inbound packets are unprotected once per remote SSRC and then classified: RFC 4733
-telephone events go to `RtpAudioSessionOptions.TelephoneEventReceived`, RFC 3389 comfort noise
-fills transmission gaps, a codec switch on one SSRC swaps decoders, and unknown payload types are
-counted and dropped, all without interrupting the audio stream.
+`AudioPipeline.Start` is synchronous and returns at once; the pipeline reads each receiver in a loop and sends through its sender.
+It does not own the transport: dispose the pipeline first, then the transport. A call kind builds one pipeline per negotiated
+audio section; `HPD-Calls.Rtp` holds the shared call base.
 
-On a stream of a bundled transport (an `IRtpStreamPath`, such as a WebRTC peer connection's transceiver) the
-session runs with `RtpKeying.ProtectedByPath`: it sends and receives plaintext while the path's owner applies SRTP,
-and each audio packet carries its RFC 6464 level (`RtpAudioLevelMeter`, measured from the PCM before encoding) for
-the path's `ssrc-audio-level` extension.
+`AudioPipelineOptions.JitterBuffer` buffers inbound packets and plays them out on a 10 ms loop, recovering lost packets from
+forward error correction or concealing them; it is off by default. `AudioPipelineOptions.Scheduling` (`AudioSendScheduling`)
+sends outbound frames written ahead of real time one frame duration apart, with backpressure, talkspurt markers, and an
+`IClearableAudioSink` that drops the queue; it is off by default on a pipeline and on by default for calls.
 
-For SIP media the session also takes a separate RTCP path (`RtcpPath`, with a closing BYE),
-symmetric RTP latching (`RtpLatchingOptions`), a media timeout (`RtpInactivityOptions`, reported
-through `Alert`), new signaled remotes (`UpdateRemote`), and SDES rekeying (`UpdateKeyingAsync`).
+`RtpAudioMediaMap` is built from both SDP sections: inbound audio is decoded with the local section's payload types plus the
+remote's numbers for the same codecs, outbound audio is sent with the remote's. `CreateTransportParameters` turns it into what
+`RtpTransport.Apply` takes. Inbound packets reach the pipeline authenticated and classified by the transport; the pipeline
+routes them by payload type: RFC 4733 telephone events go to `AudioPipelineOptions.TelephoneEventReceived`, RFC 3389 comfort
+noise fills transmission gaps, and a codec switch on one SSRC swaps decoders, without interrupting the audio stream.
 
-Outbound audio is regrouped into packets of the negotiated packet time (`SendPacketTime`, else the
-remote `a=ptime`, clamped to `a=maxptime`, the codec, and the datagram size), and `IdleFill` keeps
-RTP flowing while the application is quiet (encoded silence, or RFC 3389 comfort noise when
-negotiated). `RtpAudioSession.SendDtmfAsync` sends DTMF as RFC 4733 events on the audio stream
-(start packet with the marker, growing durations, three end packets one packet time apart, long
-events in 0xFFFF segments), or as in-band tones on G.711 and L16 when no telephone-event is
-negotiated (`RtpDtmfOptions`); `RtpCall.SendDtmfAsync` uses it, and
-`CallOptions.Audio.DetectInBandDtmf` adds an in-band detector on the inbound audio.
+Each audio packet carries its RFC 6464 level (`RtpAudioLevelMeter`, measured from the PCM before encoding) when the sender's
+negotiated header extensions include `ssrc-audio-level`. Sender reports take their RTP timestamp from the pipeline's send
+schedule (`IRtpSenderClock`), so the NTP and RTP timestamps of a report name the same instant.
 
-`RtpAudioSessionOptions.LoggerFactory` logs the session's start and stop, keying failures, path and remote
-changes, renegotiated media, stream resynchronization after a sequence restart, and alerts under `HPD.Audio.Rtp.RtpAudioSession`, with event ids 5200-5399 and
-never per packet.
+A renegotiated map is applied with `UpdateMediaMap`; a new remote address restarts the inbound stream with `ResetInbound`
+(after `RtpTransport.UpdateRemote`). Apply the transport's parameters before the map when it begins to send, and after it when it
+stops sending, so a digit in progress ends through a sender that still sends.
+
+Outbound audio is regrouped into packets of the negotiated packet time (`SendPacketTime`, else the remote `a=ptime`, clamped
+to `a=maxptime`, the codec, and the sender's payload budget), and `IdleFill` keeps RTP flowing while the application is quiet
+(encoded silence, or RFC 3389 comfort noise when negotiated). `AudioPipeline.SendDtmfAsync` sends DTMF as RFC 4733 events on the
+audio stream (start packet with the marker, growing durations, three end packets one packet time apart, long events in 0xFFFF
+segments), or as in-band tones on G.711 and L16 when no telephone-event is negotiated (`RtpDtmfOptions`).
+
+`AudioPipelineOptions.LoggerFactory` logs the pipeline's start and stop, renegotiated media, and stream resynchronization after a
+sequence restart under `HPD.Audio.Rtp.AudioPipeline`, with event ids 5200-5399 and never per packet.
 
 ## Install
 

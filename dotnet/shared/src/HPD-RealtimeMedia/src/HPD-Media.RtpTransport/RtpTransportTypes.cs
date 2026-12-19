@@ -220,6 +220,12 @@ public readonly record struct RtpReceiverStatistics
 
     /// <summary>Gets the RTCP sender reports received from the receiver's remote SSRCs.</summary>
     public long SenderReportsReceived { get; init; }
+
+    /// <summary>
+    /// Gets the packets the network lost on the way to the receiver, as the sequence numbers of its remote streams show (RFC 3550
+    /// appendix A.3: packets expected less packets received), including the streams that ended. Zero until a stream is valid.
+    /// </summary>
+    public long PacketsLost { get; init; }
 }
 
 /// <summary>Statistics of one <see cref="RtpTransport"/>.</summary>

@@ -55,10 +55,10 @@ public sealed class LiveKitIceTcpInteropTests(LiveKitTcpServerFixture server, IT
 
         var heardByAlice = new PcmCapture();
         var heardByBob = new PcmCapture();
-        await using RtpAudioSession aliceSends = await InteropAudio.StartSessionAsync(aliceTrack.Transceiver, null);
-        await using RtpAudioSession bobSends = await InteropAudio.StartSessionAsync(bobTrack.Transceiver, null);
-        await using RtpAudioSession aliceHears = await InteropAudio.StartSessionAsync(bobAtAlice.Transceiver, heardByAlice);
-        await using RtpAudioSession bobHears = await InteropAudio.StartSessionAsync(aliceAtBob.Transceiver, heardByBob);
+        await using AudioPipeline aliceSends = InteropAudio.StartPipeline(aliceTrack.Transceiver, null);
+        await using AudioPipeline bobSends = InteropAudio.StartPipeline(bobTrack.Transceiver, null);
+        await using AudioPipeline aliceHears = InteropAudio.StartPipeline(bobAtAlice.Transceiver, heardByAlice);
+        await using AudioPipeline bobHears = InteropAudio.StartPipeline(aliceAtBob.Transceiver, heardByBob);
 
         await Task.WhenAll(
             InteropAudio.StreamToneAsync(aliceSends.OutboundAudio!, 600, ToneFrames),

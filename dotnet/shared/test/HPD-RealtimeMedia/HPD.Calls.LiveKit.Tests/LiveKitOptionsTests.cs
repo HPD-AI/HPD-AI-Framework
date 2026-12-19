@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Calls.Rtp;
 using HPD.Calls;
 using HPD.Audio.Rtp;
 using HPD.Media.LiveKit;
@@ -33,7 +34,7 @@ public sealed class LiveKitOptionsTests
         Assert.Equal(TimeSpan.FromHours(6), options.TokenTimeToLive);
         Assert.True(options.Calls.Dtx);
         Assert.False(options.Calls.TelephoneEvents);
-        Assert.NotNull(options.Calls.Pacing);
+        Assert.NotNull(options.Calls.Scheduling);
         RtpAudioCodec opus = Assert.Single(options.Calls.Codecs);
         Assert.Equal("opus", opus.RtpMap.EncodingName);
     }

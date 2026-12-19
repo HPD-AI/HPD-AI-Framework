@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Text.RegularExpressions;
+using HPD.Media.RtpTransport;
 using HPD.Media.LiveKit.Protocol;
 using HPD.Media.LiveKit.Tests.Fakes;
 using HPD.Media.Rtp;
@@ -160,11 +161,11 @@ public sealed class RoomConnectionTests
         // The SFU's send-only m-line carries the track; its packets come out of the mapped stream.
         await Task.WhenAll(harness.Room.WaitForMediaConnectedAsync(), harness.Sfu.WaitForConnectedAsync()).WaitAsync(RoomHarness.Timeout);
         WebRtcTransceiver sender = harness.Sfu.Transceivers.Single(t => t.Mid == "0");
-        byte[] sent = Pcmu(sender.LocalSsrc, 7);
-        await sender.Stream.SendRtpAsync(sent, RtpAudioLevel.None);
-        byte[] received = await ReceiveAsync(subscribed.Track.Stream);
-        Assert.Equal(sender.LocalSsrc, System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(received.AsSpan(8)));
-        Assert.Equal(sent.AsSpan(^160..).ToArray(), received.AsSpan(^160..).ToArray());
+        byte[] sent = Enumerable.Range(0, 160).Select(i => (byte)i).ToArray();
+        await sender.Sender.SendAsync(new RtpOutgoingPayload { Payload = sent, Timestamp = 7 * 160u });
+        using RtpIncomingPacket received = await ReceiveAsync(subscribed.Track.Receiver);
+        Assert.Equal(sender.Sender.Ssrc, received.Header.Ssrc);
+        Assert.Equal(sent, received.Payload.ToArray());
 
         // The server moves another track onto the m-line: the first ends as replaced, the second starts.
         await harness.Session.SendAsync(FakeRoom.Update(FakeRoom.Participant("PA_b", "bob", version: 2, tracks: [FakeRoom.AudioTrack("TR_b"), FakeRoom.AudioTrack("TR_b2")])));
@@ -441,6 +442,16 @@ public sealed class RoomConnectionTests
         await harness.Session.SendAsync(new SignalResponse { TrackUnpublished = new TrackUnpublishedResponse { TrackSid = "TR_1" } });
         Assert.Same(track, (await harness.NextEventAsync<LiveKitLocalTrackUnpublishedEvent>()).Track);
         Assert.True(track.IsUnpublished);
+
+        // Stopping a transceiver ends its m-line with the next exchange: it is stopping now, and stopped once that is answered.
+        Assert.True(track.Transceiver.IsStopping || track.Transceiver.IsStopped);
+        await harness.AnswerAsync(await harness.NextOfferAsync());
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (!track.Transceiver.IsStopped && waited.Elapsed < RoomHarness.Timeout)
+        {
+            await Task.Delay(10);
+        }
+
         Assert.True(track.Transceiver.IsStopped);
     }
 
@@ -613,32 +624,11 @@ public sealed class RoomConnectionTests
         Assert.True(harness.Room.DroppedEvents >= 190, $"{harness.Room.DroppedEvents} events dropped.");
     }
 
-    private static byte[] Pcmu(uint ssrc, ushort sequence)
+    private static async Task<RtpIncomingPacket> ReceiveAsync(RtpReceiver receiver)
     {
-        byte[] packet = new byte[12 + 160];
-        Assert.Equal(RtpPacketStatus.Success, RtpPacketWriter.TryWrite(
-            new RtpHeader { PayloadType = 0, SequenceNumber = sequence, Timestamp = sequence * 160u, Ssrc = ssrc },
-            ReadOnlySpan<uint>.Empty,
-            Enumerable.Range(0, 160).Select(i => (byte)i).ToArray(),
-            ReadOnlySpan<byte>.Empty,
-            packet,
-            out _));
-        return packet;
-    }
-
-    private static async Task<byte[]> ReceiveAsync(WebRtcMediaStream stream)
-    {
-        byte[] buffer = new byte[2048];
         using var timeout = new CancellationTokenSource(RoomHarness.Timeout);
-        while (true)
-        {
-            DatagramReceiveResult result = await stream.ReceiveAsync(buffer, timeout.Token);
-            Assert.True(result.HasDatagram, "The stream ended.");
-            byte[] packet = buffer[..result.BytesWritten];
-            if (packet.Length > 12 && (packet[1] & 0x7F) == 0)
-            {
-                return packet;
-            }
-        }
+        RtpIncomingPacket? packet = await receiver.ReadAsync(timeout.Token);
+        Assert.NotNull(packet);
+        return packet.Value;
     }
 }

@@ -6,8 +6,10 @@ using System.Security.Cryptography.X509Certificates;
 using HPD.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
+using HPD.Calls.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Rtp.Audio.Sdp;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
 using HPD.Media.Transport;
@@ -68,16 +70,17 @@ public sealed record WebRtcCallOptions : RtpCallOptions
     /// Gets the factory of the loggers of calls created with these options and of the <see cref="WebRtcCallEndpoint"/>
     /// that admits them, or null for <see cref="NullLoggerFactory"/> (no logging). Calls log under
     /// <c>HPD.Calls.WebRTC.WebRtcCall</c>, the endpoint under <c>HPD.Calls.WebRTC.WebRtcCallEndpoint</c>, their
-    /// media sessions under <c>HPD.Audio.Rtp.RtpAudioSession</c>, and candidate gathering under
-    /// <c>HPD.Media.WebRTC.FullIceDatagramPathFactory</c>. Event ids are 5000-5199 for WebRTC and 5200-5399 for RTP.
+    /// audio pipelines under <c>HPD.Audio.Rtp.AudioPipeline</c>, their RTP transports under <c>HPD.Media.RtpTransport.*</c>, and
+    /// candidate gathering under <c>HPD.Media.WebRTC.FullIceDatagramPathFactory</c>. Event ids are 5000-5199 for WebRTC,
+    /// 5200-5399 for the audio pipeline, and 5800-5899 for the RTP transport.
     /// </summary>
     public ILoggerFactory? LoggerFactory { get; init; }
 }
 
 /// <summary>
 /// One WebRTC audio call, assembled from the HPD-RealtimeMedia primitives: a <see cref="WebRtcPeerConnection"/> with one
-/// audio transceiver (ICE with STUN and TURN, offer/answer, DTLS-SRTP) and an <see cref="RtpAudioSession"/> on its stream
-/// (RTP, RTCP, and the codecs). Answer a browser's offer with <see cref="AnswerAsync"/>, or offer with
+/// audio transceiver (ICE with STUN and TURN, offer/answer, DTLS-SRTP, and the RTP transport that carries RTP and RTCP) and an
+/// <see cref="AudioPipeline"/> on the transceiver's sender and receiver (the codecs, the jitter buffer, and DTMF). Answer a browser's offer with <see cref="AnswerAsync"/>, or offer with
 /// <see cref="OfferAsync"/> and <see cref="AcceptAnswerAsync"/>; a later offer from the peer, such as after
 /// <c>pc.restartIce()</c>, goes to <see cref="RenegotiateAsync"/>.
 /// </summary>
@@ -93,8 +96,8 @@ public sealed record WebRtcCallOptions : RtpCallOptions
 /// all and ends with end-of-candidates. Remote candidates may come in the description or later through
 /// <see cref="AddRemoteCandidateAsync"/>. Extra audio m-lines in an offer are answered inactive, and other m-lines
 /// rejected. Sent audio carries the RFC 6464 audio level and the MID header extension when the peer negotiates them, and
-/// is resent on NACK when negotiated. <see cref="PeerConnection"/> and <see cref="RtpCall.Session"/> expose the
-/// running connection and media session.
+/// is resent on NACK when negotiated. <see cref="PeerConnection"/> and <see cref="RtpCall.Pipeline"/> expose the
+/// running connection and audio pipeline.
 /// </para>
 /// </remarks>
 public sealed class WebRtcCall : RtpCall
@@ -142,7 +145,7 @@ public sealed class WebRtcCall : RtpCall
 
     /// <summary>
     /// Gets the call's peer connection: its <see cref="WebRtcPeerConnection.Handshake"/> says what DTLS negotiated (role and
-    /// SRTP profile), and its transceiver's stream counts packets, NACKs and retransmissions.
+    /// SRTP profile), and its <see cref="WebRtcPeerConnection.Transport"/> counts packets, NACKs and retransmissions.
     /// </summary>
     public WebRtcPeerConnection PeerConnection => connection;
 
@@ -215,7 +218,7 @@ public sealed class WebRtcCall : RtpCall
         WebRtcCall call = await CreateAsync(id, CallDirection.Outbound, new CallIdentity(RouteName, from, to), options, cancellationToken).ConfigureAwait(false);
         try
         {
-            call.transceiver = call.connection.AddTransceiver(new WebRtcTransceiverInit { Direction = SdpMediaDirection.SendRecv });
+            call.transceiver = call.connection.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.SendRecv });
             WebRtcLocalOffer offer;
             try
             {
@@ -290,7 +293,7 @@ public sealed class WebRtcCall : RtpCall
 
         try
         {
-            if (Session is not { } running)
+            if (Pipeline is not { } running)
             {
                 throw new CallException(CallFailure.InvalidState, "Renegotiation needs a connected call.");
             }
@@ -365,7 +368,7 @@ public sealed class WebRtcCall : RtpCall
     /// <summary>Stops media, closes the peer connection (releasing its TURN allocations), and closes the socket.</summary>
     protected override async ValueTask OnClosingAsync()
     {
-        // Closing runs on whichever flow ended the call; the media session's final events still name the call.
+        // Closing runs on whichever flow ended the call; the audio pipeline's final events still name the call.
         using IDisposable? scope = logger.BeginScope(new CallLogScope(Id));
         await lifetime.CancelAsync().ConfigureAwait(false);
         try
@@ -376,7 +379,7 @@ public sealed class WebRtcCall : RtpCall
         {
         }
 
-        if (Session is { } running)
+        if (Pipeline is { } running)
         {
             await running.DisposeAsync().ConfigureAwait(false);
         }
@@ -412,8 +415,9 @@ public sealed class WebRtcCall : RtpCall
             {
                 Dtls = options.Dtls,
                 Srtp = SrtpProtectors.Instance,
-                Audio = AudioFormats(options),
+                Codecs = new RtpCodecCapabilities { Audio = AudioCapabilities(options) },
                 FormatRules = AudioSdpFormatRules.Default,
+                Transport = new WebRtcTransportOptions { Rtcp = new RtpRtcpOptions { Interval = options.RtcpInterval } },
                 Certificate = options.Certificate,
                 SrtpProfiles = options.SrtpProfiles,
                 BindAddress = options.BindAddress,
@@ -576,13 +580,13 @@ public sealed class WebRtcCall : RtpCall
     }
 
     /// <summary>
-    /// Follows the peer connection: once it is keyed, starts the media session on the transceiver's stream; then maps
+    /// Follows the peer connection: once it is keyed, starts the audio pipeline on the transceiver's sender and receiver; then maps
     /// consent and ICE restarts to the call's states.
     /// </summary>
     private async Task RunAsync(CancellationToken cancellationToken)
     {
-        // Everything the call and its media session log from here on carries the call id and route, including the
-        // session's own loops, which start inside this scope.
+        // Everything the call and its audio pipeline log from here on carries the call id and route, including the
+        // pipeline's own loops, which start inside this scope.
         using IDisposable? scope = logger.BeginScope(new CallLogScope(Id));
         try
         {
@@ -616,34 +620,33 @@ public sealed class WebRtcCall : RtpCall
         }
 
         LogIceConnected();
-        RtpAudioSession started;
+        AudioPipeline started;
         try
         {
-            started = await RtpAudioSession.StartAsync(new RtpAudioSessionOptions
+            started = AudioPipeline.Start(new AudioPipelineOptions
             {
-                Path = transceiver!.Stream,
-                Keying = RtpKeying.ProtectedByPath,
-                LocalSsrc = transceiver.LocalSsrc,
+                Sender = transceiver!.Sender,
+                Receivers = [transceiver.Receiver],
                 MediaMap = map!,
                 Codecs = RtpAudioCodec.Combine(options.Codecs),
-                RtcpInterval = options.RtcpInterval,
-                InboundAudioSink = SessionInboundAudioSink,
+                InboundAudioSink = PipelineInboundAudioSink,
                 JitterBuffer = options.JitterBuffer,
-                Pacing = options.Pacing,
+                Scheduling = options.Scheduling,
                 Dtmf = options.Dtmf,
                 TelephoneEventReceived = TelephoneEventHandler,
-                Alert = SessionAlertHandler,
                 LoggerFactory = loggerFactory
-            }, cancellationToken).ConfigureAwait(false);
+            });
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (InvalidOperationException ex)
         {
+            // The sender's negotiated codec is not the media map's sending codec: the description and the map disagree.
+            Fail(CallFailure.NoCommonCodec, ex.Message);
             return;
         }
 
         DtlsRole role = connection.Handshake?.LocalRole ?? connection.LocalDtlsRole ?? DtlsRole.Client;
         WebRtcLog.MediaStarted(logger, Id, role);
-        SetSession(started);
+        SetPipeline(started, connection.Transport);
         OpenOutbound();
         SetConnected();
         await WatchAsync(cancellationToken).ConfigureAwait(false);
@@ -701,13 +704,24 @@ public sealed class WebRtcCall : RtpCall
         }
     }
 
-    /// <summary>The audio formats the call offers and accepts: its available codecs, then telephone events beside them.</summary>
-    private static SdpMediaOfferOptions AudioFormats(WebRtcCallOptions options)
+    /// <summary>The codecs the call offers and accepts: its available codecs with generic NACK, then telephone events beside them.</summary>
+    private static List<RtpCodecCapability> AudioCapabilities(WebRtcCallOptions options)
     {
-        var formats = new List<SdpMediaFormat>();
+        var codecs = new List<RtpCodecCapability>();
         foreach (RtpAudioCodec codec in options.Codecs.Where(codec => codec.IsAvailable()))
         {
-            formats.Add(new SdpMediaFormat { RtpMap = codec.RtpMap, Fmtp = codec.FmtpParameters });
+            codecs.Add(new RtpCodecCapability
+            {
+                Kind = RtpMediaKind.Audio,
+                MimeType = "audio/" + codec.RtpMap.EncodingName,
+                ClockRate = codec.RtpMap.ClockRate,
+                Channels = codec.RtpMap.ChannelCount ?? 0,
+                SdpFmtpLine = codec.FmtpParameters,
+
+                // The peer can ask for lost packets of the sent audio, which are resent from the last 512.
+                RtcpFeedback = [RtpRtcpFeedback.Nack],
+                PayloadType = codec.RtpMap.PayloadType
+            });
         }
 
         if (options.TelephoneEvents)
@@ -715,16 +729,12 @@ public sealed class WebRtcCall : RtpCall
             // Chrome's numbers: telephone-event/48000 on 110 beside Opus, telephone-event/8000 on 126 beside G.711.
             // An answer keeps only the event types whose clock matches a chosen codec (pjmedia sdp_neg.c:1715-1780),
             // which is what Chrome's RTCDTMFSender sends on and NetEq plays.
-            AddTelephoneEvent(formats, 48000, 110, codec => codec.EncodingName.Equals("opus", StringComparison.OrdinalIgnoreCase));
-            AddTelephoneEvent(formats, 8000, 126, codec =>
+            AddTelephoneEvent(codecs, 48000, 110, codec => codec.EncodingName.Equals("opus", StringComparison.OrdinalIgnoreCase));
+            AddTelephoneEvent(codecs, 8000, 126, codec =>
                 codec.EncodingName.Equals("PCMU", StringComparison.OrdinalIgnoreCase) || codec.EncodingName.Equals("PCMA", StringComparison.OrdinalIgnoreCase));
         }
 
-        return new SdpMediaOfferOptions
-        {
-            Kind = SdpMediaKind.Audio,
-            Formats = formats.ToArray()
-        };
+        return codecs;
     }
 
     /// <summary>SRTP from this library's implementation (RFC 3711, RFC 7714) for the peer connection.</summary>
@@ -732,8 +742,8 @@ public sealed class WebRtcCall : RtpCall
     {
         public static readonly SrtpProtectors Instance = new();
 
-        public IPacketProtectorFactory Create(SrtpProtectionMaterial material) =>
-            new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
+        public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize) =>
+            new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions { ReplayWindowSize = replayWindowSize });
     }
 
     /// <summary>
@@ -741,21 +751,21 @@ public sealed class WebRtcCall : RtpCall
     /// that clock is listed, on <paramref name="preferred"/> or, when a codec already uses that number, the first free
     /// dynamic payload type.
     /// </summary>
-    private static void AddTelephoneEvent(List<SdpMediaFormat> formats, int clockRate, byte preferred, Func<SdpRtpMap, bool> isCompanion)
+    private static void AddTelephoneEvent(List<RtpCodecCapability> codecs, int clockRate, byte preferred, Func<RtpCodecCapability, bool> isCompanion)
     {
-        if (!formats.Any(format => isCompanion(format.RtpMap) && format.RtpMap.ClockRate == clockRate) ||
-            formats.Any(format => format.RtpMap.EncodingName.Equals("telephone-event", StringComparison.OrdinalIgnoreCase) && format.RtpMap.ClockRate == clockRate))
+        if (!codecs.Any(codec => isCompanion(codec) && codec.ClockRate == clockRate) ||
+            codecs.Any(codec => codec.EncodingName.Equals("telephone-event", StringComparison.OrdinalIgnoreCase) && codec.ClockRate == clockRate))
         {
             return;
         }
 
         byte payloadType = preferred;
-        if (formats.Any(format => format.PayloadType == payloadType))
+        if (codecs.Any(codec => codec.PayloadType == payloadType))
         {
             payloadType = 0;
             for (byte candidate = 96; candidate <= 127; candidate++)
             {
-                if (!formats.Any(format => format.PayloadType == candidate))
+                if (!codecs.Any(codec => codec.PayloadType == candidate))
                 {
                     payloadType = candidate;
                     break;
@@ -768,10 +778,13 @@ public sealed class WebRtcCall : RtpCall
             }
         }
 
-        formats.Add(new SdpMediaFormat
+        codecs.Add(new RtpCodecCapability
         {
-            RtpMap = new SdpRtpMap { PayloadType = payloadType, EncodingName = "telephone-event", ClockRate = clockRate },
-            Fmtp = "0-15"
+            Kind = RtpMediaKind.Audio,
+            MimeType = "audio/telephone-event",
+            ClockRate = clockRate,
+            SdpFmtpLine = "0-15",
+            PayloadType = payloadType
         });
     }
 

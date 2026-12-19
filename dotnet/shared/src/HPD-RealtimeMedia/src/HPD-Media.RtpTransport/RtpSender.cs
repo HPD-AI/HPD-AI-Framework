@@ -32,7 +32,8 @@ public sealed class RtpSender
 {
     private readonly object gate = new();
     private readonly RtpTransport transport;
-    private readonly IRtpSenderClock? clock;
+    private IRtpSenderClock? clock;
+    private IRtpSenderObserver? observer;
     private readonly RepairSink repairs;
     private RtpEncodingParameters[] encodings;
     private RtpSendParameters? lastReturned;
@@ -75,6 +76,36 @@ public sealed class RtpSender
     /// <summary>Gets the media kind.</summary>
     public RtpMediaKind Kind { get; }
 
+    /// <summary>
+    /// Sets the media timeline sender reports extrapolate their RTP timestamp from (RFC 3550 section 6.4.1), or null to
+    /// extrapolate from the last packet sent. The audio pipeline sets itself when it starts on the sender and clears
+    /// itself when it ends, so a sender made before its pipeline (a peer connection's transceiver) gets the same timeline
+    /// as one made for it.
+    /// </summary>
+    /// <param name="timeline">The timeline, or null.</param>
+    public void SetClock(IRtpSenderClock? timeline) => Volatile.Write(ref clock, timeline);
+
+    /// <summary>Sets who hears that <see cref="RtpTransport.Apply"/> is about to stop the sender, or null for nobody.</summary>
+    /// <param name="listener">The observer.</param>
+    public void SetObserver(IRtpSenderObserver? listener) => Volatile.Write(ref observer, listener);
+
+    internal bool IsOf(RtpTransport owner) => ReferenceEquals(transport, owner);
+
+    /// <summary>Tells the observer, outside the sender's lock, that the sender is sending and the next apply stops it.</summary>
+    internal void NotifySendingStopping()
+    {
+        bool sending;
+        lock (gate)
+        {
+            sending = canSend && negotiated && encodings[0].Active && !removed;
+        }
+
+        if (sending)
+        {
+            Volatile.Read(ref observer)?.SendingStopping();
+        }
+    }
+
     /// <summary>Gets the SSRC the sender sends and reports with. <see cref="ReplaceSsrc"/> changes it.</summary>
     public uint Ssrc
     {
@@ -105,6 +136,12 @@ public sealed class RtpSender
             return transport.MaxPayloadSize(mid?.Length ?? 0);
         }
     }
+
+    /// <summary>
+    /// Gets a value indicating whether the negotiated header extensions let the sender write the audio level
+    /// (the extension of RFC 6464): an audio pipeline measures the level of the audio it sends only then.
+    /// </summary>
+    public bool SendsAudioLevel => transport.ExtensionMap.AudioLevelSendId != 0;
 
     /// <summary>Gets the sender's statistics.</summary>
     public RtpSenderStatistics Statistics
@@ -353,7 +390,11 @@ public sealed class RtpSender
         }
     }
 
-    internal RtpCodecParameters? NegotiatedCodec
+    /// <summary>
+    /// Gets the codec the transport negotiated for the sender, or null before <see cref="RtpTransport.Apply"/> named one. Unlike
+    /// <see cref="GetParameters"/> it does not start a parameters transaction, so it can be read at any time.
+    /// </summary>
+    public RtpCodecParameters? NegotiatedCodec
     {
         get
         {
@@ -439,7 +480,12 @@ public sealed class RtpSender
     internal bool TryGetSenderReport(long nowTicks, DateTimeOffset now, long sentSinceTicks, out SenderReportInfo info)
     {
         info = default;
-        IRtpSenderClock? timeline = clock;
+        IRtpSenderClock? timeline = Volatile.Read(ref clock);
+        long lastSent;
+        uint lastRtp;
+        uint packets;
+        uint octets;
+        int clockRate;
         lock (gate)
         {
             if (!anySent || codec is null || lastSentTicks < sentSinceTicks)
@@ -447,17 +493,25 @@ public sealed class RtpSender
                 return false;
             }
 
-            uint rtp;
-            if (timeline is null || !timeline.TryGetRtpTimestamp(now, out rtp))
-            {
-                // RFC 3550 section 6.4.1: the RTP timestamp corresponds to the NTP time of the report; extrapolate from the last packet.
-                double elapsed = transport.ElapsedSeconds(lastSentTicks, nowTicks);
-                rtp = unchecked(lastRtpTimestamp + (uint)(long)(elapsed * codec.ClockRate));
-            }
-
-            info = new SenderReportInfo(ssrc, rtp, packetCount, octetCount);
-            return true;
+            lastSent = lastSentTicks;
+            lastRtp = lastRtpTimestamp;
+            packets = packetCount;
+            octets = octetCount;
+            clockRate = codec.ClockRate;
         }
+
+        // The clock is the audio timeline's, which takes its own lock while it sends through this sender: it is asked outside
+        // the sender's lock so the two never wait for each other.
+        uint rtp;
+        if (timeline is null || !timeline.TryGetRtpTimestamp(now, out rtp))
+        {
+            // RFC 3550 section 6.4.1: the RTP timestamp corresponds to the NTP time of the report; extrapolate from the last packet.
+            double elapsed = transport.ElapsedSeconds(lastSent, nowTicks);
+            rtp = unchecked(lastRtp + (uint)(long)(elapsed * clockRate));
+        }
+
+        info = new SenderReportInfo(ssrc, rtp, packets, octets);
+        return true;
     }
 
     internal bool HasSentSince(long sinceTicks)

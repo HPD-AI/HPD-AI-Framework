@@ -20,6 +20,7 @@
     <Project Path="src/HPD-Calls.Carriers.Twilio/HPD-Calls.Carriers.Twilio.csproj" />
     <Project Path="src/HPD-Audio.Bridging/HPD-Audio.Bridging.csproj" />
     <Project Path="src/HPD-Audio.Rtp/HPD-Audio.Rtp.csproj" />
+    <Project Path="src/HPD-Calls.Rtp/HPD-Calls.Rtp.csproj" />
     <Project Path="src/HPD-Calls.Sip/HPD-Calls.Sip.csproj" />
     <Project Path="src/HPD-Calls.WebRTC/HPD-Calls.WebRTC.csproj" />
     <Project Path="src/HPD-Calls.LiveKit/HPD-Calls.LiveKit.csproj" />

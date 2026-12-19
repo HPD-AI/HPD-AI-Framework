@@ -1,9 +1,11 @@
 #nullable enable
 
+using HPD.Calls.Rtp;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Threading.Channels;
+using HPD.Media.RtpTransport;
 using HPD.Audio.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Sdp;
@@ -67,7 +69,7 @@ internal sealed class SipStackMediaHandler : ISipSessionDescriptionHandler, IAsy
     public SipSdpNegotiator Negotiator { get; }
 
     /// <summary>Gets the running RTP session.</summary>
-    public RtpAudioSession Session => Media.Session ?? throw new InvalidOperationException("The media is not started.");
+    public AudioPipeline Session => Media.Session ?? throw new InvalidOperationException("The media is not started.");
 
     /// <summary>Gets the media of the last completed exchange (or the provisional answer before it).</summary>
     public SipNegotiatedMedia? Current => Volatile.Read(ref current);

@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Calls.Rtp;
 using System.Net;
 using HPD.Calls;
 using HPD.Audio.Rtp;
@@ -80,7 +81,7 @@ public sealed class WebRtcCallDtmfTests
         await using (offerer)
         await using (answerer)
         {
-            Assert.Null(offerer.Session!.MediaMap.SendTelephoneEvent);
+            Assert.Null(offerer.Pipeline!.MediaMap.SendTelephoneEvent);
             Assert.True(offerer.Dtmf.CanSend);
             Task<List<DtmfEvent>> received = ReadDigitsAsync(answerer, 3);
             _ = DrainAsync(answerer);
@@ -111,6 +112,31 @@ public sealed class WebRtcCallDtmfTests
     {
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             WebRtcCall.OfferAsync(Options with { Dtmf = new RtpDtmfOptions { EndPacketCount = 9 } }));
+    }
+
+    [Fact]
+    public async Task ARenegotiationToReceiveOnly_EndsADigitInProgress_WithItsEndPacketsOnTheWire()
+    {
+        // A receiver that waits a minute for end packets: a digit that completes within seconds arrived with an end packet.
+        WebRtcCallOptions waiting = Options with { Dtmf = new RtpDtmfOptions { ReceiveEndTimeout = TimeSpan.FromMinutes(1) } };
+        (WebRtcCall offerer, WebRtcCall answerer) = await ConnectAsync(waiting, Options);
+        await using (offerer)
+        await using (answerer)
+        {
+            Task<List<DtmfEvent>> received = ReadDigitsAsync(offerer, 1);
+            Task sending = answerer.Dtmf.SendAsync("5").AsTask();
+            await Task.Delay(40);
+            Assert.False(sending.IsCompleted);
+
+            // The peer now only sends: the answering call stops sending. The transport applies the new state before the call's
+            // pipeline hears of it, and the digit still ends with its end packets.
+            string sendOnly = offerer.LocalDescription.Replace("a=sendrecv", "a=sendonly", StringComparison.Ordinal);
+            await answerer.RenegotiateAsync(sendOnly).WaitAsync(Timeout);
+
+            await Assert.ThrowsAnyAsync<Exception>(() => sending.WaitAsync(Timeout));
+            List<DtmfEvent> digits = await received.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal('5', DtmfDigits.ToChar(Assert.Single(digits).Digit));
+        }
     }
 
     private static async Task<(WebRtcCall Offerer, WebRtcCall Answerer)> ConnectAsync(WebRtcCallOptions offererOptions, WebRtcCallOptions answererOptions)

@@ -1,6 +1,8 @@
 #nullable enable
 
+using HPD.Calls.Rtp;
 using System.Net;
+using HPD.Media.RtpTransport;
 using HPD.Audio.Rtp;
 using HPD.Media.Sdes;
 using HPD.Media.Sdp;
@@ -216,7 +218,7 @@ public sealed class PbxInteropTests(ITestOutputHelper output)
         bool echoed = await audio.WaitForToneAsync(440, TimeSpan.FromSeconds(30), cancel.Token);
         await sending.CancelAsync();
         await sends;
-        IPEndPoint? actual = call.Session.RemoteRtpEndPoint;
+        IPEndPoint? actual = call.Transport.RemoteEndPoint;
         output.WriteLine($"{Pbx.Name}: signaled {signaled}, latched {actual}, changes: {string.Join("; ", call.RemoteChanges)}");
 
         Assert.True(echoed, "Our tone did not come back: media does not flow through the latched address.");
@@ -236,17 +238,17 @@ public sealed class PbxInteropTests(ITestOutputHelper output)
         await using ScriptedSipCall call = await peer.InviteAsync(Invite("echo", "hpd", audio, Options() with { OfferRtcpMux = false }), cancel.Token);
 
         Assert.False(call.NegotiatedMedia.RtcpMux);
-        Assert.NotNull(call.Session.RtcpPath);
+        Assert.NotNull(call.Transport.RemoteRtcpEndPoint);
         Assert.Contains($"a=rtcp:{call.Media.LocalAddresses.RtcpPort}", call.Negotiator.LocalDescription!, StringComparison.Ordinal);
         TimeSpan? rtt = await WaitForRttAsync(call, cancel.Token);
-        output.WriteLine($"{Pbx.Name}: separate RTCP, RTT {rtt?.TotalMilliseconds:0.0} ms, RTCP sent {call.Session.SentRtcpPackets}, received {call.Session.ReceivedRtcpPackets}, remote RTCP {call.NegotiatedMedia.RemoteRtcp}");
+        output.WriteLine($"{Pbx.Name}: separate RTCP, RTT {rtt?.TotalMilliseconds:0.0} ms, RTCP sent {call.Transport.Statistics.SentRtcpPackets}, received {call.Transport.Statistics.ReceivedRtcpPackets}, remote RTCP {call.NegotiatedMedia.RemoteRtcp}");
         if (Pbx.Kind == PbxKind.FreeSwitch)
         {
             // FreeSWITCH 1.11.3 sends no separate RTCP to the peer: its RTCP auto-adjust latches onto its own self-wake
             // datagrams on the RTCP socket (log: "Auto Changing audio RTCP port from <peer> to <its own address>") and
             // every report then goes to itself. Our reports reach it; only the RTT cannot be measured. rtcp-mux works
             // (RtcpMux_MeasuresRoundTripTime).
-            Assert.True(call.Session.SentRtcpPackets > 0, "No RTCP was sent on the separate RTCP path.");
+            Assert.True(call.Transport.Statistics.SentRtcpPackets > 0, "No RTCP was sent on the separate RTCP path.");
             output.WriteLine("freeswitch: RTT not asserted (FreeSWITCH RTCP auto-adjust self-latch defect).");
             return;
         }
@@ -263,9 +265,9 @@ public sealed class PbxInteropTests(ITestOutputHelper output)
         await using ScriptedSipCall call = await peer.InviteAsync(Invite("echo", "hpd-mux", audio, Options() with { OfferRtcpMux = true }), cancel.Token);
 
         Assert.True(call.NegotiatedMedia.RtcpMux, "The PBX did not answer rtcp-mux.");
-        Assert.Null(call.Session.RtcpPath);
+        Assert.Null(call.Transport.RemoteRtcpEndPoint);
         TimeSpan? rtt = await WaitForRttAsync(call, cancel.Token);
-        output.WriteLine($"{Pbx.Name}: rtcp-mux, RTT {rtt?.TotalMilliseconds:0.0} ms, RTCP received {call.Session.ReceivedRtcpPackets}");
+        output.WriteLine($"{Pbx.Name}: rtcp-mux, RTT {rtt?.TotalMilliseconds:0.0} ms, RTCP received {call.Transport.Statistics.ReceivedRtcpPackets}");
         Assert.NotNull(rtt);
     }
 

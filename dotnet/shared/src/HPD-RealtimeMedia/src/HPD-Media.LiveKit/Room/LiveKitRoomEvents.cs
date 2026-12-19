@@ -205,7 +205,7 @@ public sealed record LiveKitParticipantLeftEvent(LiveKitParticipantInfo Particip
 /// <param name="Participant">The new info.</param>
 public sealed record LiveKitLocalParticipantUpdatedEvent(LiveKitParticipantInfo Participant) : LiveKitRoomEvent;
 
-/// <summary>A remote audio track arrives: its packets come on <see cref="LiveKitRemoteAudioTrack.Stream"/>.</summary>
+/// <summary>A remote audio track arrives: its packets come out of <see cref="LiveKitRemoteAudioTrack.Receiver"/>.</summary>
 /// <param name="Track">The track and the stream it arrives on.</param>
 public sealed record LiveKitRemoteAudioTrackSubscribedEvent(LiveKitRemoteAudioTrack Track) : LiveKitRoomEvent;
 
@@ -241,7 +241,7 @@ public sealed record LiveKitLocalTrackMutedEvent(LiveKitLocalAudioTrack Track, b
 /// <summary>
 /// One of this side's tracks was published again after a full rejoin: same client track id, a new track id
 /// (<see cref="LiveKitLocalAudioTrack.Sid"/>) and a new send-only m-line on the new peer connection, whose
-/// <see cref="LiveKitLocalAudioTrack.Stream"/> an RTP session sends on from now on. Raised once the new m-line is negotiated
+/// <see cref="LiveKitLocalAudioTrack.Sender"/> an audio pipeline sends on from now on. Raised once the new m-line is negotiated
 /// and the new peer connection is connected, before the <see cref="LiveKitReconnectedEvent"/>.
 /// </summary>
 /// <param name="Track">The track, with its new transceiver.</param>

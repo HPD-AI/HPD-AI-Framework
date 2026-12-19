@@ -2,6 +2,7 @@
 
 using System.Text.RegularExpressions;
 using HPD.Media.Rtp.Audio.Sdp;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 using HPD.Media.WebRTC;
@@ -10,9 +11,9 @@ using HPD.RealtimeMedia;
 namespace HPD.Calls.LiveKit.Tests;
 
 /// <summary>
-/// The offer a LiveKit call's peer connection writes from <c>LiveKitMedia.OfferFormats</c>, as text. The expected text was
-/// captured from the code before the generic negotiator replaced the audio-only one (V-S1 P1b) and must stay
-/// byte-identical.
+/// The offer a LiveKit call's peer connection writes from <c>LiveKitMedia.Capabilities</c>, as text. The expected text was
+/// captured before the RTP transport took over the peer connection's media (V-S1) and differs from it only by the
+/// session-level <c>a=extmap-allow-mixed</c> line (RFC 8285 section 6).
 /// </summary>
 public sealed class LiveKitSdpGoldenTests
 {
@@ -27,12 +28,12 @@ public sealed class LiveKitSdpGoldenTests
             Dtls = calls.Dtls,
             Srtp = LiveKitMedia.SrtpProtectors.Instance,
             FormatRules = AudioSdpFormatRules.Default,
-            Audio = LiveKitMedia.OfferFormats(opus),
+            Codecs = new RtpCodecCapabilities { Audio = LiveKitMedia.Capabilities(opus) },
             BindAddress = System.Net.IPAddress.Loopback,
             CanonicalName = "golden-cname"
         });
-        connection.AddTransceiver(new WebRtcTransceiverInit { Direction = SdpMediaDirection.RecvOnly, LocalSsrc = 1 });
-        connection.AddTransceiver(new WebRtcTransceiverInit { StreamId = "call-1", TrackId = "call-1", LocalSsrc = 2 });
+        connection.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.RecvOnly, LocalSsrc = 1 });
+        connection.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, StreamIds = ["call-1"], TrackId = "call-1", LocalSsrc = 2 });
 
         WebRtcLocalOffer offer = await connection.CreateOfferAsync();
 
@@ -87,6 +88,7 @@ a=fingerprint:sha-256 <fingerprint>
 a=ice-ufrag:<ufrag>
 a=ice-pwd:<pwd>
 a=ice-options:trickle
+a=extmap-allow-mixed
 m=audio 9 UDP/TLS/RTP/SAVPF 111
 c=IN IP4 0.0.0.0
 a=mid:0

@@ -584,7 +584,7 @@ public sealed class DtmfAndOutboundTests
 
             if (MediaDisposedDuringSend)
             {
-                return ValueTask.FromException(new ObjectDisposedException("RtpAudioSession"));
+                return ValueTask.FromException(new ObjectDisposedException("AudioPipeline"));
             }
 
             Sent.Add((digits.ToArray(), toneDuration));

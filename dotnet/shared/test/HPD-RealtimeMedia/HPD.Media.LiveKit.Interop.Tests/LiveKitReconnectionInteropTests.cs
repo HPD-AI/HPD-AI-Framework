@@ -274,8 +274,8 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         private readonly EchoAgent agent;
         private readonly ITestOutputHelper output;
         private readonly PcmCapture heard = new();
-        private RtpAudioSession? hears;
-        private RtpAudioSession speaks = null!;
+        private AudioPipeline? hears;
+        private AudioPipeline speaks = null!;
         private string echoTrackSid = "";
 
         private EchoUser(EchoAgent agent, InteropParticipant participant, ITestOutputHelper output)
@@ -303,7 +303,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
             await user.FollowEchoTrackAsync();
             await participant.Room.WaitForMediaConnectedAsync().WaitAsync(Timeout);
             LiveKitLocalAudioTrack mic = await participant.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = identity + "-mic", Name = identity });
-            user.speaks = await InteropAudio.StartSessionAsync(mic.Transceiver, null);
+            user.speaks = InteropAudio.StartPipeline(mic.Transceiver, null);
             using var timeout = new CancellationTokenSource(Timeout);
             while (!user.Call.Room.RemoteTracksOf(identity).Any())
             {
@@ -326,7 +326,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
             }
 
             await Participant.Room.WaitForMediaConnectedAsync().WaitAsync(Timeout);
-            hears = await InteropAudio.StartSessionAsync(track.Transceiver, heard);
+            hears = InteropAudio.StartPipeline(track.Transceiver, heard);
         }
 
         /// <summary>Speaks a 600 Hz tone for <paramref name="duration"/>, its echo captured from now on.</summary>

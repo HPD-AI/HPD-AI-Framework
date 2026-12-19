@@ -1,5 +1,7 @@
 #nullable enable
 
+using HPD.Media.RtpTransport;
+using HPD.Calls.Rtp;
 using System.Text;
 using HPD.Calls;
 using HPD.Media.Sdes;
@@ -88,7 +90,7 @@ public sealed class SipCallDtmfAndTimerTests
     {
         await using CallStack a = await CallStack.StartAsync("a");
         await using CallStack b = await CallStack.StartAsync("b");
-        SipCallOptions watched = CallKit.Options with { Inactivity = new HPD.Audio.Rtp.RtpInactivityOptions { Initial = TimeSpan.FromSeconds(1), Ongoing = TimeSpan.FromSeconds(1) } };
+        SipCallOptions watched = CallKit.Options with { Inactivity = new HPD.Media.RtpTransport.RtpInactivityOptions { Initial = TimeSpan.FromSeconds(1), Ongoing = TimeSpan.FromSeconds(1) } };
         SipCallOptions silent = CallKit.Options with { IdleFill = HPD.Audio.Rtp.RtpIdleFill.None };
         (SipCall near, SipCall far) = await CallKit.ConnectAsync(a, b, watched, silent);
 
@@ -104,7 +106,7 @@ public sealed class SipCallDtmfAndTimerTests
     {
         await using CallStack a = await CallStack.StartAsync("a");
         await using CallStack b = await CallStack.StartAsync("b");
-        SipCallOptions watched = CallKit.Options with { Inactivity = new HPD.Audio.Rtp.RtpInactivityOptions { Initial = TimeSpan.FromSeconds(2), Ongoing = TimeSpan.FromSeconds(2) } };
+        SipCallOptions watched = CallKit.Options with { Inactivity = new HPD.Media.RtpTransport.RtpInactivityOptions { Initial = TimeSpan.FromSeconds(2), Ongoing = TimeSpan.FromSeconds(2) } };
         SipCallOptions silent = CallKit.Options with { IdleFill = HPD.Audio.Rtp.RtpIdleFill.None };
         (SipCall near, SipCall far) = await CallKit.ConnectAsync(a, b, watched, silent);
 

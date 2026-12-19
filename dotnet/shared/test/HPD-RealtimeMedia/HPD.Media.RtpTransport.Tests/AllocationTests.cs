@@ -171,7 +171,12 @@ public sealed class AllocationTests(ITestOutputHelper output)
     }
 
     [ReleaseOnlyFact]
-    public async Task ReceivePath_WithAReaderThatWaits_AllocatesNothingPerPacket()
+    public Task ReceivePath_WithAReaderThatWaits_AllocatesNothingPerPacket() => ReaderThatWaitsAsync(cancelable: false);
+
+    [ReleaseOnlyFact]
+    public Task ReceivePath_WithAReaderThatWaitsOnACancelableToken_AllocatesNothingPerPacket() => ReaderThatWaitsAsync(cancelable: true);
+
+    private async Task ReaderThatWaitsAsync(bool cancelable)
     {
         (RtpKeying left, RtpKeying right) = Keys.Pair();
         await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
@@ -197,10 +202,13 @@ public sealed class AllocationTests(ITestOutputHelper output)
             datagrams[i] = buffer[..length];
         }
 
+        // A reader that stops with a token, as the audio pipeline's receive loop does, registers it once, not once per wait.
+        using var stop = new CancellationTokenSource();
+        CancellationToken token = cancelable ? stop.Token : CancellationToken.None;
         long read = 0;
         Task reader = Task.Run(async () =>
         {
-            while (await receiver.ReadAsync() is { } packet)
+            while (await receiver.ReadAsync(token) is { } packet)
             {
                 packet.Dispose();
                 Interlocked.Increment(ref read);
@@ -234,6 +242,61 @@ public sealed class AllocationTests(ITestOutputHelper output)
         Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
         receiver.Complete();
         await reader;
+    }
+
+    [ReleaseOnlyFact]
+    public async Task RtcpReports_AllocateNothingBeyondTheirPacketBuffers()
+    {
+        // The report of a transport with a sender and a receiver, with the CNAME and the media identifier in its SDES.
+        var path = new CountingPath();
+        var time = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
+        {
+            Path = path,
+            ReadPath = false,
+            Keying = RtpKeying.None,
+            TimeProvider = time,
+            CanonicalName = "alloc",
+            Rtcp = new RtpRtcpOptions { Interval = TimeSpan.FromSeconds(5) }
+        });
+        RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Wire.LocalSsrc });
+        RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
+        transport.Apply(TransportKit.Parameters(sender, receiver));
+        byte[] packet = Wire.Rtp(Wire.PeerSsrc, 1, 960);
+        transport.ProcessDatagram(packet, packet.Length);
+        await sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[160], Timestamp = 0 });
+
+        const int Reports = 300;
+        void Report(int index)
+        {
+            long before = path.Count;
+            time.Advance(TimeSpan.FromSeconds(6));
+            long started = Environment.TickCount64;
+            while (path.Count == before)
+            {
+                Thread.Yield();
+                if (Environment.TickCount64 - started > 20000)
+                {
+                    throw new TimeoutException($"Report {index} was not sent.");
+                }
+            }
+        }
+
+        for (int i = 0; i < 40; i++)
+        {
+            Report(i);
+        }
+
+        GC.Collect();
+        long allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+        for (int i = 0; i < Reports; i++)
+        {
+            Report(i);
+        }
+
+        long allocated = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
+        output.WriteLine($"{allocated} bytes over {Reports} reports built and queued.");
+        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Reports} reports.");
     }
 
     [ReleaseOnlyFact]

@@ -25,11 +25,11 @@ namespace HPD.Media.LiveKit;
 /// selects (never to end-to-end encrypted tracks, which are reported as <see cref="LiveKitTrackRefusedEvent"/>). When the
 /// server needs receive m-lines it asks for them and the connection adds and offers them; each answer says which track
 /// arrives on which m-line, reported as <see cref="LiveKitRemoteAudioTrackSubscribedEvent"/> with the m-line's
-/// <see cref="WebRtcMediaStream"/>.
+/// <see cref="WebRtcTransceiver.Receiver"/>.
 /// </para>
 /// <para>
 /// <b>Audio out.</b> <see cref="PublishAudioTrackAsync"/> adds a send-only m-line and returns once the server published the
-/// track; an RTP session sends on its <see cref="LiveKitLocalAudioTrack.Stream"/>.
+/// track; an audio pipeline sends on its <see cref="LiveKitLocalAudioTrack.Sender"/>.
 /// </para>
 /// <para>
 /// <b>Reconnection.</b> A lost signal connection, media disconnected longer than <see cref="LiveKitRoomOptions.ResumeAfter"/>,
@@ -234,7 +234,7 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
     /// Publishes an audio track: sends <c>AddTrackRequest</c> (RED off, encryption none, <c>TF_NO_DTX</c> and
     /// <c>TF_STEREO</c> as the options say), adds a send-only transceiver whose <c>a=msid</c> track id is the cid, and
     /// re-offers. Returns once the server published the track and its m-line is negotiated (an answer covering it was
-    /// applied), so an RTP session can start on <see cref="LiveKitLocalAudioTrack.Stream"/> at once.
+    /// applied), so an audio pipeline can start on <see cref="LiveKitLocalAudioTrack.Sender"/> at once.
     /// </summary>
     /// <exception cref="ArgumentException">An option is invalid, or the cid is in use.</exception>
     /// <exception cref="LiveKitRequestException">The server refused the track.</exception>

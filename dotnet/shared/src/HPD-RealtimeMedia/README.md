@@ -287,7 +287,9 @@ dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.Calls.Carriers            CarrierCall, CarrierCallEndpoint, the Carrier base for providers
   HPD.Calls.Carriers.Twilio     TwilioCarrier and Twilio Media Streams
   HPD.Audio.Bridging            AudioBridge
-  HPD.Audio.Rtp                 RtpCall, RtpAudioSession, RtpAudioCodec, the RTP audio pumps
+  HPD.Audio.Rtp                 AudioPipeline, RtpAudioMediaMap, the RTP audio decoders, jitter buffer and DTMF
+  HPD.Calls.Rtp                 RtpCall, RtpAudioCodec, the base of calls whose audio runs on an AudioPipeline
+  HPD.Media.RtpTransport        RtpTransport, RtpSender, RtpReceiver: SSRCs, keying, RTCP, NACK, scheduling and demultiplexing over one path
   HPD.Audio.Primitives          frames, sources and sinks, AudioSources, WavAudioSource
   HPD.Audio.Resampling          AudioResampler and the resampling sink, source, and view sink
   HPD.Audio.VoiceActivity       IVoiceActivityDetector, the energy detector, VoiceActivityEndpointer, VoiceActivityMonitor
@@ -408,10 +410,10 @@ the AOT-sensitive surfaces without xUnit or reflection-based test infrastructure
 It covers WebRTC signaling JSON, SDP parse/write and typed negotiation,
 SDP-to-RTP-audio payload mapping, STUN and TURN messages, RTP/RTCP parse/write,
 SRTP protect/unprotect, the DTLS-SRTP handshake and key schedule, WebRTC audio
-SDP/ICE setup, the RTP-audio pumps, two bundled `WebRtcPeerConnection`s with two audio
-transceivers each and an `RtpAudioSession` on every stream with `RtpKeying.ProtectedByPath`
+SDP/ICE setup, two bundled `WebRtcPeerConnection`s with two audio
+transceivers each and an `AudioPipeline` on every transceiver
 (audio both ways on both m-lines), a peer connection refusing a mismatched fingerprint,
-relay-only peer connections through TURN over TCP and TLS, `RtpAudioSession` pairs with
+relay-only peer connections through TURN over TCP and TLS, media session pairs (an `RtpTransport` and an `AudioPipeline`) with
 `RtpKeying.None`, L16 session pairs, a session pair with the jitter buffer and pacing on, `RtpKeying.Sdes` session
 pairs for all eight SDES suites, a latching session behind a UDP relay, two `SipRtpMedia`
 bindings negotiated by `SipSdpNegotiator` (with an RFC 4733 digit, hold, and resume), the DTMF

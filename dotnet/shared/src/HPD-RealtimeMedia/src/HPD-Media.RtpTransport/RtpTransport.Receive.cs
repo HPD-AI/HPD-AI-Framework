@@ -59,6 +59,8 @@ public sealed partial class RtpTransport
         target.Deliver(packet, view, values, arrival);
     }
 
+    void IRtpDeliverySink.DeliverSkipped(RtpReceiver target, in RtpWireView view, DateTimeOffset arrival) => target.DeliverSkipped(view, arrival);
+
     private async Task ReceiveLoopAsync(IDatagramPath source, CancellationToken cancellationToken, bool isRtcpPath)
     {
         byte[] buffer = new byte[ReceiveBufferBytes];

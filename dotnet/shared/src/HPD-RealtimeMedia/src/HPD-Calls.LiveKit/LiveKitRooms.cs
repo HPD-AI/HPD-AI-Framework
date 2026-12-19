@@ -1,6 +1,8 @@
 using System.Net;
 using HPD.Calls;
+using HPD.Calls.Rtp;
 using HPD.Media.LiveKit;
+using HPD.Media.RtpTransport;
 using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.WebRTC;
 using Microsoft.Extensions.Logging;
@@ -334,7 +336,7 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
         {
             string identity = join.Identity ?? Options.Identity ?? LiveKitAccessToken.CreateIdentity(Options.IdentityPrefix);
             string token = join.Token ?? MintToken(name, identity, join);
-            IReadOnlyList<HPD.Audio.Rtp.RtpAudioCodec> opus = LiveKitMedia.AvailableOpus(Options.Calls);
+            IReadOnlyList<HPD.Calls.Rtp.RtpAudioCodec> opus = LiveKitMedia.AvailableOpus(Options.Calls);
             if (opus.Count == 0)
             {
                 throw new InvalidOperationException("No Opus codec is available (libopus did not load); LiveKit rooms need Opus.");
@@ -351,7 +353,8 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
                 {
                     Dtls = calls.Dtls,
                     Srtp = LiveKitMedia.SrtpProtectors.Instance,
-                    Audio = LiveKitMedia.OfferFormats(opus),
+                    Codecs = new RtpCodecCapabilities { Audio = LiveKitMedia.Capabilities(opus) },
+                    Transport = new WebRtcTransportOptions { Rtcp = new RtpRtcpOptions { Interval = calls.RtcpInterval } },
                     FormatRules = AudioSdpFormatRules.Default,
                     Certificate = calls.Certificate,
                     SrtpProfiles = calls.SrtpProfiles,

@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Buffers.Binary;
+using HPD.Calls.Rtp;
 using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
@@ -15,8 +16,8 @@ internal static class Media
 {
     public static readonly IAudioCodecFactory Codecs = RtpAudioCodec.Combine(RealtimeMediaDefaults.LiveKit.Codecs);
 
-    /// <summary>Starts an RTP session on a negotiated SFU transceiver: sending on it, or receiving into <paramref name="sink"/>.</summary>
-    public static async Task<RtpAudioSession> StartAsync(WebRtcTransceiver transceiver, IAudioFrameViewSink? sink)
+    /// <summary>Starts an audio pipeline on a negotiated SFU transceiver: sending on it, or receiving into <paramref name="sink"/>.</summary>
+    public static AudioPipeline Start(WebRtcTransceiver transceiver, IAudioFrameViewSink? sink)
     {
         WebRtcTransceiverNegotiation negotiated = transceiver.Negotiation ?? throw new InvalidOperationException($"m-line {transceiver.Mid} is not negotiated.");
         Assert.Equal(RtpAudioMediaMapStatus.Success, RtpAudioMediaMap.TryCreate(
@@ -28,11 +29,10 @@ internal static class Media
             negotiated.Generation,
             null,
             out RtpAudioMediaMap? map));
-        return await RtpAudioSession.StartAsync(new RtpAudioSessionOptions
+        return AudioPipeline.Start(new AudioPipelineOptions
         {
-            Path = transceiver.Stream,
-            Keying = RtpKeying.ProtectedByPath,
-            LocalSsrc = transceiver.LocalSsrc,
+            Sender = transceiver.Sender,
+            Receivers = [transceiver.Receiver],
             MediaMap = map!,
             Codecs = Codecs,
             InboundAudioSink = sink

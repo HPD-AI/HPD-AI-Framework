@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Threading.Channels;
 using HPD.Media.LiveKit.Protocol;
 using HPD.Media.LiveKit.Signal;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 using HPD.Media.WebRTC;
 
@@ -561,6 +562,11 @@ internal sealed partial class LiveKitRoomEngine
             track.Track.Info = null;
             track.Published = null;
             track.Track.Transceiver = replacement.AddTransceiver(track.Init);
+            if (track.Codecs is { } codecs)
+            {
+                track.Track.Transceiver.SetCodecPreferences(codecs);
+            }
+
             track.Request.Muted = track.Track.Muted;
             await signal.SendAsync(new SignalRequest { AddTrack = track.Request }).ConfigureAwait(false);
         }
@@ -581,7 +587,7 @@ internal sealed partial class LiveKitRoomEngine
         }
         else if (localTracks.Count == 0)
         {
-            replacement.AddTransceiver(new WebRtcTransceiverInit { Direction = SdpMediaDirection.RecvOnly });
+            replacement.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.RecvOnly });
         }
     }
 

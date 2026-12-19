@@ -48,7 +48,7 @@ public sealed class LiveKitReconnectionTests
 
         // The call's audio still reaches the SFU on the same m-line.
         var heard = new Media.Capture();
-        await using RtpAudioSession receiving = await Media.StartAsync(sfu.TransceiverOf(mid), heard);
+        await using AudioPipeline receiving = Media.Start(sfu.TransceiverOf(mid), heard);
         await Media.StreamToneAsync(bob.Audio.Outbound, 440, 25);
         await CallsHarness.EventuallyAsync(() => heard.Peak > 1000, "The SFU heard nothing after the resume.");
     }
@@ -122,7 +122,7 @@ public sealed class LiveKitReconnectionTests
 
         // The call sends on the republished track's new m-line, which the new SFU peer receives.
         var heard = new Media.Capture();
-        await using RtpAudioSession receiving = await Media.StartAsync(replacement.TransceiverOf(track.Mid), heard);
+        await using AudioPipeline receiving = Media.Start(replacement.TransceiverOf(track.Mid), heard);
         await Media.StreamToneAsync(bob.Audio.Outbound, 440, 25);
         await CallsHarness.EventuallyAsync(() => heard.Peak > 1000, "The new SFU peer heard nothing after the rejoin.");
 
@@ -164,7 +164,7 @@ public sealed class LiveKitReconnectionTests
         replacement.ReleasePublish(bob.Cid);
         await CallsHarness.EventuallyAsync(() => bob.State == CallState.Connected, "The call did not connect again.");
         var heard = new Media.Capture();
-        await using RtpAudioSession receiving = await Media.StartAsync(replacement.TransceiverOf(bob.PublishedTrack!.Mid), heard);
+        await using AudioPipeline receiving = Media.Start(replacement.TransceiverOf(bob.PublishedTrack!.Mid), heard);
         AudioPlaybackResult result = await playing.WaitAsync(CallsHarness.Timeout);
 
         Assert.Equal(new AudioPlaybackResult(TimeSpan.FromSeconds(1), AudioPlaybackOutcome.Completed), result);

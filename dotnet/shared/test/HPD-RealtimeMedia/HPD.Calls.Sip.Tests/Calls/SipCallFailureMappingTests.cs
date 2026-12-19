@@ -82,7 +82,7 @@ public sealed class SipCallFailureMappingTests
         Assert.Equal(status, call.Termination!.StatusCode);
         CallException failure = await Assert.ThrowsAsync<CallException>(() => call.WaitForConnectedAsync());
         Assert.Equal(expected, failure.Reason);
-        Assert.Null(call.Session);
+        Assert.Null(call.Pipeline);
     }
 
     [Fact]

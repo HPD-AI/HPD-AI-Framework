@@ -1,5 +1,8 @@
 #nullable enable
 
+using HPD.Media.TestSupport;
+using HPD.Media.RtpTransport;
+using HPD.Calls.Rtp;
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
@@ -41,22 +44,22 @@ public sealed class RtpPlaybackAllocationTests(ITestOutputHelper output)
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
             RtpAudioMediaMap.TryCreate(answer, offer, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, answer.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
-        RtpAudioSessionOptions Options(IDatagramPath path, bool paced) => new()
+        MediaSessionOptions Options(IDatagramPath path, bool paced) => new()
         {
             Path = path,
             Keying = RtpKeying.None,
             MediaMap = map!,
             Codecs = RtpAudioCodec.Combine([codec]),
             RtcpInterval = TimeSpan.FromSeconds(30),
-            Pacing = paced ? new RtpPacingOptions() : null,
+            Scheduling = paced ? new AudioSendScheduling() : null,
             SendPacketTime = TimeSpan.FromMilliseconds(20),
 
             // The peer decodes into a sink that only counts, so its inbound queue never fills.
             InboundAudioSink = paced ? null : new CountingViewSink()
         };
 
-        await using RtpAudioSession sender = await RtpAudioSession.StartAsync(Options(senderPath, paced: true));
-        await using RtpAudioSession peer = await RtpAudioSession.StartAsync(Options(peerPath, paced: false));
+        await using MediaSession sender = await MediaSession.StartAsync(Options(senderPath, paced: true));
+        await using MediaSession peer = await MediaSession.StartAsync(Options(peerPath, paced: false));
         await using var call = new PlaybackCall();
         call.Attach(sender);
         call.Open();
@@ -95,7 +98,7 @@ public sealed class RtpPlaybackAllocationTests(ITestOutputHelper output)
         Assert.True(events <= 2, $"{events} playback events for a single talkspurt.");
     }
 
-    private static async Task WaitForPacketsAsync(RtpAudioSession peer, long count)
+    private static async Task WaitForPacketsAsync(MediaSession peer, long count)
     {
         // Polls without allocating: one timer for the whole wait.
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
@@ -130,7 +133,7 @@ public sealed class RtpPlaybackAllocationTests(ITestOutputHelper output)
             : base("rtp-alloc", CallDirection.Outbound, new CallIdentity("test"), new PlaybackOptions()) =>
             CreateAudioEndpoints(Pcm8k, canReceive: false, canSend: true);
 
-        public void Attach(RtpAudioSession session) => SetSession(session);
+        public void Attach(MediaSession session) => SetPipeline(session.Pipeline, session.Transport);
 
         public void Open() => OpenOutbound();
 

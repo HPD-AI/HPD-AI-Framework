@@ -2,7 +2,9 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using HPD.Calls;
+using HPD.Calls.Rtp;
 using HPD.Media.LiveKit;
+using HPD.Media.RtpTransport;
 using Microsoft.Extensions.Logging;
 
 namespace HPD.Calls.LiveKit;
@@ -117,7 +119,7 @@ public sealed class LiveKitRoom : IAsyncDisposable
         sid = membership.Room.Sid;
         localParticipant = LiveKitParticipant.From(membership.LocalParticipant);
         roomScope = new LiveKitRoomScope(Name, () => sid);
-        Codecs = HPD.Audio.Rtp.RtpAudioCodec.Combine(LiveKitMedia.AvailableOpus(options.Calls));
+        Codecs = HPD.Calls.Rtp.RtpAudioCodec.Combine(LiveKitMedia.AvailableOpus(options.Calls));
     }
 
     /// <summary>Gets the room name.</summary>

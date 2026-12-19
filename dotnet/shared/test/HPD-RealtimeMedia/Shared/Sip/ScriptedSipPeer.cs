@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading.Channels;
+using HPD.Media.RtpTransport;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Calls.Sip;
@@ -13,6 +14,9 @@ using HPD.Media.Sdp;
 using HPD.Media.Transport;
 
 namespace HPD.Media.Tests.Shared.Sip;
+
+// The type and its namespace share a name.
+using RtpTransport = HPD.Media.RtpTransport.RtpTransport;
 
 /// <summary>Options of a <see cref="ScriptedSipPeer"/>.</summary>
 internal sealed record ScriptedSipPeerOptions
@@ -866,8 +870,11 @@ internal sealed class ScriptedSipCall : IAsyncDisposable
     /// <summary>Gets the SDP negotiator of the dialog.</summary>
     public SipSdpNegotiator Negotiator { get; private set; } = null!;
 
-    /// <summary>Gets the running RTP session.</summary>
-    public RtpAudioSession Session => Media.Session ?? throw new InvalidOperationException("The media is not started.");
+    /// <summary>Gets the running audio pipeline.</summary>
+    public AudioPipeline Session => Media.Session ?? throw new InvalidOperationException("The media is not started.");
+
+    /// <summary>Gets the RTP transport the pipeline runs on.</summary>
+    public RtpTransport Transport => Media.Transport ?? throw new InvalidOperationException("The media is not started.");
 
     /// <summary>Gets the media of the last exchange.</summary>
     public SipNegotiatedMedia NegotiatedMedia { get; private set; } = null!;

@@ -23,6 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\HPD-Media.RtpTransport\HPD-Media.RtpTransport.csproj" />
     <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
     <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />
     <ProjectReference Include="..\HPD-Media.WebRTC\HPD-Media.WebRTC.csproj" />

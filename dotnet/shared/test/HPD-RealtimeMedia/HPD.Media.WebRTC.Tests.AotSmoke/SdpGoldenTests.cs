@@ -4,15 +4,17 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 using HPD.Media.Rtp.Audio.Sdp;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 
 namespace HPD.Media.WebRTC.Tests.AotSmoke;
 
 /// <summary>
-/// The WebRTC SDP the library writes today, as text. The expected text was captured from the code before the generic
-/// negotiator replaced the audio-only one (V-S1 P1b) and must stay byte-identical: only the values that change on every
-/// run (origin, ICE credentials, fingerprints, SSRCs, candidates) are replaced by tokens.
+/// The WebRTC SDP the peer connection writes, as text. The expected text was captured before the RTP transport took over the
+/// peer connection's media (V-S1) and differs from it only by the offer's session-level <c>a=extmap-allow-mixed</c> (RFC 8285
+/// section 6); the answer carries it only when the offer did. Only the values that change on every run (origin, ICE
+/// credentials, fingerprints, SSRCs, candidates) are replaced by tokens.
 /// </summary>
 public sealed class SdpGoldenTests
 {
@@ -71,8 +73,8 @@ a=ssrc:3735928560 cname:chrome
     {
         using X509Certificate2 certificate = Certificate();
         await using WebRtcPeerConnection connection = WebRtcPeerConnection.Create(Options(certificate));
-        connection.AddTransceiver(new WebRtcTransceiverInit { StreamId = "stream", TrackId = "track", LocalSsrc = 1111 });
-        connection.AddTransceiver(new WebRtcTransceiverInit { Direction = SdpMediaDirection.RecvOnly, LocalSsrc = 2222 });
+        connection.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, StreamIds = ["stream"], TrackId = "track", LocalSsrc = 1111 });
+        connection.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.RecvOnly, LocalSsrc = 2222 });
 
         WebRtcLocalOffer offer = await connection.CreateOfferAsync();
 
@@ -97,76 +99,36 @@ a=ssrc:3735928560 cname:chrome
         GoldenAssert.Equal("PeerConnectionAnswer", Expected.PeerConnectionAnswer, Normalize(answer.Sdp));
     }
 
-    [Fact]
-    public void BuilderOffer_IsByteIdenticalToTheBaseline()
-    {
-        using X509Certificate2 certificate = Certificate();
-        Assert.True(WebRtcSessionDescriptionBuilder.TryCreateOffer(BuilderOptions(certificate), new SdpWriter(), out WebRtcSessionDescription offer, out SdpStatus status), status.ToString());
-
-        GoldenAssert.Equal("BuilderOffer", Expected.BuilderOffer, Normalize(offer.Sdp));
-    }
-
-    [Fact]
-    public void BuilderAnswer_IsByteIdenticalToTheBaseline()
-    {
-        using X509Certificate2 certificate = Certificate();
-        var parser = new SdpParser();
-        Assert.True(WebRtcSdpNegotiation.TryParse(
-            new WebRtcSessionDescription { Type = WebRtcSessionDescriptionType.Offer, Sdp = ChromeOffer },
-            parser,
-            out WebRtcParsedSessionDescription parsed,
-            out SdpStatus parseStatus), parseStatus.ToString());
-
-        Assert.True(WebRtcSessionDescriptionBuilder.TryCreateAnswer(parsed, BuilderOptions(certificate), new SdpWriter(), out WebRtcSessionDescription answer, out SdpStatus status), status.ToString());
-
-        GoldenAssert.Equal("BuilderAnswer", Expected.BuilderAnswer, Normalize(answer.Sdp));
-    }
-
-    private static WebRtcDescriptionOptions BuilderOptions(X509Certificate2 certificate) => new()
-    {
-        LocalIceCredentials = new IceCredentials { UsernameFragment = "localUfrag", Password = "localPasswordlocalPassword" },
-        LocalCertificate = new LocalCertificate { Certificate = certificate },
-        Setup = WebRtcDtlsSetup.Active,
-        FormatRules = AudioSdpFormatRules.Default,
-        Audio = AudioFormats() with
-        {
-            ExtMaps = new[]
-            {
-                new SdpExtMap { Id = 5, Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level" },
-                new SdpExtMap { Id = 6, Uri = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time" },
-                new SdpExtMap { Id = 7, Uri = "urn:ietf:params:rtp-hdrext:sdes:mid" }
-            }
-        }
-    };
-
     private static WebRtcPeerConnectionOptions Options(X509Certificate2 certificate) => new()
     {
         Dtls = _ => throw new InvalidOperationException("The golden tests never connect."),
         Srtp = new NoSrtp(),
         Certificate = certificate,
-        Audio = AudioFormats(),
+        Codecs = new RtpCodecCapabilities { Audio = AudioCapabilities() },
         FormatRules = AudioSdpFormatRules.Default,
         BindAddress = System.Net.IPAddress.Loopback,
         CanonicalName = "golden-cname"
     };
 
-    private static SdpMediaOfferOptions AudioFormats() => new()
+    private static RtpCodecCapability[] AudioCapabilities() =>
+    [
+        Capability("audio/opus", 48000, 2, 111, "minptime=10;useinbandfec=1", [new RtpRtcpFeedback("transport-cc"), RtpRtcpFeedback.Nack]),
+        Capability("audio/PCMU", 8000, 0, 0, null, [RtpRtcpFeedback.Nack]),
+        Capability("audio/PCMA", 8000, 0, 8, null, [RtpRtcpFeedback.Nack]),
+        Capability("audio/telephone-event", 48000, 0, 110, "0-15", []),
+        Capability("audio/telephone-event", 8000, 0, 126, "0-15", []),
+        Capability("audio/CN", 8000, 0, 13, null, [])
+    ];
+
+    private static RtpCodecCapability Capability(string mimeType, int clockRate, int channels, byte payloadType, string? fmtp, RtpRtcpFeedback[] feedback) => new()
     {
-        Kind = SdpMediaKind.Audio,
-        Formats = new SdpMediaFormat[]
-        {
-            new()
-            {
-                RtpMap = new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
-                Fmtp = "minptime=10;useinbandfec=1",
-                RtcpFeedback = new[] { new SdpRtcpFeedback { PayloadType = 111, Type = "transport-cc" } }
-            },
-            new() { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } },
-            new() { RtpMap = new SdpRtpMap { PayloadType = 8, EncodingName = "PCMA", ClockRate = 8000 } },
-            new() { RtpMap = new SdpRtpMap { PayloadType = 110, EncodingName = "telephone-event", ClockRate = 48000 }, Fmtp = "0-15" },
-            new() { RtpMap = new SdpRtpMap { PayloadType = 126, EncodingName = "telephone-event", ClockRate = 8000 }, Fmtp = "0-15" },
-            new() { RtpMap = new SdpRtpMap { PayloadType = 13, EncodingName = "CN", ClockRate = 8000 } }
-        }
+        Kind = RtpMediaKind.Audio,
+        MimeType = mimeType,
+        ClockRate = clockRate,
+        Channels = channels,
+        PayloadType = payloadType,
+        SdpFmtpLine = fmtp,
+        RtcpFeedback = feedback
     };
 
     private static X509Certificate2 Certificate()
@@ -202,7 +164,7 @@ a=ssrc:3735928560 cname:chrome
 
     private sealed class NoSrtp : IWebRtcPacketProtectorFactoryProvider
     {
-        public IPacketProtectorFactory Create(SrtpProtectionMaterial material) => throw new InvalidOperationException("The golden tests never connect.");
+        public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize) => throw new InvalidOperationException("The golden tests never connect.");
     }
 }
 
@@ -231,6 +193,7 @@ a=fingerprint:sha-256 <fingerprint>
 a=ice-ufrag:<ufrag>
 a=ice-pwd:<pwd>
 a=ice-options:trickle
+a=extmap-allow-mixed
 m=audio 9 UDP/TLS/RTP/SAVPF 111 0 8 110 126 13
 c=IN IP4 0.0.0.0
 a=mid:0
@@ -324,71 +287,5 @@ a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
 a=setup:active
 a=rtcp-mux
 a=rtcp-rsize
-""";
-
-    public const string BuilderOffer = """
-v=0
-o=<origin>
-s=-
-t=0 0
-a=group:BUNDLE 0
-a=fingerprint:sha-256 <fingerprint>
-a=ice-ufrag:<ufrag>
-a=ice-pwd:<pwd>
-m=audio 9 UDP/TLS/RTP/SAVPF 111 0 8 110 126 13
-c=IN IP4 0.0.0.0
-a=mid:0
-a=sendrecv
-a=rtpmap:111 opus/48000/2
-a=rtpmap:0 PCMU/8000
-a=rtpmap:8 PCMA/8000
-a=rtpmap:110 telephone-event/48000
-a=rtpmap:126 telephone-event/8000
-a=rtpmap:13 CN/8000
-a=fmtp:111 minptime=10;useinbandfec=1
-a=fmtp:110 0-15
-a=fmtp:126 0-15
-a=rtcp-fb:111 transport-cc
-a=extmap:5 urn:ietf:params:rtp-hdrext:ssrc-audio-level
-a=extmap:6 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time
-a=extmap:7 urn:ietf:params:rtp-hdrext:sdes:mid
-a=setup:active
-a=rtcp-mux
-a=rtcp-rsize
-""";
-
-    public const string BuilderAnswer = """
-v=0
-o=<origin>
-s=-
-t=0 0
-a=group:BUNDLE 0
-a=fingerprint:sha-256 <fingerprint>
-a=ice-ufrag:<ufrag>
-a=ice-pwd:<pwd>
-m=audio 9 UDP/TLS/RTP/SAVPF 111 0 8 110 126 13
-c=IN IP4 0.0.0.0
-a=mid:0
-a=sendrecv
-a=rtpmap:111 opus/48000/2
-a=rtpmap:0 PCMU/8000
-a=rtpmap:8 PCMA/8000
-a=rtpmap:110 telephone-event/48000
-a=rtpmap:126 telephone-event/8000
-a=rtpmap:13 CN/8000
-a=fmtp:111 minptime=10;useinbandfec=1
-a=fmtp:110 0-15
-a=fmtp:126 0-15
-a=rtcp-fb:111 transport-cc
-a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
-a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time
-a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
-a=setup:active
-a=rtcp-mux
-a=rtcp-rsize
-m=audio 0 UDP/TLS/RTP/SAVPF 0 8 101
-c=IN IP4 0.0.0.0
-a=mid:1
-a=inactive
 """;
 }

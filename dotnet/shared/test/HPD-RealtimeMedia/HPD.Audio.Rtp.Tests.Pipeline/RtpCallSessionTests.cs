@@ -1,5 +1,8 @@
 #nullable enable
 
+using HPD.Media.TestSupport;
+using HPD.Media.RtpTransport;
+using HPD.Calls.Rtp;
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
@@ -31,7 +34,7 @@ public sealed class RtpCallSessionTests
         Assert.NotNull(call.Audio.Inbound);
         Assert.NotNull(call.Audio.Outbound);
         Assert.Equal(Pcm8k, call.Audio.Outbound!.PreferredFormat);
-        Assert.Null(call.Session);
+        Assert.Null(call.Pipeline);
         Assert.Equal(default, call.Statistics);
         Assert.NotNull(call.SessionSink);
         Assert.Same(call.SessionSink, call.SessionSink);
@@ -53,7 +56,7 @@ public sealed class RtpCallSessionTests
         {
             call.Attach(first.Call);
             call.Open();
-            Assert.Same(first.Call, call.Session);
+            Assert.Same(first.Call.Pipeline, call.Pipeline);
             await AssertOutboundToneAsync(outbound, first.Peer, peerRate: 8000);
             await AssertInboundToneAsync(first.Peer.OutboundAudio!, peerRate: 8000, inbound);
         }
@@ -61,7 +64,7 @@ public sealed class RtpCallSessionTests
         // Replacement: L16 at 16 kHz. Same endpoints, same 8 kHz format; the call resamples both ways.
         await using SessionPair second = await SessionPair.StartAsync(RtpAudioCodec.L16(16000), call.SessionSink);
         call.Attach(second.Call);
-        Assert.Same(second.Call, call.Session);
+        Assert.Same(second.Call.Pipeline, call.Pipeline);
         Assert.Same(inbound, call.Audio.Inbound);
         Assert.Same(outbound, call.Audio.Outbound);
         Assert.Equal(Pcm8k, call.Audio.Outbound!.PreferredFormat);
@@ -109,8 +112,8 @@ public sealed class RtpCallSessionTests
         call.Open();
         await AssertOutboundToneAsync(call.Audio.Outbound!, pair.Peer, peerRate: 8000);
 
-        Assert.Same(pair.Call, call.Detach());
-        Assert.Null(call.Session);
+        Assert.Same(pair.Call.Pipeline, call.Detach());
+        Assert.Null(call.Pipeline);
         Assert.Null(call.Detach());
         Assert.Equal(default, call.Statistics);
         long received = pair.Peer.ReceivedRtpPackets;
@@ -148,7 +151,7 @@ public sealed class RtpCallSessionTests
         await using (SessionPair second = await SessionPair.StartAsync(RtpAudioCodec.Pcmu(), call.SessionSink))
         {
             call.Attach(second.Call);
-            Assert.Same(second.Call, call.Session);
+            Assert.Same(second.Call.Pipeline, call.Pipeline);
             Assert.Same(inbound, call.Audio.Inbound);
             Assert.Same(outbound, call.Audio.Outbound);
             Assert.Equal(Stereo48k, call.Audio.Outbound!.PreferredFormat);
@@ -256,7 +259,7 @@ public sealed class RtpCallSessionTests
 
         ArgumentException refused = Assert.Throws<ArgumentException>(() => call.Attach(odd.Call));
         Assert.Contains("22050", refused.Message, StringComparison.Ordinal);
-        Assert.Null(call.Session);
+        Assert.Null(call.Pipeline);
     }
 
     [Fact]
@@ -309,14 +312,14 @@ public sealed class RtpCallSessionTests
     {
         await using var call = new TestRtpCall(Pcm8k);
 
-        call.RaiseAlert(RtpSessionAlert.KeyExpired);
+        call.RaiseAlert(RtpTransportAlert.KeyExpired);
         Assert.Null(call.Failure);
-        Assert.Equal([RtpSessionAlert.KeyExpired], call.Alerts);
+        Assert.Equal([RtpTransportAlert.KeyExpired], call.Alerts);
 
-        call.RaiseAlert(RtpSessionAlert.MediaTimeout);
+        call.RaiseAlert(RtpTransportAlert.MediaTimeout);
         Assert.Equal(CallFailure.MediaTimeout, call.Failure);
         Assert.Equal(CallState.Failed, call.State);
-        Assert.Equal([RtpSessionAlert.KeyExpired, RtpSessionAlert.MediaTimeout], call.Alerts);
+        Assert.Equal([RtpTransportAlert.KeyExpired, RtpTransportAlert.MediaTimeout], call.Alerts);
     }
 
     [Fact]
@@ -327,7 +330,7 @@ public sealed class RtpCallSessionTests
     }
 
     /// <summary>Writes a 1 kHz tone at the 8 kHz mono endpoint and checks the mono peer hears it at its own rate.</summary>
-    private static Task AssertOutboundToneAsync(IAudioSink outbound, RtpAudioSession peer, int peerRate) =>
+    private static Task AssertOutboundToneAsync(IAudioSink outbound, MediaSession peer, int peerRate) =>
         AssertOutboundToneAsync(outbound, Pcm8k, peer, Format(peerRate, 1));
 
     /// <summary>Has the mono peer send a 1 kHz tone at its rate and checks the 8 kHz mono endpoint receives it.</summary>
@@ -338,7 +341,7 @@ public sealed class RtpCallSessionTests
     /// Writes a 1 kHz tone (the same on every channel) in the endpoint format and checks the peer hears it in its own
     /// format, on every channel alike.
     /// </summary>
-    private static async Task AssertOutboundToneAsync(IAudioSink outbound, AudioFormat endpoint, RtpAudioSession peer, AudioFormat peerFormat)
+    private static async Task AssertOutboundToneAsync(IAudioSink outbound, AudioFormat endpoint, MediaSession peer, AudioFormat peerFormat)
     {
         const int Frames = 25;
         Task<short[]> heard = ReceiveAsync(peer.InboundAudio!, (Frames - 5) * peerFormat.SampleRate / 50 * peerFormat.ChannelCount, peerFormat);
@@ -495,22 +498,22 @@ public sealed class RtpCallSessionTests
             CreateAudioEndpoints(pcm, canReceive: true, canSend: true);
         }
 
-        public List<RtpSessionAlert> Alerts { get; } = [];
+        public List<RtpTransportAlert> Alerts { get; } = [];
 
-        public IAudioFrameViewSink? SessionSink => SessionInboundAudioSink;
+        public IAudioFrameViewSink? SessionSink => PipelineInboundAudioSink;
 
-        public void Attach(RtpAudioSession session) => SetSession(session);
+        public void Attach(MediaSession session) => SetPipeline(session.Pipeline, session.Transport);
 
-        public RtpAudioSession? Detach() => DetachSession();
+        public AudioPipeline? Detach() => DetachPipeline();
 
         public void Open() => OpenOutbound();
 
-        public void RaiseAlert(RtpSessionAlert alert) => SessionAlertHandler(alert);
+        public void RaiseAlert(RtpTransportAlert alert) => TransportAlertHandler(alert);
 
-        protected override void OnSessionAlert(RtpSessionAlert alert)
+        protected override void OnTransportAlert(RtpTransportAlert alert)
         {
             Alerts.Add(alert);
-            base.OnSessionAlert(alert);
+            base.OnTransportAlert(alert);
         }
 
         protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
@@ -547,7 +550,7 @@ public sealed class RtpCallSessionTests
         private readonly IDatagramPath callPath;
         private readonly IDatagramPath peerPath;
 
-        private SessionPair(RtpAudioSession call, RtpAudioSession peer, IDatagramPath callPath, IDatagramPath peerPath)
+        private SessionPair(MediaSession call, MediaSession peer, IDatagramPath callPath, IDatagramPath peerPath)
         {
             Call = call;
             Peer = peer;
@@ -555,9 +558,9 @@ public sealed class RtpCallSessionTests
             this.peerPath = peerPath;
         }
 
-        public RtpAudioSession Call { get; }
+        public MediaSession Call { get; }
 
-        public RtpAudioSession Peer { get; }
+        public MediaSession Peer { get; }
 
         public static async Task<SessionPair> StartAsync(RtpAudioCodec codec, IAudioFrameViewSink? inbound)
         {
@@ -575,7 +578,7 @@ public sealed class RtpCallSessionTests
                 RtpAudioMediaMapStatus.Success,
                 RtpAudioMediaMap.TryCreate(answer, offer, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, answer.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
 
-            RtpAudioSessionOptions Options(IDatagramPath path, IAudioFrameViewSink? sink) => new()
+            MediaSessionOptions Options(IDatagramPath path, IAudioFrameViewSink? sink) => new()
             {
                 Path = path,
                 Keying = RtpKeying.None,
@@ -585,8 +588,8 @@ public sealed class RtpCallSessionTests
                 InboundAudioSink = sink
             };
 
-            RtpAudioSession call = await RtpAudioSession.StartAsync(Options(leftPath, inbound)).AsTask().WaitAsync(Timeout);
-            RtpAudioSession peer = await RtpAudioSession.StartAsync(Options(rightPath, null)).AsTask().WaitAsync(Timeout);
+            MediaSession call = await MediaSession.StartAsync(Options(leftPath, inbound)).AsTask().WaitAsync(Timeout);
+            MediaSession peer = await MediaSession.StartAsync(Options(rightPath, null)).AsTask().WaitAsync(Timeout);
             return new SessionPair(call, peer, leftPath, rightPath);
         }
 

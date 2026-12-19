@@ -10,6 +10,8 @@ using System.Security.Cryptography;
 using System.Text;
 using HPD.Audio.Codecs;
 using HPD.Audio.Rtp;
+using HPD.Calls.Rtp;
+using HPD.Media.RtpTransport;
 using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdes;
 using HPD.Media.Sdp;
@@ -134,7 +136,7 @@ public sealed class SipSdpNegotiator
 
     /// <summary>
     /// Discards the local SDES keys, so the next offer or answer carries fresh ones: for a re-INVITE after
-    /// <see cref="RtpSessionAlert.KeyExpired"/>, or to rotate keys on a schedule.
+    /// <see cref="RtpTransportAlert.KeyExpired"/>, or to rotate keys on a schedule.
     /// </summary>
     public void RenewKeys()
     {

@@ -12,6 +12,9 @@ internal interface IRtpDeliverySink
 {
     /// <summary>Delivers one authenticated plaintext RTP packet to a receiver.</summary>
     void Deliver(RtpReceiver target, ReadOnlySpan<byte> packet, in RtpWireView view, DateTimeOffset arrival);
+
+    /// <summary>Tells a receiver that a packet of its stream was dropped before decoding: only its header reaches the reader.</summary>
+    void DeliverSkipped(RtpReceiver target, in RtpWireView view, DateTimeOffset arrival);
 }
 
 /// <summary>What <see cref="RtpDemultiplexer.RouteRtp"/> did with a packet.</summary>
@@ -290,6 +293,12 @@ internal sealed class RtpDemultiplexer : IDisposable
 
             if (verdict == RouteVerdict.Discard)
             {
+                if (target is not null)
+                {
+                    // The payload type is not the section's: the data is dropped, and its reader hears the sequence number was skipped.
+                    sink.DeliverSkipped(target, view, arrival);
+                }
+
                 return RtpRouteOutcome.DiscardedNotForDecoding;
             }
 
@@ -413,7 +422,8 @@ internal sealed class RtpDemultiplexer : IDisposable
             route.Observe(view.SequenceNumber);
             if (!route.Receiver.ReceivesPayloadType(view.PayloadType))
             {
-                // RFC 9143 section 9.2: the stream is not decoded, and the payload data is discarded.
+                // RFC 9143 section 9.2: the stream is not decoded, and the payload data is discarded. The owner hears of the skip.
+                target = route.Receiver;
                 return RouteVerdict.Discard;
             }
 

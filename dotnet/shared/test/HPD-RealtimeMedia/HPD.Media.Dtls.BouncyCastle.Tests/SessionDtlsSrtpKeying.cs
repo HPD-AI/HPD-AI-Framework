@@ -1,5 +1,7 @@
 #nullable enable
 
+using HPD.Media.TestSupport;
+using HPD.Media.RtpTransport;
 using HPD.Calls;
 using HPD.Audio.Rtp;
 using HPD.Media.Srtp;
@@ -9,14 +11,14 @@ using HPD.Media.WebRTC;
 namespace HPD.Media.Dtls.BouncyCastle.Tests;
 
 /// <summary>
-/// Test keying: DTLS-SRTP (RFC 5764) on an <see cref="RtpAudioSession"/>'s own keying view of the path, for the session
-/// tests that run a session straight on an ICE path (WebRTC calls key at the peer connection instead).
+/// Test keying: DTLS-SRTP (RFC 5764) on a <see cref="MediaSession"/>'s view of the path, for the tests that run a session
+/// straight on an ICE path (WebRTC calls key at the peer connection instead).
 /// </summary>
 /// <remarks>
 /// The fingerprint check always runs: <see cref="ExpectedPeerIdentity"/> is required, so a session
 /// cannot be keyed by a peer whose certificate signaling did not vouch for.
 /// </remarks>
-internal sealed class SessionDtlsSrtpKeying : IRtpKeying
+internal sealed class SessionDtlsSrtpKeying : IPathKeying
 {
     private readonly object gate = new();
     private SecureHandshakeResult? result;

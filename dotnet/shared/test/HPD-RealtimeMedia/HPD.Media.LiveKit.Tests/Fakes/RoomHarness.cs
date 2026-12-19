@@ -3,6 +3,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Threading.Channels;
+using HPD.Media.RtpTransport;
 using HPD.Media.Dtls.BouncyCastle;
 using HPD.Media.LiveKit.Protocol;
 using HPD.Media.Sctp;
@@ -24,15 +25,20 @@ internal sealed class RoomHarness : IAsyncDisposable
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
 
-    public static readonly SdpMediaOfferOptions Opus = new()
-    {
-        Kind = SdpMediaKind.Audio,
-        Formats = new[]
+    public static readonly RtpCodecCapability[] Opus =
+    [
+        new()
         {
-            new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 }, Fmtp = "minptime=10;useinbandfec=1" },
-            new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
-        }
-    };
+            Kind = RtpMediaKind.Audio,
+            MimeType = "audio/opus",
+            ClockRate = 48000,
+            Channels = 2,
+            PayloadType = 111,
+            SdpFmtpLine = "minptime=10;useinbandfec=1",
+            RtcpFeedback = [RtpRtcpFeedback.Nack]
+        },
+        new() { Kind = RtpMediaKind.Audio, MimeType = "audio/PCMU", ClockRate = 8000, PayloadType = 0, RtcpFeedback = [RtpRtcpFeedback.Nack] }
+    ];
 
     private readonly Channel<LiveKitRoomEvent> events = Channel.CreateUnbounded<LiveKitRoomEvent>();
     private readonly Channel<SessionDescription> offers = Channel.CreateUnbounded<SessionDescription>();
@@ -74,7 +80,7 @@ internal sealed class RoomHarness : IAsyncDisposable
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Srtp = new SrtpProvider(),
         FormatRules = AudioSdpFormatRules.Default,
-        Audio = Opus,
+        Codecs = new RtpCodecCapabilities { Audio = Opus },
         BindAddress = IPAddress.Loopback,
         EnableDataChannelSection = data
     };
@@ -378,7 +384,7 @@ internal sealed class RoomHarness : IAsyncDisposable
 
     private sealed class SrtpProvider : IWebRtcPacketProtectorFactoryProvider
     {
-        public IPacketProtectorFactory Create(SrtpProtectionMaterial material) =>
-            new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
+        public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize) =>
+            new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions { ReplayWindowSize = replayWindowSize });
     }
 }

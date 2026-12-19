@@ -101,12 +101,12 @@ internal static class WebRtcSettingsMapper
         return options with { Calls = calls };
     }
 
-    private static HPD.Audio.Rtp.RtpAudioCodec Codec(string name, string key) =>
+    private static HPD.Calls.Rtp.RtpAudioCodec Codec(string name, string key) =>
         name.Trim().ToUpperInvariant() switch
         {
-            "PCMU" => HPD.Audio.Rtp.RtpAudioCodec.Pcmu(),
-            "PCMA" => HPD.Audio.Rtp.RtpAudioCodec.Pcma(),
-            "L16" => HPD.Audio.Rtp.RtpAudioCodec.L16(),
+            "PCMU" => HPD.Calls.Rtp.RtpAudioCodec.Pcmu(),
+            "PCMA" => HPD.Calls.Rtp.RtpAudioCodec.Pcma(),
+            "L16" => HPD.Calls.Rtp.RtpAudioCodec.L16(),
             "OPUS" => RealtimeMediaDefaults.Codecs.First(codec => codec.RtpMap.EncodingName.Equals("opus", StringComparison.OrdinalIgnoreCase)),
             _ => throw Error(key, $"'{name}' is not a codec; use Opus, PCMU, PCMA, or L16.")
         };

@@ -5,6 +5,7 @@ using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Media.Rtp;
 using HPD.Media.Rtp.Audio;
+using HPD.Media.RtpTransport;
 using HPD.Media.Transport;
 
 namespace HPD.Audio.Rtp.Tests.Pipeline;
@@ -157,45 +158,30 @@ public sealed class RtpAudioPumpSplitTests
     }
 
     [Fact]
-    public void EncodeThenWritePayload_StampsMarkerAndTimestampJumpWithContiguousSequence()
+    public async Task EncodeThenWritePayload_StampsMarkerAndTimestampJumpWithContiguousSequence()
     {
         var map = new RtpAudioFormatMap(1, [new RtpAudioFormatBinding { PayloadType = 0, EncodedFormat = Pcmu, DefaultPacketTime = Frame }]);
-        var packets = new PacketSink();
-        var pump = new RtpAudioOutboundPump(
-            new FakeEncoder(Pcm8k, Pcmu),
-            map,
-            PassthroughProtector.Create(PacketDirection.Outbound),
-            packets,
-            ssrc: 0x01020304,
-            payloadType: 0,
-            initialSequenceNumber: 65535,
-            initialTimestamp: 1000);
+        await using SenderKit kit = SenderKit.Create(SenderKit.Pcmu(), 0x01020304);
+        var pump = new RtpAudioOutboundPump(new FakeEncoder(Pcm8k, Pcmu), map, kit.Sender, 0, 1000);
         var encoded = new EncodedSink();
         byte[] pcm = new byte[320];
 
         Assert.Equal(RtpAudioOutboundStatus.Success, pump.Encode(new AudioFrameView(pcm, Pcm8k, 160), encoded));
-        Assert.Empty(packets.Packets);
+        Assert.Empty(kit.Path.Rtp);
         Assert.Single(encoded.Payloads);
         Assert.Equal(8000, pump.ClockRate);
 
-        byte[] scratch = new byte[1500];
-        Assert.Equal(RtpAudioOutboundStatus.Success, pump.WritePayload(encoded.Payloads[0], 160, marker: true, timestampJump: 0, scratch));
-        Assert.Equal(RtpAudioOutboundStatus.Success, pump.WritePayload(encoded.Payloads[0], 160, marker: false, timestampJump: 0, scratch));
-        Assert.Equal(RtpAudioOutboundStatus.Success, pump.WritePayload(encoded.Payloads[0], 160, marker: true, timestampJump: 2400, scratch));
+        Assert.Equal(RtpAudioOutboundStatus.Success, pump.WritePayload(encoded.Payloads[0], 160, marker: true, timestampJump: 0));
+        Assert.Equal(RtpAudioOutboundStatus.Success, pump.WritePayload(encoded.Payloads[0], 160, marker: false, timestampJump: 0));
+        Assert.Equal(RtpAudioOutboundStatus.Success, pump.WritePayload(encoded.Payloads[0], 160, marker: true, timestampJump: 2400));
 
-        RtpHeader[] headers = packets.Packets.Select(Parse).ToArray();
+        var packets = await kit.WaitForRtpAsync(3);
+        RtpHeader[] headers = [.. packets.Select(packet => packet.Header)];
         Assert.Equal([true, false, true], headers.Select(h => h.Marker));
-        Assert.Equal([65535, 0, 1], headers.Select(h => (int)h.SequenceNumber));
+        Assert.Equal([headers[0].SequenceNumber, (ushort)(headers[0].SequenceNumber + 1), (ushort)(headers[0].SequenceNumber + 2)], headers.Select(h => h.SequenceNumber));
         Assert.Equal([1000u, 1160u, 1320u + 2400u], headers.Select(h => h.Timestamp));
-        Assert.True(pump.TryGetSenderStatistics(out RtpSenderStatistics statistics));
-        Assert.Equal(3u, statistics.PacketCount);
-        Assert.Equal(1320u + 2400u, statistics.LastRtpTimestamp);
-    }
-
-    private static RtpHeader Parse(byte[] packet)
-    {
-        Assert.Equal(RtpPacketStatus.Success, RtpPacketReader.TryParse(packet, out RtpPacketView view));
-        return view.Header;
+        Assert.Equal(3u, kit.Sender.Statistics.PacketCount);
+        Assert.Equal(1320u + 2400u, pump.LastTimestamp);
     }
 
     private static RtpAudioFormatBinding Binding(RtpAudioFormatMap map)
@@ -301,17 +287,6 @@ public sealed class RtpAudioPumpSplitTests
         public bool TryWrite(in EncodedAudioFrameView frame)
         {
             Payloads.Add(frame.Data.ToArray());
-            return true;
-        }
-    }
-
-    private sealed class PacketSink : IProtectedRtpPacketSink
-    {
-        public List<byte[]> Packets { get; } = [];
-
-        public bool TryWrite(ReadOnlySpan<byte> packet)
-        {
-            Packets.Add(packet.ToArray());
             return true;
         }
     }

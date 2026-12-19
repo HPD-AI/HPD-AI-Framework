@@ -5,8 +5,8 @@
     <AssemblyName>HPD.Audio.Rtp</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Audio.Rtp</PackageId>
-    <Description>RTP audio sessions for HPD realtime media: one session over any datagram path, with pluggable keying, RTCP reports, and the audio pumps.</Description>
-    <PackageTags>hpd;audio;rtp;rtcp;srtp;realtime-media</PackageTags>
+    <Description>The audio pipeline of HPD realtime media: one RTP audio stream on the sender and receivers of an RTP transport, with codecs, the jitter buffer, concealment, comfort noise, DTMF, and the audio media map.</Description>
+    <PackageTags>hpd;audio;rtp;jitter-buffer;dtmf;realtime-media</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
@@ -26,8 +26,7 @@
     <ProjectReference Include="..\HPD-Media.Rtp.Audio\HPD-Media.Rtp.Audio.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtp.Audio.Sdp\HPD-Media.Rtp.Audio.Sdp.csproj" />
     <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
-    <ProjectReference Include="..\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />
-    <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />
+    <ProjectReference Include="..\HPD-Media.RtpTransport\HPD-Media.RtpTransport.csproj" />
   </ItemGroup>
 
   <ItemGroup>

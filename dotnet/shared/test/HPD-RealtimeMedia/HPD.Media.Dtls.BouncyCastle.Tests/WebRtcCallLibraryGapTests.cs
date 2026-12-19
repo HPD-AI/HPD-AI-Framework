@@ -1,5 +1,7 @@
 #nullable enable
 
+using HPD.Media.RtpTransport;
+using HPD.Calls.Rtp;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
@@ -33,10 +35,10 @@ public sealed class WebRtcCallLibraryGapTests
         {
             JitterBuffer = new HPD.Media.Rtp.RtpJitterBufferOptions { MinDelay = TimeSpan.FromMilliseconds(100), MaxDelay = TimeSpan.FromMilliseconds(50) }
         };
-        var badPacing = Options with { Pacing = new RtpPacingOptions { MaxQueuedDuration = TimeSpan.Zero } };
+        var badScheduling = Options with { Scheduling = new AudioSendScheduling { MaxQueuedDuration = TimeSpan.Zero } };
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => WebRtcCall.OfferAsync(badBuffer));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => WebRtcCall.OfferAsync(badPacing));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => WebRtcCall.OfferAsync(badScheduling));
     }
 
     [Fact]

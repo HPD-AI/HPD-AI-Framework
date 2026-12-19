@@ -152,6 +152,29 @@ public sealed class DemultiplexerTests
     }
 
     [Fact]
+    public async Task Rule3_TheOwnerOfADiscardedPacket_ReadsASkipMarkerInOrder_WithoutItsPayload()
+    {
+        await using Kit kit = Kit.Create([111, 112], remoteSsrcs: [[0xB1], []], midExtension: false);
+
+        kit.Process(Wire.Rtp(0xB1, 1, 960, 111));
+        kit.Process(Wire.Rtp(0xB1, 2, 1920, 112));      // not section 0's payload type: dropped, but its sequence number is announced
+        kit.Process(Wire.Rtp(0xB1, 3, 2880, 111));
+
+        using var timeout = new CancellationTokenSource(5000);
+        using RtpIncomingPacket first = (await kit.Receivers[0].ReadAsync(timeout.Token))!.Value;
+        using RtpIncomingPacket skipped = (await kit.Receivers[0].ReadAsync(timeout.Token))!.Value;
+        using RtpIncomingPacket third = (await kit.Receivers[0].ReadAsync(timeout.Token))!.Value;
+
+        Assert.False(first.IsSkipped);
+        Assert.True(skipped.IsSkipped);
+        Assert.Equal(2, skipped.Header.SequenceNumber);
+        Assert.True(skipped.Payload.IsEmpty);
+        Assert.False(third.IsSkipped);
+        Assert.Equal(2, kit.Received(0));
+        Assert.Equal(0, kit.Received(1));
+    }
+
+    [Fact]
     public async Task Rule3_ASectionThatDoesNotReceive_DiscardsItsPackets()
     {
         await using Kit kit = Kit.Create([111], remoteSsrcs: [[0xB1]], midExtension: false);

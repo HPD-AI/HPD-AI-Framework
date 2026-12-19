@@ -1,5 +1,8 @@
 #nullable enable
 
+using HPD.Media.TestSupport;
+using HPD.Media.RtpTransport;
+using HPD.Calls.Rtp;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
@@ -36,7 +39,7 @@ public sealed partial class WebRtcPeerConnectionTests
         var clock = Stopwatch.StartNew();
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly) with { IceServers = new[] { turn.Options } });
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        WebRtcTransceiver local = offerer.AddTransceiver();
+        WebRtcTransceiver local = Add(offerer);
 
         // The offer goes out at once, with the host candidate; the relay is still being allocated.
         WebRtcLocalOffer offer = await offerer.CreateOfferAsync();
@@ -74,16 +77,16 @@ public sealed partial class WebRtcPeerConnectionTests
 
         // Media keeps flowing on the host pair, and the relay is part of the next restart's description.
         WebRtcTransceiver far = Assert.Single(answerer.Transceivers);
-        await local.Stream.SendRtpAsync(Pcmu(local.LocalSsrc, 1), RtpAudioLevel.None);
-        await ReceiveRtpAsync(far.Stream);
+        await local.Sender.SendAsync(Pcmu(1, RtpAudioLevel.None));
+        (await ReceiveRtpAsync(far.Receiver)).Dispose();
         WebRtcLocalOffer restart = await offerer.CreateOfferAsync(iceRestart: true);
         Assert.Contains("typ relay", restart.Description.Sdp, StringComparison.Ordinal);
         Task<WebRtcPeerConnectionEvent> moved = WaitForEventAsync(offerer, WebRtcPeerConnectionEventKind.IceRestartCompleted);
         Assert.True((await answerer.SetRemoteOfferAsync(restart.Description.Sdp)).IceRestart);
         Assert.Equal(WebRtcSessionStatus.Success, await offerer.SetRemoteAnswerAsync((await answerer.CreateAnswerAsync()).Sdp, restart.OfferId));
         await moved.WaitAsync(Timeout);
-        await local.Stream.SendRtpAsync(Pcmu(local.LocalSsrc, 2), RtpAudioLevel.None);
-        await ReceiveRtpAsync(far.Stream);
+        await local.Sender.SendAsync(Pcmu(2, RtpAudioLevel.None));
+        (await ReceiveRtpAsync(far.Receiver)).Dispose();
     }
 
     [Fact]
@@ -95,7 +98,7 @@ public sealed partial class WebRtcPeerConnectionTests
         WebRtcPeerConnectionOptions relayOnly = Options(PcmuOnly) with { IceServers = new[] { turn.Options }, IcePolicy = IceGatheringPolicy.RelayOnly };
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(relayOnly);
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(relayOnly);
-        WebRtcTransceiver local = offerer.AddTransceiver();
+        WebRtcTransceiver local = Add(offerer);
         using var stop = new CancellationTokenSource();
         WebRtcLocalOffer offer = await offerer.CreateOfferAsync();
         Assert.DoesNotContain("a=candidate:", offer.Description.Sdp, StringComparison.Ordinal);
@@ -108,8 +111,8 @@ public sealed partial class WebRtcPeerConnectionTests
 
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
         WebRtcTransceiver far = Assert.Single(answerer.Transceivers);
-        await local.Stream.SendRtpAsync(Pcmu(local.LocalSsrc, 1), RtpAudioLevel.None);
-        await ReceiveRtpAsync(far.Stream);
+        await local.Sender.SendAsync(Pcmu(1, RtpAudioLevel.None));
+        (await ReceiveRtpAsync(far.Receiver)).Dispose();
         Assert.NotEmpty(turn.PeerSources);
         Assert.All(turn.PeerSources, source => Assert.Contains(source, turn.RelayedEndPoints));
         stop.Cancel();
@@ -132,7 +135,7 @@ public sealed partial class WebRtcPeerConnectionTests
         };
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(unreachable);
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        offerer.AddTransceiver();
+        Add(offerer);
 
         var clock = Stopwatch.StartNew();
         WebRtcLocalOffer offer = await offerer.CreateOfferAsync();
@@ -162,7 +165,7 @@ public sealed partial class WebRtcPeerConnectionTests
         IceServerOptions first = transport == "tcp" ? turn.TcpOptionsWith("user-a", "secret-a-6610") : turn.OptionsWith("user-a", "secret-a-6610");
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly) with { IceServers = new[] { first }, LoggerFactory = logs });
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        WebRtcTransceiver local = offerer.AddTransceiver();
+        WebRtcTransceiver local = Add(offerer);
         (WebRtcLocalOffer offer, _, _) = await NegotiateAsync(offerer, answerer);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
         IPEndPoint oldRelay = Assert.Single(offerer.LocalCandidates, candidate => candidate.CandidateType == IceCandidateType.Relay).EndPoint!;
@@ -225,8 +228,8 @@ public sealed partial class WebRtcPeerConnectionTests
         }
 
         await WaitUntilAsync(() => turn.AllocationCount == 1);
-        await local.Stream.SendRtpAsync(Pcmu(local.LocalSsrc, 1), RtpAudioLevel.None);
-        await ReceiveRtpAsync(Assert.Single(answerer.Transceivers).Stream);
+        await local.Sender.SendAsync(Pcmu(1, RtpAudioLevel.None));
+        (await ReceiveRtpAsync(Assert.Single(answerer.Transceivers).Receiver)).Dispose();
 
         // Replacing the servers is logged without credentials.
         CapturedLog replaced = Assert.Single(logs.WithId(5736));
@@ -245,7 +248,7 @@ public sealed partial class WebRtcPeerConnectionTests
         await using var turn = new RelayingTurnServer();
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly) with { IceServers = new[] { turn.Options } });
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        offerer.AddTransceiver();
+        Add(offerer);
         Assert.Throws<ArgumentException>(() => offerer.SetIceServers(new[] { new IceServerOptions { Uri = new Uri("http://turn.example.com") } }));
         Assert.Throws<ArgumentException>(() => offerer.SetIceServers(new IceServerOptions[] { null! }));
 
@@ -266,25 +269,20 @@ public sealed partial class WebRtcPeerConnectionTests
     }
 
     [Fact]
-    public async Task SdesCnameOnTheWire_IsTheCnameOfTheDescription()
+    public async Task TransportCname_IsTheCnameOfTheDescription()
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly) with { CanonicalName = "hpd-cname-4417" });
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        WebRtcTransceiver local = offerer.AddTransceiver();
+        WebRtcTransceiver local = Add(offerer);
         (WebRtcLocalOffer offer, _, _) = await NegotiateAsync(offerer, answerer);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
         Assert.Equal("hpd-cname-4417", offerer.CanonicalName);
-        Assert.Equal(offerer.CanonicalName, local.Stream.CanonicalName);
-        Assert.Equal(offerer.CanonicalName, SdpCname(offer.Description.Sdp, local.LocalSsrc));
-
-        // A session on the stream reports with the connection's CNAME; the far side reads it from SRTCP it unprotected.
-        await using RtpAudioSession session = await StartPcmuSessionAsync(local);
-        string onTheWire = await ReadSdesCnameAsync(Assert.Single(answerer.Transceivers).Stream, local.LocalSsrc);
-        Assert.Equal("hpd-cname-4417", onTheWire);
+        Assert.Equal(offerer.CanonicalName, offerer.Transport.CanonicalName);
+        Assert.Equal(offerer.CanonicalName, SdpCname(offer.Description.Sdp, local.Sender.Ssrc));
     }
 
     [Fact]
-    public async Task WebRtcCall_ReportsTheCnameOfItsDescription_InRtcp()
+    public async Task WebRtcCall_ReportsTheCnameOfItsDescription()
     {
         WebRtcCallOptions callOptions = RealtimeMediaDefaults.WebRtc with
         {
@@ -301,9 +299,9 @@ public sealed partial class WebRtcPeerConnectionTests
         await Task.WhenAll(call.WaitForConnectedAsync(), browser.WaitForConnectedAsync()).WaitAsync(Timeout);
 
         string described = call.PeerConnection.CanonicalName;
-        uint ssrc = Assert.Single(call.PeerConnection.Transceivers).LocalSsrc;
+        uint ssrc = Assert.Single(call.PeerConnection.Transceivers).Sender.Ssrc;
         Assert.Equal(described, SdpCname(call.LocalDescription, ssrc));
-        Assert.Equal(described, await ReadSdesCnameAsync(Assert.Single(browser.Transceivers).Stream, ssrc));
+        Assert.Equal(described, call.PeerConnection.Transport.CanonicalName);
     }
 
     [Fact]
@@ -312,7 +310,7 @@ public sealed partial class WebRtcPeerConnectionTests
         var logs = new CapturingLoggerFactory(LogLevel.Debug);
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly) with { LoggerFactory = logs });
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        WebRtcTransceiver local = offerer.AddTransceiver();
+        WebRtcTransceiver local = Add(offerer);
         await Task.WhenAll(offerer.WaitForGatheringCompleteAsync(), answerer.WaitForGatheringCompleteAsync()).WaitAsync(Timeout);
         WebRtcLocalOffer offer = await offerer.CreateOfferAsync();
         Assert.Single((await answerer.SetRemoteOfferAsync(offer.Description.Sdp)).Added).Direction = SdpMediaDirection.SendRecv;
@@ -331,8 +329,8 @@ public sealed partial class WebRtcPeerConnectionTests
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
         Assert.Equal(IPAddress.Loopback, offerer.RemoteEndPoint!.Address);
         Assert.NotEqual(7881, offerer.RemoteEndPoint.Port);
-        await local.Stream.SendRtpAsync(Pcmu(local.LocalSsrc, 1), RtpAudioLevel.None);
-        await ReceiveRtpAsync(Assert.Single(answerer.Transceivers).Stream);
+        await local.Sender.SendAsync(Pcmu(1, RtpAudioLevel.None));
+        (await ReceiveRtpAsync(Assert.Single(answerer.Transceivers).Receiver)).Dispose();
 
         // Logged once for the description, at Debug.
         CapturedLog ignored = Assert.Single(logs.WithId(5737));
@@ -348,83 +346,8 @@ public sealed partial class WebRtcPeerConnectionTests
 
     // ---- helpers of these tests ----
 
-    private static async Task<RtpAudioSession> StartPcmuSessionAsync(WebRtcTransceiver transceiver)
-    {
-        WebRtcTransceiverNegotiation negotiated = transceiver.Negotiation!;
-        Assert.Equal(RtpAudioMediaMapStatus.Success, RtpAudioMediaMap.TryCreate(
-            negotiated.LocalSection,
-            negotiated.RemoteSection,
-            negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
-            negotiated.Direction,
-            transceiver.Mid,
-            negotiated.Generation,
-            null,
-            out RtpAudioMediaMap? map));
-        return await RtpAudioSession.StartAsync(new RtpAudioSessionOptions
-        {
-            Path = transceiver.Stream,
-            Keying = RtpKeying.ProtectedByPath,
-            LocalSsrc = transceiver.LocalSsrc,
-            MediaMap = map!,
-            Codecs = RtpAudioCodec.Combine([RtpAudioCodec.Pcmu()]),
-            RtcpInterval = TimeSpan.FromMilliseconds(200)
-        });
-    }
-
     private static string SdpCname(string sdp, uint ssrc) =>
         Regex.Match(sdp, $@"a=ssrc:{ssrc} cname:(\S+)").Groups[1].Value;
-
-    /// <summary>Reads a stream until an RTCP compound with SDES for <paramref name="ssrc"/>, and returns its CNAME.</summary>
-    private static async Task<string> ReadSdesCnameAsync(WebRtcMediaStream stream, uint ssrc)
-    {
-        string? cname = null;
-        await ReceiveAsync(stream, packet => (packet[1] & 0x7F) is >= 64 and <= 95 && TryFindCname(packet, ssrc, out cname));
-        return cname!;
-    }
-
-    /// <summary>Finds the SDES CNAME of an SSRC in a plaintext RTCP compound (RFC 3550 section 6.5).</summary>
-    private static bool TryFindCname(ReadOnlySpan<byte> compound, uint ssrc, out string? cname)
-    {
-        cname = null;
-        int offset = 0;
-        while (offset + 4 <= compound.Length)
-        {
-            int count = compound[offset] & 0x1F;
-            int length = (BinaryPrimitives.ReadUInt16BigEndian(compound[(offset + 2)..]) + 1) * 4;
-            if (offset + length > compound.Length)
-            {
-                return false;
-            }
-
-            if (compound[offset + 1] == 202)
-            {
-                int end = offset + length;
-                int chunk = offset + 4;
-                for (int c = 0; c < count && chunk + 4 <= end; c++)
-                {
-                    uint source = BinaryPrimitives.ReadUInt32BigEndian(compound[chunk..]);
-                    int item = chunk + 4;
-                    while (item + 2 <= end && compound[item] != 0)
-                    {
-                        int itemLength = compound[item + 1];
-                        if (compound[item] == 1 && source == ssrc)
-                        {
-                            cname = System.Text.Encoding.UTF8.GetString(compound.Slice(item + 2, itemLength));
-                            return true;
-                        }
-
-                        item += 2 + itemLength;
-                    }
-
-                    chunk = (item + 4) & ~3;
-                }
-            }
-
-            offset += length;
-        }
-
-        return false;
-    }
 
     /// <summary>Reads events into <paramref name="seen"/> until one matches, and returns it.</summary>
     private static async Task<WebRtcPeerConnectionEvent> ReadUntilAsync(

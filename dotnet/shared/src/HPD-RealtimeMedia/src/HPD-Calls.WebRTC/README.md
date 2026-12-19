@@ -1,6 +1,6 @@
 # HPD-Calls.WebRTC
 
-WebRTC audio calls for HPD realtime media: `WebRtcCall`, an RTP audio session on one transceiver of a
+WebRTC audio calls for HPD realtime media: `WebRtcCall`, an audio pipeline on one transceiver of a
 `WebRtcPeerConnection` (`PeerConnection` exposes it, with the DTLS result in `Handshake`), and
 `WebRtcCallEndpoint`, the HTTP signaling front end that admits calls into a `CallHost`.
 
@@ -15,10 +15,10 @@ becomes the call's `From`, and `To` is null. A `restart_pc` offer keeps the old 
 names one. `WebRtcCall.AnswerAsync` and `OfferAsync` take `from` and `to` directly. Disposing the endpoint
 cancels offers still being answered, ends the calls it admitted with `HostStopped`, and refuses later offers.
 
-Calls, the endpoint, their media sessions, and candidate gathering log through
+Calls, the endpoint, their audio pipelines, and candidate gathering log through
 `WebRtcCallOptions.LoggerFactory` with `[LoggerMessage]` events: ids 5000-5149 in this package
 (`HPD.Calls.WebRTC.WebRtcCallEndpoint` and `HPD.Calls.WebRTC.WebRtcCall`), 5150-5199 for candidate
-gathering, 5200-5399 for RTP sessions, and 5700-5799 for the call's peer connection and TURN over TCP and TLS. Nothing is logged per packet, and callers appear only at Debug.
+gathering, 5200-5399 for the audio pipeline, 5700-5799 for the call's peer connection and TURN over TCP and TLS, and 5800-5899 for the RTP transport. Nothing is logged per packet, and callers appear only at Debug.
 
 ## Install
 

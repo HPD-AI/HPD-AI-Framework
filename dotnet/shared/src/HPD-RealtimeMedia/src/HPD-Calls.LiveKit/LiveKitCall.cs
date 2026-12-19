@@ -3,6 +3,8 @@ using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using HPD.Calls;
 using HPD.Audio.Rtp;
+using HPD.Calls.Rtp;
+using HPD.Media.RtpTransport;
 using HPD.Media.LiveKit;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.WebRTC;
@@ -121,7 +123,7 @@ public sealed class LiveKitCall : RtpCall
     private long droppedOutboundTicks;
 
     // ---- worker state: touched only by the input worker ----
-    private RtpAudioSession? inbound;
+    private AudioPipeline? inbound;
     private LiveKitRemoteAudioTrack? inboundTrack;
     private long receivedBefore;
     private long droppedBefore;
@@ -397,8 +399,8 @@ public sealed class LiveKitCall : RtpCall
     {
         get
         {
-            RtpAudioSession? receiving = Volatile.Read(ref inbound);
-            RtpAudioSession? sending = Session;
+            AudioPipeline? receiving = Volatile.Read(ref inbound);
+            AudioPipeline? sending = Pipeline;
             return new CallStatistics(sending?.RoundTripTime ?? receiving?.RoundTripTime);
         }
     }
@@ -408,7 +410,7 @@ public sealed class LiveKitCall : RtpCall
     /// </summary>
     protected override AudioStatistics ReadAudioStatistics()
     {
-        RtpAudioSession? receiving = Volatile.Read(ref inbound);
+        AudioPipeline? receiving = Volatile.Read(ref inbound);
         long received = Interlocked.Read(ref receivedBefore) + (receiving?.ReceivedRtpPackets ?? 0);
         long dropped = Interlocked.Read(ref droppedBefore) + (receiving?.DroppedRtpPackets ?? 0);
         long lost = Interlocked.Read(ref lostBefore) + (receiving?.LostRtpPackets ?? 0);
@@ -722,7 +724,7 @@ public sealed class LiveKitCall : RtpCall
         inputs.Writer.TryComplete();
         await setup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await worker.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        if (DetachSession() is { } sending)
+        if (DetachPipeline() is { } sending)
         {
             await sending.DisposeAsync().ConfigureAwait(false);
         }
@@ -901,22 +903,18 @@ public sealed class LiveKitCall : RtpCall
         }
     }
 
-    /// <summary>Starts the RTP session that sends the call's outbound audio on a send-only m-line of the room.</summary>
-    private async Task<RtpAudioSession> StartSendingAsync(WebRtcTransceiver transceiver, CancellationToken cancellationToken) =>
-        await RtpAudioSession.StartAsync(new RtpAudioSessionOptions
+    /// <summary>Starts the audio pipeline that sends the call's outbound audio on the sender of a send-only m-line of the room.</summary>
+    private AudioPipeline StartSending(WebRtcTransceiver transceiver) =>
+        AudioPipeline.Start(new AudioPipelineOptions
         {
-            Path = transceiver.Stream,
-            Keying = RtpKeying.ProtectedByPath,
-            LocalSsrc = transceiver.LocalSsrc,
+            Sender = transceiver.Sender,
             MediaMap = CreateMap(transceiver),
             Codecs = room.Codecs,
-            RtcpInterval = options.RtcpInterval,
-            Pacing = options.Pacing,
+            Scheduling = options.Scheduling,
             SendPacketTime = LiveKitMedia.PacketTime,
             Dtmf = options.Dtmf,
-            Alert = SessionAlertHandler,
             LoggerFactory = room.LoggerFactory
-        }, cancellationToken).ConfigureAwait(false);
+        });
 
     /// <summary>
     /// Starts sending on the track's current m-line and connects the call: the first time from the setup, or after a rejoin
@@ -925,7 +923,7 @@ public sealed class LiveKitCall : RtpCall
     private async Task StartSendingOnAsync(LiveKitLocalAudioTrack track, CancellationToken cancellationToken)
     {
         WebRtcTransceiver transceiver = track.Transceiver;
-        RtpAudioSession sending = await StartSendingAsync(transceiver, cancellationToken).ConfigureAwait(false);
+        AudioPipeline sending = StartSending(transceiver);
         if (cancellationToken.IsCancellationRequested)
         {
             await sending.DisposeAsync().ConfigureAwait(false);
@@ -933,7 +931,7 @@ public sealed class LiveKitCall : RtpCall
         }
 
         awaitingRepublish = false;
-        SetSession(sending);
+        SetPipeline(sending);
         sendingOn = transceiver;
         if (!mediaUp)
         {
@@ -1034,7 +1032,7 @@ public sealed class LiveKitCall : RtpCall
         await outboundGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (Session is not { } running)
+            if (Pipeline is not { } running)
             {
                 return;
             }
@@ -1045,8 +1043,8 @@ public sealed class LiveKitCall : RtpCall
             }
             else if (gap is not null && publishedTrack is { } track && ReferenceEquals(sendingOn, track.Transceiver))
             {
-                // The same m-line (a resume): the running session sends again.
-                SetSession(running);
+                // The same m-line (a resume): the running pipeline sends again.
+                SetPipeline(running);
                 EndGap();
             }
         }
@@ -1068,14 +1066,14 @@ public sealed class LiveKitCall : RtpCall
                 return;
             }
 
-            if (Session is not { } old || ReferenceEquals(sendingOn, track.Transceiver))
+            if (Pipeline is not { } old || ReferenceEquals(sendingOn, track.Transceiver))
             {
                 // Not sending yet: the setup sends on the track's current m-line.
                 return;
             }
 
-            RtpAudioSession sending = await StartSendingAsync(track.Transceiver, cancellationToken).ConfigureAwait(false);
-            SetSession(sending);
+            AudioPipeline sending = StartSending(track.Transceiver);
+            SetPipeline(sending);
             sendingOn = track.Transceiver;
             EndGap();
             LiveKitAudioLog.CallTrackRepublished(logger, Id, track.Cid, track.Sid, track.Mid);
@@ -1171,27 +1169,16 @@ public sealed class LiveKitCall : RtpCall
             return;
         }
 
-        RtpAudioSession receiving;
-        try
+        AudioPipeline receiving = AudioPipeline.Start(new AudioPipelineOptions
         {
-            receiving = await RtpAudioSession.StartAsync(new RtpAudioSessionOptions
-            {
-                Path = track.Stream,
-                Keying = RtpKeying.ProtectedByPath,
-                LocalSsrc = track.Transceiver.LocalSsrc,
-                MediaMap = map,
-                Codecs = room.Codecs,
-                RtcpInterval = options.RtcpInterval,
-                InboundAudioSink = SessionInboundAudioSink,
-                JitterBuffer = options.JitterBuffer,
-                Dtmf = options.Dtmf,
-                LoggerFactory = room.LoggerFactory
-            }, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return;
-        }
+            Receivers = [track.Receiver],
+            MediaMap = map,
+            Codecs = room.Codecs,
+            InboundAudioSink = PipelineInboundAudioSink,
+            JitterBuffer = options.JitterBuffer,
+            Dtmf = options.Dtmf,
+            LoggerFactory = room.LoggerFactory
+        });
 
         if (cancellationToken.IsCancellationRequested)
         {
@@ -1231,7 +1218,7 @@ public sealed class LiveKitCall : RtpCall
 
     private async Task StopInboundAsync()
     {
-        RtpAudioSession? receiving = Interlocked.Exchange(ref inbound, null);
+        AudioPipeline? receiving = Interlocked.Exchange(ref inbound, null);
         inboundTrack = null;
         if (receiving is null)
         {

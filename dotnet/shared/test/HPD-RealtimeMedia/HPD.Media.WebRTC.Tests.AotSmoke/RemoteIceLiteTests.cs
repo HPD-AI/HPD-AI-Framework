@@ -113,7 +113,7 @@ public sealed class RemoteIceLiteTests
 
         Assert.Equal(WebRtcSessionStatus.Success, state.ApplyRemoteOffer(offer, null, out WebRtcParsedSessionDescription parsed));
         Assert.True(parsed.IceLite);
-        Assert.True(WebRtcSessionDescriptionBuilder.TryCreateAnswer(parsed, DescriptionOptions(), new SdpWriter(), out WebRtcSessionDescription answer, out _));
+        WebRtcSessionDescription answer = DescriptionKit.LocalAnswerTo(parsed.Description, "localUfrag1", "localPassword1");
         Assert.Equal(WebRtcSessionStatus.Success, state.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? generation));
         Assert.True(generation!.RemoteIceLite);
 
@@ -179,30 +179,6 @@ a=rtpmap:0 PCMU/8000
 a=setup:actpass
 
 """.ReplaceLineEndings("\r\n");
-
-    private static WebRtcDescriptionOptions DescriptionOptions()
-    {
-        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var request = new CertificateRequest("CN=HPD Lite Test", key, HashAlgorithmName.SHA256);
-        return new WebRtcDescriptionOptions
-        {
-            LocalIceCredentials = new IceCredentials { UsernameFragment = "localUfrag1", Password = "localPassword1" },
-            LocalCertificate = new LocalCertificate
-            {
-                Certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1))
-            },
-            FormatRules = AudioSdpFormatRules.Default,
-            Audio = new SdpMediaOfferOptions
-            {
-                Kind = SdpMediaKind.Audio,
-                Formats = new[]
-                {
-                    new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 } },
-                    new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
-                }
-            }
-        };
-    }
 
     private sealed record StunRequest(bool UseCandidate, ulong? IceControlling, ulong? IceControlled);
 

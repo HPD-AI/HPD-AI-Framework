@@ -40,10 +40,10 @@ dotnet add package HPD-Calls.Sip
     the same until the suite changes or `RenewKeys()` is called, so an unchanged re-offer gets a
     byte-identical answer.
 - `SipRtpMedia`: binds the RTP/RTCP port pair (even/odd, from a `UdpPortRange` or any free pair),
-  starts the `RtpAudioSession` for the negotiated media with symmetric RTP latching, separate RTCP
+  starts an `RtpTransport` and its `AudioPipeline` for the negotiated media with symmetric RTP latching, separate RTCP
   or rtcp-mux (closing the RTCP socket once mux is in use), SDES keying or plain RTP, and applies
   later exchanges in place (new remote, hold and resume, new codecs, new keys) or with a
-  replacement session when the change needs one.
+  replacement pipeline when the change needs one.
 - `SipSdpException` with `SipSdpFailure` (`Malformed`, `NoAudio`, `NoCommonCodec`,
   `CryptoRequired`, `CryptoUnusable`, `AnswerMismatch`, `UnsupportedTransport`) for descriptions
   that cannot be used, so the signaling can answer 488.
@@ -59,7 +59,7 @@ accepted stream (`SipMediaChange.Removed`).
 `AES_CM_128_HMAC_SHA1_80`, `AES_256_CM_HMAC_SHA1_80`, and `AES_CM_128_HMAC_SHA1_32`, and falls back
 to plain RTP when the peer answers without a key. Answers accept those suites plus AES-192 and
 AEAD AES-128/256-GCM; lines with several keys, `KDR`, `UNENCRYPTED_*`, `UNAUTHENTICATED_SRTP`, or
-`FEC_*` are skipped, and MKIs are accepted. A re-offer with a new key rekeys the running session. Some peers refuse
+`FEC_*` are skipped, and MKIs are accepted. A re-offer with a new key rekeys the running transport. Some peers refuse
 `a=crypto` in an `RTP/AVP` offer: stock FreeSWITCH answers 488.
 
 SDES keys travel in the SDP body, so they protect media only as well as the signaling protects
@@ -74,12 +74,12 @@ var negotiator = new SipSdpNegotiator(options, media.LocalAddresses);
 
 // Incoming INVITE with SDP
 (string answer, SipNegotiatedMedia negotiated) = await negotiator.AnswerAsync(inviteSdp);
-RtpAudioSession session = await media.StartAsync(negotiated, inbound: null);
-// send `answer` in the 200 OK; read session.InboundAudio, write session.OutboundAudio
+AudioPipeline pipeline = await media.StartAsync(negotiated, inbound: null);
+// send `answer` in the 200 OK; read pipeline.InboundAudio, write pipeline.OutboundAudio
 
 // Later re-INVITE (hold, resume, new address, new keys)
 (string reAnswer, SipNegotiatedMedia updated) = await negotiator.AnswerAsync(reInviteSdp);
-session = await media.ApplyAsync(updated);
+pipeline = await media.ApplyAsync(updated);
 ```
 
 ## SIP Endpoint

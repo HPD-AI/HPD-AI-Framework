@@ -51,6 +51,14 @@ internal sealed class RtpRtcpScheduler : IDisposable
     private readonly Dictionary<uint, RemoteSource> remotes = [];
     private readonly RtcpReceptionReportBlock[] blocks = new RtcpReceptionReportBlock[RtpTransportLimits.MaxRemoteSources];
     private readonly RtcpReceptionReportBlock[] scratch = new RtcpReceptionReportBlock[1];
+
+    // What one report builds with, kept between reports (every report is built under the gate), so a report allocates nothing but its
+    // packet buffer: the senders that report, the SDES chunks, the items of a CNAME (and of a CNAME with a media identifier).
+    private readonly List<(RtpSender Sender, RtpSender.SenderReportInfo Info)> senderReports = [];
+    private readonly List<RtcpSdesChunk> sdesChunks = [];
+    private readonly Dictionary<byte[], RtcpSdesItem[]> sdesItemsWithMid = new(ReferenceEqualityComparer.Instance);
+    private RtcpSdesChunk[] sdesChunkArray = [];
+    private RtcpSdesItem[] sdesItems = [];
     private ITimer? timer;
     private bool disposed;
     private bool sourceLimitLogged;
@@ -73,6 +81,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
         anchor = time.GetUtcNow();
         started = time.GetTimestamp();
         cname = Encoding.UTF8.GetBytes(canonicalName);
+        sdesItems = [new RtcpSdesItem { Type = CnameItem, Utf8Value = cname }];
         timing = new RtpRtcpTiming(options, time.TimestampFrequency, random, 100 + LowerLayerOverheadBytes);
     }
 
@@ -206,10 +215,12 @@ internal sealed class RtpRtcpScheduler : IDisposable
     {
         lock (gate)
         {
-            if (disposed || !remotes.Remove(ssrc))
+            if (disposed || !remotes.Remove(ssrc, out RemoteSource? removed))
             {
                 return;
             }
+
+            RetireLocked(ssrc, removed);
 
             RecountLocked(time.GetTimestamp());
             ArmLocked(time.GetTimestamp());
@@ -221,6 +232,11 @@ internal sealed class RtpRtcpScheduler : IDisposable
     {
         lock (gate)
         {
+            foreach ((uint ssrc, RemoteSource source) in remotes)
+            {
+                RetireLocked(ssrc, source);
+            }
+
             remotes.Clear();
             RecountLocked(time.GetTimestamp());
         }
@@ -394,13 +410,47 @@ internal sealed class RtpRtcpScheduler : IDisposable
         {
             foreach (uint ssrc in stale)
             {
-                remotes.Remove(ssrc);
+                if (remotes.Remove(ssrc, out RemoteSource? removed))
+                {
+                    RetireLocked(ssrc, removed);
+                }
             }
         }
 
         long weSentSince = secondPreviousReport == 0 && previousReport == 0 ? long.MinValue : secondPreviousReport;
         bool weSent = transport.AnySenderSentSince(weSentSince);
         timing.SetGroup(1 + remotes.Count, remoteSenders + (weSent ? 1 : 0), weSent, now);
+    }
+
+    /// <summary>
+    /// Gets the packets lost from the given remote SSRCs so far (RFC 3550 appendix A.3: expected less received), as the
+    /// sources the scheduler tracks now show.
+    /// </summary>
+    public long LostPackets(IReadOnlyList<uint> ssrcs)
+    {
+        long lost = 0;
+        lock (gate)
+        {
+            foreach (uint ssrc in ssrcs)
+            {
+                if (remotes.TryGetValue(ssrc, out RemoteSource? source))
+                {
+                    lost += source.Reporter.PacketsLost;
+                }
+            }
+        }
+
+        return lost;
+    }
+
+    /// <summary>A source that ends (a BYE, a timeout, or a new remote) leaves its lost-packet count with the receiver it fed.</summary>
+    private void RetireLocked(uint ssrc, RemoteSource source)
+    {
+        long lost = source.Reporter.PacketsLost;
+        if (lost > 0 && transport.FindReceiver(ssrc) is { } receiver)
+        {
+            receiver.AddRetiredLostPackets(lost);
+        }
     }
 
     private RemoteSource? GetOrAddLocked(uint ssrc, long now)
@@ -450,7 +500,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
 
         // The sending SSRCs report as senders (RFC 3550 section 6.4: an SR when data was sent since the second previous report).
         long sentSince = secondPreviousReport == 0 && previousReport == 0 ? long.MinValue : secondPreviousReport;
-        var senderReports = new List<(RtpSender Sender, RtpSender.SenderReportInfo Info)>();
+        senderReports.Clear();
         foreach (RtpSender sender in senders)
         {
             if (sender.TryGetSenderReport(nowTicks, wall, sentSince, out RtpSender.SenderReportInfo info))
@@ -562,6 +612,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
             firstCompound = false;
             if (lastCompound)
             {
+                senderReports.Clear();
                 return total;
             }
         }
@@ -575,29 +626,32 @@ internal sealed class RtpRtcpScheduler : IDisposable
     private int WriteSdes(Span<byte> destination, RtpSender[] senders, uint reporterSsrc)
     {
         int written = 0;
-        var chunks = new List<RtcpSdesChunk>(senders.Length + 1);
+        sdesChunks.Clear();
         bool reporterListed = false;
         foreach (RtpSender sender in senders)
         {
             uint ssrc = sender.Ssrc;
             reporterListed |= ssrc == reporterSsrc;
             byte[]? mid = sender.MidBytesForRtcp;
-            RtcpSdesItem[] items = mid is { Length: > 0 and <= 255 }
-                ? [new RtcpSdesItem { Type = CnameItem, Utf8Value = cname }, new RtcpSdesItem { Type = MidItem, Utf8Value = mid }]
-                : [new RtcpSdesItem { Type = CnameItem, Utf8Value = cname }];
-            chunks.Add(new RtcpSdesChunk { Ssrc = ssrc, Items = items });
+            sdesChunks.Add(new RtcpSdesChunk { Ssrc = ssrc, Items = mid is { Length: > 0 and <= 255 } ? ItemsWithMid(mid) : sdesItems });
         }
 
         if (!reporterListed)
         {
-            chunks.Insert(0, new RtcpSdesChunk { Ssrc = reporterSsrc, Items = new[] { new RtcpSdesItem { Type = CnameItem, Utf8Value = cname } } });
+            sdesChunks.Insert(0, new RtcpSdesChunk { Ssrc = reporterSsrc, Items = sdesItems });
         }
 
-        for (int start = 0; start < chunks.Count; start += 31)
+        if (sdesChunkArray.Length < sdesChunks.Count)
         {
-            int count = Math.Min(31, chunks.Count - start);
+            sdesChunkArray = new RtcpSdesChunk[sdesChunks.Count];
+        }
+
+        sdesChunks.CopyTo(sdesChunkArray);
+        for (int start = 0; start < sdesChunks.Count; start += 31)
+        {
+            int count = Math.Min(31, sdesChunks.Count - start);
             if (RtcpPacketWriter.TryWriteSourceDescription(
-                    new RtcpSourceDescription { Chunks = chunks.GetRange(start, count).ToArray() },
+                    new RtcpSourceDescription { Chunks = sdesChunkArray.AsMemory(start, count) },
                     destination[written..],
                     out int bytes) != RtcpPacketStatus.Success)
             {
@@ -607,7 +661,26 @@ internal sealed class RtpRtcpScheduler : IDisposable
             written += bytes;
         }
 
+        sdesChunks.Clear();
+        Array.Clear(sdesChunkArray);
         return written;
+    }
+
+    /// <summary>The CNAME and media identifier items of a sender, made once for each media identifier it has had.</summary>
+    private RtcpSdesItem[] ItemsWithMid(byte[] mid)
+    {
+        if (!sdesItemsWithMid.TryGetValue(mid, out RtcpSdesItem[]? items))
+        {
+            if (sdesItemsWithMid.Count >= 32)
+            {
+                sdesItemsWithMid.Clear();
+            }
+
+            items = [new RtcpSdesItem { Type = CnameItem, Utf8Value = cname }, new RtcpSdesItem { Type = MidItem, Utf8Value = mid }];
+            sdesItemsWithMid[mid] = items;
+        }
+
+        return items;
     }
 
     /// <summary>Writes BYE packets (RFC 3550 section 6.6) naming the SSRCs that end, at most 31 per packet.</summary>

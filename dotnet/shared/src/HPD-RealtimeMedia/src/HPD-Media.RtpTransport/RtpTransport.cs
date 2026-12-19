@@ -359,6 +359,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
             descriptionSsrcs.Remove(receiver);
         }
 
+        receiver.FreezeLostPackets();
         demultiplexer.RemoveReceiver(receiver);
         receiver.Complete();
         RefreshReceiveState();
@@ -383,6 +384,15 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         if (!parameters.RtcpMux && rtcpPath is null)
         {
             throw new ArgumentException("RTCP is not multiplexed, so the transport needs a separate RTCP path (RtpTransportOptions.RtcpPath).", nameof(parameters));
+        }
+
+        // A sender about to stop sending hears it first, outside every lock, while it still accepts packets.
+        foreach (RtpSenderParameters senderParameters in parameters.Senders)
+        {
+            if (senderParameters is { Sender: { } stopping } && (!senderParameters.CanSend || senderParameters.Codec is null) && stopping.IsOf(this))
+            {
+                stopping.NotifySendingStopping();
+            }
         }
 
         lock (gate)
@@ -643,6 +653,11 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         }
         catch (OperationCanceledException)
         {
+        }
+
+        foreach (RtpReceiver receiver in Volatile.Read(ref receiverSnapshot))
+        {
+            receiver.FreezeLostPackets();
         }
 
         wakeTimer?.Dispose();

@@ -1,4 +1,4 @@
-using HPD.Media.Sdp;
+using HPD.Media.RtpTransport;
 using HPD.Media.WebRTC;
 
 namespace HPD.Media.LiveKit;
@@ -34,10 +34,10 @@ public sealed record LiveKitAudioTrackOptions
     public string? StreamId { get; init; }
 
     /// <summary>
-    /// Gets the audio formats of the track's transceiver, or null for the peer connection's. LiveKit's SFU forwards without
-    /// transcoding, so publish Opus.
+    /// Gets the codecs of the track's transceiver (<see cref="WebRtcTransceiver.SetCodecPreferences"/>), a subset of the peer
+    /// connection's, or null for the peer connection's. LiveKit's SFU forwards without transcoding, so publish Opus.
     /// </summary>
-    public SdpMediaOfferOptions? Audio { get; init; }
+    public IReadOnlyList<RtpCodecCapability>? Codecs { get; init; }
 
     internal void Validate()
     {
@@ -101,8 +101,8 @@ public sealed class LiveKitLocalAudioTrack
     /// </summary>
     public WebRtcTransceiver Transceiver { get; internal set; }
 
-    /// <summary>Gets the plaintext RTP/RTCP path of the track's current transceiver: an RTP session sends on it.</summary>
-    public WebRtcMediaStream Stream => Transceiver.Stream;
+    /// <summary>Gets the sender of the track's current transceiver: an audio pipeline sends on it.</summary>
+    public RtpSender Sender => Transceiver.Sender;
 
     /// <summary>Gets the media identifier of the track's m-line.</summary>
     public string Mid => Transceiver.Mid;
@@ -110,7 +110,7 @@ public sealed class LiveKitLocalAudioTrack
 
 /// <summary>
 /// A remote audio track this side receives: the publisher, the track, and the m-line it arrives on. RTP of the track comes
-/// out of <see cref="Stream"/>; it may carry Opus or RED, so decode by payload type.
+/// out of <see cref="Receiver"/>; it may carry Opus or RED, so decode by payload type.
 /// </summary>
 /// <param name="ParticipantIdentity">The publisher's identity.</param>
 /// <param name="ParticipantSid">The publisher's participant id.</param>
@@ -124,8 +124,8 @@ public sealed record LiveKitRemoteAudioTrack(string ParticipantIdentity, string 
     /// <summary>Gets the media identifier of the m-line the track arrives on.</summary>
     public string Mid => Transceiver.Mid;
 
-    /// <summary>Gets the plaintext RTP/RTCP path of the m-line: an RTP session receives on it.</summary>
-    public WebRtcMediaStream Stream => Transceiver.Stream;
+    /// <summary>Gets the receiver of the m-line: an audio pipeline reads the track's packets from it.</summary>
+    public RtpReceiver Receiver => Transceiver.Receiver;
 }
 
 /// <summary>

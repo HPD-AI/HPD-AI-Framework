@@ -9,8 +9,8 @@ namespace HPD.Media.Dtls.BouncyCastle.Tests.Logging;
 /// <summary>
 /// The log events of the WebRTC and RTP packages (T-S8 8.1 and 11.1), checked by scanning the sources (no reflection), so a
 /// new event in any file is checked without updating a list here: WebRTC owns 5000-5199 (HPD.Calls.WebRTC 5000-5149,
-/// HPD.Media.WebRTC 5150-5199), RTP owns 5200-5399, and the WebRTC peer connection (HPD.Media.WebRTC, including TURN over
-/// TCP and TLS) owns 5700-5799.
+/// HPD.Media.WebRTC 5150-5199), the audio pipeline owns 5200-5399, the WebRTC peer connection (HPD.Media.WebRTC, including
+/// TURN over TCP and TLS) owns 5700-5799, and the RTP transport owns 5800-5899.
 /// </summary>
 public sealed partial class WebRtcLoggingSourceTests
 {
@@ -18,7 +18,8 @@ public sealed partial class WebRtcLoggingSourceTests
     [
         ("HPD-Calls.WebRTC", [(5000, 5149)]),
         ("HPD-Media.WebRTC", [(5150, 5199), (5700, 5799)]),
-        ("HPD-Audio.Rtp", [(5200, 5399)])
+        ("HPD-Audio.Rtp", [(5200, 5399)]),
+        ("HPD-Media.RtpTransport", [(5800, 5899)])
     ];
 
     [Fact]
@@ -48,7 +49,8 @@ public sealed partial class WebRtcLoggingSourceTests
 
         Assert.True(events.Count(e => e.Project == "HPD-Calls.WebRTC") >= 20, "The scan found too few WebRTC events; it is not reading the sources.");
         Assert.True(events.Count(e => e.Project == "HPD-Media.WebRTC") >= 4, "The scan found too few ICE gathering events.");
-        Assert.True(events.Count(e => e.Project == "HPD-Audio.Rtp") >= 10, "The scan found too few RTP events.");
+        Assert.True(events.Count(e => e.Project == "HPD-Audio.Rtp") >= 5, "The scan found too few audio pipeline events.");
+        Assert.True(events.Count(e => e.Project == "HPD-Media.RtpTransport") >= 20, "The scan found too few RTP transport events.");
         Assert.Empty(events.GroupBy(e => e.Id).Where(g => g.Count() > 1).Select(g => $"{g.Key}: {string.Join(", ", g.Select(e => e.Name))}"));
         Assert.Empty(events.GroupBy(e => e.Name, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key));
     }

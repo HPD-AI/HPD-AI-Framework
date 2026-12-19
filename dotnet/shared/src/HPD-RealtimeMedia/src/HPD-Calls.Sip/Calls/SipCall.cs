@@ -3,7 +3,9 @@
 using System.Globalization;
 using HPD.Calls;
 using HPD.Audio.Rtp;
+using HPD.Calls.Rtp;
 using HPD.Media.Rtp.Audio;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sip;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -1127,7 +1129,7 @@ public sealed partial class SipCall : RtpCall
     /// unless either side holds the call (then it is suspended, and restarted when the hold ends). An expired SRTP key renews
     /// the SDES keys and re-INVITEs, from outside the session's executor.
     /// </remarks>
-    protected override void OnSessionAlert(RtpSessionAlert alert)
+    protected override void OnTransportAlert(RtpTransportAlert alert)
     {
         if (IsClosing)
         {
@@ -1136,7 +1138,7 @@ public sealed partial class SipCall : RtpCall
 
         switch (alert)
         {
-            case RtpSessionAlert.MediaTimeout:
+            case RtpTransportAlert.MediaTimeout:
                 if (IsOnHold || IsRemoteHold)
                 {
                     descriptions.SuppressTimeoutUntilResume();
@@ -1145,7 +1147,7 @@ public sealed partial class SipCall : RtpCall
 
                 FailAndClose(CallFailure.MediaTimeout, "No media arrived from the peer within the media timeout.", MediaTimeoutReason);
                 break;
-            case RtpSessionAlert.KeyExpired:
+            case RtpTransportAlert.KeyExpired:
                 // A peer that keeps sending on its expired key would re-raise the alert after every rekey: at most one
                 // re-INVITE per interval, and the media timeout ends a call whose media cannot be decrypted any more.
                 long last = Interlocked.Read(ref lastRekeyTimestamp);
@@ -1241,15 +1243,15 @@ public sealed partial class SipCall : RtpCall
     // ---------------------------------------------------------------------------------------------------------------
 
     /// <summary>Attaches a media session to the audio endpoints, counting a replaced session's packets; keeps outbound gated while on hold.</summary>
-    private void AttachSession(RtpAudioSession running)
+    private void AttachSession(AudioPipeline running, RtpTransport carrying)
     {
-        RtpAudioSession? previous = Session;
+        AudioPipeline? previous = Pipeline;
         if (previous is not null && !ReferenceEquals(previous, running))
         {
             Retire(previous);
         }
 
-        SetSession(running);
+        SetPipeline(running, carrying);
         if (IsOnHold)
         {
             AttachOutbound(null);
@@ -1259,13 +1261,13 @@ public sealed partial class SipCall : RtpCall
     /// <summary>Detaches the media session, counting its packets.</summary>
     private void DetachMedia()
     {
-        if (DetachSession() is { } previous)
+        if (DetachPipeline() is { } previous)
         {
             Retire(previous);
         }
     }
 
-    private void Retire(RtpAudioSession previous)
+    private void Retire(AudioPipeline previous)
     {
         Interlocked.Add(ref retiredReceived, previous.ReceivedRtpPackets);
         Interlocked.Add(ref retiredDropped, previous.DroppedRtpPackets);
@@ -1279,9 +1281,9 @@ public sealed partial class SipCall : RtpCall
         {
             AttachOutbound(null);
         }
-        else if (Session is { } running)
+        else if (Pipeline is { } running)
         {
-            SetSession(running);
+            SetPipeline(running, Transport);
         }
     }
 

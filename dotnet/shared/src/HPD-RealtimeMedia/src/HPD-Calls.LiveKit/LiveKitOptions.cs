@@ -4,6 +4,8 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using HPD.Calls;
 using HPD.Audio.Rtp;
+using HPD.Calls.Rtp;
+using HPD.Media.RtpTransport;
 using HPD.Media.LiveKit;
 using HPD.Media.Transport;
 using HPD.Media.WebRTC;
@@ -75,7 +77,7 @@ public sealed record LiveKitParticipantSelection
 }
 
 /// <summary>
-/// Configures the calls of LiveKit rooms: the RTP media of each call (codecs, jitter buffer, pacing), and the WebRTC peer
+/// Configures the calls of LiveKit rooms: the RTP media of each call (codecs, jitter buffer, scheduling), and the WebRTC peer
 /// connection each room membership runs every call on (DTLS, ICE servers, relay policy, ports). A record, so ready-made
 /// defaults can be adjusted with <c>with { ... }</c>.
 /// </summary>

@@ -24,6 +24,7 @@
 using HPD.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
+using HPD.Calls.Rtp;
 using HPD.Calls.WebRTC;
 using HPD.RealtimeMedia;
 using Microsoft.Extensions.FileProviders;
@@ -83,7 +84,7 @@ static async Task LogQualityAsync(int number, RtpCall call, TimeSpan every, Canc
             AudioStatistics audio = call.Audio.Statistics;
             string rtt = statistics.RoundTripTime is { } time ? $"{time.TotalMilliseconds:F1} ms" : "none yet";
             string toBrowser = "no report yet";
-            if (call.Session?.RemoteReceptionReport is { } report)
+            if (call.Pipeline?.RemoteReceptionReport is { } report)
             {
                 double lost = report.FractionLost / 256.0;
                 double jitterMs = report.InterarrivalJitter * 1000.0 / clockRate;

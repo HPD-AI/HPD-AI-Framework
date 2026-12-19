@@ -1,5 +1,8 @@
 #nullable enable
 
+using HPD.Media.TestSupport;
+using HPD.Media.RtpTransport;
+using HPD.Calls.Rtp;
 using System.Buffers.Binary;
 using System.Net;
 using System.Text;
@@ -33,31 +36,32 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
     private const int SampleRate = 48000;
 
-    private static readonly SdpMediaOfferOptions OpusAndPcmu = new()
-    {
-        Kind = SdpMediaKind.Audio,
-        Formats = new[]
+    private static readonly RtpCodecCapability[] OpusAndPcmu =
+    [
+        new()
         {
-            new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 }, Fmtp = "minptime=10;useinbandfec=1" },
-            new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
-        }
-    };
+            Kind = RtpMediaKind.Audio,
+            MimeType = "audio/opus",
+            ClockRate = 48000,
+            Channels = 2,
+            PayloadType = 111,
+            SdpFmtpLine = "minptime=10;useinbandfec=1",
+            RtcpFeedback = [RtpRtcpFeedback.Nack]
+        },
+        new() { Kind = RtpMediaKind.Audio, MimeType = "audio/PCMU", ClockRate = 8000, PayloadType = 0, RtcpFeedback = [RtpRtcpFeedback.Nack] }
+    ];
 
-    private static readonly SdpMediaOfferOptions PcmuOnly = new()
-    {
-        Kind = SdpMediaKind.Audio,
-        Formats = new[]
-        {
-            new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
-        }
-    };
+    private static readonly RtpCodecCapability[] PcmuOnly =
+    [
+        new() { Kind = RtpMediaKind.Audio, MimeType = "audio/PCMU", ClockRate = 8000, PayloadType = 0, RtcpFeedback = [RtpRtcpFeedback.Nack] }
+    ];
 
     [OpusFact]
     public async Task ThreeTransceiversEachWay_CarryRealOpusWithTheirOwnSsrcs_AtHighSnr()
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options());
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options());
-        WebRtcTransceiver[] offered = [.. Enumerable.Range(0, 3).Select(_ => offerer.AddTransceiver())];
+        WebRtcTransceiver[] offered = [.. Enumerable.Range(0, 3).Select(_ => Add(offerer))];
         Assert.Equal(["0", "1", "2"], offered.Select(t => t.Mid));
         (WebRtcLocalOffer offer, WebRtcRemoteOfferResult remote, _) = await NegotiateAsync(offerer, answerer);
         Assert.Equal(1, offer.OfferId);
@@ -72,21 +76,21 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         Assert.Equal(DtlsRole.Server, offerer.Handshake!.Value.LocalRole);
 
         WebRtcTransceiver[] answered = [.. answerer.Transceivers];
-        Assert.All(answered, t => Assert.Equal(WebRtcHeaderExtensions.OfferedMidId, t.Negotiation!.MidExtensionId));
-        Assert.Equal(6, offered.Concat(answered).Select(t => t.LocalSsrc).Distinct().Count());
+        Assert.All(answered, t => Assert.Equal(4, t.Negotiation!.Extensions.Single(e => e.Uri == RtpHeaderExtension.MidUri).Id));
+        Assert.Equal(6, offered.Concat(answered).Select(t => t.Sender.Ssrc).Distinct().Count());
 
         IAudioCodecFactory codecs = RtpAudioCodec.Combine(RealtimeMediaDefaults.Codecs);
         double[] toOfferer = [500, 700, 900];
         double[] toAnswerer = [400, 600, 1100];
         var heardByOfferer = offered.Select(_ => new PcmCapture()).ToArray();
         var heardByAnswerer = answered.Select(_ => new PcmCapture()).ToArray();
-        var sessions = new List<RtpAudioSession>();
+        var sessions = new List<AudioPipeline>();
         try
         {
             for (int i = 0; i < 3; i++)
             {
-                sessions.Add(await StartSessionAsync(offered[i], codecs, heardByOfferer[i]));
-                sessions.Add(await StartSessionAsync(answered[i], codecs, heardByAnswerer[i]));
+                sessions.Add(StartPipeline(offered[i], codecs, heardByOfferer[i]));
+                sessions.Add(StartPipeline(answered[i], codecs, heardByAnswerer[i]));
             }
 
             await Task.WhenAll(Enumerable.Range(0, 3).SelectMany(i => new[]
@@ -98,7 +102,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
 
             for (int i = 0; i < 6; i++)
             {
-                output.WriteLine($"session {i}: received {sessions[i].ReceivedRtpPackets}, dropped {sessions[i].DroppedRtpPackets}, stream {(i % 2 == 0 ? offered : answered)[i / 2].Stream.ReceivedRtpPackets}");
+                output.WriteLine($"session {i}: received {sessions[i].ReceivedRtpPackets}, dropped {sessions[i].DroppedRtpPackets}, receiver {(i % 2 == 0 ? offered : answered)[i / 2].Receiver.Statistics.PacketsReceived}");
             }
 
             for (int i = 0; i < 3; i++)
@@ -110,14 +114,14 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
                 Assert.True(atOfferer >= 30, $"m-line {i} at the offerer: {atOfferer:F1} dB.");
             }
 
-            Assert.Equal(0, offerer.RejectedSrtpPackets);
-            Assert.Equal(0, answerer.RejectedSrtpPackets);
-            Assert.Equal(0, offerer.DroppedUnknownSsrcPackets);
-            Assert.Equal(0, answerer.DroppedUnknownSsrcPackets);
+            Assert.Equal(0, offerer.Transport.Statistics.RejectedSrtpPackets);
+            Assert.Equal(0, answerer.Transport.Statistics.RejectedSrtpPackets);
+            Assert.Equal(0, offerer.Transport.Statistics.DroppedUnknownSsrcPackets);
+            Assert.Equal(0, answerer.Transport.Statistics.DroppedUnknownSsrcPackets);
         }
         finally
         {
-            foreach (RtpAudioSession session in sessions)
+            foreach (AudioPipeline session in sessions)
             {
                 await session.DisposeAsync();
             }
@@ -129,79 +133,58 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        WebRtcTransceiver first = offerer.AddTransceiver();
-        WebRtcTransceiver second = offerer.AddTransceiver();
+        WebRtcTransceiver first = Add(offerer);
+        WebRtcTransceiver second = Add(offerer);
         await NegotiateAsync(offerer, answerer);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
         WebRtcTransceiver[] remote = [.. answerer.Transceivers];
 
         // Two SSRCs each way through the one SRTP association; each m-line sees only its own.
-        await first.Stream.SendRtpAsync(Pcmu(first.LocalSsrc, 1), new RtpAudioLevel(30, voice: true));
-        await second.Stream.SendRtpAsync(Pcmu(second.LocalSsrc, 1), RtpAudioLevel.Silence);
-        await remote[1].Stream.SendRtpAsync(Pcmu(remote[1].LocalSsrc, 1), RtpAudioLevel.None);
+        await first.Sender.SendAsync(Pcmu(1, new RtpAudioLevel(30, voice: true)));
+        await second.Sender.SendAsync(Pcmu(1, RtpAudioLevel.Silence));
+        await remote[1].Sender.SendAsync(Pcmu(1, RtpAudioLevel.None));
 
-        byte[] atFirst = await ReceiveRtpAsync(remote[0].Stream);
-        byte[] atSecond = await ReceiveRtpAsync(remote[1].Stream);
-        byte[] back = await ReceiveRtpAsync(second.Stream);
-        Assert.Equal(first.LocalSsrc, BinaryPrimitives.ReadUInt32BigEndian(atFirst.AsSpan(8, 4)));
-        Assert.Equal(second.LocalSsrc, BinaryPrimitives.ReadUInt32BigEndian(atSecond.AsSpan(8, 4)));
-        Assert.Equal(remote[1].LocalSsrc, BinaryPrimitives.ReadUInt32BigEndian(back.AsSpan(8, 4)));
+        using RtpIncomingPacket atFirst = await ReceiveRtpAsync(remote[0].Receiver);
+        using RtpIncomingPacket atSecond = await ReceiveRtpAsync(remote[1].Receiver);
+        using RtpIncomingPacket back = await ReceiveRtpAsync(second.Receiver);
+        Assert.Equal(first.Sender.Ssrc, atFirst.Header.Ssrc);
+        Assert.Equal(second.Sender.Ssrc, atSecond.Header.Ssrc);
+        Assert.Equal(remote[1].Sender.Ssrc, back.Header.Ssrc);
 
-        Assert.True(RtpHeaderExtensionCodec.TryFind(atFirst, 1, out ReadOnlySpan<byte> level));
+        Assert.Equal(new RtpAudioLevel(30, voice: true), atFirst.Extensions.AudioLevel);
+        Assert.True(TryFindExtension(atFirst, 1, out byte[] level));
         Assert.Equal(RtpAudioLevel.FromExtensionByte(level[0]), new RtpAudioLevel(30, true));
-        Assert.True(RtpHeaderExtensionCodec.TryFind(atSecond, 4, out ReadOnlySpan<byte> mid));
+        Assert.True(TryFindExtension(atSecond, 4, out byte[] mid));
         Assert.Equal("1", Encoding.ASCII.GetString(mid));
-        Assert.False(RtpHeaderExtensionCodec.TryFind(back, 1, out _));
-
-        // Plaintext RTCP goes out as SRTCP and comes back as the receiver's share of the compound.
-        byte[] report = ReceiverReport(remote[0].LocalSsrc, first.LocalSsrc);
-        await remote[0].Stream.SendAsync(report);
-        byte[] rtcp = await ReceiveAsync(first.Stream, packet => (packet[1] & 0x7F) is >= 64 and <= 95);
-        Assert.Equal(report, rtcp);
-        Assert.Equal(0, offerer.RejectedSrtpPackets + answerer.RejectedSrtpPackets);
+        Assert.False(back.Extensions.AudioLevel.HasValue);
+        Assert.Equal(0, offerer.Transport.Statistics.RejectedSrtpPackets + answerer.Transport.Statistics.RejectedSrtpPackets);
     }
 
     [Fact]
-    public async Task Nack_ResendsTheListedPacketsOnceEach_ThenAgainAfter100Ms()
+    public async Task Nack_IsNegotiatedForTheSendingSide_AndASendOnlyOffererReachesARecvOnlyAnswerer()
     {
+        // The resend itself (once per request, throttled to 100 ms, re-protected) is the transport's and is tested there.
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        WebRtcTransceiver sending = offerer.AddTransceiver(new WebRtcTransceiverInit { Direction = SdpMediaDirection.SendOnly });
+        WebRtcTransceiver sending = Add(offerer, SdpMediaDirection.SendOnly);
         await NegotiateAsync(offerer, answerer);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
         WebRtcTransceiver receiving = Assert.Single(answerer.Transceivers);
-        Assert.True(sending.Negotiation!.Nack);
+        Assert.Contains(RtpRtcpFeedback.Nack, sending.Negotiation!.Codec!.RtcpFeedback);
         Assert.Equal(SdpMediaDirection.RecvOnly, receiving.Negotiation!.Direction);
 
         for (ushort sequence = 10; sequence < 20; sequence++)
         {
-            await sending.Stream.SendRtpAsync(Pcmu(sending.LocalSsrc, sequence), RtpAudioLevel.None);
+            await sending.Sender.SendAsync(Pcmu(sequence, RtpAudioLevel.None));
         }
 
         for (int i = 0; i < 10; i++)
         {
-            await ReceiveRtpAsync(receiving.Stream);
+            using RtpIncomingPacket packet = await ReceiveRtpAsync(receiving.Receiver);
+            Assert.Equal(sending.Sender.Ssrc, packet.Header.Ssrc);
         }
 
-        // 12, and 14 and 16 by the bitmask; twice at once, so the second asks within 100 ms and is not served. The
-        // receiver already has them, so its SRTP replay check refuses the copies: byte for byte the originals.
-        byte[] nack = Nack(receiving.LocalSsrc, sending.LocalSsrc, 12, 0b1010);
-        await receiving.Stream.SendAsync(nack);
-        await receiving.Stream.SendAsync(nack);
-        await WaitUntilAsync(() => sending.Stream.NacksReceived == 2 && answerer.RejectedSrtpPackets == 3);
-        await Task.Delay(50);
-        Assert.Equal(3, sending.Stream.RetransmittedPackets);
-        Assert.Equal(3, answerer.RejectedSrtpPackets);
-
-        await Task.Delay(150);
-        await receiving.Stream.SendAsync(Nack(receiving.LocalSsrc, sending.LocalSsrc, 12, 0));
-        await WaitUntilAsync(() => sending.Stream.RetransmittedPackets == 4 && answerer.RejectedSrtpPackets == 4);
-
-        // A packet that was never sent, or is older than the last 512, is not resent.
-        await receiving.Stream.SendAsync(Nack(receiving.LocalSsrc, sending.LocalSsrc, 500, 0));
-        await WaitUntilAsync(() => sending.Stream.NacksReceived == 4);
-        await Task.Delay(100);
-        Assert.Equal(4, sending.Stream.RetransmittedPackets);
+        Assert.Equal(10u, sending.Sender.Statistics.PacketCount);
     }
 
     [Fact]
@@ -209,22 +192,22 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        WebRtcTransceiver local = offerer.AddTransceiver();
+        WebRtcTransceiver local = Add(offerer);
         (WebRtcLocalOffer first, _, _) = await NegotiateAsync(offerer, answerer);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
         WebRtcTransceiver remote = Assert.Single(answerer.Transceivers);
 
         using var stop = new CancellationTokenSource();
         Task flowing = Task.WhenAll(
-            PumpAsync(local.Stream, local.LocalSsrc, stop.Token),
-            PumpAsync(remote.Stream, remote.LocalSsrc, stop.Token));
-        await WaitUntilAsync(() => remote.Stream.ReceivedRtpPackets > 10 && local.Stream.ReceivedRtpPackets > 10);
-        Task drainLocal = DrainAsync(local.Stream, stop.Token);
-        Task drainRemote = DrainAsync(remote.Stream, stop.Token);
+            PumpAsync(local.Sender, stop.Token),
+            PumpAsync(remote.Sender, stop.Token));
+        Task drainLocal = DrainAsync(local.Receiver, stop.Token);
+        Task drainRemote = DrainAsync(remote.Receiver, stop.Token);
+        await WaitUntilAsync(() => remote.Receiver.Statistics.PacketsReceived > 10 && local.Receiver.Statistics.PacketsReceived > 10);
 
         // Watches for the longest stretch without a new packet at the answerer while the restart runs.
         using var watching = new CancellationTokenSource();
-        Task<TimeSpan> longestGap = LongestGapAsync(() => remote.Stream.ReceivedRtpPackets, watching.Token);
+        Task<TimeSpan> longestGap = LongestGapAsync(() => remote.Receiver.Statistics.PacketsReceived, watching.Token);
         string oldUfrag = Ufrag(first.Description.Sdp);
         WebRtcLocalOffer restart = await offerer.CreateOfferAsync(iceRestart: true);
         Assert.True(restart.IceRestart);
@@ -234,16 +217,16 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         WebRtcRemoteOfferResult applied = await answerer.SetRemoteOfferAsync(restart.Description.Sdp);
         Assert.True(applied.IceRestart);
         WebRtcSessionDescription answer = await answerer.CreateAnswerAsync();
-        long before = remote.Stream.ReceivedRtpPackets;
+        long before = remote.Receiver.Statistics.PacketsReceived;
         output.WriteLine($"before the answer: {before}");
         Assert.Equal(WebRtcSessionStatus.Success, await offerer.SetRemoteAnswerAsync(answer.Sdp, restart.OfferId));
         await Task.WhenAll(offererMoved, answererMoved).WaitAsync(Timeout);
         Assert.NotEqual(Ufrag(first.Description.Sdp), offerer.LocalIceCredentials.UsernameFragment);
 
-        long after = remote.Stream.ReceivedRtpPackets;
-        long afterBack = local.Stream.ReceivedRtpPackets;
+        long after = remote.Receiver.Statistics.PacketsReceived;
+        long afterBack = local.Receiver.Statistics.PacketsReceived;
         output.WriteLine($"restart: {before} -> {after} at the answerer, {afterBack} at the offerer; paths {offerer.RemoteEndPoint} / {answerer.RemoteEndPoint}");
-        await WaitUntilAsync(() => remote.Stream.ReceivedRtpPackets > after + 20 && local.Stream.ReceivedRtpPackets > afterBack + 20);
+        await WaitUntilAsync(() => remote.Receiver.Statistics.PacketsReceived > after + 20 && local.Receiver.Statistics.PacketsReceived > afterBack + 20);
         watching.Cancel();
         TimeSpan gap = await longestGap;
         output.WriteLine($"longest gap at the answerer across the restart: {gap.TotalMilliseconds:F0} ms");
@@ -256,9 +239,9 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         Assert.True((await offerer.SetRemoteOfferAsync(second.Description.Sdp)).IceRestart);
         Assert.Equal(WebRtcSessionStatus.Success, await answerer.SetRemoteAnswerAsync((await offerer.CreateAnswerAsync()).Sdp, second.OfferId));
         await offererMoved.WaitAsync(Timeout);
-        long settled = remote.Stream.ReceivedRtpPackets;
-        await WaitUntilAsync(() => remote.Stream.ReceivedRtpPackets > settled + 20);
-        Assert.Equal(0, offerer.RejectedSrtpPackets + answerer.RejectedSrtpPackets);
+        long settled = remote.Receiver.Statistics.PacketsReceived;
+        await WaitUntilAsync(() => remote.Receiver.Statistics.PacketsReceived > settled + 20);
+        Assert.Equal(0, offerer.Transport.Statistics.RejectedSrtpPackets + answerer.Transport.Statistics.RejectedSrtpPackets);
 
         stop.Cancel();
         await Task.WhenAll(flowing, drainLocal, drainRemote);
@@ -275,7 +258,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         WebRtcPeerConnectionOptions relayOnly = Options(PcmuOnly) with { IceServers = new[] { server }, IcePolicy = IceGatheringPolicy.RelayOnly };
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(relayOnly);
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(relayOnly);
-        WebRtcTransceiver local = offerer.AddTransceiver();
+        WebRtcTransceiver local = Add(offerer);
         (WebRtcLocalOffer offer, _, WebRtcSessionDescription answer) = await NegotiateAsync(offerer, answerer);
         Assert.DoesNotContain("typ host", offer.Description.Sdp, StringComparison.Ordinal);
         Assert.DoesNotContain("typ host", answer.Sdp, StringComparison.Ordinal);
@@ -283,8 +266,8 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
 
         WebRtcTransceiver remote = Assert.Single(answerer.Transceivers);
-        await local.Stream.SendRtpAsync(Pcmu(local.LocalSsrc, 1), RtpAudioLevel.None);
-        await ReceiveRtpAsync(remote.Stream);
+        await local.Sender.SendAsync(Pcmu(1, RtpAudioLevel.None));
+        using RtpIncomingPacket relayed = await ReceiveRtpAsync(remote.Receiver);
         Assert.All(turn.PeerSources, source => Assert.Contains(source, turn.RelayedEndPoints));
     }
 
@@ -293,10 +276,10 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        offerer.AddTransceiver();
+        Add(offerer);
         (WebRtcLocalOffer first, _, WebRtcSessionDescription firstAnswer) = await NegotiateAsync(offerer, answerer);
 
-        offerer.AddTransceiver();
+        Add(offerer);
         WebRtcLocalOffer second = await offerer.CreateOfferAsync();
         Assert.Equal(first.OfferId + 1, second.OfferId);
         Assert.Equal(WebRtcSessionStatus.StaleAnswer, await offerer.SetRemoteAnswerAsync(firstAnswer.Sdp, first.OfferId));
@@ -314,7 +297,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        offerer.AddTransceiver();
+        Add(offerer);
         Assert.Equal(1, await CountEventsAsync(offerer, WebRtcPeerConnectionEventKind.NegotiationNeeded));
         await NegotiateAsync(offerer, answerer);
         await DrainEventsAsync(offerer);
@@ -325,7 +308,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
             offerer.RequestNegotiation();
         }
 
-        offerer.AddTransceiver(new WebRtcTransceiverInit { Direction = SdpMediaDirection.RecvOnly });
+        Add(offerer, SdpMediaDirection.RecvOnly);
         Assert.Equal(0, await CountEventsAsync(offerer, WebRtcPeerConnectionEventKind.NegotiationNeeded));
 
         await answerer.SetRemoteOfferAsync(pending.Description.Sdp);
@@ -345,7 +328,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
     {
         await using WebRtcPeerConnection polite = WebRtcPeerConnection.Create(Options(PcmuOnly));
         await using WebRtcPeerConnection impolite = WebRtcPeerConnection.Create(Options(PcmuOnly) with { Polite = false });
-        polite.AddTransceiver();
+        Add(polite);
         await NegotiateAsync(polite, impolite);
         await DrainEventsAsync(polite);
 
@@ -371,8 +354,8 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly) with { EnableDataChannelSection = true });
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        offerer.AddTransceiver();
-        offerer.AddTransceiver();
+        Add(offerer);
+        Add(offerer);
         await Task.WhenAll(offerer.WaitForGatheringCompleteAsync(), answerer.WaitForGatheringCompleteAsync());
         WebRtcLocalOffer offer = await offerer.CreateOfferAsync();
         Assert.Contains("m=application 9 UDP/DTLS/SCTP webrtc-datachannel", offer.Description.Sdp, StringComparison.Ordinal);
@@ -401,15 +384,15 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
     public async Task LiveKitStyleAnswer_SetsThePassiveDtlsRole_ThePublishedTracksFmtp_AndTheDownstreamSsrcs()
     {
         await using WebRtcPeerConnection client = WebRtcPeerConnection.Create(Options());
-        WebRtcTransceiver publish = client.AddTransceiver(new WebRtcTransceiverInit { Direction = SdpMediaDirection.SendOnly, StreamId = "PA_local", TrackId = "mic-cid-1" });
-        WebRtcTransceiver subscribeA = client.AddTransceiver(new WebRtcTransceiverInit { Direction = SdpMediaDirection.RecvOnly });
-        WebRtcTransceiver subscribeB = client.AddTransceiver(new WebRtcTransceiverInit { Direction = SdpMediaDirection.RecvOnly });
+        WebRtcTransceiver publish = client.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.SendOnly, StreamIds = ["PA_local"], TrackId = "mic-cid-1" });
+        WebRtcTransceiver subscribeA = Add(client, SdpMediaDirection.RecvOnly);
+        WebRtcTransceiver subscribeB = Add(client, SdpMediaDirection.RecvOnly);
         await client.WaitForGatheringCompleteAsync();
         WebRtcLocalOffer offer = await client.CreateOfferAsync();
 
         // The server matches the published m-line by a=msid trackid = cid (findings 3.3).
         Assert.Contains("a=msid:PA_local mic-cid-1", offer.Description.Sdp, StringComparison.Ordinal);
-        Assert.Contains($"a=ssrc:{publish.LocalSsrc} msid:PA_local mic-cid-1", offer.Description.Sdp, StringComparison.Ordinal);
+        Assert.Contains($"a=ssrc:{publish.Sender.Ssrc} msid:PA_local mic-cid-1", offer.Description.Sdp, StringComparison.Ordinal);
         Assert.Contains("a=rtcp-fb:111 nack", offer.Description.Sdp, StringComparison.Ordinal);
         Assert.Contains("a=setup:actpass", offer.Description.Sdp, StringComparison.Ordinal);
         Assert.Single(Regex.Matches(offer.Description.Sdp, @"a=ssrc:\d+ cname:"));
@@ -421,9 +404,9 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
 
         WebRtcTransceiverNegotiation published = publish.Negotiation!;
         Assert.Equal(SdpMediaDirection.SendOnly, published.Direction);
-        Assert.Equal(1, published.AudioLevelExtensionId);
-        Assert.Equal(4, published.MidExtensionId);
-        Assert.True(published.Nack);
+        Assert.Equal(1, published.Extensions.Single(e => e.Uri == RtpHeaderExtension.AudioLevelUri).Id);
+        Assert.Equal(4, published.Extensions.Single(e => e.Uri == RtpHeaderExtension.MidUri).Id);
+        Assert.Contains(RtpRtcpFeedback.Nack, published.Codec!.RtcpFeedback);
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
             RtpAudioMediaMap.TryCreate(published.LocalSection, published.RemoteSection, RtpAudioNegotiationRole.Offerer, published.Direction, publish.Mid, published.Generation, null, out RtpAudioMediaMap? map));
@@ -431,7 +414,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         Assert.True(binding.EncodedFormat.Parameters!.TryGet(EncodedAudioParameter.OpusDtx, out EncodedAudioFormatParameter dtx) && dtx.BooleanValue);
 
         Assert.Equal(SdpMediaDirection.RecvOnly, subscribeA.Negotiation!.Direction);
-        Assert.Equal(0, subscribeA.Negotiation.MidExtensionId);
+        Assert.DoesNotContain(subscribeA.Negotiation.Extensions, e => e.Uri == RtpHeaderExtension.MidUri);
         Assert.Equal([1111u], subscribeA.Negotiation.RemoteSsrcs.ToArray());
         Assert.Empty(subscribeB.Negotiation!.RemoteSsrcs.ToArray());
 
@@ -446,7 +429,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         using var peer = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Dgram, System.Net.Sockets.ProtocolType.Udp);
         peer.Bind(new IPEndPoint(IPAddress.Loopback, 0));
         await using WebRtcPeerConnection client = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        client.AddTransceiver();
+        Add(client);
         await client.WaitForGatheringCompleteAsync();
         WebRtcLocalOffer offer = await client.CreateOfferAsync();
         const string PeerUfrag = "lite";
@@ -489,8 +472,8 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
         await using WebRtcPeerConnection stranger = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        offerer.AddTransceiver();
-        stranger.AddTransceiver();
+        Add(offerer);
+        Add(stranger);
         await Task.WhenAll(offerer.WaitForGatheringCompleteAsync(), answerer.WaitForGatheringCompleteAsync(), stranger.WaitForGatheringCompleteAsync());
         WebRtcLocalOffer offer = await offerer.CreateOfferAsync();
         string other = (await stranger.CreateOfferAsync()).Description.Sdp;
@@ -509,7 +492,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
     public async Task TrickledCandidates_CarryTheMidAndUsernameFragment_AndEndOnce()
     {
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        offerer.AddTransceiver();
+        Add(offerer);
 
         // The offer is written before gathering completes: what comes after is trickled.
         WebRtcLocalOffer offer = await offerer.CreateOfferAsync();
@@ -528,12 +511,12 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
 
     // ---- helpers ----
 
-    private static WebRtcPeerConnectionOptions Options(SdpMediaOfferOptions? audio = null) => new()
+    private static WebRtcPeerConnectionOptions Options(IReadOnlyList<RtpCodecCapability>? audio = null) => new()
     {
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Srtp = new SrtpProvider(),
         FormatRules = AudioSdpFormatRules.Default,
-        Audio = audio ?? OpusAndPcmu,
+        Codecs = new RtpCodecCapabilities { Audio = audio ?? OpusAndPcmu },
         BindAddress = IPAddress.Loopback
     };
 
@@ -555,7 +538,10 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         return (offer, remote, answer);
     }
 
-    private static async Task<RtpAudioSession> StartSessionAsync(WebRtcTransceiver transceiver, IAudioCodecFactory codecs, IAudioFrameViewSink sink)
+    private static WebRtcTransceiver Add(WebRtcPeerConnection connection, SdpMediaDirection direction = SdpMediaDirection.SendRecv) =>
+        connection.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = direction });
+
+    private static AudioPipeline StartPipeline(WebRtcTransceiver transceiver, IAudioCodecFactory codecs, IAudioFrameViewSink sink)
     {
         WebRtcTransceiverNegotiation negotiated = transceiver.Negotiation!;
         Assert.Equal(RtpAudioMediaMapStatus.Success, RtpAudioMediaMap.TryCreate(
@@ -567,11 +553,10 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
             negotiated.Generation,
             null,
             out RtpAudioMediaMap? map));
-        return await RtpAudioSession.StartAsync(new RtpAudioSessionOptions
+        return AudioPipeline.Start(new AudioPipelineOptions
         {
-            Path = transceiver.Stream,
-            Keying = RtpKeying.ProtectedByPath,
-            LocalSsrc = transceiver.LocalSsrc,
+            Sender = transceiver.Sender,
+            Receivers = [transceiver.Receiver],
             MediaMap = map!,
             Codecs = codecs,
             InboundAudioSink = sink,
@@ -652,74 +637,39 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         return 10 * Math.Log10(signal / Math.Max(noise, 1e-9));
     }
 
-    private static byte[] Pcmu(uint ssrc, ushort sequence)
+    private static RtpOutgoingPayload Pcmu(ushort sequence, RtpAudioLevel level) => new()
     {
-        byte[] packet = new byte[12 + 160];
-        Assert.Equal(RtpPacketStatus.Success, RtpPacketWriter.TryWrite(
-            new RtpHeader { PayloadType = 0, SequenceNumber = sequence, Timestamp = sequence * 160u, Ssrc = ssrc },
-            ReadOnlySpan<uint>.Empty,
-            Enumerable.Repeat((byte)0xFF, 160).ToArray(),
-            ReadOnlySpan<byte>.Empty,
-            packet,
-            out _));
-        return packet;
-    }
+        Payload = Enumerable.Repeat((byte)0xFF, 160).ToArray(),
+        Timestamp = sequence * 160u,
+        Extensions = new RtpExtensionValues { AudioLevel = level }
+    };
 
-    private static byte[] ReceiverReport(uint reporter, uint about)
+    /// <summary>Finds a header extension element of the packet as it arrived, by id.</summary>
+    private static bool TryFindExtension(in RtpIncomingPacket packet, int id, out byte[] data)
     {
-        byte[] packet = new byte[32];
-        Assert.Equal(RtcpPacketStatus.Success, RtcpPacketWriter.TryWriteReceiverReport(new RtcpReceiverReport
+        var elements = new RtpHeaderExtensionEnumerator(packet.ExtensionData.Span);
+        while (elements.MoveNext())
         {
-            ReporterSsrc = reporter,
-            Reports = new[]
+            if (elements.Current.Id == id)
             {
-                new RtcpReceptionReportBlock
-                {
-                    Ssrc = about,
-                    FractionLost = 0,
-                    CumulativePacketsLost = 0,
-                    ExtendedHighestSequenceNumberReceived = 1,
-                    InterarrivalJitter = 0,
-                    LastSenderReport = 0,
-                    DelaySinceLastSenderReport = 0
-                }
-            }
-        }, packet, out int written));
-        return packet[..written];
-    }
-
-    private static byte[] Nack(uint sender, uint media, ushort packetId, ushort bitmask)
-    {
-        byte[] packet = new byte[16];
-        Assert.Equal(RtcpPacketStatus.Success, RtcpFeedbackPacketWriter.TryWriteGenericNack(new RtcpNackPacket
-        {
-            SenderSsrc = sender,
-            MediaSsrc = media,
-            Entries = new[] { new RtcpNackEntry { PacketId = packetId, LostPacketBitmask = bitmask } }
-        }, packet, out int written));
-        return packet[..written];
-    }
-
-    private static Task<byte[]> ReceiveRtpAsync(WebRtcMediaStream stream) =>
-        ReceiveAsync(stream, packet => (packet[1] & 0x7F) is not (>= 64 and <= 95));
-
-    private static async Task<byte[]> ReceiveAsync(WebRtcMediaStream stream, Func<byte[], bool> wanted)
-    {
-        byte[] buffer = new byte[2048];
-        using var timeout = new CancellationTokenSource(Timeout);
-        while (true)
-        {
-            DatagramReceiveResult result = await stream.ReceiveAsync(buffer, timeout.Token);
-            Assert.True(result.HasDatagram, "The stream ended.");
-            byte[] packet = buffer[..result.BytesWritten];
-            if (wanted(packet))
-            {
-                return packet;
+                data = elements.Current.Data.ToArray();
+                return true;
             }
         }
+
+        data = [];
+        return false;
     }
 
-    private static async Task PumpAsync(WebRtcMediaStream stream, uint ssrc, CancellationToken cancellationToken)
+    private static async Task<RtpIncomingPacket> ReceiveRtpAsync(RtpReceiver receiver)
+    {
+        using var timeout = new CancellationTokenSource(Timeout);
+        RtpIncomingPacket? packet = await receiver.ReadAsync(timeout.Token);
+        Assert.NotNull(packet);
+        return packet.Value;
+    }
+
+    private static async Task PumpAsync(RtpSender sender, CancellationToken cancellationToken)
     {
         ushort sequence = 0;
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
@@ -727,7 +677,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         {
             while (await timer.WaitForNextTickAsync(cancellationToken))
             {
-                await stream.SendRtpAsync(Pcmu(ssrc, ++sequence), RtpAudioLevel.Silence, cancellationToken);
+                await sender.SendAsync(Pcmu(++sequence, RtpAudioLevel.Silence), cancellationToken);
             }
         }
         catch (OperationCanceledException)
@@ -735,13 +685,19 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         }
     }
 
-    private static async Task DrainAsync(WebRtcMediaStream stream, CancellationToken cancellationToken)
+    private static async Task DrainAsync(RtpReceiver receiver, CancellationToken cancellationToken)
     {
-        byte[] buffer = new byte[2048];
         try
         {
-            while ((await stream.ReceiveAsync(buffer, cancellationToken)).HasDatagram)
+            while (true)
             {
+                RtpIncomingPacket? packet = await receiver.ReadAsync(cancellationToken);
+                if (packet is not { } next)
+                {
+                    return;
+                }
+
+                next.Dispose();
             }
         }
         catch (OperationCanceledException)
@@ -884,8 +840,8 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
 
     private sealed class SrtpProvider : IWebRtcPacketProtectorFactoryProvider
     {
-        public IPacketProtectorFactory Create(SrtpProtectionMaterial material) =>
-            new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
+        public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize) =>
+            new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions { ReplayWindowSize = replayWindowSize });
     }
 
     /// <summary>Keeps the first channel of decoded frames.</summary>

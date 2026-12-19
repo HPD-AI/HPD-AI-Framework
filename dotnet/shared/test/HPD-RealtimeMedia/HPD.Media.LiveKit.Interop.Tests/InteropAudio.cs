@@ -2,6 +2,7 @@
 
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using HPD.Calls.Rtp;
 using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
@@ -14,7 +15,7 @@ using Microsoft.Extensions.Logging;
 namespace HPD.Media.LiveKit.Interop.Tests;
 
 /// <summary>
-/// Real audio over the room's streams: an RTP session per stream (Opus through libopus), a tone source, and the SNR
+/// Real audio over the room's transceivers: an audio pipeline per transceiver (Opus through libopus), a tone source, and the SNR
 /// measure of the WebRTC peer connection and phone bridge tests (median of ten least-squares block fits).
 /// </summary>
 internal static class InteropAudio
@@ -23,8 +24,8 @@ internal static class InteropAudio
 
     public static readonly IAudioCodecFactory Codecs = RtpAudioCodec.Combine(RealtimeMediaDefaults.Codecs);
 
-    /// <summary>Starts an RTP session on a negotiated transceiver: sending for a published track, receiving into <paramref name="sink"/> for a subscribed one.</summary>
-    public static async Task<RtpAudioSession> StartSessionAsync(WebRtcTransceiver transceiver, IAudioFrameViewSink? sink)
+    /// <summary>Starts an audio pipeline on a negotiated transceiver: sending for a published track, receiving into <paramref name="sink"/> for a subscribed one.</summary>
+    public static AudioPipeline StartPipeline(WebRtcTransceiver transceiver, IAudioFrameViewSink? sink)
     {
         WebRtcTransceiverNegotiation negotiated = transceiver.Negotiation ?? throw new InvalidOperationException($"m-line {transceiver.Mid} is not negotiated.");
         Assert.Equal(RtpAudioMediaMapStatus.Success, RtpAudioMediaMap.TryCreate(
@@ -36,11 +37,10 @@ internal static class InteropAudio
             negotiated.Generation,
             null,
             out RtpAudioMediaMap? map));
-        return await RtpAudioSession.StartAsync(new RtpAudioSessionOptions
+        return AudioPipeline.Start(new AudioPipelineOptions
         {
-            Path = transceiver.Stream,
-            Keying = RtpKeying.ProtectedByPath,
-            LocalSsrc = transceiver.LocalSsrc,
+            Sender = transceiver.Sender,
+            Receivers = [transceiver.Receiver],
             MediaMap = map!,
             Codecs = Codecs,
             InboundAudioSink = sink,

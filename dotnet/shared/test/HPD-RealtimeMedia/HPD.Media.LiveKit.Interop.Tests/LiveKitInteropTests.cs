@@ -48,10 +48,10 @@ public sealed class LiveKitInteropTests(LiveKitServerFixture server, ITestOutput
 
         var heardByAlice = new PcmCapture();
         var heardByBob = new PcmCapture();
-        await using RtpAudioSession aliceSends = await InteropAudio.StartSessionAsync(aliceTrack.Transceiver, null);
-        await using RtpAudioSession bobSends = await InteropAudio.StartSessionAsync(bobTrack.Transceiver, null);
-        await using RtpAudioSession aliceHears = await InteropAudio.StartSessionAsync(bobAtAlice.Transceiver, heardByAlice);
-        await using RtpAudioSession bobHears = await InteropAudio.StartSessionAsync(aliceAtBob.Transceiver, heardByBob);
+        await using AudioPipeline aliceSends = InteropAudio.StartPipeline(aliceTrack.Transceiver, null);
+        await using AudioPipeline bobSends = InteropAudio.StartPipeline(bobTrack.Transceiver, null);
+        await using AudioPipeline aliceHears = InteropAudio.StartPipeline(bobAtAlice.Transceiver, heardByAlice);
+        await using AudioPipeline bobHears = InteropAudio.StartPipeline(aliceAtBob.Transceiver, heardByBob);
 
         await Task.WhenAll(
             InteropAudio.StreamToneAsync(aliceSends.OutboundAudio!, 600, ToneFrames),
@@ -193,8 +193,8 @@ public sealed class LiveKitInteropTests(LiveKitServerFixture server, ITestOutput
         LiveKitRemoteAudioTrack heard = (await listener.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.TrackSid == track.Sid)).Track;
 
         var capture = new PcmCapture();
-        await using RtpAudioSession sends = await InteropAudio.StartSessionAsync(track.Transceiver, null);
-        await using RtpAudioSession hears = await InteropAudio.StartSessionAsync(heard.Transceiver, capture);
+        await using AudioPipeline sends = InteropAudio.StartPipeline(track.Transceiver, null);
+        await using AudioPipeline hears = InteropAudio.StartPipeline(heard.Transceiver, capture);
         await InteropAudio.StreamToneAsync(sends.OutboundAudio!, 750, ToneFrames).WaitAsync(TimeSpan.FromSeconds(30));
         await Task.Delay(500);
         double snr = InteropAudio.Snr(capture.Samples(), 750);

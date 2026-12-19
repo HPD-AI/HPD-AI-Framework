@@ -3,6 +3,8 @@
 using System.Net;
 using System.Net.Sockets;
 using HPD.Audio.Rtp;
+using HPD.Calls.Rtp;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sdes;
 using HPD.Media.Transport;
 

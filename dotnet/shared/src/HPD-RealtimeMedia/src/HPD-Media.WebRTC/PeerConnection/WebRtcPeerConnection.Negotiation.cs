@@ -4,10 +4,14 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 
 namespace HPD.Media.WebRTC;
+
+// The type and its namespace share a name; inside HPD.Media the namespace would win.
+using RtpTransport = HPD.Media.RtpTransport.RtpTransport;
 
 public sealed partial class WebRtcPeerConnection
 {
@@ -42,6 +46,7 @@ public sealed partial class WebRtcPeerConnection
     private int negotiationRequests;
     private bool negotiationNeededRaised;
     private bool negotiating;
+    private bool extmapAllowMixed;
 
     /// <summary>Gets the transceivers in m-line order, stopped ones included.</summary>
     public IReadOnlyList<WebRtcTransceiver> Transceivers
@@ -118,30 +123,28 @@ public sealed partial class WebRtcPeerConnection
     }
 
     /// <summary>
-    /// Adds an audio transceiver with a new media identifier (<c>"0"</c>, <c>"1"</c>, …, never reused) and a random SSRC,
-    /// and asks for negotiation.
+    /// Adds a transceiver (W3C <c>addTransceiver</c>) with a new media identifier (<c>"0"</c>, <c>"1"</c>, …, never reused) and a
+    /// sender and receiver on the connection's <see cref="Transport"/>, and asks for negotiation. The sender's SSRC is random
+    /// unless <see cref="WebRtcTransceiverInit.LocalSsrc"/> says otherwise.
     /// </summary>
-    /// <exception cref="ArgumentException">The direction is not defined, or the SSRC is in use.</exception>
-    public WebRtcTransceiver AddTransceiver(WebRtcTransceiverInit? init = null)
+    /// <param name="init">What the transceiver carries and how.</param>
+    /// <exception cref="ArgumentException">The direction is not defined, the SSRC is in use, or an encoding is invalid (<see cref="RtpTransport.AddSender"/>).</exception>
+    /// <exception cref="NotSupportedException">The kind is video (<c>"video media is not supported"</c>), the encodings are more than one (simulcast), or an encoding sets a scalability mode.</exception>
+    public WebRtcTransceiver AddTransceiver(WebRtcTransceiverInit init)
     {
-        init ??= new WebRtcTransceiverInit();
+        ArgumentNullException.ThrowIfNull(init);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
         ValidateDirection(init.Direction, nameof(init));
+        ArgumentNullException.ThrowIfNull(init.StreamIds, nameof(init));
         WebRtcTransceiver transceiver;
         lock (stateGate)
         {
-            if (init.LocalSsrc is { } requested && lines.Any(line => line.Transceiver?.LocalSsrc == requested))
-            {
-                throw new ArgumentException($"SSRC {requested} is already used by a transceiver of this connection.", nameof(init));
-            }
-
             string mid = AllocateMidLocked();
-            uint ssrc = init.LocalSsrc ?? NewSsrcLocked();
-            SdpMsid? msid = init.TrackId is { } track ? new SdpMsid { StreamId = init.StreamId ?? "-", TrackId = track } : null;
-            transceiver = CreateTransceiverLocked(mid, init.Direction, ssrc, msid, init.Audio ?? options.Audio, remoteOffered: false);
+            SdpMsid[] msids = Msids(init.StreamIds, init.TrackId);
+            transceiver = CreateTransceiverLocked(mid, init.Kind, init.Direction, init.LocalSsrc, init.SendEncodings, msids, remoteOffered: false);
         }
 
-        WebRtcPeerConnectionLog.TransceiverAdded(logger, transceiver.Mid, init.Direction, transceiver.LocalSsrc);
+        WebRtcPeerConnectionLog.TransceiverAdded(logger, transceiver.Mid, init.Direction, transceiver.Sender.Ssrc);
         RequestNegotiation();
         return transceiver;
     }
@@ -224,6 +227,7 @@ public sealed partial class WebRtcPeerConnection
                 {
                     negotiationRequests = 0;
                     negotiationNeededRaised = false;
+                    RecycleSectionsLocked();
                     if (options.EnableDataChannelSection && dataMid is null)
                     {
                         dataMid = AllocateMidLocked();
@@ -236,7 +240,9 @@ public sealed partial class WebRtcPeerConnection
                         SdpMediaSection section;
                         if (line.Transceiver is { } transceiver)
                         {
-                            section = transceiver.IsStopped ? StoppedSection(transceiver) : OfferSection(transceiver);
+                            // A transceiver stopped before any description named it has no line, so it is not here (RFC 9429 section 5.2.2).
+                            transceiver.Associated = true;
+                            section = transceiver.IsStopping || transceiver.IsStopped ? StoppedSection(line) : OfferSection(transceiver);
                         }
                         else
                         {
@@ -260,7 +266,7 @@ public sealed partial class WebRtcPeerConnection
                         throw new InvalidOperationException("An offer needs at least one transceiver or the data channel section.");
                     }
 
-                    WebRtcSessionDescription description = WriteDescription(WebRtcSessionDescriptionType.Offer, sections, bundle, credentials);
+                    WebRtcSessionDescription description = WriteDescription(WebRtcSessionDescriptionType.Offer, sections, bundle, credentials, extmapAllowMixed: true);
                     WebRtcSessionStatus status = sessionState.ApplyLocalOffer(description, out string negotiationId);
                     if (status != WebRtcSessionStatus.Success)
                     {
@@ -488,7 +494,7 @@ public sealed partial class WebRtcPeerConnection
                             bundle.Add(section.Mid!);
                         }
                     }
-                    else if (remote.Transceiver is { IsStopped: false } transceiver && !offered.IsRejected &&
+                    else if (remote.Transceiver is { IsStopped: false, IsStopping: false } transceiver && !offered.IsRejected &&
                         TryAnswerSection(transceiver, offered, out SdpMediaSection answered, out WebRtcDtlsSetup setup))
                     {
                         section = WithProfile(answered, setup, tagged ? [] : candidates, !tagged && complete, rtp: true);
@@ -508,7 +514,7 @@ public sealed partial class WebRtcPeerConnection
                     throw new InvalidOperationException("The offer has no m-line this side can accept.");
                 }
 
-                answer = WriteDescription(WebRtcSessionDescriptionType.Answer, sections, bundle, LocalIceCredentials);
+                answer = WriteDescription(WebRtcSessionDescriptionType.Answer, sections, bundle, LocalIceCredentials, SdpMediaNegotiator.AnswersExtmapAllowMixed(offer.Sdp, true));
                 WebRtcSessionStatus status = sessionState.ApplyLocalAnswer(answer, out generation);
                 if (status != WebRtcSessionStatus.Success || generation is null)
                 {
@@ -584,6 +590,11 @@ public sealed partial class WebRtcPeerConnection
         bool request;
         lock (stateGate)
         {
+            if (transceiver.IsStopping || transceiver.IsStopped)
+            {
+                throw new InvalidOperationException("The transceiver is stopped; its direction cannot change.");
+            }
+
             if (transceiver.Direction == direction)
             {
                 return;
@@ -592,8 +603,7 @@ public sealed partial class WebRtcPeerConnection
             transceiver.SetDirectionCore(direction);
 
             // A transceiver of the pending remote offer is answered with the new direction; any other needs a new offer.
-            request = !transceiver.IsStopped &&
-                !(pendingRemoteOffer is not null && pendingRemoteOffer.Any(remote => ReferenceEquals(remote.Transceiver, transceiver)));
+            request = !(pendingRemoteOffer is not null && pendingRemoteOffer.Any(remote => ReferenceEquals(remote.Transceiver, transceiver)));
         }
 
         if (request)
@@ -606,16 +616,64 @@ public sealed partial class WebRtcPeerConnection
     {
         lock (stateGate)
         {
-            if (transceiver.IsStopped)
+            if (transceiver.IsStopping || transceiver.IsStopped)
             {
                 return;
             }
 
-            StopLocked(transceiver);
+            BeginStopLocked(transceiver);
         }
 
         WebRtcPeerConnectionLog.TransceiverStopped(logger, transceiver.Mid);
         RequestNegotiation();
+    }
+
+    /// <summary>
+    /// The codecs a transceiver's preferences name, after the checks of W3C <c>setCodecPreferences</c> and RFC 9429 section 4.2.6:
+    /// duplicates are removed, a codec the connection does not list is refused, and a list of nothing but telephone-event,
+    /// comfort noise, RED, FEC, or RTX is refused. An empty list resets to the connection's codecs.
+    /// </summary>
+    internal IReadOnlyList<RtpCodecCapability> ValidateCodecPreferences(WebRtcTransceiver transceiver, IReadOnlyList<RtpCodecCapability> codecs)
+    {
+        if (transceiver.IsStopping || transceiver.IsStopped)
+        {
+            throw new InvalidOperationException("The transceiver is stopped; its codec preferences cannot change.");
+        }
+
+        var chosen = new List<RtpCodecCapability>(codecs.Count);
+        bool media = false;
+        for (int i = 0; i < codecs.Count; i++)
+        {
+            RtpCodecCapability codec = codecs[i] ?? throw new ArgumentNullException(nameof(codecs));
+            if (codec.Kind != transceiver.Kind || codecTable.Find(codec) is not { } known)
+            {
+                throw new ArgumentException($"The codec {codec.MimeType} is not one the connection offers for {transceiver.Kind}.", nameof(codecs));
+            }
+
+            if (chosen.Any(existing => existing.SameCodec(known)))
+            {
+                continue;
+            }
+
+            chosen.Add(known);
+            media |= !known.IsAuxiliary;
+        }
+
+        if (chosen.Count != 0 && !media)
+        {
+            throw new ArgumentException("The preferences hold only telephone-event, comfort noise, RED, FEC, or RTX; at least one codec that carries media is required.", nameof(codecs));
+        }
+
+        return chosen;
+    }
+
+    internal void OnCodecPreferencesChanged(WebRtcTransceiver transceiver)
+    {
+        // The preferences apply from the next description; a transceiver already negotiated needs one.
+        if (transceiver.Negotiation is not null)
+        {
+            RequestNegotiation();
+        }
     }
 
     private static void ValidateDirection(SdpMediaDirection direction, string name)
@@ -766,124 +824,174 @@ public sealed partial class WebRtcPeerConnection
         return mid;
     }
 
-    private uint NewSsrcLocked()
+    private static SdpMsid[] Msids(IReadOnlyList<string> streamIds, string? trackId)
     {
-        Span<byte> bytes = stackalloc byte[4];
-        while (true)
+        // a=msid (RFC 8830) names a track, so it is written only with a track id; a track in no stream is "-".
+        if (trackId is null)
         {
-            RandomNumberGenerator.Fill(bytes);
-            uint ssrc = BinaryPrimitives.ReadUInt32BigEndian(bytes);
-            if (ssrc != 0 && !lines.Any(line => line.Transceiver?.LocalSsrc == ssrc))
-            {
-                return ssrc;
-            }
+            return [];
         }
+
+        if (streamIds.Count == 0)
+        {
+            return [new SdpMsid { StreamId = "-", TrackId = trackId }];
+        }
+
+        var msids = new SdpMsid[streamIds.Count];
+        for (int i = 0; i < msids.Length; i++)
+        {
+            msids[i] = new SdpMsid { StreamId = streamIds[i] ?? throw new ArgumentNullException(nameof(streamIds)), TrackId = trackId };
+        }
+
+        return msids;
     }
 
-    private WebRtcTransceiver CreateTransceiverLocked(string mid, SdpMediaDirection direction, uint ssrc, SdpMsid? msid, SdpMediaOfferOptions audio, bool remoteOffered)
+    private WebRtcTransceiver CreateTransceiverLocked(string mid, RtpMediaKind kind, SdpMediaDirection direction, uint? ssrc, IReadOnlyList<RtpEncodingParameters>? encodings, SdpMsid[] msids, bool remoteOffered)
     {
-        var stream = new WebRtcMediaStream(this, mid, ssrc, options.StreamReceiveCapacity);
-        var transceiver = new WebRtcTransceiver(this, mid, direction, ssrc, msid, audio, remoteOffered, stream);
-        usedMids.Add(mid);
-        lines.Add(new Line(mid, transceiver));
-        demux.AddTarget(stream);
-        if (CurrentPath is not null)
+        RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = kind, Ssrc = ssrc, Encodings = encodings });
+        RtpReceiver receiver;
+        try
         {
-            stream.ReportState(pathState, "The transceiver joined a connected bundle.");
+            receiver = transport.AddReceiver(new RtpReceiverInit { Kind = kind });
+        }
+        catch
+        {
+            _ = transport.RemoveSender(sender);
+            throw;
         }
 
+        var transceiver = new WebRtcTransceiver(this, mid, kind, direction, msids, remoteOffered, sender, receiver)
+        {
+            Associated = remoteOffered
+        };
+        usedMids.Add(mid);
+        lines.Add(new Line(mid, transceiver));
         return transceiver;
     }
 
+    /// <summary>
+    /// Stops a transceiver (W3C <c>stop()</c>): the sender says BYE and nothing more is sent or received. One that no description
+    /// named is stopped for good and leaves the connection; one that did is stopped once the exchange that rejects its m-line is applied.
+    /// </summary>
+    private void BeginStopLocked(WebRtcTransceiver transceiver)
+    {
+        transceiver.IsStopping = true;
+        transceiver.Negotiation = null;
+        ReleaseMediaLocked(transceiver);
+        if (!transceiver.Associated)
+        {
+            transceiver.IsStopped = true;
+            lines.RemoveAll(line => ReferenceEquals(line.Transceiver, transceiver));
+            ApplyMediaLocked();
+        }
+    }
+
+    /// <summary>Ends a transceiver whose m-line was rejected in an applied exchange, by this side or by the peer.</summary>
     private void StopLocked(WebRtcTransceiver transceiver)
     {
+        transceiver.IsStopping = true;
         transceiver.IsStopped = true;
         transceiver.Negotiation = null;
-        transceiver.Stream.Apply(null, transceiver.Mid);
-        transceiver.Stream.Complete();
-        demux.RemoveTarget(transceiver.Stream);
+        ReleaseMediaLocked(transceiver);
     }
 
-    /// <summary>The local audio of a transceiver, with NACK offered for every codec when enabled.</summary>
-    private SdpMediaOfferOptions LocalAudio(WebRtcTransceiver transceiver)
+    /// <summary>Takes the transceiver's sender and receiver off the transport: the sender's SSRC ends with an RTCP BYE, and reading the receiver completes.</summary>
+    private void ReleaseMediaLocked(WebRtcTransceiver transceiver)
     {
-        SdpMediaOfferOptions audio = transceiver.Audio;
-        if (!options.EnableNack)
+        if (transceiver.SenderOrNull is { } sender)
         {
-            return audio;
+            _ = transport.RemoveSender(sender);
         }
 
-        ReadOnlySpan<SdpMediaFormat> formats = audio.Formats.Span;
-        var withNack = new SdpMediaFormat[formats.Length];
-        for (int i = 0; i < formats.Length; i++)
+        if (transceiver.ReceiverOrNull is { } receiver)
         {
-            SdpMediaFormat format = formats[i];
-            withNack[i] = format;
-            if (!options.FormatRules.Find(format.RtpMap.EncodingName).IsAuxiliary(format) &&
-                !HasNack(format.RtcpFeedback.Span))
-            {
-                var feedback = new List<SdpRtcpFeedback>(format.RtcpFeedback.ToArray())
-                {
-                    new SdpRtcpFeedback { PayloadType = format.PayloadType, Type = "nack" }
-                };
-                withNack[i] = format with { RtcpFeedback = feedback.ToArray() };
-            }
+            _ = transport.RemoveReceiver(receiver);
         }
-
-        return audio with { Formats = withNack };
     }
 
-    private static bool HasNack(ReadOnlySpan<SdpRtcpFeedback> feedback)
+    /// <summary>
+    /// Gives new transceivers the m-sections that were rejected in an applied exchange, in order, each with its new media identifier
+    /// (RFC 9429 section 5.2.2: a zero-port section is recycled, not reopened).
+    /// </summary>
+    private void RecycleSectionsLocked()
     {
-        foreach (SdpRtcpFeedback item in feedback)
+        for (int i = 0; i < lines.Count; i++)
         {
-            if (item.Type.Equals("nack", StringComparison.OrdinalIgnoreCase) && item.Parameters is null)
+            if (lines[i].Transceiver is not { Associated: false, IsStopping: false })
             {
-                return true;
+                continue;
             }
-        }
 
-        return false;
+            int slot = lines.FindIndex(0, i, line => line.Transceiver is { IsStopped: true, Associated: true });
+            if (slot < 0)
+            {
+                continue;
+            }
+
+            Line moved = lines[i];
+            lines.RemoveAt(i);
+            lines[slot] = moved;
+            i--;
+        }
     }
+
+    /// <summary>The formats a transceiver offers and accepts: its codec preferences, else the connection's codecs, with the connection's payload types.</summary>
+    private SdpMediaOfferOptions LocalMedia(WebRtcTransceiver transceiver) => new()
+    {
+        Kind = SdpMediaKind.Audio,
+        Formats = codecTable.Formats(transceiver.CodecPreferences.Count != 0 ? transceiver.CodecPreferences : options.Codecs.For(transceiver.Kind))
+    };
 
     private SdpSsrcAttribute[] SsrcAttributes(WebRtcTransceiver transceiver)
     {
+        uint ssrc = transceiver.Sender.Ssrc;
         if (transceiver.Msid is { } msid)
         {
             return
             [
-                new SdpSsrcAttribute { Ssrc = transceiver.LocalSsrc, Attribute = "cname", Value = cname },
-                new SdpSsrcAttribute { Ssrc = transceiver.LocalSsrc, Attribute = "msid", Value = msid.StreamId + " " + msid.TrackId }
+                new SdpSsrcAttribute { Ssrc = ssrc, Attribute = "cname", Value = cname },
+                new SdpSsrcAttribute { Ssrc = ssrc, Attribute = "msid", Value = msid.StreamId + " " + msid.TrackId }
             ];
         }
 
-        return [new SdpSsrcAttribute { Ssrc = transceiver.LocalSsrc, Attribute = "cname", Value = cname }];
+        return [new SdpSsrcAttribute { Ssrc = ssrc, Attribute = "cname", Value = cname }];
     }
 
     private SdpMediaSection OfferSection(WebRtcTransceiver transceiver)
     {
-        SdpMediaOfferOptions audio = LocalAudio(transceiver) with
+        SdpMediaOfferOptions audio = LocalMedia(transceiver) with
         {
             Mid = transceiver.Mid,
             Port = 9,
             Direction = transceiver.Direction,
-            ExtMaps = WebRtcHeaderExtensions.Offered,
+            ExtMaps = extensionRegistry.Offer(transceiver.Kind),
             SsrcAttributes = Sends(transceiver.Direction) ? SsrcAttributes(transceiver) : []
         };
         SdpMediaSection section = SdpMediaNegotiator.CreateOffer(audio, RtpProtocol);
-        return transceiver.Msid is { } msid && Sends(transceiver.Direction) ? section with { Msids = new[] { msid } } : section;
+        return transceiver.Msids.Length != 0 && Sends(transceiver.Direction) ? section with { Msids = transceiver.Msids } : section;
     }
 
-    private static SdpMediaSection StoppedSection(WebRtcTransceiver transceiver) => new()
+    /// <summary>A rejected section (port 0, no <c>a=msid</c>): the peer's own for a section this side never offered, else the formats this side offers.</summary>
+    private SdpMediaSection StoppedSection(Line line)
     {
-        Kind = SdpMediaKind.Audio,
-        Mid = transceiver.Mid,
-        Protocol = RtpProtocol,
-        Port = 0,
-        Direction = SdpMediaDirection.Inactive,
-        PayloadTypes = transceiver.Audio.Formats.ToArray().Select(format => format.PayloadType).ToArray(),
-        RtpMaps = transceiver.Audio.Formats.ToArray().Select(format => format.RtpMap).ToArray()
-    };
+        WebRtcTransceiver transceiver = line.Transceiver!;
+        if (line.Rejected is { } rejected)
+        {
+            return rejected;
+        }
+
+        SdpMediaFormat[] formats = codecTable.All();
+        return new SdpMediaSection
+        {
+            Kind = SdpMediaKind.Audio,
+            Mid = transceiver.Mid,
+            Protocol = RtpProtocol,
+            Port = 0,
+            Direction = SdpMediaDirection.Inactive,
+            PayloadTypes = formats.Select(format => format.PayloadType).ToArray(),
+            RtpMaps = formats.Select(format => format.RtpMap).ToArray()
+        };
+    }
 
     private SdpMediaSection DataChannelSection(string mid) => new()
     {
@@ -900,11 +1008,74 @@ public sealed partial class WebRtcPeerConnection
         }
     };
 
+
+    private static readonly SdpConnectionData DummyConnection = new()
+    {
+        AddressType = SdpAddressType.IP4,
+        Address = "0.0.0.0"
+    };
+
+    private static bool TryCreateFingerprint(LocalCertificate certificate, CertificateFingerprintAlgorithm algorithm, out SdpFingerprint fingerprint)
+    {
+        fingerprint = default;
+        byte[] rawData = certificate.Certificate.RawData;
+        (string name, byte[] hash) = algorithm switch
+        {
+            CertificateFingerprintAlgorithm.Sha256 => ("sha-256", SHA256.HashData(rawData)),
+            CertificateFingerprintAlgorithm.Sha384 => ("sha-384", SHA384.HashData(rawData)),
+            CertificateFingerprintAlgorithm.Sha512 => ("sha-512", SHA512.HashData(rawData)),
+            _ => (string.Empty, [])
+        };
+
+        if (hash.Length == 0)
+        {
+            return false;
+        }
+
+        fingerprint = new SdpFingerprint { Algorithm = name, Fingerprint = hash };
+        return true;
+    }
+
+    private static bool TryFormatSetup(WebRtcDtlsSetup setup, out string value)
+    {
+        value = setup switch
+        {
+            WebRtcDtlsSetup.Active => "active",
+            WebRtcDtlsSetup.Passive => "passive",
+            WebRtcDtlsSetup.ActPass => "actpass",
+            WebRtcDtlsSetup.HoldConn => "holdconn",
+            _ => string.Empty
+        };
+        return value.Length != 0;
+    }
+
+    private static bool TryFormatLocalCandidates(ReadOnlySpan<IceCandidate> candidates, out string[] formattedCandidates)
+    {
+        formattedCandidates = new string[candidates.Length];
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            var writer = new ArrayBufferWriter<char>();
+            if (!IceCandidateParser.TryWrite(candidates[i], writer))
+            {
+                formattedCandidates = [];
+                return false;
+            }
+
+            ReadOnlySpan<char> candidate = writer.WrittenSpan;
+            const string Prefix = "candidate:";
+            formattedCandidates[i] = candidate.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)
+                ? candidate[Prefix.Length..].ToString()
+                : candidate.ToString();
+        }
+
+        return true;
+    }
+
     /// <summary>Adds the WebRTC transport attributes: DTLS setup, rtcp-mux, the dummy connection, and the bundle's candidates.</summary>
     private static SdpMediaSection WithProfile(in SdpMediaSection section, WebRtcDtlsSetup setup, ReadOnlySpan<IceCandidate> candidates, bool endOfCandidates, bool rtp)
     {
-        if (!WebRtcSessionDescriptionBuilder.TryFormatSetup(setup, out string setupText) ||
-            !WebRtcSessionDescriptionBuilder.TryFormatLocalCandidates(candidates, out string[] formatted))
+        if (!TryFormatSetup(setup, out string setupText) ||
+            !TryFormatLocalCandidates(candidates, out string[] formatted))
         {
             throw new InvalidOperationException("The local description could not be written.");
         }
@@ -919,9 +1090,9 @@ public sealed partial class WebRtcPeerConnection
         };
     }
 
-    private WebRtcSessionDescription WriteDescription(WebRtcSessionDescriptionType type, IReadOnlyList<SdpMediaSection> sections, List<string> bundle, IceCredentials credentials)
+    private WebRtcSessionDescription WriteDescription(WebRtcSessionDescriptionType type, IReadOnlyList<SdpMediaSection> sections, List<string> bundle, IceCredentials credentials, bool extmapAllowMixed)
     {
-        if (!WebRtcSessionDescriptionBuilder.TryCreateFingerprint(localCertificate, CertificateFingerprintAlgorithm.Sha256, out SdpFingerprint fingerprint))
+        if (!TryCreateFingerprint(localCertificate, CertificateFingerprintAlgorithm.Sha256, out SdpFingerprint fingerprint))
         {
             throw new InvalidOperationException("The certificate fingerprint could not be computed.");
         }
@@ -929,7 +1100,7 @@ public sealed partial class WebRtcPeerConnection
         var connectedSections = new SdpMediaSection[sections.Count];
         for (int i = 0; i < connectedSections.Length; i++)
         {
-            connectedSections[i] = sections[i] with { Connection = WebRtcSessionDescriptionBuilder.DummyConnection };
+            connectedSections[i] = sections[i] with { Connection = DummyConnection };
         }
 
         var session = new SdpSessionDescription
@@ -940,7 +1111,9 @@ public sealed partial class WebRtcPeerConnection
             Fingerprints = new[] { fingerprint },
             IceUsernameFragment = credentials.UsernameFragment,
             IcePassword = credentials.Password,
-            Attributes = new[] { new SdpAttribute { Name = "ice-options", Value = "trickle" } },
+            Attributes = extmapAllowMixed
+                ? new[] { new SdpAttribute { Name = "ice-options", Value = "trickle" }, new SdpAttribute { Name = SdpMediaNegotiator.ExtmapAllowMixedAttribute } }
+                : new[] { new SdpAttribute { Name = "ice-options", Value = "trickle" } },
             MediaSections = connectedSections
         };
 
@@ -964,12 +1137,12 @@ public sealed partial class WebRtcPeerConnection
             return false;
         }
 
-        SdpMediaOfferOptions audio = LocalAudio(transceiver) with
+        SdpMediaOfferOptions audio = LocalMedia(transceiver) with
         {
             Mid = offered.Mid ?? transceiver.Mid,
             Port = 9,
             Direction = transceiver.Direction,
-            ExtMaps = WebRtcHeaderExtensions.Offered,
+            ExtMaps = extensionRegistry.Offer(transceiver.Kind),
             SsrcAttributes = SsrcAttributes(transceiver)
         };
         if (!SdpMediaNegotiator.TryAnswer(offered.SdpMedia, audio, RtpProtocol, SdpAnswerPolicy.Default, options.FormatRules, out answered))
@@ -981,7 +1154,7 @@ public sealed partial class WebRtcPeerConnection
         answered = answered with
         {
             SsrcAttributes = sending ? answered.SsrcAttributes : ReadOnlyMemory<SdpSsrcAttribute>.Empty,
-            Msids = sending && transceiver.Msid is { } msid ? new[] { msid } : ReadOnlyMemory<SdpMsid>.Empty
+            Msids = sending && transceiver.Msids.Length != 0 ? transceiver.Msids : ReadOnlyMemory<SdpMsid>.Empty
         };
         return true;
     }
@@ -1016,7 +1189,13 @@ public sealed partial class WebRtcPeerConnection
         return false;
     }
 
-    /// <summary>Maps the m-lines of a remote offer to transceivers, creating ones for new audio m-lines.</summary>
+    /// <summary>
+    /// Maps the m-lines of a remote offer to transceivers (RFC 9429 section 5.10): an audio section the peer will receive
+    /// (sendrecv or recvonly) takes the first transceiver of its kind the application added that no section named; any other new
+    /// audio section creates a receive-only transceiver. A video section gets a transceiver that has nothing to answer with
+    /// (video is not supported), so the answer rejects it (<see cref="WebRtcRejectionReason.NoCommonCodec"/>). A section at the index
+    /// of a rejected one takes its place (section 5.2.2).
+    /// </summary>
     private List<Remote> MapRemoteOfferLocked(in WebRtcParsedSessionDescription offer, List<WebRtcTransceiver> added)
     {
         var mapped = new List<Remote>();
@@ -1025,8 +1204,9 @@ public sealed partial class WebRtcPeerConnection
         {
             WebRtcMediaDescription section = media[i];
             WebRtcTransceiver? transceiver = null;
-            if (section.SdpMedia.Kind == SdpMediaKind.Audio)
+            if (section.SdpMedia.Kind is SdpMediaKind.Audio or SdpMediaKind.Video)
             {
+                RtpMediaKind kind = section.SdpMedia.Kind == SdpMediaKind.Audio ? RtpMediaKind.Audio : RtpMediaKind.Video;
                 string mid = section.Mid ?? "m" + i.ToString(CultureInfo.InvariantCulture);
                 transceiver = FindTransceiverLocked(mid);
                 if (section.IsRejected)
@@ -1038,13 +1218,19 @@ public sealed partial class WebRtcPeerConnection
                 }
                 else if (transceiver is null)
                 {
-                    transceiver = CreateTransceiverLocked(mid, SdpMediaDirection.Inactive, NewSsrcLocked(), null, options.Audio, remoteOffered: true);
-                    added.Add(transceiver);
+                    transceiver = kind == RtpMediaKind.Video
+                        ? CreateRejectedTransceiverLocked(mid, i, section)
+                        : AssociateOrCreateLocked(mid, i, section, added);
+                    if (kind == RtpMediaKind.Video)
+                    {
+                        added.Add(transceiver);
+                    }
                 }
 
                 if (transceiver is not null)
                 {
-                    transceiver.CanAccept = !section.IsRejected && !transceiver.IsStopped && CanAnswerWithSendRecv(transceiver, section);
+                    transceiver.CanAccept = !section.IsRejected && !transceiver.IsStopping && !transceiver.IsStopped &&
+                        kind == RtpMediaKind.Audio && CanAnswerWithSendRecv(transceiver, section);
                 }
             }
             else if (IsDataChannelSection(section) && options.EnableDataChannelSection && !section.IsRejected &&
@@ -1072,10 +1258,65 @@ public sealed partial class WebRtcPeerConnection
         return mapped;
     }
 
+    /// <summary>A new audio section: the first unassociated transceiver the application added takes it when the peer receives; else a receive-only one is created.</summary>
+    private WebRtcTransceiver AssociateOrCreateLocked(string mid, int index, in WebRtcMediaDescription section, List<WebRtcTransceiver> added)
+    {
+        if (section.SdpMedia.Direction is SdpMediaDirection.SendRecv or SdpMediaDirection.RecvOnly)
+        {
+            for (int slot = 0; slot < lines.Count; slot++)
+            {
+                if (lines[slot].Transceiver is { Associated: false, IsStopping: false, IsStopped: false, IsRemoteOffered: false, Kind: RtpMediaKind.Audio } candidate)
+                {
+                    usedMids.Add(mid);
+                    candidate.Mid = mid;
+                    candidate.Associated = true;
+                    lines[slot] = new Line(mid, candidate);
+                    return candidate;
+                }
+            }
+        }
+
+        // A rejected section at this index is recycled by the new one (RFC 9429 section 5.2.2).
+        int recycled = index < lines.Count && lines[index].Transceiver is { IsStopped: true, Associated: true } ? index : -1;
+        WebRtcTransceiver created = CreateTransceiverLocked(mid, RtpMediaKind.Audio, SdpMediaDirection.Inactive, null, null, [], remoteOffered: true);
+        if (recycled >= 0)
+        {
+            Line line = lines[^1];
+            lines.RemoveAt(lines.Count - 1);
+            lines[recycled] = line;
+        }
+
+        added.Add(created);
+        return created;
+    }
+
+    /// <summary>The transceiver of a section this connection cannot take (video): it has no sender or receiver, and the answer rejects it.</summary>
+    private WebRtcTransceiver CreateRejectedTransceiverLocked(string mid, int index, in WebRtcMediaDescription section)
+    {
+        var transceiver = new WebRtcTransceiver(this, mid, RtpMediaKind.Video, SdpMediaDirection.Inactive, [], remoteOffered: true, sender: null, receiver: null)
+        {
+            Associated = true,
+            IsStopping = true,
+            RejectionReason = WebRtcRejectionReason.NoCommonCodec
+        };
+        usedMids.Add(mid);
+        var line = new Line(mid, transceiver, SdpMediaNegotiator.CreateRejected(section.SdpMedia));
+        if (index < lines.Count && lines[index].Transceiver is { IsStopped: true, Associated: true })
+        {
+            lines[index] = line;
+        }
+        else
+        {
+            lines.Add(line);
+        }
+
+        return transceiver;
+    }
+
     /// <summary>Whether the m-line would be accepted with this side sending and receiving (a transceiver still inactive answers it inactive).</summary>
     private bool CanAnswerWithSendRecv(WebRtcTransceiver transceiver, in WebRtcMediaDescription section)
     {
-        SdpMediaOfferOptions audio = LocalAudio(transceiver) with { Mid = section.Mid ?? transceiver.Mid, Direction = SdpMediaDirection.SendRecv };
+        SdpMediaOfferOptions audio = LocalMedia(transceiver) with { Mid = section.Mid ?? transceiver.Mid, Direction = SdpMediaDirection.SendRecv };
         return section.Setup is WebRtcDtlsSetup.Active or WebRtcDtlsSetup.Passive or WebRtcDtlsSetup.ActPass &&
             SdpMediaNegotiator.TryAnswer(section.SdpMedia, audio, RtpProtocol, SdpAnswerPolicy.Default, options.FormatRules, out _);
     }
@@ -1098,6 +1339,7 @@ public sealed partial class WebRtcPeerConnection
     private void ApplyOfferedLocked(WebRtcMediaGeneration generation, List<Offered> offered)
     {
         ReadOnlySpan<WebRtcMediaDescription> answers = generation.Answer.MediaDescriptions.Span;
+        extmapAllowMixed = HasAllowMixed(generation.Offer) && HasAllowMixed(generation.Answer);
         for (int i = 0; i < offered.Count; i++)
         {
             Offered line = offered[i];
@@ -1109,21 +1351,36 @@ public sealed partial class WebRtcPeerConnection
                     continue;
                 }
 
-                if (answer is not { } answered || answered.IsRejected || answered.SdpMedia.PayloadTypes.IsEmpty)
+                bool rejected = answer is not { } found || found.IsRejected || found.SdpMedia.PayloadTypes.IsEmpty;
+                if (transceiver.IsStopping)
+                {
+                    // Stopped once the exchange that rejects its m-line is applied; one that stopped after a live section went out is rejected by the next offer.
+                    if (line.Section.Port == 0 || rejected)
+                    {
+                        StopLocked(transceiver);
+                    }
+
+                    continue;
+                }
+
+                if (rejected)
                 {
                     StopLocked(transceiver);
                     continue;
                 }
 
+                WebRtcMediaDescription answered = answer!.Value;
+                extensionRegistry.Learn(answered.SdpMedia.ExtMaps.Span);
                 SetNegotiationLocked(transceiver, new WebRtcTransceiverNegotiation(
                     generation.Generation,
                     WebRtcNegotiationRole.Offerer,
                     line.Section,
                     answered.SdpMedia,
                     Reverse(answered.SdpMedia.Direction),
-                    WebRtcHeaderExtensions.FindId(answered.SdpMedia.ExtMaps.Span, WebRtcHeaderExtensions.AudioLevelUri),
-                    WebRtcHeaderExtensions.FindId(answered.SdpMedia.ExtMaps.Span, WebRtcHeaderExtensions.MidUri),
-                    HasNack(answered.SdpMedia),
+                    extensionRegistry.Negotiated(answered.SdpMedia.ExtMaps.Span, localWroteAnswer: false, transceiver.Kind),
+                    WebRtcNegotiatedMedia.SendCodec(answered.SdpMedia, options.FormatRules),
+                    WebRtcNegotiatedMedia.SendAuxiliaryCodecs(answered.SdpMedia, options.FormatRules),
+                    WebRtcNegotiatedMedia.ReceiveCodecs(line.Section, options.FormatRules),
                     RemoteSsrcs(answered.SdpMedia)));
             }
             else
@@ -1140,7 +1397,7 @@ public sealed partial class WebRtcPeerConnection
             dtlsRole = remote == WebRtcDtlsSetup.Active ? DtlsRole.Server : DtlsRole.Client;
         }
 
-        RefreshRoutingLocked();
+        ApplyMediaLocked();
     }
 
     /// <summary>Applies this side's answer to the m-lines of the remote offer.</summary>
@@ -1148,6 +1405,7 @@ public sealed partial class WebRtcPeerConnection
     {
         ReadOnlySpan<WebRtcMediaDescription> offers = generation.Offer.MediaDescriptions.Span;
         ReadOnlySpan<WebRtcMediaDescription> answers = generation.Answer.MediaDescriptions.Span;
+        extmapAllowMixed = HasAllowMixed(generation.Offer) && HasAllowMixed(generation.Answer);
         foreach (Remote line in remote)
         {
             if (line.Data)
@@ -1167,21 +1425,30 @@ public sealed partial class WebRtcPeerConnection
             }
 
             WebRtcMediaDescription answered = answers[line.Index];
-            if (answered.IsRejected)
+            if (answered.IsRejected || transceiver.IsStopping)
             {
+                if (answered.IsRejected && !transceiver.IsStopping && !offers[line.Index].IsRejected &&
+                    transceiver.RejectionReason == WebRtcRejectionReason.None)
+                {
+                    // The peer offered the section live and this side had nothing to answer it with.
+                    transceiver.RejectionReason = WebRtcRejectionReason.NoCommonCodec;
+                }
+
                 StopLocked(transceiver);
                 continue;
             }
 
+            extensionRegistry.Learn(answered.SdpMedia.ExtMaps.Span);
             SetNegotiationLocked(transceiver, new WebRtcTransceiverNegotiation(
                 generation.Generation,
                 WebRtcNegotiationRole.Answerer,
                 answered.SdpMedia,
                 offers[line.Index].SdpMedia,
                 answered.SdpMedia.Direction,
-                WebRtcHeaderExtensions.FindId(answered.SdpMedia.ExtMaps.Span, WebRtcHeaderExtensions.AudioLevelUri),
-                WebRtcHeaderExtensions.FindId(answered.SdpMedia.ExtMaps.Span, WebRtcHeaderExtensions.MidUri),
-                HasNack(answered.SdpMedia),
+                extensionRegistry.Negotiated(answered.SdpMedia.ExtMaps.Span, localWroteAnswer: true, transceiver.Kind),
+                WebRtcNegotiatedMedia.SendCodec(answered.SdpMedia, options.FormatRules),
+                WebRtcNegotiatedMedia.SendAuxiliaryCodecs(answered.SdpMedia, options.FormatRules),
+                WebRtcNegotiatedMedia.ReceiveCodecs(answered.SdpMedia, options.FormatRules),
                 RemoteSsrcs(offers[line.Index].SdpMedia)));
         }
 
@@ -1191,38 +1458,112 @@ public sealed partial class WebRtcPeerConnection
             dtlsRole = local == WebRtcDtlsSetup.Passive ? DtlsRole.Server : DtlsRole.Client;
         }
 
-        RefreshRoutingLocked();
+        ApplyMediaLocked();
     }
 
-    private void SetNegotiationLocked(WebRtcTransceiver transceiver, WebRtcTransceiverNegotiation negotiated)
+    private static bool HasAllowMixed(in WebRtcParsedSessionDescription description)
     {
-        transceiver.Negotiation = negotiated;
-        transceiver.Stream.Apply(negotiated, transceiver.Mid);
-    }
-
-    /// <summary>Rebuilds the SSRC table and MID extension identifiers from the negotiations, and replays held packets.</summary>
-    private void RefreshRoutingLocked()
-    {
-        var named = new List<(uint, IWebRtcStreamTarget)>();
-        var midIds = new HashSet<int>();
-        foreach (Line line in lines)
+        foreach (SdpAttribute attribute in description.Sdp.Attributes.Span)
         {
-            if (line.Transceiver is { IsStopped: false, Negotiation: { } negotiated } transceiver)
+            if (attribute.Name.Equals(SdpMediaNegotiator.ExtmapAllowMixedAttribute, StringComparison.Ordinal))
             {
-                foreach (uint ssrc in negotiated.RemoteSsrcs.Span)
-                {
-                    named.Add((ssrc, transceiver.Stream));
-                }
-
-                if (negotiated.MidExtensionId > 0)
-                {
-                    midIds.Add(negotiated.MidExtensionId);
-                }
+                return true;
             }
         }
 
-        demux.SetMidExtensionIds(midIds);
-        demux.SetDescriptionSsrcs(named);
+        return false;
+    }
+
+    private static void SetNegotiationLocked(WebRtcTransceiver transceiver, WebRtcTransceiverNegotiation negotiated) =>
+        transceiver.Negotiation = negotiated;
+
+    /// <summary>
+    /// Gives the transport what the exchange settled: the connection's one header-extension space (RFC 9143 section 12), each
+    /// sender's codec, auxiliary payload types, and media identifier, and each receiver's payload types, media identifier,
+    /// and remote SSRCs. The transport applies it from the next packet and replays the packets it held for SSRCs the descriptions now name.
+    /// </summary>
+    private void ApplyMediaLocked()
+    {
+        var extensions = new List<RtpHeaderExtension>();
+        var senders = new List<RtpSenderParameters>();
+        var receivers = new List<RtpReceiverParameters>();
+        bool reducedSize = true;
+        foreach (Line line in lines)
+        {
+            if (line.Transceiver is not { IsStopped: false, IsStopping: false, Negotiation: { } negotiated } transceiver ||
+                transceiver.SenderOrNull is not { } sender ||
+                transceiver.ReceiverOrNull is not { } receiver)
+            {
+                continue;
+            }
+
+            foreach (RtpHeaderExtension extension in negotiated.Extensions)
+            {
+                MergeExtension(extensions, extension);
+            }
+
+            reducedSize &= negotiated.LocalSection.RtcpReducedSize && negotiated.RemoteSection.RtcpReducedSize;
+            if (negotiated.Codec is { } codec)
+            {
+                // RFC 9429 section 5.11 and RFC 7160 section 4.1: a sender that sent media moves to a new SSRC when its clock rate changes.
+                if (transceiver.SentClockRate is { } previous && previous != codec.ClockRate && sender.Statistics.PacketCount > 0)
+                {
+                    sender.ReplaceSsrc();
+                }
+
+                transceiver.SentClockRate = codec.ClockRate;
+            }
+
+            senders.Add(new RtpSenderParameters
+            {
+                Sender = sender,
+                CanSend = negotiated.CanSend,
+                Codec = negotiated.Codec,
+                AuxiliaryCodecs = negotiated.SendAuxiliaryCodecs,
+                Mid = transceiver.Mid
+            });
+            receivers.Add(new RtpReceiverParameters
+            {
+                Receiver = receiver,
+                CanReceive = negotiated.CanReceive,
+                Codecs = negotiated.ReceiveCodecs,
+                Mid = transceiver.Mid,
+                RemoteSsrcs = negotiated.RemoteSsrcs.ToArray()
+            });
+        }
+
+        transport.Apply(new RtpTransportParameters
+        {
+            HeaderExtensions = extensions,
+            AllowMixedHeaderExtensions = extmapAllowMixed,
+            RtcpMux = true,
+            ReducedSizeRtcp = senders.Count != 0 && reducedSize,
+            Senders = senders,
+            Receivers = receivers
+        });
+    }
+
+    /// <summary>One identifier names one extension in the whole bundle; sections that differ in direction merge into the widest.</summary>
+    private static void MergeExtension(List<RtpHeaderExtension> extensions, RtpHeaderExtension extension)
+    {
+        for (int i = 0; i < extensions.Count; i++)
+        {
+            RtpHeaderExtension existing = extensions[i];
+            if (!existing.Uri.Equals(extension.Uri, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            bool send = existing.Direction != RtpHeaderExtensionDirection.ReceiveOnly || extension.Direction != RtpHeaderExtensionDirection.ReceiveOnly;
+            bool receive = existing.Direction != RtpHeaderExtensionDirection.SendOnly || extension.Direction != RtpHeaderExtensionDirection.SendOnly;
+            extensions[i] = existing with
+            {
+                Direction = send && receive ? RtpHeaderExtensionDirection.SendReceive : send ? RtpHeaderExtensionDirection.SendOnly : RtpHeaderExtensionDirection.ReceiveOnly
+            };
+            return;
+        }
+
+        extensions.Add(extension);
     }
 
     /// <summary>ICE after an exchange: credentials and candidates; the first connect or a restart.</summary>
@@ -1352,19 +1693,6 @@ public sealed partial class WebRtcPeerConnection
         return null;
     }
 
-    private static bool HasNack(in SdpMediaSection section)
-    {
-        foreach (SdpRtcpFeedback feedback in section.RtcpFeedback.Span)
-        {
-            if (feedback.Type.Equals("nack", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(feedback.Parameters))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private static uint[] RemoteSsrcs(in SdpMediaSection section)
     {
         var ssrcs = new List<uint>();
@@ -1396,8 +1724,8 @@ public sealed partial class WebRtcPeerConnection
         return null;
     }
 
-    /// <summary>One m-line of the connection, in order: a transceiver, or the data channel section.</summary>
-    private sealed record Line(string Mid, WebRtcTransceiver? Transceiver);
+    /// <summary>One m-line of the connection, in order: a transceiver, or the data channel section. <paramref name="Rejected"/> is the rejected section of a peer's section this side cannot take (such as video), which later offers repeat.</summary>
+    private sealed record Line(string Mid, WebRtcTransceiver? Transceiver, SdpMediaSection? Rejected = null);
 
     /// <summary>One m-line of the pending local offer.</summary>
     private sealed record Offered(string Mid, WebRtcTransceiver? Transceiver, SdpMediaSection Section);

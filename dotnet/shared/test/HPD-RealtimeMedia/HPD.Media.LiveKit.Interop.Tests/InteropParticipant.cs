@@ -2,6 +2,7 @@
 
 using System.Net;
 using System.Threading.Channels;
+using HPD.Media.RtpTransport;
 using HPD.Media.Dtls.BouncyCastle;
 using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
@@ -17,14 +18,18 @@ internal sealed class InteropParticipant : IAsyncDisposable
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
-    public static readonly SdpMediaOfferOptions OpusOnly = new()
-    {
-        Kind = SdpMediaKind.Audio,
-        Formats = new[]
+    public static readonly RtpCodecCapability[] OpusOnly =
+    [
+        new()
         {
-            new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 }, Fmtp = "minptime=10;useinbandfec=1" }
+            Kind = RtpMediaKind.Audio,
+            MimeType = "audio/opus",
+            ClockRate = 48000,
+            Channels = 2,
+            PayloadType = 111,
+            SdpFmtpLine = "minptime=10;useinbandfec=1"
         }
-    };
+    ];
 
     private readonly Channel<LiveKitRoomEvent> events = Channel.CreateUnbounded<LiveKitRoomEvent>();
     private readonly List<LiveKitRoomEvent> seen = [];
@@ -78,7 +83,7 @@ internal sealed class InteropParticipant : IAsyncDisposable
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Srtp = new SrtpProvider(),
         FormatRules = AudioSdpFormatRules.Default,
-        Audio = OpusOnly,
+        Codecs = new RtpCodecCapabilities { Audio = OpusOnly },
         BindAddress = IPAddress.Loopback
     };
 
@@ -164,7 +169,7 @@ internal sealed class InteropParticipant : IAsyncDisposable
 
     private sealed class SrtpProvider : IWebRtcPacketProtectorFactoryProvider
     {
-        public IPacketProtectorFactory Create(SrtpProtectionMaterial material) =>
+        public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize) =>
             new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
     }
 }

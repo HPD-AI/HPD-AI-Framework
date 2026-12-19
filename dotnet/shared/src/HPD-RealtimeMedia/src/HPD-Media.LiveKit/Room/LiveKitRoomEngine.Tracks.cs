@@ -1,4 +1,5 @@
 using HPD.Media.LiveKit.Protocol;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 using HPD.Media.WebRTC;
 
@@ -359,14 +360,19 @@ internal sealed partial class LiveKitRoomEngine
 
             var init = new WebRtcTransceiverInit
             {
+                Kind = RtpMediaKind.Audio,
                 Direction = SdpMediaDirection.SendOnly,
                 TrackId = cid,
-                StreamId = trackOptions.StreamId ?? cid,
-                Audio = trackOptions.Audio
+                StreamIds = [trackOptions.StreamId ?? cid]
             };
             WebRtcTransceiver transceiver = peer.AddTransceiver(init);
+            if (trackOptions.Codecs is { } codecs)
+            {
+                transceiver.SetCodecPreferences(codecs);
+            }
+
             var track = new LiveKitLocalAudioTrack(cid, trackOptions.Name, trackOptions.Source, transceiver) { Muted = trackOptions.Muted };
-            var pending = new LocalTrackState(track, request, init) { Pending = new TaskCompletionSource<LiveKitLocalAudioTrack>(TaskCreationOptions.RunContinuationsAsynchronously) };
+            var pending = new LocalTrackState(track, request, init, trackOptions.Codecs) { Pending = new TaskCompletionSource<LiveKitLocalAudioTrack>(TaskCreationOptions.RunContinuationsAsynchronously) };
             localTracks[cid] = pending;
             pending.Timer = options.TimeProvider.CreateTimer(static state =>
             {
@@ -480,7 +486,7 @@ internal sealed partial class LiveKitRoomEngine
 
     /// <summary>
     /// Completes a pending publish once the server published the track and an answer covering its m-line was applied, so an
-    /// RTP session can start on its stream at once. The server answers <c>AddTrackRequest</c> before it answers the offer
+    /// audio pipeline can start on its sender at once. The server answers <c>AddTrackRequest</c> before it answers the offer
     /// that carries the m-line, so either can come last.
     /// </summary>
     private void CompletePublishWhenReady(LocalTrackState state)

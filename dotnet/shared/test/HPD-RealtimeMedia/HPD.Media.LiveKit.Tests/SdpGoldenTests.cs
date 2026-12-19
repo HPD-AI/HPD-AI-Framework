@@ -8,9 +8,10 @@ namespace HPD.Media.LiveKit.Tests;
 
 /// <summary>
 /// The SDP a LiveKit room's peer connection writes today, as text: the first offer (one receive slot), the publish offer
-/// (a send-only m-line whose msid is the track's cid), and the SFU's answer to it. The expected text was captured from the
-/// code before the generic negotiator replaced the audio-only one (V-S1 P1b) and must stay byte-identical. Only the values
-/// that change on every run (origin, ICE credentials, fingerprints, SSRCs, CNAMEs, candidates) are replaced by tokens.
+/// (a send-only m-line whose msid is the track's cid), and the SFU's answer to it. The expected text was captured before the
+/// RTP transport took over the peer connection's media (V-S1) and differs from it only by the session-level
+/// <c>a=extmap-allow-mixed</c> line (RFC 8285 section 6) in the offers, and in the answers to them. Only the values that
+/// change on every run (origin, ICE credentials, fingerprints, SSRCs, CNAMEs, candidates) are replaced by tokens.
 /// </summary>
 public sealed class SdpGoldenTests
 {
@@ -89,6 +90,7 @@ a=fingerprint:sha-256 <fingerprint>
 a=ice-ufrag:<ufrag>
 a=ice-pwd:<pwd>
 a=ice-options:trickle
+a=extmap-allow-mixed
 m=audio 9 UDP/TLS/RTP/SAVPF 111 0
 c=IN IP4 0.0.0.0
 a=mid:0
@@ -115,6 +117,7 @@ a=fingerprint:sha-256 <fingerprint>
 a=ice-ufrag:<ufrag>
 a=ice-pwd:<pwd>
 a=ice-options:trickle
+a=extmap-allow-mixed
 m=audio 9 UDP/TLS/RTP/SAVPF 111 0
 c=IN IP4 0.0.0.0
 a=mid:0
@@ -142,6 +145,7 @@ a=fingerprint:sha-256 <fingerprint>
 a=ice-ufrag:<ufrag>
 a=ice-pwd:<pwd>
 a=ice-options:trickle
+a=extmap-allow-mixed
 m=audio 9 UDP/TLS/RTP/SAVPF 111 0
 c=IN IP4 0.0.0.0
 a=mid:0
@@ -185,6 +189,7 @@ a=fingerprint:sha-256 <fingerprint>
 a=ice-ufrag:<ufrag>
 a=ice-pwd:<pwd>
 a=ice-options:trickle
+a=extmap-allow-mixed
 m=audio 9 UDP/TLS/RTP/SAVPF 111 0
 c=IN IP4 0.0.0.0
 a=mid:0

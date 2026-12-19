@@ -44,8 +44,8 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
         await alice.Room.WaitForMediaConnectedAsync().WaitAsync(Timeout);
         LiveKitLocalAudioTrack aliceMic = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
         var heard = new PcmCapture();
-        await using RtpAudioSession aliceHears = await InteropAudio.StartSessionAsync(echoTrack.Transceiver, heard);
-        await using RtpAudioSession aliceSpeaks = await InteropAudio.StartSessionAsync(aliceMic.Transceiver, null);
+        await using AudioPipeline aliceHears = InteropAudio.StartPipeline(echoTrack.Transceiver, heard);
+        await using AudioPipeline aliceSpeaks = InteropAudio.StartPipeline(aliceMic.Transceiver, null);
         await HostedAgent.WaitForTrackAsync(aliceCall);
         await InteropAudio.StreamToneAsync(aliceSpeaks.OutboundAudio!, 600, ToneFrames).WaitAsync(Timeout);
         await Task.Delay(800);

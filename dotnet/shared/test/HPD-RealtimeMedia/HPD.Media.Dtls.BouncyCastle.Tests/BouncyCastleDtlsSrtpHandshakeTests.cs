@@ -201,8 +201,8 @@ public sealed class BouncyCastleDtlsSrtpHandshakeTests
 
         Assert.NotNull(clientKeying.Result);
         Assert.NotNull(serverKeying.Result);
-        SrtpProtectionMaterial clientMaterial = ((RtpAudioSessionTests.CapturingKeySchedule)clientKeying.KeySchedule).Material!.Value;
-        SrtpProtectionMaterial serverMaterial = ((RtpAudioSessionTests.CapturingKeySchedule)serverKeying.KeySchedule).Material!.Value;
+        SrtpProtectionMaterial clientMaterial = ((MediaSessionTests.CapturingKeySchedule)clientKeying.KeySchedule).Material!.Value;
+        SrtpProtectionMaterial serverMaterial = ((MediaSessionTests.CapturingKeySchedule)serverKeying.KeySchedule).Material!.Value;
         Assert.Equal(clientMaterial.OutboundMasterKey.ToArray(), serverMaterial.InboundMasterKey.ToArray());
         AssertSrtpRoundTrip(clientMaterial, serverMaterial);
     }
@@ -218,7 +218,7 @@ public sealed class BouncyCastleDtlsSrtpHandshakeTests
             Handshake = handshake,
             Certificate = new LocalCertificate { Certificate = certificate },
             Options = Options(role, SrtpProtectionProfile.AeadAes128Gcm, SrtpProtectionProfile.Aes128CmHmacSha1_80),
-            KeySchedule = new RtpAudioSessionTests.CapturingKeySchedule(),
+            KeySchedule = new MediaSessionTests.CapturingKeySchedule(),
             ExpectedPeerIdentity = expectedPeer
         };
     }

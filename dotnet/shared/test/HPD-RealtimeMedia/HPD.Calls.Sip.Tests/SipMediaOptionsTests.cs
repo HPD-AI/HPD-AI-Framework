@@ -1,5 +1,7 @@
 #nullable enable
 
+using HPD.Media.RtpTransport;
+using HPD.Calls.Rtp;
 using System.Net;
 using HPD.Audio.Rtp;
 using HPD.Calls.Sip;
@@ -36,7 +38,7 @@ public sealed class SipMediaOptionsTests
         Assert.Equal(RtpLatchingMode.Follow, options.Latching!.Mode);
         Assert.NotNull(options.Inactivity);
         Assert.Equal(RtpIdleFill.Silence, options.IdleFill);
-        Assert.NotNull(options.Pacing);
+        Assert.NotNull(options.Scheduling);
         Assert.Null(options.JitterBuffer);
         Assert.Null(options.ResolveHost);
 
@@ -84,7 +86,7 @@ public sealed class SipMediaOptionsTests
         { "options.IdleFill", new SipMediaOptions { IdleFill = RtpIdleFill.ComfortNoise } },
         { "options.Dtmf", new SipMediaOptions { Dtmf = null! } },
         { "options.Dtmf.Mode", new SipMediaOptions { Dtmf = new RtpDtmfOptions { Mode = (RtpDtmfMode)9 } } },
-        { "options.Pacing.MaxQueuedDuration", new SipMediaOptions { Pacing = new RtpPacingOptions { MaxQueuedDuration = TimeSpan.Zero } } },
+        { "options.Scheduling.MaxQueuedDuration", new SipMediaOptions { Scheduling = new AudioSendScheduling { MaxQueuedDuration = TimeSpan.Zero } } },
         { "options.RtcpInterval", new SipMediaOptions { RtcpInterval = TimeSpan.Zero } },
         { "options.TimeProvider", new SipMediaOptions { TimeProvider = null! } }
     };

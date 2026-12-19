@@ -275,7 +275,7 @@ public sealed class LiveKitEndingTests
         });
 
         // The call's RTP sessions log inside the call's scope too, and room lines carry the room.
-        Assert.All(harness.Logs.Entries.Where(entry => entry.Category == "HPD.Audio.Rtp.RtpAudioSession"), line => Assert.Equal(bob.Id, line.Scope["CallId"]));
+        Assert.All(harness.Logs.Entries.Where(entry => entry.Category == "HPD.Audio.Rtp.AudioPipeline"), line => Assert.Equal(bob.Id, line.Scope["CallId"]));
         Assert.All(harness.Logs.WithEvent(5500), line => Assert.Equal(FakeRoom.RoomName, line.Scope["Room"]));
     }
 

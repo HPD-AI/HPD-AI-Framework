@@ -3,13 +3,14 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using HPD.Media.Rtp.Audio.Sdp;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 
 namespace HPD.Media.WebRTC.Tests.AotSmoke;
 
 /// <summary>
-/// Browser-shaped offers that the answer builder must handle before real Chrome interop:
+/// Browser-shaped offers that the peer connection must answer before real Chrome interop:
 /// non-audio first m-lines, dynamic payload and extmap renumbering, rejected media, and BUNDLE.
 /// </summary>
 public sealed class WebRtcAnswerInteropTests
@@ -74,12 +75,12 @@ a=max-message-size:262144
 """;
 
     [Fact]
-    public void TryCreateAnswer_AcceptsAudioBehindVideoAndRejectsOtherSectionsInOfferOrder()
+    public async Task CreateAnswer_AcceptsAudioBehindVideoAndRejectsOtherSectionsInOfferOrder()
     {
         string offer = SessionHeader + "a=group:BUNDLE 0 1 2\n" + Transport +
             ChromeVideoSection + ChromeAudioSection + ChromeDataChannelSection;
 
-        SdpSessionDescription answer = CreateAnswer(offer, CreateOptions());
+        SdpSessionDescription answer = await CreateAnswerAsync(offer);
 
         SdpMediaSection[] sections = answer.MediaSections.ToArray();
         Assert.Equal(3, sections.Length);
@@ -104,12 +105,12 @@ a=max-message-size:262144
     }
 
     [Fact]
-    public void TryCreateAnswer_UsesRemotePayloadTypesForDynamicCodecs()
+    public async Task CreateAnswer_UsesRemotePayloadTypesForDynamicCodecs()
     {
         string offer = SessionHeader + "a=group:BUNDLE 1\n" + Transport + ChromeAudioSection;
 
         // Local options number Opus as 96; Chrome offered it as 111.
-        SdpMediaSection audio = Assert.Single(CreateAnswer(offer, CreateOptions()).MediaSections.ToArray());
+        SdpMediaSection audio = Assert.Single((await CreateAnswerAsync(offer)).MediaSections.ToArray());
 
         Assert.Equal([111, 0], audio.PayloadTypes.ToArray());
         SdpRtpMap opus = audio.RtpMaps.Span[0];
@@ -125,11 +126,11 @@ a=max-message-size:262144
     }
 
     [Fact]
-    public void TryCreateAnswer_KeepsOnlyRtcpFeedbackTheRemoteOffered()
+    public async Task CreateAnswer_KeepsOnlyRtcpFeedbackTheRemoteOffered()
     {
         string offer = SessionHeader + "a=group:BUNDLE 1\n" + Transport + ChromeAudioSection;
 
-        SdpMediaSection audio = Assert.Single(CreateAnswer(offer, CreateOptions()).MediaSections.ToArray());
+        SdpMediaSection audio = Assert.Single((await CreateAnswerAsync(offer)).MediaSections.ToArray());
 
         // Local declares transport-cc and nack for Opus; Chrome only offered transport-cc.
         SdpRtcpFeedback feedback = Assert.Single(audio.RtcpFeedback.ToArray());
@@ -138,11 +139,11 @@ a=max-message-size:262144
     }
 
     [Fact]
-    public void TryCreateAnswer_UsesRemoteExtMapIdsAndDropsUnofferedExtensions()
+    public async Task CreateAnswer_UsesRemoteExtMapIdsAndDropsUnofferedExtensions()
     {
         string offer = SessionHeader + "a=group:BUNDLE 1\n" + Transport + ChromeAudioSection;
 
-        SdpMediaSection audio = Assert.Single(CreateAnswer(offer, CreateOptions()).MediaSections.ToArray());
+        SdpMediaSection audio = Assert.Single((await CreateAnswerAsync(offer)).MediaSections.ToArray());
 
         // Local maps ssrc-audio-level to 5 and abs-send-time to 2; Chrome offered only the first, as 1.
         SdpExtMap extMap = Assert.Single(audio.ExtMaps.ToArray());
@@ -151,18 +152,18 @@ a=max-message-size:262144
     }
 
     [Fact]
-    public void TryCreateAnswer_OmitsBundleWhenOfferHasNoBundleGroup()
+    public async Task CreateAnswer_OmitsBundleWhenOfferHasNoBundleGroup()
     {
         string offer = SessionHeader + Transport + ChromeAudioSection;
 
-        SdpSessionDescription answer = CreateAnswer(offer, CreateOptions());
+        SdpSessionDescription answer = await CreateAnswerAsync(offer);
 
         Assert.True(answer.BundleMids.IsEmpty);
         Assert.Equal("1", Assert.Single(answer.MediaSections.ToArray()).Mid);
     }
 
     [Fact]
-    public void TryCreateAnswer_SkipsRejectedAudioAndAcceptsNextLiveAudio()
+    public async Task CreateAnswer_SkipsRejectedAudioAndAcceptsNextLiveAudio()
     {
         const string StoppedAudio = """
 m=audio 0 UDP/TLS/RTP/SAVPF 111
@@ -174,7 +175,7 @@ a=rtpmap:111 opus/48000/2
 """;
         string offer = SessionHeader + "a=group:BUNDLE 1\n" + Transport + StoppedAudio + ChromeAudioSection;
 
-        SdpMediaSection[] sections = CreateAnswer(offer, CreateOptions()).MediaSections.ToArray();
+        SdpMediaSection[] sections = (await CreateAnswerAsync(offer)).MediaSections.ToArray();
 
         Assert.Equal(2, sections.Length);
         Assert.Equal("old", sections[0].Mid);
@@ -184,13 +185,13 @@ a=rtpmap:111 opus/48000/2
     }
 
     [Fact]
-    public void TryCreateAnswer_AcceptsBundleOnlyAudioWithPortZero()
+    public async Task CreateAnswer_AcceptsBundleOnlyAudioWithPortZero()
     {
         string offer = SessionHeader + "a=group:BUNDLE 0 1\n" + Transport + ChromeVideoSection +
             ChromeAudioSection.Replace("m=audio 9 ", "m=audio 0 ", StringComparison.Ordinal) +
             "a=bundle-only\n";
 
-        SdpMediaSection[] sections = CreateAnswer(offer, CreateOptions()).MediaSections.ToArray();
+        SdpMediaSection[] sections = (await CreateAnswerAsync(offer)).MediaSections.ToArray();
 
         Assert.Equal(0, sections[0].Port);
         Assert.Equal("1", sections[1].Mid);
@@ -198,7 +199,7 @@ a=rtpmap:111 opus/48000/2
     }
 
     [Fact]
-    public void TryCreateAnswer_MatchesStaticPayloadTypeOfferedWithoutRtpMap()
+    public async Task CreateAnswer_MatchesStaticPayloadTypeOfferedWithoutRtpMap()
     {
         const string StaticOnlyAudio = """
 m=audio 9 UDP/TLS/RTP/SAVPF 0
@@ -209,14 +210,37 @@ a=rtcp-mux
 """;
         string offer = SessionHeader + Transport + StaticOnlyAudio;
 
-        SdpMediaSection audio = Assert.Single(CreateAnswer(offer, CreateOptions()).MediaSections.ToArray());
+        SdpMediaSection audio = Assert.Single((await CreateAnswerAsync(offer)).MediaSections.ToArray());
 
         Assert.Equal([0], audio.PayloadTypes.ToArray());
         Assert.Equal("PCMU", Assert.Single(audio.RtpMaps.ToArray()).EncodingName);
     }
 
     [Fact]
-    public void TryCreateAnswer_FailsWhenNoCodecIsShared()
+    public async Task CreateAnswer_RejectsASectionWhenNoCodecIsShared_AndAnswersTheOthers()
+    {
+        const string G722OnlyAudio = """
+m=audio 9 UDP/TLS/RTP/SAVPF 9
+c=IN IP4 0.0.0.0
+a=mid:g
+a=rtpmap:9 G722/8000
+
+""";
+        string offer = SessionHeader + "a=group:BUNDLE g 1\n" + Transport + G722OnlyAudio + ChromeAudioSection;
+
+        (SdpSessionDescription answer, WebRtcRemoteOfferResult remote) = await AnswerAsync(offer);
+
+        SdpMediaSection[] sections = answer.MediaSections.ToArray();
+        Assert.Equal(["g", "1"], sections.Select(section => section.Mid));
+        Assert.Equal(0, sections[0].Port);
+        Assert.Equal(9, sections[1].Port);
+        WebRtcTransceiver rejected = remote.Added.Single(transceiver => transceiver.Mid == "g");
+        Assert.True(rejected.IsStopped);
+        Assert.Equal(WebRtcRejectionReason.NoCommonCodec, rejected.RejectionReason);
+    }
+
+    [Fact]
+    public async Task CreateAnswer_FailsWhenNoSectionCanBeAccepted()
     {
         const string G722OnlyAudio = """
 m=audio 9 UDP/TLS/RTP/SAVPF 9
@@ -227,12 +251,11 @@ a=rtpmap:9 G722/8000
 """;
         string offer = SessionHeader + Transport + G722OnlyAudio;
 
-        Assert.False(TryCreateAnswer(offer, CreateOptions(), out _, out SdpStatus status));
-        Assert.Equal(SdpStatus.UnsupportedMediaProfile, status);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => AnswerAsync(offer));
     }
 
     [Fact]
-    public void TryCreateAnswer_RejectsAnUnknownMediaKindAndKeepsItsToken()
+    public async Task CreateAnswer_RejectsAnUnknownMediaKindAndKeepsItsToken()
     {
         const string TextSection = """
 m=text 9 UDP/TLS/RTP/SAVPF 98
@@ -243,7 +266,7 @@ a=rtpmap:98 t140/1000
 """;
         string offer = SessionHeader + Transport + TextSection + ChromeAudioSection;
 
-        SdpSessionDescription answer = CreateAnswer(offer, CreateOptions());
+        SdpSessionDescription answer = await CreateAnswerAsync(offer);
 
         Assert.Equal(2, answer.MediaSections.Length);
         SdpMediaSection text = answer.MediaSections.Span[0];
@@ -255,13 +278,44 @@ a=rtpmap:98 t140/1000
         Assert.NotEqual(0, answer.MediaSections.Span[1].Port);
     }
 
-    private static SdpSessionDescription CreateAnswer(string offerSdp, WebRtcDescriptionOptions options)
+    private static async Task<SdpSessionDescription> CreateAnswerAsync(string offerSdp, IReadOnlyList<RtpCodecCapability>? codecs = null)
     {
-        Assert.True(TryCreateAnswer(offerSdp, options, out WebRtcSessionDescription answer, out SdpStatus status));
-        Assert.Equal(SdpStatus.Success, status);
+        (SdpSessionDescription answer, _) = await AnswerAsync(offerSdp, codecs);
+        return answer;
+    }
+
+    private static async Task<(SdpSessionDescription Answer, WebRtcRemoteOfferResult Remote)> AnswerAsync(string offerSdp, IReadOnlyList<RtpCodecCapability>? codecs = null)
+    {
+        using X509Certificate2 certificate = CreateCertificate();
+        await using WebRtcPeerConnection connection = WebRtcPeerConnection.Create(new WebRtcPeerConnectionOptions
+        {
+            Dtls = _ => throw new InvalidOperationException("The interop tests never connect."),
+            Srtp = new NoSrtp(),
+            Certificate = certificate,
+            FormatRules = AudioSdpFormatRules.Default,
+            Codecs = new RtpCodecCapabilities { Audio = codecs ?? LocalCodecs() },
+            HeaderExtensions =
+            [
+                new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.AudioLevelUri },
+                new RtpHeaderExtensionCapability { Uri = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time" }
+            ],
+            BindAddress = System.Net.IPAddress.Loopback
+        });
+
+        WebRtcRemoteOfferResult remote = await connection.SetRemoteOfferAsync(offerSdp.ReplaceLineEndings("\r\n"));
+        Assert.Equal(WebRtcSessionStatus.Success, remote.Status);
+        foreach (WebRtcTransceiver added in remote.Added)
+        {
+            if (added.Kind == RtpMediaKind.Audio && !added.IsStopped)
+            {
+                added.Direction = SdpMediaDirection.SendRecv;
+            }
+        }
+
+        WebRtcSessionDescription answer = await connection.CreateAnswerAsync();
 
         // The answer must also be acceptable to the typed WebRTC parser, rejected sections included.
-        Assert.True(WebRtcSdpNegotiation.TryParse(answer, new SdpParser(), out WebRtcParsedSessionDescription parsed, out status));
+        Assert.True(WebRtcSdpNegotiation.TryParse(answer, new SdpParser(), out WebRtcParsedSessionDescription parsed, out SdpStatus status));
         Assert.Equal(SdpStatus.Success, status);
 
         // JSEP: every m= section, rejected ones included, carries c=IN IP4 0.0.0.0 right after its m= line.
@@ -271,62 +325,34 @@ a=rtpmap:98 t140/1000
         }
 
         Assert.Equal(parsed.Sdp.MediaSections.Length, answer.Sdp.Split("\r\nc=IN IP4 0.0.0.0\r\n").Length - 1);
-        return parsed.Sdp;
+        return (parsed.Sdp, remote);
     }
 
-    private static bool TryCreateAnswer(
-        string offerSdp,
-        WebRtcDescriptionOptions options,
-        out WebRtcSessionDescription answer,
-        out SdpStatus status)
-    {
-        var offer = new WebRtcSessionDescription
+    /// <summary>Opus (numbered 96 locally, with transport-cc and nack) and PCMU.</summary>
+    private static RtpCodecCapability[] LocalCodecs() =>
+    [
+        new()
         {
-            Type = WebRtcSessionDescriptionType.Offer,
-            Sdp = offerSdp.ReplaceLineEndings("\r\n")
-        };
-        Assert.True(WebRtcSdpNegotiation.TryParse(offer, new SdpParser(), out WebRtcParsedSessionDescription parsedOffer, out status));
-        Assert.Equal(SdpStatus.Success, status);
+            Kind = RtpMediaKind.Audio,
+            MimeType = "audio/opus",
+            ClockRate = 48000,
+            Channels = 2,
+            PayloadType = 96,
+            SdpFmtpLine = "minptime=10;useinbandfec=1",
+            RtcpFeedback = [new RtpRtcpFeedback("transport-cc"), RtpRtcpFeedback.Nack]
+        },
+        new() { Kind = RtpMediaKind.Audio, MimeType = "audio/PCMU", ClockRate = 8000, PayloadType = 0 }
+    ];
 
-        return WebRtcSessionDescriptionBuilder.TryCreateAnswer(parsedOffer, options, new SdpWriter(), out answer, out status);
-    }
-
-    private static WebRtcDescriptionOptions CreateOptions()
-    {
-        return new WebRtcDescriptionOptions
-        {
-            LocalIceCredentials = new IceCredentials
-            {
-                UsernameFragment = "localUfrag",
-                Password = "localPassword"
-            },
-            LocalCertificate = CreateCertificate(),
-            Setup = WebRtcDtlsSetup.Active,
-            FormatRules = AudioSdpFormatRules.Default,
-            Audio = new SdpMediaOfferOptions
-            {
-                Kind = SdpMediaKind.Audio,
-                ExtMaps = new[]
-                {
-                    new SdpExtMap { Id = 5, Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level" },
-                    new SdpExtMap { Id = 2, Uri = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time" }
-                },
-                Formats = new[]
-                {
-                    new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 96, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 }, Fmtp = "minptime=10;useinbandfec=1", RtcpFeedback = new[] { new SdpRtcpFeedback { PayloadType = 96, Type = "transport-cc" }, new SdpRtcpFeedback { PayloadType = 96, Type = "nack" } } },
-                    new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
-                }
-            }
-        };
-    }
-
-    private static LocalCertificate CreateCertificate()
+    private static X509Certificate2 CreateCertificate()
     {
         using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var request = new CertificateRequest("CN=HPD WebRTC Interop Test", key, HashAlgorithmName.SHA256);
-        X509Certificate2 certificate = request.CreateSelfSigned(
-            DateTimeOffset.UtcNow.AddMinutes(-1),
-            DateTimeOffset.UtcNow.AddDays(1));
-        return new LocalCertificate { Certificate = certificate };
+        return new CertificateRequest("CN=HPD WebRTC Interop Test", key, HashAlgorithmName.SHA256)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1));
+    }
+
+    private sealed class NoSrtp : IWebRtcPacketProtectorFactoryProvider
+    {
+        public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize) => throw new InvalidOperationException("The interop tests never connect.");
     }
 }

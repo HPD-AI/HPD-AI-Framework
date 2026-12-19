@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Audio.Rtp;
 using HPD.Calls;
 using HPD.Audio.Primitives;
 using HPD.Media.LiveKit;
@@ -170,7 +171,7 @@ public sealed class LiveKitCallTests
         await sfu.UpdateAsync(FakeRoom.Participant("PA_b", "bob", version: 2, tracks: FakeRoom.AudioTrack("TR_bob")));
         string mid = await sfu.MidOfAsync("TR_bob");
         await CallsHarness.EventuallyAsync(() => sfu.TransceiverOf(mid).Negotiation is not null, "The SFU's m-line for bob's track was never negotiated.");
-        await using HPD.Audio.Rtp.RtpAudioSession bobSends = await Media.StartAsync(sfu.TransceiverOf(mid), null);
+        await using AudioPipeline bobSends = Media.Start(sfu.TransceiverOf(mid), null);
         Task speaking = Media.StreamToneAsync(bobSends.OutboundAudio!, 600, 50);
         double energy = 0;
         using (var listen = new CancellationTokenSource(CallsHarness.Timeout))
@@ -191,7 +192,7 @@ public sealed class LiveKitCallTests
 
         // The call's audio reaches the SFU on the call's own track, with the RFC 6464 audio level on every packet.
         var capture = new Media.Capture();
-        await using HPD.Audio.Rtp.RtpAudioSession sfuHears = await Media.StartAsync(sfu.TransceiverOf(call.PublishedTrack!.Mid), capture);
+        await using AudioPipeline sfuHears = Media.Start(sfu.TransceiverOf(call.PublishedTrack!.Mid), capture);
         await Media.StreamToneAsync(call.Audio.Outbound, 900, 50);
         await CallsHarness.EventuallyAsync(() => capture.Peak > 1000, $"The call's audio did not reach the SFU (peak {capture.Peak}).");
         Assert.True(call.Audio.Statistics.ReceivedPackets > 0);
@@ -208,7 +209,7 @@ public sealed class LiveKitCallTests
         LiveKitCall call = await harness.CallAsync("bob");
         await call.WaitForConnectedAsync().WaitAsync(CallsHarness.Timeout);
         var capture = new Media.Capture();
-        await using HPD.Audio.Rtp.RtpAudioSession sfuHears = await Media.StartAsync(sfu.TransceiverOf(call.PublishedTrack!.Mid), capture);
+        await using AudioPipeline sfuHears = Media.Start(sfu.TransceiverOf(call.PublishedTrack!.Mid), capture);
         AudioFormat format = call.Audio.Outbound.PreferredFormat!.Value;
         TimeSpan before = call.Audio.Playback.Played;
 

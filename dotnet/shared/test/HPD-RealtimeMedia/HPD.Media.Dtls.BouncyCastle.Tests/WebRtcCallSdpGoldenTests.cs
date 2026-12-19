@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Calls.Rtp;
 using System.Net;
 using System.Text.RegularExpressions;
 using HPD.Audio.Rtp;
@@ -9,9 +10,10 @@ using HPD.RealtimeMedia;
 namespace HPD.Media.Dtls.BouncyCastle.Tests;
 
 /// <summary>
-/// The offer and answer of a WebRTC audio call, as text. The expected text was captured from the code before the generic
-/// negotiator replaced the audio-only one (V-S1 P1b) and must stay byte-identical. Only the values that change on every
-/// run (origin, ICE credentials, fingerprints, SSRCs, CNAMEs, candidates) are replaced by tokens.
+/// The offer and answer of a WebRTC audio call, as text. The expected text was captured before the RTP transport took over
+/// the peer connection's media (V-S1) and differs from it only by the offer's session-level <c>a=extmap-allow-mixed</c>
+/// (RFC 8285 section 6); the answer carries it only when the offer did. Only the values that change on every run (origin,
+/// ICE credentials, fingerprints, SSRCs, CNAMEs, candidates) are replaced by tokens.
 /// </summary>
 [Collection(RealtimeTimingCollection.Name)]
 public sealed class WebRtcCallSdpGoldenTests
@@ -119,6 +121,7 @@ a=fingerprint:sha-256 <fingerprint>
 a=ice-ufrag:<ufrag>
 a=ice-pwd:<pwd>
 a=ice-options:trickle
+a=extmap-allow-mixed
 m=audio 9 UDP/TLS/RTP/SAVPF 111 0 8 110 126
 c=IN IP4 0.0.0.0
 a=mid:0

@@ -31,7 +31,7 @@ public sealed partial class WebRtcPeerConnectionTests
 
             return wrapped;
         };
-        _ = offerer.AddTransceiver();
+        _ = Add(offerer);
         Task<DataChannel> offererChannel = offerer.OpenDataChannelAsync(Reliable).AsTask();
         Task<DataChannel> answererChannel = answerer.OpenDataChannelAsync(Reliable).AsTask();
         await NegotiateAsync(offerer, answerer);

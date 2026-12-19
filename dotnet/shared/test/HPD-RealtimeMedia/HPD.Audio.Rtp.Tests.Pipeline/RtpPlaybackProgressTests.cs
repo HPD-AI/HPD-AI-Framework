@@ -1,5 +1,8 @@
 #nullable enable
 
+using HPD.Media.TestSupport;
+using HPD.Media.RtpTransport;
+using HPD.Calls.Rtp;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
@@ -391,7 +394,7 @@ public sealed class RtpPlaybackProgressTests
             : base("rtp-playback", CallDirection.Outbound, new CallIdentity("test"), new PlaybackOptions()) =>
             CreateAudioEndpoints(Pcm8k, canReceive: true, canSend: true);
 
-        public void Attach(RtpAudioSession session) => SetSession(session);
+        public void Attach(MediaSession session) => SetPipeline(session.Pipeline, session.Transport);
 
         public void Open() => OpenOutbound();
 
@@ -404,7 +407,7 @@ public sealed class RtpPlaybackProgressTests
         private readonly IDatagramPath senderPath;
         private readonly IDatagramPath peerPath;
 
-        private Pair(RtpAudioSession sender, RtpAudioSession peer, IDatagramPath senderPath, IDatagramPath peerPath)
+        private Pair(MediaSession sender, MediaSession peer, IDatagramPath senderPath, IDatagramPath peerPath)
         {
             Sender = sender;
             Peer = peer;
@@ -412,9 +415,9 @@ public sealed class RtpPlaybackProgressTests
             this.peerPath = peerPath;
         }
 
-        public RtpAudioSession Sender { get; }
+        public MediaSession Sender { get; }
 
-        public RtpAudioSession Peer { get; }
+        public MediaSession Peer { get; }
 
         public IAudioPlaybackTracker Tracker => Assert.IsAssignableFrom<IAudioPlaybackTracker>(Sender.OutboundAudio);
 
@@ -435,21 +438,21 @@ public sealed class RtpPlaybackProgressTests
                 RtpAudioMediaMapStatus.Success,
                 RtpAudioMediaMap.TryCreate(answer, offer, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, answer.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
 
-            RtpAudioSessionOptions Options(IDatagramPath path, bool sender) => new()
+            MediaSessionOptions Options(IDatagramPath path, bool sender) => new()
             {
                 Path = path,
                 Keying = RtpKeying.None,
                 MediaMap = map!,
                 Codecs = RtpAudioCodec.Combine([codec]),
                 RtcpInterval = TimeSpan.FromMilliseconds(500),
-                Pacing = sender && paced ? new RtpPacingOptions() : null,
+                Scheduling = sender && paced ? new AudioSendScheduling() : null,
                 IdleFill = sender ? idleFill : RtpIdleFill.None,
                 SendPacketTime = TimeSpan.FromMilliseconds(20),
                 InboundAudioSink = sender ? null : peerHears
             };
 
-            RtpAudioSession sender = await RtpAudioSession.StartAsync(Options(leftPath, sender: true)).AsTask().WaitAsync(Timeout);
-            RtpAudioSession peer = await RtpAudioSession.StartAsync(Options(rightPath, sender: false)).AsTask().WaitAsync(Timeout);
+            MediaSession sender = await MediaSession.StartAsync(Options(leftPath, sender: true)).AsTask().WaitAsync(Timeout);
+            MediaSession peer = await MediaSession.StartAsync(Options(rightPath, sender: false)).AsTask().WaitAsync(Timeout);
             return new Pair(sender, peer, leftPath, rightPath);
         }
 

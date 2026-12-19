@@ -4,45 +4,49 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
+using HPD.Calls.Rtp;
 using HPD.Media.Rtp.Audio;
+using HPD.Media.RtpTransport;
+using HPD.Media.Srtp;
 using HPD.Media.Transport;
 
 namespace HPD.Calls.Sip;
 
-/// <summary>Callbacks a <see cref="SipRtpMedia"/> passes to the RTP sessions it runs.</summary>
+/// <summary>Callbacks a <see cref="SipRtpMedia"/> passes to the RTP transports and audio pipelines it runs.</summary>
 public sealed record SipRtpMediaHandlers
 {
-    /// <summary>Gets the callback for each completed received RFC 4733 event (see <see cref="RtpAudioSessionOptions.TelephoneEventReceived"/>).</summary>
+    /// <summary>Gets the callback for each completed received RFC 4733 event (see <see cref="AudioPipelineOptions.TelephoneEventReceived"/>).</summary>
     public Action<RtpTelephoneEventObservation>? TelephoneEventReceived { get; init; }
 
-    /// <summary>Gets the callback for media timeouts and expired SRTP keys (see <see cref="RtpAudioSessionOptions.Alert"/>).</summary>
-    public Action<RtpSessionAlert>? Alert { get; init; }
+    /// <summary>Gets the callback for media timeouts and expired SRTP keys (see <see cref="RtpTransportOptions.Alert"/>).</summary>
+    public Action<RtpTransportAlert>? Alert { get; init; }
 
-    /// <summary>Gets the callback for changes of the remote address media is sent to (see <see cref="RtpAudioSessionOptions.RemoteChanged"/>).</summary>
+    /// <summary>Gets the callback for changes of the remote address media is sent to (see <see cref="RtpTransportOptions.RemoteChanged"/>).</summary>
     public Action<RtpRemoteChange>? RemoteChanged { get; init; }
 }
 
 /// <summary>
 /// The RTP media of one SIP call: owns the UDP port pair (RTP on an even port, RTCP on the next one) and the
-/// <see cref="RtpAudioSession"/> that runs the media a <see cref="SipSdpNegotiator"/> negotiated, and applies
-/// renegotiations (hold, resume, new remote address, new codecs, new SDES keys, rtcp-mux) to it.
+/// <see cref="RtpTransport"/> and <see cref="AudioPipeline"/> that run the media a <see cref="SipSdpNegotiator"/> negotiated,
+/// and applies renegotiations (hold, resume, new remote address, new codecs, new SDES keys, rtcp-mux) to them.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The session runs with symmetric RTP latching when <see cref="SipMediaOptions.Latching"/> is set (the paths then
+/// The transport runs with symmetric RTP latching when <see cref="SipMediaOptions.Latching"/> is set (the paths then
 /// report every source), a separate RTCP path unless rtcp-mux was negotiated (the RTCP socket is closed as soon as
-/// mux is in use), SDES keying (<see cref="RtpKeying.Sdes"/>) or plain RTP, and the negotiated send packet time,
-/// media timeout, idle fill, and DTMF settings.
+/// mux is in use), SDES keying (<see cref="RtpKeying.Sdes"/>) or plain RTP, and the media timeout; the pipeline runs with
+/// the negotiated send packet time, idle fill, and DTMF settings.
 /// </para>
 /// <para>
-/// <see cref="ApplyAsync"/> keeps the running session whenever it can: a new remote goes through
-/// <see cref="RtpAudioSession.UpdateRemote"/>, new codecs or a narrower direction through
-/// <see cref="RtpAudioSession.UpdateMediaMap"/>, and new keys through <see cref="RtpAudioSession.UpdateKeyingAsync"/>.
-/// A change the session cannot take in place (rtcp-mux on or off, plain RTP to SRTP or back, a new send packet time,
-/// a send or receive direction the session did not start with, a new sending codec) replaces the session; the call
-/// then reattaches its audio to the returned session.
+/// <see cref="ApplyAsync"/> keeps the running transport and pipeline whenever it can: a new remote goes through
+/// <see cref="RtpTransport.UpdateRemote"/>, new codecs or a narrower direction through <see cref="RtpTransport.Apply"/> and
+/// <see cref="AudioPipeline.UpdateMediaMap"/>, and new keys through <see cref="RtpTransport.UpdateKeyingAsync"/>.
+/// A change they cannot take in place (rtcp-mux on or off, plain RTP to SRTP or back, a new send packet time,
+/// a send or receive direction the pipeline did not start with, a new sending codec) replaces both; the call
+/// then reattaches its audio to the returned pipeline.
 /// </para>
 /// <para>Thread safety: every member may be called from any thread; calls are serialized.</para>
 /// </remarks>
@@ -58,7 +62,8 @@ public sealed class SipRtpMedia : IAsyncDisposable
     private Socket? rtcpSocket;
     private UdpDatagramPath? rtpPath;
     private UdpDatagramPath? rtcpPath;
-    private RtpAudioSession? session;
+    private RtpTransport? transport;
+    private AudioPipeline? session;
     private IAudioFrameViewSink? inbound;
     private SipRtpMediaHandlers? handlers;
     private SessionShape shape;
@@ -78,8 +83,11 @@ public sealed class SipRtpMedia : IAsyncDisposable
     /// <summary>Gets the addresses to advertise, for <see cref="SipSdpNegotiator(SipMediaOptions, SipMediaAddresses)"/>.</summary>
     public SipMediaAddresses LocalAddresses { get; }
 
-    /// <summary>Gets the running session, or null before <see cref="StartAsync"/> and after disposal.</summary>
-    public RtpAudioSession? Session => Volatile.Read(ref session);
+    /// <summary>Gets the running audio pipeline, or null before <see cref="StartAsync"/> and after disposal.</summary>
+    public AudioPipeline? Session => Volatile.Read(ref session);
+
+    /// <summary>Gets the running RTP transport, or null before <see cref="StartAsync"/> and after disposal.</summary>
+    public RtpTransport? Transport => Volatile.Read(ref transport);
 
     /// <summary>Gets a value indicating whether the RTCP port is still bound (false once rtcp-mux is in use).</summary>
     internal bool RtcpPortOpen => Volatile.Read(ref rtcpSocket) is not null || Volatile.Read(ref rtcpPath) is not null;
@@ -133,20 +141,20 @@ public sealed class SipRtpMedia : IAsyncDisposable
     }
 
     /// <summary>
-    /// Starts the RTP session for the first negotiated media (the answer to the initial offer, or a provisional
+    /// Starts the RTP transport and audio pipeline for the first negotiated media (the answer to the initial offer, or a provisional
     /// answer for early media).
     /// </summary>
     /// <param name="media">The negotiated media.</param>
     /// <param name="inbound">
-    /// A sink for decoded inbound frames (see <see cref="RtpAudioSessionOptions.InboundAudioSink"/>), or null to read
-    /// them from <see cref="RtpAudioSession.InboundAudio"/>. It carries over to replacement sessions.
+    /// A sink for decoded inbound frames (see <see cref="AudioPipelineOptions.InboundAudioSink"/>), or null to read
+    /// them from <see cref="AudioPipeline.InboundAudio"/>. It carries over to replacement pipelines.
     /// </param>
-    /// <param name="handlers">The session callbacks, or null for none. They carry over to replacement sessions.</param>
+    /// <param name="handlers">The callbacks, or null for none. They carry over to replacements.</param>
     /// <param name="cancellationToken">A token that cancels starting.</param>
-    /// <returns>The running session.</returns>
+    /// <returns>The running pipeline; <see cref="Transport"/> is its transport.</returns>
     /// <exception cref="InvalidOperationException">The media is already started, or <paramref name="media"/> is a removed stream.</exception>
     /// <exception cref="ObjectDisposedException">The media is disposed.</exception>
-    public async ValueTask<RtpAudioSession> StartAsync(
+    public async ValueTask<AudioPipeline> StartAsync(
         SipNegotiatedMedia media,
         IAudioFrameViewSink? inbound,
         SipRtpMediaHandlers? handlers = null,
@@ -173,7 +181,7 @@ public sealed class SipRtpMedia : IAsyncDisposable
             rtpPath = new UdpDatagramPath(socket, media.RemoteRtp, new UdpDatagramPathOptions { AcceptAnySource = latching }, ownsSocket: true);
             rtpSocket = null;
             await ConfigureRtcpAsync(media).ConfigureAwait(false);
-            RtpAudioSession started = await StartSessionAsync(media, cancellationToken).ConfigureAwait(false);
+            AudioPipeline started = await StartSessionAsync(media, cancellationToken).ConfigureAwait(false);
             applied = media;
             return started;
         }
@@ -190,22 +198,24 @@ public sealed class SipRtpMedia : IAsyncDisposable
     /// </summary>
     /// <param name="updated">The newly negotiated media.</param>
     /// <param name="cancellationToken">A token that cancels applying new keys or starting a replacement session.</param>
-    /// <returns>The running session: the same one when it took the change in place, else its replacement.</returns>
+    /// <returns>The running pipeline: the same one when it took the change in place, else its replacement.</returns>
     /// <exception cref="InvalidOperationException">The media is not started.</exception>
     /// <exception cref="ObjectDisposedException">The media is disposed.</exception>
-    public async ValueTask<RtpAudioSession> ApplyAsync(SipNegotiatedMedia updated, CancellationToken cancellationToken = default)
+    public async ValueTask<AudioPipeline> ApplyAsync(SipNegotiatedMedia updated, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(updated);
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            RtpAudioSession running = session ?? throw new InvalidOperationException("The media is not started; call StartAsync first.");
+            AudioPipeline running = session ?? throw new InvalidOperationException("The media is not started; call StartAsync first.");
+            RtpTransport carrying = transport!;
             SipNegotiatedMedia previous = applied!;
             if ((updated.Changes & SipMediaChange.Removed) != 0)
             {
                 // The peer removed the stream (port 0): stop sending; the signaling decides whether the call ends.
-                running.UpdateRemote(null, null);
+                carrying.UpdateRemote(null, null);
+                running.ResetInbound();
                 applied = updated;
                 return running;
             }
@@ -223,10 +233,22 @@ public sealed class SipRtpMedia : IAsyncDisposable
                     !SipMediaComparison.SameEndPoint(previous.RemoteRtcp, updated.RemoteRtcp) ||
                     (previous.Changes & SipMediaChange.Removed) != 0)
                 {
-                    running.UpdateRemote(updated.RemoteRtp, updated.RemoteRtcp);
+                    // Latching starts over, the reception statistics and the media timeout restart (RtpTransport.UpdateRemote), and the
+                    // inbound stream and jitter buffer restart (AudioPipeline.ResetInbound).
+                    carrying.UpdateRemote(updated.RemoteRtp, updated.RemoteRtcp);
+                    running.ResetInbound();
                 }
 
-                if (!running.UpdateMediaMap(updated.MediaMap))
+                // The pipeline takes the map first only because it can refuse it: a map that changes the sending codec is refused and
+                // leaves the transport as it is (Apply throws on a new clock rate of a sender that sent), and a new transport and pipeline
+                // follow. A digit in progress ends through the sender observer, whichever of the two hears a stop first.
+                bool compatible = running.UpdateMediaMap(updated.MediaMap);
+                if (compatible)
+                {
+                    carrying.Apply(CreateParameters(updated, carrying));
+                }
+
+                if (!compatible)
                 {
                     // The sending payload type no longer carries the same codec: a new session encodes the new one.
                     restart = true;
@@ -234,14 +256,16 @@ public sealed class SipRtpMedia : IAsyncDisposable
                 else if (updated.Srtp is { } material && !SipMediaComparison.SameMaterial(previous.Srtp, material))
                 {
                     // RFC 4568 section 7.1.4: new keys from the next packet, the old ones accepted for a grace period.
-                    await running.UpdateKeyingAsync(RtpKeying.Sdes(material), cancellationToken).ConfigureAwait(false);
+                    await carrying.UpdateKeyingAsync(CreateKeying(material), cancellationToken).ConfigureAwait(false);
                 }
             }
 
             if (restart)
             {
                 await running.DisposeAsync().ConfigureAwait(false);
+                await carrying.DisposeAsync().ConfigureAwait(false);
                 Volatile.Write(ref session, null);
+                Volatile.Write(ref transport, null);
                 rtpPath!.SetRemoteEndPoint(updated.RemoteRtp);
                 await ConfigureRtcpAsync(updated).ConfigureAwait(false);
                 running = await StartSessionAsync(updated, cancellationToken).ConfigureAwait(false);
@@ -256,7 +280,7 @@ public sealed class SipRtpMedia : IAsyncDisposable
         }
     }
 
-    /// <summary>Disposes the session (which sends RTCP BYE) and closes the sockets.</summary>
+    /// <summary>Disposes the pipeline and the transport (which sends RTCP BYE) and closes the sockets.</summary>
     public async ValueTask DisposeAsync()
     {
         await gate.WaitAsync().ConfigureAwait(false);
@@ -272,6 +296,12 @@ public sealed class SipRtpMedia : IAsyncDisposable
             {
                 await running.DisposeAsync().ConfigureAwait(false);
                 Volatile.Write(ref session, null);
+            }
+
+            if (Volatile.Read(ref transport) is { } carrying)
+            {
+                await carrying.DisposeAsync().ConfigureAwait(false);
+                Volatile.Write(ref transport, null);
             }
 
             if (rtpPath is not null)
@@ -290,31 +320,48 @@ public sealed class SipRtpMedia : IAsyncDisposable
         }
     }
 
-    private async ValueTask<RtpAudioSession> StartSessionAsync(SipNegotiatedMedia media, CancellationToken cancellationToken)
+    private ValueTask<AudioPipeline> StartSessionAsync(SipNegotiatedMedia media, CancellationToken cancellationToken)
     {
-        RtpAudioSession started = await RtpAudioSession.StartAsync(
-            new RtpAudioSessionOptions
+        cancellationToken.ThrowIfCancellationRequested();
+        RtpTransport created = RtpTransport.Create(new RtpTransportOptions
+        {
+            Path = rtpPath!,
+            RtcpPath = rtcpPath,
+            Keying = media.Srtp is { } material ? CreateKeying(material) : RtpKeying.None,
+            Rtcp = new RtpRtcpOptions { Interval = options.RtcpInterval },
+            Latching = options.Latching,
+            Inactivity = options.Inactivity,
+            RemoteChanged = handlers?.RemoteChanged,
+            Alert = handlers?.Alert,
+            TimeProvider = options.TimeProvider
+        });
+        AudioPipeline started;
+        try
+        {
+            RtpSender? sender = media.MediaMap.CanSend ? created.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio }) : null;
+            RtpReceiver receiver = created.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
+            created.Apply(media.MediaMap.CreateTransportParameters(sender, receiver, media.RtcpMux));
+            started = AudioPipeline.Start(new AudioPipelineOptions
             {
-                Path = rtpPath!,
-                RtcpPath = rtcpPath,
-                Keying = media.Srtp is { } material ? RtpKeying.Sdes(material) : RtpKeying.None,
+                Sender = sender,
+                Receivers = [receiver],
                 MediaMap = media.MediaMap,
                 Codecs = RtpAudioCodec.Combine(options.Codecs),
                 InboundAudioSink = inbound,
-                RtcpInterval = options.RtcpInterval,
                 JitterBuffer = options.JitterBuffer,
-                Pacing = options.Pacing,
-                Latching = options.Latching,
-                Inactivity = options.Inactivity,
+                Scheduling = options.Scheduling,
                 Dtmf = options.Dtmf,
                 SendPacketTime = media.SendPacketTime,
                 IdleFill = options.IdleFill,
-                RemoteChanged = handlers?.RemoteChanged,
                 TelephoneEventReceived = handlers?.TelephoneEventReceived,
-                Alert = handlers?.Alert,
                 TimeProvider = options.TimeProvider
-            },
-            cancellationToken).ConfigureAwait(false);
+            });
+        }
+        catch
+        {
+            _ = created.DisposeAsync().AsTask();
+            throw;
+        }
 
         shape = new SessionShape(
             Mux: rtcpPath is null,
@@ -322,9 +369,17 @@ public sealed class SipRtpMedia : IAsyncDisposable
             SendPacketTime: media.SendPacketTime,
             CanSend: media.MediaMap.CanSend,
             CanReceive: media.MediaMap.CanReceive);
+        Volatile.Write(ref transport, created);
         Volatile.Write(ref session, started);
-        return started;
+        return ValueTask.FromResult(started);
     }
+
+    /// <summary>SDES keying with the audio replay window (RFC 3711 section 3.3.2: 64 packets).</summary>
+    private static RtpKeying CreateKeying(SrtpProtectionMaterial material) =>
+        RtpKeying.Sdes(material, new SrtpPacketProtectionOptions { ReplayWindowSize = 64 });
+
+    private static RtpTransportParameters CreateParameters(SipNegotiatedMedia media, RtpTransport carrying) =>
+        media.MediaMap.CreateTransportParameters(carrying.Senders.Count > 0 ? carrying.Senders[0] : null, carrying.Receivers[0], media.RtcpMux);
 
     // rtcp-mux in use: the RTCP socket is closed. Separate RTCP: the reserved socket becomes the RTCP path; after mux
     // was in use and the peer drops it, the RTCP port is bound again. When it is taken meanwhile, RTCP stays on the

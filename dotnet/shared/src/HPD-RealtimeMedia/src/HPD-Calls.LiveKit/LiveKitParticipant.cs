@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text;
 using HPD.Calls;
 using HPD.Audio.Rtp;
+using HPD.Calls.Rtp;
+using HPD.Media.RtpTransport;
 using HPD.Media.LiveKit;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
@@ -120,10 +122,10 @@ internal static class LiveKitMedia
     public static IReadOnlyList<RtpAudioCodec> AvailableOpus(LiveKitCallOptions options) =>
         [.. options.Codecs.Where(codec => IsOpus(codec) && codec.IsAvailable())];
 
-    /// <summary>The audio the room's peer connection offers and accepts: the available Opus codecs, with in-band FEC.</summary>
-    public static SdpMediaOfferOptions OfferFormats(IReadOnlyList<RtpAudioCodec> opus)
+    /// <summary>The codecs the room's peer connection offers and accepts: the available Opus codecs, with in-band FEC and generic NACK.</summary>
+    public static RtpCodecCapability[] Capabilities(IReadOnlyList<RtpAudioCodec> opus)
     {
-        var formats = new SdpMediaFormat[opus.Count];
+        var codecs = new RtpCodecCapability[opus.Count];
         for (int i = 0; i < opus.Count; i++)
         {
             RtpAudioCodec codec = opus[i];
@@ -133,10 +135,19 @@ internal static class LiveKitMedia
                 parameters += ";useinbandfec=1";
             }
 
-            formats[i] = new SdpMediaFormat { RtpMap = codec.RtpMap, Fmtp = parameters };
+            codecs[i] = new RtpCodecCapability
+            {
+                Kind = RtpMediaKind.Audio,
+                MimeType = "audio/" + codec.RtpMap.EncodingName,
+                ClockRate = codec.RtpMap.ClockRate,
+                Channels = codec.RtpMap.ChannelCount ?? 0,
+                SdpFmtpLine = parameters,
+                RtcpFeedback = [RtpRtcpFeedback.Nack],
+                PayloadType = codec.RtpMap.PayloadType
+            };
         }
 
-        return new SdpMediaOfferOptions { Kind = SdpMediaKind.Audio, Formats = formats };
+        return codecs;
     }
 
     /// <summary>The call id of a participant's call: <c>lk:{room}:{identity}</c>, stable across their rejoins and this side's.</summary>
@@ -188,7 +199,7 @@ internal static class LiveKitMedia
     {
         public static readonly SrtpProtectors Instance = new();
 
-        public IPacketProtectorFactory Create(SrtpProtectionMaterial material) =>
-            new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
+        public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize) =>
+            new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions { ReplayWindowSize = replayWindowSize });
     }
 }

@@ -1,13 +1,15 @@
 #nullable enable
 
 using HPD.Audio.Rtp;
+using HPD.Calls.Rtp;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sdes;
 
 namespace HPD.Calls.Sip;
 
 /// <summary>
 /// Options of a <see cref="SipCall"/>: the shared RTP call options (codecs, bind address, ports, advertised address,
-/// jitter buffer, pacing, DTMF) plus the SIP media policy: encryption, hold style, packet time, latching, media timeout,
+/// jitter buffer, scheduling, DTMF) plus the SIP media policy: encryption, hold style, packet time, latching, media timeout,
 /// idle fill, redirects, SIP INFO DTMF, and the longest call.
 /// </summary>
 /// <remarks>
@@ -162,7 +164,7 @@ public sealed record SipCallOptions : RtpCallOptions
         ArgumentNullException.ThrowIfNull(Codecs, "options.Codecs");
 
         // The negotiator and media checks: codecs, payload types, packet times, suites, hold style, latching, idle fill,
-        // DTMF mode, pacing, RTCP interval.
+        // DTMF mode, scheduling, RTCP interval.
         ToMediaOptions(Encryption == SipMediaEncryption.Off ? SdesMode.Off : SdesMode.BestEffort).Validate();
         if (Encryption != SipMediaEncryption.Off)
         {
@@ -193,7 +195,7 @@ public sealed record SipCallOptions : RtpCallOptions
         IdleFill = IdleFill,
         Dtmf = Dtmf,
         JitterBuffer = JitterBuffer,
-        Pacing = Pacing,
+        Scheduling = Scheduling,
         RtcpInterval = RtcpInterval,
         TimeProvider = TimeProvider
     };

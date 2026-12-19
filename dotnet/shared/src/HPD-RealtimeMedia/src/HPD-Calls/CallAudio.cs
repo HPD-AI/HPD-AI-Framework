@@ -438,7 +438,7 @@ public sealed partial class CallAudio
             int offset = 0;
             bool sourceDone = false;
 
-            // The pacing schedule: frames written since it started, and real time since then (less any restart).
+            // The scheduling schedule: frames written since it started, and real time since then (less any restart).
             long scheduled = 0;
             long pausesSeen = 0;
             TimeSpan scheduleOffset = TimeSpan.Zero;

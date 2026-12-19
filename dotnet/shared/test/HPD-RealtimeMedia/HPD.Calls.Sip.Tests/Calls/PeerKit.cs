@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.RegularExpressions;
+using HPD.Media.RtpTransport;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Calls.Sip.Tests.Interop;
@@ -59,7 +60,7 @@ internal sealed class PeerHandler : ISipSessionDescriptionHandler, IAsyncDisposa
 
     public IReadOnlyList<string> ContentTypes => SdpOnly;
 
-    public RtpAudioSession? Session => Media.Session;
+    public AudioPipeline? Session => Media.Session;
 
     public ValueTask<SipBody> CreateOfferAsync(SipOfferContext context, CancellationToken cancellationToken)
     {

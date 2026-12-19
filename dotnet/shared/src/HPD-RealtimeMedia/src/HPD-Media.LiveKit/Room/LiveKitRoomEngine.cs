@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Threading.Channels;
 using HPD.Media.LiveKit.Protocol;
 using HPD.Media.LiveKit.Signal;
+using HPD.Media.RtpTransport;
 using HPD.Media.WebRTC;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -680,7 +681,7 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         public uint[] Ssrcs { get; set; } = [];
     }
 
-    private sealed class LocalTrackState(LiveKitLocalAudioTrack track, AddTrackRequest request, WebRtcTransceiverInit init)
+    private sealed class LocalTrackState(LiveKitLocalAudioTrack track, AddTrackRequest request, WebRtcTransceiverInit init, IReadOnlyList<RtpCodecCapability>? codecs)
     {
         public LiveKitLocalAudioTrack Track { get; } = track;
 
@@ -689,6 +690,8 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
 
         /// <summary>Gets how the track's transceiver was added; a full rejoin adds one like it to the new peer connection.</summary>
         public WebRtcTransceiverInit Init { get; } = init;
+
+        public IReadOnlyList<RtpCodecCapability>? Codecs { get; } = codecs;
 
         /// <summary>Gets or sets the track as the server published it (a resume reports it in the sync state).</summary>
         public TrackInfo? Published { get; set; }

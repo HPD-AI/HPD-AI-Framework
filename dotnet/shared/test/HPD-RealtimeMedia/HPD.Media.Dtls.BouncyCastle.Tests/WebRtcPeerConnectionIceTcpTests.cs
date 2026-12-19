@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Media.RtpTransport;
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
@@ -28,7 +29,7 @@ public sealed partial class WebRtcPeerConnectionTests
         var logs = new CapturingLoggerFactory(LogLevel.Debug);
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly) with { IceTcp = IceTcpPolicy.Enabled, LoggerFactory = logs });
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        WebRtcTransceiver local = offerer.AddTransceiver();
+        WebRtcTransceiver local = Add(offerer);
         await Task.WhenAll(offerer.WaitForGatheringCompleteAsync(), answerer.WaitForGatheringCompleteAsync()).WaitAsync(Timeout);
         IPEndPoint answererUdp = answerer.LocalCandidates.Single(c => c.CandidateType == IceCandidateType.Host && !c.IsTcp).EndPoint!;
         await using var bridge = new TcpToUdpBridge(answererUdp);
@@ -52,13 +53,21 @@ public sealed partial class WebRtcPeerConnectionTests
         WebRtcTransceiver far = Assert.Single(answerer.Transceivers);
         for (ushort sequence = 1; sequence <= 20; sequence++)
         {
-            await local.Stream.SendRtpAsync(Pcmu(local.LocalSsrc, sequence), RtpAudioLevel.None);
-            await far.Stream.SendRtpAsync(Pcmu(far.LocalSsrc, sequence), RtpAudioLevel.None);
+            await local.Sender.SendAsync(Pcmu(sequence, RtpAudioLevel.None));
+            await far.Sender.SendAsync(Pcmu(sequence, RtpAudioLevel.None));
         }
 
-        Assert.Equal(local.LocalSsrc, BinaryPrimitives.ReadUInt32BigEndian((await ReceiveRtpAsync(far.Stream)).AsSpan(8)));
-        Assert.Equal(far.LocalSsrc, BinaryPrimitives.ReadUInt32BigEndian((await ReceiveRtpAsync(local.Stream)).AsSpan(8)));
-        Assert.Equal(0, offerer.RejectedSrtpPackets);
+        using (RtpIncomingPacket atFar = await ReceiveRtpAsync(far.Receiver))
+        {
+            Assert.Equal(local.Sender.Ssrc, atFar.Header.Ssrc);
+        }
+
+        using (RtpIncomingPacket atLocal = await ReceiveRtpAsync(local.Receiver))
+        {
+            Assert.Equal(far.Sender.Ssrc, atLocal.Header.Ssrc);
+        }
+
+        Assert.Equal(0, offerer.Transport.Statistics.RejectedSrtpPackets);
         Assert.Equal(0, offerer.IceTcpDroppedPackets);
         Assert.Single(logs.WithId(5741));
         Assert.True(bridge.FramesToUdp > 20 && bridge.DatagramsToTcp > 20, $"{bridge.FramesToUdp} frames, {bridge.DatagramsToTcp} datagrams.");
@@ -72,7 +81,7 @@ public sealed partial class WebRtcPeerConnectionTests
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        offerer.AddTransceiver();
+        Add(offerer);
         await Task.WhenAll(offerer.WaitForGatheringCompleteAsync(), answerer.WaitForGatheringCompleteAsync()).WaitAsync(Timeout);
         WebRtcLocalOffer offer = await offerer.CreateOfferAsync();
         Assert.Single((await answerer.SetRemoteOfferAsync(offer.Description.Sdp)).Added).Direction = SdpMediaDirection.SendRecv;
@@ -101,7 +110,7 @@ public sealed partial class WebRtcPeerConnectionTests
     {
         var logs = new CapturingLoggerFactory(LogLevel.Debug);
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly) with { LoggerFactory = logs });
-        offerer.AddTransceiver();
+        Add(offerer);
         await offerer.WaitForGatheringCompleteAsync().WaitAsync(Timeout);
         Assert.DoesNotContain(offerer.LocalCandidates, c => c.IsTcp);
         Assert.DoesNotContain(" tcp ", (await offerer.CreateOfferAsync()).Description.Sdp, StringComparison.Ordinal);

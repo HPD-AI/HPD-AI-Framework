@@ -1,5 +1,7 @@
 #nullable enable
 
+using HPD.Calls.Rtp;
+using HPD.Media.RtpTransport;
 using HPD.Calls;
 using HPD.Audio.Rtp;
 using HPD.Media.Sdes;
@@ -26,14 +28,14 @@ public sealed class SipCallRenegotiationTests
         await using AudioTap atCall = AudioTap.Of(call);
         IAudioSourceAndSink endpoints = new(call.Audio.Inbound, call.Audio.Outbound);
         Assert.True(await peer.Handler.PlaysToneToAsync(atCall, 400));
-        RtpAudioSession first = call.Session!;
+        AudioPipeline first = call.Pipeline!;
         long before = call.Audio.Statistics.ReceivedPackets;
 
         // A new packet time cannot be taken in place: the media session is replaced (finding 10).
         peer.Handler.RewriteOffer = sdp => SdpEdits.WithPacketTime(sdp, 40);
         Assert.Equal(SipModifyOutcomeKind.Accepted, (await peer.Session.ModifyAsync().AsTask().WithTimeout()).Kind);
-        await CallKit.EventuallyAsync(() => !ReferenceEquals(call.Session, first), "the session is replaced");
-        Assert.Equal(TimeSpan.FromMilliseconds(40), call.Session!.SendPacketTime);
+        await CallKit.EventuallyAsync(() => !ReferenceEquals(call.Pipeline, first), "the session is replaced");
+        Assert.Equal(TimeSpan.FromMilliseconds(40), call.Pipeline!.SendPacketTime);
         Assert.Equal(endpoints, new IAudioSourceAndSink(call.Audio.Inbound, call.Audio.Outbound));
         Assert.True(await peer.Handler.PlaysToneToAsync(atCall, 800), "Inbound audio continues on the replacement.");
         Assert.True(await CallKit.CarriesToneAsync(call, new AudioTapOf(peer.Handler.Inbound), 650), "Outbound audio continues on the replacement.");
@@ -59,7 +61,7 @@ public sealed class SipCallRenegotiationTests
         // The peer re-offers PCMU only: a new sending codec at 8 kHz, resampled at the call's edge.
         peer.Handler.RewriteOffer = sdp => SdpEdits.WithoutPayload(sdp, 96);
         Assert.Equal(SipModifyOutcomeKind.Accepted, (await peer.Session.ModifyAsync().AsTask().WithTimeout()).Kind);
-        await CallKit.EventuallyAsync(() => call.Session?.MediaMap.PrimaryFormat.EncodedFormat.SampleRate == 8000, "PCMU runs");
+        await CallKit.EventuallyAsync(() => call.Pipeline?.MediaMap.PrimaryFormat.EncodedFormat.SampleRate == 8000, "PCMU runs");
         Assert.True(await peer.Handler.PlaysToneToAsync(atCall, 700), "Inbound audio continues after the codec change.");
         Assert.Equal(16000, atCall.LastFormat!.Value.SampleRate);
         Assert.Equal(16000, call.Audio.Outbound!.PreferredFormat!.Value.SampleRate);

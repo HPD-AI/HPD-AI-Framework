@@ -24,9 +24,11 @@ public readonly struct RtpIncomingPacket : IDisposable
         ReadOnlyMemory<byte> payload,
         ReadOnlyMemory<byte> extensionData,
         RtpExtensionValues extensions,
-        DateTimeOffset arrivalTime)
+        DateTimeOffset arrivalTime,
+        bool skipped)
     {
         this.lease = lease;
+        IsSkipped = skipped;
         this.version = version;
         Header = header;
         Payload = payload;
@@ -34,6 +36,13 @@ public readonly struct RtpIncomingPacket : IDisposable
         Extensions = extensions;
         ArrivalTime = arrivalTime;
     }
+
+    /// <summary>
+    /// Gets a value indicating whether the transport dropped this packet before decoding because its payload type is not one the
+    /// section receives (RFC 9143 section 9.2). Only <see cref="Header"/> and <see cref="ArrivalTime"/> are set; the reader steps over the sequence number
+    /// without treating it as a loss.
+    /// </summary>
+    public bool IsSkipped { get; }
 
     /// <summary>Gets the RTP header; <see cref="RtpHeader.ExtensionProfile"/> says how <see cref="ExtensionData"/> is laid out.</summary>
     public RtpHeader Header { get; }
@@ -71,6 +80,8 @@ internal sealed class RtpPacketLease
     public RtpExtensionValues Extensions { get; set; }
 
     public DateTimeOffset Arrival { get; set; }
+
+    public bool Skipped { get; set; }
 
     public int Version => Volatile.Read(ref version);
 
@@ -112,6 +123,8 @@ public sealed class RtpReceiver
     private long packetsReceived;
     private long bytesReceived;
     private long senderReports;
+    private long retiredLost;
+    private int lostFrozen;
     private readonly object reportGate = new();
     private RtpRemoteSenderReport? remoteSenderReport;
 
@@ -152,7 +165,8 @@ public sealed class RtpReceiver
         PacketsReceived = Interlocked.Read(ref packetsReceived),
         BytesReceived = Interlocked.Read(ref bytesReceived),
         PacketsDropped = queue.Dropped,
-        SenderReportsReceived = Interlocked.Read(ref senderReports)
+        SenderReportsReceived = Interlocked.Read(ref senderReports),
+        PacketsLost = Interlocked.Read(ref retiredLost) + (Volatile.Read(ref lostFrozen) != 0 ? 0 : transport.Rtcp.LostPackets(transport.GetRemoteSsrcs(this)))
     };
 
     internal bool CanReceive => Volatile.Read(ref settings).CanReceive && !queue.IsCompleted;
@@ -198,12 +212,33 @@ public sealed class RtpReceiver
         lease.View = view;
         lease.Extensions = extensions;
         lease.Arrival = arrival;
+        lease.Skipped = false;
         if (queue.TryEnqueue(lease))
         {
             Interlocked.Increment(ref packetsReceived);
             Interlocked.Add(ref bytesReceived, packet.Length);
         }
         else
+        {
+            lease.Release(lease.Version);
+        }
+    }
+
+    internal void DeliverSkipped(in RtpWireView view, DateTimeOffset arrival)
+    {
+        if (!CanReceive)
+        {
+            return;
+        }
+
+        RtpPacketLease lease = RentSlot();
+        lease.Buffer = null;
+        lease.Length = 0;
+        lease.View = view;
+        lease.Extensions = default;
+        lease.Arrival = arrival;
+        lease.Skipped = true;
+        if (!queue.TryEnqueue(lease))
         {
             lease.Release(lease.Version);
         }
@@ -217,6 +252,17 @@ public sealed class RtpReceiver
         }
 
         Interlocked.Increment(ref senderReports);
+    }
+
+    internal void AddRetiredLostPackets(long lost) => Interlocked.Add(ref retiredLost, lost);
+
+    /// <summary>Keeps the lost-packet count as it stands, for a receiver whose transport or place on it ends: the reception reports that fed it go away with it.</summary>
+    internal void FreezeLostPackets()
+    {
+        if (Interlocked.Exchange(ref lostFrozen, 1) == 0)
+        {
+            Interlocked.Add(ref retiredLost, transport.Rtcp.LostPackets(transport.GetRemoteSsrcs(this)));
+        }
     }
 
     internal void Complete() => queue.Complete();
@@ -417,6 +463,11 @@ public sealed class RtpReceiver
         private static RtpIncomingPacket Create(RtpPacketLease lease)
         {
             RtpWireView view = lease.View;
+            if (lease.Skipped)
+            {
+                return new RtpIncomingPacket(lease, lease.Version, view.ToHeader(), ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty, default, lease.Arrival, skipped: true);
+            }
+
             byte[] buffer = lease.Buffer!;
             return new RtpIncomingPacket(
                 lease,
@@ -425,7 +476,8 @@ public sealed class RtpReceiver
                 buffer.AsMemory(view.PayloadOffset, view.PayloadLength),
                 view.ExtensionLength > 0 ? buffer.AsMemory(view.ExtensionOffset, view.ExtensionLength) : ReadOnlyMemory<byte>.Empty,
                 lease.Extensions,
-                lease.Arrival);
+                lease.Arrival,
+                skipped: false);
         }
 
         private void CancelWait()

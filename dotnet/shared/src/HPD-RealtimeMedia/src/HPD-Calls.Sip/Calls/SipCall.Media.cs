@@ -3,6 +3,8 @@
 using System.Globalization;
 using HPD.Calls;
 using HPD.Audio.Rtp;
+using HPD.Calls.Rtp;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 using HPD.Media.Sip;
 
@@ -173,7 +175,7 @@ public sealed partial class SipCall
             handlers = new SipRtpMediaHandlers
             {
                 TelephoneEventReceived = call.OnRfc4733,
-                Alert = call.SessionAlertHandler
+                Alert = call.TransportAlertHandler
             };
         }
 
@@ -214,10 +216,11 @@ public sealed partial class SipCall
             timeoutSuppressed = false;
             QueueMedia(() =>
             {
-                if (call.Session is { } running && Volatile.Read(ref negotiator)?.CurrentMedia is { } current)
+                if (call.Pipeline is { } running && call.Transport is { } carrying && Volatile.Read(ref negotiator)?.CurrentMedia is { } current)
                 {
-                    // UpdateRemote restarts latching and the media timeout (RtpAudioSession.UpdateRemote).
-                    running.UpdateRemote(current.RemoteRtp, current.RemoteRtcp);
+                    // UpdateRemote restarts latching and the media timeout (RtpTransport.UpdateRemote); the pipeline's inbound stream restarts too.
+                    carrying.UpdateRemote(current.RemoteRtp, current.RemoteRtcp);
+                    running.ResetInbound();
                 }
 
                 return Task.CompletedTask;
@@ -672,7 +675,7 @@ public sealed partial class SipCall
                 return;
             }
 
-            RtpAudioSession running;
+            AudioPipeline running;
             if (target.Session is null)
             {
                 if ((negotiated.Changes & SipMediaChange.Removed) != 0)
@@ -680,7 +683,7 @@ public sealed partial class SipCall
                     return;
                 }
 
-                running = await target.StartAsync(negotiated, call.SessionInboundAudioSink, handlers, cancellationToken).ConfigureAwait(false);
+                running = await target.StartAsync(negotiated, call.PipelineInboundAudioSink, handlers, cancellationToken).ConfigureAwait(false);
             }
             else
             {
@@ -690,7 +693,7 @@ public sealed partial class SipCall
 
             if (ReferenceEquals(target, Volatile.Read(ref media)))
             {
-                call.AttachSession(running);
+                call.AttachSession(running, target.Transport!);
             }
         }
 
