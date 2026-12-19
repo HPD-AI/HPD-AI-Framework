@@ -125,6 +125,7 @@ internal static class Condition
                 ? Evidence<bool>.Known(RoleInfo.TryParse(c.Name, out var want) && want == parent)
                 : Evidence<bool>.Unknown("parent role not resolved"),
             ConditionKind.Subrole => Evidence<bool>.Known(string.Equals(facts.NativeSubrole, c.Name, StringComparison.Ordinal)),
+            ConditionKind.NativeRole => facts.NativeRole is null ? Evidence<bool>.Unknown("native role not read") : Evidence<bool>.Known(string.Equals(facts.NativeRole, c.Name, StringComparison.Ordinal)),
             _ => facts.Test(c),
         };
         return c.Negate ? e.Not() : e;

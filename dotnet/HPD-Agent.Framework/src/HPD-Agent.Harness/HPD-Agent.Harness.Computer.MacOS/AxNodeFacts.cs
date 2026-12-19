@@ -56,7 +56,11 @@ internal sealed class AxNodeFacts : INativeFacts
     public bool Is(string name, string value) => Attr(name) is { IsKnown: true } e && string.Equals(e.Value, value, StringComparison.OrdinalIgnoreCase);
     public bool HasAction(string action) => Actions.IsKnown && Actions.Value!.Contains(action, StringComparer.Ordinal);
 
-    public Evidence<string> Name => Attr("AXTitle") is { IsKnown: true, Value.Length: > 0 } t ? t : Attr("AXDescription");
+    /// <summary>The name through the generated sources (AXTitle, AXDescription, a label's AXValue), from the values read.</summary>
+    public Evidence<string> Name => _name ??= PropertyResolver.Resolve(AccessibilityPlatform.Ax, Property.Name, this, Secure,
+        source => source.Members.Count == 1 ? Attr(source.Members[0]) : Evidence<string>.Unknown("not a single attribute"));
+
+    private Evidence<string>? _name;
     public Evidence<string> Description => Attr("AXHelp");
     public Evidence<string> Identifier => Attr("AXIdentifier");
 

@@ -49,6 +49,22 @@ public static class Readback
     public static IReadOnlyList<State> OnStates => ActionReadback.For(AccessibleAction.Toggle)?.States ?? [State.Checked];
 
     /// <summary>
+    /// For an action proven by a state being present (expand, collapse, select, focus): when the state is
+    /// already present, the action is confirmed without sending anything. Idempotent like check, and it keeps
+    /// a toggling route (a disclosure triangle's AXPress) from undoing the state it was asked for.
+    /// </summary>
+    public static Outcome? AlreadyDone(AccessibleActionRequest request, string route, ElementSnapshot before)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(before);
+        if (ActionReadback.For(request.Action) is not { Proof: ReadbackProof.StatePresent } rule) return null;
+        var state = rule.States[0];
+        return before.States.Present.Contains(state)
+            ? new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new("state_readback", $"already {StateInfo.Token(state)}")])
+            : null;
+    }
+
+    /// <summary>
     /// One comparison. Known: proven (the item is the evidence). Absent: not (yet) shown.
     /// Unknown: the needed facts could not be read.
     /// </summary>

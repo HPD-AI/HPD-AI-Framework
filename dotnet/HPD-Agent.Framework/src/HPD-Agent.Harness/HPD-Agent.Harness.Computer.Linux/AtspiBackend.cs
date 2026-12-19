@@ -249,6 +249,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var proof = ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None;
         var before = (await SnapshotAsync(el, el.Facts, proof, deadline, cancellationToken).ConfigureAwait(false)).Value!;
         double? valueBefore = el.Facts.Implements("Value") ? before.Number.ValueOr(double.NaN) : null;
+        if (Readback.AlreadyDone(request, route, before) is { } done) return done;
 
         foreach (var step in ladder.Steps)
         {
@@ -277,6 +278,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var f = el.Facts;
         // A step on a child (scroll through the child scrollbar) must never run on the element itself.
         if (step.Child is not null) return null;
+        if (!step.AppliesTo(el.Role.Role, f.NativeRole)) return null;
         switch (step.Mechanism, step.Target)
         {
             case ("interface", "Action") when f.Actions.IsKnown:

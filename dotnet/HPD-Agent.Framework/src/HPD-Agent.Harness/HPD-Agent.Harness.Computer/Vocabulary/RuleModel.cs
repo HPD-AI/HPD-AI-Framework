@@ -54,6 +54,9 @@ public enum ConditionKind
 
     /// <summary>AT-SPI: the Action interface offers an action named Name (e.g. GTK 3's switch offers <c>toggle</c>).</summary>
     ActionName,
+
+    /// <summary>The element's native role is Name. Evaluated by the resolver from <see cref="INativeFacts.NativeRole"/>.</summary>
+    NativeRole,
 }
 
 /// <summary>One native test. Backends answer it; the resolver applies <see cref="Negate"/>.</summary>
@@ -83,7 +86,14 @@ internal sealed record RoleRule(string NativeRole, string[] Subroles, NativeCond
 internal sealed record StateRule(State State, NativeCondition[] All, NativeCondition[] Any, string[] NativeRoles, Role[] AppliesTo, string? Hook, bool Unproven);
 
 /// <param name="Child">When set, the step acts on a child of the element: <c>role:scrollbar</c> (canonical role) or <c>subrole:AXCloseButton</c> (native subrole).</param>
-internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null);
+/// <param name="OnlyRole">The step applies only to an element of this canonical role (spec <c>only_role</c>).</param>
+/// <param name="OnlyNativeRole">The step applies only to an element of this native role (spec <c>only_native_role</c>).</param>
+internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null)
+{
+    /// <summary>Whether the step's role limits allow it on this element. Backends skip a step that does not apply.</summary>
+    public bool AppliesTo(Role role, string? nativeRole) =>
+        (OnlyRole is null || OnlyRole == role) && (OnlyNativeRole is null || string.Equals(OnlyNativeRole, nativeRole, StringComparison.Ordinal));
+}
 
 /// <summary>Whether an action can bring a window forward or take focus. The permission layer gates <see cref="May"/> and <see cref="Yes"/>.</summary>
 public enum ForegroundEffect

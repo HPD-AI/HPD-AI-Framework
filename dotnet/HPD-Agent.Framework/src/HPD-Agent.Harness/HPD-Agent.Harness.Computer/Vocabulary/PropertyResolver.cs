@@ -47,6 +47,13 @@ public static class PropertyResolver
         return sawEmpty ? Evidence<string>.Known("") : Evidence<string>.Absent("no source answered");
     }
 
+    /// <summary>The same resolution over a synchronous reader (values a backend already holds).</summary>
+    public static Evidence<string> Resolve(AccessibilityPlatform platform, Property property, INativeFacts facts, bool secure, Func<PropertySource, Evidence<string>> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        return ResolveAsync(platform, property, facts, secure, s => ValueTask.FromResult(read(s))).AsTask().GetAwaiter().GetResult();
+    }
+
     /// <summary>Reads several properties; each independently (one Unknown does not spoil the others).</summary>
     public static async ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ResolveAllAsync(
         AccessibilityPlatform platform,

@@ -153,8 +153,8 @@ internal sealed class Generator(string schemaDir, string header)
             var os = AxOs[i];
             b.Append("    public static readonly StateRule[] ").Append(PlatformName[i]).AppendLine(" =\n    [");
             foreach (var (state, v) in states)
+            foreach (var src in v.Get(os) is YamlSequenceNode rows ? rows.Children.OfType<YamlMappingNode>() : v.Get(os) is YamlMappingNode one ? [one] : [])
             {
-                if (v.Get(os) is not YamlMappingNode src) continue;
                 var all = new List<string>(); var any = new List<string>(); var natives = new List<string>(); var hooks = new List<string>();
                 foreach (var (k, val) in src.Entries())
                 {
@@ -354,7 +354,7 @@ internal sealed class Generator(string schemaDir, string header)
                     var kind = SourceKinds.FirstOrDefault(sk => src.Get(sk) is not null) ?? throw new InvalidOperationException($"properties.{k}.{AxOs[i]}: source without a member.");
                     var members = Yaml.Strings(src.Get(kind));
                     var gate = src.Get("gate") is YamlMappingNode gm && gm.Entries().FirstOrDefault() is var ge && ge.Key is not null
-                        ? Cond(ge.Key == "pattern" ? "Pattern" : ge.Key == "interface" ? "Interface" : throw new InvalidOperationException($"properties.{k}: unknown gate '{ge.Key}'."), Scalar(ge.Value))
+                        ? Cond(ge.Key switch { "pattern" => "Pattern", "interface" => "Interface", "native_role" => "NativeRole", _ => throw new InvalidOperationException($"properties.{k}: unknown gate '{ge.Key}'.") }, Scalar(ge.Value))
                         : "null";
                     b.Append("        new(Property.").Append(Pascal(k)).Append(", AccessibilityPlatform.").Append(PlatformName[i])
                      .Append(", PropertySourceKind.").Append(Pascal(kind)).Append(", ").Append(Arr(members)).Append(", ")
@@ -431,7 +431,9 @@ internal sealed class Generator(string schemaDir, string header)
         args.AddRange(s.List("action_name"));
         if (s.Str("value") is { } val) args.Add(val);
         if (s.Str("by") is { } by) args.Add(by);
-        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}{(child is null ? "" : ", " + Q(child))})";
+        var onlyRole = s.Str("only_role") is { } or ? "Role." + Pascal(or) : "null";
+        var onlyNative = s.Str("only_native_role") is { } onr ? Q(onr) : "null";
+        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative})";
     }
 
     private string AtspiNumbers()

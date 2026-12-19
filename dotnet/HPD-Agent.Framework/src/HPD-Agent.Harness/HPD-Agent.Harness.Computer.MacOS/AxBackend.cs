@@ -279,6 +279,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         if (ladder is null || ladder.Steps.Length == 0) return Outcome.Refused(RefusalCode.ActionUnsupported, route);
         var proof = ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None;
         var before = Snapshot(el, el.Facts, proof).Value!;
+        if (Readback.AlreadyDone(request, route, before) is { } done) return done;
 
         foreach (var step in ladder.Steps)
         {
@@ -309,6 +310,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
     /// <summary>The call for one ladder rung, or null when the rung does not apply. Runs AX reads: call through AxCall.</summary>
     private static (string How, Func<AXError> Act)? Rung(AxElement el, ActionStep step, AccessibleActionRequest request)
     {
+        if (!step.AppliesTo(el.Role.Role, el.Facts.NativeRole)) return null;
         var target = el.Facts.Element;
         var targetFacts = el.Facts;
         var on = "";

@@ -337,6 +337,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             return Outcome.Refused(RefusalCode.InputBusy, route, "The window is not responding; nothing was sent.");
 
         var before = Snapshot(el, el.Facts, ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None).Value!;
+        if (Readback.AlreadyDone(request, route, before) is { } done) return done;
         foreach (var step in ladder.Steps)
         {
             var rung = Rung(el, step, request);
@@ -359,6 +360,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         var f = el.Facts;
         var e = el.Element;
         if (step.Child is not null) return null; // a step on a child must never run on the element itself
+        if (!step.AppliesTo(el.Role.Role, f.NativeRole)) return null;
         if (step.Mechanism == "element_call" && step.Target == "SetFocus") return ("SetFocus", e.SetFocus);
         if (step.Mechanism != "pattern" || !f.Has(step.Target)) return null;
 
