@@ -100,4 +100,30 @@ public class ResolverTests
         StateResolver.Resolve(AccessibilityPlatform.Atspi, Role.TextBox, new FakeFacts("PASSWORD_TEXT").With("ENABLED"))
             .Present.Should().Contain(State.Secure);
     }
+
+    // Lessons ledger O9: HeadingLevel is an enum, never a boolean.
+    [Theory]
+    [InlineData("HeadingLevel2", Role.Heading)]
+    [InlineData("HeadingLevel9", Role.Heading)]
+    [InlineData("HeadingLevel_None", Role.Text)]
+    public void Uia_text_is_a_heading_only_for_a_real_heading_level(string level, Role expected)
+    {
+        RoleResolver.Resolve(AccessibilityPlatform.Uia, new FakeFacts("Text").WithValue("HeadingLevel", level)).Role.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Uia_unreadable_heading_level_keeps_text_and_says_so()
+    {
+        var r = RoleResolver.Resolve(AccessibilityPlatform.Uia, new FakeFacts("Text").WithUnknown("HeadingLevel"));
+        r.Role.Should().Be(Role.Text);
+        r.SkippedUnknown.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Uia_heading_level_numbers_decode_from_the_metadata_values()
+    {
+        HPD.Agent.ToolHarness.Computer.Vocabulary.Native.UiaEnums.HeadingLevelName(80050).Should().Be("HeadingLevel_None");
+        HPD.Agent.ToolHarness.Computer.Vocabulary.Native.UiaEnums.HeadingLevelNumber(80053).Should().Be(3);
+        HPD.Agent.ToolHarness.Computer.Vocabulary.Native.UiaEnums.HeadingLevelNumber(80050).Should().BeNull();
+    }
 }

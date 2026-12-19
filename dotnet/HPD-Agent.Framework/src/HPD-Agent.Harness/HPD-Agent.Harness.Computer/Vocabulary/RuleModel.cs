@@ -25,6 +25,12 @@ public enum ConditionKind
     /// <summary>UIA: a property equals Value (Name = property).</summary>
     PropertyEquals,
 
+    /// <summary>
+    /// UIA: an enum-valued property is one of Value (<c>|</c>-separated enum names, e.g.
+    /// <c>HeadingLevel1|...|HeadingLevel9</c>). Backends answer with the metadata enum name of the value.
+    /// </summary>
+    PropertyIn,
+
     /// <summary>AT-SPI: a state bit is set (Name = AtspiStateType name, e.g. <c>EDITABLE</c>).</summary>
     State,
 

@@ -36,6 +36,7 @@ internal sealed class Generator(string schemaDir, string header)
             ["NativeStateRules.g.cs"] = StateRules(states),
             ["NativeActionRoutes.g.cs"] = ActionRoutes(actions),
             ["AtspiNumbers.g.cs"] = AtspiNumbers(),
+            ["UiaEnums.g.cs"] = UiaEnums(roles),
             ["PhysicalVocabulary.g.cs"] = PhysicalVocabulary(keys, modifiers),
             ["NativeKeyCodes.g.cs"] = KeyCodes(keys, modifiers),
             ["InputRoutes.g.cs"] = InputRoutes(routes),
@@ -240,6 +241,50 @@ internal sealed class Generator(string schemaDir, string header)
             }
             b.AppendLine("        _ => null,\n    };\n");
         }
+        b.AppendLine("}");
+        return b.ToString();
+    }
+
+    // UIA enum-valued properties: property name -> pinned snapshot of the enum's names and values.
+    private static readonly (string Property, string File)[] UiaPropertyEnums = [("HeadingLevel", "uia_heading_levels.txt")];
+
+    private List<(string Name, int Value)> UiaEnum(string file) =>
+        File.ReadAllLines(Path.Combine(schemaDir, file)).Where(l => l.Trim().Length > 0)
+            .Select(l => l.Split(' ', 2)).Select(p => (p[0], int.Parse(p[1].Trim(), System.Globalization.CultureInfo.InvariantCulture))).ToList();
+
+    private string UiaEnums(List<(string Key, YamlNode Value)> roles)
+    {
+        // Every property_in value must be a name the metadata declares (lessons ledger O9).
+        foreach (var (role, v) in roles)
+            foreach (var rule in v.Get("uia") is YamlSequenceNode seq ? seq.Children : [])
+                foreach (var cond in rule.Get("when") is YamlSequenceNode w ? w.Children : [])
+                    if (cond.Get("property_in") is YamlMappingNode pin)
+                        foreach (var (prop, values) in pin.Entries())
+                        {
+                            var file = UiaPropertyEnums.FirstOrDefault(e => e.Property == prop).File
+                                ?? throw new InvalidOperationException($"roles.{role}.uia: property_in on '{prop}', which has no pinned enum snapshot.");
+                            var known = UiaEnum(file).Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
+                            foreach (var value in Yaml.Strings(values))
+                                if (!known.Contains(value)) throw new InvalidOperationException($"roles.{role}.uia: '{value}' is not a {prop} value in {file}.");
+                        }
+
+        var b = Begin(NativeNs);
+        b.AppendLine("/// <summary>UIA reports enum-valued properties as numbers; these are the metadata names the rules test.</summary>");
+        b.AppendLine("internal static class UiaEnums\n{");
+        foreach (var (prop, file) in UiaPropertyEnums)
+        {
+            var values = UiaEnum(file);
+            b.Append("    public static string? ").Append(prop).AppendLine("Name(int value) => value switch\n    {");
+            foreach (var (name, value) in values) b.Append("        ").Append(value.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(" => ").Append(Q(name)).AppendLine(",");
+            b.AppendLine("        _ => null,\n    };\n");
+        }
+        // properties.level: HeadingLevelN -> N; HeadingLevel_None -> no level.
+        b.AppendLine("    /// <summary>The heading level (1-9) of a UIA HeadingLevel value, or null for HeadingLevel_None or an unknown value.</summary>");
+        b.AppendLine("    public static int? HeadingLevelNumber(int value) => value switch\n    {");
+        foreach (var (name, value) in UiaEnum("uia_heading_levels.txt"))
+            if (name.StartsWith("HeadingLevel", StringComparison.Ordinal) && int.TryParse(name.AsSpan("HeadingLevel".Length), out var n))
+                b.Append("        ").Append(value.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(" => ").Append(n.ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine(",");
+        b.AppendLine("        _ => null,\n    };");
         b.AppendLine("}");
         return b.ToString();
     }
@@ -481,6 +526,7 @@ internal sealed class Generator(string schemaDir, string header)
                     case "pattern": list.Add(Cond("Pattern", Scalar(v))); break;
                     case "property_true": list.Add(Cond("PropertyTrue", Scalar(v))); break;
                     case "property_equals": list.AddRange(v.Entries().Select(e => Cond("PropertyEquals", e.Key, Scalar(e.Value)))); break;
+                    case "property_in": list.AddRange(v.Entries().Select(e => Cond("PropertyIn", e.Key, string.Join("|", Yaml.Strings(e.Value))))); break;
                     case "state": list.Add(Cond("State", Scalar(v))); break;
                     case "interface": list.Add(Cond("Interface", Scalar(v))); break;
                     case "xml_role": list.Add(Cond("XmlRole", string.Join("|", Yaml.Strings(v)))); break;

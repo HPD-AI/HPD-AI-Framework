@@ -477,7 +477,9 @@ roles:
 
   heading:
     kind: content
-    uia:   [{ control_type: Text, when: [{ property_true: HeadingLevel }], verify: true }]
+    uia:
+      # HeadingLevel is the enum UIA_HEADINGLEVEL_ID, not a boolean: HeadingLevel_None (80050) or HeadingLevel1-9.
+      - { control_type: Text, when: [{ property_in: { HeadingLevel: [HeadingLevel1, HeadingLevel2, HeadingLevel3, HeadingLevel4, HeadingLevel5, HeadingLevel6, HeadingLevel7, HeadingLevel8, HeadingLevel9] } }], verify: true }
     atspi: [{ role: HEADING }]
     ax:    [{ role: AXHeading, verify: true }]
 
@@ -641,7 +643,7 @@ properties:
   bounds:      { uia: { property: BoundingRectangle }, atspi: { method: Component.GetExtents },     ax: { attribute: [AXPosition, AXSize] } }
   placeholder: { uia: null,                            atspi: { method: Accessible.GetAttributes, key: placeholder-text }, ax: { attribute: AXPlaceholderValue } }
   help:        { uia: { property: HelpText },          atspi: { property: Accessible.HelpText },                                  ax: { attribute: AXHelp } }
-  level:       { uia: { property: HeadingLevel },      atspi: { method: Accessible.GetAttributes, key: level }, ax: { attribute: AXDisclosureLevel } }
+  level:       { uia: { property: HeadingLevel, decode: "HeadingLevelN -> N; HeadingLevel_None -> absent" },      atspi: { method: Accessible.GetAttributes, key: level }, ax: { attribute: AXDisclosureLevel } }
   range:       { uia: { pattern: RangeValue },         atspi: { interface: Value },                  ax: { attribute: [AXMinValue, AXMaxValue] } }
   row_count:   { uia: { property: GridRowCount },      atspi: { property: Table.NRows },             ax: { attribute: AXRows, count: true } }
   column_count: { uia: { property: GridColumnCount },  atspi: { property: Table.NColumns },          ax: { attribute: AXColumns, count: true } }
