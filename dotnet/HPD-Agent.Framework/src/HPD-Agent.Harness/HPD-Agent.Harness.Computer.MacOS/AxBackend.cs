@@ -187,8 +187,9 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         var list = ws.Value!;
         bool Titled(CFRef w) => title is null || AxCall.CopyText(w.Ptr, "AXTitle") is { IsKnown: true } t && t.Value == title;
         var pick = index < list.Count && Titled(list[index]) ? list[index] : list.FirstOrDefault(Titled);
+        var seen = pick is null ? string.Join(", ", list.Select(w => AxCall.CopyText(w.Ptr, "AXTitle").ToString())) : "";
         foreach (var w in list) if (!ReferenceEquals(w, pick)) w.Dispose();
-        return pick is not null ? Evidence<CFRef>.Known(pick) : Evidence<CFRef>.Absent("gone");
+        return pick is not null ? Evidence<CFRef>.Known(pick) : Evidence<CFRef>.Absent($"gone (no window titled {title} among {list.Count}: {seen})");
     }
 
     /// <summary>Generated rules, then the spec's hand-written AX hook: offscreen = outside the window's bounds.</summary>

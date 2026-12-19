@@ -250,12 +250,7 @@ public sealed class AxInputBackend : IInputBackend
         return focused.IsKnown;
     }
 
-    private static bool TryPid(WindowId id, out int pid)
-    {
-        pid = 0;
-        var p = id.Value.Split('|');
-        return p.Length == 4 && p[0] == "ax" && int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out pid);
-    }
+    private static bool TryPid(WindowId id, out int pid) => AxBackend.TryDecodeWindow(id, out pid, out _, out _);
 
     public ValueTask DisposeAsync()
     {
