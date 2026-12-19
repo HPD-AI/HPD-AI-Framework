@@ -1041,7 +1041,8 @@ text:
       ax:    [{ parameterized_attribute: AXBoundsForRange }]
     offset_at_point:
       returns: offset
-      uia:   [{ pattern: Text, call: RangeFromPoint }]
+      uia:   [{ pattern: Text, call: RangeFromPoint },
+              { pattern: Text, call: DocumentRange.GetBoundingRectangles, note: "hit-test each character: WinForms TextBox's RangeFromPoint fails with RPC_E_SERVERFAULT (live run)" }]
       atspi: [{ interface: Text, call: GetOffsetAtPoint },
               { interface: Text, call: GetCharacterExtents, note: "hit-test each visible character: GtkEntry answers -1 at a character's own centre (live run)" }]
       ax:    [{ parameterized_attribute: AXRangeForPosition }]

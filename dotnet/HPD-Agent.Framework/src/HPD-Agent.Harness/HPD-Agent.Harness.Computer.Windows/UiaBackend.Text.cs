@@ -14,7 +14,7 @@ public sealed partial class UiaBackend
     /// <summary>Text steps this backend runs; a unit test checks the generated routes against it.</summary>
     internal static readonly HashSet<string> HandledTextMembers = new(StringComparer.Ordinal)
     {
-        "Text.DocumentRange.GetText", "Value.ValueValue", "Text.GetSelection", "Text.FindText", "Text.GetVisibleRanges", "Text.RangeFromPoint",
+        "Text.DocumentRange.GetText", "Value.ValueValue", "Text.GetSelection", "Text.FindText", "Text.GetVisibleRanges", "Text.RangeFromPoint", "Text.DocumentRange.GetBoundingRectangles",
     };
 
     /// <summary>Whether this backend runs a generated text step (the member and its <c>then</c>).</summary>
@@ -77,6 +77,20 @@ public sealed partial class UiaBackend
                 var r = text.RangeFromPoint(new System.Drawing.Point((int)Math.Round(target.X), (int)Math.Round(target.Y)));
                 if (r is null) return Evidence<TextAnswer>.Absent("no text at the point");
                 return Evidence<TextAnswer>.Known(new TextAnswer(Start: Measure(doc, r, TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start)));
+            }
+            case "DocumentRange.GetBoundingRectangles":
+            {
+                // Hit-test character by character from the start (at most 2000): a one-character range at a time.
+                var r = doc.Clone();
+                r.MoveEndpointByRange(TextPatternRangeEndpoint.TextPatternRangeEndpoint_End, r, TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start);
+                for (var i = 0; i < 2000; i++)
+                {
+                    if (r.MoveEndpointByUnit(TextPatternRangeEndpoint.TextPatternRangeEndpoint_End, TextUnit.TextUnit_Character, 1) == 0) break;
+                    if (Rects(r) is { } c && target.X >= c.X && target.X < c.X + c.Width && target.Y >= c.Y && target.Y < c.Y + c.Height)
+                        return Evidence<TextAnswer>.Known(new TextAnswer(Start: Measure(doc, r, TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start)));
+                    r.MoveEndpointByRange(TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start, r, TextPatternRangeEndpoint.TextPatternRangeEndpoint_End);
+                }
+                return Evidence<TextAnswer>.Absent("no character at the point");
             }
             case "FindText" when route.Then is "GetBoundingRectangles" or "ScrollIntoView":
             {
