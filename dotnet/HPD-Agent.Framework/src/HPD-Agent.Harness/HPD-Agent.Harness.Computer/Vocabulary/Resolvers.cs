@@ -63,7 +63,15 @@ public static class RoleResolver
 /// <param name="Present">States with positive native evidence.</param>
 /// <param name="Unknown">States whose evidence could not be read. Neither present nor absent.</param>
 /// <param name="Hooks">States the spec leaves to hand-written code on this platform (e.g. AX offscreen from bounds).</param>
-public sealed record StateResolution(IReadOnlySet<State> Present, IReadOnlySet<State> Unknown, IReadOnlySet<State> Hooks);
+public sealed record StateResolution(IReadOnlySet<State> Present, IReadOnlySet<State> Unknown, IReadOnlySet<State> Hooks)
+{
+    /// <summary>
+    /// Whether a value may be read: false only when <see cref="State.Secure"/> is known absent. A secure
+    /// element, or one whose secure state could not be read, is never read back or echoed (fail-safe).
+    /// Backends decide this here, from the generated <c>secure</c> rules, never from their own native test.
+    /// </summary>
+    public bool MayBeSecure => Present.Contains(State.Secure) || Unknown.Contains(State.Secure);
+}
 
 /// <summary>
 /// Applies the generated native state rules. A state is present only when every

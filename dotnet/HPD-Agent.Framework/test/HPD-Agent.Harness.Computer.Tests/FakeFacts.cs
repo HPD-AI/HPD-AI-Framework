@@ -30,6 +30,9 @@ internal sealed class FakeFacts(string? nativeRole, string? subrole = null, Role
             ConditionKind.PropertyEquals or ConditionKind.AttributeEquals =>
                 Values.TryGetValue(c.Name, out var v) ? Evidence<bool>.Known(string.Equals(v, c.Value, StringComparison.OrdinalIgnoreCase))
                 : UnknownByDefault ? Evidence<bool>.Unknown() : Evidence<bool>.Absent(),
+            ConditionKind.PropertyHasBit =>
+                Values.TryGetValue(c.Name, out var bits) ? Evidence<bool>.Known((long.Parse(bits, System.Globalization.CultureInfo.InvariantCulture) & long.Parse(c.Value!, System.Globalization.CultureInfo.InvariantCulture)) != 0)
+                : UnknownByDefault ? Evidence<bool>.Unknown() : Evidence<bool>.Absent(),
             ConditionKind.PropertyIn =>
                 Values.TryGetValue(c.Name, out var e) ? Evidence<bool>.Known(c.Value!.Split('|').Contains(e, StringComparer.Ordinal))
                 : UnknownByDefault ? Evidence<bool>.Unknown() : Evidence<bool>.Absent(),

@@ -163,6 +163,7 @@ internal sealed class Generator(string schemaDir, string header)
                         case "gate": all.AddRange(Conditions([val])); break;
                         case "property_true": all.Add(Cond("PropertyTrue", Scalar(val))); break;
                         case "property_equals": all.AddRange(val.Entries().Select(e => Cond("PropertyEquals", e.Key, Scalar(e.Value)))); break;
+                        case "property_has_bit": all.AddRange(val.Entries().Select(e => Cond("PropertyHasBit", e.Key, LegacyStateBit(Scalar(e.Value))))); break;
                         case "state": all.AddRange(Yaml.Strings(val).Select(s => Cond("State", s))); break;
                         case "states": all.AddRange(Yaml.Strings(val).Select(s => Cond("State", s))); break;
                         case "not_states": all.AddRange(Yaml.Strings(val).Select(s => Cond("State", s, null, true))); break;
@@ -178,7 +179,12 @@ internal sealed class Generator(string schemaDir, string header)
                 }
                 // `or` offers an alternative to the last attribute test (AX expanded: AXExpanded or AXDisclosing).
                 if (src.Get("or") is not null && all.Count > 0) { any.Insert(0, all[^1]); all.RemoveAt(all.Count - 1); }
-                var appliesTo = v.List("applies_to").Concat(src.List("applies_to")).Select(r => "Role." + Pascal(r));
+                // A row's applies_to narrows the state's (the radio row of checked applies to radio only).
+                var rowRoles = src.List("applies_to");
+                var stateRoles = v.List("applies_to");
+                if (rowRoles.Count > 0 && stateRoles.Count > 0 && rowRoles.Any(r => !stateRoles.Contains(r)))
+                    throw new InvalidOperationException($"states.{state}.{os}: a row's applies_to must be within the state's ({string.Join(", ", stateRoles)}).");
+                var appliesTo = (rowRoles.Count > 0 ? rowRoles : stateRoles).Select(r => "Role." + Pascal(r));
                 b.Append("        new(State.").Append(Pascal(state)).Append(", ").Append(CondArr(all)).Append(", ").Append(CondArr(any)).Append(", ")
                  .Append(Arr(natives)).Append(", [").Append(string.Join(", ", appliesTo)).Append("], ")
                  .Append(hooks.Count > 0 ? Q(string.Join("; ", hooks)) : "null").Append(", ").Append(src.Flag("verify") ? "true" : "false").AppendLine("),");
@@ -307,6 +313,12 @@ internal sealed class Generator(string schemaDir, string header)
 
     // ---------------------------------------------------------------- properties
 
+    /// <summary>The value of an MSAA STATE_SYSTEM_* bit, from the pinned metadata snapshot; unknown names are refused.</summary>
+    private string LegacyStateBit(string name) =>
+        File.ReadAllLines(Path.Combine(schemaDir, "uia_legacy_state_bits.txt")).Select(l => l.Split(' ', 2)).FirstOrDefault(p => p[0] == name) is { } hit
+            ? hit[1].Trim()
+            : throw new InvalidOperationException($"'{name}' is not a STATE_SYSTEM_* bit in uia_legacy_state_bits.txt.");
+
     private static readonly string[] PropertyTypes = ["text", "number", "integer", "rect", "range", "url"];
     private static readonly string[] SourceKinds = ["property", "method", "attribute", "computed", "function"];
 
@@ -385,7 +397,7 @@ internal sealed class Generator(string schemaDir, string header)
                     {
                         case "pattern": uiaPatterns.Add(Scalar(v)); break;
                         case "property_true": uiaProps.Add(Scalar(v)); break;
-                        case "property_equals": case "property_in": foreach (var (pk, _) in v.Entries()) uiaProps.Add(pk); break;
+                        case "property_equals": case "property_in": case "property_has_bit": foreach (var (pk, _) in v.Entries()) uiaProps.Add(pk); break;
                     }
         }
         foreach (var (_, v) in roles)

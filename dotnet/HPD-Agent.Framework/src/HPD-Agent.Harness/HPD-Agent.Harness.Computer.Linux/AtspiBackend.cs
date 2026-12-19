@@ -128,6 +128,10 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
 
     // ---------------------------------------------------------------- properties
 
+    /// <summary>Secure, or not known not to be, through the generated rules (<see cref="StateResolution.MayBeSecure"/>).</summary>
+    private static bool SecureOrUnknown(AtspiNodeFacts f) =>
+        StateResolver.Resolve(AccessibilityPlatform.Atspi, RoleResolver.Resolve(AccessibilityPlatform.Atspi, f).Role, f).MayBeSecure;
+
     private static readonly IReadOnlyDictionary<Property, Evidence<string>> NoProperties = new Dictionary<Property, Evidence<string>>();
 
     /// <summary>Native members this backend reads for a property source; a unit test checks the generated sources against it.</summary>
@@ -147,7 +151,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     }
 
     private ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(AtspiNodeFacts f, IEnumerable<Property> properties, Deadline d, CancellationToken ct) =>
-        PropertyResolver.ResolveAllAsync(AccessibilityPlatform.Atspi, properties, f, secure: f.NativeRole == "PASSWORD_TEXT", async source =>
+        PropertyResolver.ResolveAllAsync(AccessibilityPlatform.Atspi, properties, f, secure: SecureOrUnknown(f), async source =>
         {
             if (source.Members.Any(m => !HandledMembers.Contains(m)))
                 return Evidence<string>.Unknown($"source {string.Join("+", source.Members)} not handled by the AT-SPI backend");
@@ -336,11 +340,12 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
 
     /// <summary>
     /// The element in canonical terms for <see cref="Readback"/>. The text is read only when the
-    /// proof needs it, and never for a secure field (PASSWORD_TEXT).
+    /// proof needs it, and never for an element that is (or may be) secure.
     /// </summary>
     private async Task<Evidence<ElementSnapshot>> SnapshotAsync(AtspiElement el, AtspiNodeFacts f, ReadbackProof proof, Deadline d, CancellationToken ct)
     {
-        var secure = f.NativeRole == "PASSWORD_TEXT";
+        var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, el.Role.Role, f);
+        var secure = states.MayBeSecure;
         var number = f.Implements("Value")
             ? await AtspiCall.Run(new AtspiValue(_a11y, f.Bus, f.Path).GetCurrentValueAsync, d, ct).ConfigureAwait(false)
             : Evidence<double>.Absent("no Value interface");
@@ -351,7 +356,6 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             var count = await AtspiCall.Run(t.GetCharacterCountAsync, d, ct).ConfigureAwait(false);
             text = count.IsKnown ? await AtspiCall.Run(() => t.GetTextAsync(0, count.Value), d, ct).ConfigureAwait(false) : Evidence<string>.Unknown(count.Reason);
         }
-        var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, el.Role.Role, f);
         return Evidence<ElementSnapshot>.Known(new ElementSnapshot(states, text, number, Evidence<string>.Absent("no scroll position on AT-SPI elements"), secure));
     }
 

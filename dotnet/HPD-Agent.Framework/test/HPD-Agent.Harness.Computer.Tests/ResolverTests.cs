@@ -126,4 +126,44 @@ public class ResolverTests
         HPD.Agent.ToolHarness.Computer.Vocabulary.Native.UiaEnums.HeadingLevelNumber(80053).Should().Be(3);
         HPD.Agent.ToolHarness.Computer.Vocabulary.Native.UiaEnums.HeadingLevelNumber(80050).Should().BeNull();
     }
+
+    [Fact]
+    public void The_spec_has_no_hand_written_uia_hooks_left()
+    {
+        HPD.Agent.ToolHarness.Computer.Vocabulary.Native.NativeStateRules.Uia.Where(r => r.Hook is not null).Select(r => r.State).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_selected_radio_is_checked_but_a_selected_checkbox_is_not()
+    {
+        var radio = new FakeFacts("RadioButton").With("SelectionItem", "SelectionItemIsSelected");
+        StateResolver.Resolve(AccessibilityPlatform.Uia, Role.Radio, radio).Present.Should().Contain(State.Checked);
+        var checkbox = new FakeFacts("CheckBox").With("SelectionItem", "SelectionItemIsSelected");
+        StateResolver.Resolve(AccessibilityPlatform.Uia, Role.Checkbox, checkbox).Present.Should().NotContain(State.Checked, "the radio row narrows checked to radio");
+    }
+
+    [Theory]
+    [InlineData(8, State.Pressed)]          // STATE_SYSTEM_PRESSED
+    [InlineData(2048, State.Busy)]          // STATE_SYSTEM_BUSY
+    [InlineData(1073741824, State.HasPopup)] // STATE_SYSTEM_HASPOPUP
+    public void Legacy_state_bits_come_from_the_metadata(int bits, State expected)
+    {
+        var f = new FakeFacts("Button").With("LegacyIAccessible").WithValue("LegacyIAccessibleState", (bits | 1048576).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        StateResolver.Resolve(AccessibilityPlatform.Uia, Role.Button, f).Present.Should().Contain(expected);
+        var none = new FakeFacts("Button").With("LegacyIAccessible").WithValue("LegacyIAccessibleState", "1048576");
+        StateResolver.Resolve(AccessibilityPlatform.Uia, Role.Button, none).Present.Should().NotContain(expected);
+    }
+
+    [Fact]
+    public void Secure_is_fail_safe()
+    {
+        var known = StateResolver.Resolve(AccessibilityPlatform.Uia, Role.TextBox, new FakeFacts("Edit").With("IsPassword"));
+        known.MayBeSecure.Should().BeTrue();
+        var unreadable = StateResolver.Resolve(AccessibilityPlatform.Uia, Role.TextBox, new FakeFacts("Edit").WithUnknown("IsPassword"));
+        unreadable.MayBeSecure.Should().BeTrue("a password flag that could not be read is treated as set");
+        var plain = StateResolver.Resolve(AccessibilityPlatform.Uia, Role.TextBox, new FakeFacts("Edit"));
+        plain.MayBeSecure.Should().BeFalse();
+        StateResolver.Resolve(AccessibilityPlatform.Atspi, Role.TextBox, new FakeFacts("PASSWORD_TEXT")).MayBeSecure.Should().BeTrue();
+        StateResolver.Resolve(AccessibilityPlatform.Ax, Role.TextBox, new FakeFacts("AXTextField", "AXSecureTextField")).MayBeSecure.Should().BeTrue();
+    }
 }

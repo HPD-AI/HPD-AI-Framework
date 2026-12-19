@@ -31,6 +31,9 @@ public enum ConditionKind
     /// </summary>
     PropertyIn,
 
+    /// <summary>UIA: an integer property has a bit set (Name = property, Value = the bit, decimal; e.g. LegacyIAccessibleState and STATE_SYSTEM_PRESSED = 8).</summary>
+    PropertyHasBit,
+
     /// <summary>AT-SPI: a state bit is set (Name = AtspiStateType name, e.g. <c>EDITABLE</c>).</summary>
     State,
 

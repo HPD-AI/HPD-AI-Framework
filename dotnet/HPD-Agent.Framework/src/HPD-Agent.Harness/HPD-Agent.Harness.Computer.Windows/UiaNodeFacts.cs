@@ -157,7 +157,6 @@ internal sealed class UiaNodeFacts : INativeFacts
     public Evidence<string> Name => Prop("Name");
     public Evidence<string> Description => Prop("FullDescription") is { IsKnown: true, Value.Length: > 0 } d ? d : Prop("HelpText");
     public Evidence<string> AutomationId => Prop("AutomationId");
-    public bool IsPassword => Prop("IsPassword") is { IsKnown: true, Value: "true" };
     public IReadOnlyDictionary<string, Evidence<string>> Properties => _props;
 
     public Evidence<string> Prop(string name) => _props.TryGetValue(name, out var e) ? e : Evidence<string>.Unknown("not read by this backend");
@@ -173,6 +172,7 @@ internal sealed class UiaNodeFacts : INativeFacts
         ConditionKind.PropertyTrue => Prop(c.Name).Map(v => v == "true"),
         ConditionKind.PropertyEquals => Prop(c.Name).Map(v => string.Equals(v, c.Value, StringComparison.OrdinalIgnoreCase)),
         ConditionKind.PropertyIn => Prop(c.Name).Map(v => c.Value!.Split('|').Contains(v, StringComparer.Ordinal)),
+        ConditionKind.PropertyHasBit => Prop(c.Name).Map(v => long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && long.TryParse(c.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var bit) && (n & bit) != 0),
         _ => Evidence<bool>.Absent("not a UIA condition"),
     };
 

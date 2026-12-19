@@ -572,8 +572,10 @@ states:
     ax:    { subrole: AXSecureTextField }
   checked:
     applies_to: [checkbox, radio, switch, menuitem]
-    uia:   { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: On }, also: "radio: SelectionItemIsSelected" }
-    atspi: { state: CHECKED, also: "TOGGLE_BUTTON with PRESSED" }
+    uia:
+      - { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: On } }
+      - { gate: { pattern: SelectionItem }, property_true: SelectionItemIsSelected, applies_to: [radio], note: "a radio button reports selection, not toggle state (WinForms live run)" }
+    atspi: { state: CHECKED, note: "TOGGLE_BUTTON reports CHECKED, mapped to pressed (see pressed)" }
     ax:    { attribute_equals: { AXValue: 1 } }
   indeterminate:
     aliases: [mixed]
@@ -583,7 +585,9 @@ states:
     ax:    { attribute_equals: { AXValue: 2 } }
   pressed:
     applies_to: [button]
-    uia:   { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: On }, also: "LegacyIAccessibleState & STATE_SYSTEM_PRESSED" }
+    uia:
+      - { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: On } }
+      - { gate: { pattern: LegacyIAccessible }, property_has_bit: { LegacyIAccessibleState: STATE_SYSTEM_PRESSED } }
     atspi: { any_states: [PRESSED, CHECKED], applies_to_roles: [BUTTON, PUSH_BUTTON_MENU, TOGGLE_BUTTON], note: "GTK 3 toggle buttons set CHECKED, not PRESSED (probe)" }
     ax:    { attribute_equals: { AXValue: 1 }, applies_to_roles: [AXButton, AXCheckBox], note: "an AppKit toggle button is AXCheckBox + AXToggle (live AX run)" }
   selected:
@@ -613,7 +617,7 @@ states:
     atspi: { states: [VISIBLE], not_states: [SHOWING], verify: true, hpd: "seed produces no offscreen on Linux" }
     ax:    { computed: "bounds outside window bounds" }
   busy:
-    uia:   { also: "LegacyIAccessibleState & STATE_SYSTEM_BUSY" }
+    uia:   { gate: { pattern: LegacyIAccessible }, property_has_bit: { LegacyIAccessibleState: STATE_SYSTEM_BUSY } }
     atspi: { state: BUSY }
     ax:    { attribute_equals: { AXElementBusy: true } }
   modal:
@@ -637,7 +641,7 @@ states:
     atspi: { state: MULTISELECTABLE }
     ax:    null
   haspopup:
-    uia:   { also: "LegacyIAccessibleState & STATE_SYSTEM_HASPOPUP" }
+    uia:   { gate: { pattern: LegacyIAccessible }, property_has_bit: { LegacyIAccessibleState: STATE_SYSTEM_HASPOPUP } }
     atspi: { state: HAS_POPUP }
     ax:    { attribute_equals: { AXHasPopup: true }, verify: true }
 

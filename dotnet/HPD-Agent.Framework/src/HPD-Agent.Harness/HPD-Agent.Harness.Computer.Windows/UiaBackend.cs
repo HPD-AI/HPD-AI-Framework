@@ -39,10 +39,6 @@ public sealed class UiaElement : LiveElement
 public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEvents
 {
 
-    // LegacyIAccessibleState bits (oleacc STATE_SYSTEM_*), used by the spec's hand-written hooks.
-    private const int StateSystemPressed = (int)global::Windows.Win32.UI.Controls.COMBOBOXINFO_BUTTON_STATE.STATE_SYSTEM_PRESSED;
-    private const int StateSystemBusy = 0x00000800;
-    private const int StateSystemHasPopup = 0x40000000;
 
     private readonly IUIAutomation2 _automation;
     private readonly IUIAutomationTreeWalker _walker;
@@ -162,32 +158,11 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         return list;
     }
 
-    /// <summary>
-    /// States whose UIA rule carries a hand-written hook. Read from the rules themselves: the
-    /// resolver lists a hook only for rules without conditions, and the checked/pressed rules have
-    /// conditions (first Windows run: radio B was selected but not reported checked).
-    /// </summary>
-    private static readonly HashSet<State> HookedStates = NativeStateRules.Uia.Where(r => r.Hook is not null).Select(r => r.State).ToHashSet();
+    /// <summary>States from the generated UIA rules; the spec has no hand-written UIA hooks.</summary>
+    private static StateResolution States(Role role, UiaNodeFacts f) => StateResolver.Resolve(AccessibilityPlatform.Uia, role, f);
 
-    /// <summary>Generated rules first, then the spec's hand-written hooks for this platform.</summary>
-    private static StateResolution States(Role role, UiaNodeFacts f)
-    {
-        var resolved = StateResolver.Resolve(AccessibilityPlatform.Uia, role, f);
-        var s = resolved with { Hooks = new HashSet<State>(resolved.Hooks.Concat(HookedStates)) };
-        var present = new HashSet<State>(s.Present);
-        // states.checked uia hook: a radio button reports selection, not toggle state.
-        if (role == Role.Radio && s.Hooks.Contains(State.Checked) && f.Is("SelectionItemIsSelected", "true")) present.Add(State.Checked);
-        if (f.Number("LegacyIAccessibleState") is { IsKnown: true } legacy)
-        {
-            var bits = (int)legacy.Value;
-            if (role == Role.Button && s.Hooks.Contains(State.Pressed) && (bits & StateSystemPressed) != 0) present.Add(State.Pressed);
-            if (s.Hooks.Contains(State.Busy) && (bits & StateSystemBusy) != 0) present.Add(State.Busy);
-            if (s.Hooks.Contains(State.HasPopup) && (bits & StateSystemHasPopup) != 0) present.Add(State.HasPopup);
-        }
-        var unknown = new HashSet<State>(s.Unknown);
-        unknown.ExceptWith(present);
-        return new StateResolution(present, unknown, s.Hooks);
-    }
+    /// <summary>Secure, or not known not to be, through the generated rules (<see cref="StateResolution.MayBeSecure"/>).</summary>
+    private static bool SecureOrUnknown(UiaNodeFacts f) => States(RoleResolver.Resolve(AccessibilityPlatform.Uia, f).Role, f).MayBeSecure;
 
     /// <summary>Raw native facts kept for diagnostics and conformance recording. Values of secure fields are never read.</summary>
     private static Dictionary<string, IReadOnlyList<string>> Detail(UiaNodeFacts f)
@@ -229,7 +204,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         s.Kind == PropertySourceKind.Property && (s.Decode is null or "heading_level") && s.Members.All(m => UiaProperties.NotCached.Contains(m) || UiaProperties.Read.Any(r => r.Name == m));
 
     private ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(IUIAutomationElement el, UiaNodeFacts f, IEnumerable<Property> properties, Deadline deadline, CancellationToken ct) =>
-        PropertyResolver.ResolveAllAsync(AccessibilityPlatform.Uia, properties, f, f.IsPassword, async source =>
+        PropertyResolver.ResolveAllAsync(AccessibilityPlatform.Uia, properties, f, SecureOrUnknown(f), async source =>
         {
             if (!Handles(source)) return Evidence<string>.Unknown($"source {string.Join("+", source.Members)} not handled by the UIA backend");
             var member = source.Members[0];
@@ -451,7 +426,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             {
                 var facts = await UiaCall.Run(() => UiaNodeFacts.FromCache(el.Element.BuildUpdatedCache(_cache), null), deadline, c).ConfigureAwait(false);
                 if (!facts.IsKnown) return facts.IsAbsent ? Evidence<ElementSnapshot>.Absent(facts.Reason) : Evidence<ElementSnapshot>.Unknown(facts.Reason);
-                return proof == ReadbackProof.ValueEquals && !facts.Value!.IsPassword && facts.Value.Has("Value")
+                return proof == ReadbackProof.ValueEquals && !SecureOrUnknown(facts.Value!) && facts.Value!.Has("Value")
                     ? await SnapshotWithValueAsync(el, facts.Value, deadline, c).ConfigureAwait(false)
                     : Snapshot(el, facts.Value!, proof);
             },
@@ -476,7 +451,8 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             : Evidence<string>.Absent("no Scroll pattern");
         var number = f.Has("RangeValue") ? f.Number("RangeValueValue") : Evidence<double>.Absent("no RangeValue pattern");
         var text = proof == ReadbackProof.ValueEquals ? Evidence<string>.Unknown("not read") : Evidence<string>.Absent("not needed");
-        return Evidence<ElementSnapshot>.Known(new ElementSnapshot(States(el.Role.Role, f), text, number, scroll, f.IsPassword));
+        var states = States(el.Role.Role, f);
+        return Evidence<ElementSnapshot>.Known(new ElementSnapshot(states, text, number, scroll, states.MayBeSecure));
     }
 
     private async Task<Evidence<ElementSnapshot>> SnapshotWithValueAsync(UiaElement el, UiaNodeFacts f, Deadline d, CancellationToken ct)

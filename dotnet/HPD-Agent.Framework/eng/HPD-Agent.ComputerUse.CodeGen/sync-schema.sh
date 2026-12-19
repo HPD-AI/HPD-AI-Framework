@@ -8,7 +8,7 @@ SRC="${1:?path to the vocabulary folder in HPD-Agent-InternalDocs}"
 DEST="$(cd "$(dirname "$0")" && pwd)/Schema"
 mkdir -p "$DEST"
 cp "$SRC/accessibility-vocabulary.yaml" "$SRC/physical-vocabulary.yaml" "$DEST/"
-cp "$SRC/os-constants/atspi_role_numbers.txt" "$SRC/os-constants/atspi_state_numbers.txt" "$SRC/os-constants/uia_heading_levels.txt" "$DEST/"
+cp "$SRC/os-constants/atspi_role_numbers.txt" "$SRC/os-constants/atspi_state_numbers.txt" "$SRC/os-constants/uia_heading_levels.txt" "$SRC/os-constants/uia_legacy_state_bits.txt" "$DEST/"
 for f in win32_virtual_keys x11_keysyms linux_evdev_codes macos_virtual_keys; do cp "$SRC/os-constants/physical/$f.txt" "$DEST/"; done
 COMMIT=$(git -C "$SRC" rev-parse HEAD 2>/dev/null || echo unknown)
 {
