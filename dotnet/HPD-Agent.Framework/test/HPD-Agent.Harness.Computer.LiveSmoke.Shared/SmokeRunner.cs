@@ -278,8 +278,13 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
             var again = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows
                 .Where(w => w.ProcessId == fixture.Id).OrderByDescending(w => w.Title.Value == FixtureSpec.WindowTitle).FirstOrDefault();
             _tree = await backend.ReadTreeAsync(again?.Id ?? _tree.Window, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
-            if (_tree.Nodes.Count == 0) Console.WriteLine($"         (observed again: {(again is null ? "no window" : again.Id.Value)}; {_tree.IncompleteReason})");
             node = Find(name);
+            if (node is null)
+            {
+                var all = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows.Where(w => w.ProcessId == fixture.Id);
+                Console.WriteLine($"         (observed again: windows {string.Join("; ", all.Select(w => $"{w.Id.Value} title {w.Title} bounds {w.Bounds}"))}; " +
+                    $"tree of {again?.Id.Value}: {_tree.Nodes.Count} nodes, root {(_tree.Nodes.Count > 0 ? $"{_tree.Nodes[0].NativeRole} {_tree.Nodes[0].Name}" : _tree.IncompleteReason)})");
+            }
             if (node is null) return Outcome.Refused(RefusalCode.StaleElement, "find", $"{name} not observed after observing again");
             live = await backend.ResolveAsync(node.Identity, Deadline.After(TimeSpan.FromSeconds(5)));
         }
