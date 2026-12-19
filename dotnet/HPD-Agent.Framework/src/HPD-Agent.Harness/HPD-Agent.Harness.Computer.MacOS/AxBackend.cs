@@ -1,0 +1,468 @@
+using System.Globalization;
+using System.Runtime.Versioning;
+using HPD.Agent.ToolHarness.Computer.MacOS.Native;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
+
+namespace HPD.Agent.ToolHarness.Computer.MacOS;
+
+/// <summary>An AX element resolved live, immediately before acting on it.</summary>
+[SupportedOSPlatform("macos")]
+public sealed class AxElement : LiveElement
+{
+    internal AxElement(ElementIdentity identity, AxNodeFacts facts, RoleResolution role, CFRef window, Evidence<Rect> windowBounds) : base(identity)
+    {
+        Facts = facts;
+        Role = role;
+        Window = window;
+        WindowBounds = windowBounds;
+    }
+
+    internal AxNodeFacts Facts { get; }
+    internal CFRef Window { get; }
+    internal Evidence<Rect> WindowBounds { get; }
+    public RoleResolution Role { get; }
+}
+
+/// <summary>
+/// The macOS Accessibility (AX) backend. Roles and states come from the generated vocabulary
+/// through <see cref="RoleResolver"/> and <see cref="StateResolver"/>; actions follow the generated
+/// AX route ladders (child steps included) and are verified by the shared <see cref="Readback"/>;
+/// properties come through <see cref="PropertyResolver"/>; events through AXObserver. Every call is
+/// bounded by the caller's <see cref="Deadline"/> and by a per-application AX messaging timeout.
+/// </summary>
+[SupportedOSPlatform("macos")]
+public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEvents
+{
+    private AxBackend() { }
+
+    public AccessibilityPlatform Platform => AccessibilityPlatform.Ax;
+
+    public BackendCapabilities Capabilities { get; } = new(
+        NativeActionRoutes.All.Where(r => r.Platform == AccessibilityPlatform.Ax && r.Steps.Length > 0).Select(r => r.Action)
+            .Concat([AccessibleAction.Check, AccessibleAction.Uncheck]).ToHashSet(),
+        new HashSet<string> { "read back after every action", "process generation checked before every action", "AX messaging timeout 2 s" });
+
+    /// <summary>
+    /// Opens the backend. AX answers nothing without the Accessibility (TCC) permission, so a process
+    /// without it is refused here, with the reason, instead of reading empty trees later.
+    /// </summary>
+    public static AxBackend Connect()
+    {
+        if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException("The AX backend needs macOS.");
+        if (AX.AXIsProcessTrusted() == 0)
+            throw new InvalidOperationException($"{RefusalInfo.Token(RefusalCode.PermissionMissing)}: this process has no Accessibility permission (System Settings > Privacy & Security > Accessibility).");
+        return new AxBackend();
+    }
+
+    private static CFRef App(int pid)
+    {
+        var app = CFRef.Own(AX.AXUIElementCreateApplication(pid));
+        AX.AXUIElementSetMessagingTimeout(app.Ptr, AxCall.MessagingTimeoutSeconds);
+        return app;
+    }
+
+    // ---------------------------------------------------------------- windows
+
+    /// <summary>Process ids that own an on-screen window in the normal layer (CGWindowList).</summary>
+    private static List<int> WindowOwners()
+    {
+        var pids = new List<int>();
+        var info = CG.CGWindowListCopyWindowInfo(CG.OnScreenOnly | CG.ExcludeDesktopElements, 0);
+        if (info == 0) return pids;
+        try
+        {
+            var n = CF.CFArrayGetCount(info);
+            for (nint i = 0; i < n; i++)
+            {
+                var dict = CF.CFArrayGetValueAtIndex(info, i);
+                var layer = AxCall.Render(CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowLayer")));
+                if (!layer.IsKnown || layer.Value != "0") continue;
+                var owner = AxCall.Render(CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowOwnerPID")));
+                if (owner.IsKnown && int.TryParse(owner.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var pid) && !pids.Contains(pid)) pids.Add(pid);
+            }
+        }
+        finally { CF.CFRelease(info); }
+        return pids;
+    }
+
+    private static Evidence<List<CFRef>> Windows(CFRef app)
+    {
+        var v = AxCall.Copy(app.Ptr, "AXWindows");
+        if (!v.IsKnown) return v.IsAbsent ? Evidence<List<CFRef>>.Known([]) : Evidence<List<CFRef>>.Unknown(v.Reason);
+        using var arr = v.Value!;
+        var list = new List<CFRef>();
+        var n = CF.CFArrayGetCount(arr.Ptr);
+        for (nint i = 0; i < n; i++) list.Add(CFRef.Retain(CF.CFArrayGetValueAtIndex(arr.Ptr, i)));
+        return Evidence<List<CFRef>>.Known(list);
+    }
+
+    public async ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        var owners = await AxCall.Run(() => Evidence<List<int>>.Known(WindowOwners()), deadline, cancellationToken).ConfigureAwait(false);
+        if (!owners.IsKnown) return new WindowInventory([], false, [$"window server: {owners}"]);
+        var windows = new List<WindowInfo>();
+        var issues = new List<string>();
+        foreach (var pid in owners.Value!)
+        {
+            var read = await AxCall.Run(() =>
+            {
+                using var app = App(pid);
+                var ws = Windows(app);
+                if (!ws.IsKnown) return Evidence<List<AxNodeFacts>>.Unknown(ws.Reason);
+                return Evidence<List<AxNodeFacts>>.Known(ws.Value!.Select(w => AxNodeFacts.Read(w, null)).ToList());
+            }, deadline, cancellationToken).ConfigureAwait(false);
+            if (!read.IsKnown) { issues.Add($"pid {pid.ToString(CultureInfo.InvariantCulture)}: {read}"); continue; }
+            var start = LibC.ProcessStart(pid);
+            for (var i = 0; i < read.Value!.Count; i++)
+            {
+                var f = read.Value[i];
+                windows.Add(new WindowInfo(EncodeWindow(pid, start, i), pid, f.Name, f.Bounds, f.Attr("AXMain").Map(v => v == "true")));
+            }
+        }
+        return new WindowInventory(windows, issues.Count == 0, issues);
+    }
+
+    // ---------------------------------------------------------------- tree
+
+    public async ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (!TryDecodeWindow(window, out var pid, out var start, out var index)) return new ObservedTree(window, [], false, "not an AX window id");
+        if (LibC.ProcessStart(pid) != start) return new ObservedTree(window, [], false, "the window's process exited or was restarted");
+        var root = await AxCall.Run(() => WindowElement(pid, index), deadline, cancellationToken).ConfigureAwait(false);
+        if (!root.IsKnown) return new ObservedTree(window, [], false, $"window: {root}");
+
+        var nodes = new List<ObservedNode>();
+        string? incomplete = null;
+        Evidence<Rect> windowBounds = Evidence<Rect>.Unknown("not read");
+        var stack = new Stack<(CFRef El, int? Parent, int Depth, Role? ParentRole, string Index)>();
+        stack.Push((root.Value!, null, 0, null, "0"));
+        while (stack.Count > 0)
+        {
+            if (nodes.Count >= query.MaxNodes) { incomplete = "max_nodes"; break; }
+            if (deadline.Expired) { incomplete = "deadline"; break; }
+            var (el, parent, depth, parentRole, ix) = stack.Pop();
+            var read = await AxCall.Run(() =>
+            {
+                var f = AxNodeFacts.Read(el, parentRole);
+                return Evidence<(AxNodeFacts, Evidence<List<CFRef>>)>.Known((f, AxNodeFacts.Children(el.Ptr)));
+            }, deadline, cancellationToken).ConfigureAwait(false);
+            if (!read.IsKnown) { incomplete ??= $"element unreadable ({read})"; continue; }
+            var (facts, kids) = read.Value;
+            if (depth == 0) windowBounds = facts.Bounds;
+            var role = RoleResolver.Resolve(AccessibilityPlatform.Ax, facts);
+            var me = nodes.Count;
+            var props = query.Properties is { Count: > 0 } wanted
+                ? await ReadPropertiesAsync(facts, wanted, deadline, cancellationToken).ConfigureAwait(false)
+                : NoProperties;
+            nodes.Add(new ObservedNode(me, parent, depth, role, States(role.Role, facts, windowBounds), facts.Name, facts.Description, facts.Bounds,
+                Identity(window, facts, ix), facts.NativeRole, facts.NativeSubrole, Detail(facts), props));
+
+            if (!kids.IsKnown) { incomplete ??= $"children unreadable ({kids})"; continue; }
+            var children = kids.Value!;
+            if (children.Count == 0) continue;
+            if (depth + 1 > query.MaxDepth) { incomplete ??= "max_depth"; continue; }
+            if (children.Count > query.MaxManagedChildren)
+            {
+                incomplete ??= $"more than {query.MaxManagedChildren} children ({children.Count})";
+                children = children.GetRange(0, query.MaxManagedChildren);
+            }
+            for (var i = children.Count - 1; i >= 0; i--)
+                stack.Push((children[i], me, depth + 1, role.Role, $"{ix}.{i.ToString(CultureInfo.InvariantCulture)}"));
+        }
+        return new ObservedTree(window, nodes, incomplete is null, incomplete);
+    }
+
+    private static Evidence<CFRef> WindowElement(int pid, int index)
+    {
+        using var app = App(pid);
+        var ws = Windows(app);
+        if (!ws.IsKnown) return Evidence<CFRef>.Unknown(ws.Reason);
+        return index < ws.Value!.Count ? Evidence<CFRef>.Known(ws.Value[index]) : Evidence<CFRef>.Absent("gone");
+    }
+
+    /// <summary>Generated rules, then the spec's hand-written AX hook: offscreen = outside the window's bounds.</summary>
+    private static StateResolution States(Role role, AxNodeFacts f, Evidence<Rect> window)
+    {
+        var s = StateResolver.Resolve(AccessibilityPlatform.Ax, role, f);
+        if (!s.Hooks.Contains(State.Offscreen)) return s;
+        var present = new HashSet<State>(s.Present);
+        var unknown = new HashSet<State>(s.Unknown);
+        if (f.Bounds.IsKnown && window.IsKnown)
+        {
+            var b = f.Bounds.Value;
+            var w = window.Value;
+            if (b.X + b.Width <= w.X || b.Y + b.Height <= w.Y || b.X >= w.X + w.Width || b.Y >= w.Y + w.Height) present.Add(State.Offscreen);
+        }
+        else if (f.Bounds.IsUnknown || window.IsUnknown) unknown.Add(State.Offscreen);
+        unknown.ExceptWith(present);
+        return new StateResolution(present, unknown, s.Hooks);
+    }
+
+    private static Dictionary<string, IReadOnlyList<string>> Detail(AxNodeFacts f)
+    {
+        var d = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+        {
+            ["actions"] = f.Actions.IsKnown ? f.Actions.Value! : [],
+        };
+        foreach (var (name, e) in f.Values.OrderBy(p => p.Key, StringComparer.Ordinal))
+            d["attribute." + name] = [e.IsKnown ? "known" : e.IsAbsent ? "absent" : "unknown", e.Value ?? e.Reason ?? ""];
+        return d;
+    }
+
+    private static ElementIdentity Identity(WindowId window, AxNodeFacts f, string index)
+    {
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal) { ["index_path"] = index };
+        if (f.NativeRole is { } r) fields["role"] = r;
+        if (f.Name is { IsKnown: true, Value.Length: > 0 } n) fields["name"] = n.Value!;
+        if (f.Identifier is { IsKnown: true, Value.Length: > 0 } id) fields["ax_identifier"] = id.Value!;
+        return new ElementIdentity(window, "", fields);
+    }
+
+    // ---------------------------------------------------------------- resolve
+
+    public async ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (!TryDecodeWindow(identity.Window, out var pid, out var start, out var index)) return Evidence<LiveElement>.Absent("not an AX window id");
+        if (LibC.ProcessStart(pid) != start) return Evidence<LiveElement>.Absent("stale: the window's process exited or was restarted");
+        if (!identity.Fields.TryGetValue("index_path", out var path)) return Evidence<LiveElement>.Absent("no index path");
+        var found = await AxCall.Run(() =>
+        {
+            var w = WindowElement(pid, index);
+            if (!w.IsKnown) return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Absent(w.Reason);
+            var windowBounds = AxNodeFacts.Read(w.Value!, null).Bounds;
+            var el = w.Value!;
+            foreach (var part in path.Split('.').Skip(1))
+            {
+                var kids = AxNodeFacts.Children(el.Ptr);
+                var i = int.Parse(part, CultureInfo.InvariantCulture);
+                if (!kids.IsKnown) return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Unknown(kids.Reason);
+                if (i >= kids.Value!.Count) return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Absent("gone");
+                el = kids.Value[i];
+            }
+            return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Known((AxNodeFacts.Read(el, null), w.Value!, windowBounds));
+        }, deadline, cancellationToken).ConfigureAwait(false);
+        if (found.IsAbsent) return Evidence<LiveElement>.Absent("stale: the element is gone");
+        if (!found.IsKnown) return Evidence<LiveElement>.Unknown(found.Reason);
+        var (f, window, bounds) = found.Value;
+        if (f.NativeRole is null) return Evidence<LiveElement>.Absent("stale: the element is gone");
+        if (identity.Fields.TryGetValue("role", out var role) && role != f.NativeRole)
+            return Evidence<LiveElement>.Absent($"stale: role changed from {role} to {f.NativeRole}");
+        // Names are stable labels for controls; values never identify an element (lessons ledger E3).
+        if (identity.Fields.TryGetValue("name", out var name) && f.Name.IsKnown && name != f.Name.Value)
+            return Evidence<LiveElement>.Absent("stale: name changed");
+        if (identity.Fields.TryGetValue("ax_identifier", out var id) && f.Identifier.IsKnown && id != f.Identifier.Value)
+            return Evidence<LiveElement>.Absent("stale: identifier changed");
+        return Evidence<LiveElement>.Known(new AxElement(identity, f, RoleResolver.Resolve(AccessibilityPlatform.Ax, f), window, bounds));
+    }
+
+    // ---------------------------------------------------------------- actions
+
+    public async ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (element is not AxElement el) throw new ArgumentException("Not an AX element.", nameof(element));
+        var route = $"ax.{AccessibleActionInfo.Token(request.Action)}";
+
+        if (request.Action is AccessibleAction.Check or AccessibleAction.Uncheck)
+        {
+            // Composite: read, act only if needed, verify (spec actions.check).
+            var want = request.Action == AccessibleAction.Check;
+            if (Readback.IsOn(States(el.Role.Role, el.Facts, el.WindowBounds), Readback.OnStates) is { } now && now == want)
+                return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new("state_readback", want ? "already checked" : "already unchecked")]);
+            if (el.Role.Role == Role.Radio && !want)
+                return Outcome.Refused(RefusalCode.ActionUnsupported, route, "A radio button is unchecked by checking another one.");
+            var toggled = await PerformAsync(el, new AccessibleActionRequest(AccessibleAction.Toggle), deadline, cancellationToken).ConfigureAwait(false);
+            return toggled with { Route = route + "/" + toggled.Route };
+        }
+
+        var ladder = NativeActionRoutes.All.FirstOrDefault(r => r.Action == request.Action && r.Platform == AccessibilityPlatform.Ax);
+        if (ladder is null || ladder.Steps.Length == 0) return Outcome.Refused(RefusalCode.ActionUnsupported, route);
+        var proof = ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None;
+        var before = Snapshot(el, el.Facts, proof).Value!;
+
+        foreach (var step in ladder.Steps)
+        {
+            var rung = await AxCall.Run(() => Evidence<(string, Func<AXError>)?>.Known(Rung(el, step, request)), deadline, cancellationToken).ConfigureAwait(false);
+            if (!rung.IsKnown || rung.Value is null) continue; // this rung does not apply to this element
+            var (how, act) = rung.Value.Value;
+            var stepRoute = $"{route}:{how}";
+            var result = await AxCall.Run(() => Evidence<AXError>.Known(act()), deadline, cancellationToken).ConfigureAwait(false);
+            if (!result.IsKnown)
+                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: $"The call did not complete ({result.Reason}); read the element before retrying.");
+            switch (result.Value)
+            {
+                case AXError.Success:
+                    break;
+                case AXError.ActionUnsupported or AXError.AttributeUnsupported or AXError.IllegalArgument or AXError.NotImplemented:
+                    return Outcome.Refused(RefusalCode.ActionUnsupported, stepRoute, $"The app refused the call ({result.Value}); nothing changed.");
+                default:
+                    return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: $"The call returned {result.Value}; read the element before retrying.");
+            }
+            return await Readback.VerifyAsync(request, stepRoute, before,
+                async c => await AxCall.Run(() => Snapshot(el, AxNodeFacts.Read(el.Facts.Element, el.Facts.ParentRole), proof), deadline, c).ConfigureAwait(false),
+                async c => await AxCall.Run(() => WindowGone(el), deadline, c).ConfigureAwait(false),
+                deadline, cancellationToken).ConfigureAwait(false);
+        }
+        return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No AX route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}.");
+    }
+
+    /// <summary>The call for one ladder rung, or null when the rung does not apply. Runs AX reads: call through AxCall.</summary>
+    private static (string How, Func<AXError> Act)? Rung(AxElement el, ActionStep step, AccessibleActionRequest request)
+    {
+        var target = el.Facts.Element;
+        var targetFacts = el.Facts;
+        var on = "";
+        if (step.Child is { } child)
+        {
+            // { child_subrole: AXCloseButton, action: AXPress }: act on the child, never on the element itself.
+            var found = FindChild(el.Facts.Element.Ptr, child);
+            if (found is null) return null;
+            (target, targetFacts) = found.Value;
+            on = $"{child}.";
+        }
+
+        switch (step.Mechanism)
+        {
+            case "action" when targetFacts.HasAction(step.Target):
+                return ($"{on}{step.Target}", () => AX.AXUIElementPerformAction(target.Ptr, CF.Str(step.Target)));
+            case "set_attribute" when AxCall.Settable(target.Ptr, step.Target) is { IsKnown: true, Value: true }:
+            {
+                var arg = step.Arguments.FirstOrDefault();
+                var value = arg switch
+                {
+                    "true" => CFRef.Retain(CF.True),
+                    "false" => CFRef.Retain(CF.False),
+                    "$value" or "$position" when request.Value is { } v => ValueFor(targetFacts, step.Target, v),
+                    _ => null,
+                };
+                if (value is null) return null;
+                return ($"{on}{step.Target}={arg}", () => { using (value) return AX.AXUIElementSetAttributeValue(target.Ptr, CF.Str(step.Target), value.Ptr); });
+            }
+            case "parent_set_attribute":
+            {
+                var parent = AxCall.Copy(el.Facts.Element.Ptr, "AXParent");
+                if (!parent.IsKnown) return null;
+                var p = parent.Value!;
+                if (AxCall.Settable(p.Ptr, step.Target) is not { IsKnown: true, Value: true }) { p.Dispose(); return null; }
+                return ($"Parent.{step.Target}", () =>
+                {
+                    using (p)
+                    using (var list = CFRef.Own(CF.CreateArray(el.Facts.Element.Ptr)))
+                        return AX.AXUIElementSetAttributeValue(p.Ptr, CF.Str(step.Target), list.Ptr);
+                });
+            }
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>A CF value for an attribute: a number when the attribute holds one and the text parses, else a string.</summary>
+    private static CFRef? ValueFor(AxNodeFacts f, string attribute, string text)
+    {
+        var numeric = f.Attr(attribute) is { IsKnown: true } current && double.TryParse(current.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+        if (numeric) return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? CFRef.Own(CF.CreateNumber(d)) : null;
+        return CFRef.Own(CF.CreateString(text));
+    }
+
+    /// <summary>The first child matching <c>subrole:X</c> (native subrole) or <c>role:x</c> (canonical role).</summary>
+    private static (CFRef, AxNodeFacts)? FindChild(nint element, string child)
+    {
+        var kids = AxNodeFacts.Children(element);
+        if (!kids.IsKnown) return null;
+        var colon = child.IndexOf(':', StringComparison.Ordinal);
+        var (kind, want) = (child[..colon], child[(colon + 1)..]);
+        foreach (var k in kids.Value!)
+        {
+            var f = AxNodeFacts.Read(k, null);
+            var match = kind == "subrole"
+                ? f.NativeSubrole == want
+                : RoleInfo.TryParse(want, out var r) && RoleResolver.Resolve(AccessibilityPlatform.Ax, f).Role == r;
+            if (match) return (k, f);
+        }
+        return null;
+    }
+
+    /// <summary>The element in canonical terms for <see cref="Readback"/>. The value of a secure field is never read.</summary>
+    private static Evidence<ElementSnapshot> Snapshot(AxElement el, AxNodeFacts f, ReadbackProof proof)
+    {
+        if (f.NativeRole is null) return Evidence<ElementSnapshot>.Absent("gone");
+        var value = f.Attr("AXValue");
+        var number = f.Number("AXValue");
+        var text = proof == ReadbackProof.ValueEquals && !f.Secure && value.IsKnown ? value : Evidence<string>.Unknown("not read");
+        return Evidence<ElementSnapshot>.Known(new ElementSnapshot(States(el.Role.Role, f, el.WindowBounds), text, number,
+            Evidence<string>.Absent("no scroll position on the element"), f.Secure));
+    }
+
+    private static Evidence<bool> WindowGone(AxElement el)
+    {
+        var pid = AxCall.Copy(el.Window.Ptr, "AXRole"); // any read: an invalid element answers "gone"
+        if (pid.IsAbsent && pid.Reason == "gone") return Evidence<bool>.Known(true);
+        if (!TryDecodeWindow(el.Identity.Window, out var p, out _, out _)) return Evidence<bool>.Unknown("not an AX window id");
+        using var app = App(p);
+        var ws = Windows(app);
+        if (!ws.IsKnown) return Evidence<bool>.Unknown(ws.Reason);
+        var still = ws.Value!.Any(w => CF.CFEqual(w.Ptr, el.Window.Ptr) != 0);
+        foreach (var w in ws.Value!) w.Dispose();
+        return Evidence<bool>.Known(!still);
+    }
+
+    // ---------------------------------------------------------------- properties
+
+    private static readonly IReadOnlyDictionary<Property, Evidence<string>> NoProperties = new Dictionary<Property, Evidence<string>>();
+
+    public async ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (element is not AxElement el) throw new ArgumentException("Not an AX element.", nameof(element));
+        var fresh = await AxCall.Run(() => Evidence<AxNodeFacts>.Known(AxNodeFacts.Read(el.Facts.Element, el.Facts.ParentRole)), deadline, cancellationToken).ConfigureAwait(false);
+        if (!fresh.IsKnown || fresh.Value!.NativeRole is null)
+            return properties.Distinct().ToDictionary(p => p, _ => fresh.IsKnown ? Evidence<string>.Absent("gone") : Evidence<string>.Unknown(fresh.Reason));
+        return await ReadPropertiesAsync(fresh.Value!, properties, deadline, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Property source kinds this backend reads; a unit test checks the generated sources against it.</summary>
+    internal static bool Handles(PropertySource s) =>
+        s.Kind == PropertySourceKind.Attribute || (s.Kind == PropertySourceKind.Function && s.Members[0] == "AXUIElementGetPid");
+
+    private static ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(AxNodeFacts f, IEnumerable<Property> properties, Deadline deadline, CancellationToken ct) =>
+        PropertyResolver.ResolveAllAsync(AccessibilityPlatform.Ax, properties, f, f.Secure, source => new ValueTask<Evidence<string>>(
+            AxCall.Run(() => ReadSource(f, source), deadline, ct)));
+
+    private static unsafe Evidence<string> ReadSource(AxNodeFacts f, PropertySource source)
+    {
+        if (!Handles(source)) return Evidence<string>.Unknown($"source {string.Join("+", source.Members)} not handled by the AX backend");
+        var el = f.Element.Ptr;
+        if (source.Kind == PropertySourceKind.Function)
+        {
+            int pid;
+            var e = AX.AXUIElementGetPid(el, &pid);
+            return e == AXError.Success ? Evidence<string>.Known(PropertyFormat.Integer(pid)) : AxCall.Classify<string>(e);
+        }
+        if (source.Count) return AxCall.Count(el, source.Members[0]).Map(n => PropertyFormat.Integer(n));
+        if (source.Members.Count == 2)
+        {
+            if (source.Members[0] == "AXPosition") return f.Bounds.Map(PropertyFormat.Rect);
+            var lo = double.TryParse(AxCall.CopyText(el, source.Members[0]).Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var a);
+            var hi = double.TryParse(AxCall.CopyText(el, source.Members[1]).Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var b);
+            return lo && hi ? Evidence<string>.Known(PropertyFormat.Range(a, b)) : Evidence<string>.Unknown("range unreadable");
+        }
+        var member = source.Members[0];
+        return f.Values.TryGetValue(member, out var cached) ? cached : AxCall.CopyText(el, member);
+    }
+
+    // ---------------------------------------------------------------- identity helpers
+
+    private static WindowId EncodeWindow(int pid, long start, int index) =>
+        new(string.Join('|', "ax", pid.ToString(CultureInfo.InvariantCulture), start.ToString(CultureInfo.InvariantCulture), index.ToString(CultureInfo.InvariantCulture)));
+
+    private static bool TryDecodeWindow(WindowId id, out int pid, out long start, out int index)
+    {
+        pid = 0; start = 0; index = 0;
+        var p = id.Value.Split('|');
+        return p.Length == 4 && p[0] == "ax"
+            && int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out pid)
+            && long.TryParse(p[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out start)
+            && int.TryParse(p[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out index);
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}

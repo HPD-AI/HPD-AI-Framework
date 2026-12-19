@@ -6,7 +6,8 @@ name: Computer harness conformance
 #   vocabulary, ax-headers, probe-*  copied from ewoofcoding/hpd-agent-tester
 #                      (computer-harness-conformance.yml); they check out that repository
 #                      and run only when the workflow is started by hand (macOS minutes cost 10x).
-#                      A push whose commit message contains [macos-probe] runs probe-macos alone.
+#   framework-macos    AX backend live smoke (JIT and Native AOT) on the AppKit fixture
+#                      A push whose commit message contains [macos] runs the macOS jobs alone.
 #
 # Runs by hand (workflow_dispatch). The push trigger is limited to the computer harness
 # development branch, because workflow_dispatch cannot start a workflow until its file is
@@ -32,7 +33,7 @@ env:
 jobs:
   framework-linux:
     name: Framework (Linux, AT-SPI backend, GTK fixture)
-    if: "!contains(github.event.head_commit.message, '[macos-probe]')"
+    if: "!contains(github.event.head_commit.message, '[macos]')"
     runs-on: ubuntu-24.04
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
     steps:
@@ -66,7 +67,7 @@ jobs:
 
   framework-windows:
     name: Framework (Windows, UIA backend, WinForms fixture)
-    if: "!contains(github.event.head_commit.message, '[macos-probe]')"
+    if: "!contains(github.event.head_commit.message, '[macos]')"
     runs-on: windows-latest
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
     steps:
@@ -91,6 +92,39 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: uia-dump, path: "${{ runner.temp }}/uia-dump.json", if-no-files-found: ignore }
+
+  framework-macos:
+    name: Framework (macOS, AX backend, AppKit fixture)
+    # Only by hand or for a push whose commit message contains [macos] (macOS minutes cost 10x).
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')
+    runs-on: macos-latest
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
+    env:
+      SMOKE: test/HPD-Agent.Harness.Computer.MacOS.LiveSmoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build the fixture
+        run: swiftc "$SMOKE/fixtures/ax_fixture.swift" -o "$RUNNER_TEMP/hpd-ax-fixture"
+      - name: Live smoke (JIT)
+        run: |
+          dotnet build "$SMOKE" -c Release
+          BIN="$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke"
+          "$SMOKE/macos-grant-accessibility.sh" "$BIN"
+          "$BIN" --fixture "$RUNNER_TEMP/hpd-ax-fixture" --record "$RUNNER_TEMP/ax-dump.json"
+      - name: Live smoke (Native AOT)
+        if: always()
+        run: |
+          dotnet publish "$SMOKE" -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/smoke-aot"
+          "$SMOKE/macos-grant-accessibility.sh" "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke"
+          "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --fixture "$RUNNER_TEMP/hpd-ax-fixture"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ax-dump, path: "${{ runner.temp }}/ax-dump.json", if-no-files-found: ignore }
 
   vocabulary:
     name: Vocabulary (validate + regenerate OS constants)
@@ -232,8 +266,7 @@ jobs:
 
   probe-macos:
     name: Probe (macOS, AX, TextEdit)
-    # Also runs, alone, for a push whose commit message contains [macos-probe] (macOS minutes cost 10x).
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos-probe]')
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     continue-on-error: true
     defaults: { run: { working-directory: tester/computer-harness } }

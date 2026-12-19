@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    macOS AX (Accessibility API) backend for the computer harness. Bindings are
+    [LibraryImport] declarations of the ApplicationServices (HIServices),
+    CoreFoundation and CoreGraphics C functions (Native/*.cs), with signatures from
+    the SDK headers; macOS ships no machine-readable API metadata to generate them
+    from. Blittable signatures only, so the backend is Native AOT compatible.
+    Builds on any OS; runs only on macOS with the Accessibility (TCC) permission.
+  -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>HPD.Agent.ToolHarness.Computer.MacOS</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
+    <PackageId>HPD-Agent.ToolHarness.Computer.MacOS</PackageId>
+    <Description>macOS Accessibility (AX) backend for the HPD-Agent computer harness.</Description>
+    <PackageTags>ai;agent;computer-use;accessibility;ax;macos;toolharness;hpd-agent</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Tests" />
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.MacOS.LiveSmoke" />
+  </ItemGroup>
+
+</Project>

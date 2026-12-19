@@ -22,6 +22,7 @@
     <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Linux" />
     <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Windows" />
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.MacOS" />
   </ItemGroup>
 
 </Project>
