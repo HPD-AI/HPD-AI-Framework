@@ -275,6 +275,8 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     private async Task<(Evidence<bool> Delivered, string How)?> TryStepAsync(AtspiElement el, ActionStep step, AccessibleActionRequest request, double? valueBefore, Deadline d, CancellationToken ct)
     {
         var f = el.Facts;
+        // A step on a child (scroll through the child scrollbar) must never run on the element itself.
+        if (step.Child is not null) return null;
         switch (step.Mechanism, step.Target)
         {
             case ("interface", "Action") when f.Actions.IsKnown:

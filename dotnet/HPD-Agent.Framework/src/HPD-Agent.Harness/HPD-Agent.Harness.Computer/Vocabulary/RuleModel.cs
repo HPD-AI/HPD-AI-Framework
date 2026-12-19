@@ -82,7 +82,8 @@ internal sealed record RoleRule(string NativeRole, string[] Subroles, NativeCond
 
 internal sealed record StateRule(State State, NativeCondition[] All, NativeCondition[] Any, string[] NativeRoles, Role[] AppliesTo, string? Hook, bool Unproven);
 
-internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven);
+/// <param name="Child">When set, the step acts on a child of the element: <c>role:scrollbar</c> (canonical role) or <c>subrole:AXCloseButton</c> (native subrole).</param>
+internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null);
 
 /// <summary>Whether an action can bring a window forward or take focus. The permission layer gates <see cref="May"/> and <see cref="Yes"/>.</summary>
 public enum ForegroundEffect

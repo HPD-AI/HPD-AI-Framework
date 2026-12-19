@@ -419,8 +419,11 @@ internal sealed class Generator(string schemaDir, string header)
 
     private static string Step(YamlNode s)
     {
-        string[] mechanisms = ["pattern", "interface", "action", "set_attribute", "parent_interface", "parent_set_attribute", "element_call", "child_role", "child_subrole"];
-        var mech = mechanisms.FirstOrDefault(m => s.Get(m) is not null) ?? "unknown";
+        // A step acts through one mechanism, optionally on a child of the element (child_role / child_subrole):
+        // { child_subrole: AXCloseButton, action: AXPress } presses the close button, not the window.
+        string[] mechanisms = ["pattern", "interface", "action", "set_attribute", "parent_interface", "parent_set_attribute", "element_call"];
+        var child = s.Str("child_role") is { } cr ? "role:" + cr : s.Str("child_subrole") is { } cs ? "subrole:" + cs : null;
+        var mech = mechanisms.FirstOrDefault(m => s.Get(m) is not null) ?? throw new InvalidOperationException("A route step needs a mechanism.");
         var node = s.Get(mech);
         string target; var args = new List<string>();
         if (node is YamlMappingNode m) { var e = m.Entries().First(); target = e.Key; args.Add(Scalar(e.Value)); }
@@ -428,14 +431,7 @@ internal sealed class Generator(string schemaDir, string header)
         args.AddRange(s.List("action_name"));
         if (s.Str("value") is { } val) args.Add(val);
         if (s.Str("by") is { } by) args.Add(by);
-        // A child step may also name the action it runs on the child.
-        if (mech is "child_role" or "child_subrole")
-        {
-            if (s.Str("action") is { } act) args.Add("action:" + act);
-            if (s.Get("set_attribute") is YamlMappingNode sa) { var e = sa.Entries().First(); args.Add("set_attribute:" + e.Key + "=" + Scalar(e.Value)); }
-            if (s.Str("interface") is { } itf) args.Add("interface:" + itf);
-        }
-        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")})";
+        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}{(child is null ? "" : ", " + Q(child))})";
     }
 
     private string AtspiNumbers()

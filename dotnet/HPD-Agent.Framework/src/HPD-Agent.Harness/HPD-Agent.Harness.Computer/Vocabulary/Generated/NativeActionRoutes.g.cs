@@ -40,8 +40,8 @@ internal static class NativeActionRoutes
         new(AccessibleAction.Decrement, AccessibilityPlatform.Atspi, [new("interface", "Value", null, ["current - MinimumIncrement"], false)], ForegroundEffect.No),
         new(AccessibleAction.Decrement, AccessibilityPlatform.Ax, [new("action", "AXDecrement", null, [], false)], ForegroundEffect.No),
         new(AccessibleAction.Scroll, AccessibilityPlatform.Uia, [new("pattern", "Scroll", "Scroll", [], false), new("pattern", "Scroll", "SetScrollPercent", [], false)], ForegroundEffect.No),
-        new(AccessibleAction.Scroll, AccessibilityPlatform.Atspi, [new("interface", "Value", null, [], false)], ForegroundEffect.No),
-        new(AccessibleAction.Scroll, AccessibilityPlatform.Ax, [new("set_attribute", "AXValue", null, ["$position"], false), new("action", "AXIncrement", null, [], false)], ForegroundEffect.No),
+        new(AccessibleAction.Scroll, AccessibilityPlatform.Atspi, [new("interface", "Value", null, [], false, "role:scrollbar")], ForegroundEffect.No),
+        new(AccessibleAction.Scroll, AccessibilityPlatform.Ax, [new("set_attribute", "AXValue", null, ["$position"], false, "role:scrollbar"), new("action", "AXIncrement", null, [], false, "role:scrollbar")], ForegroundEffect.No),
         new(AccessibleAction.ScrollIntoView, AccessibilityPlatform.Uia, [new("pattern", "ScrollItem", "ScrollIntoView", [], false)], ForegroundEffect.No),
         new(AccessibleAction.ScrollIntoView, AccessibilityPlatform.Atspi, [new("interface", "Component", "ScrollTo", [], false)], ForegroundEffect.No),
         new(AccessibleAction.ScrollIntoView, AccessibilityPlatform.Ax, [new("action", "AXScrollToVisible", null, [], true)], ForegroundEffect.No),
@@ -59,6 +59,6 @@ internal static class NativeActionRoutes
         new(AccessibleAction.Raise, AccessibilityPlatform.Ax, [new("action", "AXRaise", null, [], false)], ForegroundEffect.Yes),
         new(AccessibleAction.CloseWindow, AccessibilityPlatform.Uia, [new("pattern", "Window", "Close", [], false)], ForegroundEffect.No),
         new(AccessibleAction.CloseWindow, AccessibilityPlatform.Atspi, [], ForegroundEffect.No),
-        new(AccessibleAction.CloseWindow, AccessibilityPlatform.Ax, [new("action", "AXPress", null, [], false)], ForegroundEffect.No),
+        new(AccessibleAction.CloseWindow, AccessibilityPlatform.Ax, [new("action", "AXPress", null, [], false, "subrole:AXCloseButton")], ForegroundEffect.No),
     ];
 }

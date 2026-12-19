@@ -137,4 +137,14 @@ public class GeneratedVocabularyTests
         ComputerVocabularySource.AccessibilityVocabularySha256.Should().HaveLength(64);
         ComputerVocabularySource.PhysicalVocabularySha256.Should().HaveLength(64);
     }
+
+    [Fact]
+    public void Child_steps_keep_their_child()
+    {
+        // The generator once dropped child_role/child_subrole, so a scroll rung would have set the slider's value.
+        var scroll = HPD.Agent.ToolHarness.Computer.Vocabulary.Native.NativeActionRoutes.All.Single(r => r.Action == AccessibleAction.Scroll && r.Platform == AccessibilityPlatform.Atspi);
+        scroll.Steps.Should().OnlyContain(s => s.Child == "role:scrollbar");
+        var close = HPD.Agent.ToolHarness.Computer.Vocabulary.Native.NativeActionRoutes.All.Single(r => r.Action == AccessibleAction.CloseWindow && r.Platform == AccessibilityPlatform.Ax);
+        close.Steps.Single().Should().Match<ActionStep>(s => s.Child == "subrole:AXCloseButton" && s.Target == "AXPress");
+    }
 }

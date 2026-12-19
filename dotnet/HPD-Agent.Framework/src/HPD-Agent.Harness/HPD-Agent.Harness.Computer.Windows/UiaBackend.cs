@@ -358,6 +358,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
     {
         var f = el.Facts;
         var e = el.Element;
+        if (step.Child is not null) return null; // a step on a child must never run on the element itself
         if (step.Mechanism == "element_call" && step.Target == "SetFocus") return ("SetFocus", e.SetFocus);
         if (step.Mechanism != "pattern" || !f.Has(step.Target)) return null;
 
