@@ -16,6 +16,23 @@ namespace HPD.Agent.ToolHarness.Computer.Windows;
 /// build). Pixels are physical: the process is made Per-Monitor-V2 DPI aware. A window capture checks the window's
 /// identity and place before and after; a change discards the bytes. Captures are registered in <see cref="Ledger"/>.
 /// </summary>
+/// <summary>
+/// A capture route that runs ahead of GDI (the spec ladder's first rungs, such as Windows.Graphics.Capture, which needs
+/// a Windows target framework and so lives in its own assembly). A rung that cannot serve answers Absent or Unknown and
+/// the next is tried.
+/// </summary>
+public interface IWindowsCaptureRung
+{
+    /// <summary>The spec route id.</summary>
+    string RouteId { get; }
+
+    /// <summary>Whether the rung works in this session (checked once).</summary>
+    bool Available { get; }
+
+    /// <summary>One frame of a window (hwnd != 0) or a display region, and the native bounds its pixels cover.</summary>
+    Evidence<(RawFrame Frame, Rect Bounds)> Grab(nint hwnd, Rect region);
+}
+
 [SupportedOSPlatform("windows10.0")]
 public sealed class Win32CaptureBackend : ICaptureBackend
 {
@@ -27,11 +44,19 @@ public sealed class Win32CaptureBackend : ICaptureBackend
             PInvoke.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
 
-    public Win32CaptureBackend(CaptureLedger? ledger = null) => Ledger = ledger ?? new CaptureLedger();
+    private readonly IReadOnlyList<IWindowsCaptureRung> _rungs;
+
+    /// <param name="rungs">Routes tried before GDI, in ladder order (for example Windows.Graphics.Capture).</param>
+    public Win32CaptureBackend(CaptureLedger? ledger = null, IReadOnlyList<IWindowsCaptureRung>? rungs = null)
+    {
+        Ledger = ledger ?? new CaptureLedger();
+        _rungs = (rungs ?? []).Where(r => r.Available).ToList();
+        AvailableRoutes = InputRouteCatalog.All.Where(r => _rungs.Any(g => g.RouteId == r.Id) || r.Id is "win_printwindow" or "win_bitblt").ToList();
+    }
 
     public CaptureLedger Ledger { get; }
 
-    public IReadOnlyList<InputRoute> AvailableRoutes { get; } = InputRouteCatalog.All.Where(r => r.Id is "win_printwindow" or "win_bitblt").ToList();
+    public IReadOnlyList<InputRoute> AvailableRoutes { get; }
 
     public async ValueTask<Evidence<CapturedImage>> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default)
     {
@@ -58,11 +83,25 @@ public sealed class Win32CaptureBackend : ICaptureBackend
         if (bounds.Width <= 0 || bounds.Height <= 0) return Evidence<CapturedImage>.Absent("an empty rectangle");
         var h = hwnd;
         var b = bounds;
-        var settled = await CaptureCore.SettleAsync(() => h != 0 ? Print(h, b) : Blt(b), settle, deadline, cancellationToken).ConfigureAwait(false);
-        if (!settled.IsKnown) return settled.IsAbsent ? Evidence<CapturedImage>.Absent(settled.Reason) : Evidence<CapturedImage>.Unknown(settled.Reason);
+        // The first rung that answers is kept for the whole settle (its pixels and bounds stay comparable).
+        var route = h != 0 ? "win_printwindow" : "win_bitblt";
+        var pixels = bounds;
+        var reasons = new List<string>();
+        IWindowsCaptureRung? chosen = null;
+        foreach (var rung in _rungs)
+        {
+            var probe = rung.Grab(h, b);
+            if (probe.IsKnown) { chosen = rung; route = rung.RouteId; pixels = probe.Value.Bounds; break; }
+            reasons.Add($"{rung.RouteId}: {probe.Reason}");
+        }
+        var settled = await CaptureCore.SettleAsync(() => chosen is not null
+            ? chosen.Grab(h, b).Map(x => x.Frame)
+            : h != 0 ? Print(h, b) : Blt(b), settle, deadline, cancellationToken).ConfigureAwait(false);
+        if (!settled.IsKnown)
+            return settled.IsAbsent ? Evidence<CapturedImage>.Absent(settled.Reason) : Evidence<CapturedImage>.Unknown($"{settled.Reason}{(reasons.Count > 0 ? " (" + string.Join("; ", reasons) + ")" : "")}");
         if (hwnd != 0 && (!PInvoke.IsWindow(new HWND(hwnd)) || WindowRect(hwnd) != bounds)) // identity sandwich (spec capture.rules)
             return Evidence<CapturedImage>.Unknown("the window changed during the capture; bytes discarded");
-        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window);
+        return CaptureCore.Finish(Ledger, settled.Value, pixels, target.Window, windowRect: hwnd != 0 ? bounds : null, route: route);
     }
 
     private static Rect? WindowRect(nint hwnd) =>

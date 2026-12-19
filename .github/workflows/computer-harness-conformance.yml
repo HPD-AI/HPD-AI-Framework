@@ -81,7 +81,7 @@ jobs:
       - name: Live smoke (JIT)
         run: |
           dotnet build test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release
-          test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/bin/Release/net11.0/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe \
+          test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/bin/Release/net11.0-windows10.0.19041.0/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe \
             --fixture "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe" --record "$RUNNER_TEMP/uia-dump.json"
       - name: Live smoke (Native AOT)
         if: always()

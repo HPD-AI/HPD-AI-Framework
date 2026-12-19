@@ -234,15 +234,17 @@ public static class CaptureCore
     /// Builds the capture from a settled native frame whose pixels cover <paramref name="nativeBounds"/> (input
     /// coordinates: desktop pixels, or macOS points), registering its transform in <paramref name="ledger"/>.
     /// </summary>
-    public static Evidence<CapturedImage> Finish(CaptureLedger ledger, (RawFrame Frame, bool Quiescent) settled, Rect nativeBounds, WindowId? window)
+    /// <param name="windowRect">The window's rectangle as the input backend reads it (to tell a moved window), when it differs from the pixels' bounds.</param>
+    /// <param name="route">The spec route that produced the pixels.</param>
+    public static Evidence<CapturedImage> Finish(CaptureLedger ledger, (RawFrame Frame, bool Quiescent) settled, Rect nativeBounds, WindowId? window, Rect? windowRect = null, string? route = null)
     {
         ArgumentNullException.ThrowIfNull(ledger);
         var (frame, quiet) = settled;
         if (IsBlack(frame)) return Evidence<CapturedImage>.Unknown("a uniformly black frame (a permission denial or an undrawn window), not an image");
         var (image, media, bytes) = Encode(FitModel(frame));
-        var id = ledger.Register(image.Width, image.Height, nativeBounds, window);
+        var id = ledger.Register(image.Width, image.Height, nativeBounds, window, windowRect);
         return Evidence<CapturedImage>.Known(new CapturedImage(id, media, bytes, image.Width, image.Height, nativeBounds,
-            nativeBounds.Width / image.Width, nativeBounds.Height / image.Height, quiet));
+            nativeBounds.Width / image.Width, nativeBounds.Height / image.Height, quiet, route));
     }
 
     /// <summary>The image budget in base64 characters (spec capture.rules: HCU 480,000).</summary>
@@ -283,7 +285,7 @@ public static class CaptureCore
 /// </summary>
 public sealed class CaptureLedger
 {
-    private readonly record struct Entry(int Width, int Height, Rect Native, WindowId? Window);
+    private readonly record struct Entry(int Width, int Height, Rect Native, WindowId? Window, Rect WindowRect);
 
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly Queue<string> _order = new();
@@ -292,12 +294,13 @@ public sealed class CaptureLedger
 
     public int Capacity { get; init; } = 64;
 
-    public string Register(int width, int height, Rect native, WindowId? window)
+    /// <param name="windowRect">The window's rectangle when the capture was taken (default: <paramref name="native"/>), compared to tell a moved window.</param>
+    public string Register(int width, int height, Rect native, WindowId? window, Rect? windowRect = null)
     {
         lock (_gate)
         {
             var id = "cap-" + (++_next).ToString(CultureInfo.InvariantCulture);
-            _entries[id] = new Entry(width, height, native, window);
+            _entries[id] = new Entry(width, height, native, window, windowRect ?? native);
             _order.Enqueue(id);
             while (_order.Count > Capacity) _entries.Remove(_order.Dequeue());
             return id;
@@ -305,12 +308,16 @@ public sealed class CaptureLedger
     }
 
     /// <summary>A capture's image size, native bounds and window; false when unknown or expired.</summary>
-    public bool TryGet(string captureId, out int width, out int height, out Rect native, out WindowId? window)
+    public bool TryGet(string captureId, out int width, out int height, out Rect native, out WindowId? window) =>
+        TryGet(captureId, out width, out height, out native, out window, out _);
+
+    /// <summary>As <see cref="TryGet(string, out int, out int, out Rect, out WindowId?)"/>, with the window's rectangle at capture time.</summary>
+    public bool TryGet(string captureId, out int width, out int height, out Rect native, out WindowId? window, out Rect windowRect)
     {
         lock (_gate)
         {
             var ok = _entries.TryGetValue(captureId, out var e);
-            (width, height, native, window) = (e.Width, e.Height, e.Native, e.Window);
+            (width, height, native, window, windowRect) = (e.Width, e.Height, e.Native, e.Window, e.WindowRect);
             return ok;
         }
     }

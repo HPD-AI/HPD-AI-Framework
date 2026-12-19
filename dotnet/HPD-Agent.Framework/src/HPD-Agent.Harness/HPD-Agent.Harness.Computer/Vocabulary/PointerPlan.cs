@@ -24,10 +24,10 @@ public static class PointerPlan
         if (points.Count == 0) return (null, Outcome.Refused(RefusalCode.ActionUnsupported, route, "no points"));
         var id = points[0].CaptureId;
         if (points.Any(p => p.CaptureId != id)) return (null, Outcome.Refused(RefusalCode.LayoutChanged, route, "the points name different captures"));
-        if (!ledger.TryGet(id, out _, out _, out var native, out var window))
+        if (!ledger.TryGet(id, out _, out _, out _, out var window, out var then))
             return (null, Outcome.Refused(RefusalCode.LayoutChanged, route, $"capture {id} is unknown or expired; capture again"));
-        if (window is { } w && windowBounds(w) is var now && (now is null || !Near(now.Value, native)))
-            return (null, Outcome.Refused(RefusalCode.LayoutChanged, route, now is null ? "the captured window is gone" : $"the window moved since the capture ({native} -> {now})"));
+        if (window is { } w && windowBounds(w) is var now && (now is null || !Near(now.Value, then)))
+            return (null, Outcome.Refused(RefusalCode.LayoutChanged, route, now is null ? "the captured window is gone" : $"the window moved since the capture ({then} -> {now})"));
         var mapped = new List<(double, double)>();
         foreach (var p in points)
         {

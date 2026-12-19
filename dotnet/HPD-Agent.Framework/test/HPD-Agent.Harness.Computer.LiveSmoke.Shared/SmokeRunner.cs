@@ -194,9 +194,10 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
         else
         {
             var shot = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window.Id), TimeSpan.FromSeconds(2), Deadline.After(TimeSpan.FromSeconds(15)));
-            var shown = shot.IsKnown ? $"{shot.Value!.Width}x{shot.Value.Height} {shot.Value.Bytes.Length} bytes, native {shot.Value.NativeBounds}, quiet {shot.Value.Quiescent}" : shot.ToString();
-            Check(shot.IsKnown && shot.Value!.Bytes.Span[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A })
-                && shot.Value.Width <= 1366 && shot.Value.Height <= 768, "capture the fixture window as PNG", shown);
+            var shown = shot.IsKnown ? $"{shot.Value!.Route}: {shot.Value.MediaType} {shot.Value.Width}x{shot.Value.Height} {shot.Value.Bytes.Length} bytes, native {shot.Value.NativeBounds}, quiet {shot.Value.Quiescent}" : shot.ToString();
+            var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+            Check(shot.IsKnown && (shot.Value!.MediaType == "image/png" ? shot.Value.Bytes.Span[..8].SequenceEqual(png) : shot.Value.Bytes.Span[..2].SequenceEqual(new byte[] { 0xFF, 0xD8 }))
+                && shot.Value.Width <= 1366 && shot.Value.Height <= 768 && shot.Value.Route is not null, "capture the fixture window (PNG, or JPEG over budget)", shown);
             if (shot.IsKnown)
             {
                 var c = shot.Value!;
@@ -209,7 +210,9 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
                 // The window has moved and been resized by the actions: compare with its bounds now.
                 var now = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows.FirstOrDefault(w => w.Id == window.Id);
                 if (now?.Bounds is { IsKnown: true } wb)
-                    Check(Math.Abs(nb.Width - wb.Value.Width) <= 2 && Math.Abs(nb.Height - wb.Value.Height) <= 2,
+                    // Windows.Graphics.Capture covers the visible frame: the window rect less its invisible resize borders (up to ~8 px a side).
+                    Check(nb.X >= wb.Value.X - 1 && nb.Y >= wb.Value.Y - 1 && nb.X + nb.Width <= wb.Value.X + wb.Value.Width + 1 && nb.Y + nb.Height <= wb.Value.Y + wb.Value.Height + 1
+                        && nb.Width >= wb.Value.Width - 20 && nb.Height >= wb.Value.Height - 20,
                         "the capture covers the window's bounds", $"{nb} vs {wb.Value}");
             }
             var desk = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Display), TimeSpan.Zero, Deadline.After(TimeSpan.FromSeconds(15)));

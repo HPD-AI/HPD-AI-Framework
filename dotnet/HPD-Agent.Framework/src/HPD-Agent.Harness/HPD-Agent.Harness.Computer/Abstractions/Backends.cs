@@ -218,7 +218,7 @@ public sealed record CaptureTarget(CaptureTargetKind Kind, WindowId? Window = nu
 /// A capture and the transform from its pixels to native input coordinates. Its
 /// <see cref="CaptureId"/> is what coordinate input names (lessons ledger P8).
 /// </summary>
-public sealed record CapturedImage(string CaptureId, string MediaType, ReadOnlyMemory<byte> Bytes, int Width, int Height, Rect NativeBounds, double ScaleX, double ScaleY, bool Quiescent);
+public sealed record CapturedImage(string CaptureId, string MediaType, ReadOnlyMemory<byte> Bytes, int Width, int Height, Rect NativeBounds, double ScaleX, double ScaleY, bool Quiescent, string? Route = null);
 
 public interface ICaptureBackend : IAsyncDisposable
 {

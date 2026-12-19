@@ -56,7 +56,7 @@ public sealed class AxCaptureBackend : ICaptureBackend
         if (!settled.IsKnown) return settled.IsAbsent ? Evidence<CapturedImage>.Absent(settled.Reason) : Evidence<CapturedImage>.Unknown(settled.Reason);
         if (windowNumber != 0 && Frame(target.Window!.Value) is var after && after != bounds)
             return Evidence<CapturedImage>.Unknown("the window moved or resized during the capture; bytes discarded");
-        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window);
+        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: "mac_screencapture_cli");
     }
 
     /// <summary>One screencapture run into a temporary file, decoded.</summary>

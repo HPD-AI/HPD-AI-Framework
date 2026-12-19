@@ -69,7 +69,7 @@ public sealed class X11CaptureBackend : ICaptureBackend
                 if (X11Windows.Find(_display, int.Parse(target.Window!.Value.Value.Split('|')[1], System.Globalization.CultureInfo.InvariantCulture)) != window
                     || !X11Windows.TryBounds(_display, window, out var after) || Clip(after, Root() ?? after) != bounds)
                     return Evidence<CapturedImage>.Unknown("the window changed during the capture; bytes discarded");
-        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window);
+        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: "x11_getimage");
     }
 
     private Rect? Root() => X11Windows.TryBounds(_display, Xlib.XDefaultRootWindow(_display), out var r) ? r : null;

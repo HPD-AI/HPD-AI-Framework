@@ -29,7 +29,8 @@ internal static class Main
         try
         {
             await using var backend = await UiaBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
-            await using var capture = new Win32CaptureBackend();
+            IWindowsCaptureRung[] rungs = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041) ? [new HPD.Agent.ToolHarness.Computer.Windows.GraphicsCapture.GraphicsCaptureRung()] : [];
+            await using var capture = new Win32CaptureBackend(rungs: rungs);
             await using var input = new Win32InputBackend(capture.Ledger);
             return await new SmokeRunner(SmokeOs.Windows, backend, app, input, capture).RunAsync(record);
         }
