@@ -673,7 +673,11 @@ actions:
     ax:    { route: [{ action: AXPress }] }
     readback: "state checked/pressed flips"
   check:
-    note: "Idempotent: read state first; toggle only if not already checked; verify. Same for uncheck."
+    note: >
+      Idempotent: read state first; toggle only if not already checked; verify. Same for uncheck.
+      A radio button without Toggle is checked by select; when the read-back shows no change,
+      press once and verify (WinForms advertises SelectionItem on RadioButton but Select does
+      nothing; its default action clicks). A radio button is never unchecked on its own.
     composite: [read_state:checked, toggle, verify_state:checked]
   uncheck:
     composite: [read_state:checked, toggle, verify_state:not_checked]
