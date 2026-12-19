@@ -46,7 +46,7 @@ jobs:
       - name: Install headless accessible desktop
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q xvfb dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0
+          sudo apt-get install -y -q xvfb dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0 sway
       - name: Generated vocabulary is up to date
         run: dotnet run --project eng/HPD-Agent.ComputerUse.CodeGen -- --output src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/Vocabulary/Generated --verify
       - name: Unit tests
@@ -61,6 +61,9 @@ jobs:
         run: |
           dotnet publish test/HPD-Agent.Harness.Computer.Linux.LiveSmoke -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/smoke-aot"
           test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3
+      - name: Wayland smoke (headless sway, Native AOT)
+        run: |
+          test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-wayland.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: atspi-dump, path: "${{ runner.temp }}/atspi-dump.json", if-no-files-found: ignore }

@@ -1,0 +1,270 @@
+using System.Text;
+using HPD.Agent.ToolHarness.Computer.Linux.Wayland;
+using HPD.Agent.ToolHarness.Computer.Linux.X11;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
+
+namespace HPD.Agent.ToolHarness.Computer.Linux;
+
+/// <summary>
+/// Physical input on wlroots compositors (spec routes <c>wl_virtual_keyboard</c>, <c>wl_virtual_pointer</c>):
+/// zwp_virtual_keyboard_v1 with a keymap built for each request, so any character types whatever the user's layout,
+/// and zwlr_virtual_pointer_v1 in absolute layout coordinates. Keyboard focus is proven through the compositor's IPC
+/// (sway); without it keys are refused, since a virtual keyboard types into whatever has focus.
+/// </summary>
+public sealed class WaylandInputBackend : IInputBackend
+{
+    private const string Platform = "linux_wayland";
+    private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(8);
+    private const int ChunkKeysyms = XkbKeymap.Capacity;
+
+    private readonly object _gate = new();
+    private readonly WaylandClient _c;
+    private readonly uint _keyboard, _pointer;
+    private readonly CaptureLedger? _ledger;
+    private bool _disposed;
+
+    private WaylandInputBackend(WaylandClient c, uint keyboard, uint pointer, CaptureLedger? ledger)
+    {
+        _c = c;
+        _keyboard = keyboard;
+        _pointer = pointer;
+        _ledger = ledger;
+        AvailableRoutes = InputRouteCatalog.All.Where(r => (r.Id == "wl_virtual_keyboard" && keyboard != 0) || (r.Id == "wl_virtual_pointer" && pointer != 0)).ToList();
+    }
+
+    public IReadOnlyList<InputRoute> AvailableRoutes { get; }
+
+    /// <summary>Connects to $WAYLAND_DISPLAY; null without a compositor or when it offers neither virtual device.</summary>
+    public static WaylandInputBackend? TryOpen(CaptureLedger? ledger = null)
+    {
+        var c = WaylandClient.Connect();
+        if (c is null) return null;
+        var seat = c.Bind("wl_seat", 1);
+        var kbm = c.Bind("zwp_virtual_keyboard_manager_v1", 1);
+        var ptm = c.Bind("zwlr_virtual_pointer_manager_v1", 1);
+        uint kb = 0, pt = 0;
+        if (seat != 0 && kbm != 0) { kb = c.NewId(); c.Send(kbm, 0, new WireWriter().Object(seat).Uint(kb)); }     // create_virtual_keyboard
+        if (seat != 0 && ptm != 0) { pt = c.NewId(); c.Send(ptm, 0, new WireWriter().Object(seat).Uint(pt)); }     // create_virtual_pointer
+        if ((kb == 0 && pt == 0) || !c.Roundtrip(TimeSpan.FromSeconds(3))) { c.Dispose(); return null; }
+        return new WaylandInputBackend(c, kb, pt, ledger);
+    }
+
+    public async ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var kind = InputPlanner.KindOf(request);
+        var where = $"{Platform}.{kind.ToString().ToLowerInvariant()}";
+        if (request is KeyChordInput chord && InputPlanner.IsBlocked("linux", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, where);
+        if (target is null || !X11Windows.TryPid(target.Value, out var pid)) return Outcome.Refused(RefusalCode.ForegroundUnavailable, where, "input needs an AT-SPI window id");
+        return await InputPlanner.RunAsync(Platform, kind, allowed, AvailableRoutes, r => new ValueTask<Outcome>(Task.Run(() =>
+        {
+            lock (_gate)
+                return r.Id == "wl_virtual_pointer" ? Pointer(request, pid, r.Id) : Keys(request, pid, r.Id, allowed, deadline);
+        }, cancellationToken))).ConfigureAwait(false);
+    }
+
+    // ---------------------------------------------------------------- keyboard
+
+    private Outcome Keys(InputRequest request, int pid, string route, Effect allowed, Deadline deadline)
+    {
+        if (!SwayIpc.Available) return InputPlanner.Skip("keyboard focus cannot be proven without compositor IPC (sway)");
+        var w = SwayIpc.Window(pid);
+        if (w is null) return Outcome.Refused(RefusalCode.StaleElement, route, "the compositor lists no window for the target's process");
+        if (!w.Value.Focused)
+        {
+            if ((allowed & Effect.FocusSteal) == 0) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "the target window does not have keyboard focus; focus_steal is not allowed");
+            SwayIpc.Focus(pid);
+            var until = DateTime.UtcNow + TimeSpan.FromMilliseconds(750);
+            while (SwayIpc.Window(pid) is not { Focused: true } && DateTime.UtcNow < until) Thread.Sleep(25);
+            if (SwayIpc.Window(pid) is not { Focused: true }) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "the window did not take keyboard focus");
+        }
+        switch (request)
+        {
+            case KeyChordInput chord:
+            {
+                // A named key on its evdev keycode in the pc+us map; a key without one as an extra keysym.
+                var map = new XkbKeymap();
+                int code;
+                if (NativeKeyCodes.Evdev(chord.Key) is { } evdev) code = evdev + 8;
+                else if (NativeKeyCodes.X11Keysym(chord.Key) is { } sym) code = map.Keycode(sym);
+                else return Outcome.Refused(RefusalCode.UnsupportedKey, route);
+                Upload(map);
+                var mods = chord.Modifiers.Select(ModifierOf).Distinct().ToList();
+                var mask = 0u;
+                foreach (var m in mods) { Key(m.Keycode, true); mask |= m.Mask; Modifiers(mask); }
+                Key(code, true);
+                Key(code, false);
+                for (var i = mods.Count - 1; i >= 0; i--) { Key(mods[i].Keycode, false); mask &= ~mods[i].Mask; Modifiers(mask); }
+                return _c.Roundtrip(TimeSpan.FromSeconds(2))
+                    ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "a key press has no generic proof; read the target")
+                    : Outcome.Refused(RefusalCode.InputBusy, route, _c.Error ?? "the compositor did not answer");
+            }
+            case TextInput text:
+            {
+                var runes = text.Text.EnumerateRunes().ToList();
+                var sent = 0;
+                while (sent < runes.Count)
+                {
+                    if (deadline.Expired) break;
+                    // One keymap per chunk of at most ChunkKeysyms distinct characters (spec keys.wayland_rules).
+                    var map = new XkbKeymap();
+                    var codes = new List<int>();
+                    for (var i = sent; i < runes.Count; i++)
+                    {
+                        // Enter, Tab and BackSpace as characters are their real keys (evdev 28, 15, 14).
+                        var k = runes[i].Value switch { '\n' or '\r' => 36, '\t' => 23, '\b' => 22, _ => map.Keycode(Keysym(runes[i])) };
+                        if (k < 0) break;
+                        codes.Add(k);
+                    }
+                    Upload(map);
+                    foreach (var k in codes) { Key(k, true); Key(k, false); }
+                    if (!_c.Roundtrip(TimeSpan.FromSeconds(2))) break;
+                    sent += codes.Count;
+                }
+                return sent == runes.Count
+                    ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "typed; read the field back (route evidence field_readback)")
+                    : new Outcome(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], RefusalCode.TextDropped, $"{sent} of {runes.Count} code points sent");
+            }
+            default:
+                return InputPlanner.Skip("the virtual keyboard carries keys and text");
+        }
+    }
+
+    private static (int Keycode, uint Mask) ModifierOf(Modifier m)
+    {
+        int mask = m switch
+        {
+            Modifier.Shift or Modifier.LeftShift or Modifier.RightShift => XkbKeymap.Shift,
+            Modifier.Ctrl or Modifier.LeftCtrl or Modifier.RightCtrl => XkbKeymap.Control,
+            Modifier.Alt or Modifier.LeftAlt or Modifier.RightAlt => XkbKeymap.Mod1,
+            _ => XkbKeymap.Mod4,
+        };
+        return (XkbKeymap.ModifierKeycode(mask), (uint)mask);
+    }
+
+    private static uint Keysym(Rune r) => r.Value switch
+    {
+        '\n' or '\r' => 0xff0d, // Return
+        '\t' => 0xff09,         // Tab
+        '\b' => 0xff08,         // BackSpace
+        >= 0x20 and <= 0x7e or >= 0xa0 and <= 0xff => (uint)r.Value,
+        _ => 0x01000000u | (uint)r.Value,
+    };
+
+    /// <summary>zwp_virtual_keyboard_v1.keymap(XKB_V1, fd, size): the text in a memfd, NUL-terminated.</summary>
+    private unsafe void Upload(XkbKeymap map)
+    {
+        var bytes = Encoding.UTF8.GetBytes(map.Text() + "\0");
+        var fd = Libc.memfd_create("hpd-keymap", Libc.MfdCloexec);
+        if (fd < 0) throw new IOException($"memfd_create failed (errno {Libc.Errno})");
+        try
+        {
+            fixed (byte* b = bytes)
+                for (var off = 0; off < bytes.Length;)
+                {
+                    var n = Libc.write(fd, b + off, (nuint)(bytes.Length - off));
+                    if (n <= 0) throw new IOException($"write failed (errno {Libc.Errno})");
+                    off += (int)n;
+                }
+            _c.Send(_keyboard, 0, new WireWriter().Uint(1).Fd(fd).Uint((uint)bytes.Length));
+            _c.Roundtrip(TimeSpan.FromSeconds(2));
+        }
+        finally { Libc.close(fd); }
+    }
+
+    private void Key(int xkbKeycode, bool down)
+    {
+        _c.Send(_keyboard, 1, new WireWriter().Uint(Now()).Uint((uint)(xkbKeycode - 8)).Uint(down ? 1u : 0u)); // key(time, evdev key, state)
+        Thread.Sleep(KeyGap);
+    }
+
+    private void Modifiers(uint depressed) => _c.Send(_keyboard, 2, new WireWriter().Uint(depressed).Uint(0).Uint(0).Uint(0));
+
+    private static uint Now() => unchecked((uint)Environment.TickCount64);
+
+    // ---------------------------------------------------------------- pointer
+
+    private static uint Button(PointerButton b) => b switch
+    {
+        PointerButton.Left => 0x110, PointerButton.Right => 0x111, PointerButton.Middle => 0x112, PointerButton.Back => 0x113, _ => 0x114, // BTN_*
+    };
+
+    private Outcome Pointer(InputRequest request, int pid, string route)
+    {
+        if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
+        if (SwayIpc.Layout() is not { } layout) return InputPlanner.Skip("the output layout cannot be read without compositor IPC (sway)");
+        var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, _ => (IReadOnlyList<ScreenPoint>)[] };
+        var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, _ => SwayIpc.Window(pid)?.Content);
+        if (refusal is not null) return refusal;
+        void Move((double X, double Y) p) =>
+            _c.Send(_pointer, 1, new WireWriter().Uint(Now()).Uint((uint)Math.Round(p.X - layout.X)).Uint((uint)Math.Round(p.Y - layout.Y)).Uint((uint)layout.Width).Uint((uint)layout.Height)); // motion_absolute
+        void Frame() => _c.Send(_pointer, 4, new WireWriter());
+        void Press(uint button, bool down) { _c.Send(_pointer, 2, new WireWriter().Uint(Now()).Uint(button).Uint(down ? 1u : 0u)); Frame(); }
+        var at = mapped![0];
+        switch (request)
+        {
+            case ClickInput c:
+            {
+                if (c.Count is < 1 or > 3) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "click count is 1 to 3");
+                if ((c.Modifiers ?? []).Count > 0) return InputPlanner.Skip("the virtual pointer cannot hold modifiers (spec refusal modified_pointer_unavailable)");
+                Move(at); Frame();
+                _c.Roundtrip(TimeSpan.FromSeconds(2)); // the motion lands before the press (spec pointer.multi_click.linux_wayland)
+                for (var i = 0; i < c.Count; i++)
+                {
+                    Press(Button(c.Button), true);
+                    Thread.Sleep(10);
+                    Press(Button(c.Button), false);
+                    if (i + 1 < c.Count) Thread.Sleep(50);
+                }
+                return Delivered(route, $"clicked {c.Count}x at {at.X:0.#},{at.Y:0.#}");
+            }
+            case ScrollInput s:
+            {
+                if (Math.Abs(s.NotchesX) > PointerPlan.MaxNotches || Math.Abs(s.NotchesY) > PointerPlan.MaxNotches) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "1 to 50 notches");
+                Move(at); Frame();
+                // axis_source(wheel) then axis_discrete(time, axis, value, discrete): 15 units a notch, as libinput reports.
+                foreach (var (axis, notches) in new[] { (0u, s.NotchesY), (1u, s.NotchesX) })
+                {
+                    if (notches == 0) continue;
+                    _c.Send(_pointer, 5, new WireWriter().Uint(0));
+                    _c.Send(_pointer, 7, new WireWriter().Uint(Now()).Uint(axis).Fixed(15.0 * notches).Int(notches));
+                    Frame();
+                }
+                return Delivered(route, $"scrolled {s.NotchesX},{s.NotchesY} notches at {at.X:0.#},{at.Y:0.#}");
+            }
+            case DragInput d:
+            {
+                var path = PointerPlan.Interpolate(mapped, d.Duration, out var step);
+                Move(path[0]); Frame();
+                _c.Roundtrip(TimeSpan.FromSeconds(2));
+                Press(Button(d.Button), true);
+                try
+                {
+                    Thread.Sleep(PointerPlan.PickupMs);
+                    foreach (var p in path.Skip(1)) { Move(p); Frame(); Thread.Sleep(step); }
+                    Thread.Sleep(150);
+                }
+                finally { Press(Button(d.Button), false); }
+                return Delivered(route, $"dragged through {mapped.Count} points in {path.Count - 1} steps");
+            }
+            default:
+                return Outcome.Refused(RefusalCode.ActionUnsupported, route);
+        }
+    }
+
+    private Outcome Delivered(string route, string what) =>
+        _c.Roundtrip(TimeSpan.FromSeconds(2))
+            ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"{what}; pointer input has no generic proof: read the target or capture again")
+            : Outcome.Refused(RefusalCode.InputBusy, route, _c.Error ?? "the compositor did not answer");
+
+    public ValueTask DisposeAsync()
+    {
+        lock (_gate)
+        {
+            if (!_disposed) { _disposed = true; _c.Dispose(); }
+        }
+        return ValueTask.CompletedTask;
+    }
+}

@@ -1,0 +1,111 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+
+namespace HPD.Agent.ToolHarness.Computer.Linux.Wayland;
+
+/// <summary>
+/// sway's IPC (i3-ipc framing on $SWAYSOCK): the window geometry and focus that Wayland does not give clients, and
+/// focusing a window by pid. Compositor-specific by nature (spec coordinates.spaces.desktop_logical; CUA reads the same
+/// from compositor IPC). JsonDocument only, so parsing stays trim- and AOT-safe.
+/// </summary>
+internal static class SwayIpc
+{
+    private const int RunCommand = 0, GetOutputs = 3, GetTree = 4;
+
+    public static bool Available => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SWAYSOCK"));
+
+    private static string? Request(int type, string payload)
+    {
+        var path = Environment.GetEnvironmentVariable("SWAYSOCK");
+        if (string.IsNullOrEmpty(path)) return null;
+        try
+        {
+            using var s = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            s.Connect(new UnixDomainSocketEndPoint(path));
+            var body = Encoding.UTF8.GetBytes(payload);
+            var msg = new byte[14 + body.Length];
+            Encoding.ASCII.GetBytes("i3-ipc").CopyTo(msg, 0);
+            BinaryPrimitives.WriteInt32LittleEndian(msg.AsSpan(6), body.Length);
+            BinaryPrimitives.WriteInt32LittleEndian(msg.AsSpan(10), type);
+            body.CopyTo(msg, 14);
+            s.Send(msg);
+            var head = Receive(s, 14);
+            var len = BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(6));
+            return Encoding.UTF8.GetString(Receive(s, len));
+        }
+        catch (SocketException) { return null; }
+    }
+
+    private static byte[] Receive(Socket s, int n)
+    {
+        var b = new byte[n];
+        for (var got = 0; got < n;)
+        {
+            var r = s.Receive(b, got, n - got, SocketFlags.None);
+            if (r <= 0) throw new SocketException();
+            got += r;
+        }
+        return b;
+    }
+
+    /// <summary>A window of the pid: its content rectangle in layout coordinates and whether it has the keyboard focus.</summary>
+    public static (Rect Content, bool Focused)? Window(int pid)
+    {
+        var json = Request(GetTree, "");
+        if (json is null) return null;
+        using var doc = JsonDocument.Parse(json);
+        return Find(doc.RootElement, pid);
+    }
+
+    private static (Rect, bool)? Find(JsonElement node, int pid)
+    {
+        if (node.TryGetProperty("pid", out var p) && p.ValueKind == JsonValueKind.Number && p.GetInt32() == pid
+            && node.TryGetProperty("rect", out var rect))
+        {
+            var r = RectOf(rect);
+            // window_rect is the client's area inside the container (borders and title excluded), relative to rect.
+            if (node.TryGetProperty("window_rect", out var wr) && wr.ValueKind == JsonValueKind.Object)
+            {
+                var w = RectOf(wr);
+                r = new Rect(r.X + w.X, r.Y + w.Y, w.Width, w.Height);
+            }
+            return (r, node.TryGetProperty("focused", out var f) && f.ValueKind == JsonValueKind.True);
+        }
+        foreach (var key in new[] { "nodes", "floating_nodes" })
+            if (node.TryGetProperty(key, out var kids))
+                foreach (var k in kids.EnumerateArray())
+                    if (Find(k, pid) is { } hit) return hit;
+        return null;
+    }
+
+    /// <summary>The bounding box of the active outputs (the layout virtual pointers address).</summary>
+    public static Rect? Layout()
+    {
+        var json = Request(GetOutputs, "");
+        if (json is null) return null;
+        using var doc = JsonDocument.Parse(json);
+        double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
+        foreach (var o in doc.RootElement.EnumerateArray())
+        {
+            if (o.TryGetProperty("active", out var a) && a.ValueKind == JsonValueKind.False) continue;
+            var r = RectOf(o.GetProperty("rect"));
+            x0 = Math.Min(x0, r.X); y0 = Math.Min(y0, r.Y); x1 = Math.Max(x1, r.X + r.Width); y1 = Math.Max(y1, r.Y + r.Height);
+        }
+        return x0 == double.MaxValue ? null : new Rect(x0, y0, x1 - x0, y1 - y0);
+    }
+
+    /// <summary>Focuses the pid's window (a focus steal: only when the policy allows it).</summary>
+    public static bool Focus(int pid)
+    {
+        var json = Request(RunCommand, $"[pid={pid.ToString(CultureInfo.InvariantCulture)}] focus");
+        if (json is null) return false;
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.EnumerateArray().All(r => r.TryGetProperty("success", out var s) && s.ValueKind == JsonValueKind.True);
+    }
+
+    private static Rect RectOf(JsonElement r) =>
+        new(r.GetProperty("x").GetDouble(), r.GetProperty("y").GetDouble(), r.GetProperty("width").GetDouble(), r.GetProperty("height").GetDouble());
+}

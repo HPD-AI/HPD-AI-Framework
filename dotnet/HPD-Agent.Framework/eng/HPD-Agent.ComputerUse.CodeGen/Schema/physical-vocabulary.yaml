@@ -152,6 +152,8 @@ keys:
   wayland_rules:
     - "zwp_virtual_keyboard_v1 uploads a keymap; a fixed US pc105 keymap ignores the user's layout (CUA virtual_keyboard.rs). Upload the session's keymap or add missing characters to a temporary copy (CUA niri) and restore it."
     - "Check the focused window before every key; focus can move between check and key (CUA niri)."
+    - "Extend a full keymap, never upload a bare one: with only the needed keysyms GTK typed printable text but ignored BackSpace, arrows and Ctrl chords; named keys belong on their evdev keycodes (HPD live run, sway)."
+    - "Wayland gives clients no window geometry: GTK's AT-SPI extents are surface-relative, so screen places come from compositor IPC (sway get_tree window_rect)."
 
 # ---------------------------------------------------------------------------
 # Shortcuts refused unless explicitly authorized (they leave the app or change the session).

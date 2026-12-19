@@ -1,0 +1,97 @@
+using System.Diagnostics;
+using HPD.Agent.ToolHarness.Computer;
+using HPD.Agent.ToolHarness.Computer.Linux;
+using HPD.Agent.ToolHarness.Computer.Linux.Wayland;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
+
+/// <summary>
+/// The Wayland part of the Linux smoke (run inside wayland-a11y-session.sh: headless sway): physical input through the
+/// virtual keyboard and pointer, and capture through screencopy, checked through AT-SPI. Accessibility actions and
+/// window placement are the X11 smoke's (a Wayland client cannot place its window).
+/// </summary>
+internal sealed class WaylandSmoke(IAccessibilityBackend backend, Process fixture, WaylandInputBackend? input, WaylandCaptureBackend? capture)
+{
+    private readonly List<string> _failures = [];
+
+    private void Check(bool ok, string what, string? detail = null)
+    {
+        Console.WriteLine($"{(ok ? "  ok  " : "  FAIL")} {what}{(detail is null ? "" : "  [" + detail + "]")}");
+        if (!ok) _failures.Add(what);
+    }
+
+    public async Task<int> RunAsync()
+    {
+        Check(input is not null, "a Wayland input backend (virtual keyboard and pointer)", input is null ? null : string.Join(", ", input.AvailableRoutes.Select(r => r.Id)));
+        Check(capture is not null, "a Wayland capture backend (screencopy)");
+        WindowInfo? window = null;
+        for (var i = 0; i < 60 && window is null; i++)
+        {
+            window = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows.FirstOrDefault(w => w.ProcessId == fixture.Id);
+            if (window is null) await Task.Delay(250);
+        }
+        Check(window is not null, "fixture window listed by process id");
+        if (window is null || input is null || capture is null) return Finish();
+        var sway = SwayIpc.Window(fixture.Id);
+        Check(sway is not null, "the compositor knows the window", sway?.ToString());
+
+        var tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
+        var entryNode = tree.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture entry" && n.Role.Role == Role.TextBox);
+        var entry = entryNode is null ? Evidence<LiveElement>.Unknown("not observed") : await backend.ResolveAsync(entryNode.Identity, Deadline.After(TimeSpan.FromSeconds(5)));
+        Check(entry.IsKnown, "entry resolves", entry.ToString());
+        if (!entry.IsKnown) return Finish();
+        await backend.PerformAsync(entry.Value!, new AccessibleActionRequest(AccessibleAction.Focus), Deadline.After(TimeSpan.FromSeconds(5)));
+
+        var headless = InputRouteCatalog.Allowed("headless");
+        var headed = InputRouteCatalog.Allowed("headed");
+        var typed = await TextTyping.TypeAsync(input, backend, entry.Value!, window.Id, " on wayland é✓", headless, Deadline.After(TimeSpan.FromSeconds(20)));
+        Check(typed.Effect == ActionEffect.Confirmed, "headless typing through the virtual keyboard, read back", $"{typed.Effect} via {typed.Route}: {string.Join("; ", typed.Evidence.Select(e => e.Detail))} {typed.Hint}");
+
+        var before = (await backend.ReadPropertiesAsync(entry.Value!, [Property.Value], Deadline.After(TimeSpan.FromSeconds(5))))[Property.Value];
+        KeyInfo.Parse("backspace", out var backspace, out _, out _);
+        var key = await input.SendAsync(new KeyChordInput([], backspace), window.Id, headless, Deadline.After(TimeSpan.FromSeconds(10)));
+        await Task.Delay(300);
+        var after = (await backend.ReadPropertiesAsync(entry.Value!, [Property.Value], Deadline.After(TimeSpan.FromSeconds(5))))[Property.Value];
+        Check(before.IsKnown && after.IsKnown && after.Value == before.Value![..^1], "backspace removes the last character", $"{key.Route}: {before} -> {after}");
+
+        KeyInfo.Parse("f4", out var f4, out _, out _);
+        var blocked = await input.SendAsync(new KeyChordInput([Modifier.Alt], f4), window.Id, headed, Deadline.After(TimeSpan.FromSeconds(5)));
+        Check(blocked.Refusal == RefusalCode.BlockedCombo, "a blocked shortcut is refused", blocked.Refusal?.ToString());
+
+        var shot = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window.Id), TimeSpan.FromSeconds(1), Deadline.After(TimeSpan.FromSeconds(15)));
+        Check(shot.IsKnown && shot.Value!.Route == "wl_wlr_screencopy" && sway is { } s && shot.Value.NativeBounds == s.Content,
+            "capture the window through screencopy at its compositor rectangle", shot.IsKnown ? $"{shot.Value!.MediaType} {shot.Value.Width}x{shot.Value.Height}, native {shot.Value.NativeBounds}" : shot.ToString());
+        var desk = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Display), TimeSpan.Zero, Deadline.After(TimeSpan.FromSeconds(15)));
+        Check(desk.IsKnown, "capture the display", desk.IsKnown ? $"{desk.Value!.Width}x{desk.Value.Height}, native {desk.Value.NativeBounds}" : desk.ToString());
+
+        // Pointer: a Wayland client's extents are relative to its own surface, so the checkbox's place on screen is
+        // the window's compositor rectangle plus its AT-SPI extents.
+        var noPolicy = await input.SendAsync(new ClickInput(new ScreenPoint(1, 1, shot.IsKnown ? shot.Value!.CaptureId : "cap-0")), window.Id, headless, Deadline.After(TimeSpan.FromSeconds(5)));
+        Check(noPolicy.Refusal == RefusalCode.PolicyDenied, "a headless click is refused: the virtual pointer moves the cursor", noPolicy.Hint);
+        tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
+        var box = tree.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox);
+        if (box is null || !box.Bounds.IsKnown || !shot.IsKnown || sway is null) Check(false, "click the checkbox through a capture", $"box {box?.Bounds}");
+        else
+        {
+            var was = box.States.Present.Contains(State.Checked);
+            var b = box.Bounds.Value;
+            var x = sway.Value.Content.X + b.X + Math.Min(8, b.Width / 2);
+            var y = sway.Value.Content.Y + b.Y + b.Height / 2;
+            var (u, v) = CaptureLedger.ToImage(shot.Value!, x, y);
+            var click = await input.SendAsync(new ClickInput(new ScreenPoint(Math.Floor(u), Math.Floor(v), shot.Value!.CaptureId)), window.Id, headed, Deadline.After(TimeSpan.FromSeconds(10)));
+            await Task.Delay(400);
+            tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
+            var now = tree.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox)?.States.Present.Contains(State.Checked);
+            Check(click.Delivery != Delivery.NotDelivered && now == !was, "click the checkbox through a capture: the state flips",
+                $"{click.Effect} via {click.Route}: {click.Hint}; extents {b}; checked {was} -> {now}");
+        }
+        return Finish();
+    }
+
+    private int Finish()
+    {
+        Console.WriteLine(_failures.Count == 0 ? "WAYLAND SMOKE OK" : $"WAYLAND SMOKE FAILED: {string.Join("; ", _failures)}");
+        return _failures.Count == 0 ? 0 : 1;
+    }
+}
