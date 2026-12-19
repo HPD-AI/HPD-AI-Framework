@@ -5,6 +5,23 @@ Converts the pinned computer harness vocabularies into checked-in C# for
 modifiers, the native rule tables the resolvers apply, per-OS key codes, the
 input/capture route catalog, and a capability matrix.
 
+What each generated file holds, and who applies it:
+
+| File | From the spec | Applied by |
+| --- | --- | --- |
+| `AccessibilityVocabulary.g.cs` | roles, states, actions | everything |
+| `NativeRoleRules.g.cs`, `NativeStateRules.g.cs` | per-OS role and state rules (a state may have several role-limited rows) | `RoleResolver`, `StateResolver` |
+| `NativeActionRoutes.g.cs` | per-OS route ladders; a step may name a child (`child_role`, `child_subrole`) and role limits (`only_role`, `only_native_role`) | each backend's step runner |
+| `ActionReadback.g.cs` | `actions.*.readback` proofs | `Readback` (shared verifier) |
+| `PropertyVocabulary.g.cs`, `NativePropertySources.g.cs` | `properties` types and ordered per-OS sources (gates, keys, decoders) | `PropertyResolver` |
+| `NativeReferences.g.cs` | every UIA property and pattern the rules and sources name | the UIA backend's cache request |
+| `EventVocabulary.g.cs` | `events.kinds` and `events.settle` | `ChangeFeed`, each backend's listener |
+| `AtspiNumbers.g.cs`, `UiaEnums.g.cs` | pinned native value snapshots | the AT-SPI and UIA backends |
+| `PhysicalVocabulary.g.cs`, `NativeKeyCodes.g.cs`, `InputRoutes.g.cs` | the physical spec | input backends (not built yet) |
+
+The generator refuses what the backends could not apply: unknown proof kinds,
+states, property types, gates, decoders, enum values missing from the metadata.
+
 ```sh
 dotnet run --project eng/HPD-Agent.ComputerUse.CodeGen -- \
   --output src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/Vocabulary/Generated
