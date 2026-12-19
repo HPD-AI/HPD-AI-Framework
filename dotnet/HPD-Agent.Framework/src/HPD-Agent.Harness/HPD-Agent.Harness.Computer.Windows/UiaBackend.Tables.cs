@@ -19,6 +19,7 @@ public sealed partial class UiaBackend
     {
         ["GridItemRow"] = UIA_PROPERTY_ID.UIA_GridItemRowPropertyId,
         ["GridItemColumn"] = UIA_PROPERTY_ID.UIA_GridItemColumnPropertyId,
+        ["IsOffscreen"] = UIA_PROPERTY_ID.UIA_IsOffscreenPropertyId,
     };
 
     public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken cancellationToken = default)
@@ -38,6 +39,22 @@ public sealed partial class UiaBackend
     {
         switch (route.Member)
         {
+            case "GetItem" when route.Per == TableAxis.Row:
+            {
+                // Rows whose first cell is not offscreen, at most the generated probe bound (spec virtualization).
+                if (e.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridPatternId) is not IUIAutomationGridPattern grid) return Evidence<IReadOnlyList<string>>.Absent("no Grid pattern");
+                var rows = Math.Min(grid.get_CurrentRowCount(), VirtualizationInfo.MaxProbe);
+                var visible = new List<string>();
+                for (var r = 0; r < rows; r++)
+                {
+                    var item = grid.GetItem(r, 0);
+                    if (item is null) continue;
+                    var off = Current(item, UIA_PROPERTY_ID.UIA_IsOffscreenPropertyId, "IsOffscreen");
+                    if (!off.IsKnown) return Evidence<IReadOnlyList<string>>.Unknown($"row {r}: IsOffscreen unreadable");
+                    if (off.Value == "false") visible.Add(PropertyFormat.Integer(r));
+                }
+                return Evidence<IReadOnlyList<string>>.Known(visible);
+            }
             case "GetItem":
             {
                 if (e.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridPatternId) is not IUIAutomationGridPattern grid) return Evidence<IReadOnlyList<string>>.Absent("no Grid pattern");

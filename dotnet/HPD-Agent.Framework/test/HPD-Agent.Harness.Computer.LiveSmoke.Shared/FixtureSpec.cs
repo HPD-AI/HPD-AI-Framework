@@ -153,6 +153,7 @@ public static class FixtureSpec
         new(TableOperation.CellAt, 2, 1, ["3"], All),
         new(TableOperation.CellAt, 9, 0, null, All, "outside the table"),
         new(TableOperation.ColumnHeaders, 0, 0, ["Name", "Value"], All),
+        new(TableOperation.VisibleRows, 0, 0, ["0", "1", "2"], All, "all three rows are on screen"),
         new(TableOperation.SelectedRows, 0, 0, ["*"], NotWindows, "whatever the toolkit selected first"),
         new(TableOperation.SelectedRows, 0, 0, null, Windows, "WinForms DataGridView offers no UIA Selection pattern"),
     ];

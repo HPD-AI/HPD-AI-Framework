@@ -9,7 +9,7 @@ public sealed partial class AtspiBackend
     /// <summary>Table steps this backend runs; a unit test checks the generated routes against it.</summary>
     internal static readonly HashSet<string> HandledTableCalls = new(StringComparer.Ordinal)
     {
-        "Table.GetAccessibleAt", "Table.GetColumnHeader", "Table.GetRowHeader", "Table.GetSelectedRows",
+        "Table.GetAccessibleAt", "Table.GetColumnHeader", "Table.GetRowHeader", "Table.GetSelectedRows", "Component.GetAccessibleAtPoint",
     };
 
     public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken cancellationToken = default)
@@ -48,6 +48,26 @@ public sealed partial class AtspiBackend
                         texts.Add(await CellTextAsync(h.Value.Item1, h.Value.Item2, deadline, cancellationToken).ConfigureAwait(false));
                     }
                     return TableReader.All(texts);
+                }
+                case "GetAccessibleAtPoint":
+                {
+                    // Hit-test down the table's left edge every 4 px; each hit's row through Table.GetRowAtIndex(IndexInParent).
+                    if (!el.Facts.Bounds.IsKnown) return Evidence<IReadOnlyList<string>>.Unknown("the table's extents are unknown");
+                    var b = el.Facts.Bounds.Value;
+                    var component = new Component(_a11y, bus, path);
+                    var rows = new SortedSet<int>();
+                    for (var y = b.Y + 2; y < b.Y + b.Height - 1 && rows.Count < VirtualizationInfo.MaxProbe; y += 4)
+                    {
+                        var py = (int)y;
+                        var hit = await AtspiCall.Run(() => component.GetAccessibleAtPointAsync((int)b.X + 5, py, 0), deadline, cancellationToken).ConfigureAwait(false);
+                        if (!hit.IsKnown) return Fail(hit);
+                        if (IsNull(hit.Value)) continue;
+                        var index = await AtspiCall.Run(new Accessible(_a11y, hit.Value.Item1, hit.Value.Item2).GetIndexInParentAsync, deadline, cancellationToken).ConfigureAwait(false);
+                        if (!index.IsKnown || index.Value < 0) continue;
+                        var row = await AtspiCall.Run(() => t.GetRowAtIndexAsync(index.Value), deadline, cancellationToken).ConfigureAwait(false);
+                        if (row.IsKnown && row.Value >= 0) rows.Add(row.Value);
+                    }
+                    return Evidence<IReadOnlyList<string>>.Known(rows.Select(r => PropertyFormat.Integer(r)).ToArray());
                 }
                 case "GetSelectedRows":
                     return (await AtspiCall.Run(t.GetSelectedRowsAsync, deadline, cancellationToken).ConfigureAwait(false))

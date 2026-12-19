@@ -1092,6 +1092,12 @@ tables:
       uia:   [{ pattern: Table, call: GetCurrentRowHeaders }]
       atspi: [{ interface: Table, call: GetRowHeader, per: row }]
       ax:    [{ attribute: AXRowHeaderUIElements }]
+    visible_rows:
+      note: "The rows on screen, so a virtualized table is read where it is realized (virtualization.rules)."
+      returns: indexes
+      uia:   [{ pattern: Grid, call: GetItem, then: IsOffscreen, per: row, note: "rows whose first cell is not offscreen, at most max_probe" }]
+      atspi: [{ interface: Component, call: GetAccessibleAtPoint, note: "hit-test down the table's left edge; each hit's IndexInParent through Table.GetRowAtIndex" }]
+      ax:    [{ attribute: AXVisibleRows, then: AXIndex }]
     selected_rows:
       returns: indexes
       uia:   [{ pattern: Selection, call: GetCurrentSelection, then: GridItemRow, note: "WinForms DataGridView offers no Selection pattern (live UIA run)" }]
@@ -1117,8 +1123,9 @@ virtualization:
   # Realizing an item is the scroll_into_view action (UIA VirtualizedItem.Realize is its first rung).
   # Not generated yet (prose; the native members are the starting point):
   planned:
-    find_unrealized: { uia: "ItemContainer.FindItemByProperty(Name)", atspi: "Table.GetAccessibleAt by row/column (tables: cell_at)", ax: "unsupported: scroll the scroll area and re-read" }
-    visible_cells:   { uia: "hit-test viewport cells (HCU SpreadsheetGrid, verify)", atspi: "hit-test opposite corners with Component.GetAccessibleAtPoint, Table.GetRowAtIndex/GetColumnAtIndex, then Table.GetAccessibleAt", ax: "AXVisibleRows, AXVisibleColumns" }
+    # Visible cells are tables.operations.visible_rows (with cell_at for a cell).
+    find_unrealized: { uia: "ItemContainer.FindItemByProperty(Name)", atspi: "Table.GetAccessibleAt by row/column (tables: cell_at)", ax: "unsupported: scroll the scroll area and re-read",
+                       note: "Not generated: a found but unrealized UIA item has no observed identity to act on; address it with cell_at and realize it with scroll_into_view." }
 
 # ---------------------------------------------------------------------------
 # Window operations. On Windows and Linux these are window-manager calls, not
