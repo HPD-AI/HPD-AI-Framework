@@ -14,7 +14,7 @@ using Xunit.Abstractions;
 namespace HPD.Media.LiveKit.Interop.Tests;
 
 /// <summary>
-/// LiveKit calls through a real SFU (<c>livekit-server</c> 1.13.11 in Docker, design T-S9 sections 7 and 12): a hosted
+/// LiveKit calls through a real SFU (<c>livekit-server</c> 1.14.1 in Docker, design T-S9 sections 7 and 12): a hosted
 /// application (<c>AddAudioCalls&lt;EchoHandler&gt;().AddLiveKit</c>) joins a room, and raw room clients play the users. A user
 /// hears their own echo at the T-S7 bar (SNR ≥ 30 dB) on a private track; a second user gets their own call and cannot hear
 /// the first one's track; a recorder (egress) hears every track; users leaving, room deletion and host stop end the calls as

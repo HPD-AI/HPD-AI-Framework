@@ -29,7 +29,7 @@
 //     -p 127.0.0.1:50000-50003:50000-50003/udp -p 127.0.0.1:3478:3478/udp \
 //     -p 127.0.0.1:50010-50019:50010-50019/udp \
 //     -e LIVEKIT_CONFIG="$(cat livekit.yaml)" \
-//     livekit/livekit-server:v1.13.11 --dev --bind 0.0.0.0
+//     livekit/livekit-server:v1.14.1 --dev --bind 0.0.0.0
 //
 // Then run the agent:
 //

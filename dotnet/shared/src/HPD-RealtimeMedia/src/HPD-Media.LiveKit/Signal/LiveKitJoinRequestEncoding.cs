@@ -15,7 +15,12 @@ internal static class LiveKitJoinRequestEncoding
     /// <summary>The encoded join request size above which it is gzip-compressed.</summary>
     public const int CompressionThreshold = 4096;
 
-    /// <summary>The signal protocol version this client speaks (findings 3.8).</summary>
+    /// <summary>
+    /// The signal protocol version this client speaks (findings 3.8). It stays 18: livekit-server v1.14.1 accepts it
+    /// (its current protocol is 20, and it handles older clients by version), and the behaviour gated above 18, for
+    /// example <c>DataPacket.data_stream_on_behalf_of_identity</c> and <c>data_stream_actual_sender_identity</c> being set
+    /// when an agent sends on behalf of another participant, is not used by this client.
+    /// </summary>
     public const int ProtocolVersion = 18;
 
     /// <summary>The client protocol version: 0 until RPC and data streams exist.</summary>

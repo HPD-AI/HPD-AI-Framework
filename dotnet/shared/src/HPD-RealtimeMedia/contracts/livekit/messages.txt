@@ -2,7 +2,7 @@
 # hpd-protobuf-generator emits these and their transitive closure into
 # src/HPD-Media.LiveKit/Protocol/Generated. See README.md.
 
-source livekit/protocol 36e1b27375d9
+source livekit/protocol 74479d5d92ba
 namespace HPD.Media.LiveKit.Protocol
 
 # Signal connection: requests, responses and their payloads.
@@ -80,3 +80,4 @@ livekit.TransferSIPParticipantResponse
 # Fields of these types are not generated; a reader skips them and counts them as unknown.
 skip livekit.RoomEgress                   # CreateRoomRequest.egress (livekit_egress.proto)
 skip livekit.MetricsBatch                 # DataPacket.metrics (livekit_metrics.proto)
+skip livekit.ThreadSessionChannel         # RoomAgentDispatch.thread_session_channel (livekit_agent.proto)

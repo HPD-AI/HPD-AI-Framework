@@ -99,6 +99,12 @@ enum BackupCodecPolicy {
   REGRESSION = 2;
 }
 
+// LiveKit Cloud delivers data of a class only to participants whose can_receive_sensitive_data lists it.
+enum SensitivityClass {
+  SC_NONE = 0;
+  SC_CALL_INPUT = 1;
+}
+
 message PlayoutDelay {
   bool enabled = 1;
   uint32 min = 2;
@@ -128,8 +134,9 @@ message ParticipantPermission {
   bool can_subscribe_metrics = 12;
   // if a participant can manage an agent session via RemoteSession (control and access state)
   bool can_manage_agent_session = 13;
+  repeated SensitivityClass can_receive_sensitive_data = 14;
 
-  // NEXT_ID: 14
+  // NEXT_ID: 15
 }
 
 message ParticipantInfo {
@@ -470,8 +477,51 @@ message DataPacket {
   uint32 sequence = 16;
   // sid of the user that sent the message
   string participant_sid = 17;
+  // Set by LiveKit services only. LiveKit Cloud drops packets from other participants that set it.
+  map<string, bytes> metadata = 19;
 
-  // NEXT_ID: 19
+  // Set exclusively by the SFU when an agent sends a packet "on behalf" of another participant, a
+  // concept (as of late 2026) exclusively used with data streams / encrypted packets which may contain
+  // data streams. These fields make it possible to validate (on the client end) that every packet in a
+  // data stream is being sent consistently by the same participant.
+  //
+  // In server protocol versions <= 19:
+  // - The SFU doesn't know about `data_stream_on_behalf_of_identity` or `data_stream_actual_sender_identity`,
+  //   so it forwards whatever a client put in them. Receivers must ignore their contents by convention.
+  // - For a text stream header sent on behalf of another participant, the SFU leaves `participant_identity`
+  //   as that participant (instead of overwriting it with the agent's identity) and sets `generated` in the
+  //   data stream header to signify this. Note that a data stream's chunks and trailer still are tagged with
+  //   the agent's identity by the client.
+  // - For an encrypted packet, the SFU can't see inside the payload, so `participant_identity` is always
+  //   overwritten with the agent's identity.
+  //
+  // In server protocol versions >= 20:
+  // - The SFU clears both `data_stream_*` fields on every packet it forwards, replacing anything a
+  //   client sent, so they're empty unless the packet was sent on behalf of another participant.
+  // - An agent names the participant it is sending on behalf of in `participant_identity`, or (if
+  //   `participant_identity` is empty) in `data_stream_on_behalf_of_identity`. Either way the SFU
+  //   validates it the same way and recomputes both `data_stream_*` fields; if both are set,
+  //   `participant_identity` wins.
+  // - If an agent sends a text stream header or encrypted packet on behalf of another participant:
+  //   - For backwards compatibility, `participant_identity` keeps the same meaning as in protocol <= 19
+  //     (the other participant for header, the agent for encrypted packets).
+  //   - The participant it was sent on behalf of is written into `data_stream_on_behalf_of_identity`.
+  //   - The agent that actually sent it is written into `data_stream_actual_sender_identity` ("" if the
+  //     agent is hidden).
+  // - Receivers that read these `data_stream_*` fields should ignore `participant_identity` whenever
+  //   `data_stream_on_behalf_of_identity` is set, and should:
+  //   - Check that a stream's chunks and trailer come from the same actual sender as its header.
+  //   - For encrypted packets, only accept `data_stream_on_behalf_of_identity` after decrypting and
+  //     confirming the payload is a data stream packet.
+  //   - Only start relying on these fields once every server node is on protocol >= 20, since they're
+  //     set on the publisher's node.
+  //
+  // The participant this packet was sent on behalf of.
+  string data_stream_on_behalf_of_identity = 20;
+  // The participant that actually sent this packet ("" if it is hidden).
+  string data_stream_actual_sender_identity = 21;
+
+  // NEXT_ID: 22
 }
 
 message EncryptedPacket {
@@ -533,8 +583,8 @@ message UserPacket {
 }
 
 message SipDTMF {
-  uint32 code = 3;
-  string digit = 4;
+  uint32 code = 3 [(logger.sensitivity) = SENSITIVITY_SECRET];
+  string digit = 4 [(logger.sensitivity) = SENSITIVITY_SECRET];
 }
 
 message Transcription {
@@ -1005,4 +1055,34 @@ message WebhookConfig {
 message SubscribedAudioCodec {
   string codec = 1;
   bool enabled = 2;
+}
+
+message SensitiveInputInfo {
+  string sensitive_input_id = 1 [(logger.name) = "sensitiveInputID"];
+}
+
+message StopSensitiveInputResponse {}
+
+message ListSensitiveInputsResponse {
+  repeated SensitiveInputInfo sensitive_inputs = 1;
+}
+
+// Why a sensitive input request failed, attached to the error.
+message SensitiveInputError {
+  SensitiveInputErrorReason reason = 1;
+}
+
+enum SensitiveInputErrorReason {
+  SIE_UNKNOWN = 0;
+  // Sensitive input is turned off. Start only.
+  SIE_DISABLED = 1;
+  // The sensitive input ID was already stopped. Start only.
+  SIE_INPUT_STOPPED = 2;
+  SIE_CALL_NOT_ANSWERED = 3;
+  // The call did not negotiate RFC 4733 telephone events, so its digits exist only in the audio.
+  SIE_NO_TELEPHONE_EVENTS = 4;
+  // The project has no call with this ID in a room.
+  SIE_CALL_NOT_FOUND = 5;
+  // The call has no sensitive input with this ID. Stop only.
+  SIE_INPUT_NOT_FOUND = 6;
 }

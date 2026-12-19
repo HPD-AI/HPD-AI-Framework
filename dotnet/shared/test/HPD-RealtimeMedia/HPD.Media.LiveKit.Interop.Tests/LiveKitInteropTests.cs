@@ -7,7 +7,7 @@ using Xunit.Abstractions;
 namespace HPD.Media.LiveKit.Interop.Tests;
 
 /// <summary>
-/// HPD clients through a real LiveKit SFU (<c>livekit-server</c> 1.13.11 in Docker, design T-S9 section 12): join,
+/// HPD clients through a real LiveKit SFU (<c>livekit-server</c> 1.14.1 in Docker, design T-S9 section 12): join,
 /// publish Opus, subscribe through the server's media-section requests, audio both ways at the T-S7 bar (SNR ≥ 30 dB),
 /// three participants and a leave, subscription permissions, room deletion through the server API, and relay-only ICE
 /// through the server's built-in TURN.

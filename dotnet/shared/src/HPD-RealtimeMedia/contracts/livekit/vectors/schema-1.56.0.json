@@ -1,5 +1,5 @@
 {
-  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "generator": "@livekit/protocol 1.56.0, @bufbuild/protobuf 1.10.1",
   "messages": {
     "google.protobuf.Duration": {
       "1": "seconds",
@@ -75,7 +75,8 @@
       "2": "adaptive_stream",
       "3": "subscriber_allow_pause",
       "4": "disable_ice_lite",
-      "5": "auto_subscribe_data_track"
+      "5": "auto_subscribe_data_track",
+      "6": "candidate_protocol"
     },
     "livekit.CreateRoomRequest": {
       "1": "name",
@@ -159,7 +160,8 @@
       "15": "stream_trailer",
       "16": "sequence",
       "17": "participant_sid",
-      "18": "encrypted_packet"
+      "18": "encrypted_packet",
+      "19": "metadata"
     },
     "livekit.DataStream": {},
     "livekit.DataStream.ByteHeader": {
@@ -252,6 +254,10 @@
       "4": "encrypted_value"
     },
     "livekit.Encryption": {},
+    "livekit.FECProtection": {
+      "1": "mode",
+      "2": "level"
+    },
     "livekit.GetDataBlobRequest": {
       "1": "request_id",
       "2": "participant_identity",
@@ -276,7 +282,8 @@
       "7": "reconnect",
       "8": "reconnect_reason",
       "9": "participant_sid",
-      "10": "sync_state"
+      "10": "sync_state",
+      "11": "last_pong_timestamp"
     },
     "livekit.JoinResponse": {
       "1": "room",
@@ -361,7 +368,8 @@
       "10": "can_update_metadata",
       "11": "agent",
       "12": "can_subscribe_metrics",
-      "13": "can_manage_agent_session"
+      "13": "can_manage_agent_session",
+      "14": "can_receive_sensitive_data"
     },
     "livekit.ParticipantTracks": {
       "1": "participant_sid",
@@ -840,7 +848,8 @@
       "5": "width",
       "6": "height",
       "7": "fps",
-      "8": "priority"
+      "8": "priority",
+      "9": "fec"
     },
     "livekit.UpdateVideoLayers": {
       "1": "track_sid",
@@ -987,6 +996,18 @@
       "0": "NONE",
       "1": "GCM",
       "2": "CUSTOM"
+    },
+    "livekit.FECProtectionLevel": {
+      "0": "FEC_LEVEL_UNSPECIFIED",
+      "1": "FEC_LEVEL_LOW",
+      "2": "FEC_LEVEL_MEDIUM",
+      "3": "FEC_LEVEL_HIGH"
+    },
+    "livekit.FECProtectionMode": {
+      "0": "FEC_MODE_DISABLED",
+      "1": "FEC_MODE_ADAPTIVE",
+      "2": "FEC_MODE_FIXED",
+      "3": "FEC_MODE_MINIMUM"
     },
     "livekit.JobRestartPolicy": {
       "0": "JRP_ON_FAILURE",
@@ -1162,6 +1183,10 @@
       "1": "SIP_TRANSPORT_UDP",
       "2": "SIP_TRANSPORT_TCP",
       "3": "SIP_TRANSPORT_TLS"
+    },
+    "livekit.SensitivityClass": {
+      "0": "SC_NONE",
+      "1": "SC_CALL_INPUT"
     },
     "livekit.ServerInfo.Edition": {
       "0": "Standard",

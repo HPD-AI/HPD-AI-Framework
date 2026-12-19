@@ -7,7 +7,7 @@ using System.Net.Sockets;
 namespace HPD.Media.LiveKit.Interop.Tests;
 
 /// <summary>
-/// Runs its own <c>livekit/livekit-server:v1.13.11 --dev</c> in Docker as a network where outgoing UDP is blocked: ICE over
+/// Runs its own <c>livekit/livekit-server:v1.14.1 --dev</c> in Docker as a network where outgoing UDP is blocked: ICE over
 /// TCP is on (<c>rtc.tcp_port</c>, published one-to-one on loopback), the RTC UDP ports are configured but not published
 /// (the server's UDP candidates are unreachable), and TURN is off, as on a self-hosted server by default. Only ICE-TCP
 /// (RFC 6544) can carry media. The server advertises <c>127.0.0.1</c>; the container is stopped when the tests end and

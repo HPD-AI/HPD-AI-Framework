@@ -10,6 +10,6 @@
   },
   "dependencies": {
     "@bufbuild/protobuf": "1.10.1",
-    "@livekit/protocol": "1.54.2"
+    "@livekit/protocol": "1.56.0"
   }
 }
