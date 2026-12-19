@@ -49,7 +49,8 @@ internal sealed class AxNodeFacts : INativeFacts
     public Role? ParentRole { get; }
     public Evidence<string[]> Actions { get; }
     public Evidence<Rect> Bounds { get; }
-    public bool Secure => NativeSubrole == "AXSecureTextField";
+    /// <summary>Secure, or not known not to be, through the generated <c>secure</c> rules; decided before AXValue is read.</summary>
+    public bool Secure { get; private set; } = true;
     public IReadOnlyDictionary<string, Evidence<string>> Values => _attrs;
 
     public Evidence<string> Attr(string name) => _attrs.TryGetValue(name, out var e) ? e : Evidence<string>.Unknown("not read by this backend");
@@ -79,14 +80,10 @@ internal sealed class AxNodeFacts : INativeFacts
     public static unsafe AxNodeFacts Read(CFRef element, Role? parentRole)
     {
         var el = element.Ptr;
-        var subrole = AxCall.CopyText(el, "AXSubrole");
-        var secure = subrole is { IsKnown: true, Value: "AXSecureTextField" };
+        // Phase 1: everything but AXValue, which may be a secret.
         var attrs = new Dictionary<string, Evidence<string>>(StringComparer.Ordinal);
         foreach (var a in Attributes)
-            attrs[a] = a == "AXSubrole" ? subrole
-                : a == "AXValue" && secure ? Evidence<string>.Absent("secure: never read")
-                : AxCall.CopyText(el, a);
-        if (!attrs.ContainsKey("AXValue")) attrs["AXValue"] = secure ? Evidence<string>.Absent("secure: never read") : AxCall.CopyText(el, "AXValue");
+            if (a != "AXValue") attrs[a] = AxCall.CopyText(el, a);
 
         var settable = new Dictionary<string, Evidence<bool>>(StringComparer.Ordinal);
         foreach (var a in SettableChecks) settable[a] = AxCall.Settable(el, a);
@@ -104,7 +101,11 @@ internal sealed class AxNodeFacts : INativeFacts
                 ? Evidence<Rect>.Known(new Rect(pos.Value.X, pos.Value.Y, size.Value.Width, size.Value.Height))
                 : Evidence<Rect>.Absent("empty bounds")
             : pos.IsAbsent || size.IsAbsent ? Evidence<Rect>.Absent("no position or size") : Evidence<Rect>.Unknown("bounds unreadable");
-        return new AxNodeFacts(element, attrs, settable, actions, bounds, parentRole);
+        var facts = new AxNodeFacts(element, attrs, settable, actions, bounds, parentRole);
+        // Phase 2: secure through the generated rules (fail-safe: unknown counts as secure); only then the value.
+        facts.Secure = StateResolver.Resolve(AccessibilityPlatform.Ax, RoleResolver.Resolve(AccessibilityPlatform.Ax, facts).Role, facts).MayBeSecure;
+        attrs["AXValue"] = facts.Secure ? Evidence<string>.Absent("secure: never read") : AxCall.CopyText(el, "AXValue");
+        return facts;
     }
 
     /// <summary>The element's children, retained.</summary>
