@@ -275,8 +275,15 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
         if (!live.IsKnown && (live.Reason ?? "").StartsWith("stale", StringComparison.Ordinal))
         {
             // What the stale hint asks of a caller: observe again (the window list too), then act on the fresh identity.
-            var again = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows
-                .Where(w => w.ProcessId == fixture.Id).OrderByDescending(w => w.Title.Value == FixtureSpec.WindowTitle).FirstOrDefault();
+            // A window in transition (AppKit full screen lists an untitled stand-in for a while) settles: wait for it, bounded.
+            WindowInfo? again = null;
+            for (var attempt = 0; attempt < 12; attempt++)
+            {
+                again = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows
+                    .Where(w => w.ProcessId == fixture.Id).OrderByDescending(w => w.Title.Value == FixtureSpec.WindowTitle).FirstOrDefault();
+                if (again?.Title.Value == FixtureSpec.WindowTitle) break;
+                await Task.Delay(500);
+            }
             _tree = await backend.ReadTreeAsync(again?.Id ?? _tree.Window, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
             // A window-level action acts on the tree's root, the window itself, whatever its title reads now.
             node = Find(name) ?? (name == FixtureSpec.WindowTitle && _tree.Nodes.Count > 0 ? _tree.Nodes[0] : null);
