@@ -2,6 +2,7 @@
 
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 
@@ -301,27 +302,19 @@ a=rtpmap:98 t140/1000
             },
             LocalCertificate = CreateCertificate(),
             Setup = WebRtcDtlsSetup.Active,
-            Audio = new SdpAudioOfferOptions
+            FormatRules = AudioSdpFormatRules.Default,
+            Audio = new SdpMediaOfferOptions
             {
-                PayloadTypes = new byte[] { 96, 0 },
-                RtpMaps = new[]
-                {
-                    new SdpRtpMap { PayloadType = 96, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
-                    new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
-                },
-                Fmtps = new[]
-                {
-                    new SdpFmtp { PayloadType = 96, Parameters = "minptime=10;useinbandfec=1" }
-                },
-                RtcpFeedback = new[]
-                {
-                    new SdpRtcpFeedback { PayloadType = 96, Type = "transport-cc" },
-                    new SdpRtcpFeedback { PayloadType = 96, Type = "nack" }
-                },
+                Kind = SdpMediaKind.Audio,
                 ExtMaps = new[]
                 {
                     new SdpExtMap { Id = 5, Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level" },
                     new SdpExtMap { Id = 2, Uri = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time" }
+                },
+                Formats = new[]
+                {
+                    new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 96, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 }, Fmtp = "minptime=10;useinbandfec=1", RtcpFeedback = new[] { new SdpRtcpFeedback { PayloadType = 96, Type = "transport-cc" }, new SdpRtcpFeedback { PayloadType = 96, Type = "nack" } } },
+                    new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
                 }
             }
         };

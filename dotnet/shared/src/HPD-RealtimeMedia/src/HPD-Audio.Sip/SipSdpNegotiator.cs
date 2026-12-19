@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Text;
 using HPD.Audio.Codecs;
 using HPD.Audio.Rtp;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdes;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
@@ -36,7 +37,7 @@ namespace HPD.Audio.Sip;
 /// accepted with the offer's transport profile; video, <c>m=image</c> (T.38), <c>m=text</c>, further audio lines,
 /// multicast connections, and DTLS-SRTP (<c>UDP/TLS/RTP/SAVP(F)</c>) lines are rejected with port 0 and
 /// <c>a=inactive</c>, keeping their media token, transport, and formats
-/// (<see cref="SdpAudioNegotiation.CreateRejected"/>). The answer
+/// (<see cref="SdpMediaNegotiator.CreateRejected"/>). The answer
 /// carries one codec and the telephone-event and comfort-noise formats at its clock rate (decision 18), unless
 /// <see cref="SipMediaOptions.AnswerWithSingleCodec"/> is off.
 /// </para>
@@ -169,7 +170,7 @@ public sealed class SipSdpNegotiator
         try
         {
             Snapshot before = Capture();
-            LocalFormats formats = BuildLocalFormats(pinned: current?.LocalAudio);
+            SdpMediaFormat[] formats = BuildLocalFormats(pinned: current?.LocalAudio);
             bool secure = options.Sdes == SdesMode.Required;
             string protocol = secure ? "RTP/SAVP" : "RTP/AVP";
             var crypto = new List<SdesCryptoAttribute>();
@@ -195,15 +196,14 @@ public sealed class SipSdpNegotiator
                 attributes.Add(new SdpAttribute { Name = SdesCrypto.AttributeName, Value = SdesCrypto.Format(line) });
             }
 
-            SdpMediaSection audio = SdpAudioNegotiation.CreateOffer(
-                new SdpAudioOfferOptions
+            SdpMediaSection audio = SdpMediaNegotiator.CreateOffer(
+                new SdpMediaOfferOptions
                 {
+                    Kind = SdpMediaKind.Audio,
                     Mid = null,
                     Port = local.RtpPort,
                     Direction = direction,
-                    PayloadTypes = formats.PayloadTypes,
-                    RtpMaps = formats.RtpMaps,
-                    Fmtps = formats.Fmtps,
+                    Formats = formats,
                     Attributes = attributes.ToArray()
                 },
                 protocol) with
@@ -371,7 +371,7 @@ public sealed class SipSdpNegotiator
             for (int i = 0; i < sections.Length; i++)
             {
                 SdpMediaSection section = sections[i];
-                lines[i] = SdpAudioNegotiation.CreateRejected(section);
+                lines[i] = SdpMediaNegotiator.CreateRejected(section);
                 if (accepted is not null)
                 {
                     continue;
@@ -571,20 +571,22 @@ public sealed class SipSdpNegotiator
             ? null
             : LocalCrypto(remoteCrypto.Tag, remoteCrypto.SuiteName, remoteCrypto.Suite!.Value);
 
-        LocalFormats formats = BuildLocalFormats(pinned: null);
-        var offerOptions = new SdpAudioOfferOptions
+        SdpMediaFormat[] formats = BuildLocalFormats(pinned: null);
+        var offerOptions = new SdpMediaOfferOptions
         {
+            Kind = SdpMediaKind.Audio,
             Mid = null,
             Port = local.RtpPort,
             Direction = preferred,
-            PayloadTypes = formats.PayloadTypes,
-            RtpMaps = formats.RtpMaps,
-            Fmtps = formats.Fmtps,
+            Formats = formats
+        };
+        var policy = new SdpAnswerPolicy
+        {
             SingleCodec = options.AnswerWithSingleCodec,
             PreferRemoteOrder = options.PreferRemoteCodecOrder
         };
 
-        if (!SdpAudioNegotiation.TryAnswer(offered, offerOptions, offered.Protocol!, out SdpMediaSection answer))
+        if (!SdpMediaNegotiator.TryAnswer(offered, offerOptions, offered.Protocol!, policy, AudioSdpFormatRules.Default, out SdpMediaSection answer))
         {
             throw new SipSdpException(SipSdpFailure.NoCommonCodec, "The audio offer lists no codec this side accepts.");
         }
@@ -594,7 +596,7 @@ public sealed class SipSdpNegotiator
         SdpMediaDirection remoteDirection = addresses.LegacyHold
             ? (CanSend(offered.Direction) ? SdpMediaDirection.SendOnly : SdpMediaDirection.Inactive)
             : offered.Direction;
-        SdpMediaDirection direction = SdpAudioNegotiation.AnswerDirection(remoteDirection, preferred);
+        SdpMediaDirection direction = SdpMediaNegotiator.AnswerDirection(remoteDirection, preferred);
         bool mux = options.AcceptRtcpMux && (offered.RtcpMux || HasAttribute(description.Attributes.Span, "rtcp-mux"));
 
         var attributes = new List<SdpAttribute>();
@@ -979,11 +981,9 @@ public sealed class SipSdpNegotiator
     // Codecs in preference order, then telephone-event (101 at 8 kHz, a dynamic payload type at other codec clocks),
     // then comfort noise (13 at 8 kHz). A re-offer keeps the payload type numbers the session already uses (RFC 3264
     // section 8.3.2), so a peer that answered with other numbers is not asked to renumber.
-    private LocalFormats BuildLocalFormats(SdpMediaSection? pinned)
+    private SdpMediaFormat[] BuildLocalFormats(SdpMediaSection? pinned)
     {
-        var payloadTypes = new List<byte>();
-        var rtpMaps = new List<SdpRtpMap>();
-        var fmtps = new List<SdpFmtp>();
+        var formats = new List<SdpMediaFormat>();
         var used = new HashSet<byte>();
         var codecClocks = new List<(int ClockRate, bool Opus)>();
         foreach (RtpAudioCodec codec in options.Codecs)
@@ -995,12 +995,11 @@ public sealed class SipSdpNegotiator
 
             SdpRtpMap map = codec.RtpMap;
             byte payloadType = Assign(Pin(pinned, map.EncodingName, map.ClockRate, map.ChannelCount) ?? map.PayloadType, used);
-            payloadTypes.Add(payloadType);
-            rtpMaps.Add(map with { PayloadType = payloadType });
-            if (codec.FmtpParameters is { Length: > 0 } parameters)
+            formats.Add(new SdpMediaFormat
             {
-                fmtps.Add(new SdpFmtp { PayloadType = payloadType, Parameters = parameters });
-            }
+                RtpMap = map with { PayloadType = payloadType },
+                Fmtp = codec.FmtpParameters is { Length: > 0 } parameters ? parameters : null
+            });
 
             bool opus = map.EncodingName.Equals("opus", StringComparison.OrdinalIgnoreCase);
             if (!codecClocks.Exists(clock => clock.ClockRate == map.ClockRate))
@@ -1009,7 +1008,7 @@ public sealed class SipSdpNegotiator
             }
         }
 
-        if (payloadTypes.Count == 0)
+        if (formats.Count == 0)
         {
             throw new InvalidOperationException("No configured codec is available.");
         }
@@ -1038,17 +1037,16 @@ public sealed class SipSdpNegotiator
             }
         }
 
-        return new LocalFormats(payloadTypes.ToArray(), rtpMaps.ToArray(), fmtps.ToArray());
+        return formats.ToArray();
 
         void AddAuxiliary(string encoding, int clockRate, byte? preferred, string? parameters)
         {
             byte payloadType = Assign(Pin(pinned, encoding, clockRate, null) ?? preferred ?? 96, used);
-            payloadTypes.Add(payloadType);
-            rtpMaps.Add(new SdpRtpMap { PayloadType = payloadType, EncodingName = encoding, ClockRate = clockRate });
-            if (parameters is not null)
+            formats.Add(new SdpMediaFormat
             {
-                fmtps.Add(new SdpFmtp { PayloadType = payloadType, Parameters = parameters });
-            }
+                RtpMap = new SdpRtpMap { PayloadType = payloadType, EncodingName = encoding, ClockRate = clockRate },
+                Fmtp = parameters
+            });
         }
     }
 
@@ -1062,7 +1060,7 @@ public sealed class SipSdpNegotiator
         ReadOnlySpan<SdpRtpMap> maps = section.RtpMaps.Span;
         foreach (byte payloadType in section.PayloadTypes.Span)
         {
-            if (SdpAudioNegotiation.TryResolveRtpMap(maps, payloadType, out SdpRtpMap map) &&
+            if (SdpMediaNegotiator.TryResolveRtpMap(maps, payloadType, AudioSdpFormatRules.Default, out SdpRtpMap map) &&
                 map.EncodingName.Equals(encoding, StringComparison.OrdinalIgnoreCase) &&
                 map.ClockRate == clockRate &&
                 (map.ChannelCount ?? 1) == (channelCount ?? 1))
@@ -1184,7 +1182,7 @@ public sealed class SipSdpNegotiator
             foreach (byte payloadType in section.PayloadTypes.Span)
             {
                 builder.Append(payloadType.ToString(CultureInfo.InvariantCulture)).Append('=');
-                if (SdpAudioNegotiation.TryResolveRtpMap(maps, payloadType, out SdpRtpMap map))
+                if (SdpMediaNegotiator.TryResolveRtpMap(maps, payloadType, AudioSdpFormatRules.Default, out SdpRtpMap map))
                 {
                     builder.Append(map.EncodingName.ToUpperInvariant()).Append('/').Append(map.ClockRate.ToString(CultureInfo.InvariantCulture))
                         .Append('/').Append((map.ChannelCount ?? 1).ToString(CultureInfo.InvariantCulture));
@@ -1254,8 +1252,6 @@ public sealed class SipSdpNegotiator
         SdpMediaDirection.RecvOnly => SdpMediaDirection.SendOnly,
         _ => direction
     };
-
-    private readonly record struct LocalFormats(byte[] PayloadTypes, SdpRtpMap[] RtpMaps, SdpFmtp[] Fmtps);
 
     private readonly record struct RemoteAddresses(IPEndPoint? Rtp, IPEndPoint? Rtcp, bool LegacyHold);
 

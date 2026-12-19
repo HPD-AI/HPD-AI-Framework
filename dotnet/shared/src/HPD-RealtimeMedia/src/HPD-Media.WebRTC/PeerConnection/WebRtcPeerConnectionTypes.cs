@@ -27,11 +27,18 @@ public sealed record WebRtcPeerConnectionOptions
 
     /// <summary>
     /// Gets the local audio formats every audio transceiver offers and accepts: payload types, rtpmaps, fmtps, and RTCP
-    /// feedback, in preference order. The media identifier, direction, header extensions and SSRCs come from each
-    /// transceiver; those members of this value are ignored. <see cref="WebRtcTransceiverInit.Audio"/> overrides it per
-    /// transceiver.
+    /// feedback, in preference order. Its <see cref="SdpMediaOfferOptions.Kind"/> is <see cref="SdpMediaKind.Audio"/>. The
+    /// media identifier, direction, header extensions and SSRCs come from each transceiver; those members of this value are
+    /// ignored. <see cref="WebRtcTransceiverInit.Audio"/> overrides it per transceiver.
     /// </summary>
-    public required SdpAudioOfferOptions Audio { get; init; }
+    public required SdpMediaOfferOptions Audio { get; init; }
+
+    /// <summary>
+    /// Gets the rules of the offered and accepted formats: how a remote offer's formats match the local ones, and how
+    /// telephone-event, comfort noise and the like are answered (<see cref="SdpMediaNegotiator.TryAnswer"/>). The audio rules
+    /// are <c>AudioSdpFormatRules.Default</c> of <c>HPD-Media.Rtp.Audio.Sdp</c>; this package carries no codec rules.
+    /// </summary>
+    public required SdpFormatRules FormatRules { get; init; }
 
     /// <summary>Gets the DTLS certificate, or null for a fresh self-signed ECDSA P-256 certificate the connection owns.</summary>
     public X509Certificate2? Certificate { get; init; }
@@ -141,6 +148,7 @@ public sealed record WebRtcPeerConnectionOptions
         ArgumentNullException.ThrowIfNull(Dtls, "options.Dtls");
         ArgumentNullException.ThrowIfNull(Srtp, "options.Srtp");
         ArgumentNullException.ThrowIfNull(Audio, "options.Audio");
+        ArgumentNullException.ThrowIfNull(FormatRules, "options.FormatRules");
         ArgumentNullException.ThrowIfNull(SrtpProfiles, "options.SrtpProfiles");
         ArgumentNullException.ThrowIfNull(BindAddress, "options.BindAddress");
         ArgumentNullException.ThrowIfNull(UnknownSsrc, "options.UnknownSsrc");
@@ -155,7 +163,12 @@ public sealed record WebRtcPeerConnectionOptions
             throw new ArgumentException("At least one SRTP profile is required.", "options.SrtpProfiles");
         }
 
-        if (Audio.PayloadTypes.IsEmpty)
+        if (Audio.Kind != SdpMediaKind.Audio)
+        {
+            throw new ArgumentException("The audio formats must be of kind Audio.", "options.Audio");
+        }
+
+        if (Audio.Formats.IsEmpty)
         {
             throw new ArgumentException("At least one audio payload type is required.", "options.Audio");
         }
@@ -214,7 +227,7 @@ public sealed record WebRtcTransceiverInit
     public uint? LocalSsrc { get; init; }
 
     /// <summary>Gets the audio formats of this transceiver, or null for <see cref="WebRtcPeerConnectionOptions.Audio"/>.</summary>
-    public SdpAudioOfferOptions? Audio { get; init; }
+    public SdpMediaOfferOptions? Audio { get; init; }
 }
 
 /// <summary>
@@ -440,7 +453,7 @@ public sealed class WebRtcTransceiver
         SdpMediaDirection direction,
         uint localSsrc,
         SdpMsid? msid,
-        SdpAudioOfferOptions audio,
+        SdpMediaOfferOptions audio,
         bool remoteOffered,
         WebRtcMediaStream stream)
     {
@@ -481,7 +494,7 @@ public sealed class WebRtcTransceiver
     public SdpMsid? Msid { get; }
 
     /// <summary>Gets the local audio formats.</summary>
-    public SdpAudioOfferOptions Audio { get; }
+    public SdpMediaOfferOptions Audio { get; }
 
     /// <summary>Gets a value indicating whether a remote offer created the transceiver.</summary>
     public bool IsRemoteOffered { get; }

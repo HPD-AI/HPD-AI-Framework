@@ -491,7 +491,7 @@ a=sendonly
         Assert.Equal(SdpMediaDirection.SendOnly, answer.MediaSections.Span[3].Direction);
         Assert.Equal(
             SdpMediaDirection.SendOnly,
-            SdpAudioNegotiation.AnswerDirection(offer.MediaSections.Span[3].Direction, SdpMediaDirection.SendRecv));
+            SdpMediaNegotiator.AnswerDirection(offer.MediaSections.Span[3].Direction, SdpMediaDirection.SendRecv));
     }
 
     [Fact]
@@ -599,19 +599,18 @@ a=maxptime:40
     [Fact]
     public void Offer_WithoutMid_WritesNoMidLine()
     {
-        var local = new SdpAudioOfferOptions
+        var local = new SdpMediaOfferOptions
         {
+            Kind = SdpMediaKind.Audio,
             Mid = null,
             Port = 4000,
-            PayloadTypes = new byte[] { 0, 101 },
-            RtpMaps = new SdpRtpMap[]
+            Formats = new SdpMediaFormat[]
             {
-                new() { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 },
-                new() { PayloadType = 101, EncodingName = "telephone-event", ClockRate = 8000 }
-            },
-            Fmtps = new SdpFmtp[] { new() { PayloadType = 101, Parameters = "0-15" } }
+                new() { RtpMap = new() { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } },
+                new() { RtpMap = new() { PayloadType = 101, EncodingName = "telephone-event", ClockRate = 8000 }, Fmtp = "0-15" }
+            }
         };
-        SdpMediaSection offer = SdpAudioNegotiation.CreateOffer(local, "RTP/AVP");
+        SdpMediaSection offer = SdpMediaNegotiator.CreateOffer(local, "RTP/AVP");
         var description = new SdpSessionDescription
         {
             Origin = "- 1 1 IN IP4 192.0.2.1",

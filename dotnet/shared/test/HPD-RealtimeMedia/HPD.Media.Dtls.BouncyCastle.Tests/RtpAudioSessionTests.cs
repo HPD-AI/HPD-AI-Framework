@@ -11,6 +11,7 @@ using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Audio.WebRTC;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
 using HPD.Media.Tests.Shared;
@@ -179,13 +180,13 @@ public sealed class RtpAudioSessionTests
             {
                 LocalIceCredentials = peers.AnswererDescription.LocalIceCredentials,
                 LocalCertificate = peers.AnswererDescription.LocalCertificate,
-                Audio = new SdpAudioOfferOptions
+                Audio = new SdpMediaOfferOptions
                 {
-                    PayloadTypes = peers.AnswererDescription.Audio.PayloadTypes,
-                    RtpMaps = peers.AnswererDescription.Audio.RtpMaps,
-                    Fmtps = peers.AnswererDescription.Audio.Fmtps,
+                    Kind = SdpMediaKind.Audio,
+                    Formats = peers.AnswererDescription.Audio.Formats,
                     Attributes = new[] { new SdpAttribute { Name = "ptime", Value = "20" } }
-                }
+                },
+                FormatRules = AudioSdpFormatRules.Default
             };
             Assert.True(WebRtcSessionDescriptionBuilder.TryCreateAnswer(parsed, answerOptions, writer, out WebRtcSessionDescription answer, out _));
             Assert.Equal(WebRtcSessionStatus.Success, peers.AnswererState.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? answererGeneration));
@@ -220,8 +221,8 @@ public sealed class RtpAudioSessionTests
         right.Bind(new IPEndPoint(IPAddress.Loopback, 0));
         await using var leftPath = new UdpDatagramPath(left, (IPEndPoint)right.LocalEndPoint!);
         await using var rightPath = new UdpDatagramPath(right, (IPEndPoint)left.LocalEndPoint!);
-        SdpMediaSection section = SdpAudioNegotiation.CreateOffer(
-            new SdpAudioOfferOptions { PayloadTypes = new[] { codec.RtpMap.PayloadType }, RtpMaps = new[] { codec.RtpMap } },
+        SdpMediaSection section = SdpMediaNegotiator.CreateOffer(
+            new SdpMediaOfferOptions { Kind = SdpMediaKind.Audio, Formats = new[] { new SdpMediaFormat { RtpMap = codec.RtpMap } } },
             "RTP/AVP");
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
@@ -921,12 +922,12 @@ public sealed class RtpAudioSessionTests
             {
                 LocalIceCredentials = credentials,
                 LocalCertificate = new LocalCertificate { Certificate = certificate },
-                Audio = new SdpAudioOfferOptions
+                Audio = new SdpMediaOfferOptions
                 {
-                    PayloadTypes = new[] { codec.RtpMap.PayloadType },
-                    RtpMaps = new[] { codec.RtpMap },
-                    Fmtps = codec.Fmtp is { } fmtp ? new[] { fmtp } : []
+                    Kind = SdpMediaKind.Audio,
+                    Formats = new[] { new SdpMediaFormat { RtpMap = codec.RtpMap, Fmtp = codec.Fmtp?.Parameters } }
                 },
+                FormatRules = AudioSdpFormatRules.Default,
                 LocalCandidates = new[] { candidate },
                 EndOfCandidates = true
             };

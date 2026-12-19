@@ -6,6 +6,7 @@ using System.Net;
 using System.Threading.Channels;
 using HPD.Audio.Primitives;
 using HPD.Media.Rtp;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 using Microsoft.Extensions.Logging;
@@ -121,9 +122,9 @@ public sealed class RtpAudioSessionResyncTests
     private static RtpAudioMediaMap PcmuMap()
     {
         RtpAudioCodec codec = RtpAudioCodec.Pcmu();
-        var audio = new SdpAudioOfferOptions { PayloadTypes = new[] { codec.RtpMap.PayloadType }, RtpMaps = new[] { codec.RtpMap } };
-        SdpMediaSection offer = SdpAudioNegotiation.CreateOffer(audio, "RTP/AVP");
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, audio, "RTP/AVP", out SdpMediaSection answer));
+        var audio = new SdpMediaOfferOptions { Kind = SdpMediaKind.Audio, Formats = new[] { new SdpMediaFormat { RtpMap = codec.RtpMap } } };
+        SdpMediaSection offer = SdpMediaNegotiator.CreateOffer(audio, "RTP/AVP");
+        Assert.True(SdpMediaNegotiator.TryAnswer(offer, audio, "RTP/AVP", SdpAnswerPolicy.Default, AudioSdpFormatRules.Default, out SdpMediaSection answer));
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
             RtpAudioMediaMap.TryCreate(answer, offer, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, answer.Mid, 1, null, out RtpAudioMediaMap? map));

@@ -37,7 +37,7 @@ public sealed record LiveKitAudioTrackOptions
     /// Gets the audio formats of the track's transceiver, or null for the peer connection's. LiveKit's SFU forwards without
     /// transcoding, so publish Opus.
     /// </summary>
-    public SdpAudioOfferOptions? Audio { get; init; }
+    public SdpMediaOfferOptions? Audio { get; init; }
 
     internal void Validate()
     {

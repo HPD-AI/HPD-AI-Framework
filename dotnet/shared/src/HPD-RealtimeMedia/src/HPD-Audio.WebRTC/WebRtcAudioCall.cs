@@ -7,6 +7,7 @@ using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Media.Rtp.Audio;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
 using HPD.Media.Transport;
@@ -412,6 +413,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
                 Dtls = options.Dtls,
                 Srtp = SrtpProtectors.Instance,
                 Audio = AudioFormats(options),
+                FormatRules = AudioSdpFormatRules.Default,
                 Certificate = options.Certificate,
                 SrtpProfiles = options.SrtpProfiles,
                 BindAddress = options.BindAddress,
@@ -700,19 +702,12 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     }
 
     /// <summary>The audio formats the call offers and accepts: its available codecs, then telephone events beside them.</summary>
-    private static SdpAudioOfferOptions AudioFormats(WebRtcAudioCallOptions options)
+    private static SdpMediaOfferOptions AudioFormats(WebRtcAudioCallOptions options)
     {
-        var payloadTypes = new List<byte>();
-        var rtpMaps = new List<SdpRtpMap>();
-        var fmtps = new List<SdpFmtp>();
+        var formats = new List<SdpMediaFormat>();
         foreach (RtpAudioCodec codec in options.Codecs.Where(codec => codec.IsAvailable()))
         {
-            payloadTypes.Add(codec.RtpMap.PayloadType);
-            rtpMaps.Add(codec.RtpMap);
-            if (codec.FmtpParameters is not null)
-            {
-                fmtps.Add(new SdpFmtp { PayloadType = codec.RtpMap.PayloadType, Parameters = codec.FmtpParameters });
-            }
+            formats.Add(new SdpMediaFormat { RtpMap = codec.RtpMap, Fmtp = codec.FmtpParameters });
         }
 
         if (options.TelephoneEvents)
@@ -720,16 +715,15 @@ public sealed class WebRtcAudioCall : RtpAudioCall
             // Chrome's numbers: telephone-event/48000 on 110 beside Opus, telephone-event/8000 on 126 beside G.711.
             // An answer keeps only the event types whose clock matches a chosen codec (pjmedia sdp_neg.c:1715-1780),
             // which is what Chrome's RTCDTMFSender sends on and NetEq plays.
-            AddTelephoneEvent(payloadTypes, rtpMaps, fmtps, 48000, 110, codec => codec.EncodingName.Equals("opus", StringComparison.OrdinalIgnoreCase));
-            AddTelephoneEvent(payloadTypes, rtpMaps, fmtps, 8000, 126, codec =>
+            AddTelephoneEvent(formats, 48000, 110, codec => codec.EncodingName.Equals("opus", StringComparison.OrdinalIgnoreCase));
+            AddTelephoneEvent(formats, 8000, 126, codec =>
                 codec.EncodingName.Equals("PCMU", StringComparison.OrdinalIgnoreCase) || codec.EncodingName.Equals("PCMA", StringComparison.OrdinalIgnoreCase));
         }
 
-        return new SdpAudioOfferOptions
+        return new SdpMediaOfferOptions
         {
-            PayloadTypes = payloadTypes.ToArray(),
-            RtpMaps = rtpMaps.ToArray(),
-            Fmtps = fmtps.ToArray()
+            Kind = SdpMediaKind.Audio,
+            Formats = formats.ToArray()
         };
     }
 
@@ -747,21 +741,21 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     /// that clock is listed, on <paramref name="preferred"/> or, when a codec already uses that number, the first free
     /// dynamic payload type.
     /// </summary>
-    private static void AddTelephoneEvent(List<byte> payloadTypes, List<SdpRtpMap> rtpMaps, List<SdpFmtp> fmtps, int clockRate, byte preferred, Func<SdpRtpMap, bool> isCompanion)
+    private static void AddTelephoneEvent(List<SdpMediaFormat> formats, int clockRate, byte preferred, Func<SdpRtpMap, bool> isCompanion)
     {
-        if (!rtpMaps.Any(map => isCompanion(map) && map.ClockRate == clockRate) ||
-            rtpMaps.Any(map => map.EncodingName.Equals("telephone-event", StringComparison.OrdinalIgnoreCase) && map.ClockRate == clockRate))
+        if (!formats.Any(format => isCompanion(format.RtpMap) && format.RtpMap.ClockRate == clockRate) ||
+            formats.Any(format => format.RtpMap.EncodingName.Equals("telephone-event", StringComparison.OrdinalIgnoreCase) && format.RtpMap.ClockRate == clockRate))
         {
             return;
         }
 
         byte payloadType = preferred;
-        if (payloadTypes.Contains(payloadType))
+        if (formats.Any(format => format.PayloadType == payloadType))
         {
             payloadType = 0;
             for (byte candidate = 96; candidate <= 127; candidate++)
             {
-                if (!payloadTypes.Contains(candidate))
+                if (!formats.Any(format => format.PayloadType == candidate))
                 {
                     payloadType = candidate;
                     break;
@@ -774,9 +768,11 @@ public sealed class WebRtcAudioCall : RtpAudioCall
             }
         }
 
-        payloadTypes.Add(payloadType);
-        rtpMaps.Add(new SdpRtpMap { PayloadType = payloadType, EncodingName = "telephone-event", ClockRate = clockRate });
-        fmtps.Add(new SdpFmtp { PayloadType = payloadType, Parameters = "0-15" });
+        formats.Add(new SdpMediaFormat
+        {
+            RtpMap = new SdpRtpMap { PayloadType = payloadType, EncodingName = "telephone-event", ClockRate = clockRate },
+            Fmtp = "0-15"
+        });
     }
 
     /// <summary>The log scope of a call's own work: <c>CallId</c> and <c>Route</c>.</summary>

@@ -478,7 +478,7 @@ public sealed partial class WebRtcPeerConnection
                 foreach (Remote remote in pendingRemoteOffer!)
                 {
                     WebRtcMediaDescription offered = media[remote.Index];
-                    SdpMediaSection section = SdpAudioNegotiation.CreateRejected(offered.SdpMedia);
+                    SdpMediaSection section = SdpMediaNegotiator.CreateRejected(offered.SdpMedia);
                     if (remote.Data && AnswerSetup(offered.Setup) is var dataSetup && dataSetup != WebRtcDtlsSetup.Unknown)
                     {
                         section = WithProfile(DataChannelSection(offered.Mid ?? dataMid!), dataSetup, tagged ? [] : candidates, !tagged && complete, rtp: false);
@@ -780,7 +780,7 @@ public sealed partial class WebRtcPeerConnection
         }
     }
 
-    private WebRtcTransceiver CreateTransceiverLocked(string mid, SdpMediaDirection direction, uint ssrc, SdpMsid? msid, SdpAudioOfferOptions audio, bool remoteOffered)
+    private WebRtcTransceiver CreateTransceiverLocked(string mid, SdpMediaDirection direction, uint ssrc, SdpMsid? msid, SdpMediaOfferOptions audio, bool remoteOffered)
     {
         var stream = new WebRtcMediaStream(this, mid, ssrc, options.StreamReceiveCapacity);
         var transceiver = new WebRtcTransceiver(this, mid, direction, ssrc, msid, audio, remoteOffered, stream);
@@ -805,31 +805,46 @@ public sealed partial class WebRtcPeerConnection
     }
 
     /// <summary>The local audio of a transceiver, with NACK offered for every codec when enabled.</summary>
-    private SdpAudioOfferOptions LocalAudio(WebRtcTransceiver transceiver)
+    private SdpMediaOfferOptions LocalAudio(WebRtcTransceiver transceiver)
     {
-        SdpAudioOfferOptions audio = transceiver.Audio;
+        SdpMediaOfferOptions audio = transceiver.Audio;
         if (!options.EnableNack)
         {
             return audio;
         }
 
-        var feedback = new List<SdpRtcpFeedback>(audio.RtcpFeedback.ToArray());
-        foreach (SdpRtpMap map in audio.RtpMaps.Span)
+        ReadOnlySpan<SdpMediaFormat> formats = audio.Formats.Span;
+        var withNack = new SdpMediaFormat[formats.Length];
+        for (int i = 0; i < formats.Length; i++)
         {
-            if (IsCodec(map.EncodingName) &&
-                !feedback.Any(item => item.PayloadType == map.PayloadType && item.Type.Equals("nack", StringComparison.OrdinalIgnoreCase) && item.Parameters is null))
+            SdpMediaFormat format = formats[i];
+            withNack[i] = format;
+            if (!options.FormatRules.Find(format.RtpMap.EncodingName).IsAuxiliary(format) &&
+                !HasNack(format.RtcpFeedback.Span))
             {
-                feedback.Add(new SdpRtcpFeedback { PayloadType = map.PayloadType, Type = "nack" });
+                var feedback = new List<SdpRtcpFeedback>(format.RtcpFeedback.ToArray())
+                {
+                    new SdpRtcpFeedback { PayloadType = format.PayloadType, Type = "nack" }
+                };
+                withNack[i] = format with { RtcpFeedback = feedback.ToArray() };
             }
         }
 
-        return audio with { RtcpFeedback = feedback.ToArray() };
+        return audio with { Formats = withNack };
     }
 
-    private static bool IsCodec(string encodingName) =>
-        !encodingName.Equals("telephone-event", StringComparison.OrdinalIgnoreCase) &&
-        !encodingName.Equals("CN", StringComparison.OrdinalIgnoreCase) &&
-        !encodingName.Equals("red", StringComparison.OrdinalIgnoreCase);
+    private static bool HasNack(ReadOnlySpan<SdpRtcpFeedback> feedback)
+    {
+        foreach (SdpRtcpFeedback item in feedback)
+        {
+            if (item.Type.Equals("nack", StringComparison.OrdinalIgnoreCase) && item.Parameters is null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private SdpSsrcAttribute[] SsrcAttributes(WebRtcTransceiver transceiver)
     {
@@ -847,7 +862,7 @@ public sealed partial class WebRtcPeerConnection
 
     private SdpMediaSection OfferSection(WebRtcTransceiver transceiver)
     {
-        SdpAudioOfferOptions audio = LocalAudio(transceiver) with
+        SdpMediaOfferOptions audio = LocalAudio(transceiver) with
         {
             Mid = transceiver.Mid,
             Port = 9,
@@ -855,7 +870,7 @@ public sealed partial class WebRtcPeerConnection
             ExtMaps = WebRtcHeaderExtensions.Offered,
             SsrcAttributes = Sends(transceiver.Direction) ? SsrcAttributes(transceiver) : []
         };
-        SdpMediaSection section = SdpAudioNegotiation.CreateOffer(audio, RtpProtocol);
+        SdpMediaSection section = SdpMediaNegotiator.CreateOffer(audio, RtpProtocol);
         return transceiver.Msid is { } msid && Sends(transceiver.Direction) ? section with { Msids = new[] { msid } } : section;
     }
 
@@ -866,8 +881,8 @@ public sealed partial class WebRtcPeerConnection
         Protocol = RtpProtocol,
         Port = 0,
         Direction = SdpMediaDirection.Inactive,
-        PayloadTypes = transceiver.Audio.PayloadTypes,
-        RtpMaps = transceiver.Audio.RtpMaps
+        PayloadTypes = transceiver.Audio.Formats.ToArray().Select(format => format.PayloadType).ToArray(),
+        RtpMaps = transceiver.Audio.Formats.ToArray().Select(format => format.RtpMap).ToArray()
     };
 
     private SdpMediaSection DataChannelSection(string mid) => new()
@@ -949,7 +964,7 @@ public sealed partial class WebRtcPeerConnection
             return false;
         }
 
-        SdpAudioOfferOptions audio = LocalAudio(transceiver) with
+        SdpMediaOfferOptions audio = LocalAudio(transceiver) with
         {
             Mid = offered.Mid ?? transceiver.Mid,
             Port = 9,
@@ -957,7 +972,7 @@ public sealed partial class WebRtcPeerConnection
             ExtMaps = WebRtcHeaderExtensions.Offered,
             SsrcAttributes = SsrcAttributes(transceiver)
         };
-        if (!SdpAudioNegotiation.TryAnswer(offered.SdpMedia, audio, RtpProtocol, out answered))
+        if (!SdpMediaNegotiator.TryAnswer(offered.SdpMedia, audio, RtpProtocol, SdpAnswerPolicy.Default, options.FormatRules, out answered))
         {
             return false;
         }
@@ -1060,9 +1075,9 @@ public sealed partial class WebRtcPeerConnection
     /// <summary>Whether the m-line would be accepted with this side sending and receiving (a transceiver still inactive answers it inactive).</summary>
     private bool CanAnswerWithSendRecv(WebRtcTransceiver transceiver, in WebRtcMediaDescription section)
     {
-        SdpAudioOfferOptions audio = LocalAudio(transceiver) with { Mid = section.Mid ?? transceiver.Mid, Direction = SdpMediaDirection.SendRecv };
+        SdpMediaOfferOptions audio = LocalAudio(transceiver) with { Mid = section.Mid ?? transceiver.Mid, Direction = SdpMediaDirection.SendRecv };
         return section.Setup is WebRtcDtlsSetup.Active or WebRtcDtlsSetup.Passive or WebRtcDtlsSetup.ActPass &&
-            SdpAudioNegotiation.TryAnswer(section.SdpMedia, audio, RtpProtocol, out _);
+            SdpMediaNegotiator.TryAnswer(section.SdpMedia, audio, RtpProtocol, SdpAnswerPolicy.Default, options.FormatRules, out _);
     }
 
     private WebRtcTransceiver? FindTransceiverLocked(string mid)

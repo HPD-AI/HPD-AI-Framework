@@ -55,13 +55,12 @@ internal sealed class PlainRtpPair : IAsyncDisposable
         leftPath = wrapOffererPath?.Invoke(leftPath) ?? leftPath;
         rightPath = wrapAnswererPath?.Invoke(rightPath) ?? rightPath;
 
-        var audio = new SdpAudioOfferOptions
+        var audio = new SdpMediaOfferOptions
         {
-            PayloadTypes = new[] { codec.RtpMap.PayloadType },
-            RtpMaps = new[] { codec.RtpMap },
-            Fmtps = codec.FmtpParameters is { } fmtp ? new[] { new SdpFmtp { PayloadType = codec.RtpMap.PayloadType, Parameters = fmtp } } : []
+            Kind = SdpMediaKind.Audio,
+            Formats = new[] { new SdpMediaFormat { RtpMap = codec.RtpMap, Fmtp = codec.FmtpParameters } }
         };
-        SdpMediaSection section = SdpAudioNegotiation.CreateOffer(audio, "RTP/AVP");
+        SdpMediaSection section = SdpMediaNegotiator.CreateOffer(audio, "RTP/AVP");
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
             RtpAudioMediaMap.TryCreate(section, section, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, section.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));

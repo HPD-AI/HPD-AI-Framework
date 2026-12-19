@@ -114,7 +114,7 @@ public sealed class SdpMediaTokenTests
         string offer = Sdp("v=0", "o=- 1 1 IN IP4 192.0.2.1", "s=-", "c=IN IP4 192.0.2.1", "t=0 0", offered, "a=mid:m1", "a=rtcp-mux", "a=X-extra:1");
         Assert.Equal(SdpStatus.Success, Tolerant.TryParse(offer, out SdpSessionDescription parsed));
 
-        SdpMediaSection answer = SdpAudioNegotiation.CreateRejected(parsed.MediaSections.Span[0]);
+        SdpMediaSection answer = SdpMediaNegotiator.CreateRejected(parsed.MediaSections.Span[0]);
 
         Assert.Equal(0, answer.Port);
         Assert.Null(answer.PortCount);
@@ -218,21 +218,20 @@ public sealed class SdpMediaTokenTests
     [InlineData("RTP/SAVPF")]
     public void Writer_EmitsEverythingASipDescriptionNeeds(string protocol)
     {
-        SdpMediaSection audio = SdpAudioNegotiation.CreateOffer(
-            new SdpAudioOfferOptions
+        SdpMediaSection audio = SdpMediaNegotiator.CreateOffer(
+            new SdpMediaOfferOptions
             {
+                Kind = SdpMediaKind.Audio,
                 Mid = null,
                 Port = 40000,
                 Direction = SdpMediaDirection.SendOnly,
-                PayloadTypes = new byte[] { 0, 8, 101, 13 },
-                RtpMaps = new SdpRtpMap[]
+                Formats = new SdpMediaFormat[]
                 {
-                    new() { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 },
-                    new() { PayloadType = 8, EncodingName = "PCMA", ClockRate = 8000 },
-                    new() { PayloadType = 101, EncodingName = "telephone-event", ClockRate = 8000 },
-                    new() { PayloadType = 13, EncodingName = "CN", ClockRate = 8000 }
+                    new() { RtpMap = new() { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } },
+                    new() { RtpMap = new() { PayloadType = 8, EncodingName = "PCMA", ClockRate = 8000 } },
+                    new() { RtpMap = new() { PayloadType = 101, EncodingName = "telephone-event", ClockRate = 8000 }, Fmtp = "0-15" },
+                    new() { RtpMap = new() { PayloadType = 13, EncodingName = "CN", ClockRate = 8000 } }
                 },
-                Fmtps = new SdpFmtp[] { new() { PayloadType = 101, Parameters = "0-15" } },
                 Attributes = new[]
                 {
                     SdpMediaAttributes.CreatePacketTime(TimeSpan.FromMilliseconds(20)),

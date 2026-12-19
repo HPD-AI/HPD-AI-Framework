@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Stun;
 using HPD.Media.Tests.Shared;
@@ -190,13 +191,14 @@ a=setup:actpass
             {
                 Certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1))
             },
-            Audio = new SdpAudioOfferOptions
+            FormatRules = AudioSdpFormatRules.Default,
+            Audio = new SdpMediaOfferOptions
             {
-                PayloadTypes = new byte[] { 111, 0 },
-                RtpMaps = new[]
+                Kind = SdpMediaKind.Audio,
+                Formats = new[]
                 {
-                    new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
-                    new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
+                    new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 } },
+                    new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
                 }
             }
         };

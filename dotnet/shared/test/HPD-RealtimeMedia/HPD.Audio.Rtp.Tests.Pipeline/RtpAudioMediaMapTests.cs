@@ -3,6 +3,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using HPD.Audio.Rtp;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 using HPD.Media.WebRTC;
@@ -267,17 +268,18 @@ a=rtpmap:111 opus/48000/2
                 Password = "localPassword"
             },
             LocalCertificate = Certificate,
-            Audio = new SdpAudioOfferOptions
+            FormatRules = AudioSdpFormatRules.Default,
+            Audio = new SdpMediaOfferOptions
             {
-                PayloadTypes = new byte[] { 111, 0 },
-                RtpMaps = new[]
-                {
-                    new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
-                    new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
-                },
+                Kind = SdpMediaKind.Audio,
                 ExtMaps = new[]
                 {
                     new SdpExtMap { Id = 9, Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level" }
+                },
+                Formats = new[]
+                {
+                    new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 } },
+                    new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
                 }
             }
         };

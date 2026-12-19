@@ -4,6 +4,7 @@ using System.Buffers;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 
@@ -145,42 +146,11 @@ a=end-of-candidates
                 }
             },
             EndOfCandidates = true,
-            Audio = new SdpAudioOfferOptions
+            FormatRules = AudioSdpFormatRules.Default,
+            Audio = new SdpMediaOfferOptions
             {
+                Kind = SdpMediaKind.Audio,
                 Mid = mid,
-                PayloadTypes = new byte[] { 111, 0 },
-                RtpMaps = new[]
-                {
-                    new SdpRtpMap
-                    {
-                        PayloadType = 111,
-                        EncodingName = "opus",
-                        ClockRate = 48000,
-                        ChannelCount = 2
-                    },
-                    new SdpRtpMap
-                    {
-                        PayloadType = 0,
-                        EncodingName = "PCMU",
-                        ClockRate = 8000
-                    }
-                },
-                Fmtps = new[]
-                {
-                    new SdpFmtp
-                    {
-                        PayloadType = 111,
-                        Parameters = "minptime=10;useinbandfec=1"
-                    }
-                },
-                RtcpFeedback = new[]
-                {
-                    new SdpRtcpFeedback
-                    {
-                        PayloadType = 111,
-                        Type = "transport-cc"
-                    }
-                },
                 ExtMaps = new[]
                 {
                     new SdpExtMap
@@ -188,6 +158,11 @@ a=end-of-candidates
                         Id = 1,
                         Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level"
                     }
+                },
+                Formats = new[]
+                {
+                    new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 }, Fmtp = "minptime=10;useinbandfec=1", RtcpFeedback = new[] { new SdpRtcpFeedback { PayloadType = 111, Type = "transport-cc" } } },
+                    new SdpMediaFormat { RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
                 }
             }
         };
