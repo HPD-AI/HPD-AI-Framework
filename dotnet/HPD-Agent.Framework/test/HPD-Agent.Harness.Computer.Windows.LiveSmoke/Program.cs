@@ -1,0 +1,159 @@
+using System.Diagnostics;
+using System.Runtime.Versioning;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using HPD.Agent.ToolHarness.Computer;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+using HPD.Agent.ToolHarness.Computer.Windows;
+
+// Live smoke test: drives the WinForms fixture through the UI Automation backend and checks
+// observation, canonical mapping, actions with read-back, and refusals. Same control names
+// as the GTK fixture of the Linux live smoke.
+//   hpd-computer-windows-smoke --fixture <hpd-uia-fixture.exe> [--record dump.json]
+if (!OperatingSystem.IsWindowsVersionAtLeast(10)) { Console.Error.WriteLine("Windows 10 or later is required."); return 2; }
+return await Smoke.RunAsync(args);
+
+[SupportedOSPlatform("windows10.0")]
+internal static class Smoke
+{
+    private static readonly List<string> Failures = [];
+
+    private static void Check(bool ok, string what, string? detail = null)
+    {
+        Console.WriteLine($"{(ok ? "  ok  " : "  FAIL")} {what}{(detail is null ? "" : "  [" + detail + "]")}");
+        if (!ok) Failures.Add(what);
+    }
+
+    public static async Task<int> RunAsync(string[] args)
+    {
+        string? fixture = null, record = null;
+        for (var i = 0; i < args.Length; i++)
+            switch (args[i])
+            {
+                case "--fixture": fixture = args[++i]; break;
+                case "--record": record = args[++i]; break;
+                default: Console.Error.WriteLine($"unknown argument {args[i]}"); return 2;
+            }
+        if (fixture is null) { Console.Error.WriteLine("--fixture is required"); return 2; }
+
+        using var app = Process.Start(new ProcessStartInfo(fixture) { UseShellExecute = false })!;
+        try
+        {
+            await using var backend = await UiaBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
+
+            WindowInfo? window = null;
+            for (var attempt = 0; attempt < 60 && window is null; attempt++)
+            {
+                var inv = await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)));
+                window = inv.Windows.FirstOrDefault(w => w.ProcessId == app.Id);
+                if (window is null) await Task.Delay(250);
+            }
+            Check(window is not null, "fixture window listed by process id");
+            if (window is null) return Finish();
+            Check(window.Title.Value == "HPD A11y Fixture", "window title", window.Title.ToString());
+
+            var sw = Stopwatch.StartNew();
+            var tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
+            Console.WriteLine($"observed {tree.Nodes.Count} nodes in {sw.ElapsedMilliseconds} ms, complete={tree.Complete} {tree.IncompleteReason}");
+            if (record is not null) await Record(tree, record);
+            Check(tree.Complete, "tree complete", tree.IncompleteReason);
+            Check(tree.Nodes.All(n => n.Role.Matched), "every node matched a vocabulary rule",
+                string.Join(",", tree.Nodes.Where(n => !n.Role.Matched).Select(n => n.NativeRole).Distinct()));
+            ObservedNode? Find(string name) => tree.Nodes.FirstOrDefault(n => n.Name.Value == name);
+
+            foreach (var (name, role) in new (string, Role)[]
+            {
+                ("Fixture button", Role.Button), ("Fixture checkbox", Role.Checkbox), ("Fixture radio B", Role.Radio),
+                ("Fixture entry", Role.TextBox), ("Fixture password", Role.TextBox), ("Fixture combo", Role.ComboBox),
+                ("Fixture spin", Role.SpinButton), ("Fixture slider", Role.Slider), ("Fixture progress", Role.ProgressBar),
+                ("Fixture link", Role.Link), ("Fixture expander", Role.TreeItem), ("Fixture tabs", Role.TabList),
+                ("Tab two", Role.Tab), ("Fixture static text", Role.Text),
+            })
+            {
+                var n = Find(name);
+                Check(n is not null && n.Role.Role == role, $"{name} is {RoleInfo.Token(role)}",
+                    n is null ? "not found" : $"{n.NativeRole} -> {RoleInfo.Token(n.Role.Role)}{(n.Role.Variant is null ? "" : "/" + n.Role.Variant)}");
+            }
+            bool HasState(string name, State s) => Find(name)?.States.Present.Contains(s) == true;
+            Check(HasState("Fixture checkbox", State.Checked), "checkbox is checked");
+            Check(HasState("Fixture radio B", State.Checked), "selected radio is checked (spec hook: SelectionItemIsSelected)");
+            Check(HasState("Fixture password", State.Secure), "password field is secure");
+            Check(HasState("Fixture expander", State.Collapsed), "tree node is collapsed");
+
+            async Task<Outcome> Do(string name, AccessibleAction action, string? value = null)
+            {
+                var node = Find(name);
+                if (node is null) return Outcome.Refused(RefusalCode.StaleElement, "find", $"{name} not observed");
+                var live = await backend.ResolveAsync(node.Identity, Deadline.After(TimeSpan.FromSeconds(5)));
+                if (!live.IsKnown) return Outcome.Refused(RefusalCode.StaleElement, "resolve", live.ToString());
+                return await backend.PerformAsync(live.Value!, new AccessibleActionRequest(action, value), Deadline.After(TimeSpan.FromSeconds(5)));
+            }
+            void Expect(Outcome o, ActionEffect effect, string what) =>
+                Check(o.Effect == effect, what, $"{o.Effect} via {o.Route}{(o.Evidence.Count > 0 ? ": " + o.Evidence[0].Detail : "")}{(o.Hint is null ? "" : " | " + o.Hint)}");
+
+            Expect(await Do("Fixture checkbox", AccessibleAction.Toggle), ActionEffect.Confirmed, "toggle checkbox (checked -> unchecked)");
+            Expect(await Do("Fixture checkbox", AccessibleAction.Check), ActionEffect.Confirmed, "check checkbox (toggles back on)");
+            var again = await Do("Fixture checkbox", AccessibleAction.Check);
+            Check(again.Effect == ActionEffect.Confirmed && again.Delivery == Delivery.NotDelivered, "check an already-checked checkbox sends nothing", again.Evidence.FirstOrDefault()?.Detail);
+            Expect(await Do("Fixture radio A", AccessibleAction.Check), ActionEffect.Confirmed, "check radio A (selects it)");
+            Expect(await Do("Fixture entry", AccessibleAction.SetValue, "typed by HPD"), ActionEffect.Confirmed, "set_value on entry");
+            Expect(await Do("Fixture expander", AccessibleAction.Expand), ActionEffect.Confirmed, "expand tree node");
+            Expect(await Do("Tab two", AccessibleAction.Select), ActionEffect.Confirmed, "select second tab");
+            Expect(await Do("Fixture slider", AccessibleAction.Increment), ActionEffect.Confirmed, "increment slider");
+            Expect(await Do("Fixture entry", AccessibleAction.Focus), ActionEffect.Confirmed, "focus entry");
+            var press = await Do("Fixture button", AccessibleAction.Press);
+            Check(press.Effect == ActionEffect.Unverifiable && press.Delivery == Delivery.DeliveredUnverified, "press is delivered but unverifiable (no read-back proves a click)", press.Route);
+            var secret = await Do("Fixture password", AccessibleAction.SetValue, "hunter2");
+            Check(secret.Effect == ActionEffect.Unverifiable && !(secret.Hint ?? "").Contains("hunter2"), "secure set_value is never read back or echoed", $"{secret.Effect} via {secret.Route} | {secret.Hint}");
+            var unsupported = await Do("Fixture progress", AccessibleAction.Expand);
+            Check(unsupported.Refusal == RefusalCode.ActionUnsupported && unsupported.Delivery == Delivery.NotDelivered, "unsupported action refused before sending", unsupported.Hint);
+
+            var button = Find("Fixture button")!.Identity;
+            var forged = button with { Fields = new Dictionary<string, string>(button.Fields) { ["name"] = "Something else" } };
+            var stale = await backend.ResolveAsync(forged, Deadline.After(TimeSpan.FromSeconds(5)));
+            Check(stale.IsAbsent && (stale.Reason ?? "").StartsWith("stale", StringComparison.Ordinal), "changed name resolves as stale", stale.ToString());
+        }
+        finally
+        {
+            try { app.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+        }
+        return Finish();
+    }
+
+    private static int Finish()
+    {
+        Console.WriteLine(Failures.Count == 0 ? "LIVE SMOKE OK" : $"LIVE SMOKE FAILED: {string.Join("; ", Failures)}");
+        return Failures.Count == 0 ? 0 : 1;
+    }
+
+    // Raw native facts of the observed tree, for a unit-test fixture. Secure values are never read.
+    private static async Task Record(ObservedTree tree, string path)
+    {
+        var nodes = new JsonArray();
+        foreach (var n in tree.Nodes)
+        {
+            var props = new JsonObject();
+            foreach (var (key, v) in n.NativeDetail.Where(d => d.Key.StartsWith("property.", StringComparison.Ordinal)))
+                props[key["property.".Length..]] = v[0] == "known" ? v[1] : "<" + v[0] + ">";
+            nodes.Add((JsonNode)new JsonObject
+            {
+                ["depth"] = n.Depth,
+                ["parent"] = n.Parent,
+                ["native_role"] = n.NativeRole,
+                ["name"] = n.Name.IsKnown ? n.Name.Value : null,
+                ["role"] = RoleInfo.Token(n.Role.Role) + (n.Role.Variant is null ? "" : "/" + n.Role.Variant),
+                ["patterns"] = new JsonArray(n.NativeDetail["patterns"].Select(s => (JsonNode?)s).ToArray()),
+                ["properties"] = props,
+            });
+        }
+        var doc = new JsonObject
+        {
+            ["source"] = "HPD-Agent.Harness.Computer.Windows.LiveSmoke --record: UIA walk of the WinForms fixture",
+            ["node_count"] = tree.Nodes.Count,
+            ["complete"] = tree.Complete,
+            ["nodes"] = nodes,
+        };
+        await File.WriteAllTextAsync(path, doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        Console.WriteLine($"recorded {tree.Nodes.Count} nodes to {path}");
+    }
+}

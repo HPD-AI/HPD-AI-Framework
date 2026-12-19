@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Windows UI Automation backend for the computer harness. COM bindings are
+    generated at build time by CsWin32 from the Win32 metadata (NativeMethods.txt)
+    in build-task mode, which emits [GeneratedComInterface] interfaces and ComVariant
+    for the .NET COM source generator: no built-in COM interop, Native AOT compatible.
+    Builds on any OS; runs only on Windows.
+  -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>HPD.Agent.ToolHarness.Computer.Windows</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <CsWin32RunAsBuildTask>true</CsWin32RunAsBuildTask>
+    <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
+    <PackageId>HPD-Agent.ToolHarness.Computer.Windows</PackageId>
+    <Description>Windows UI Automation backend for the HPD-Agent computer harness.</Description>
+    <PackageTags>ai;agent;computer-use;accessibility;uia;windows;toolharness;hpd-agent</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.382" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Tests" />
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Windows.LiveSmoke" />
+  </ItemGroup>
+
+</Project>

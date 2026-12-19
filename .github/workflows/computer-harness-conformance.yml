@@ -1,0 +1,255 @@
+name: Computer harness conformance
+
+# The computer harness lower layer, checked on real desktops.
+#   framework-linux    codegen --verify, unit tests, AT-SPI backend live smoke (JIT and Native AOT) on GTK 3
+#   framework-windows  UIA backend live smoke (JIT and Native AOT) on the WinForms fixture
+#   vocabulary, ax-headers, probe-*  copied from ewoofcoding/hpd-agent-tester
+#                      (computer-harness-conformance.yml); they check out that repository
+#                      and run only when the workflow is started by hand (macOS minutes cost 10x).
+#
+# Runs by hand (workflow_dispatch). The push trigger is limited to the computer harness
+# development branch, because workflow_dispatch cannot start a workflow until its file is
+# on the default branch; remove it when this lands on main.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [hpd/serene-shannon-ozb1cy]
+    paths:
+      - ".github/workflows/computer-harness-conformance.yml"
+      - "dotnet/HPD-Agent.Framework/eng/HPD-Agent.ComputerUse.CodeGen/**"
+      - "dotnet/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Computer*/**"
+      - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Computer*/**"
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  framework-linux:
+    name: Framework (Linux, AT-SPI backend, GTK fixture)
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Install headless accessible desktop
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0
+      - name: Generated vocabulary is up to date
+        run: dotnet run --project eng/HPD-Agent.ComputerUse.CodeGen -- --output src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/Vocabulary/Generated --verify
+      - name: Unit tests
+        run: dotnet test test/HPD-Agent.Harness.Computer.Tests -c Release
+      - name: Live smoke (JIT)
+        run: |
+          dotnet build test/HPD-Agent.Harness.Computer.Linux.LiveSmoke -c Release
+          test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh \
+            "$PWD/test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/bin/Release/net11.0/HPD-Agent.Harness.Computer.Linux.LiveSmoke" \
+            --python /usr/bin/python3 --record "$RUNNER_TEMP/atspi-dump.json"
+      - name: Live smoke (Native AOT)
+        run: |
+          dotnet publish test/HPD-Agent.Harness.Computer.Linux.LiveSmoke -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/smoke-aot"
+          test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: atspi-dump, path: "${{ runner.temp }}/atspi-dump.json", if-no-files-found: ignore }
+
+  framework-windows:
+    name: Framework (Windows, UIA backend, WinForms fixture)
+    runs-on: windows-latest
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build the fixture
+        run: dotnet publish test/HPD-Agent.Harness.Computer.Windows.Fixture -c Release -o "$RUNNER_TEMP/fixture"
+      - name: Live smoke (JIT)
+        run: |
+          dotnet build test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release
+          test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/bin/Release/net11.0/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe \
+            --fixture "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe" --record "$RUNNER_TEMP/uia-dump.json"
+      - name: Live smoke (Native AOT)
+        if: always()
+        run: |
+          dotnet publish test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release -r win-x64 -p:PublishAot=true -o "$RUNNER_TEMP/smoke-aot"
+          "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --fixture "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: uia-dump, path: "${{ runner.temp }}/uia-dump.json", if-no-files-found: ignore }
+
+  vocabulary:
+    name: Vocabulary (validate + regenerate OS constants)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: tester/computer-harness/vocabulary } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: ewoofcoding/hpd-agent-tester, ref: hpd/serene-shannon-ozb1cy, path: tester }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - run: python3 -m pip install --user pyyaml
+      - name: Validate vocabulary against committed OS constants
+        run: python3 validate_vocabulary.py | tee validate.txt
+      - name: Validate physical vocabulary against committed OS constants
+        run: python3 validate_physical.py | tee validate-physical.txt
+      - name: Regenerate physical constants from upstream metadata
+        run: |
+          WORK=$(mktemp -d)
+          cp -r extract_physical_constants.sh tools "$WORK/"
+          (cd "$WORK" && bash extract_physical_constants.sh)
+          if diff -ru os-constants/physical "$WORK/os-constants/physical" > physical-constants.diff; then
+            echo "Physical constants match upstream." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Upstream input/capture metadata changed; see the vocabulary-report artifact."
+            { echo "Upstream physical constants differ:"; echo '```diff'; head -200 physical-constants.diff; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Regenerate OS constants from upstream metadata
+        run: |
+          WORK=$(mktemp -d)
+          cp -r extract_os_constants.sh accessibility-vocabulary.yaml tools "$WORK/"
+          (cd "$WORK" && bash extract_os_constants.sh)
+          if diff -ru -x physical os-constants "$WORK/os-constants" > constants.diff; then
+            echo "OS constants match upstream." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Upstream metadata changed; see the constants-diff artifact."
+            echo "Upstream OS constants differ from the committed snapshots:" >> "$GITHUB_STEP_SUMMARY"
+            echo '```diff' >> "$GITHUB_STEP_SUMMARY"; head -200 constants.diff >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Summary
+        if: always()
+        run: |
+          { echo '### Vocabulary validation'; echo '```'; grep -v '^WARN' validate.txt; echo '```';
+            echo '### Physical vocabulary validation'; echo '```'; cat validate-physical.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: vocabulary-report, path: "tester/computer-harness/vocabulary/validate*.txt\ntester/computer-harness/vocabulary/*constants.diff", if-no-files-found: ignore }
+
+  ax-headers:
+    name: macOS AX constants from the runner SDK
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    defaults: { run: { working-directory: tester/computer-harness/vocabulary } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: ewoofcoding/hpd-agent-tester, ref: hpd/serene-shannon-ozb1cy, path: tester }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - name: Locate HIServices headers in the active Xcode SDK
+        id: sdk
+        run: |
+          SDK=$(xcrun --show-sdk-path)
+          H=$(find "$SDK/System/Library/Frameworks/ApplicationServices.framework" -type d -name Headers -path '*HIServices.framework*' | head -1)
+          echo "sdk=$SDK" >> "$GITHUB_OUTPUT"; echo "headers=$H" >> "$GITHUB_OUTPUT"
+          echo "SDK: $SDK ($(xcrun --show-sdk-version))"; ls "$H"/AX*.h
+      - name: Regenerate constants with the current SDK
+        env: { AX_HEADERS: "${{ steps.sdk.outputs.headers }}" }
+        run: |
+          WORK=$(mktemp -d)
+          cp -r extract_os_constants.sh accessibility-vocabulary.yaml tools "$WORK/"
+          (cd "$WORK" && bash extract_os_constants.sh)
+          mkdir -p ax-current && cp "$WORK"/os-constants/ax_*.txt ax-current/
+          {
+            echo "### macOS AX constants: SDK $(xcrun --show-sdk-version) vs committed snapshot (macOS 11.3 mirror)"
+            for f in ax-current/*.txt; do
+              b=$(basename "$f"); added=$(comm -13 "os-constants/$b" "$f" | wc -l | tr -d ' '); removed=$(comm -23 "os-constants/$b" "$f" | wc -l | tr -d ' ')
+              echo "- \`$b\`: $(wc -l < "$f" | tr -d ' ') entries, +$added / -$removed"
+            done
+            echo; echo "New since 11.3:"; echo '```'; for f in ax-current/*.txt; do comm -13 "os-constants/$(basename "$f")" "$f"; done | head -150; echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Validate the vocabulary against the current SDK's constants
+        run: |
+          python3 -m pip install --user --break-system-packages pyyaml 2>/dev/null || python3 -m pip install --user pyyaml
+          cp ax-current/*.txt os-constants/
+          python3 validate_vocabulary.py | tee validate-current-sdk.txt || true
+          { echo '### Vocabulary vs current macOS SDK'; echo '```'; grep -v '^WARN' validate-current-sdk.txt; echo '```';
+            echo "Warnings: $(grep -c '^WARN' validate-current-sdk.txt) (WebKit/AppKit strings not declared in HIServices headers)"; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ax-constants-current-sdk, path: "tester/computer-harness/vocabulary/ax-current\ntester/computer-harness/vocabulary/validate-current-sdk.txt" }
+
+  probe-linux:
+    name: Probe (Linux, AT-SPI, GTK fixture)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    defaults: { run: { working-directory: tester/computer-harness } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: ewoofcoding/hpd-agent-tester, ref: hpd/serene-shannon-ozb1cy, path: tester }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - name: Install headless accessible desktop
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0
+      - run: dotnet build probe -c Release
+      - name: Walk the GTK fixture
+        run: |
+          scripts/linux-a11y-session.sh probe/bin/Release/net10.0/hpd-a11y-probe \
+            --launch /usr/bin/python3 --arg fixtures/linux/gtk_fixture.py --out dump-linux.json
+      - name: Summary
+        if: always()
+        run: python3 scripts/summarize_dump.py dump-linux.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe-linux, path: tester/computer-harness/dump-linux.json, if-no-files-found: ignore }
+
+  probe-windows:
+    name: Probe (Windows, UI Automation, Notepad)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    continue-on-error: true
+    defaults: { run: { working-directory: tester/computer-harness, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: ewoofcoding/hpd-agent-tester, ref: hpd/serene-shannon-ozb1cy, path: tester }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - run: dotnet build probe -c Release
+      - name: Walk Notepad
+        run: probe/bin/Release/net10.0/hpd-a11y-probe.exe --launch notepad.exe --app-name Notepad --out dump-windows.json
+      - name: Summary
+        if: always()
+        run: python scripts/summarize_dump.py dump-windows.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe-windows, path: tester/computer-harness/dump-windows.json, if-no-files-found: ignore }
+
+  probe-macos:
+    name: Probe (macOS, AX, TextEdit)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    continue-on-error: true
+    defaults: { run: { working-directory: tester/computer-harness } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: ewoofcoding/hpd-agent-tester, ref: hpd/serene-shannon-ozb1cy, path: tester }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - run: dotnet build probe -c Release
+      - name: Try to grant Accessibility (TCC) to the probe
+        # Hosted runners may refuse this; the probe then reports ax_process_trusted=false.
+        continue-on-error: true
+        run: scripts/macos-grant-accessibility.sh "$PWD/probe/bin/Release/net10.0/hpd-a11y-probe"
+      - name: Walk TextEdit
+        run: |
+          probe/bin/Release/net10.0/hpd-a11y-probe --launch /System/Applications/TextEdit.app/Contents/MacOS/TextEdit \
+            --settle-seconds 5 --out dump-macos.json
+      - name: Summary
+        if: always()
+        run: python3 scripts/summarize_dump.py dump-macos.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe-macos, path: tester/computer-harness/dump-macos.json, if-no-files-found: ignore }

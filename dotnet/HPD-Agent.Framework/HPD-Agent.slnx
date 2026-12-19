@@ -24,6 +24,8 @@
     <Project Path="test/HPD-Agent.AIFunctionContracts.AotSmoke/HPD-Agent.AIFunctionContracts.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.Harness.Computer.AotSmoke/HPD-Agent.Harness.Computer.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/HPD-Agent.Harness.Computer.Linux.LiveSmoke.csproj" />
+    <Project Path="test/HPD-Agent.Harness.Computer.Windows.Fixture/HPD-Agent.Harness.Computer.Windows.Fixture.csproj" />
+    <Project Path="test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/HPD-Agent.Harness.Computer.Windows.LiveSmoke.csproj" />
     <Project Path="test/HPD-Agent.ApplicationComposition.AotSmoke/HPD-Agent.ApplicationComposition.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.Evaluations.AotSmoke/HPD-Agent.Evaluations.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.EventComposition.AotSmoke/HPD-Agent.EventComposition.AotSmoke.csproj" />
@@ -113,6 +115,7 @@
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.SourceGenerator/HPD-Agent.Harness.Coding.SourceGenerator.csproj" />
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj" />
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Linux/HPD-Agent.Harness.Computer.Linux.csproj" />
+    <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Windows/HPD-Agent.Harness.Computer.Windows.csproj" />
   </Folder>
   <Folder Name="/Specialized/">
     <Project Path="src/HPD-Agent.Evaluations.HpdBase/HPD-Agent.Evaluations.HpdBase.csproj" />
