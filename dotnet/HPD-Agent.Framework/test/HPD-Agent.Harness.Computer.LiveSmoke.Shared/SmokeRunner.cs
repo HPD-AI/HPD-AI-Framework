@@ -104,6 +104,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
             {
                 Expected.Confirmed => o.Effect == ActionEffect.Confirmed && o.Delivery == Delivery.DeliveredVerified,
                 Expected.AlreadyDone => o.Effect == ActionEffect.Confirmed && o.Delivery == Delivery.NotDelivered,
+                Expected.Holds => o.Effect == ActionEffect.Confirmed && o.Evidence.Count > 0,
                 Expected.Unverifiable => o.Effect == ActionEffect.Unverifiable && o.Delivery == Delivery.DeliveredUnverified,
                 Expected.SecureUnverifiable => o.Effect == ActionEffect.Unverifiable && !detail.Contains(a.Value ?? "\0", StringComparison.Ordinal),
                 Expected.Refused => o.Refusal == RefusalCode.ActionUnsupported && o.Delivery == Delivery.NotDelivered,

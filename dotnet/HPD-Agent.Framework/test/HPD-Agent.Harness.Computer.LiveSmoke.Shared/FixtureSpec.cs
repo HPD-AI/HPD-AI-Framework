@@ -19,6 +19,9 @@ public enum Expected
     /// <summary>Already in the asked-for state: confirmed without sending anything.</summary>
     AlreadyDone,
 
+    /// <summary>The asked-for state holds, with proof: sent and read back, or already so and not sent.</summary>
+    Holds,
+
     /// <summary>Delivered; nothing on the element can prove it (a press).</summary>
     Unverifiable,
 
@@ -104,7 +107,8 @@ public static class FixtureSpec
         new("increment spin button", "Fixture spin", AccessibleAction.Increment, Expected.Confirmed, Linux),
         new("increment slider", "Fixture slider", AccessibleAction.Increment, Expected.Confirmed, MacOS),
         new("increment on a slider without RangeValue is refused", "Fixture slider", AccessibleAction.Increment, Expected.Refused, Windows),
-        new("focus entry", "Fixture entry", AccessibleAction.Focus, Expected.Confirmed, All),
+        // An earlier step may already have focused it (AppKit focuses a field whose value is set).
+        new("focus entry", "Fixture entry", AccessibleAction.Focus, Expected.Holds, All),
         new("toggle switch", "Fixture switch", AccessibleAction.Toggle, Expected.Confirmed, Linux),
         new("press is delivered but unverifiable", "Fixture button", AccessibleAction.Press, Expected.Unverifiable, All),
         new("secure set_value is never read back or echoed", "Fixture password", AccessibleAction.SetValue, Expected.SecureUnverifiable, All, "hunter2"),
