@@ -13,6 +13,9 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 /// <param name="Secure">A secure field: its value is never read back or echoed.</param>
 public sealed record ElementSnapshot(StateResolution States, Evidence<string> Text, Evidence<double> Number, Evidence<string> ScrollPosition, bool Secure)
 {
+    /// <summary>The element's bounds, for <see cref="ReadbackProof.BoundsMatch"/>.</summary>
+    public Evidence<Rect> Bounds { get; init; } = Evidence<Rect>.Unknown("not read");
+
     /// <summary>A snapshot of states only; value facts unread.</summary>
     public static ElementSnapshot OfStates(StateResolution states, bool secure = false) =>
         new(states, Evidence<string>.Unknown("not read"), Evidence<double>.Unknown("not read"), Evidence<string>.Unknown("not read"), secure);
@@ -125,6 +128,16 @@ public static class Readback
                     ? Proven("scroll_readback", $"{before.ScrollPosition.Value} -> {after.ScrollPosition.Value}")
                     : Evidence<EvidenceItem>.Absent("unchanged (possibly at a boundary)");
             }
+            case ReadbackProof.BoundsMatch:
+            {
+                if (!TryPair(requested, out var a, out var b)) return Evidence<EvidenceItem>.Unknown("the request is not 'a,b'");
+                if (!after.Bounds.IsKnown) return Evidence<EvidenceItem>.Unknown(after.Bounds.Reason ?? "bounds unreadable");
+                var r = after.Bounds.Value;
+                var (x, y) = rule.Part == "size" ? (r.Width, r.Height) : (r.X, r.Y);
+                return Math.Abs(x - a) <= rule.Tolerance && Math.Abs(y - b) <= rule.Tolerance
+                    ? Proven("bounds_readback", $"{rule.Part} {PropertyFormat.Number(x)},{PropertyFormat.Number(y)}")
+                    : Evidence<EvidenceItem>.Absent($"{rule.Part} is {PropertyFormat.Number(x)},{PropertyFormat.Number(y)}");
+            }
             default:
                 return Evidence<EvidenceItem>.Unknown("no element read-back proves this action");
         }
@@ -182,6 +195,16 @@ public static class Readback
             ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, route, [new("readback", last.Reason ?? "unchanged")],
                 Hint: "The readable state did not change; observe before retrying.")
             : Unverifiable(route, $"The effect could not be read back ({last.Reason}); observe before retrying.");
+    }
+
+    /// <summary>"a,b" as two invariant numbers (window positions and sizes).</summary>
+    public static bool TryPair(string? text, out double a, out double b)
+    {
+        a = b = 0;
+        var parts = text?.Split(',');
+        return parts is { Length: 2 }
+            && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out a)
+            && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out b);
     }
 
     private static Evidence<EvidenceItem> Proven(string kind, string detail) => Evidence<EvidenceItem>.Known(new EvidenceItem(kind, detail));

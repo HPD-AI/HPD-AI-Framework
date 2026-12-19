@@ -44,4 +44,16 @@ public class AxBackendTests
         NativeActionRoutes.All.Where(r => r.Platform == AccessibilityPlatform.Ax).SelectMany(r => r.Steps)
             .Select(s => s.Mechanism).Distinct().Should().BeSubsetOf(["action", "set_attribute", "parent_set_attribute"]);
     }
+
+    [Fact]
+    public void Every_route_precondition_is_read()
+    {
+        foreach (var c in NativeActionRoutes.All.Where(r => r.Platform == AccessibilityPlatform.Ax).SelectMany(r => r.Steps).SelectMany(s => s.When ?? []))
+            (c.Kind switch
+            {
+                ConditionKind.AttributeSettable => AxNodeFacts.SettableChecks.Contains(c.Name),
+                ConditionKind.AttributeEquals => AxNodeFacts.Attributes.Contains(c.Name),
+                _ => true,
+            }).Should().BeTrue($"{c.Kind} {c.Name} is a route precondition the AX backend must read");
+    }
 }

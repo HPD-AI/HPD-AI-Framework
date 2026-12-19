@@ -113,5 +113,13 @@ public static class FixtureSpec
         new("press is delivered but unverifiable", "Fixture button", AccessibleAction.Press, Expected.Unverifiable, All),
         new("secure set_value is never read back or echoed", "Fixture password", AccessibleAction.SetValue, Expected.SecureUnverifiable, All, "hunter2"),
         new("unsupported action refused before sending", "Fixture progress", AccessibleAction.Expand, Expected.Refused, All),
+
+        // Window placement on the fixture window itself (last: it moves and hides the window).
+        new("move the window", WindowTitle, AccessibleAction.MoveWindow, Expected.Confirmed, All, "160,120"),
+        new("resize the window", WindowTitle, AccessibleAction.ResizeWindow, Expected.Confirmed, All, "760,700"),
+        new("minimize the window", WindowTitle, AccessibleAction.MinimizeWindow, Expected.Confirmed, NotLinux),
+        new("minimize has no AT-SPI route (a window manager hint)", WindowTitle, AccessibleAction.MinimizeWindow, Expected.Refused, Linux),
+        new("restore the window", WindowTitle, AccessibleAction.RestoreWindow, Expected.Confirmed, NotLinux),
+        new("maximize the window", WindowTitle, AccessibleAction.MaximizeWindow, Expected.Confirmed, NotLinux),
     ];
 }

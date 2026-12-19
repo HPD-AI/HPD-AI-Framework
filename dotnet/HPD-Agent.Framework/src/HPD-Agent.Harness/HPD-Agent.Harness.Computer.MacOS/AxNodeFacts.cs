@@ -16,15 +16,19 @@ internal sealed class AxNodeFacts : INativeFacts
     private static readonly string[] BackendAttributes =
         ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXHelp", "AXIdentifier", "AXRoleDescription", "AXMinValue", "AXMaxValue"];
 
-    /// <summary>Attributes read for every element: those the generated AX rules compare, plus the backend's own.</summary>
-    internal static readonly string[] Attributes = NativeRoleRules.For(AccessibilityPlatform.Ax).SelectMany(r => r.When.Concat(r.Unless))
-        .Concat(NativeStateRules.For(AccessibilityPlatform.Ax).SelectMany(r => r.All.Concat(r.Any)))
+    /// <summary>Every condition the generated AX tables test: role and state rules, and route-step preconditions.</summary>
+    private static IEnumerable<NativeCondition> RuleConditions() =>
+        NativeRoleRules.For(AccessibilityPlatform.Ax).SelectMany(r => r.When.Concat(r.Unless))
+            .Concat(NativeStateRules.For(AccessibilityPlatform.Ax).SelectMany(r => r.All.Concat(r.Any)))
+            .Concat(NativeActionRoutes.All.Where(r => r.Platform == AccessibilityPlatform.Ax).SelectMany(r => r.Steps).SelectMany(s => s.When ?? []));
+
+    /// <summary>Attributes read for every element: those the generated AX tables compare, plus the backend's own.</summary>
+    internal static readonly string[] Attributes = RuleConditions()
         .Where(c => c.Kind == ConditionKind.AttributeEquals).Select(c => c.Name)
         .Concat(BackendAttributes).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
 
-    /// <summary>Attributes whose settability the generated rules test.</summary>
-    internal static readonly string[] SettableChecks = NativeRoleRules.For(AccessibilityPlatform.Ax).SelectMany(r => r.When.Concat(r.Unless))
-        .Concat(NativeStateRules.For(AccessibilityPlatform.Ax).SelectMany(r => r.All.Concat(r.Any)))
+    /// <summary>Attributes whose settability the generated tables test (rules and route preconditions).</summary>
+    internal static readonly string[] SettableChecks = RuleConditions()
         .Where(c => c.Kind == ConditionKind.AttributeSettable).Select(c => c.Name)
         .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
 

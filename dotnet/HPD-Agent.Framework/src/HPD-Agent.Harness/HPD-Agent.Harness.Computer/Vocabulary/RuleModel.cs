@@ -143,11 +143,16 @@ public enum ReadbackProof
 
     /// <summary>The window is missing from a complete window listing.</summary>
     WindowAbsent,
+
+    /// <summary>The element's bounds match the request (<see cref="ReadbackRule.Part"/>: position or size) within <see cref="ReadbackRule.Tolerance"/>.</summary>
+    BoundsMatch,
 }
 
 /// <summary>The generated read-back rule of one action, in canonical terms, the same on every OS.</summary>
 /// <param name="SecureUnverifiable">A secure field is never read back: the outcome is unverifiable.</param>
-public sealed record ReadbackRule(AccessibleAction Action, ReadbackProof Proof, IReadOnlyList<State> States, bool SecureUnverifiable, string? Note);
+/// <param name="Part">For <see cref="ReadbackProof.BoundsMatch"/>: <c>position</c> or <c>size</c>.</param>
+/// <param name="Tolerance">For <see cref="ReadbackProof.BoundsMatch"/>: the allowed difference, in the OS's unit.</param>
+public sealed record ReadbackRule(AccessibleAction Action, ReadbackProof Proof, IReadOnlyList<State> States, bool SecureUnverifiable, string? Note, string? Part = null, double Tolerance = 0);
 
 /// <summary>How a canonical property's value is written (spec <c>properties.*.type</c>).</summary>
 public enum PropertyType

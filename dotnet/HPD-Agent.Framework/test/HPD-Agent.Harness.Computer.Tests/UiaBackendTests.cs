@@ -140,4 +140,14 @@ public class UiaBackendTests
     {
         UiaBackend.ChildReadLimit(limit).Should().Be(expected);
     }
+
+    [Fact]
+    public void Every_route_precondition_is_read()
+    {
+        var read = UiaProperties.Read.Select(p => p.Name).ToHashSet();
+        var patterns = UiaProperties.Patterns.Select(p => p.Name).ToHashSet();
+        foreach (var c in NativeActionRoutes.All.Where(r => r.Platform == AccessibilityPlatform.Uia).SelectMany(r => r.Steps).SelectMany(s => s.When ?? []))
+            (c.Kind == ConditionKind.Pattern ? patterns.Contains(c.Name) : read.Contains(c.Name))
+                .Should().BeTrue($"{c.Kind} {c.Name} is a route precondition the UIA backend must read");
+    }
 }

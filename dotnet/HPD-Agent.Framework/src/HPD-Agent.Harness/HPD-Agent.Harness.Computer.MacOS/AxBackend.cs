@@ -337,6 +337,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
                     "true" => CFRef.Retain(CF.True),
                     "false" => CFRef.Retain(CF.False),
                     "$value" or "$position" when request.Value is { } v => ValueFor(targetFacts, step.Target, v),
+                    "$point" or "$size" when Readback.TryPair(request.Value, out var a, out var b) => GeometryValue(arg, a, b),
                     _ => null,
                 };
                 if (value is null) return null;
@@ -358,6 +359,18 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             default:
                 return null;
         }
+    }
+
+    /// <summary>An AXValue holding a CGPoint ($point) or CGSize ($size), in points.</summary>
+    private static unsafe CFRef GeometryValue(string kind, double a, double b)
+    {
+        if (kind == "$point")
+        {
+            var p = new CGPoint { X = a, Y = b };
+            return CFRef.Own(AX.AXValueCreate(AXValueType.CGPoint, &p));
+        }
+        var s = new CGSize { Width = a, Height = b };
+        return CFRef.Own(AX.AXValueCreate(AXValueType.CGSize, &s));
     }
 
     /// <summary>A CF value for an attribute: a number when the attribute holds one and the text parses, else a string.</summary>
@@ -394,7 +407,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         var number = f.Number("AXValue");
         var text = proof == ReadbackProof.ValueEquals && !f.Secure && value.IsKnown ? value : Evidence<string>.Unknown("not read");
         return Evidence<ElementSnapshot>.Known(new ElementSnapshot(States(el.Role.Role, f, el.WindowBounds), text, number,
-            Evidence<string>.Absent("no scroll position on the element"), f.Secure));
+            Evidence<string>.Absent("no scroll position on the element"), f.Secure) { Bounds = f.Bounds });
     }
 
     private static Evidence<bool> WindowGone(AxElement el)

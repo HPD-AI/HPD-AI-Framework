@@ -620,6 +620,16 @@ states:
     uia:   { gate: { pattern: LegacyIAccessible }, property_has_bit: { LegacyIAccessibleState: STATE_SYSTEM_BUSY } }
     atspi: { state: BUSY }
     ax:    { attribute_equals: { AXElementBusy: true } }
+  minimized:
+    applies_to: [window, dialog]
+    uia:   { gate: { pattern: Window }, property_equals: { WindowWindowVisualState: "Minimized" } }
+    atspi: { state: ICONIFIED }
+    ax:    { attribute_equals: { AXMinimized: true } }
+  maximized:
+    applies_to: [window, dialog]
+    uia:   { gate: { pattern: Window }, property_equals: { WindowWindowVisualState: "Maximized" } }
+    atspi: null
+    ax:    { attribute_equals: { AXFullScreen: true }, verify: true, note: "AppKit-emitted, not in HIServices headers; macOS has no 'maximized', full screen is the nearest" }
   modal:
     uia:   { gate: { pattern: Window }, property_true: WindowIsModal }
     atspi: { state: MODAL }
@@ -737,6 +747,7 @@ native_enums:
   uia:
     ToggleToggleState: ToggleState
     ExpandCollapseExpandCollapseState: ExpandCollapseState
+    WindowWindowVisualState: WindowVisualState
 
 # ---------------------------------------------------------------------------
 # How a failed native call reads as evidence: absent (an answer: the element has no such
@@ -788,6 +799,7 @@ errors:
 #   value_increases / value_decreases   numeric value moved that way
 #   scroll_position_changes             scroll position differs from before
 #   window_absent          the window is missing from a *complete* window listing
+#   bounds_match           the element's bounds match the request (part: position | size) within tolerance
 # Anything else is unverifiable. Unchanged after the read-back window is "suspected no-op".
 # A state_present action whose state is already present is not sent (idempotent, like check).
 # Route steps may be limited: only_role: <canonical role>, only_native_role: <native role>, and
@@ -892,6 +904,36 @@ actions:
     atspi: { route: [], note: "window manager / keyboard (other layer)" }
     ax:    { route: [{ child_subrole: AXCloseButton, action: AXPress }] }
     readback: { proof: window_absent }
+
+  # Window placement (spec window_ops.rules): never activates the window; units are points on macOS,
+  # pixels elsewhere; every write is read back with a small tolerance (compositor animation).
+  move_window:
+    note: "Value: x,y (the window's new top-left corner)."
+    uia:   { route: [{ win32: SetWindowPos, call: move, flags: [SWP_NOSIZE, SWP_NOZORDER, SWP_NOACTIVATE, SWP_ASYNCWINDOWPOS], when: [{ pattern: Window }] }, { pattern: Transform, call: Move, when: [{ property_true: TransformCanMove }] }] }
+    atspi: { route: [{ interface: Component, call: SetExtents, verify: true }], note: "rarely honoured; X11 _NET_MOVERESIZE_WINDOW is the real route (other layer)" }
+    ax:    { route: [{ set_attribute: { AXPosition: "$point" }, when: [{ attribute_settable: AXPosition }] }] }
+    readback: { proof: bounds_match, part: position, tolerance: 2 }
+  resize_window:
+    note: "Value: width,height."
+    uia:   { route: [{ win32: SetWindowPos, call: resize, flags: [SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE, SWP_ASYNCWINDOWPOS], when: [{ pattern: Window }] }, { pattern: Transform, call: Resize, when: [{ property_true: TransformCanResize }] }] }
+    atspi: { route: [{ interface: Component, call: SetExtents, verify: true }] }
+    ax:    { route: [{ set_attribute: { AXSize: "$size" }, when: [{ attribute_settable: AXSize }] }] }
+    readback: { proof: bounds_match, part: size, tolerance: 2 }
+  minimize_window:
+    uia:   { route: [{ pattern: Window, call: SetWindowVisualState, value: Minimized }] }
+    atspi: { route: [], note: "a window manager hint (_NET_WM_STATE); other layer" }
+    ax:    { route: [{ set_attribute: { AXMinimized: true }, when: [{ attribute_settable: AXMinimized }] }] }
+    readback: { proof: state_present, state: minimized }
+  maximize_window:
+    uia:   { route: [{ pattern: Window, call: SetWindowVisualState, value: Maximized }] }
+    atspi: { route: [] }
+    ax:    { route: [{ set_attribute: { AXFullScreen: true }, verify: true, when: [{ attribute_settable: AXFullScreen }] }] }
+    readback: { proof: state_present, state: maximized }
+  restore_window:
+    uia:   { route: [{ pattern: Window, call: SetWindowVisualState, value: Normal }] }
+    atspi: { route: [] }
+    ax:    { route: [{ set_attribute: { AXMinimized: false }, when: [{ attribute_settable: AXMinimized }] }] }
+    readback: { proof: state_absent, state: minimized }
 
 # ===========================================================================
 # v0.2 additions: text, tables, virtualization, window operations, events.
@@ -1062,31 +1104,10 @@ window_ops:
     - "Refuse a write to a window that is not dispatching messages (Windows: IsHungAppWindow), so a hung app is not reported as moved."
     - "Units: points on macOS, pixels on Windows and Linux; the result names its unit."
     - "Move and resize never activate the window."
-  operations:
-    move_resize:
-      uia:   { win32: SetWindowPos, flags: [SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER], alt: { uia_pattern: Transform, call: "Move/Resize", gate: "CanMove/CanResize" } }
-      atspi: { atspi: Component.SetExtents, note: "rarely honoured; X11 ConfigureWindow / _NET_MOVERESIZE_WINDOW is the real route; Wayland is per-compositor", verify: true }
-      ax:    { ax_attr: [AXPosition, AXSize], write: true, gate: "attribute settable" }
-    minimize:
-      uia:   { uia_pattern: Window, call: "SetWindowVisualState(Minimized)", alt: { win32: ShowWindowAsync } }
-      atspi: { supported: false, note: "window manager hint (_NET_WM_STATE); other layer" }
-      ax:    { ax_attr: AXMinimized, write: true }
-    maximize:
-      uia:   { uia_pattern: Window, call: "SetWindowVisualState(Maximized)" }
-      atspi: { supported: false }
-      ax:    { ax_attr: AXFullScreen, write: true, verify: true, note: "AppKit-emitted, not in HIServices headers; zoom button press is the alternative" }
-    restore:
-      uia:   { uia_pattern: Window, call: "SetWindowVisualState(Normal)" }
-      atspi: { supported: false }
-      ax:    { ax_attr: AXMinimized, write: true, value: false }
-    read_placement:
-      uia:   { win32: [GetWindowPlacement, DwmGetWindowAttribute], note: "DWM extended frame bounds exclude the drop shadow" }
-      atspi: { atspi: Component.GetExtents }
-      ax:    { ax_attr: [AXPosition, AXSize, AXMinimized, AXMain] }
-    is_responsive:
-      uia:   { win32: [IsHungAppWindow, SendMessageTimeoutW] }
-      atspi: { computed: "bounded D-Bus call to the application" }
-      ax:    { computed: "AXUIElementSetMessagingTimeout + bounded read" }
+  # The operations are actions: move_window, resize_window, minimize_window, maximize_window,
+  # restore_window and close_window (see actions), with routes, preconditions and read-back.
+  # Hung windows are refused before input on Windows (IsHungAppWindow); AT-SPI and AX calls are
+  # bounded by their call timeouts.
 
 # ---------------------------------------------------------------------------
 # Events. They drive wait/settle; they are never a source of data.

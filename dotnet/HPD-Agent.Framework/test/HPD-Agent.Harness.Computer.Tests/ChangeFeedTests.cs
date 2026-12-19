@@ -54,7 +54,8 @@ public class ChangeFeedTests
         var feed = new ChangeFeed();
         using var stop = new CancellationTokenSource();
         var pump = Task.Run(async () => { while (!stop.IsCancellationRequested) { feed.Publish(Signal()); await Task.Delay(10); } });
-        var result = await feed.SettleAsync(DateTimeOffset.UtcNow, Deadline.After(TimeSpan.FromMilliseconds(400)), TimeSpan.FromMilliseconds(100));
+        // The quiet window is 40 publish intervals: a scheduling hiccup on a loaded machine must not read as quiet.
+        var result = await feed.SettleAsync(DateTimeOffset.UtcNow, Deadline.After(TimeSpan.FromMilliseconds(1000)), TimeSpan.FromMilliseconds(400));
         stop.Cancel();
         await pump;
         result.Should().Be(SettleResult.StillChanging);

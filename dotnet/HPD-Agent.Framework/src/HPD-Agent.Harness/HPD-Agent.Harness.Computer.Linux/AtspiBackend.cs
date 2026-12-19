@@ -314,6 +314,14 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 var set = await AtspiCall.Run(async () => { await v.SetCurrentValueAsync(target).ConfigureAwait(false); return true; }, d, ct).ConfigureAwait(false);
                 return (set, $"CurrentValue={target.ToString(CultureInfo.InvariantCulture)}");
             }
+            case ("interface", "Component") when f.Implements("Component") && step.Call == "SetExtents":
+            {
+                // Move keeps the size, resize keeps the position (spec move_window / resize_window).
+                if (!Readback.TryPair(request.Value, out var a, out var b) || !f.Bounds.IsKnown) return null;
+                var r = f.Bounds.Value;
+                var (x, y, w, h) = request.Action == AccessibleAction.ResizeWindow ? (r.X, r.Y, a, b) : (a, b, r.Width, r.Height);
+                return (await AtspiCall.Run(() => SetExtentsAsync(f.Bus, f.Path, (int)x, (int)y, (int)w, (int)h), d, ct).ConfigureAwait(false), $"SetExtents({(int)x},{(int)y},{(int)w},{(int)h})");
+            }
             case ("interface", "Component") when f.Implements("Component") && step.Call == "GrabFocus":
                 return (await AtspiCall.Run(new Component(_a11y, f.Bus, f.Path).GrabFocusAsync, d, ct).ConfigureAwait(false), "GrabFocus");
             case ("interface", "Component") when f.Implements("Component") && step.Call == "ScrollTo":
@@ -335,6 +343,24 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     }
 
     /// <summary>
+    /// Component.SetExtents as the implementations take it: <c>(iiii)u</c>, a struct of x, y, width and height,
+    /// then the coordinate type. The at-spi2-core interface XML declares flat <c>iiiiu</c>, which the generated
+    /// binding follows and GTK's adaptor rejects with InvalidArgs (live AT-SPI run); libatspi sends the struct.
+    /// </summary>
+    private Task<bool> SetExtentsAsync(string bus, ObjectPath path, int x, int y, int width, int height)
+    {
+        var writer = _a11y.GetMessageWriter();
+        writer.WriteMethodCallHeader(destination: bus, path: path, @interface: "org.a11y.atspi.Component", signature: "(iiii)u", member: "SetExtents");
+        writer.WriteStructureStart();
+        writer.WriteInt32(x);
+        writer.WriteInt32(y);
+        writer.WriteInt32(width);
+        writer.WriteInt32(height);
+        writer.WriteUInt32(0); // ATSPI_COORD_TYPE_SCREEN
+        return _a11y.CallMethodAsync(writer.CreateMessage(), static (Message m, object? _) => m.GetBodyReader().ReadBool(), null);
+    }
+
+    /// <summary>
     /// The element in canonical terms for <see cref="Readback"/>. The text is read only when the
     /// proof needs it, and never for an element that is (or may be) secure.
     /// </summary>
@@ -352,7 +378,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             var count = await AtspiCall.Run(t.GetCharacterCountAsync, d, ct).ConfigureAwait(false);
             text = count.IsKnown ? await AtspiCall.Run(() => t.GetTextAsync(0, count.Value), d, ct).ConfigureAwait(false) : Evidence<string>.Unknown(count.Reason);
         }
-        return Evidence<ElementSnapshot>.Known(new ElementSnapshot(states, text, number, Evidence<string>.Absent("no scroll position on AT-SPI elements"), secure));
+        return Evidence<ElementSnapshot>.Known(new ElementSnapshot(states, text, number, Evidence<string>.Absent("no scroll position on AT-SPI elements"), secure) { Bounds = f.Bounds });
     }
 
     // ---------------------------------------------------------------- identity helpers

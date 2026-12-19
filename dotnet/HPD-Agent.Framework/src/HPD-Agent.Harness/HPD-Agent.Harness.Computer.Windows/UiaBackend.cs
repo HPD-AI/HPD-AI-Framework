@@ -7,6 +7,7 @@ using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.System.Threading;
 using Windows.Win32.UI.Accessibility;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace HPD.Agent.ToolHarness.Computer.Windows;
 
@@ -325,6 +326,22 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         if (step.Child is not null) return null; // a step on a child must never run on the element itself
         if (!step.AppliesTo(el.Role.Role, f)) return null; // role limits and preconditions (spec when:)
         if (step.Mechanism == "element_call" && step.Target == "SetFocus") return ("SetFocus", e.SetFocus);
+        if (step.Mechanism == "win32" && step.Target == "SetWindowPos")
+        {
+            // Placement without activation (spec move_window / resize_window): flags come from the spec.
+            if (!Readback.TryPair(request.Value, out var a, out var b)) return null;
+            if (f.Number("NativeWindowHandle") is not { IsKnown: true } handle || handle.Value == 0) return null;
+            SET_WINDOW_POS_FLAGS flags = 0;
+            foreach (var name in step.Arguments)
+                if (Enum.TryParse<SET_WINDOW_POS_FLAGS>(name, out var flag)) flags |= flag;
+                else return null; // a flag the metadata does not know: do not guess
+            var hwnd = new HWND((nint)(long)handle.Value);
+            var (x, y, cx, cy) = step.Call == "resize" ? (0, 0, (int)a, (int)b) : ((int)a, (int)b, 0, 0);
+            return ($"SetWindowPos({step.Call} {(int)a},{(int)b})", () =>
+            {
+                if (!PInvoke.SetWindowPos(hwnd, default, x, y, cx, cy, flags)) throw new COMException("SetWindowPos failed.", unchecked((int)0x80004005));
+            });
+        }
         if (step.Mechanism != "pattern" || !f.Has(step.Target)) return null;
 
         switch (step.Target, step.Call)
@@ -367,6 +384,12 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
                 return ($"SetScrollPercent({percent.ToString(CultureInfo.InvariantCulture)})", () => Pattern<IUIAutomationScrollPattern>(e, UIA_PATTERN_ID.UIA_ScrollPatternId).SetScrollPercent(-1, percent)); // -1 = UIA_ScrollPatternNoScroll
             case ("ScrollItem", "ScrollIntoView"):
                 return ("ScrollIntoView", () => Pattern<IUIAutomationScrollItemPattern>(e, UIA_PATTERN_ID.UIA_ScrollItemPatternId).ScrollIntoView());
+            case ("Transform", "Move") when Readback.TryPair(request.Value, out var mx, out var my):
+                return ($"Move({mx},{my})", () => Pattern<IUIAutomationTransformPattern>(e, UIA_PATTERN_ID.UIA_TransformPatternId).Move(mx, my));
+            case ("Transform", "Resize") when Readback.TryPair(request.Value, out var rw, out var rh):
+                return ($"Resize({rw},{rh})", () => Pattern<IUIAutomationTransformPattern>(e, UIA_PATTERN_ID.UIA_TransformPatternId).Resize(rw, rh));
+            case ("Window", "SetWindowVisualState") when step.Arguments.FirstOrDefault() is { } visual && Enum.TryParse<WindowVisualState>("WindowVisualState_" + visual, out var state):
+                return ($"SetWindowVisualState({visual})", () => Pattern<IUIAutomationWindowPattern>(e, UIA_PATTERN_ID.UIA_WindowPatternId).SetWindowVisualState(state));
             case ("Window", "Close"):
                 return ("Close", () => Pattern<IUIAutomationWindowPattern>(e, UIA_PATTERN_ID.UIA_WindowPatternId).Close());
             default:
@@ -438,7 +461,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         var number = f.Has("RangeValue") ? f.Number("RangeValueValue") : Evidence<double>.Absent("no RangeValue pattern");
         var text = proof == ReadbackProof.ValueEquals ? Evidence<string>.Unknown("not read") : Evidence<string>.Absent("not needed");
         var states = States(el.Role.Role, f);
-        return Evidence<ElementSnapshot>.Known(new ElementSnapshot(states, text, number, scroll, states.MayBeSecure));
+        return Evidence<ElementSnapshot>.Known(new ElementSnapshot(states, text, number, scroll, states.MayBeSecure) { Bounds = f.Bounds });
     }
 
     private async Task<Evidence<ElementSnapshot>> SnapshotWithValueAsync(UiaElement el, UiaNodeFacts f, Deadline d, CancellationToken ct)

@@ -218,7 +218,7 @@ internal sealed class Generator(string schemaDir, string header)
     }
 
     private static readonly string[] ReadbackProofs =
-        ["none", "state_flips", "state_present", "state_absent", "value_equals", "value_increases", "value_decreases", "scroll_position_changes", "window_absent"];
+        ["none", "state_flips", "state_present", "state_absent", "value_equals", "value_increases", "value_decreases", "scroll_position_changes", "window_absent", "bounds_match"];
 
     private string ActionReadback(List<(string Key, YamlNode Value)> actions)
     {
@@ -239,7 +239,14 @@ internal sealed class Generator(string schemaDir, string header)
             b.Append("        new(AccessibleAction.").Append(Pascal(action)).Append(", ReadbackProof.").Append(Pascal(proof)).Append(", [")
              .Append(string.Join(", ", states.Select(st => "State." + Pascal(st)))).Append("], ")
              .Append(rb.Str("secure") == "unverifiable" ? "true" : "false").Append(", ")
-             .Append(rb.Str("note") is { } note ? Q(note) : "null").AppendLine("),");
+             .Append(rb.Str("note") is { } note ? Q(note) : "null");
+            if (proof == "bounds_match")
+            {
+                var part = rb.Str("part") is "position" or "size" ? rb.Str("part")! : throw new InvalidOperationException($"actions.{action}.readback: bounds_match needs part: position|size.");
+                var tol = double.TryParse(rb.Str("tolerance"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t) ? t : throw new InvalidOperationException($"actions.{action}.readback: bounds_match needs a tolerance.");
+                b.Append(", Part: ").Append(Q(part)).Append(", Tolerance: ").Append(tol.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            b.AppendLine("),");
         }
         b.AppendLine("    ];\n");
         b.AppendLine("    /// <summary>The read-back rule of an action, or null for a composite action (check, uncheck).</summary>");
@@ -502,7 +509,7 @@ internal sealed class Generator(string schemaDir, string header)
     {
         // A step acts through one mechanism, optionally on a child of the element (child_role / child_subrole):
         // { child_subrole: AXCloseButton, action: AXPress } presses the close button, not the window.
-        string[] mechanisms = ["pattern", "interface", "action", "set_attribute", "parent_interface", "parent_set_attribute", "element_call"];
+        string[] mechanisms = ["pattern", "interface", "action", "set_attribute", "parent_interface", "parent_set_attribute", "element_call", "win32"];
         var child = s.Str("child_role") is { } cr ? "role:" + cr : s.Str("child_subrole") is { } cs ? "subrole:" + cs : null;
         var mech = mechanisms.FirstOrDefault(m => s.Get(m) is not null) ?? throw new InvalidOperationException("A route step needs a mechanism.");
         var node = s.Get(mech);
@@ -512,6 +519,7 @@ internal sealed class Generator(string schemaDir, string header)
         args.AddRange(s.List("action_name"));
         if (s.Str("value") is { } val) args.Add(val);
         if (s.Str("by") is { } by) args.Add(by);
+        args.AddRange(s.List("flags"));
         var when = s.Get("when") is { } w ? CondArr(Conditions(w.Items())) : "null";
         var onlyRole = s.Str("only_role") is { } or ? "Role." + Pascal(or) : "null";
         var onlyNative = s.Str("only_native_role") is { } onr ? Q(onr) : "null";
