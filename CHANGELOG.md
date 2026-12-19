@@ -4,6 +4,21 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ## Unreleased
 
+## HPD-Agent 0.9.9 - 2026-12-19
+
+HPD-Agent 0.9.9 is a pre-1.0 release. It changes the public API, the run wire format, the generated TypeScript client, and the HPD-Graph condition and reference syntax. None of the removals and renames below has an alias, shim, compatibility reader, or migration.
+
+### Highlights
+
+- One settings type per setting. A setting is one `[AgentConfig]` record that the agent definition, a run, sub-agent defaults, workflows, harnesses and middleware all use. A run can change exactly the members marked `[RunConfig(Combine.Replace | Narrow | Subset)]`, and every `*Overrides` and `*RunPolicy` type is gone.
+- Run changes behave the same everywhere: member-by-member layering, resets by RFC 6901 pointer that return a member to the agent's value, and strict errors with a code and the full path.
+- A library outside core can add its own settings section (`config.Browser`, `WithBrowser(...)`) with no change to core. The core settings code publishes under NativeAOT with no IL warnings.
+- Workflow permissions are two layers that stay apart: a node's approval gate belongs to the workflow, an agent's tool permissions belong to the agent, and a workflow-wide run config can no longer set `security`. A gate can auto-approve.
+- HPD-Graph conditions are expressions, with about 130 operators, `${path}` references, join modes, polling loops and enforced retry limits.
+- Decision clients (`IDecisionClient`) are a new provider family, with a TypeSafe provider package.
+- The .NET client writes the real run shape the server reads.
+
+
 ### Breaking changes
 
 - **One settings type per setting.** A setting is one `sealed partial record` marked `[AgentConfig]`, and the same type is used by `AgentConfig`, `AgentRunConfig`, harnesses and middleware. A member a run may change carries `[RunConfig(Combine.Replace | Narrow | Subset)]`; a member without it is definition-only, and a run that sets it is refused with its path. `[ProcessLocal]` marks members that hold live objects or delegates (code only, never on the wire; it replaces `[SettingsLocal]`), `[SettingsValue]` and `[SettingsJson]` mark a nested value that a run replaces as a unit, and a member whose type is itself an `[AgentConfig]` record is a group that layers member by member. The generator writes the property bodies and the member table; layering, resets, the strict JSON reader, the schema and the TypeScript and OpenAPI output are library code over that table. This replaces the generated `*Overrides` types of the unreleased 056 design, and nothing in 0.9.8 has an alias.
