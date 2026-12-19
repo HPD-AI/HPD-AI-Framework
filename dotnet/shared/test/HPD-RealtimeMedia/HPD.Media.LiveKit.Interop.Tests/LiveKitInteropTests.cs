@@ -32,13 +32,13 @@ public sealed class LiveKitInteropTests(LiveKitServerFixture server, ITestOutput
         Assert.StartsWith("PA_", alice.Room.LocalParticipant.Sid, StringComparison.Ordinal);
 
         await Task.WhenAll(alice.Room.WaitForMediaConnectedAsync(), bob.Room.WaitForMediaConnectedAsync()).WaitAsync(InteropParticipant.Timeout);
-        LiveKitLocalAudioTrack aliceTrack = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
-        LiveKitLocalAudioTrack bobTrack = await bob.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "bob-mic", Name = "bob" });
+        LiveKitLocalTrack aliceTrack = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
+        LiveKitLocalTrack bobTrack = await bob.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "bob-mic", Name = "bob" });
         Assert.StartsWith("TR_", aliceTrack.Sid, StringComparison.Ordinal);
         Assert.Equal(LiveKitTrackSource.Microphone, aliceTrack.Info!.Source);
 
-        LiveKitRemoteAudioTrack bobAtAlice = (await alice.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.TrackSid == bobTrack.Sid)).Track;
-        LiveKitRemoteAudioTrack aliceAtBob = (await bob.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.TrackSid == aliceTrack.Sid)).Track;
+        LiveKitRemoteTrack bobAtAlice = (await alice.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.TrackSid == bobTrack.Sid)).Track;
+        LiveKitRemoteTrack aliceAtBob = (await bob.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.TrackSid == aliceTrack.Sid)).Track;
         Assert.Equal("bob", bobAtAlice.ParticipantIdentity);
         Assert.Equal("alice", aliceAtBob.ParticipantIdentity);
 
@@ -101,7 +101,7 @@ public sealed class LiveKitInteropTests(LiveKitServerFixture server, ITestOutput
                 .WaitAsync(InteropParticipant.Timeout);
 
             // Every client publishes; each subscribes to the other two.
-            LiveKitLocalAudioTrack[] tracks = await Task.WhenAll(
+            LiveKitLocalTrack[] tracks = await Task.WhenAll(
                 alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Name = "alice" }),
                 bob.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Name = "bob" }),
                 carol.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Name = "carol" }));
@@ -112,13 +112,13 @@ public sealed class LiveKitInteropTests(LiveKitServerFixture server, ITestOutput
                     if (other != self)
                     {
                         string sid = tracks[other].Sid;
-                        await who.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.TrackSid == sid);
+                        await who.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.TrackSid == sid);
                     }
                 }
             }
 
-            Assert.Equal(2, alice.Room.RemoteAudioTracks.Count);
-            Assert.Equal(2, alice.Room.RemoteAudioTracks.Select(t => t.Mid).Distinct().Count());
+            Assert.Equal(2, alice.Room.RemoteTracks.Count);
+            Assert.Equal(2, alice.Room.RemoteTracks.Select(t => t.Mid).Distinct().Count());
         }
         finally
         {
@@ -130,7 +130,7 @@ public sealed class LiveKitInteropTests(LiveKitServerFixture server, ITestOutput
         LiveKitParticipantLeftEvent atBob = await bob.NextEventAsync<LiveKitParticipantLeftEvent>(e => e.Participant.Identity == "carol");
         Assert.Equal(LiveKitDisconnectReason.ClientInitiated, atAlice.Reason);
         Assert.Equal(LiveKitDisconnectReason.ClientInitiated, atBob.Reason);
-        await alice.NextEventAsync<LiveKitRemoteAudioTrackUnsubscribedEvent>(e => e.Track.ParticipantIdentity == "carol");
+        await alice.NextEventAsync<LiveKitRemoteTrackUnsubscribedEvent>(e => e.Track.ParticipantIdentity == "carol");
         Assert.DoesNotContain(alice.Room.Participants, p => p.Identity == "carol");
         Assert.Equal(LiveKitRoomDisconnectKind.Left, carol.Room.Disconnect!.Kind);
     }
@@ -146,16 +146,16 @@ public sealed class LiveKitInteropTests(LiveKitServerFixture server, ITestOutput
             .WaitAsync(InteropParticipant.Timeout);
 
         await agent.Room.SetSubscriptionPermissionsAsync(new LiveKitSubscriptionPermissions(false, [new LiveKitTrackPermission("bob", false, ["for-bob"])]));
-        LiveKitLocalAudioTrack forBob = await agent.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "for-bob", Name = "hpd:bob" });
+        LiveKitLocalTrack forBob = await agent.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "for-bob", Name = "hpd:bob" });
 
-        await bob.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.TrackSid == forBob.Sid);
-        Assert.False(await eve.ArrivesAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.TrackSid == forBob.Sid, TimeSpan.FromSeconds(4)),
+        await bob.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.TrackSid == forBob.Sid);
+        Assert.False(await eve.ArrivesAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.TrackSid == forBob.Sid, TimeSpan.FromSeconds(4)),
             "eve subscribed to a track only bob may hear.");
-        Assert.DoesNotContain(eve.Room.RemoteAudioTracks, t => t.TrackSid == forBob.Sid);
+        Assert.DoesNotContain(eve.Room.RemoteTracks, t => t.TrackSid == forBob.Sid);
 
         // Opening the track to everyone lets eve in.
         await agent.Room.SetSubscriptionPermissionsAsync(null);
-        await eve.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.TrackSid == forBob.Sid);
+        await eve.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.TrackSid == forBob.Sid);
     }
 
     [DockerFact]
@@ -189,8 +189,8 @@ public sealed class LiveKitInteropTests(LiveKitServerFixture server, ITestOutput
         await using InteropParticipant listener = await InteropParticipant.JoinAsync(server, room, "listener", output);
         await Task.WhenAll(relayed.Room.WaitForMediaConnectedAsync(), listener.Room.WaitForMediaConnectedAsync()).WaitAsync(InteropParticipant.Timeout);
 
-        LiveKitLocalAudioTrack track = await relayed.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Name = "relayed" });
-        LiveKitRemoteAudioTrack heard = (await listener.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.TrackSid == track.Sid)).Track;
+        LiveKitLocalTrack track = await relayed.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Name = "relayed" });
+        LiveKitRemoteTrack heard = (await listener.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.TrackSid == track.Sid)).Track;
 
         var capture = new PcmCapture();
         await using AudioPipeline sends = InteropAudio.StartPipeline(track.Transceiver, null);

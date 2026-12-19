@@ -14,9 +14,9 @@ internal interface ILiveKitMembership : IAsyncDisposable
 
     LiveKitParticipantInfo LocalParticipant { get; }
 
-    IReadOnlyList<LiveKitRemoteAudioTrack> RemoteAudioTracks { get; }
+    IReadOnlyList<LiveKitRemoteTrack> RemoteTracks { get; }
 
-    IReadOnlyList<LiveKitLocalAudioTrack> PublishedTracks { get; }
+    IReadOnlyList<LiveKitLocalTrack> PublishedTracks { get; }
 
     LiveKitRoomDisconnect? Disconnect { get; }
 
@@ -26,9 +26,9 @@ internal interface ILiveKitMembership : IAsyncDisposable
 
     Task WaitForMediaConnectedAsync(CancellationToken cancellationToken);
 
-    Task<LiveKitLocalAudioTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken);
+    Task<LiveKitLocalTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken);
 
-    Task UnpublishTrackAsync(LiveKitLocalAudioTrack track, CancellationToken cancellationToken);
+    Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken);
 
     Task SetSubscriptionPermissionsAsync(LiveKitSubscriptionPermissions? permissions, CancellationToken cancellationToken);
 
@@ -58,9 +58,9 @@ internal sealed class LiveKitConnectionMembership(LiveKitRoomConnection connecti
 
     public LiveKitParticipantInfo LocalParticipant => connection.LocalParticipant;
 
-    public IReadOnlyList<LiveKitRemoteAudioTrack> RemoteAudioTracks => connection.RemoteAudioTracks;
+    public IReadOnlyList<LiveKitRemoteTrack> RemoteTracks => connection.RemoteTracks;
 
-    public IReadOnlyList<LiveKitLocalAudioTrack> PublishedTracks => connection.PublishedTracks;
+    public IReadOnlyList<LiveKitLocalTrack> PublishedTracks => connection.PublishedTracks;
 
     public LiveKitRoomDisconnect? Disconnect => connection.Disconnect;
 
@@ -97,10 +97,10 @@ internal sealed class LiveKitConnectionMembership(LiveKitRoomConnection connecti
 
     public Task WaitForMediaConnectedAsync(CancellationToken cancellationToken) => connection.WaitForMediaConnectedAsync(cancellationToken);
 
-    public Task<LiveKitLocalAudioTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken) =>
+    public Task<LiveKitLocalTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken) =>
         connection.PublishAudioTrackAsync(options, cancellationToken);
 
-    public Task UnpublishTrackAsync(LiveKitLocalAudioTrack track, CancellationToken cancellationToken) => connection.UnpublishTrackAsync(track, cancellationToken);
+    public Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken) => connection.UnpublishTrackAsync(track, cancellationToken);
 
     public Task SetSubscriptionPermissionsAsync(LiveKitSubscriptionPermissions? permissions, CancellationToken cancellationToken) =>
         connection.SetSubscriptionPermissionsAsync(permissions, cancellationToken);

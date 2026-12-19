@@ -435,8 +435,8 @@ public sealed class LiveKitRoom : IAsyncDisposable
     }
 
     /// <summary>Gets the remote audio tracks of a participant that arrive now.</summary>
-    internal IEnumerable<LiveKitRemoteAudioTrack> RemoteTracksOf(string identity) =>
-        membership.RemoteAudioTracks.Where(track => string.Equals(track.ParticipantIdentity, identity, StringComparison.Ordinal));
+    internal IEnumerable<LiveKitRemoteTrack> RemoteTracksOf(string identity) =>
+        membership.RemoteTracks.Where(track => string.Equals(track.ParticipantIdentity, identity, StringComparison.Ordinal));
 
     // ---- the loop ----
 
@@ -528,14 +528,14 @@ public sealed class LiveKitRoom : IAsyncDisposable
             case LiveKitParticipantLeftEvent left:
                 await OnParticipantLeftAsync(left.Participant, left.Reason).ConfigureAwait(false);
                 break;
-            case LiveKitRemoteAudioTrackSubscribedEvent subscribed:
+            case LiveKitRemoteTrackSubscribedEvent subscribed:
                 if (calls.TryGetValue(subscribed.Track.ParticipantIdentity, out LiveKitCall? receiving))
                 {
                     receiving.OnTrackSubscribed(subscribed.Track);
                 }
 
                 break;
-            case LiveKitRemoteAudioTrackUnsubscribedEvent unsubscribed:
+            case LiveKitRemoteTrackUnsubscribedEvent unsubscribed:
                 if (calls.TryGetValue(unsubscribed.Track.ParticipantIdentity, out LiveKitCall? losing))
                 {
                     losing.OnTrackUnsubscribed(unsubscribed.Track, unsubscribed.Reason);
@@ -885,7 +885,7 @@ public sealed class LiveKitRoom : IAsyncDisposable
             LiveKitAudioLog.CallReleased(logger, call.Id, call.End ?? CallEnd.HungUp, identity);
             try
             {
-                LiveKitLocalAudioTrack? track = call.PublishedTrack ??
+                LiveKitLocalTrack? track = call.PublishedTrack ??
                     membership.PublishedTracks.FirstOrDefault(candidate => string.Equals(candidate.Cid, call.Cid, StringComparison.Ordinal));
                 if (track is not null && !track.IsUnpublished)
                 {

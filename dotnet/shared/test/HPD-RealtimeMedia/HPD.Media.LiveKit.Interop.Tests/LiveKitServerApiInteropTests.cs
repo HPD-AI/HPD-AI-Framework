@@ -68,7 +68,7 @@ public sealed class LiveKitServerApiInteropTests(LiveKitServerFixture server, IT
         await using InteropParticipant alice = await InteropParticipant.JoinAsync(server, room, "alice", output);
         await using InteropParticipant bob = await InteropParticipant.JoinAsync(server, room, "bob", output);
         await Task.WhenAll(alice.Room.WaitForMediaConnectedAsync(), bob.Room.WaitForMediaConnectedAsync()).WaitAsync(Timeout);
-        LiveKitLocalAudioTrack track = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
+        LiveKitLocalTrack track = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
 
         IReadOnlyList<LiveKitParticipantInfo> listed = await client.ListParticipantsAsync(room);
         Assert.Equal(["alice", "bob"], listed.Select(p => p.Identity).Order());

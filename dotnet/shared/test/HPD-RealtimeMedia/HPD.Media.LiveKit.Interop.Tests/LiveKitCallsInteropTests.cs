@@ -40,9 +40,9 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
         Assert.Equal($"livekit:{room}", aliceCall.To!.Uri);
 
         // alice speaks; the agent's call for her echoes it on her private track, which she hears.
-        LiveKitRemoteAudioTrack echoTrack = (await alice.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:alice", Timeout)).Track;
+        LiveKitRemoteTrack echoTrack = (await alice.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:alice", Timeout)).Track;
         await alice.Room.WaitForMediaConnectedAsync().WaitAsync(Timeout);
-        LiveKitLocalAudioTrack aliceMic = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
+        LiveKitLocalTrack aliceMic = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
         var heard = new PcmCapture();
         await using AudioPipeline aliceHears = InteropAudio.StartPipeline(echoTrack.Transceiver, heard);
         await using AudioPipeline aliceSpeaks = InteropAudio.StartPipeline(aliceMic.Transceiver, null);
@@ -59,10 +59,10 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
         LiveKitCall bobCall = await agent.CallAsync(room, "bob");
         await bobCall.WaitForConnectedAsync().WaitAsync(Timeout);
         Assert.Equal(2, agent.Host.ActiveCalls);
-        await bob.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:bob", Timeout);
-        Assert.False(await bob.ArrivesAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:alice", TimeSpan.FromSeconds(4)),
+        await bob.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:bob", Timeout);
+        Assert.False(await bob.ArrivesAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:alice", TimeSpan.FromSeconds(4)),
             "bob subscribed to the track of alice's call.");
-        Assert.DoesNotContain(bob.Room.RemoteAudioTracks, t => t.Info.Name == "hpd:alice");
+        Assert.DoesNotContain(bob.Room.RemoteTracks, t => t.Info.Name == "hpd:alice");
 
         // alice leaves: her call ends as hung up by her; bob's goes on.
         await alice.Room.LeaveAsync();
@@ -87,8 +87,8 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
             Token = LiveKitServerFixture.Token("recorder", room, LiveKitParticipantKind.Egress),
             SubscribeAudio = p => p.Kind == LiveKitParticipantKind.Agent
         });
-        await recorder.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:alice", Timeout);
-        await recorder.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:bob", Timeout);
+        await recorder.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:alice", Timeout);
+        await recorder.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:bob", Timeout);
         Assert.False(agent.Host.TryGetCall($"lk:{room}:recorder", out _));
     }
 
@@ -133,7 +133,7 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
 
         await using InteropParticipant bob = await JoinUserAsync(room, "bob");
         await bob.NextEventAsync<LiveKitParticipantJoinedEvent>(e => e.Participant.Kind == LiveKitParticipantKind.Agent, Timeout);
-        Assert.False(await bob.ArrivesAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:bob", TimeSpan.FromSeconds(4)),
+        Assert.False(await bob.ArrivesAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:bob", TimeSpan.FromSeconds(4)),
             "A track was published for the refused user.");
         Assert.Equal(1, agent.Host.ActiveCalls);
         Assert.False(agent.Host.TryGetCall($"lk:{room}:bob", out _));

@@ -60,15 +60,16 @@ public sealed record LiveKitAudioTrackOptions
 }
 
 /// <summary>
-/// An audio track this side publishes. Write its RTP to <see cref="Stream"/> (the transceiver's plaintext path) once the
+/// A track this side publishes. Write its RTP to <see cref="Stream"/> (the transceiver's plaintext path) once the
 /// peer connection is connected. The track lives as long as it is published: a resume keeps it as it is, and a full rejoin
 /// publishes it again with the same <see cref="Cid"/> on a new transceiver (<see cref="LiveKitLocalTrackRepublishedEvent"/>).
 /// </summary>
-public sealed class LiveKitLocalAudioTrack
+public sealed class LiveKitLocalTrack
 {
-    internal LiveKitLocalAudioTrack(string cid, string name, LiveKitTrackSource source, WebRtcTransceiver transceiver)
+    internal LiveKitLocalTrack(string cid, string name, LiveKitTrackType kind, LiveKitTrackSource source, WebRtcTransceiver transceiver)
     {
         Cid = cid;
+        Kind = kind;
         Name = name;
         Source = source;
         Transceiver = transceiver;
@@ -76,6 +77,9 @@ public sealed class LiveKitLocalAudioTrack
 
     /// <summary>Gets the client track id.</summary>
     public string Cid { get; }
+
+    /// <summary>Gets the media type of the track.</summary>
+    public LiveKitTrackType Kind { get; }
 
     /// <summary>Gets the track name.</summary>
     public string Name { get; }
@@ -109,17 +113,20 @@ public sealed class LiveKitLocalAudioTrack
 }
 
 /// <summary>
-/// A remote audio track this side receives: the publisher, the track, and the m-line it arrives on. RTP of the track comes
+/// A remote track this side receives: the publisher, the track, and the m-line it arrives on. RTP of the track comes
 /// out of <see cref="Receiver"/>; it may carry Opus or RED, so decode by payload type.
 /// </summary>
 /// <param name="ParticipantIdentity">The publisher's identity.</param>
 /// <param name="ParticipantSid">The publisher's participant id.</param>
 /// <param name="Info">The track.</param>
 /// <param name="Transceiver">The receive transceiver the server sends it on.</param>
-public sealed record LiveKitRemoteAudioTrack(string ParticipantIdentity, string ParticipantSid, LiveKitTrackInfo Info, WebRtcTransceiver Transceiver)
+public sealed record LiveKitRemoteTrack(string ParticipantIdentity, string ParticipantSid, LiveKitTrackInfo Info, WebRtcTransceiver Transceiver)
 {
     /// <summary>Gets the track id.</summary>
     public string TrackSid => Info.Sid;
+
+    /// <summary>Gets the media type of the track.</summary>
+    public LiveKitTrackType Kind => Info.Type;
 
     /// <summary>Gets the media identifier of the m-line the track arrives on.</summary>
     public string Mid => Transceiver.Mid;

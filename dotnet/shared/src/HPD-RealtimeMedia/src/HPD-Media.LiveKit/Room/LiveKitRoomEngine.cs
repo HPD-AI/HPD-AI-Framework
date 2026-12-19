@@ -52,8 +52,8 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
     private volatile LiveKitRoomInfo publishedRoom;
     private volatile LiveKitParticipantInfo publishedLocal;
     private volatile IReadOnlyList<LiveKitParticipantInfo> publishedParticipants = [];
-    private volatile IReadOnlyList<LiveKitLocalAudioTrack> publishedTracks = [];
-    private volatile IReadOnlyList<LiveKitRemoteAudioTrack> publishedRemoteTracks = [];
+    private volatile IReadOnlyList<LiveKitLocalTrack> publishedTracks = [];
+    private volatile IReadOnlyList<LiveKitRemoteTrack> publishedRemoteTracks = [];
 
     // ---- loop state: touched only by the event loop (and by StartAsync before the loop runs) ----
     private LiveKitRoomConnectionState state = LiveKitRoomConnectionState.Connecting;
@@ -122,10 +122,10 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
     public IReadOnlyList<LiveKitParticipantInfo> Participants => publishedParticipants;
 
     /// <summary>Gets this side's tracks: published ones and ones waiting for the server.</summary>
-    public IReadOnlyList<LiveKitLocalAudioTrack> PublishedTracks => publishedTracks;
+    public IReadOnlyList<LiveKitLocalTrack> PublishedTracks => publishedTracks;
 
     /// <summary>Gets the remote audio tracks arriving now.</summary>
-    public IReadOnlyList<LiveKitRemoteAudioTrack> RemoteAudioTracks => publishedRemoteTracks;
+    public IReadOnlyList<LiveKitRemoteTrack> RemoteTracks => publishedRemoteTracks;
 
     /// <summary>Gets the events dropped because the event queue was full.</summary>
     public long DroppedEvents => Interlocked.Read(ref droppedEvents);
@@ -495,7 +495,7 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         {
             if (track.Mapped is { } mapped)
             {
-                Emit(new LiveKitRemoteAudioTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Disconnected));
+                Emit(new LiveKitRemoteTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Disconnected));
                 track.Mapped = null;
             }
         }
@@ -675,15 +675,15 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         public bool Refused { get; set; }
 
         /// <summary>The m-line the track arrives on, or null.</summary>
-        public LiveKitRemoteAudioTrack? Mapped { get; set; }
+        public LiveKitRemoteTrack? Mapped { get; set; }
 
         /// <summary>The SSRCs the answer named for the track when it was mapped.</summary>
         public uint[] Ssrcs { get; set; } = [];
     }
 
-    private sealed class LocalTrackState(LiveKitLocalAudioTrack track, AddTrackRequest request, WebRtcTransceiverInit init, IReadOnlyList<RtpCodecCapability>? codecs)
+    private sealed class LocalTrackState(LiveKitLocalTrack track, AddTrackRequest request, WebRtcTransceiverInit init, IReadOnlyList<RtpCodecCapability>? codecs)
     {
-        public LiveKitLocalAudioTrack Track { get; } = track;
+        public LiveKitLocalTrack Track { get; } = track;
 
         /// <summary>Gets the request the track was published with; a full rejoin sends it again.</summary>
         public AddTrackRequest Request { get; } = request;
@@ -696,7 +696,7 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         /// <summary>Gets or sets the track as the server published it (a resume reports it in the sync state).</summary>
         public TrackInfo? Published { get; set; }
 
-        public TaskCompletionSource<LiveKitLocalAudioTrack>? Pending { get; set; }
+        public TaskCompletionSource<LiveKitLocalTrack>? Pending { get; set; }
 
         public ITimer? Timer { get; set; }
 

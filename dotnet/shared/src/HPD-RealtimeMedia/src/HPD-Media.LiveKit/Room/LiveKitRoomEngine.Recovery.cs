@@ -544,7 +544,7 @@ internal sealed partial class LiveKitRoomEngine
             if (track.Mapped is { } mapped)
             {
                 LiveKitLog.RemoteTrackUnmapped(logger, track.Info.Sid, track.Identity, mapped.Mid, LiveKitTrackEndReason.Rejoined);
-                Emit(new LiveKitRemoteAudioTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Rejoined));
+                Emit(new LiveKitRemoteTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Rejoined));
                 track.Mapped = null;
             }
         }
@@ -714,7 +714,7 @@ internal sealed partial class LiveKitRoomEngine
         attempt.SettleTimer?.Dispose();
         target.Deadline?.Dispose();
         target.Backoff?.Dispose();
-        foreach ((LiveKitLocalAudioTrack track, string previousSid) in attempt.Republished)
+        foreach ((LiveKitLocalTrack track, string previousSid) in attempt.Republished)
         {
             Emit(new LiveKitLocalTrackRepublishedEvent(track, previousSid));
         }
@@ -912,7 +912,7 @@ internal sealed partial class LiveKitRoomEngine
         public string? PreviousSid { get; set; }
 
         /// <summary>Gets the tracks published again by a rejoin, with their previous track ids.</summary>
-        public List<(LiveKitLocalAudioTrack Track, string PreviousSid)> Republished { get; } = [];
+        public List<(LiveKitLocalTrack Track, string PreviousSid)> Republished { get; } = [];
     }
 
     private abstract class RecoveryInput : Input;

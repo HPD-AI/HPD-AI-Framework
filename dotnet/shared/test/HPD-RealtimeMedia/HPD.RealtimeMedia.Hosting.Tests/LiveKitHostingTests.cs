@@ -495,9 +495,9 @@ public sealed class LiveKitHostingTests
         public LiveKitParticipantInfo LocalParticipant { get; } = new("PA_local", identity, "", "", LiveKitParticipantKind.Agent, LiveKitParticipantState.Active,
             new Dictionary<string, string>(), [], 1, false, DateTimeOffset.UnixEpoch, LiveKitDisconnectReason.Unknown, null);
 
-        public IReadOnlyList<LiveKitRemoteAudioTrack> RemoteAudioTracks => [];
+        public IReadOnlyList<LiveKitRemoteTrack> RemoteTracks => [];
 
-        public IReadOnlyList<LiveKitLocalAudioTrack> PublishedTracks => [];
+        public IReadOnlyList<LiveKitLocalTrack> PublishedTracks => [];
 
         public LiveKitRoomDisconnect? Disconnect => completion.Task.IsCompleted ? completion.Task.Result : null;
 
@@ -522,10 +522,10 @@ public sealed class LiveKitHostingTests
 
         public Task WaitForMediaConnectedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public Task<LiveKitLocalAudioTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken) =>
+        public Task<LiveKitLocalTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("The scripted room has no participants to publish for.");
 
-        public Task UnpublishTrackAsync(LiveKitLocalAudioTrack track, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task SetSubscriptionPermissionsAsync(LiveKitSubscriptionPermissions? permissions, CancellationToken cancellationToken) => Task.CompletedTask;
 
