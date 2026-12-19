@@ -193,10 +193,15 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         ["actions"] = f.Actions.IsKnown ? f.Actions.Value! : [],
     };
 
+    private static Role? RecordedParentRole(ElementIdentity identity) =>
+        identity.Fields.TryGetValue("parent_role", out var token) && RoleInfo.TryParse(token, out var role) ? role : null;
+
     private static ElementIdentity Identity(WindowId window, AtspiNodeFacts f, string index)
     {
         var fields = new Dictionary<string, string>(StringComparer.Ordinal) { ["index_path"] = index };
         if (f.NativeRole is { } r) fields["role"] = r;
+        // The parent's canonical role, so a parent-dependent rule (a tab in a tablist) resolves the same way again.
+        if (f.ParentRole is { } pr) fields["parent_role"] = RoleInfo.Token(pr);
         if (f.Name.IsKnown && !string.IsNullOrEmpty(f.Name.Value)) fields["name"] = f.Name.Value!;
         if (f.AccessibleId.IsKnown && !string.IsNullOrEmpty(f.AccessibleId.Value)) fields["accessible_id"] = f.AccessibleId.Value!;
         return new ElementIdentity(window, $"{f.Bus}|{f.Path}", fields);
@@ -210,7 +215,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         if (ProcessStart(pid) != start) return Evidence<LiveElement>.Absent("stale: the window's process exited or was restarted");
         var sep = identity.NativeId.IndexOf('|');
         if (sep < 0) return Evidence<LiveElement>.Absent("not an AT-SPI element id");
-        var f = await AtspiNodeFacts.ReadAsync(_a11y, identity.NativeId[..sep], new ObjectPath(identity.NativeId[(sep + 1)..]), null, children: false, deadline, cancellationToken).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.ReadAsync(_a11y, identity.NativeId[..sep], new ObjectPath(identity.NativeId[(sep + 1)..]), RecordedParentRole(identity), children: false, deadline, cancellationToken).ConfigureAwait(false);
         if (f.NativeRole is null)
             return f.Name.IsAbsent ? Evidence<LiveElement>.Absent("stale: the element is gone") : Evidence<LiveElement>.Unknown("the element did not answer");
         if (identity.Fields.TryGetValue("role", out var role) && role != f.NativeRole)

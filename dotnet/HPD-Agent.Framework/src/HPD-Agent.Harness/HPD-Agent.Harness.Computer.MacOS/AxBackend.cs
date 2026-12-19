@@ -214,6 +214,8 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
     {
         var fields = new Dictionary<string, string>(StringComparer.Ordinal) { ["index_path"] = index };
         if (f.NativeRole is { } r) fields["role"] = r;
+        // The parent's canonical role, so a parent-dependent rule (a tab in a tablist) resolves the same way again.
+        if (f.ParentRole is { } pr) fields["parent_role"] = RoleInfo.Token(pr);
         if (f.Name is { IsKnown: true, Value.Length: > 0 } n) fields["name"] = n.Value!;
         if (f.Identifier is { IsKnown: true, Value.Length: > 0 } id) fields["ax_identifier"] = id.Value!;
         return new ElementIdentity(window, "", fields);
@@ -240,7 +242,8 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
                 if (i >= kids.Value!.Count) return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Absent("gone");
                 el = kids.Value[i];
             }
-            return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Known((AxNodeFacts.Read(el, null), w.Value!, windowBounds));
+            var parentRole = identity.Fields.TryGetValue("parent_role", out var pr) && RoleInfo.TryParse(pr, out var role) ? role : (Role?)null;
+            return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Known((AxNodeFacts.Read(el, parentRole), w.Value!, windowBounds));
         }, deadline, cancellationToken).ConfigureAwait(false);
         if (found.IsAbsent) return Evidence<LiveElement>.Absent("stale: the element is gone");
         if (!found.IsKnown) return Evidence<LiveElement>.Unknown(found.Reason);

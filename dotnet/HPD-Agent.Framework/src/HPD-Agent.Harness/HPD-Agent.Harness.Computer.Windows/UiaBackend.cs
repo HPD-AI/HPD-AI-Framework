@@ -205,6 +205,8 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
     {
         var fields = new Dictionary<string, string>(StringComparer.Ordinal) { ["index_path"] = index };
         if (f.NativeRole is { } r) fields["role"] = r;
+        // The parent's canonical role, so a parent-dependent rule (a tab in a tablist) resolves the same way again.
+        if (f.ParentRole is { } pr) fields["parent_role"] = RoleInfo.Token(pr);
         if (f.Name is { IsKnown: true, Value.Length: > 0 } n) fields["name"] = n.Value!;
         if (f.AutomationId is { IsKnown: true, Value.Length: > 0 } a) fields["automation_id"] = a.Value!;
         return new ElementIdentity(window, f.RuntimeId.IsKnown ? f.RuntimeId.Value! : "", fields);
@@ -269,7 +271,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         if (found.IsAbsent) return Evidence<LiveElement>.Absent(found.Reason == "gone" ? "stale: the element is gone" : found.Reason);
         if (!found.IsKnown) return Evidence<LiveElement>.Unknown(found.Reason);
         if (found.Value is not { } el) return Evidence<LiveElement>.Absent("stale: the element is gone");
-        var f = UiaNodeFacts.FromCache(el, null);
+        var f = UiaNodeFacts.FromCache(el, identity.Fields.TryGetValue("parent_role", out var pr) && RoleInfo.TryParse(pr, out var parentRole) ? parentRole : null);
         if (identity.Fields.TryGetValue("role", out var role) && role != f.NativeRole)
             return Evidence<LiveElement>.Absent($"stale: role changed from {role} to {f.NativeRole}");
         // Names are stable labels for controls; values never identify an element (lessons ledger E3).
