@@ -272,6 +272,14 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
         var node = Find(name);
         if (node is null) return Outcome.Refused(RefusalCode.StaleElement, "find", $"{name} not observed");
         var live = await backend.ResolveAsync(node.Identity, Deadline.After(TimeSpan.FromSeconds(5)));
+        if (!live.IsKnown && (live.Reason ?? "").StartsWith("stale", StringComparison.Ordinal))
+        {
+            // What the stale hint asks of a caller: observe again, then act on the fresh identity (AppKit full screen re-lists windows).
+            _tree = await backend.ReadTreeAsync(_tree.Window, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
+            node = Find(name);
+            if (node is null) return Outcome.Refused(RefusalCode.StaleElement, "find", $"{name} not observed after observing again");
+            live = await backend.ResolveAsync(node.Identity, Deadline.After(TimeSpan.FromSeconds(5)));
+        }
         if (!live.IsKnown) return Outcome.Refused(RefusalCode.StaleElement, "resolve", live.ToString());
         return await backend.PerformAsync(live.Value!, new AccessibleActionRequest(action, value), Deadline.After(TimeSpan.FromSeconds(5)));
     }
