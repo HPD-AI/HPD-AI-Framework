@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using HPD.Agent.ToolHarness.Computer.MacOS.Native;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 namespace HPD.Agent.ToolHarness.Computer.MacOS;
 
@@ -55,15 +56,8 @@ internal static class AxCall
         }
     }
 
-    public static Evidence<T> Classify<T>(AXError e) => e switch
-    {
-        AXError.AttributeUnsupported or AXError.NoValue or AXError.ActionUnsupported or AXError.ParameterizedAttributeUnsupported
-            or AXError.NotImplemented or AXError.NotificationUnsupported => Evidence<T>.Absent("not supported"),
-        AXError.InvalidUIElement => Evidence<T>.Absent("gone"),
-        AXError.CannotComplete => Evidence<T>.Unknown("cannot complete (the app is busy or did not answer in time)"),
-        AXError.APIDisabled => Evidence<T>.Unknown("accessibility is not enabled for this process"),
-        _ => Evidence<T>.Unknown($"AXError {e}"),
-    };
+    /// <summary>How an AXError reads as evidence comes from the spec (errors.ax); unlisted is Unknown.</summary>
+    public static Evidence<T> Classify<T>(AXError e) => Evidence.FromNativeError<T>(NativeErrors.Ax(e.ToString()), $"AXError {e}");
 
     /// <summary>Copies one attribute as an owned reference.</summary>
     public static unsafe Evidence<CFRef> Copy(nint element, string attribute)
