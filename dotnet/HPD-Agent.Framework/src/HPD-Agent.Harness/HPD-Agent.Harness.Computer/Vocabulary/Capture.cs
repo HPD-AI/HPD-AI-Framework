@@ -1,0 +1,296 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.IO.Compression;
+using System.Security.Cryptography;
+
+namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+/// <summary>A captured frame: 32-bit pixels (B, G, R, A in memory), row-major, no padding.</summary>
+public sealed record RawFrame(int Width, int Height, byte[] Bgra)
+{
+    public byte[] Hash() => SHA256.HashData(Bgra);
+}
+
+/// <summary>
+/// The OS-independent part of capture (spec physical <c>capture</c> and <c>coordinates</c>): stillness sampling,
+/// the black-frame check, scaling to the model image, PNG encoding, and the ledger that binds each capture id to
+/// its transform so coordinate input can be mapped (and refused when it falls outside).
+/// </summary>
+public static class CaptureCore
+{
+    /// <summary>The model image fits inside this, never enlarged (spec coordinates.spaces.model_image).</summary>
+    public const int ModelWidth = 1366, ModelHeight = 768;
+
+    /// <summary>Stillness: sample every 100 ms; quiet = at least 4 identical samples spanning at least 300 ms; give up at 3000 ms (spec timing.stillness).</summary>
+    public static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100), MinSpan = TimeSpan.FromMilliseconds(300), MaxSettle = TimeSpan.FromMilliseconds(3000);
+
+    public const int MinSamples = 4;
+
+    /// <summary>Samples frames until they hold still or <paramref name="settle"/> (at most 3000 ms) passes; the last frame and whether it was quiet.</summary>
+    public static async ValueTask<Evidence<(RawFrame Frame, bool Quiescent)>> SettleAsync(Func<Evidence<RawFrame>> grab, TimeSpan settle, Deadline deadline, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(grab);
+        var until = DateTime.UtcNow + (settle > MaxSettle ? MaxSettle : settle);
+        var first = grab();
+        if (!first.IsKnown) return Fail<(RawFrame, bool)>(first);
+        var frame = first.Value!;
+        var hash = frame.Hash();
+        var same = 1;
+        var since = DateTime.UtcNow;
+        while (true)
+        {
+            if (same >= MinSamples && DateTime.UtcNow - since >= MinSpan) return Evidence<(RawFrame, bool)>.Known((frame, true));
+            if (DateTime.UtcNow >= until || deadline.Expired || settle <= TimeSpan.Zero) return Evidence<(RawFrame, bool)>.Known((frame, settle <= TimeSpan.Zero ? false : same >= MinSamples));
+            await Task.Delay(Poll, ct).ConfigureAwait(false);
+            var next = grab();
+            if (!next.IsKnown) return Fail<(RawFrame, bool)>(next);
+            var h = next.Value!.Hash();
+            if (h.AsSpan().SequenceEqual(hash) && next.Value.Width == frame.Width && next.Value.Height == frame.Height) same++;
+            else { same = 1; since = DateTime.UtcNow; hash = h; }
+            frame = next.Value;
+        }
+    }
+
+    /// <summary>A uniformly black frame is a failure, not an image (spec capture.rules: a 16x16 grid with every channel at most 3).</summary>
+    public static bool IsBlack(RawFrame f)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        if (f.Width == 0 || f.Height == 0) return true;
+        for (var gy = 0; gy < 16; gy++)
+            for (var gx = 0; gx < 16; gx++)
+            {
+                var x = (int)((gx + 0.5) * f.Width / 16);
+                var y = (int)((gy + 0.5) * f.Height / 16);
+                var i = (y * f.Width + x) * 4;
+                if (f.Bgra[i] > 3 || f.Bgra[i + 1] > 3 || f.Bgra[i + 2] > 3) return false;
+            }
+        return true;
+    }
+
+    /// <summary>The frame scaled (box filter) to fit the model image, never enlarged.</summary>
+    public static RawFrame FitModel(RawFrame f)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        var scale = Math.Min(1.0, Math.Min((double)ModelWidth / f.Width, (double)ModelHeight / f.Height));
+        if (scale >= 1.0) return f;
+        var w = Math.Max(1, (int)Math.Round(f.Width * scale));
+        var h = Math.Max(1, (int)Math.Round(f.Height * scale));
+        var dst = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            var y0 = y * f.Height / h;
+            var y1 = Math.Max(y0 + 1, (y + 1) * f.Height / h);
+            for (var x = 0; x < w; x++)
+            {
+                var x0 = x * f.Width / w;
+                var x1 = Math.Max(x0 + 1, (x + 1) * f.Width / w);
+                long b = 0, g = 0, r = 0, a = 0, n = 0;
+                for (var sy = y0; sy < y1; sy++)
+                    for (var sx = x0; sx < x1; sx++)
+                    {
+                        var i = (sy * f.Width + sx) * 4;
+                        b += f.Bgra[i]; g += f.Bgra[i + 1]; r += f.Bgra[i + 2]; a += f.Bgra[i + 3]; n++;
+                    }
+                var o = (y * w + x) * 4;
+                dst[o] = (byte)(b / n); dst[o + 1] = (byte)(g / n); dst[o + 2] = (byte)(r / n); dst[o + 3] = (byte)(a / n);
+            }
+        }
+        return new RawFrame(w, h, dst);
+    }
+
+    /// <summary>PNG (8-bit RGB, zlib from the BCL: no native dependency, AOT-safe).</summary>
+    public static byte[] Png(RawFrame f)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        using var raw = new MemoryStream();
+        using (var z = new ZLibStream(raw, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            var row = new byte[1 + f.Width * 3];
+            for (var y = 0; y < f.Height; y++)
+            {
+                row[0] = 0; // filter: none
+                for (var x = 0; x < f.Width; x++)
+                {
+                    var i = (y * f.Width + x) * 4;
+                    row[1 + x * 3] = f.Bgra[i + 2]; row[2 + x * 3] = f.Bgra[i + 1]; row[3 + x * 3] = f.Bgra[i];
+                }
+                z.Write(row);
+            }
+        }
+        using var png = new MemoryStream();
+        png.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        var ihdr = new byte[13];
+        BinaryPrimitives.WriteInt32BigEndian(ihdr, f.Width);
+        BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4), f.Height);
+        ihdr[8] = 8; ihdr[9] = 2; // bit depth 8, colour type RGB
+        Chunk(png, "IHDR", ihdr);
+        Chunk(png, "IDAT", raw.ToArray());
+        Chunk(png, "IEND", []);
+        return png.ToArray();
+    }
+
+    /// <summary>
+    /// Decodes an 8-bit, non-interlaced RGB or RGBA PNG (what screencapture writes) to a frame; anything else is
+    /// Unknown. Used where an OS tool hands back an encoded image, so it goes through the same pipeline.
+    /// </summary>
+    public static Evidence<RawFrame> DecodePng(ReadOnlySpan<byte> png)
+    {
+        if (png.Length < 33 || !png[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A })) return Evidence<RawFrame>.Unknown("not a PNG");
+        int w = 0, h = 0, channels = 0;
+        using var idat = new MemoryStream();
+        var at = 8;
+        while (at + 8 <= png.Length)
+        {
+            var len = BinaryPrimitives.ReadInt32BigEndian(png[at..]);
+            var type = System.Text.Encoding.ASCII.GetString(png.Slice(at + 4, 4));
+            if (len < 0 || at + 12 + len > png.Length) return Evidence<RawFrame>.Unknown("truncated PNG");
+            var data = png.Slice(at + 8, len);
+            if (type == "IHDR")
+            {
+                w = BinaryPrimitives.ReadInt32BigEndian(data);
+                h = BinaryPrimitives.ReadInt32BigEndian(data[4..]);
+                if (data[8] != 8 || data[12] != 0 || data[9] is not (2 or 6)) return Evidence<RawFrame>.Unknown($"unsupported PNG (depth {data[8]}, colour {data[9]}, interlace {data[12]})");
+                channels = data[9] == 6 ? 4 : 3;
+            }
+            else if (type == "IDAT") idat.Write(data);
+            else if (type == "IEND") break;
+            at += 12 + len;
+        }
+        if (w <= 0 || h <= 0) return Evidence<RawFrame>.Unknown("PNG without IHDR");
+        idat.Position = 0;
+        using var z = new ZLibStream(idat, CompressionMode.Decompress);
+        var stride = w * channels;
+        var prev = new byte[stride];
+        var cur = new byte[stride];
+        var bgra = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            var filter = z.ReadByte();
+            if (filter < 0) return Evidence<RawFrame>.Unknown("truncated image data");
+            z.ReadExactly(cur);
+            for (var i = 0; i < stride; i++)
+            {
+                int a = i >= channels ? cur[i - channels] : 0, b = prev[i], c = i >= channels ? prev[i - channels] : 0;
+                cur[i] = (byte)(cur[i] + filter switch
+                {
+                    1 => a,
+                    2 => b,
+                    3 => (a + b) / 2,
+                    4 => Paeth(a, b, c),
+                    _ => 0,
+                });
+            }
+            for (var x = 0; x < w; x++)
+            {
+                var o = (y * w + x) * 4;
+                var s = x * channels;
+                bgra[o] = cur[s + 2]; bgra[o + 1] = cur[s + 1]; bgra[o + 2] = cur[s]; bgra[o + 3] = channels == 4 ? cur[s + 3] : (byte)255;
+            }
+            (prev, cur) = (cur, prev);
+        }
+        return Evidence<RawFrame>.Known(new RawFrame(w, h, bgra));
+    }
+
+    private static int Paeth(int a, int b, int c)
+    {
+        var p = a + b - c;
+        int pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
+        return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+    }
+
+    private static void Chunk(Stream s, string type, byte[] data)
+    {
+        Span<byte> len = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(len, data.Length);
+        s.Write(len);
+        var t = System.Text.Encoding.ASCII.GetBytes(type);
+        s.Write(t);
+        s.Write(data);
+        var crc = ~Crc(Crc(0xFFFFFFFFu, t), data);
+        BinaryPrimitives.WriteUInt32BigEndian(len, crc);
+        s.Write(len);
+    }
+
+    private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(n =>
+    {
+        var c = (uint)n;
+        for (var k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        return c;
+    }).ToArray();
+
+    /// <summary>The PNG chunk CRC-32 (ISO 3309), running over <paramref name="data"/>.</summary>
+    private static uint Crc(uint crc, ReadOnlySpan<byte> data)
+    {
+        foreach (var b in data) crc = CrcTable[(crc ^ b) & 0xFF] ^ (crc >> 8);
+        return crc;
+    }
+
+    /// <summary>
+    /// Builds the capture from a settled native frame whose pixels cover <paramref name="nativeBounds"/> (input
+    /// coordinates: desktop pixels, or macOS points), registering its transform in <paramref name="ledger"/>.
+    /// </summary>
+    public static Evidence<CapturedImage> Finish(CaptureLedger ledger, (RawFrame Frame, bool Quiescent) settled, Rect nativeBounds, WindowId? window)
+    {
+        ArgumentNullException.ThrowIfNull(ledger);
+        var (frame, quiet) = settled;
+        if (IsBlack(frame)) return Evidence<CapturedImage>.Unknown("a uniformly black frame (a permission denial or an undrawn window), not an image");
+        var image = FitModel(frame);
+        var bytes = Png(image);
+        var id = ledger.Register(image.Width, image.Height, nativeBounds, window);
+        return Evidence<CapturedImage>.Known(new CapturedImage(id, "image/png", bytes, image.Width, image.Height, nativeBounds,
+            nativeBounds.Width / image.Width, nativeBounds.Height / image.Height, quiet));
+    }
+
+    private static Evidence<T> Fail<T>(Evidence<RawFrame> e) => e.IsAbsent ? Evidence<T>.Absent(e.Reason) : Evidence<T>.Unknown(e.Reason);
+}
+
+/// <summary>
+/// The captures a session has shown, each bound to its image size, native bounds and window, so a coordinate
+/// names the capture it was planned on (spec coordinates.rules, lessons ledger P8). Bounded: old ids expire.
+/// </summary>
+public sealed class CaptureLedger
+{
+    private readonly record struct Entry(int Width, int Height, Rect Native, WindowId? Window);
+
+    private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly Queue<string> _order = new();
+    private readonly object _gate = new();
+    private long _next;
+
+    public int Capacity { get; init; } = 64;
+
+    public string Register(int width, int height, Rect native, WindowId? window)
+    {
+        lock (_gate)
+        {
+            var id = "cap-" + (++_next).ToString(CultureInfo.InvariantCulture);
+            _entries[id] = new Entry(width, height, native, window);
+            _order.Enqueue(id);
+            while (_order.Count > Capacity) _entries.Remove(_order.Dequeue());
+            return id;
+        }
+    }
+
+    /// <summary>The window a capture was taken of (null for a display or region).</summary>
+    public WindowId? WindowOf(string captureId)
+    {
+        lock (_gate) return _entries.TryGetValue(captureId, out var e) ? e.Window : null;
+    }
+
+    /// <summary>
+    /// Maps a model-image point to native input coordinates (spec coordinates.mapping:
+    /// native = origin + clamp((u + 0.5) * native_size / image_size - 0.5, 0, native_size - 1)); a point outside
+    /// the image is refused, never clamped; an unknown or expired capture is layout_changed.
+    /// </summary>
+    public Evidence<(double X, double Y)> Map(ScreenPoint point)
+    {
+        ArgumentNullException.ThrowIfNull(point);
+        Entry e;
+        lock (_gate)
+            if (!_entries.TryGetValue(point.CaptureId, out e)) return Evidence<(double, double)>.Absent($"layout_changed: capture {point.CaptureId} is unknown or expired; capture again");
+        if (point.X < 0 || point.Y < 0 || point.X >= e.Width || point.Y >= e.Height)
+            return Evidence<(double, double)>.Absent($"the point {point.X},{point.Y} is outside the {e.Width}x{e.Height} image");
+        static double Axis(double u, int image, double native) => Math.Clamp((u + 0.5) * native / image - 0.5, 0, native - 1);
+        return Evidence<(double, double)>.Known((e.Native.X + Axis(point.X, e.Width, e.Native.Width), e.Native.Y + Axis(point.Y, e.Height, e.Native.Height)));
+    }
+}

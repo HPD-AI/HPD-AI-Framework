@@ -224,6 +224,9 @@ public interface ICaptureBackend : IAsyncDisposable
 {
     IReadOnlyList<InputRoute> AvailableRoutes { get; }
 
+    /// <summary>Every capture's transform, by capture id: coordinate input maps through it (share it with the input backend).</summary>
+    CaptureLedger Ledger { get; }
+
     /// <summary>Captures, with an identity check before and after; a change discards the bytes.</summary>
     ValueTask<Evidence<CapturedImage>> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default);
 }

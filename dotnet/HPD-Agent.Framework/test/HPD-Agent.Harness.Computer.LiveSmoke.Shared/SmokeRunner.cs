@@ -12,7 +12,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// read-back, refusals and staleness against <see cref="FixtureSpec"/>. Only core interfaces are used,
 /// so the three OS mains differ only in how they create the backend and start the fixture.
 /// </summary>
-public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Process fixture, IInputBackend? input = null)
+public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Process fixture, IInputBackend? input = null, ICaptureBackend? capture = null)
 {
     private readonly List<string> _failures = [];
     private ObservedTree _tree = null!;
@@ -158,6 +158,36 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
             }
         }
         if (changes is not null) await changes.DisposeAsync();
+
+        // The window actions reshape the tree (AppKit full screen moves its elements): observe again, as a caller would.
+        _tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
+
+        // ---- capture: the fixture window and the display, mapped back through the ledger
+        if (capture is null) Check(false, "a capture backend is available");
+        else
+        {
+            var shot = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window.Id), TimeSpan.FromSeconds(2), Deadline.After(TimeSpan.FromSeconds(15)));
+            var shown = shot.IsKnown ? $"{shot.Value!.Width}x{shot.Value.Height} {shot.Value.Bytes.Length} bytes, native {shot.Value.NativeBounds}, quiet {shot.Value.Quiescent}" : shot.ToString();
+            Check(shot.IsKnown && shot.Value!.Bytes.Span[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A })
+                && shot.Value.Width <= 1366 && shot.Value.Height <= 768, "capture the fixture window as PNG", shown);
+            if (shot.IsKnown)
+            {
+                var c = shot.Value!;
+                var mid = capture.Ledger.Map(new ScreenPoint(c.Width / 2.0, c.Height / 2.0, c.CaptureId));
+                var nb = c.NativeBounds;
+                Check(mid.IsKnown && mid.Value.X >= nb.X && mid.Value.X < nb.X + nb.Width && mid.Value.Y >= nb.Y && mid.Value.Y < nb.Y + nb.Height,
+                    "the image centre maps inside the window", mid.ToString());
+                var outside = capture.Ledger.Map(new ScreenPoint(c.Width + 5, 0, c.CaptureId));
+                Check(outside.IsAbsent, "a point outside the image is refused, never clamped", outside.ToString());
+                // The window has moved and been resized by the actions: compare with its bounds now.
+                var now = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows.FirstOrDefault(w => w.Id == window.Id);
+                if (now?.Bounds is { IsKnown: true } wb)
+                    Check(Math.Abs(nb.Width - wb.Value.Width) <= 2 && Math.Abs(nb.Height - wb.Value.Height) <= 2,
+                        "the capture covers the window's bounds", $"{nb} vs {wb.Value}");
+            }
+            var desk = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Display), TimeSpan.Zero, Deadline.After(TimeSpan.FromSeconds(15)));
+            Check(desk.IsKnown, "capture the display", desk.IsKnown ? $"{desk.Value!.Width}x{desk.Value.Height}, native {desk.Value.NativeBounds}" : desk.ToString());
+        }
 
         // ---- physical input through the generated ladders
         if (input is null) Check(false, "an input backend is available");

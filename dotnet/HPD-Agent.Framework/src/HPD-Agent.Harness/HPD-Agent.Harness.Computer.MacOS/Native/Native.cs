@@ -179,6 +179,14 @@ internal static unsafe partial class CG
 
     [LibraryImport(Lib)] internal static partial nint CGWindowListCopyWindowInfo(uint option, uint relativeToWindow);
 
+    // CGDisplayConfiguration.h, CGWindow.h (screen capture access, macOS 10.15+)
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct CGRect { public double X, Y, Width, Height; }
+
+    [LibraryImport(Lib)] internal static partial uint CGMainDisplayID();
+    [LibraryImport(Lib)] internal static partial CGRect CGDisplayBounds(uint display);
+    [LibraryImport(Lib)] internal static partial byte CGPreflightScreenCaptureAccess();
+
     // CGEvent.h, CGEventTypes.h
     internal const uint HidEventTap = 0;            // kCGHIDEventTap
     internal const ulong FlagShift = 0x20000;       // kCGEventFlagMaskShift

@@ -60,7 +60,7 @@ public sealed class X11InputBackend : IInputBackend
         if (request is KeyChordInput chord && InputPlanner.IsBlocked("linux", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, route);
         if (request is not (KeyChordInput or TextInput)) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "pointer input needs a capture (not built yet)");
         if (target is null) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "a global route needs the target window");
-        if (!TryPid(target.Value, out var pid)) return Outcome.Refused(RefusalCode.StaleElement, route, "not an AT-SPI window id");
+        if (!X11Windows.TryPid(target.Value, out var pid)) return Outcome.Refused(RefusalCode.StaleElement, route, "not an AT-SPI window id");
         return await Task.Run(() => Send(request, pid, route, allowed, deadline), cancellationToken).WaitAsync(deadline.Remaining, cancellationToken).ConfigureAwait(false);
     }
 
@@ -68,7 +68,7 @@ public sealed class X11InputBackend : IInputBackend
     {
         lock (_gate)
         {
-            var window = FindWindow(pid);
+            var window = X11Windows.Find(_display, pid);
             if (window == 0) return Outcome.Refused(RefusalCode.StaleElement, route, $"no viewable X window for pid {pid}");
             if (!HasFocus(window))
             {
@@ -195,59 +195,6 @@ public sealed class X11InputBackend : IInputBackend
         Thread.Sleep(KeyGap);
     }
 
-    /// <summary>The largest viewable top-level window whose _NET_WM_PID is <paramref name="pid"/>.</summary>
-    private unsafe nuint FindWindow(int pid)
-    {
-        var atom = Xlib.XInternAtom(_display, "_NET_WM_PID", 1);
-        if (atom == 0) return 0;
-        nuint best = 0;
-        long bestArea = -1;
-        var attrs = stackalloc byte[Xlib.AttributesSize];
-        foreach (var w in TopLevels())
-        {
-            if (WindowPid(w, atom) != pid) continue;
-            if (Xlib.XGetWindowAttributes(_display, w, attrs) == 0) continue;
-            if (*(int*)(attrs + Xlib.MapStateOffset) != Xlib.IsViewable) continue;
-            var area = (long)*(int*)(attrs + Xlib.WidthOffset) * *(int*)(attrs + Xlib.HeightOffset);
-            if (area > bestArea) { best = w; bestArea = area; }
-        }
-        return best;
-    }
-
-    /// <summary>The root's children and their children (a reparenting window manager puts the client one level down).</summary>
-    private unsafe List<nuint> TopLevels()
-    {
-        var list = new List<nuint>();
-        foreach (var w in Children(Xlib.XDefaultRootWindow(_display)))
-        {
-            list.Add(w);
-            list.AddRange(Children(w));
-        }
-        return list;
-    }
-
-    private unsafe List<nuint> Children(nuint w)
-    {
-        nuint root, parent;
-        nuint* kids;
-        uint n;
-        var list = new List<nuint>();
-        if (Xlib.XQueryTree(_display, w, &root, &parent, &kids, &n) == 0) return list;
-        for (var i = 0; i < n; i++) list.Add(kids[i]);
-        if (kids != null) Xlib.XFree(kids);
-        return list;
-    }
-
-    private unsafe long WindowPid(nuint w, nuint atom)
-    {
-        nuint type, items, after;
-        int format;
-        byte* prop;
-        if (Xlib.XGetWindowProperty(_display, w, atom, 0, 1, 0, Xlib.AnyPropertyType, &type, &format, &items, &after, &prop) != 0 || prop == null) return -1;
-        try { return items == 1 && format == 32 ? (long)*(nuint*)prop : -1; } // format 32 data is an array of C long
-        finally { Xlib.XFree(prop); }
-    }
-
     /// <summary>Whether the X input focus is the window or inside it.</summary>
     private unsafe bool HasFocus(nuint window)
     {
@@ -266,13 +213,6 @@ public sealed class X11InputBackend : IInputBackend
             focus = parent;
         }
         return false;
-    }
-
-    private static bool TryPid(WindowId id, out int pid)
-    {
-        pid = 0;
-        var p = id.Value.Split('|');
-        return p.Length == 5 && p[0] == "atspi" && int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out pid);
     }
 
     public ValueTask DisposeAsync()

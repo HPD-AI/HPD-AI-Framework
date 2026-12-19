@@ -22,7 +22,8 @@ try
 {
     await using var backend = await AtspiBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
     await using var input = X11InputBackend.TryOpen();
-    return await new SmokeRunner(SmokeOs.Linux, backend, app, input).RunAsync(record);
+    await using var capture = X11CaptureBackend.TryOpen();
+    return await new SmokeRunner(SmokeOs.Linux, backend, app, input, capture).RunAsync(record);
 }
 finally
 {

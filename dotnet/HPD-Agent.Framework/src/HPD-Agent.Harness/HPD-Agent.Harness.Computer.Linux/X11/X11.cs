@@ -32,8 +32,16 @@ internal static unsafe partial class Xlib
     [LibraryImport(Lib)] public static partial int XChangeKeyboardMapping(nint display, int firstKeycode, int keysymsPerKeycode, nuint* keysyms, int numCodes);
     [LibraryImport(Lib)] public static partial int XDisplayKeycodes(nint display, int* min, int* max);
     [LibraryImport(Lib)] public static partial int XSync(nint display, int discard);
+    [LibraryImport(Lib)] public static partial int XTranslateCoordinates(nint display, nuint src, nuint dst, int srcX, int srcY, int* dstX, int* dstY, nuint* child);
+    [LibraryImport(Lib)] public static partial nint XGetImage(nint display, nuint drawable, int x, int y, uint width, uint height, nuint planeMask, int format);
+    [LibraryImport(Lib)] public static partial int XDestroyImage(nint image);
     [LibraryImport(Tst)] public static partial int XTestQueryExtension(nint display, int* eventBase, int* errorBase, int* major, int* minor);
     [LibraryImport(Tst)] public static partial int XTestFakeKeyEvent(nint display, uint keycode, int isPress, nuint delay);
+
+    public const int ZPixmap = 2;
+
+    /// <summary>XImage (LP64): width 0, height 4, data 16, bytes_per_line 44, bits_per_pixel 48, red/green/blue masks 56/64/72.</summary>
+    public const int ImageData = 16, ImageBytesPerLine = 44, ImageBitsPerPixel = 48, ImageRedMask = 56, ImageBlueMask = 72;
 
     /// <summary>XWindowAttributes is 136 bytes on LP64; map_state is the int at offset 92, width/height at 8/12.</summary>
     public const int AttributesSize = 136, MapStateOffset = 92, WidthOffset = 8, HeightOffset = 12;

@@ -55,7 +55,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         return new AxBackend();
     }
 
-    private static CFRef App(int pid)
+    internal static CFRef App(int pid)
     {
         var app = CFRef.Own(AX.AXUIElementCreateApplication(pid));
         AX.AXUIElementSetMessagingTimeout(app.Ptr, AxCall.MessagingTimeoutSeconds);
@@ -86,7 +86,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         return pids;
     }
 
-    private static Evidence<List<CFRef>> Windows(CFRef app)
+    internal static Evidence<List<CFRef>> Windows(CFRef app)
     {
         var v = AxCall.Copy(app.Ptr, "AXWindows");
         if (!v.IsKnown) return v.IsAbsent ? Evidence<List<CFRef>>.Known([]) : Evidence<List<CFRef>>.Unknown(v.Reason);
@@ -473,7 +473,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
     private static WindowId EncodeWindow(int pid, long start, int index) =>
         new(string.Join('|', "ax", pid.ToString(CultureInfo.InvariantCulture), start.ToString(CultureInfo.InvariantCulture), index.ToString(CultureInfo.InvariantCulture)));
 
-    private static bool TryDecodeWindow(WindowId id, out int pid, out long start, out int index)
+    internal static bool TryDecodeWindow(WindowId id, out int pid, out long start, out int index)
     {
         pid = 0; start = 0; index = 0;
         var p = id.Value.Split('|');

@@ -1,0 +1,127 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.Versioning;
+using HPD.Agent.ToolHarness.Computer.MacOS.Native;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer.MacOS;
+
+/// <summary>
+/// Capture on macOS through the <c>screencapture</c> tool (spec route <c>mac_screencapture_cli</c>, AD's route;
+/// ScreenCaptureKit is the first rung still to build). A window is captured by its window-server number, found by
+/// owner pid and frame; it needs the Screen Recording permission (refused as permission_missing without it).
+/// Pixels are Retina backing pixels; native bounds are global points, the input coordinate space. A window capture
+/// checks the window's frame before and after; a change discards the bytes. Captures are registered in <see cref="Ledger"/>.
+/// </summary>
+[SupportedOSPlatform("macos")]
+public sealed class AxCaptureBackend : ICaptureBackend
+{
+    public AxCaptureBackend(CaptureLedger? ledger = null) => Ledger = ledger ?? new CaptureLedger();
+
+    public CaptureLedger Ledger { get; }
+
+    public IReadOnlyList<InputRoute> AvailableRoutes { get; } =
+        File.Exists("/usr/sbin/screencapture") ? InputRouteCatalog.All.Where(r => r.Id == "mac_screencapture_cli").ToList() : [];
+
+    public async ValueTask<Evidence<CapturedImage>> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (AvailableRoutes.Count == 0) return Evidence<CapturedImage>.Absent("no screencapture tool");
+        if (CG.CGPreflightScreenCaptureAccess() == 0) return Evidence<CapturedImage>.Absent("permission_missing: Screen Recording is not granted");
+        string[] args;
+        Rect bounds;
+        uint windowNumber = 0;
+        switch (target.Kind)
+        {
+            case CaptureTargetKind.Window:
+                if (target.Window is null || !AxBackend.TryDecodeWindow(target.Window.Value, out var pid, out _, out var index)) return Evidence<CapturedImage>.Absent("needs an AX window id");
+                if (Frame(pid, index) is not { } frame) return Evidence<CapturedImage>.Absent("stale: the window is gone");
+                bounds = frame;
+                if (WindowNumber(pid, frame) is not { } number) return Evidence<CapturedImage>.Absent("the window is not on screen");
+                windowNumber = number;
+                args = ["-x", "-o", "-t", "png", "-l", number.ToString(CultureInfo.InvariantCulture)];
+                break;
+            case CaptureTargetKind.Region when target.Region is { } r:
+                bounds = r;
+                args = ["-x", "-t", "png", "-R", string.Join(',', new[] { r.X, r.Y, r.Width, r.Height }.Select(v => v.ToString(CultureInfo.InvariantCulture)))];
+                break;
+            default:
+                var d = CG.CGDisplayBounds(CG.CGMainDisplayID());
+                bounds = new Rect(d.X, d.Y, d.Width, d.Height);
+                args = ["-x", "-m", "-t", "png"];
+                break;
+        }
+        var settled = await CaptureCore.SettleAsync(() => Shoot(args, deadline), settle, deadline, cancellationToken).ConfigureAwait(false);
+        if (!settled.IsKnown) return settled.IsAbsent ? Evidence<CapturedImage>.Absent(settled.Reason) : Evidence<CapturedImage>.Unknown(settled.Reason);
+        if (windowNumber != 0 && AxBackend.TryDecodeWindow(target.Window!.Value, out var p2, out _, out var i2) && Frame(p2, i2) is var after && after != bounds)
+            return Evidence<CapturedImage>.Unknown("the window moved or resized during the capture; bytes discarded");
+        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window);
+    }
+
+    /// <summary>One screencapture run into a temporary file, decoded.</summary>
+    private static Evidence<RawFrame> Shoot(string[] args, Deadline deadline)
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"hpd-capture-{Guid.NewGuid():N}.png");
+        try
+        {
+            var psi = new ProcessStartInfo("/usr/sbin/screencapture") { UseShellExecute = false, RedirectStandardError = true };
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            psi.ArgumentList.Add(file);
+            using var p = Process.Start(psi)!;
+            var budget = deadline.Remaining < TimeSpan.FromSeconds(10) ? deadline.Remaining : TimeSpan.FromSeconds(10);
+            if (!p.WaitForExit(budget)) { try { p.Kill(); } catch (InvalidOperationException) { } return Evidence<RawFrame>.Unknown("screencapture timed out"); }
+            if (p.ExitCode != 0 || !File.Exists(file)) return Evidence<RawFrame>.Unknown($"screencapture exited {p.ExitCode}: {p.StandardError.ReadToEnd().Trim()}");
+            return CaptureCore.DecodePng(File.ReadAllBytes(file));
+        }
+        finally
+        {
+            try { File.Delete(file); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>The AX window's frame in global points.</summary>
+    private static Rect? Frame(int pid, int index)
+    {
+        using var app = AxBackend.App(pid);
+        var ws = AxBackend.Windows(app);
+        if (!ws.IsKnown) return null;
+        try
+        {
+            if (index >= ws.Value!.Count) return null;
+            var f = AxNodeFacts.Read(ws.Value[index], null);
+            return f.Bounds.IsKnown ? f.Bounds.Value : null;
+        }
+        finally { foreach (var w in ws.Value!) w.Dispose(); }
+    }
+
+    /// <summary>The window-server number of the pid's normal-layer window with this frame (kCGWindowBounds is in global points too).</summary>
+    private static uint? WindowNumber(int pid, Rect frame)
+    {
+        var info = CG.CGWindowListCopyWindowInfo(CG.OnScreenOnly | CG.ExcludeDesktopElements, 0);
+        if (info == 0) return null;
+        try
+        {
+            var n = CF.CFArrayGetCount(info);
+            for (nint i = 0; i < n; i++)
+            {
+                var dict = CF.CFArrayGetValueAtIndex(info, i);
+                if (Number(dict, "kCGWindowOwnerPID") != pid || Number(dict, "kCGWindowLayer") != 0) continue;
+                var b = CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowBounds"));
+                if (b == 0) continue;
+                var r = new Rect(Number(b, "X") ?? -1, Number(b, "Y") ?? -1, Number(b, "Width") ?? -1, Number(b, "Height") ?? -1);
+                if (Math.Abs(r.X - frame.X) <= 1 && Math.Abs(r.Y - frame.Y) <= 1 && Math.Abs(r.Width - frame.Width) <= 1 && Math.Abs(r.Height - frame.Height) <= 1)
+                    return (uint?)Number(dict, "kCGWindowNumber");
+            }
+            return null;
+        }
+        finally { CF.CFRelease(info); }
+    }
+
+    private static double? Number(nint dict, string key)
+    {
+        var v = AxCall.Render(CF.CFDictionaryGetValue(dict, CF.Str(key)));
+        return v.IsKnown && double.TryParse(v.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}

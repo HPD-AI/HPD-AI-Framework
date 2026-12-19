@@ -30,7 +30,8 @@ internal static class Main
         {
             await using var backend = await UiaBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
             await using var input = new Win32InputBackend();
-            return await new SmokeRunner(SmokeOs.Windows, backend, app, input).RunAsync(record);
+            await using var capture = new Win32CaptureBackend();
+            return await new SmokeRunner(SmokeOs.Windows, backend, app, input, capture).RunAsync(record);
         }
         finally
         {
