@@ -215,7 +215,7 @@ public sealed class MediaSessionTests
             "RTP/AVP");
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
-            RtpAudioMediaMap.TryCreate(section, section, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, section.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
+            RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(section), RtpAudioMediaMapSide.FromSdp(section), RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, section.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
 
         MediaSessionOptions Options(IDatagramPath path) => new()
         {
@@ -325,8 +325,8 @@ public sealed class MediaSessionTests
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
             RtpAudioMediaMap.TryCreate(
-                answerer ? audio.SdpMedia : offered,
-                answerer ? offered : audio.SdpMedia,
+                RtpAudioMediaMapSide.FromSdp(answerer ? audio.SdpMedia : offered),
+                RtpAudioMediaMapSide.FromSdp(answerer ? offered : audio.SdpMedia),
                 answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
                 direction,
                 audio.Mid,

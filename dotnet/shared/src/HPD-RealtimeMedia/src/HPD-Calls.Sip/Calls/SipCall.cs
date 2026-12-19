@@ -29,7 +29,7 @@ namespace HPD.Calls.Sip;
 /// </para>
 /// <para>
 /// <b>Audio.</b> Both audio endpoints are created with the call, in the decoding format of the first configured codec, and
-/// stay when the media session beneath them is replaced (new keys, a new codec, a new path); a codec at another rate is
+/// stay when the media beneath them is replaced (new keys, a new codec, a new path); a codec at another rate is
 /// resampled at the call's edge. Outbound audio is dropped until the call connects, or until the application starts early
 /// media on an incoming call: an outbound call never sends the application's audio before the 200. Early media of an
 /// outbound call (183 with SDP) arrives on <see cref="CallAudio.Inbound"/> from the first fork that sent it; the fork
@@ -161,7 +161,7 @@ public sealed partial class SipCall : RtpCall
     public SipSessionTermination? Termination => session.Termination;
 
     /// <inheritdoc />
-    /// <remarks>The audio counters add up every media session of the call, including sessions a renegotiation replaced.</remarks>
+    /// <remarks>The audio counters add up every audio pipeline of the call, including pipelines a renegotiation replaced.</remarks>
     protected override AudioStatistics ReadAudioStatistics()
     {
         AudioStatistics current = base.ReadAudioStatistics();
@@ -1242,13 +1242,13 @@ public sealed partial class SipCall : RtpCall
     // Session plumbing for the description handler
     // ---------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Attaches a media session to the audio endpoints, counting a replaced session's packets; keeps outbound gated while on hold.</summary>
-    private void AttachSession(AudioPipeline running, RtpTransport carrying)
+    /// <summary>Attaches a pipeline and its transport to the audio endpoints, counting a replaced pipeline's packets; keeps outbound gated while on hold.</summary>
+    private void AttachMedia(AudioPipeline running, RtpTransport carrying)
     {
         AudioPipeline? previous = Pipeline;
         if (previous is not null && !ReferenceEquals(previous, running))
         {
-            Retire(previous);
+            RetirePipeline(previous);
         }
 
         SetPipeline(running, carrying);
@@ -1258,23 +1258,23 @@ public sealed partial class SipCall : RtpCall
         }
     }
 
-    /// <summary>Detaches the media session, counting its packets.</summary>
+    /// <summary>Detaches the pipeline, counting its packets.</summary>
     private void DetachMedia()
     {
         if (DetachPipeline() is { } previous)
         {
-            Retire(previous);
+            RetirePipeline(previous);
         }
     }
 
-    private void Retire(AudioPipeline previous)
+    private void RetirePipeline(AudioPipeline previous)
     {
         Interlocked.Add(ref retiredReceived, previous.ReceivedRtpPackets);
         Interlocked.Add(ref retiredDropped, previous.DroppedRtpPackets);
         Interlocked.Add(ref retiredLost, previous.LostRtpPackets);
     }
 
-    /// <summary>Applies this side's hold to the outbound audio: dropped while held, the session's idle fill keeps RTP flowing.</summary>
+    /// <summary>Applies this side's hold to the outbound audio: dropped while held, the pipeline's idle fill keeps RTP flowing.</summary>
     private void ApplyOutboundHold(bool held)
     {
         if (held)

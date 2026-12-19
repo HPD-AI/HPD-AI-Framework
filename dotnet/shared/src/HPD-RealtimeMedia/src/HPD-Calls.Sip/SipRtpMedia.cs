@@ -63,10 +63,10 @@ public sealed class SipRtpMedia : IAsyncDisposable
     private UdpDatagramPath? rtpPath;
     private UdpDatagramPath? rtcpPath;
     private RtpTransport? transport;
-    private AudioPipeline? session;
+    private AudioPipeline? pipeline;
     private IAudioFrameViewSink? inbound;
     private SipRtpMediaHandlers? handlers;
-    private SessionShape shape;
+    private MediaShape shape;
     private SipNegotiatedMedia? applied;
     private bool disposed;
 
@@ -84,7 +84,7 @@ public sealed class SipRtpMedia : IAsyncDisposable
     public SipMediaAddresses LocalAddresses { get; }
 
     /// <summary>Gets the running audio pipeline, or null before <see cref="StartAsync"/> and after disposal.</summary>
-    public AudioPipeline? Session => Volatile.Read(ref session);
+    public AudioPipeline? Pipeline => Volatile.Read(ref pipeline);
 
     /// <summary>Gets the running RTP transport, or null before <see cref="StartAsync"/> and after disposal.</summary>
     public RtpTransport? Transport => Volatile.Read(ref transport);
@@ -165,7 +165,7 @@ public sealed class SipRtpMedia : IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (session is not null)
+            if (pipeline is not null)
             {
                 throw new InvalidOperationException("The media is already started; apply renegotiations with ApplyAsync.");
             }
@@ -181,7 +181,7 @@ public sealed class SipRtpMedia : IAsyncDisposable
             rtpPath = new UdpDatagramPath(socket, media.RemoteRtp, new UdpDatagramPathOptions { AcceptAnySource = latching }, ownsSocket: true);
             rtpSocket = null;
             await ConfigureRtcpAsync(media).ConfigureAwait(false);
-            AudioPipeline started = await StartSessionAsync(media, cancellationToken).ConfigureAwait(false);
+            AudioPipeline started = await StartPipelineAsync(media, cancellationToken).ConfigureAwait(false);
             applied = media;
             return started;
         }
@@ -197,7 +197,7 @@ public sealed class SipRtpMedia : IAsyncDisposable
     /// <see cref="SipMediaChange.None"/> changes nothing; a removed stream suspends sending.
     /// </summary>
     /// <param name="updated">The newly negotiated media.</param>
-    /// <param name="cancellationToken">A token that cancels applying new keys or starting a replacement session.</param>
+    /// <param name="cancellationToken">A token that cancels applying new keys or starting a replacement transport and pipeline.</param>
     /// <returns>The running pipeline: the same one when it took the change in place, else its replacement.</returns>
     /// <exception cref="InvalidOperationException">The media is not started.</exception>
     /// <exception cref="ObjectDisposedException">The media is disposed.</exception>
@@ -208,7 +208,7 @@ public sealed class SipRtpMedia : IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            AudioPipeline running = session ?? throw new InvalidOperationException("The media is not started; call StartAsync first.");
+            AudioPipeline running = pipeline ?? throw new InvalidOperationException("The media is not started; call StartAsync first.");
             RtpTransport carrying = transport!;
             SipNegotiatedMedia previous = applied!;
             if ((updated.Changes & SipMediaChange.Removed) != 0)
@@ -250,7 +250,7 @@ public sealed class SipRtpMedia : IAsyncDisposable
 
                 if (!compatible)
                 {
-                    // The sending payload type no longer carries the same codec: a new session encodes the new one.
+                    // The sending payload type no longer carries the same codec: a new pipeline encodes the new one.
                     restart = true;
                 }
                 else if (updated.Srtp is { } material && !SipMediaComparison.SameMaterial(previous.Srtp, material))
@@ -264,11 +264,11 @@ public sealed class SipRtpMedia : IAsyncDisposable
             {
                 await running.DisposeAsync().ConfigureAwait(false);
                 await carrying.DisposeAsync().ConfigureAwait(false);
-                Volatile.Write(ref session, null);
+                Volatile.Write(ref pipeline, null);
                 Volatile.Write(ref transport, null);
                 rtpPath!.SetRemoteEndPoint(updated.RemoteRtp);
                 await ConfigureRtcpAsync(updated).ConfigureAwait(false);
-                running = await StartSessionAsync(updated, cancellationToken).ConfigureAwait(false);
+                running = await StartPipelineAsync(updated, cancellationToken).ConfigureAwait(false);
             }
 
             applied = updated;
@@ -292,10 +292,10 @@ public sealed class SipRtpMedia : IAsyncDisposable
             }
 
             disposed = true;
-            if (Volatile.Read(ref session) is { } running)
+            if (Volatile.Read(ref pipeline) is { } running)
             {
                 await running.DisposeAsync().ConfigureAwait(false);
-                Volatile.Write(ref session, null);
+                Volatile.Write(ref pipeline, null);
             }
 
             if (Volatile.Read(ref transport) is { } carrying)
@@ -320,7 +320,7 @@ public sealed class SipRtpMedia : IAsyncDisposable
         }
     }
 
-    private ValueTask<AudioPipeline> StartSessionAsync(SipNegotiatedMedia media, CancellationToken cancellationToken)
+    private ValueTask<AudioPipeline> StartPipelineAsync(SipNegotiatedMedia media, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         RtpTransport created = RtpTransport.Create(new RtpTransportOptions
@@ -363,14 +363,14 @@ public sealed class SipRtpMedia : IAsyncDisposable
             throw;
         }
 
-        shape = new SessionShape(
+        shape = new MediaShape(
             Mux: rtcpPath is null,
             Keyed: media.Srtp is not null,
             SendPacketTime: media.SendPacketTime,
             CanSend: media.MediaMap.CanSend,
             CanReceive: media.MediaMap.CanReceive);
         Volatile.Write(ref transport, created);
-        Volatile.Write(ref session, started);
+        Volatile.Write(ref pipeline, started);
         return ValueTask.FromResult(started);
     }
 
@@ -496,5 +496,5 @@ public sealed class SipRtpMedia : IAsyncDisposable
 
     private static bool IsWildcard(IPAddress address) => address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any);
 
-    private readonly record struct SessionShape(bool Mux, bool Keyed, TimeSpan SendPacketTime, bool CanSend, bool CanReceive);
+    private readonly record struct MediaShape(bool Mux, bool Keyed, TimeSpan SendPacketTime, bool CanSend, bool CanReceive);
 }

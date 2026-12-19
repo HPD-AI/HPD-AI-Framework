@@ -11,7 +11,7 @@ namespace HPD.Calls.Sip;
 
 /// <summary>
 /// Configures the media of one SIP call: what <see cref="SipSdpNegotiator"/> offers and accepts, and how
-/// <see cref="SipRtpMedia"/> runs the negotiated RTP session.
+/// <see cref="SipRtpMedia"/> runs the negotiated RTP transport and audio pipeline.
 /// </summary>
 /// <remarks>
 /// The defaults fit PBXs, carrier trunks, and SIP phones: G.711 µ-law and A-law, RFC 4733 telephone events

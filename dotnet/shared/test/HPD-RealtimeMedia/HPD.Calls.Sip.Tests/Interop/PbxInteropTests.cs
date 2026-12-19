@@ -55,9 +55,9 @@ public sealed class PbxInteropTests(ITestOutputHelper output)
         await using ScriptedSipCall call = await peer.InviteAsync(Invite("dtmf", "hpd", new PcmRecorder(), Options()), cancel.Token);
 
         Assert.NotNull(call.NegotiatedMedia.MediaMap.SendTelephoneEvent);
-        Assert.True(call.Session.CanSendDtmf);
+        Assert.True(call.Pipeline.CanSendDtmf);
         await Task.Delay(TimeSpan.FromSeconds(1.5), cancel.Token); // the dialplan answers, waits 0.5 s, then reads
-        await call.Session.SendDtmfAsync(ScriptedSipPeerLoopbackTests.Digits("1234#"), TimeSpan.FromMilliseconds(120), cancel.Token);
+        await call.Pipeline.SendDtmfAsync(ScriptedSipPeerLoopbackTests.Digits("1234#"), TimeSpan.FromMilliseconds(120), cancel.Token);
 
         string received = await call.ReadDigitsAsync(5, TimeSpan.FromSeconds(20));
         output.WriteLine($"{Pbx.Name}: sent 1234#, received {received}");
@@ -82,7 +82,7 @@ public sealed class PbxInteropTests(ITestOutputHelper output)
         Assert.Equal(suite, call.NegotiatedMedia.Suite);
         Assert.NotNull(call.NegotiatedMedia.Srtp);
         double snr = await MeasureEchoSnrAsync(call, audio, cancel.Token);
-        output.WriteLine($"{Pbx.Name}: {SdesCryptoSuites.GetName(suite)} echo SNR {snr:0.0} dB; dropped {call.Session.DroppedRtpPackets}");
+        output.WriteLine($"{Pbx.Name}: {SdesCryptoSuites.GetName(suite)} echo SNR {snr:0.0} dB; dropped {call.Pipeline.DroppedRtpPackets}");
         Assert.True(snr >= 30, $"SRTP echo SNR {snr:0.0} dB is below 30 dB.");
     }
 
@@ -135,7 +135,7 @@ public sealed class PbxInteropTests(ITestOutputHelper output)
                 {
                     throw new InvalidOperationException(
                         $"{SdesCryptoSuites.GetName(suite)} was accepted but the echo failed: {ex.Message} " +
-                        $"(received {call.Session.ReceivedRtpPackets} RTP, dropped {call.Session.DroppedRtpPackets})", ex);
+                        $"(received {call.Pipeline.ReceivedRtpPackets} RTP, dropped {call.Pipeline.DroppedRtpPackets})", ex);
                 }
 
                 Assert.True(snr >= 30, $"{SdesCryptoSuites.GetName(suite)} echo SNR {snr:0.0} dB is below 30 dB.");
@@ -214,7 +214,7 @@ public sealed class PbxInteropTests(ITestOutputHelper output)
         IPEndPoint signaled = call.NegotiatedMedia.RemoteRtp!;
 
         using var sending = CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
-        Task sends = ToneAnalysis.SendToneAsync(call.Session.OutboundAudio!, 440, sending.Token);
+        Task sends = ToneAnalysis.SendToneAsync(call.Pipeline.OutboundAudio!, 440, sending.Token);
         bool echoed = await audio.WaitForToneAsync(440, TimeSpan.FromSeconds(30), cancel.Token);
         await sending.CancelAsync();
         await sends;
@@ -438,7 +438,7 @@ public sealed class PbxInteropTests(ITestOutputHelper output)
     private static async Task<double> MeasureEchoSnrAsync(ScriptedSipCall call, PcmRecorder audio, CancellationToken cancellationToken)
     {
         using var sending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task sends = ToneAnalysis.SendToneAsync(call.Session.OutboundAudio!, EchoTone, sending.Token, EchoAmplitude);
+        Task sends = ToneAnalysis.SendToneAsync(call.Pipeline.OutboundAudio!, EchoTone, sending.Token, EchoAmplitude);
         await audio.WaitForToneAsync(EchoTone, TimeSpan.FromSeconds(10), cancellationToken);
         audio.Clear();
         await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
@@ -453,7 +453,7 @@ public sealed class PbxInteropTests(ITestOutputHelper output)
     private static async Task<bool> HearsEchoAsync(ScriptedSipCall call, PcmRecorder audio, double frequency, CancellationToken cancellationToken)
     {
         using var sending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task sends = ToneAnalysis.SendToneAsync(call.Session.OutboundAudio!, frequency, sending.Token);
+        Task sends = ToneAnalysis.SendToneAsync(call.Pipeline.OutboundAudio!, frequency, sending.Token);
         bool heard = await audio.WaitForToneAsync(frequency, TimeSpan.FromSeconds(10), cancellationToken);
         await sending.CancelAsync();
         await sends;
@@ -464,16 +464,16 @@ public sealed class PbxInteropTests(ITestOutputHelper output)
     {
         // RTCP intervals are 5 s on both sides; an RTT needs our SR echoed in the PBX's next report.
         using var sending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task sends = ToneAnalysis.SendToneAsync(call.Session.OutboundAudio!, 440, sending.Token);
+        Task sends = ToneAnalysis.SendToneAsync(call.Pipeline.OutboundAudio!, 440, sending.Token);
         DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(25);
-        while (DateTime.UtcNow < deadline && call.Session.RoundTripTime is null)
+        while (DateTime.UtcNow < deadline && call.Pipeline.RoundTripTime is null)
         {
             await Task.Delay(100, cancellationToken);
         }
 
         await sending.CancelAsync();
         await sends;
-        return call.Session.RoundTripTime;
+        return call.Pipeline.RoundTripTime;
     }
 
     private void Capture(string scenario, string sdp)

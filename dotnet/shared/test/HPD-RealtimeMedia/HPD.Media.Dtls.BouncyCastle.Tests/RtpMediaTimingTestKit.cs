@@ -66,7 +66,7 @@ internal sealed class PlainRtpPair : IAsyncDisposable
         SdpMediaSection section = SdpMediaNegotiator.CreateOffer(audio, "RTP/AVP");
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
-            RtpAudioMediaMap.TryCreate(section, section, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, section.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
+            RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(section), RtpAudioMediaMapSide.FromSdp(section), RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, section.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
 
         MediaSessionOptions Options(IDatagramPath path) => new()
         {

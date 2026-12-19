@@ -35,8 +35,8 @@ public sealed class SipRtpMediaLoopbackTests
         Assert.Null(pair.CalleeMedia.Srtp);
         Assert.Equal(0, pair.CallerMedia.MediaMap.PrimarySendPayloadType);
         await pair.AssertAudioBothWaysAsync();
-        Assert.Equal(0, pair.CallerSession.DroppedRtpPackets);
-        Assert.Equal(0, pair.CalleeSession.DroppedRtpPackets);
+        Assert.Equal(0, pair.CallerPipeline.DroppedRtpPackets);
+        Assert.Equal(0, pair.CalleePipeline.DroppedRtpPackets);
     }
 
     [Theory]
@@ -54,8 +54,8 @@ public sealed class SipRtpMediaLoopbackTests
         Assert.Equal(suite, pair.CalleeMedia.Suite);
         Assert.True(pair.CallerMedia.Srtp!.Value.OutboundMasterKey.Span.SequenceEqual(pair.CalleeMedia.Srtp!.Value.InboundMasterKey.Span));
         await pair.AssertAudioBothWaysAsync();
-        Assert.Equal(0, pair.CallerSession.DroppedRtpPackets);
-        Assert.Equal(0, pair.CalleeSession.DroppedRtpPackets);
+        Assert.Equal(0, pair.CallerPipeline.DroppedRtpPackets);
+        Assert.Equal(0, pair.CalleePipeline.DroppedRtpPackets);
     }
 
     [Fact]
@@ -63,23 +63,23 @@ public sealed class SipRtpMediaLoopbackTests
     {
         await using CallPair pair = await CallPair.StartAsync(Base, Base);
         await pair.AssertAudioBothWaysAsync();
-        AudioPipeline callerSession = pair.CallerSession;
-        AudioPipeline calleeSession = pair.CalleeSession;
+        AudioPipeline callerPipeline = pair.CallerPipeline;
+        AudioPipeline calleePipeline = pair.CalleePipeline;
 
         (SipNegotiatedMedia callerHold, SipNegotiatedMedia calleeHold) = await pair.ReOfferFromCallerAsync(SdpMediaDirection.SendOnly);
 
         Assert.Equal(SipMediaChange.Direction, callerHold.Changes);
         Assert.Equal(SipMediaChange.Direction, calleeHold.Changes);
-        Assert.Same(callerSession, pair.CallerSession);
-        Assert.Same(calleeSession, pair.CalleeSession);
-        Assert.False(pair.CalleeSession.MediaMap.CanSend);
-        Assert.False(pair.CallerSession.MediaMap.CanReceive);
+        Assert.Same(callerPipeline, pair.CallerPipeline);
+        Assert.Same(calleePipeline, pair.CalleePipeline);
+        Assert.False(pair.CalleePipeline.MediaMap.CanSend);
+        Assert.False(pair.CallerPipeline.MediaMap.CanReceive);
         Assert.True(await pair.CalleeHearsAsync(440), "The held callee should still hear the caller.");
 
         await pair.ReOfferFromCallerAsync(SdpMediaDirection.SendRecv);
 
-        Assert.Same(callerSession, pair.CallerSession);
-        Assert.Same(calleeSession, pair.CalleeSession);
+        Assert.Same(callerPipeline, pair.CallerPipeline);
+        Assert.Same(calleePipeline, pair.CalleePipeline);
         await pair.AssertAudioBothWaysAsync();
     }
 
@@ -101,18 +101,18 @@ public sealed class SipRtpMediaLoopbackTests
     }
 
     [Fact]
-    public async Task StartedOnHold_ResumeReplacesTheSession()
+    public async Task StartedOnHold_ResumeReplacesThePipeline()
     {
-        // The callee answers an initial sendonly offer: its session starts without sending.
+        // The callee answers an initial sendonly offer: its pipeline starts without sending.
         await using CallPair pair = await CallPair.StartAsync(Base, Base, initialDirection: SdpMediaDirection.SendOnly);
-        Assert.False(pair.CalleeSession.MediaMap.CanSend);
+        Assert.False(pair.CalleePipeline.MediaMap.CanSend);
         Assert.True(await pair.CalleeHearsAsync(440));
-        AudioPipeline onHold = pair.CalleeSession;
+        AudioPipeline onHold = pair.CalleePipeline;
 
         await pair.ReOfferFromCallerAsync(SdpMediaDirection.SendRecv);
 
-        Assert.NotSame(onHold, pair.CalleeSession);
-        Assert.Same(pair.CalleeSession, pair.Callee.Session);
+        Assert.NotSame(onHold, pair.CalleePipeline);
+        Assert.Same(pair.CalleePipeline, pair.Callee.Pipeline);
         await pair.AssertAudioBothWaysAsync();
     }
 
@@ -122,8 +122,8 @@ public sealed class SipRtpMediaLoopbackTests
         SipMediaOptions sdes = Base with { Sdes = SdesMode.BestEffort };
         await using CallPair pair = await CallPair.StartAsync(sdes, sdes);
         await pair.AssertAudioBothWaysAsync();
-        AudioPipeline callerSession = pair.CallerSession;
-        AudioPipeline calleeSession = pair.CalleeSession;
+        AudioPipeline callerPipeline = pair.CallerPipeline;
+        AudioPipeline calleePipeline = pair.CalleePipeline;
         ReadOnlyMemory<byte> oldKey = pair.CallerMedia.Srtp!.Value.OutboundMasterKey;
 
         pair.CallerSdp.RenewKeys();
@@ -133,8 +133,8 @@ public sealed class SipRtpMediaLoopbackTests
         Assert.Equal(SipMediaChange.Keys, callee.Changes);
         Assert.False(oldKey.Span.SequenceEqual(caller.Srtp!.Value.OutboundMasterKey.Span));
         Assert.True(caller.Srtp.Value.OutboundMasterKey.Span.SequenceEqual(callee.Srtp!.Value.InboundMasterKey.Span));
-        Assert.Same(callerSession, pair.CallerSession);
-        Assert.Same(calleeSession, pair.CalleeSession);
+        Assert.Same(callerPipeline, pair.CallerPipeline);
+        Assert.Same(calleePipeline, pair.CalleePipeline);
         await pair.AssertAudioBothWaysAsync();
     }
 
@@ -193,10 +193,10 @@ public sealed class SipRtpMediaLoopbackTests
         string removed = pair.CallerSdp.CreateOffer().Replace($"m=audio {pair.Caller.LocalAddresses.RtpPort} ", "m=audio 0 ", StringComparison.Ordinal);
 
         (_, SipNegotiatedMedia media) = await pair.CalleeSdp.AnswerAsync(removed);
-        AudioPipeline session = await pair.Callee.ApplyAsync(media);
+        AudioPipeline pipeline = await pair.Callee.ApplyAsync(media);
 
         Assert.True((media.Changes & SipMediaChange.Removed) != 0);
-        Assert.Same(pair.CalleeSession, session);
+        Assert.Same(pair.CalleePipeline, pipeline);
         Assert.Null(pair.Callee.Transport!.RemoteEndPoint);
     }
 
@@ -210,14 +210,14 @@ public sealed class SipRtpMediaLoopbackTests
         SipNegotiatedMedia negotiated = await negotiator.ApplyAnswerAsync(answer);
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await media.ApplyAsync(negotiated));
-        AudioPipeline session = await media.StartAsync(negotiated, inbound: null);
-        Assert.Same(session, media.Session);
-        Assert.NotNull(session.InboundAudio);
+        AudioPipeline pipeline = await media.StartAsync(negotiated, inbound: null);
+        Assert.Same(pipeline, media.Pipeline);
+        Assert.NotNull(pipeline.InboundAudio);
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await media.StartAsync(negotiated, inbound: null));
 
         await media.DisposeAsync();
         await media.DisposeAsync();
-        Assert.Null(media.Session);
+        Assert.Null(media.Pipeline);
         await Assert.ThrowsAsync<ObjectDisposedException>(async () => await media.ApplyAsync(negotiated));
     }
 
@@ -262,9 +262,9 @@ public sealed class SipRtpMediaLoopbackTests
 
         public SipNegotiatedMedia CalleeMedia { get; private set; } = null!;
 
-        public AudioPipeline CallerSession { get; private set; } = null!;
+        public AudioPipeline CallerPipeline { get; private set; } = null!;
 
-        public AudioPipeline CalleeSession { get; private set; } = null!;
+        public AudioPipeline CalleePipeline { get; private set; } = null!;
 
         public static async Task<CallPair> StartAsync(
             SipMediaOptions callerOptions,
@@ -281,8 +281,8 @@ public sealed class SipRtpMediaLoopbackTests
                 SipNegotiatedMedia callerMedia = await pair.CallerSdp.ApplyAnswerAsync(answer);
                 pair.CalleeMedia = calleeMedia;
                 pair.CallerMedia = callerMedia;
-                pair.CalleeSession = await callee.StartAsync(calleeMedia, pair.CalleeProbe);
-                pair.CallerSession = await caller.StartAsync(callerMedia, pair.CallerProbe);
+                pair.CalleePipeline = await callee.StartAsync(calleeMedia, pair.CalleeProbe);
+                pair.CallerPipeline = await caller.StartAsync(callerMedia, pair.CallerProbe);
                 return pair;
             }
             catch
@@ -297,8 +297,8 @@ public sealed class SipRtpMediaLoopbackTests
             string offer = CallerSdp.CreateOffer(direction);
             (string answer, SipNegotiatedMedia calleeMedia) = await CalleeSdp.AnswerAsync(offer);
             SipNegotiatedMedia callerMedia = await CallerSdp.ApplyAnswerAsync(answer);
-            CalleeSession = await Callee.ApplyAsync(calleeMedia);
-            CallerSession = await Caller.ApplyAsync(callerMedia);
+            CalleePipeline = await Callee.ApplyAsync(calleeMedia);
+            CallerPipeline = await Caller.ApplyAsync(callerMedia);
             CallerMedia = callerMedia;
             CalleeMedia = calleeMedia;
             return (callerMedia, calleeMedia);
@@ -309,8 +309,8 @@ public sealed class SipRtpMediaLoopbackTests
             string offer = CalleeSdp.CreateOffer(direction);
             (string answer, SipNegotiatedMedia callerMedia) = await CallerSdp.AnswerAsync(offer);
             SipNegotiatedMedia calleeMedia = await CalleeSdp.ApplyAnswerAsync(answer);
-            CalleeSession = await Callee.ApplyAsync(calleeMedia);
-            CallerSession = await Caller.ApplyAsync(callerMedia);
+            CalleePipeline = await Callee.ApplyAsync(calleeMedia);
+            CallerPipeline = await Caller.ApplyAsync(callerMedia);
             CallerMedia = callerMedia;
             CalleeMedia = calleeMedia;
             return (callerMedia, calleeMedia);
@@ -322,8 +322,8 @@ public sealed class SipRtpMediaLoopbackTests
             CallerProbe.Reset();
             CalleeProbe.Reset();
             using var sending = new CancellationTokenSource(SipTestKit.Timeout);
-            Task callerSends = SendUntilCancelledAsync(CallerSession.OutboundAudio!, 440, sending.Token);
-            Task calleeSends = SendUntilCancelledAsync(CalleeSession.OutboundAudio!, 1000, sending.Token);
+            Task callerSends = SendUntilCancelledAsync(CallerPipeline.OutboundAudio!, 440, sending.Token);
+            Task calleeSends = SendUntilCancelledAsync(CalleePipeline.OutboundAudio!, 1000, sending.Token);
             bool calleeHears = await CalleeProbe.WaitForToneAsync(440, 1000, TimeSpan.FromSeconds(10));
             bool callerHears = await CallerProbe.WaitForToneAsync(1000, 440, TimeSpan.FromSeconds(10));
             await sending.CancelAsync();
@@ -337,7 +337,7 @@ public sealed class SipRtpMediaLoopbackTests
         {
             CalleeProbe.Reset();
             using var sending = new CancellationTokenSource(SipTestKit.Timeout);
-            Task callerSends = SendUntilCancelledAsync(CallerSession.OutboundAudio!, frequency, sending.Token);
+            Task callerSends = SendUntilCancelledAsync(CallerPipeline.OutboundAudio!, frequency, sending.Token);
             bool heard = await CalleeProbe.WaitForToneAsync(frequency, 1000, TimeSpan.FromSeconds(10));
             await sending.CancelAsync();
             await callerSends;
@@ -349,15 +349,15 @@ public sealed class SipRtpMediaLoopbackTests
             var clock = Stopwatch.StartNew();
             while (clock.Elapsed < TimeSpan.FromSeconds(10) &&
                    (Caller.Transport!.Statistics.ReceivedRtcpPackets == 0 || Callee.Transport!.Statistics.ReceivedRtcpPackets == 0 ||
-                    CallerSession.RoundTripTime is null || CalleeSession.RoundTripTime is null))
+                    CallerPipeline.RoundTripTime is null || CalleePipeline.RoundTripTime is null))
             {
                 await Task.Delay(50);
             }
 
             Assert.True(Caller.Transport!.Statistics.ReceivedRtcpPackets > 0, "The caller received no RTCP.");
             Assert.True(Callee.Transport!.Statistics.ReceivedRtcpPackets > 0, "The callee received no RTCP.");
-            Assert.NotNull(CallerSession.RoundTripTime);
-            Assert.NotNull(CalleeSession.RoundTripTime);
+            Assert.NotNull(CallerPipeline.RoundTripTime);
+            Assert.NotNull(CalleePipeline.RoundTripTime);
         }
 
         public async ValueTask DisposeAsync()

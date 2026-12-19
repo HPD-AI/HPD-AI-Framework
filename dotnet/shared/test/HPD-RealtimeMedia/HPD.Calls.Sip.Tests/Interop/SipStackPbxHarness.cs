@@ -394,7 +394,7 @@ internal static class StackAudio
     public static async Task<double> MeasureEchoSnrAsync(SipStackMediaHandler media, CancellationToken cancellationToken)
     {
         using var sending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task sends = ToneAnalysis.SendToneAsync(media.Session.OutboundAudio!, EchoTone, sending.Token, EchoAmplitude);
+        Task sends = ToneAnalysis.SendToneAsync(media.Pipeline.OutboundAudio!, EchoTone, sending.Token, EchoAmplitude);
         await media.Inbound.WaitForToneAsync(EchoTone, TimeSpan.FromSeconds(10), cancellationToken);
         media.Inbound.Clear();
         await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
@@ -410,7 +410,7 @@ internal static class StackAudio
     public static async Task<bool> HearsEchoAsync(SipStackMediaHandler media, double frequency, CancellationToken cancellationToken)
     {
         using var sending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task sends = ToneAnalysis.SendToneAsync(media.Session.OutboundAudio!, frequency, sending.Token);
+        Task sends = ToneAnalysis.SendToneAsync(media.Pipeline.OutboundAudio!, frequency, sending.Token);
         bool heard = await media.Inbound.WaitForToneAsync(frequency, TimeSpan.FromSeconds(10), cancellationToken);
         await sending.CancelAsync();
         await sends;

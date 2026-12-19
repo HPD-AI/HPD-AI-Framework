@@ -2,7 +2,7 @@
 
 using HPD.Audio.Codecs;
 using HPD.Media.Rtp.Audio;
-using HPD.Media.Rtp.Audio.Sdp;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 
 namespace HPD.Audio.Rtp;
@@ -55,9 +55,10 @@ public enum RtpPayloadKind
 public readonly record struct RtpTelephoneEventFormat(byte PayloadType, int ClockRate, RtpEventSet Events);
 
 /// <summary>
-/// Represents the negotiated audio media of one offer/answer exchange: which m-line carries
-/// audio, the RTP payload maps to receive and send with, the auxiliary payload types (telephone
-/// events and comfort noise), the local direction, and the RTP header extensions.
+/// Represents the negotiated audio media of one offer/answer exchange: the RTP payload maps to
+/// receive and send with, the auxiliary payload types (telephone events and comfort noise), the packet
+/// times, and the local direction. It is built from the codecs both sides list
+/// (<see cref="RtpAudioMediaMapSide"/>, of <see cref="RtpCodecParameters"/>), not from SDP sections.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -74,7 +75,7 @@ public readonly record struct RtpTelephoneEventFormat(byte PayloadType, int Cloc
 /// </para>
 /// <para>
 /// <see cref="Version"/> changes only when the negotiated audio changes: payload types, codecs,
-/// fmtp, packet time, header extensions, direction, or the m-line itself, in either section. A
+/// fmtp, packet time, direction, or the media identifier, on either side. A
 /// renegotiation that keeps all of these, such as an ICE restart, reuses the previous
 /// <see cref="ReceiveFormats"/> and <see cref="SendFormats"/> instances, so packetizers and
 /// depacketizers need no map swap and drop no in-flight RTP.
@@ -96,9 +97,7 @@ public sealed partial class RtpAudioMediaMap
         ulong mediaGeneration,
         Formats formats,
         SdpMediaDirection localDirection,
-        RtpAudioNegotiationRole role,
-        SdpMediaSection localMedia,
-        SdpMediaSection remoteMedia)
+        RtpAudioNegotiationRole role)
     {
         Mid = mid;
         Version = version;
@@ -118,8 +117,6 @@ public sealed partial class RtpAudioMediaMap
         receiveBindings = formats.ReceiveBindings;
         LocalDirection = localDirection;
         Role = role;
-        LocalMedia = localMedia;
-        RemoteMedia = remoteMedia;
         Signature = formats.Signature;
     }
 
@@ -193,15 +190,6 @@ public sealed partial class RtpAudioMediaMap
     /// <summary>Gets a value indicating whether the local peer may receive audio.</summary>
     public bool CanReceive => LocalDirection is SdpMediaDirection.SendRecv or SdpMediaDirection.RecvOnly;
 
-    /// <summary>Gets the negotiated RTP header extensions: the answer's.</summary>
-    public ReadOnlyMemory<SdpExtMap> ExtMaps => Role == RtpAudioNegotiationRole.Answerer ? LocalMedia.ExtMaps : RemoteMedia.ExtMaps;
-
-    /// <summary>Gets the local audio media section the map was built from.</summary>
-    public SdpMediaSection LocalMedia { get; }
-
-    /// <summary>Gets the remote audio media section the map was built from.</summary>
-    public SdpMediaSection RemoteMedia { get; }
-
     private string Signature { get; }
 
     /// <summary>
@@ -220,46 +208,24 @@ public sealed partial class RtpAudioMediaMap
     }
 
     /// <summary>
-    /// Attempts to create the audio media map for one negotiated audio m-line, without session-level attributes.
+    /// Attempts to create the audio media map for one negotiated audio stream from the codecs both sides list.
     /// </summary>
-    /// <param name="local">The local audio media section: the offer when <paramref name="localRole"/> is the offerer, else the answer.</param>
-    /// <param name="remote">The remote audio media section.</param>
+    /// <param name="local">The local side: the offer when <paramref name="localRole"/> is the offerer, else the answer.</param>
+    /// <param name="remote">The remote side.</param>
     /// <param name="localRole">Which side of the exchange the local peer took.</param>
     /// <param name="localDirection">The direction from the local peer's point of view: the answer's direction for the answerer, reversed for the offerer.</param>
-    /// <param name="mid">The media identifier of the m-line, or null.</param>
-    /// <param name="mediaGeneration">The offer/answer exchange the sections come from; it increases with each exchange.</param>
+    /// <param name="mid">The media identifier of the stream, or null.</param>
+    /// <param name="mediaGeneration">The offer/answer exchange the sides come from; it increases with each exchange.</param>
     /// <param name="previous">The map of the previous exchange, or null for the first one.</param>
     /// <param name="map">The created map on success.</param>
+    /// <returns>
+    /// <see cref="RtpAudioMediaMapStatus.AudioMediaNotFound"/> when a side lists codecs and none is audio;
+    /// <see cref="RtpAudioMediaMapStatus.InvalidRtpAudioFormatMap"/> when a side lists no usable audio codec, one payload type
+    /// names two audio codecs, or the sides share no codec.
+    /// </returns>
     public static RtpAudioMediaMapStatus TryCreate(
-        in SdpMediaSection local,
-        in SdpMediaSection remote,
-        RtpAudioNegotiationRole localRole,
-        SdpMediaDirection localDirection,
-        string? mid,
-        ulong mediaGeneration,
-        RtpAudioMediaMap? previous,
-        out RtpAudioMediaMap? map) =>
-        TryCreate(local, ReadOnlySpan<SdpAttribute>.Empty, remote, ReadOnlySpan<SdpAttribute>.Empty, localRole, localDirection, mid, mediaGeneration, previous, out map);
-
-    /// <summary>
-    /// Attempts to create the audio media map for one negotiated audio m-line of two descriptions whose
-    /// session-level <c>a=ptime</c> and <c>a=maxptime</c> apply to sections that state none.
-    /// </summary>
-    /// <param name="local">The local audio media section: the offer when <paramref name="localRole"/> is the offerer, else the answer.</param>
-    /// <param name="localSessionAttributes">The local description's session-level attributes.</param>
-    /// <param name="remote">The remote audio media section.</param>
-    /// <param name="remoteSessionAttributes">The remote description's session-level attributes.</param>
-    /// <param name="localRole">Which side of the exchange the local peer took.</param>
-    /// <param name="localDirection">The direction from the local peer's point of view: the answer's direction for the answerer, reversed for the offerer.</param>
-    /// <param name="mid">The media identifier of the m-line, or null.</param>
-    /// <param name="mediaGeneration">The offer/answer exchange the sections come from; it increases with each exchange.</param>
-    /// <param name="previous">The map of the previous exchange, or null for the first one.</param>
-    /// <param name="map">The created map on success.</param>
-    public static RtpAudioMediaMapStatus TryCreate(
-        in SdpMediaSection local,
-        ReadOnlySpan<SdpAttribute> localSessionAttributes,
-        in SdpMediaSection remote,
-        ReadOnlySpan<SdpAttribute> remoteSessionAttributes,
+        RtpAudioMediaMapSide local,
+        RtpAudioMediaMapSide remote,
         RtpAudioNegotiationRole localRole,
         SdpMediaDirection localDirection,
         string? mid,
@@ -267,14 +233,16 @@ public sealed partial class RtpAudioMediaMap
         RtpAudioMediaMap? previous,
         out RtpAudioMediaMap? map)
     {
+        ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(remote);
         map = null;
-        if (local.Kind != SdpMediaKind.Audio || remote.Kind != SdpMediaKind.Audio)
+        if (!HasAudio(local) || !HasAudio(remote))
         {
             return RtpAudioMediaMapStatus.AudioMediaNotFound;
         }
 
         ulong version = previous is null ? 1 : previous.Version + 1;
-        if (!TryBuildFormats(local, localSessionAttributes, remote, remoteSessionAttributes, localRole, version, out Formats? formats))
+        if (!TryBuildFormats(local, remote, localRole, version, out Formats? formats))
         {
             return RtpAudioMediaMapStatus.InvalidRtpAudioFormatMap;
         }
@@ -287,12 +255,31 @@ public sealed partial class RtpAudioMediaMap
         {
             // Nothing negotiated changed: keep the version and the format map instances.
             formats = formats with { Receive = previous.ReceiveFormats, Send = previous.SendFormats };
-            map = new RtpAudioMediaMap(mid, previous.Version, mediaGeneration, formats, localDirection, localRole, local, remote);
+            map = new RtpAudioMediaMap(mid, previous.Version, mediaGeneration, formats, localDirection, localRole);
             return RtpAudioMediaMapStatus.Success;
         }
 
-        map = new RtpAudioMediaMap(mid, version, mediaGeneration, formats, localDirection, localRole, local, remote);
+        map = new RtpAudioMediaMap(mid, version, mediaGeneration, formats, localDirection, localRole);
         return RtpAudioMediaMapStatus.Success;
+    }
+
+    // A side that lists codecs, none of them audio, is another media kind (a video section).
+    private static bool HasAudio(RtpAudioMediaMapSide side)
+    {
+        if (side.Codecs.Count == 0)
+        {
+            return true;
+        }
+
+        foreach (RtpCodecParameters codec in side.Codecs)
+        {
+            if (codec.MimeType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Gets whether <see cref="ReceiveFormats"/> carries a codec under any payload type.</summary>
@@ -322,25 +309,18 @@ public sealed partial class RtpAudioMediaMap
         (left.RtpClockRate ?? left.SampleRate) == (right.RtpClockRate ?? right.SampleRate);
 
     private static bool TryBuildFormats(
-        in SdpMediaSection local,
-        ReadOnlySpan<SdpAttribute> localSessionAttributes,
-        in SdpMediaSection remote,
-        ReadOnlySpan<SdpAttribute> remoteSessionAttributes,
+        RtpAudioMediaMapSide local,
+        RtpAudioMediaMapSide remote,
         RtpAudioNegotiationRole role,
         ulong version,
         [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Formats? formats)
     {
         formats = null;
-        if (!SdpRtpAudioFormatMapBuilder.TryBuild(local, localSessionAttributes, version, out RtpAudioFormatMap localCodecs) ||
-            !SdpRtpAudioFormatMapBuilder.TryBuild(remote, remoteSessionAttributes, version, out RtpAudioFormatMap remoteCodecs))
+        if (!TryReadSide(local, out List<RtpAudioFormatBinding>? localBindings, out List<AuxiliaryFormat>? localAux) ||
+            !TryReadSide(remote, out List<RtpAudioFormatBinding>? remoteBindings, out List<AuxiliaryFormat>? remoteAux))
         {
             return false;
         }
-
-        List<RtpAudioFormatBinding> localBindings = Bindings(local, localCodecs);
-        List<RtpAudioFormatBinding> remoteBindings = Bindings(remote, remoteCodecs);
-        IReadOnlyList<SdpRtpAudioAuxiliaryFormat> localAux = SdpRtpAudioFormatMapBuilder.ReadAuxiliaryFormats(local);
-        IReadOnlyList<SdpRtpAudioAuxiliaryFormat> remoteAux = SdpRtpAudioFormatMapBuilder.ReadAuxiliaryFormats(remote);
 
         // Receive: the local section, where the local meaning of a number always wins.
         var kinds = new RtpPayloadKind[PayloadTypeCount];
@@ -354,14 +334,14 @@ public sealed partial class RtpAudioMediaMap
 
         var receiveEvents = new List<RtpTelephoneEventFormat>();
         byte? receiveComfortNoise = null;
-        foreach (SdpRtpAudioAuxiliaryFormat aux in localAux)
+        foreach (AuxiliaryFormat aux in localAux)
         {
             if (kinds[aux.PayloadType] != RtpPayloadKind.Unknown)
             {
                 continue;
             }
 
-            if (aux.Kind == SdpRtpAudioAuxiliaryKind.TelephoneEvent)
+            if (aux.Kind == AuxiliaryKind.TelephoneEvent)
             {
                 receiveEvents.Add(new RtpTelephoneEventFormat(aux.PayloadType, aux.ClockRate, aux.Events));
                 kinds[aux.PayloadType] = RtpPayloadKind.TelephoneEvent;
@@ -387,21 +367,21 @@ public sealed partial class RtpAudioMediaMap
             kinds[remoteBinding.PayloadType] = RtpPayloadKind.Audio;
         }
 
-        foreach (SdpRtpAudioAuxiliaryFormat aux in remoteAux)
+        foreach (AuxiliaryFormat aux in remoteAux)
         {
             if (kinds[aux.PayloadType] != RtpPayloadKind.Unknown)
             {
                 continue;
             }
 
-            if (aux.Kind == SdpRtpAudioAuxiliaryKind.TelephoneEvent &&
-                TryFindTelephoneEvent(localAux, aux.ClockRate, out SdpRtpAudioAuxiliaryFormat localEvent))
+            if (aux.Kind == AuxiliaryKind.TelephoneEvent &&
+                TryFindTelephoneEvent(localAux, aux.ClockRate, out AuxiliaryFormat localEvent))
             {
                 receiveEvents.Add(new RtpTelephoneEventFormat(aux.PayloadType, aux.ClockRate, localEvent.Events));
                 kinds[aux.PayloadType] = RtpPayloadKind.TelephoneEvent;
                 clockRates[aux.PayloadType] = aux.ClockRate;
             }
-            else if (aux.Kind == SdpRtpAudioAuxiliaryKind.ComfortNoise && receiveComfortNoise is not null)
+            else if (aux.Kind == AuxiliaryKind.ComfortNoise && receiveComfortNoise is not null)
             {
                 kinds[aux.PayloadType] = RtpPayloadKind.ComfortNoise;
             }
@@ -447,20 +427,15 @@ public sealed partial class RtpAudioMediaMap
         byte? sendComfortNoise = null;
         if (receiveComfortNoise is not null)
         {
-            foreach (SdpRtpAudioAuxiliaryFormat aux in remoteAux)
+            foreach (AuxiliaryFormat aux in remoteAux)
             {
-                if (aux.Kind == SdpRtpAudioAuxiliaryKind.ComfortNoise && aux.ClockRate == primaryClock)
+                if (aux.Kind == AuxiliaryKind.ComfortNoise && aux.ClockRate == primaryClock)
                 {
                     sendComfortNoise = aux.PayloadType;
                     break;
                 }
             }
         }
-
-        TimeSpan? remotePacketTime = SdpMediaAttributes.TryGetPacketTime(remote, remoteSessionAttributes, out TimeSpan ptime) ? ptime : null;
-        TimeSpan? remoteMaxPacketTime = SdpMediaAttributes.TryGetMaxPacketTime(remote, remoteSessionAttributes, out TimeSpan maxptime) ? maxptime : null;
-        TimeSpan? localPacketTime = SdpMediaAttributes.TryGetPacketTime(local, localSessionAttributes, out TimeSpan localPtime) ? localPtime : null;
-        TimeSpan? localMaxPacketTime = SdpMediaAttributes.TryGetMaxPacketTime(local, localSessionAttributes, out TimeSpan localMaxptime) ? localMaxptime : null;
 
         formats = new Formats
         {
@@ -473,28 +448,159 @@ public sealed partial class RtpAudioMediaMap
             SendTelephoneEvent = sendEvent,
             ReceiveComfortNoise = receiveComfortNoise,
             SendComfortNoise = sendComfortNoise,
-            RemotePacketTime = remotePacketTime,
-            RemoteMaxPacketTime = remoteMaxPacketTime,
+            RemotePacketTime = remote.PacketTime,
+            RemoteMaxPacketTime = remote.MaxPacketTime,
             Kinds = kinds,
             TelephoneEventClockRates = clockRates,
-            Signature = CreateSignature(local, remote, localPacketTime, localMaxPacketTime, remotePacketTime, remoteMaxPacketTime)
+            Signature = CreateSignature(local, remote)
         };
         return true;
     }
 
-    private static List<RtpAudioFormatBinding> Bindings(in SdpMediaSection media, RtpAudioFormatMap map)
+    // Reads one side's codecs: the audio codecs the map runs, as bindings in the side's order, and the telephone-event and
+    // comfort-noise formats. Two audio codecs under one payload type make the side unusable (RFC 8866 section 6.6 gives a
+    // payload type one meaning); two auxiliary formats under one payload type leave that payload type out.
+    private static bool TryReadSide(
+        RtpAudioMediaMapSide side,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out List<RtpAudioFormatBinding>? bindings,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out List<AuxiliaryFormat>? auxiliary)
     {
-        var bindings = new List<RtpAudioFormatBinding>(media.PayloadTypes.Length);
-        foreach (byte payloadType in media.PayloadTypes.Span)
+        bindings = new List<RtpAudioFormatBinding>(side.Codecs.Count);
+        auxiliary = new List<AuxiliaryFormat>(2);
+        List<byte>? ambiguous = null;
+        ReadOnlySpan<SdpAttribute> timing = TimingAttributes(side);
+        foreach (RtpCodecParameters codec in side.Codecs)
         {
-            if (map.TryGetFormat(payloadType, out RtpAudioFormatBinding binding) && !Contains(bindings, payloadType))
+            if (codec.PayloadType > 127 || codec.ClockRate <= 0 || codec.Channels < 0 ||
+                !codec.MimeType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase))
             {
-                bindings.Add(binding);
+                continue;
+            }
+
+            string name = codec.MimeType.Substring("audio/".Length);
+            if (name.Equals("telephone-event", StringComparison.OrdinalIgnoreCase) || name.Equals("CN", StringComparison.OrdinalIgnoreCase))
+            {
+                if (ContainsAuxiliary(auxiliary, codec.PayloadType))
+                {
+                    (ambiguous ??= []).Add(codec.PayloadType);
+                    continue;
+                }
+
+                bool telephoneEvent = name.Equals("telephone-event", StringComparison.OrdinalIgnoreCase);
+                RtpEventSet events = default;
+                if (telephoneEvent && !RtpEventSet.TryParse((codec.SdpFmtpLine ?? string.Empty).AsSpan(), out events))
+                {
+                    events = RtpEventSet.Dtmf;
+                }
+
+                auxiliary.Add(new AuxiliaryFormat(
+                    telephoneEvent ? AuxiliaryKind.TelephoneEvent : AuxiliaryKind.ComfortNoise,
+                    codec.PayloadType,
+                    codec.ClockRate,
+                    events));
+                continue;
+            }
+
+            if (!TryMapEncoding(name, out AudioEncoding encoding))
+            {
+                continue;
+            }
+
+            if (Contains(bindings, codec.PayloadType))
+            {
+                bindings = null;
+                auxiliary = null;
+                return false;
+            }
+
+            var parameters = FmtpAudioFormatParameters.Parse(codec.SdpFmtpLine, timing);
+            TimeSpan? packetTime = side.PacketTime;
+            if (packetTime is null &&
+                parameters.TryGet(EncodedAudioParameter.PacketTimeMilliseconds, out EncodedAudioFormatParameter value) &&
+                value.Int32Value > 0)
+            {
+                packetTime = TimeSpan.FromMilliseconds(value.Int32Value);
+            }
+
+            bindings.Add(new RtpAudioFormatBinding
+            {
+                PayloadType = codec.PayloadType,
+                EncodedFormat = new EncodedAudioFormat
+                {
+                    Encoding = encoding,
+                    SampleRate = encoding == AudioEncoding.G722 ? 16000 : codec.ClockRate,
+                    ChannelCount = codec.Channels > 0 ? codec.Channels : encoding == AudioEncoding.Opus ? 2 : 1,
+                    RtpClockRate = codec.ClockRate,
+                    Parameters = parameters.IsEmpty ? null : parameters
+                },
+                DefaultPacketTime = packetTime
+            });
+        }
+
+        if (ambiguous is not null)
+        {
+            auxiliary.RemoveAll(format => ambiguous.Contains(format.PayloadType));
+        }
+
+        if (bindings.Count == 0)
+        {
+            bindings = null;
+            auxiliary = null;
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool ContainsAuxiliary(List<AuxiliaryFormat> formats, byte payloadType)
+    {
+        foreach (AuxiliaryFormat format in formats)
+        {
+            if (format.PayloadType == payloadType)
+            {
+                return true;
             }
         }
 
-        return bindings;
+        return false;
     }
+
+    private static bool TryMapEncoding(string name, out AudioEncoding encoding)
+    {
+        encoding = name.ToUpperInvariant() switch
+        {
+            "OPUS" => AudioEncoding.Opus,
+            "PCMU" => AudioEncoding.Pcmu,
+            "PCMA" => AudioEncoding.Pcma,
+            "G722" => AudioEncoding.G722,
+            "L16" => AudioEncoding.L16,
+            _ => (AudioEncoding)(-1)
+        };
+
+        return encoding != (AudioEncoding)(-1);
+    }
+
+    // The side's packet times as the attributes the fmtp parser reads (whole milliseconds only, as it parses integers).
+    private static SdpAttribute[] TimingAttributes(RtpAudioMediaMapSide side)
+    {
+        var attributes = new List<SdpAttribute>(2);
+        if (WholeMilliseconds(side.PacketTime) is { } packetTime)
+        {
+            attributes.Add(new SdpAttribute { Name = "ptime", Value = packetTime });
+        }
+
+        if (WholeMilliseconds(side.MaxPacketTime) is { } maxPacketTime)
+        {
+            attributes.Add(new SdpAttribute { Name = "maxptime", Value = maxPacketTime });
+        }
+
+        return attributes.ToArray();
+    }
+
+    private static string? WholeMilliseconds(TimeSpan? time) =>
+        time is { } value && value.Ticks % TimeSpan.TicksPerMillisecond == 0
+            ? ((long)value.TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : null;
 
     private static bool Contains(List<RtpAudioFormatBinding> bindings, byte payloadType)
     {
@@ -547,11 +653,11 @@ public sealed partial class RtpAudioMediaMap
         return false;
     }
 
-    private static bool TryFindTelephoneEvent(IReadOnlyList<SdpRtpAudioAuxiliaryFormat> formats, int clockRate, out SdpRtpAudioAuxiliaryFormat match)
+    private static bool TryFindTelephoneEvent(IReadOnlyList<AuxiliaryFormat> formats, int clockRate, out AuxiliaryFormat match)
     {
-        foreach (SdpRtpAudioAuxiliaryFormat candidate in formats)
+        foreach (AuxiliaryFormat candidate in formats)
         {
-            if (candidate.Kind == SdpRtpAudioAuxiliaryKind.TelephoneEvent && candidate.ClockRate == clockRate)
+            if (candidate.Kind == AuxiliaryKind.TelephoneEvent && candidate.ClockRate == clockRate)
             {
                 match = candidate;
                 return true;
@@ -565,15 +671,15 @@ public sealed partial class RtpAudioMediaMap
     // RFC 4733 events go out on a remote telephone-event payload type whose clock the local section also
     // lists, preferring the primary codec's clock (pjmedia sdp_neg.c:1715-1780 keeps clock matches).
     private static RtpTelephoneEventFormat? SelectSendTelephoneEvent(
-        IReadOnlyList<SdpRtpAudioAuxiliaryFormat> localAux,
-        IReadOnlyList<SdpRtpAudioAuxiliaryFormat> remoteAux,
+        IReadOnlyList<AuxiliaryFormat> localAux,
+        IReadOnlyList<AuxiliaryFormat> remoteAux,
         int primaryClock)
     {
         RtpTelephoneEventFormat? first = null;
-        foreach (SdpRtpAudioAuxiliaryFormat remote in remoteAux)
+        foreach (AuxiliaryFormat remote in remoteAux)
         {
-            if (remote.Kind != SdpRtpAudioAuxiliaryKind.TelephoneEvent ||
-                !TryFindTelephoneEvent(localAux, remote.ClockRate, out SdpRtpAudioAuxiliaryFormat local))
+            if (remote.Kind != AuxiliaryKind.TelephoneEvent ||
+                !TryFindTelephoneEvent(localAux, remote.ClockRate, out AuxiliaryFormat local))
             {
                 continue;
             }
@@ -598,53 +704,30 @@ public sealed partial class RtpAudioMediaMap
 
     // Everything negotiated that the map depends on, in a canonical text form, so two exchanges can
     // be compared without keeping their parameter objects.
-    private static string CreateSignature(
-        in SdpMediaSection local,
-        in SdpMediaSection remote,
-        TimeSpan? localPacketTime,
-        TimeSpan? localMaxPacketTime,
-        TimeSpan? remotePacketTime,
-        TimeSpan? remoteMaxPacketTime)
+    private static string CreateSignature(RtpAudioMediaMapSide local, RtpAudioMediaMapSide remote)
     {
         var text = new System.Text.StringBuilder(256);
-        AppendSection(text, local, localPacketTime, localMaxPacketTime);
+        AppendSide(text, local);
         text.Append('|');
-        AppendSection(text, remote, remotePacketTime, remoteMaxPacketTime);
+        AppendSide(text, remote);
         return text.ToString();
     }
 
-    private static void AppendSection(System.Text.StringBuilder text, in SdpMediaSection media, TimeSpan? packetTime, TimeSpan? maxPacketTime)
+    private static void AppendSide(System.Text.StringBuilder text, RtpAudioMediaMapSide side)
     {
         System.Globalization.CultureInfo invariant = System.Globalization.CultureInfo.InvariantCulture;
-        foreach (byte payloadType in media.PayloadTypes.Span)
+        foreach (RtpCodecParameters codec in side.Codecs)
         {
-            text.Append(payloadType.ToString(invariant)).Append(',');
-        }
-
-        text.Append(';');
-        foreach (SdpRtpMap rtpMap in media.RtpMaps.Span)
-        {
-            text.Append(rtpMap.PayloadType.ToString(invariant)).Append(' ')
-                .Append(rtpMap.EncodingName.ToUpperInvariant()).Append('/')
-                .Append(rtpMap.ClockRate.ToString(invariant)).Append('/')
-                .Append((rtpMap.ChannelCount ?? 0).ToString(invariant)).Append(',');
-        }
-
-        text.Append(';');
-        foreach (SdpFmtp fmtp in media.Fmtps.Span)
-        {
-            text.Append(fmtp.PayloadType.ToString(invariant)).Append(' ').Append(fmtp.Parameters).Append('\u001F');
-        }
-
-        text.Append(';');
-        foreach (SdpExtMap extMap in media.ExtMaps.Span)
-        {
-            text.Append(extMap.Id.ToString(invariant)).Append(' ').Append(extMap.Uri).Append(' ').Append(extMap.Direction).Append('\u001F');
+            text.Append(codec.PayloadType.ToString(invariant)).Append(' ')
+                .Append(codec.MimeType.ToUpperInvariant()).Append('/')
+                .Append(codec.ClockRate.ToString(invariant)).Append('/')
+                .Append(codec.Channels.ToString(invariant)).Append(' ')
+                .Append(codec.SdpFmtpLine).Append('\u001F');
         }
 
         text.Append(';')
-            .Append((packetTime?.Ticks ?? 0).ToString(invariant)).Append(',')
-            .Append((maxPacketTime?.Ticks ?? 0).ToString(invariant));
+            .Append((side.PacketTime?.Ticks ?? 0).ToString(invariant)).Append(',')
+            .Append((side.MaxPacketTime?.Ticks ?? 0).ToString(invariant));
     }
 
     private sealed record Formats
@@ -677,4 +760,14 @@ public sealed partial class RtpAudioMediaMap
 
         public required string Signature { get; init; }
     }
+
+    private enum AuxiliaryKind
+    {
+        TelephoneEvent,
+        ComfortNoise
+    }
+
+    // A telephone-event or comfort-noise format of one side. Events are those of the fmtp (RFC 4733 section 2.4.1: 0-15 when
+    // absent); an fmtp that does not parse also means 0-15, because a peer with a broken event list still sends and expects DTMF.
+    private readonly record struct AuxiliaryFormat(AuxiliaryKind Kind, byte PayloadType, int ClockRate, RtpEventSet Events);
 }
