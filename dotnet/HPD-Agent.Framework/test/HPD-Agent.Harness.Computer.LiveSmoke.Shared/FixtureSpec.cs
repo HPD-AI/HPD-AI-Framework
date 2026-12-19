@@ -1,0 +1,113 @@
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
+
+/// <summary>The desktop a live smoke runs on.</summary>
+public enum SmokeOs
+{
+    Linux,
+    Windows,
+    MacOS,
+}
+
+/// <summary>What an action on the fixture must come back with.</summary>
+public enum Expected
+{
+    /// <summary>Delivered and proven by a read-back.</summary>
+    Confirmed,
+
+    /// <summary>Already in the asked-for state: confirmed without sending anything.</summary>
+    AlreadyDone,
+
+    /// <summary>Delivered; nothing on the element can prove it (a press).</summary>
+    Unverifiable,
+
+    /// <summary>A secure value: delivered, never read back, never echoed.</summary>
+    SecureUnverifiable,
+
+    /// <summary>Refused before sending: no route applies.</summary>
+    Refused,
+}
+
+/// <summary>A control of the fixture, and what it must map to.</summary>
+public sealed record ControlSpec(string Name, Role Role, SmokeOs[] On, string? Variant = null, State[]? States = null);
+
+/// <summary>A property read through the generated sources. Value null: must be Absent. "$pid": the fixture's process id.</summary>
+public sealed record PropertySpec(string Control, Property Property, string? Value, SmokeOs[] On, string? Why = null);
+
+/// <summary>One action, in order: actions change the fixture, so later rows see earlier effects.</summary>
+public sealed record ActionSpec(string What, string Control, AccessibleAction Action, Expected Result, SmokeOs[] On, string? Value = null);
+
+/// <summary>
+/// The expectations every live smoke checks: the three fixtures (GTK 3, WinForms, AppKit) carry the same
+/// control names, and this one table says what each must be on each OS. A difference between OSes is a
+/// row here, with the reason, never a separate copy of the test.
+/// </summary>
+public static class FixtureSpec
+{
+    private static readonly SmokeOs[] All = [SmokeOs.Linux, SmokeOs.Windows, SmokeOs.MacOS];
+    private static readonly SmokeOs[] Linux = [SmokeOs.Linux];
+    private static readonly SmokeOs[] Windows = [SmokeOs.Windows];
+    private static readonly SmokeOs[] MacOS = [SmokeOs.MacOS];
+    private static readonly SmokeOs[] NotWindows = [SmokeOs.Linux, SmokeOs.MacOS];
+    private static readonly SmokeOs[] NotLinux = [SmokeOs.Windows, SmokeOs.MacOS];
+    private static readonly SmokeOs[] NotMacOS = [SmokeOs.Linux, SmokeOs.Windows];
+
+    public const string WindowTitle = "HPD A11y Fixture";
+
+    public static readonly ControlSpec[] Controls =
+    [
+        new("Fixture button", Role.Button, All),
+        new("Fixture checkbox", Role.Checkbox, All, States: [State.Checked]),
+        new("Fixture radio B", Role.Radio, All, States: [State.Checked]),
+        new("Fixture toggle", Role.Button, NotWindows, States: [State.Pressed]),           // WinForms: a CheckBox with Appearance.Button
+        new("Fixture switch", Role.Switch, NotWindows),                                     // WinForms has no switch
+        new("Fixture entry", Role.TextBox, All),
+        new("Fixture password", Role.TextBox, All, States: [State.Secure]),
+        new("Fixture combo", Role.ComboBox, All),
+        new("Fixture spin", Role.SpinButton, All),
+        new("Fixture slider", Role.Slider, All),
+        new("Fixture progress", Role.ProgressBar, All),
+        new("Fixture link", Role.Link, NotMacOS),                                            // the AppKit fixture has no link
+        new("Fixture expander", Role.Button, NotWindows, Variant: "disclosure", States: [State.Collapsed]),
+        new("Fixture expander", Role.TreeItem, Windows, States: [State.Collapsed]),        // WinForms: a TreeView node
+        new("Fixture table", Role.Table, NotWindows),
+        new("Fixture tabs", Role.TabList, All),
+        new("Tab two", Role.Tab, All),
+        new("Fixture static text", Role.Text, All),
+    ];
+
+    public static readonly PropertySpec[] Properties =
+    [
+        new("Fixture entry", Property.Value, "hello", All),
+        new("Fixture password", Property.Value, null, All, "a secure value is never read"),
+        new("Fixture slider", Property.Value, "40", All),
+        new("Fixture slider", Property.Range, "0..100", NotWindows, "WinForms TrackBar has no RangeValue"),
+        new("Fixture table", Property.RowCount, "3", All),
+        new("Fixture table", Property.ColumnCount, "2", All),
+        new("Fixture button", Property.ProcessId, "$pid", All),
+        new("Fixture link", Property.Url, "https://example.invalid", Linux),
+        new("Fixture link", Property.Url, null, Windows, "UIA exposes no URL: the spec lists no source"),
+    ];
+
+    public static readonly ActionSpec[] Actions =
+    [
+        // The first action is also the event check: it must be heard and then settle.
+        new("toggle checkbox (checked -> unchecked)", "Fixture checkbox", AccessibleAction.Toggle, Expected.Confirmed, All),
+        new("check checkbox (toggles back on)", "Fixture checkbox", AccessibleAction.Check, Expected.Confirmed, All),
+        new("check an already-checked checkbox sends nothing", "Fixture checkbox", AccessibleAction.Check, Expected.AlreadyDone, All),
+        new("check radio A", "Fixture radio A", AccessibleAction.Check, Expected.Confirmed, NotLinux),
+        new("set_value on entry", "Fixture entry", AccessibleAction.SetValue, Expected.Confirmed, All, "typed by HPD"),
+        new("expand", "Fixture expander", AccessibleAction.Expand, Expected.Confirmed, All),
+        new("expanding again sends nothing (a disclosure press would collapse it)", "Fixture expander", AccessibleAction.Expand, Expected.AlreadyDone, MacOS),
+        new("select second tab", "Tab two", AccessibleAction.Select, Expected.Confirmed, All),
+        new("increment spin button", "Fixture spin", AccessibleAction.Increment, Expected.Confirmed, Linux),
+        new("increment slider", "Fixture slider", AccessibleAction.Increment, Expected.Confirmed, MacOS),
+        new("increment on a slider without RangeValue is refused", "Fixture slider", AccessibleAction.Increment, Expected.Refused, Windows),
+        new("focus entry", "Fixture entry", AccessibleAction.Focus, Expected.Confirmed, All),
+        new("toggle switch", "Fixture switch", AccessibleAction.Toggle, Expected.Confirmed, Linux),
+        new("press is delivered but unverifiable", "Fixture button", AccessibleAction.Press, Expected.Unverifiable, All),
+        new("secure set_value is never read back or echoed", "Fixture password", AccessibleAction.SetValue, Expected.SecureUnverifiable, All, "hunter2"),
+        new("unsupported action refused before sending", "Fixture progress", AccessibleAction.Expand, Expected.Refused, All),
+    ];
+}

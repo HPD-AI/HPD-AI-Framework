@@ -7,7 +7,8 @@ name: Computer harness conformance
 #                      (computer-harness-conformance.yml); they check out that repository
 #                      and run only when the workflow is started by hand (macOS minutes cost 10x).
 #   framework-macos    AX backend live smoke (JIT and Native AOT) on the AppKit fixture
-#                      A push whose commit message contains [macos] runs the macOS jobs alone.
+#                      A push whose commit message contains [macos] also runs framework-macos, with
+#                      Linux and Windows, so one commit is checked on all three.
 #
 # Runs by hand (workflow_dispatch). The push trigger is limited to the computer harness
 # development branch, because workflow_dispatch cannot start a workflow until its file is
@@ -33,7 +34,6 @@ env:
 jobs:
   framework-linux:
     name: Framework (Linux, AT-SPI backend, GTK fixture)
-    if: "!contains(github.event.head_commit.message, '[macos]')"
     runs-on: ubuntu-24.04
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
     steps:
@@ -67,7 +67,6 @@ jobs:
 
   framework-windows:
     name: Framework (Windows, UIA backend, WinForms fixture)
-    if: "!contains(github.event.head_commit.message, '[macos]')"
     runs-on: windows-latest
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
     steps:

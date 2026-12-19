@@ -17,4 +17,8 @@
   <ItemGroup>
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Windows/HPD-Agent.Harness.Computer.Windows.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The shared runner and the one expectation table for all three OSes. -->
+    <Compile Include="../HPD-Agent.Harness.Computer.LiveSmoke.Shared/*.cs" Link="Shared/%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

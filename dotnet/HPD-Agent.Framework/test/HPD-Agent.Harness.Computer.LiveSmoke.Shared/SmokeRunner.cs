@@ -1,0 +1,187 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
+
+/// <summary>
+/// The live smoke for every backend: drives a running fixture through <see cref="IAccessibilityBackend"/>
+/// and checks windows, the tree and its canonical mapping, properties, events and settle, actions with
+/// read-back, refusals and staleness against <see cref="FixtureSpec"/>. Only core interfaces are used,
+/// so the three OS mains differ only in how they create the backend and start the fixture.
+/// </summary>
+public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Process fixture)
+{
+    private readonly List<string> _failures = [];
+    private ObservedTree _tree = null!;
+
+    private void Check(bool ok, string what, string? detail = null)
+    {
+        Console.WriteLine($"{(ok ? "  ok  " : "  FAIL")} {what}{(detail is null ? "" : "  [" + detail + "]")}");
+        if (!ok) _failures.Add(what);
+    }
+
+    private bool Here(SmokeOs[] on) => on.Contains(os);
+
+    private ObservedNode? Find(string name) => _tree.Nodes.FirstOrDefault(n => n.Name.Value == name);
+
+    public async Task<int> RunAsync(string? record)
+    {
+        // ---- the fixture window, by process
+        WindowInfo? window = null;
+        for (var attempt = 0; attempt < 60 && window is null; attempt++)
+        {
+            var inv = await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)));
+            window = inv.Windows.FirstOrDefault(w => w.ProcessId == fixture.Id);
+            if (window is null) await Task.Delay(250);
+        }
+        Check(window is not null, "fixture window listed by process id");
+        if (window is null) return Finish();
+        Check(window.Title.Value == FixtureSpec.WindowTitle, "window title", window.Title.ToString());
+
+        // ---- the tree (a window can be listed before its toolkit has created its controls)
+        var waited = Stopwatch.StartNew();
+        while (true)
+        {
+            var sw = Stopwatch.StartNew();
+            _tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
+            Console.WriteLine($"observed {_tree.Nodes.Count} nodes in {sw.ElapsedMilliseconds} ms, complete={_tree.Complete} {_tree.IncompleteReason}");
+            if (_tree.Nodes.Count > 1 || waited.Elapsed > TimeSpan.FromSeconds(10)) break;
+            await Task.Delay(500);
+        }
+        Check(_tree.Nodes.Count > 1, "window has children", $"{_tree.Nodes.Count} node(s) after {waited.ElapsedMilliseconds} ms");
+        if (record is not null) await Record(_tree, record);
+        Check(_tree.Complete, "tree complete", _tree.IncompleteReason);
+        Check(_tree.Nodes.All(n => n.Role.Matched), "every node matched a vocabulary rule",
+            string.Join(",", _tree.Nodes.Where(n => !n.Role.Matched).Select(n => n.NativeRole).Distinct()));
+
+        // ---- canonical mapping and states
+        foreach (var c in FixtureSpec.Controls.Where(c => Here(c.On)))
+        {
+            // A control can be several elements with one name (WinForms LinkLabel: a Text with a Hyperlink child).
+            var named = _tree.Nodes.Where(n => n.Name.Value == c.Name).ToList();
+            var match = named.FirstOrDefault(n => n.Role.Role == c.Role && (c.Variant is null || n.Role.Variant == c.Variant));
+            Check(match is not null, $"{c.Name} is {RoleInfo.Token(c.Role)}{(c.Variant is null ? "" : "/" + c.Variant)}",
+                named.Count == 0 ? "not found" : string.Join(", ", named.Select(n => $"{n.NativeRole}{(n.NativeSubrole is null ? "" : "+" + n.NativeSubrole)} -> {RoleInfo.Token(n.Role.Role)}{(n.Role.Variant is null ? "" : "/" + n.Role.Variant)}")));
+            foreach (var s in c.States ?? [])
+                Check(match?.States.Present.Contains(s) == true, $"{c.Name} is {StateInfo.Token(s)}");
+        }
+
+        // ---- properties through the generated sources (before any action changes them)
+        foreach (var p in FixtureSpec.Properties.Where(p => Here(p.On)))
+        {
+            var e = await Prop(p.Control, p.Property);
+            var what = $"{p.Control} {PropertyInfo.Token(p.Property)}{(p.Why is null ? "" : " (" + p.Why + ")")}";
+            if (p.Value is null) Check(e.IsAbsent && !(e.Reason ?? "").Contains("s3cret", StringComparison.Ordinal), what, e.ToString());
+            else Check(e.IsKnown && e.Value == (p.Value == "$pid" ? fixture.Id.ToString(CultureInfo.InvariantCulture) : p.Value), what, e.ToString());
+        }
+        var withProps = await backend.ReadTreeAsync(window.Id, new TreeQuery(Properties: new HashSet<Property> { Property.NativeId, Property.Level }), Deadline.After(TimeSpan.FromSeconds(30)));
+        // Toolkits add or drop transient elements between walks (AppKit), so compare the reads, not the counts.
+        Check(withProps.Nodes.Count > 1 && withProps.Nodes.All(n => n.Properties.Count == 2), "tree walk reads requested properties for every node", $"{withProps.Nodes.Count} nodes");
+
+        // ---- events: dirty bits from the generated event table, and the settle wait
+        IChangeSubscription? changes = null;
+        if (backend is IAccessibilityEvents events)
+        {
+            changes = await events.SubscribeAsync(window.Id, new HashSet<EventKind> { EventKind.PropertyChanged, EventKind.StructureChanged, EventKind.FocusChanged }, Deadline.After(TimeSpan.FromSeconds(5)));
+            Check(changes.Listening.Contains(EventKind.PropertyChanged), "subscribed to property changes", string.Join(",", changes.Listening));
+            var idle = await changes.Feed.SettleAsync(DateTimeOffset.UtcNow, Deadline.After(TimeSpan.FromSeconds(1)));
+            Check(idle == SettleResult.NoChange, "no input: no change", $"{idle}, {changes.Feed.Count} signal(s)");
+            changes.Feed.Drain(out _);
+        }
+        else Check(false, "backend offers change events");
+
+        // ---- actions, in order, with read-back
+        var first = true;
+        foreach (var a in FixtureSpec.Actions.Where(a => Here(a.On)))
+        {
+            var since = DateTimeOffset.UtcNow;
+            var o = await Do(a.Control, a.Action, a.Value);
+            var detail = $"{o.Effect}/{o.Delivery} via {o.Route}{(o.Evidence.Count > 0 ? ": " + o.Evidence[0].Detail : "")}{(o.Hint is null ? "" : " | " + o.Hint)}";
+            var ok = a.Result switch
+            {
+                Expected.Confirmed => o.Effect == ActionEffect.Confirmed && o.Delivery == Delivery.DeliveredVerified,
+                Expected.AlreadyDone => o.Effect == ActionEffect.Confirmed && o.Delivery == Delivery.NotDelivered,
+                Expected.Unverifiable => o.Effect == ActionEffect.Unverifiable && o.Delivery == Delivery.DeliveredUnverified,
+                Expected.SecureUnverifiable => o.Effect == ActionEffect.Unverifiable && !detail.Contains(a.Value ?? "\0", StringComparison.Ordinal),
+                Expected.Refused => o.Refusal == RefusalCode.ActionUnsupported && o.Delivery == Delivery.NotDelivered,
+                _ => false,
+            };
+            Check(ok, a.What, detail);
+            if (first && changes is not null)
+            {
+                var settled = await changes.Feed.SettleAsync(since, Deadline.After(TimeSpan.FromSeconds(5)));
+                var heard = changes.Feed.Drain(out var overflowed);
+                Check(settled == SettleResult.Settled && heard.Any(h => h.Kind == EventKind.PropertyChanged) && !overflowed, "the first action is heard and then settles",
+                    $"{settled}; {string.Join(", ", heard.Select(h => h.Native).Distinct())}");
+                first = false;
+            }
+        }
+        if (changes is not null) await changes.DisposeAsync();
+
+        // ---- a changed name is stale
+        if (Find("Fixture button")?.Identity is { } button)
+        {
+            var forged = button with { Fields = new Dictionary<string, string>(button.Fields) { ["name"] = "Something else" } };
+            var stale = await backend.ResolveAsync(forged, Deadline.After(TimeSpan.FromSeconds(5)));
+            Check(stale.IsAbsent && (stale.Reason ?? "").StartsWith("stale", StringComparison.Ordinal), "changed name resolves as stale", stale.ToString());
+        }
+        else Check(false, "changed name resolves as stale", "button not observed");
+        return Finish();
+    }
+
+    private async Task<Outcome> Do(string name, AccessibleAction action, string? value)
+    {
+        var node = Find(name);
+        if (node is null) return Outcome.Refused(RefusalCode.StaleElement, "find", $"{name} not observed");
+        var live = await backend.ResolveAsync(node.Identity, Deadline.After(TimeSpan.FromSeconds(5)));
+        if (!live.IsKnown) return Outcome.Refused(RefusalCode.StaleElement, "resolve", live.ToString());
+        return await backend.PerformAsync(live.Value!, new AccessibleActionRequest(action, value), Deadline.After(TimeSpan.FromSeconds(5)));
+    }
+
+    private async Task<Evidence<string>> Prop(string name, Property property)
+    {
+        // A property belongs to the element that carries it: try every element with the name.
+        foreach (var node in _tree.Nodes.Where(n => n.Name.Value == name))
+        {
+            var live = await backend.ResolveAsync(node.Identity, Deadline.After(TimeSpan.FromSeconds(5)));
+            if (!live.IsKnown) continue;
+            var e = (await backend.ReadPropertiesAsync(live.Value!, [property], Deadline.After(TimeSpan.FromSeconds(5))))[property];
+            if (e.IsKnown) return e;
+            if (node == _tree.Nodes.Last(n => n.Name.Value == name)) return e;
+        }
+        return Evidence<string>.Unknown("not observed");
+    }
+
+    private int Finish()
+    {
+        Console.WriteLine(_failures.Count == 0 ? "LIVE SMOKE OK" : $"LIVE SMOKE FAILED: {string.Join("; ", _failures)}");
+        return _failures.Count == 0 ? 0 : 1;
+    }
+
+    /// <summary>Raw native facts of the tree (each NativeDetail key as an array), for unit-test fixtures. Secure values are never read.</summary>
+    private static async Task Record(ObservedTree tree, string path)
+    {
+        var nodes = new JsonArray();
+        foreach (var n in tree.Nodes)
+        {
+            var node = new JsonObject
+            {
+                ["depth"] = n.Depth,
+                ["parent"] = n.Parent,
+                ["native_role"] = n.NativeRole,
+                ["native_subrole"] = n.NativeSubrole,
+                ["name"] = n.Name.IsKnown ? n.Name.Value : null,
+                ["role"] = RoleInfo.Token(n.Role.Role) + (n.Role.Variant is null ? "" : "/" + n.Role.Variant),
+            };
+            foreach (var (key, values) in n.NativeDetail)
+                node[key] = new JsonArray(values.Select(v => (JsonNode?)v).ToArray());
+            nodes.Add((JsonNode)node);
+        }
+        var doc = new JsonObject { ["source"] = "live smoke --record", ["node_count"] = tree.Nodes.Count, ["complete"] = tree.Complete, ["nodes"] = nodes };
+        await File.WriteAllTextAsync(path, doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        Console.WriteLine($"recorded {tree.Nodes.Count} nodes to {path}");
+    }
+}
