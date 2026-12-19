@@ -159,14 +159,14 @@ public sealed class RtpAudioMediaMapSplitTests
 
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
-            RtpAudioMediaMap.TryCreate(local, [], remote, session, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, null, 1, null, out RtpAudioMediaMap? map));
+            RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(local), RtpAudioMediaMapSide.FromSdp(remote, session), RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, null, 1, null, out RtpAudioMediaMap? map));
         Assert.Equal(TimeSpan.FromMilliseconds(30), map!.RemotePacketTime);
         Assert.Equal(TimeSpan.FromMilliseconds(60), map.RemoteMaxPacketTime);
 
         SdpMediaSection mediaLevel = remote with { Attributes = new[] { new SdpAttribute { Name = "ptime", Value = "20" } } };
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
-            RtpAudioMediaMap.TryCreate(local, [], mediaLevel, session, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, null, 1, null, out map));
+            RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(local), RtpAudioMediaMapSide.FromSdp(mediaLevel, session), RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, null, 1, null, out map));
         Assert.Equal(TimeSpan.FromMilliseconds(20), map!.RemotePacketTime);
 
         Assert.Null(Create(local, remote, RtpAudioNegotiationRole.Answerer).RemotePacketTime);
@@ -183,7 +183,7 @@ public sealed class RtpAudioMediaMapSplitTests
 
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
-            RtpAudioMediaMap.TryCreate(local, local, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, "0", 2, first, out RtpAudioMediaMap? same));
+            RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(local), RtpAudioMediaMapSide.FromSdp(local), RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, "0", 2, first, out RtpAudioMediaMap? same));
         Assert.Equal(1UL, same!.Version);
         Assert.Same(first.ReceiveFormats, same.ReceiveFormats);
         Assert.Same(first.SendFormats, same.SendFormats);
@@ -191,7 +191,7 @@ public sealed class RtpAudioMediaMapSplitTests
         SdpMediaSection changed = local with { Fmtps = new[] { new SdpFmtp { PayloadType = 101, Parameters = "0-11" } } };
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
-            RtpAudioMediaMap.TryCreate(local, changed, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, "0", 3, same, out RtpAudioMediaMap? next));
+            RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(local), RtpAudioMediaMapSide.FromSdp(changed), RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, "0", 3, same, out RtpAudioMediaMap? next));
         Assert.Equal(2UL, next!.Version);
         Assert.Equal(2UL, next.ReceiveFormats.Version);
         Assert.Equal(2UL, next.SendFormats.Version);
@@ -205,31 +205,15 @@ public sealed class RtpAudioMediaMapSplitTests
 
         Assert.Equal(
             RtpAudioMediaMapStatus.InvalidRtpAudioFormatMap,
-            RtpAudioMediaMap.TryCreate(local, remote, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, null, 1, null, out RtpAudioMediaMap? map));
+            RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(local), RtpAudioMediaMapSide.FromSdp(remote), RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, null, 1, null, out RtpAudioMediaMap? map));
         Assert.Null(map);
-    }
-
-    [Fact]
-    public void ExtMaps_AreTheAnswers()
-    {
-        SdpMediaSection offer = Section([0], [Map(0, "PCMU", 8000)]) with
-        {
-            ExtMaps = new[] { new SdpExtMap { Id = 1, Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level" } }
-        };
-        SdpMediaSection answer = offer with
-        {
-            ExtMaps = new[] { new SdpExtMap { Id = 4, Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level" } }
-        };
-
-        Assert.Equal(4, Assert.Single(Create(offer, answer, RtpAudioNegotiationRole.Offerer).ExtMaps.ToArray()).Id);
-        Assert.Equal(4, Assert.Single(Create(answer, offer, RtpAudioNegotiationRole.Answerer).ExtMaps.ToArray()).Id);
     }
 
     private static RtpAudioMediaMap Create(in SdpMediaSection local, in SdpMediaSection remote, RtpAudioNegotiationRole role)
     {
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
-            RtpAudioMediaMap.TryCreate(local, remote, role, SdpMediaDirection.SendRecv, "0", 1, null, out RtpAudioMediaMap? map));
+            RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(local), RtpAudioMediaMapSide.FromSdp(remote), role, SdpMediaDirection.SendRecv, "0", 1, null, out RtpAudioMediaMap? map));
         return map!;
     }
 

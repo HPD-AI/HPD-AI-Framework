@@ -211,7 +211,7 @@ internal static class InboundKit
     {
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
-            RtpAudioMediaMap.TryCreate(local, remote, role, direction, null, (previous?.MediaGeneration ?? 0) + 1, previous, out RtpAudioMediaMap? map));
+            RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(local), RtpAudioMediaMapSide.FromSdp(remote), role, direction, null, (previous?.MediaGeneration ?? 0) + 1, previous, out RtpAudioMediaMap? map));
         return map!;
     }
 

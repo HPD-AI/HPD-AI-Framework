@@ -871,7 +871,7 @@ internal sealed class ScriptedSipCall : IAsyncDisposable
     public SipSdpNegotiator Negotiator { get; private set; } = null!;
 
     /// <summary>Gets the running audio pipeline.</summary>
-    public AudioPipeline Session => Media.Session ?? throw new InvalidOperationException("The media is not started.");
+    public AudioPipeline Pipeline => Media.Pipeline ?? throw new InvalidOperationException("The media is not started.");
 
     /// <summary>Gets the RTP transport the pipeline runs on.</summary>
     public RtpTransport Transport => Media.Transport ?? throw new InvalidOperationException("The media is not started.");
@@ -1188,7 +1188,7 @@ internal sealed class ScriptedSipCall : IAsyncDisposable
             media = await Negotiator.ApplyAnswerAsync(ack.Body, cancellationToken: cancellationToken).ConfigureAwait(false);
         }
 
-        if (Media.Session is null || offerLess)
+        if (Media.Pipeline is null || offerLess)
         {
             await StartOrApplyAsync(media!, answer.Media, cancellationToken).ConfigureAwait(false);
         }
@@ -1271,7 +1271,7 @@ internal sealed class ScriptedSipCall : IAsyncDisposable
 
     private async Task StartOrApplyAsync(SipNegotiatedMedia media, ScriptedMediaOptions options, CancellationToken cancellationToken)
     {
-        if (Media.Session is null)
+        if (Media.Pipeline is null)
         {
             var handlers = new SipRtpMediaHandlers
             {

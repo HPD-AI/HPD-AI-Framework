@@ -29,8 +29,8 @@ internal static class InteropAudio
     {
         WebRtcTransceiverNegotiation negotiated = transceiver.Negotiation ?? throw new InvalidOperationException($"m-line {transceiver.Mid} is not negotiated.");
         Assert.Equal(RtpAudioMediaMapStatus.Success, RtpAudioMediaMap.TryCreate(
-            negotiated.LocalSection,
-            negotiated.RemoteSection,
+            RtpAudioMediaMapSide.FromSdp(negotiated.LocalSection),
+            RtpAudioMediaMapSide.FromSdp(negotiated.RemoteSection),
             negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
             negotiated.Direction,
             transceiver.Mid,

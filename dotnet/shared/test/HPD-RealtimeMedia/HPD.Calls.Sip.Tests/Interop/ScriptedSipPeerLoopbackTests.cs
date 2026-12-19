@@ -162,11 +162,11 @@ public sealed class ScriptedSipPeerLoopbackTests
         await using ScriptedSipCall outgoing = await caller.InviteAsync(Invite(callee, new PcmRecorder()), cancel.Token);
         await using ScriptedSipCall incoming = await answering;
 
-        Assert.True(outgoing.Session.CanSendDtmf);
-        await outgoing.Session.SendDtmfAsync(Digits("1234#"), TimeSpan.FromMilliseconds(100), cancel.Token);
+        Assert.True(outgoing.Pipeline.CanSendDtmf);
+        await outgoing.Pipeline.SendDtmfAsync(Digits("1234#"), TimeSpan.FromMilliseconds(100), cancel.Token);
         Assert.Equal("1234#", await incoming.ReadDigitsAsync(5, TimeSpan.FromSeconds(10)));
 
-        await incoming.Session.SendDtmfAsync(Digits("*09D"), TimeSpan.FromMilliseconds(80), cancel.Token);
+        await incoming.Pipeline.SendDtmfAsync(Digits("*09D"), TimeSpan.FromMilliseconds(80), cancel.Token);
         Assert.Equal("*09D", await outgoing.ReadDigitsAsync(4, TimeSpan.FromSeconds(10)));
     }
 
@@ -305,8 +305,8 @@ public sealed class ScriptedSipPeerLoopbackTests
         CancellationToken cancellationToken)
     {
         using var sending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task aSends = ToneAnalysis.SendToneAsync(a.Session.OutboundAudio!, 440, sending.Token);
-        Task bSends = ToneAnalysis.SendToneAsync(b.Session.OutboundAudio!, 1000, sending.Token);
+        Task aSends = ToneAnalysis.SendToneAsync(a.Pipeline.OutboundAudio!, 440, sending.Token);
+        Task bSends = ToneAnalysis.SendToneAsync(b.Pipeline.OutboundAudio!, 1000, sending.Token);
         bool bHears = await bAudio.WaitForToneAsync(440, TimeSpan.FromSeconds(10), cancellationToken);
         bool aHears = await aAudio.WaitForToneAsync(1000, TimeSpan.FromSeconds(10), cancellationToken);
         await sending.CancelAsync();

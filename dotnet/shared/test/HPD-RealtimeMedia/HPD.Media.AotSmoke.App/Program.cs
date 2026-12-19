@@ -167,10 +167,11 @@ static void SmokeSdpNegotiationAndRtpAudioMap()
     var sdpText = new ArrayBufferWriter<char>();
     Require(writer.TryWrite(negotiation.Sdp, sdpText) == SdpStatus.Success, "SDP writer failed.");
 
+    RtpAudioMediaMapSide audioSide = RtpAudioMediaMapSide.FromSdp(media.SdpMedia);
     Require(
-        SdpRtpAudioFormatMapBuilder.TryBuild(media.SdpMedia, version: 1, out RtpAudioFormatMap formatMap),
+        RtpAudioMediaMap.TryCreate(audioSide, audioSide, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, media.Mid, 1, null, out RtpAudioMediaMap? audioMap) == RtpAudioMediaMapStatus.Success,
         "SDP RTP-audio format map build failed.");
-    Require(formatMap.TryGetFormat(111, out RtpAudioFormatBinding binding), "Opus payload type was not mapped.");
+    Require(audioMap!.ReceiveFormats.TryGetFormat(111, out RtpAudioFormatBinding binding), "Opus payload type was not mapped.");
     Require(binding.EncodedFormat.Encoding == AudioEncoding.Opus, "Opus payload type mapped to the wrong encoding.");
     Require(
         binding.EncodedFormat.Parameters is not null &&
@@ -252,7 +253,7 @@ static void SmokeWebRtcSessionStateAndAudioMediaMap()
     SdpMediaSection negotiated = generation!.Answer.MediaDescriptions.Span[0].SdpMedia;
     SdpMediaSection offered = generation.Offer.MediaDescriptions.Span[0].SdpMedia;
     Require(
-        RtpAudioMediaMap.TryCreate(negotiated, offered, RtpAudioNegotiationRole.Answerer, negotiated.Direction, negotiated.Mid, generation.Generation, previous: null, out RtpAudioMediaMap? map) == RtpAudioMediaMapStatus.Success &&
+        RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(negotiated), RtpAudioMediaMapSide.FromSdp(offered), RtpAudioNegotiationRole.Answerer, negotiated.Direction, negotiated.Mid, generation.Generation, previous: null, out RtpAudioMediaMap? map) == RtpAudioMediaMapStatus.Success &&
         map is { Mid: "0", Version: 1 } &&
         map.ReceiveFormats.TryGetFormat(111, out _) &&
         map.SendFormats.TryGetFormat(111, out _),
@@ -1002,8 +1003,8 @@ static AudioPipeline StartSmokeStreamSession(WebRtcTransceiver transceiver)
 {
     WebRtcTransceiverNegotiation negotiated = transceiver.Negotiation!;
     Require(RtpAudioMediaMap.TryCreate(
-        negotiated.LocalSection,
-        negotiated.RemoteSection,
+        RtpAudioMediaMapSide.FromSdp(negotiated.LocalSection),
+        RtpAudioMediaMapSide.FromSdp(negotiated.RemoteSection),
         negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
         negotiated.Direction,
         transceiver.Mid,
@@ -1593,7 +1594,7 @@ static RtpAudioMediaMap CreateSmokeMediaMap(RtpAudioCodec codec)
     SdpMediaSection offer = SdpMediaNegotiator.CreateOffer(local, "RTP/AVP");
     Require(SdpMediaNegotiator.TryAnswer(offer, local, "RTP/AVP", SdpAnswerPolicy.Default, AudioSdpFormatRules.Default, out SdpMediaSection answer), $"The {codec.RtpMap.EncodingName} audio offer was not answered.");
     Require(
-        RtpAudioMediaMap.TryCreate(answer, offer, RtpAudioNegotiationRole.Answerer, answer.Direction, answer.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map) == RtpAudioMediaMapStatus.Success,
+        RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(answer), RtpAudioMediaMapSide.FromSdp(offer), RtpAudioNegotiationRole.Answerer, answer.Direction, answer.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map) == RtpAudioMediaMapStatus.Success,
         $"The {codec.RtpMap.EncodingName} audio media map was not created.");
     return map!;
 }

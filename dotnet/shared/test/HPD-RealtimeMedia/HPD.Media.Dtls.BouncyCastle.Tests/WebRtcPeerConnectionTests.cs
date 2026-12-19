@@ -409,7 +409,7 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
         Assert.Contains(RtpRtcpFeedback.Nack, published.Codec!.RtcpFeedback);
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
-            RtpAudioMediaMap.TryCreate(published.LocalSection, published.RemoteSection, RtpAudioNegotiationRole.Offerer, published.Direction, publish.Mid, published.Generation, null, out RtpAudioMediaMap? map));
+            RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(published.LocalSection), RtpAudioMediaMapSide.FromSdp(published.RemoteSection), RtpAudioNegotiationRole.Offerer, published.Direction, publish.Mid, published.Generation, null, out RtpAudioMediaMap? map));
         Assert.True(map!.SendFormats.TryGetFormat(111, out RtpAudioFormatBinding binding));
         Assert.True(binding.EncodedFormat.Parameters!.TryGet(EncodedAudioParameter.OpusDtx, out EncodedAudioFormatParameter dtx) && dtx.BooleanValue);
 
@@ -545,8 +545,8 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
     {
         WebRtcTransceiverNegotiation negotiated = transceiver.Negotiation!;
         Assert.Equal(RtpAudioMediaMapStatus.Success, RtpAudioMediaMap.TryCreate(
-            negotiated.LocalSection,
-            negotiated.RemoteSection,
+            RtpAudioMediaMapSide.FromSdp(negotiated.LocalSection),
+            RtpAudioMediaMapSide.FromSdp(negotiated.RemoteSection),
             negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
             negotiated.Direction,
             transceiver.Mid,

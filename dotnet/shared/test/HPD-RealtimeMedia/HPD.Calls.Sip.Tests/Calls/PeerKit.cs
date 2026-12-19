@@ -60,7 +60,7 @@ internal sealed class PeerHandler : ISipSessionDescriptionHandler, IAsyncDisposa
 
     public IReadOnlyList<string> ContentTypes => SdpOnly;
 
-    public AudioPipeline? Session => Media.Session;
+    public AudioPipeline? Pipeline => Media.Pipeline;
 
     public ValueTask<SipBody> CreateOfferAsync(SipOfferContext context, CancellationToken cancellationToken)
     {
@@ -124,7 +124,7 @@ internal sealed class PeerHandler : ISipSessionDescriptionHandler, IAsyncDisposa
         }
     }
 
-    /// <summary>Writes a tone to the running session for <paramref name="duration"/>.</summary>
+    /// <summary>Writes a tone to the running pipeline for <paramref name="duration"/>.</summary>
     public async Task SendToneAsync(double frequency, TimeSpan duration, CancellationToken cancellationToken = default)
     {
         int frames = (int)(duration.TotalMilliseconds / 20);
@@ -140,7 +140,7 @@ internal sealed class PeerHandler : ISipSessionDescriptionHandler, IAsyncDisposa
                 return;
             }
 
-            if (Media.Session?.OutboundAudio is not { } sink || sink.PreferredFormat is not { } format)
+            if (Media.Pipeline?.OutboundAudio is not { } sink || sink.PreferredFormat is not { } format)
             {
                 continue;
             }
@@ -178,7 +178,7 @@ internal sealed class PeerHandler : ISipSessionDescriptionHandler, IAsyncDisposa
 
     private async ValueTask StartOrApplyAsync(SipNegotiatedMedia media, CancellationToken cancellationToken)
     {
-        if (Media.Session is null)
+        if (Media.Pipeline is null)
         {
             if ((media.Changes & SipMediaChange.Removed) != 0)
             {

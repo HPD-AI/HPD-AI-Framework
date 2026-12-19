@@ -16,7 +16,7 @@ public sealed partial class SipCall
     /// <summary>
     /// Holds the call: a re-INVITE (an UPDATE while the dialog is early) offering <c>sendonly</c>, <c>inactive</c>, or
     /// <c>sendonly</c> with <c>c=0.0.0.0</c> (<see cref="SipCallOptions.HoldStyle"/>); <c>inactive</c> when the peer
-    /// already holds this side. While held, the application's outbound audio is not sent (the media session's idle fill keeps
+    /// already holds this side. While held, the application's outbound audio is not sent (the audio pipeline's idle fill keeps
     /// the RTP flowing for NATs and PBX timers) and the media timeout is suspended. Running playbacks
     /// (<see cref="CallAudio.PlayAsync(HPD.Audio.Primitives.IAudioSource, CancellationToken)"/>) pause as with
     /// <see cref="CallAudio.PauseAsync"/>, their unplayed audio kept, and a playback started while held waits;
@@ -121,7 +121,7 @@ public sealed partial class SipCall
 
     /// <summary>
     /// The call's <see cref="ISipSessionDescriptionHandler"/> (design section 5.1): RFC 3264 through a
-    /// <see cref="SipSdpNegotiator"/> and RTP through a <see cref="SipRtpMedia"/>, reattaching every media session to the call's
+    /// <see cref="SipSdpNegotiator"/> and RTP through a <see cref="SipRtpMedia"/>, reattaching every audio pipeline to the call's
     /// audio endpoints.
     /// </summary>
     /// <remarks>
@@ -666,7 +666,7 @@ public sealed partial class SipCall
 
         // ---- the media chain ----
 
-        /// <summary>Starts the media for its first negotiation, or applies a later one, and attaches the session to the call.</summary>
+        /// <summary>Starts the media for its first negotiation, or applies a later one, and attaches the pipeline to the call.</summary>
         private async Task StartOrApplyAsync(SipRtpMedia? target, SipNegotiatedMedia negotiated, CancellationToken cancellationToken)
         {
             if (target is null || !ReferenceEquals(target, Volatile.Read(ref media)))
@@ -676,7 +676,7 @@ public sealed partial class SipCall
             }
 
             AudioPipeline running;
-            if (target.Session is null)
+            if (target.Pipeline is null)
             {
                 if ((negotiated.Changes & SipMediaChange.Removed) != 0)
                 {
@@ -687,13 +687,13 @@ public sealed partial class SipCall
             }
             else
             {
-                // A replacement session (new keys, codec, path, rtcp-mux) keeps the call's endpoints (finding 10).
+                // A replacement transport and pipeline (new keys, codec, path, rtcp-mux) keeps the call's endpoints (finding 10).
                 running = await target.ApplyAsync(negotiated, cancellationToken).ConfigureAwait(false);
             }
 
             if (ReferenceEquals(target, Volatile.Read(ref media)))
             {
-                call.AttachSession(running, target.Transport!);
+                call.AttachMedia(running, target.Transport!);
             }
         }
 

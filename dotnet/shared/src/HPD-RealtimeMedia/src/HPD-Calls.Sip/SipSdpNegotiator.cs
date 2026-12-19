@@ -295,10 +295,8 @@ public sealed class SipSdpNegotiator
             }
 
             if (RtpAudioMediaMap.TryCreate(
-                    offer.Audio,
-                    ReadOnlySpan<SdpAttribute>.Empty,
-                    remote,
-                    description.Attributes.Span,
+                    RtpAudioMediaMapSide.FromSdp(offer.Audio),
+                    RtpAudioMediaMapSide.FromSdp(remote, description.Attributes.Span),
                     RtpAudioNegotiationRole.Offerer,
                     localDirection,
                     mid: remote.Mid,
@@ -624,10 +622,8 @@ public sealed class SipSdpNegotiator
         };
 
         if (RtpAudioMediaMap.TryCreate(
-                answer,
-                ReadOnlySpan<SdpAttribute>.Empty,
-                offered,
-                description.Attributes.Span,
+                RtpAudioMediaMapSide.FromSdp(answer),
+                RtpAudioMediaMapSide.FromSdp(offered, description.Attributes.Span),
                 RtpAudioNegotiationRole.Answerer,
                 direction,
                 answer.Mid,

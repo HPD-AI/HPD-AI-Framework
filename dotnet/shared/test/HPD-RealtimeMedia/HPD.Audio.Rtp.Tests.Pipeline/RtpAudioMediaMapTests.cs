@@ -70,15 +70,16 @@ public sealed class RtpAudioMediaMapTests
     }
 
     [Fact]
-    public void TryCreate_ExtMapChangeIncrementsVersion()
+    public void TryCreate_ExtMapChangeKeepsTheVersion()
     {
         var state = CreateState();
         RtpAudioMediaMap first = CreateMap(AnswerRemoteOffer(state, RemoteOffer(extMapId: 1)), previous: null);
 
         RtpAudioMediaMap second = CreateMap(AnswerRemoteOffer(state, RemoteOffer(extMapId: 4)), first);
 
-        Assert.Equal(2UL, second.Version);
-        Assert.Equal(4, Assert.Single(second.ExtMaps.ToArray()).Id);
+        // Header extensions are the transport's state (RtpTransportParameters.HeaderExtensions), not the map's.
+        Assert.Equal(1UL, second.Version);
+        Assert.Same(first.ReceiveFormats, second.ReceiveFormats);
     }
 
     [Fact]
@@ -131,7 +132,7 @@ a=inactive
         SdpMediaSection video = audio.SdpMedia with { Kind = SdpMediaKind.Video };
         Assert.Equal(
             RtpAudioMediaMapStatus.AudioMediaNotFound,
-            RtpAudioMediaMap.TryCreate(video, audio.SdpMedia, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, audio.Mid, generation.Generation, previous: null, out RtpAudioMediaMap? map));
+            RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(video), RtpAudioMediaMapSide.FromSdp(audio.SdpMedia), RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, audio.Mid, generation.Generation, previous: null, out RtpAudioMediaMap? map));
         Assert.Null(map);
     }
 
@@ -146,8 +147,8 @@ a=inactive
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
             RtpAudioMediaMap.TryCreate(
-                answerer ? audio.SdpMedia : offered,
-                answerer ? offered : audio.SdpMedia,
+                RtpAudioMediaMapSide.FromSdp(answerer ? audio.SdpMedia : offered),
+                RtpAudioMediaMapSide.FromSdp(answerer ? offered : audio.SdpMedia),
                 answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
                 localDirection,
                 audio.Mid,

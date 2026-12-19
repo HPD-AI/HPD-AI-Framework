@@ -517,8 +517,8 @@ public sealed class WebRtcCall : RtpCall
     {
         if (transceiver?.Negotiation is not { } negotiated ||
             RtpAudioMediaMap.TryCreate(
-                negotiated.LocalSection,
-                negotiated.RemoteSection,
+                RtpAudioMediaMapSide.FromSdp(negotiated.LocalSection),
+                RtpAudioMediaMapSide.FromSdp(negotiated.RemoteSection),
                 negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
                 negotiated.Direction,
                 transceiver.Mid,

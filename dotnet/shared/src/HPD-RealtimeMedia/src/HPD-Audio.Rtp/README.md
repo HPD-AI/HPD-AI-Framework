@@ -29,8 +29,9 @@ forward error correction or concealing them; it is off by default. `AudioPipelin
 sends outbound frames written ahead of real time one frame duration apart, with backpressure, talkspurt markers, and an
 `IClearableAudioSink` that drops the queue; it is off by default on a pipeline and on by default for calls.
 
-`RtpAudioMediaMap` is built from both SDP sections: inbound audio is decoded with the local section's payload types plus the
-remote's numbers for the same codecs, outbound audio is sent with the remote's. `CreateTransportParameters` turns it into what
+`RtpAudioMediaMap` is built from the codecs both sides list (`RtpAudioMediaMapSide`: `RtpCodecParameters` and the packet times;
+`RtpAudioMediaMapSide.FromSdp` reads them from an SDP media section): inbound audio is decoded with the local side's payload
+types plus the remote's numbers for the same codecs, outbound audio is sent with the remote's. `CreateTransportParameters` turns it into what
 `RtpTransport.Apply` takes. Inbound packets reach the pipeline authenticated and classified by the transport; the pipeline
 routes them by payload type: RFC 4733 telephone events go to `AudioPipelineOptions.TelephoneEventReceived`, RFC 3389 comfort
 noise fills transmission gaps, and a codec switch on one SSRC swaps decoders, without interrupting the audio stream.

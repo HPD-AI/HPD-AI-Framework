@@ -68,8 +68,8 @@ internal sealed class SipStackMediaHandler : ISipSessionDescriptionHandler, IAsy
 
     public SipSdpNegotiator Negotiator { get; }
 
-    /// <summary>Gets the running RTP session.</summary>
-    public AudioPipeline Session => Media.Session ?? throw new InvalidOperationException("The media is not started.");
+    /// <summary>Gets the running audio pipeline.</summary>
+    public AudioPipeline Pipeline => Media.Pipeline ?? throw new InvalidOperationException("The media is not started.");
 
     /// <summary>Gets the media of the last completed exchange (or the provisional answer before it).</summary>
     public SipNegotiatedMedia? Current => Volatile.Read(ref current);
@@ -226,7 +226,7 @@ internal sealed class SipStackMediaHandler : ISipSessionDescriptionHandler, IAsy
 
     private async ValueTask StartOrApplyAsync(SipNegotiatedMedia media, CancellationToken cancellationToken)
     {
-        if (Media.Session is null)
+        if (Media.Pipeline is null)
         {
             if ((media.Changes & SipMediaChange.Removed) != 0)
             {
