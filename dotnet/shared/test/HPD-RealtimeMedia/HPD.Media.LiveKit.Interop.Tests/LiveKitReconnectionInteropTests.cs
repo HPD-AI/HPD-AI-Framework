@@ -302,7 +302,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
             await user.Call.WaitForConnectedAsync().WaitAsync(Timeout);
             await user.FollowEchoTrackAsync();
             await participant.Room.WaitForMediaConnectedAsync().WaitAsync(Timeout);
-            LiveKitLocalAudioTrack mic = await participant.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = identity + "-mic", Name = identity });
+            LiveKitLocalTrack mic = await participant.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = identity + "-mic", Name = identity });
             user.speaks = InteropAudio.StartPipeline(mic.Transceiver, null);
             using var timeout = new CancellationTokenSource(Timeout);
             while (!user.Call.Room.RemoteTracksOf(identity).Any())
@@ -317,7 +317,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         public async Task FollowEchoTrackAsync()
         {
             string name = "hpd:" + Participant.Identity;
-            LiveKitRemoteAudioTrack track = (await Participant.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(
+            LiveKitRemoteTrack track = (await Participant.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(
                 e => e.Track.Info.Name == name && e.Track.TrackSid != echoTrackSid, Timeout)).Track;
             echoTrackSid = track.TrackSid;
             if (hears is not null)

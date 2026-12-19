@@ -510,7 +510,7 @@ internal sealed partial class LiveKitRoomEngine
         if (track.Mapped is { } mapped)
         {
             LiveKitLog.RemoteTrackUnmapped(logger, trackSid, track.Identity, mapped.Mid, reason);
-            Emit(new LiveKitRemoteAudioTrackUnsubscribedEvent(mapped, reason));
+            Emit(new LiveKitRemoteTrackUnsubscribedEvent(mapped, reason));
             track.Mapped = null;
             PublishRemoteTracks();
         }

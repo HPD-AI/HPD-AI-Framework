@@ -22,7 +22,7 @@ public sealed class SdpGoldenTests
         SessionDescription first = await harness.NextOfferAsync();
         string firstAnswer = await harness.AnswerAsync(first);
 
-        Task<LiveKitLocalAudioTrack> publishing = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "call-1", Name = "hpd:bob", Dtx = false });
+        Task<LiveKitLocalTrack> publishing = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "call-1", Name = "hpd:bob", Dtx = false });
         await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack);
         SessionDescription publish = await harness.NextOfferAsync();
         string publishAnswer = await harness.AnswerAsync(publish);

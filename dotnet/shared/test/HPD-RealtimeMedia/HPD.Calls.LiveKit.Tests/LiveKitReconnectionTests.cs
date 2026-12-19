@@ -25,7 +25,7 @@ public sealed class LiveKitReconnectionTests
         ScriptedSfu sfu = await harness.JoinAsync(FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_bob"))));
         LiveKitCall bob = await harness.CallAsync("bob");
         await bob.WaitForConnectedAsync().WaitAsync(CallsHarness.Timeout);
-        LiveKitLocalAudioTrack track = bob.PublishedTrack!;
+        LiveKitLocalTrack track = bob.PublishedTrack!;
         string mid = track.Mid;
 
         sfu.Session.Abort();
@@ -60,7 +60,7 @@ public sealed class LiveKitReconnectionTests
         ScriptedSfu sfu = await harness.JoinAsync(FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_bob"))));
         LiveKitCall bob = await harness.CallAsync("bob");
         await bob.WaitForConnectedAsync().WaitAsync(CallsHarness.Timeout);
-        LiveKitLocalAudioTrack track = bob.PublishedTrack!;
+        LiveKitLocalTrack track = bob.PublishedTrack!;
         var cleared = new ConcurrentQueue<AudioPlaybackClear>();
         using var stopReading = new CancellationTokenSource();
         Task reading = Task.Run(async () =>

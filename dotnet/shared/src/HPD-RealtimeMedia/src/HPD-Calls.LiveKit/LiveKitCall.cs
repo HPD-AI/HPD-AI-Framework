@@ -83,7 +83,7 @@ public sealed class LiveKitCall : RtpCall
     private Task setup = Task.CompletedTask;
     private Task worker = Task.CompletedTask;
     private volatile LiveKitParticipant participant;
-    private volatile LiveKitLocalAudioTrack? publishedTrack;
+    private volatile LiveKitLocalTrack? publishedTrack;
     private volatile bool speaking;
     private volatile bool recovering;
     private volatile bool mediaUp = true;
@@ -124,7 +124,7 @@ public sealed class LiveKitCall : RtpCall
 
     // ---- worker state: touched only by the input worker ----
     private AudioPipeline? inbound;
-    private LiveKitRemoteAudioTrack? inboundTrack;
+    private LiveKitRemoteTrack? inboundTrack;
     private long receivedBefore;
     private long droppedBefore;
     private long lostBefore;
@@ -532,7 +532,7 @@ public sealed class LiveKitCall : RtpCall
     internal TimeSpan OutboundAudioDropped => TimeSpan.FromTicks(Interlocked.Read(ref droppedOutboundTicks) + (Volatile.Read(ref gap)?.Dropped.Ticks ?? 0));
 
     /// <summary>Gets the call's published track, or null before the server published it.</summary>
-    internal LiveKitLocalAudioTrack? PublishedTrack => publishedTrack;
+    internal LiveKitLocalTrack? PublishedTrack => publishedTrack;
 
     /// <summary>Gets the log scope of the call's lines.</summary>
     internal LiveKitCallScope LogScope { get; }
@@ -553,9 +553,9 @@ public sealed class LiveKitCall : RtpCall
 
     // ---- from the room's loop: never block ----
 
-    internal void OnTrackSubscribed(LiveKitRemoteAudioTrack track) => Post(new TrackSubscribedInput(track));
+    internal void OnTrackSubscribed(LiveKitRemoteTrack track) => Post(new TrackSubscribedInput(track));
 
-    internal void OnTrackUnsubscribed(LiveKitRemoteAudioTrack track, LiveKitTrackEndReason reason) => Post(new TrackUnsubscribedInput(track, reason));
+    internal void OnTrackUnsubscribed(LiveKitRemoteTrack track, LiveKitTrackEndReason reason) => Post(new TrackUnsubscribedInput(track, reason));
 
     internal void OnParticipantChanged(LiveKitParticipant changed)
     {
@@ -606,7 +606,7 @@ public sealed class LiveKitCall : RtpCall
     }
 
     /// <summary>The room rejoined and published the call's track again on a new m-line: sending moves to it.</summary>
-    internal void OnTrackRepublished(LiveKitLocalAudioTrack track) => Post(new TrackRepublishedInput(track));
+    internal void OnTrackRepublished(LiveKitLocalTrack track) => Post(new TrackRepublishedInput(track));
 
     /// <summary>
     /// The room recovered its session. The call is connected again on its worker, after the inputs posted before this one:
@@ -845,7 +845,7 @@ public sealed class LiveKitCall : RtpCall
         LiveKitParticipant who = participant;
         try
         {
-            LiveKitLocalAudioTrack track;
+            LiveKitLocalTrack track;
             using (Activity? activity = StartPublishActivity())
             {
                 track = await room.Membership.PublishAudioTrackAsync(new LiveKitAudioTrackOptions
@@ -920,7 +920,7 @@ public sealed class LiveKitCall : RtpCall
     /// Starts sending on the track's current m-line and connects the call: the first time from the setup, or after a rejoin
     /// published the track again before the setup could send (caller holds the gate).
     /// </summary>
-    private async Task StartSendingOnAsync(LiveKitLocalAudioTrack track, CancellationToken cancellationToken)
+    private async Task StartSendingOnAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
     {
         WebRtcTransceiver transceiver = track.Transceiver;
         AudioPipeline sending = StartSending(transceiver);
@@ -1054,7 +1054,7 @@ public sealed class LiveKitCall : RtpCall
         }
     }
 
-    private async Task OnTrackRepublishedAsync(LiveKitLocalAudioTrack track, CancellationToken cancellationToken)
+    private async Task OnTrackRepublishedAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
     {
         await outboundGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -1151,7 +1151,7 @@ public sealed class LiveKitCall : RtpCall
     }
 
     /// <summary>Starts receiving the participant's microphone track, unless one is already received (the first one is used).</summary>
-    private async Task AttachAsync(LiveKitRemoteAudioTrack track, CancellationToken cancellationToken)
+    private async Task AttachAsync(LiveKitRemoteTrack track, CancellationToken cancellationToken)
     {
         if (inboundTrack is not null || track.Info.Source != LiveKitTrackSource.Microphone || track.Transceiver.IsStopped)
         {
@@ -1192,7 +1192,7 @@ public sealed class LiveKitCall : RtpCall
     }
 
     /// <summary>Stops receiving a track that stopped arriving, and receives another microphone track of the participant if one arrives.</summary>
-    private async Task DetachAsync(LiveKitRemoteAudioTrack track, LiveKitTrackEndReason reason, CancellationToken cancellationToken)
+    private async Task DetachAsync(LiveKitRemoteTrack track, LiveKitTrackEndReason reason, CancellationToken cancellationToken)
     {
         if (inboundTrack is not { } current ||
             !string.Equals(current.TrackSid, track.TrackSid, StringComparison.Ordinal) ||
@@ -1203,7 +1203,7 @@ public sealed class LiveKitCall : RtpCall
 
         LiveKitAudioLog.CallAudioStopped(logger, Id, track.TrackSid, reason);
         await StopInboundAsync().ConfigureAwait(false);
-        foreach (LiveKitRemoteAudioTrack other in room.RemoteTracksOf(participant.Identity))
+        foreach (LiveKitRemoteTrack other in room.RemoteTracksOf(participant.Identity))
         {
             if (!string.Equals(other.TrackSid, track.TrackSid, StringComparison.Ordinal) || !string.Equals(other.Mid, track.Mid, StringComparison.Ordinal))
             {
@@ -1274,15 +1274,15 @@ public sealed class LiveKitCall : RtpCall
 
     private abstract record CallInput;
 
-    private sealed record TrackSubscribedInput(LiveKitRemoteAudioTrack Track) : CallInput;
+    private sealed record TrackSubscribedInput(LiveKitRemoteTrack Track) : CallInput;
 
-    private sealed record TrackUnsubscribedInput(LiveKitRemoteAudioTrack Track, LiveKitTrackEndReason Reason) : CallInput;
+    private sealed record TrackUnsubscribedInput(LiveKitRemoteTrack Track, LiveKitTrackEndReason Reason) : CallInput;
 
     private sealed record ParticipantChangedInput(LiveKitParticipant Participant) : CallInput;
 
     private sealed record MediaChangedInput(bool Up) : CallInput;
 
-    private sealed record TrackRepublishedInput(LiveKitLocalAudioTrack Track) : CallInput;
+    private sealed record TrackRepublishedInput(LiveKitLocalTrack Track) : CallInput;
 
     private sealed record RecoveredInput : CallInput;
 }

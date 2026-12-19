@@ -164,7 +164,7 @@ public enum LiveKitTrackEndReason
     Rejoined = 6,
 
     /// <summary>
-    /// The server sends the track on the same m-line with a new SSRC. A <see cref="LiveKitRemoteAudioTrackSubscribedEvent"/>
+    /// The server sends the track on the same m-line with a new SSRC. A <see cref="LiveKitRemoteTrackSubscribedEvent"/>
     /// for the same track follows at once, so a receiver bound to the old SSRC starts afresh. Sequence numbers and timestamps
     /// that start over on the same SSRC (as after a resume) are not a restart of the track: a receiver's jitter buffer and
     /// reception statistics resynchronize to them (RFC 3550 appendix A.1).
@@ -205,14 +205,14 @@ public sealed record LiveKitParticipantLeftEvent(LiveKitParticipantInfo Particip
 /// <param name="Participant">The new info.</param>
 public sealed record LiveKitLocalParticipantUpdatedEvent(LiveKitParticipantInfo Participant) : LiveKitRoomEvent;
 
-/// <summary>A remote audio track arrives: its packets come out of <see cref="LiveKitRemoteAudioTrack.Receiver"/>.</summary>
+/// <summary>A remote audio track arrives: its packets come out of <see cref="LiveKitRemoteTrack.Receiver"/>.</summary>
 /// <param name="Track">The track and the stream it arrives on.</param>
-public sealed record LiveKitRemoteAudioTrackSubscribedEvent(LiveKitRemoteAudioTrack Track) : LiveKitRoomEvent;
+public sealed record LiveKitRemoteTrackSubscribedEvent(LiveKitRemoteTrack Track) : LiveKitRoomEvent;
 
 /// <summary>A remote audio track stopped arriving on its m-line.</summary>
 /// <param name="Track">The track as it was.</param>
 /// <param name="Reason">Why.</param>
-public sealed record LiveKitRemoteAudioTrackUnsubscribedEvent(LiveKitRemoteAudioTrack Track, LiveKitTrackEndReason Reason) : LiveKitRoomEvent;
+public sealed record LiveKitRemoteTrackUnsubscribedEvent(LiveKitRemoteTrack Track, LiveKitTrackEndReason Reason) : LiveKitRoomEvent;
 
 /// <summary>A remote track is not subscribed because this client cannot take it.</summary>
 /// <param name="ParticipantIdentity">The publisher's identity.</param>
@@ -236,21 +236,21 @@ public sealed record LiveKitSubscriptionPermissionChangedEvent(string Participan
 /// <summary>The server muted or unmuted one of this side's tracks.</summary>
 /// <param name="Track">The track.</param>
 /// <param name="Muted">Whether it is muted now.</param>
-public sealed record LiveKitLocalTrackMutedEvent(LiveKitLocalAudioTrack Track, bool Muted) : LiveKitRoomEvent;
+public sealed record LiveKitLocalTrackMutedEvent(LiveKitLocalTrack Track, bool Muted) : LiveKitRoomEvent;
 
 /// <summary>
 /// One of this side's tracks was published again after a full rejoin: same client track id, a new track id
-/// (<see cref="LiveKitLocalAudioTrack.Sid"/>) and a new send-only m-line on the new peer connection, whose
-/// <see cref="LiveKitLocalAudioTrack.Sender"/> an audio pipeline sends on from now on. Raised once the new m-line is negotiated
+/// (<see cref="LiveKitLocalTrack.Sid"/>) and a new send-only m-line on the new peer connection, whose
+/// <see cref="LiveKitLocalTrack.Sender"/> an audio pipeline sends on from now on. Raised once the new m-line is negotiated
 /// and the new peer connection is connected, before the <see cref="LiveKitReconnectedEvent"/>.
 /// </summary>
 /// <param name="Track">The track, with its new transceiver.</param>
 /// <param name="PreviousSid">The track id it had before the rejoin.</param>
-public sealed record LiveKitLocalTrackRepublishedEvent(LiveKitLocalAudioTrack Track, string PreviousSid) : LiveKitRoomEvent;
+public sealed record LiveKitLocalTrackRepublishedEvent(LiveKitLocalTrack Track, string PreviousSid) : LiveKitRoomEvent;
 
 /// <summary>The server unpublished one of this side's tracks (for example through the server API).</summary>
 /// <param name="Track">The track; its transceiver is stopped.</param>
-public sealed record LiveKitLocalTrackUnpublishedEvent(LiveKitLocalAudioTrack Track) : LiveKitRoomEvent;
+public sealed record LiveKitLocalTrackUnpublishedEvent(LiveKitLocalTrack Track) : LiveKitRoomEvent;
 
 /// <summary>The active speakers changed (deltas: inactive entries leave the set).</summary>
 /// <param name="Speakers">The changed speakers.</param>

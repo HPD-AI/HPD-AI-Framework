@@ -310,9 +310,9 @@ public sealed class LiveKitEndingTests
 
         public LiveKitParticipantInfo LocalParticipant => inner.LocalParticipant;
 
-        public IReadOnlyList<LiveKitRemoteAudioTrack> RemoteAudioTracks => inner.RemoteAudioTracks;
+        public IReadOnlyList<LiveKitRemoteTrack> RemoteTracks => inner.RemoteTracks;
 
-        public IReadOnlyList<LiveKitLocalAudioTrack> PublishedTracks => inner.PublishedTracks;
+        public IReadOnlyList<LiveKitLocalTrack> PublishedTracks => inner.PublishedTracks;
 
         public LiveKitRoomDisconnect? Disconnect => inner.Disconnect;
 
@@ -349,9 +349,9 @@ public sealed class LiveKitEndingTests
 
         public Task WaitForMediaConnectedAsync(CancellationToken cancellationToken) => inner.WaitForMediaConnectedAsync(cancellationToken);
 
-        public Task<LiveKitLocalAudioTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken) => inner.PublishAudioTrackAsync(options, cancellationToken);
+        public Task<LiveKitLocalTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken) => inner.PublishAudioTrackAsync(options, cancellationToken);
 
-        public Task UnpublishTrackAsync(LiveKitLocalAudioTrack track, CancellationToken cancellationToken) => inner.UnpublishTrackAsync(track, cancellationToken);
+        public Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken) => inner.UnpublishTrackAsync(track, cancellationToken);
 
         public Task SetSubscriptionPermissionsAsync(LiveKitSubscriptionPermissions? permissions, CancellationToken cancellationToken) => inner.SetSubscriptionPermissionsAsync(permissions, cancellationToken);
 
