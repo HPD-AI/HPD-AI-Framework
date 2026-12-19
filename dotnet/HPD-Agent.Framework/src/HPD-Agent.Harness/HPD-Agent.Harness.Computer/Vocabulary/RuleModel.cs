@@ -244,3 +244,44 @@ public sealed record NativeEventSource(EventKind Kind, AccessibilityPlatform Pla
 /// <param name="Steps">Actions tried in order, each verified as "on" flipping.</param>
 /// <param name="RadioSteps">The steps for a radio button; null = refused (a radio button is never unchecked on its own).</param>
 public sealed record CompositeRule(AccessibleAction Action, bool WantOn, IReadOnlyList<AccessibleAction> Steps, IReadOnlyList<AccessibleAction>? RadioSteps);
+
+/// <summary>What a table operation returns.</summary>
+public enum TableResult
+{
+    /// <summary>One cell's text.</summary>
+    Text,
+
+    /// <summary>One text per item (headers).</summary>
+    Texts,
+
+    /// <summary>Row numbers, 0-based.</summary>
+    Indexes,
+}
+
+/// <summary>A table axis a step iterates or indexes by.</summary>
+public enum TableAxis
+{
+    Row,
+    Column,
+}
+
+/// <summary>The kind of native member a table step reads.</summary>
+public enum TableMemberKind
+{
+    /// <summary>A UIA pattern method or an AT-SPI interface method (<see cref="TableRoute.Owner"/> names the pattern or interface).</summary>
+    Call,
+
+    /// <summary>An AX attribute.</summary>
+    Attribute,
+
+    /// <summary>An AX parameterized attribute, given the operation's arguments.</summary>
+    ParameterizedAttribute,
+}
+
+/// <summary>
+/// One generated way to run a table operation on one OS; a backend tries an operation's steps in order and the
+/// first that answers wins. <see cref="Per"/>: call once for each row or column. <see cref="At"/>: take that item
+/// of the returned array. <see cref="Then"/>: read this member on each item (<see cref="ThenAt"/>: take that item of it).
+/// </summary>
+public sealed record TableRoute(TableOperation Operation, AccessibilityPlatform Platform, TableMemberKind Kind, string? Owner, string Member,
+    TableAxis? Per, TableAxis? At, string? Then, TableAxis? ThenAt, bool Unproven);

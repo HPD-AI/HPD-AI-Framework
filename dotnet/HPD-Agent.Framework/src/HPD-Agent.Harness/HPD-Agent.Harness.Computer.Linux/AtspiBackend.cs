@@ -139,7 +139,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     {
         "Accessible.Name", "Accessible.Description", "Accessible.AccessibleId", "Accessible.HelpText", "Accessible.GetAttributes",
         "Text.GetText", "Value.CurrentValue", "Value.MinimumValue", "Value.MaximumValue", "Component.GetExtents",
-        "Table.NRows", "Table.NColumns", "Hyperlink.GetURI", "bus_process_id",
+        "Table.NRows", "Table.NColumns", "Hyperlink.GetURI", "bus_process_id", "table_row_of_child", "table_column_of_child",
     };
 
     public async ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken cancellationToken = default)
@@ -184,6 +184,8 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 case "Table.NRows": return (await AtspiCall.Run(new Table(_a11y, f.Bus, f.Path).GetNRowsAsync, d, ct).ConfigureAwait(false)).Map(n => PropertyFormat.Integer(n));
                 case "Table.NColumns": return (await AtspiCall.Run(new Table(_a11y, f.Bus, f.Path).GetNColumnsAsync, d, ct).ConfigureAwait(false)).Map(n => PropertyFormat.Integer(n));
                 case "Hyperlink.GetURI": return await AtspiCall.Run(() => new Hyperlink(_a11y, f.Bus, f.Path).GetURIAsync(0), d, ct).ConfigureAwait(false);
+                case "table_row_of_child": return await TablePositionAsync(f, row: true, d, ct).ConfigureAwait(false);
+                case "table_column_of_child": return await TablePositionAsync(f, row: false, d, ct).ConfigureAwait(false);
                 case "bus_process_id": return (await AtspiCall.Run(() => _daemon.GetConnectionUnixProcessIDAsync(f.Bus), d, ct).ConfigureAwait(false)).Map(pid => PropertyFormat.Integer(pid));
                 default: return Evidence<string>.Unknown($"{source.Members[0]} not handled");
             }

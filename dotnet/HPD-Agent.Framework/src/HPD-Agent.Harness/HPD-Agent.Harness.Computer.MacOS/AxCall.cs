@@ -143,6 +143,49 @@ internal static class AxCall
         return CF.CFGetTypeID(r.Ptr) == AX.AXValueGetTypeID() && AX.AXValueGetValue(r.Ptr, AXValueType.CGPoint, &p) != 0 ? Evidence<CGPoint>.Known(p) : Evidence<CGPoint>.Unknown("not a point");
     }
 
+    public static unsafe Evidence<CFRange> Range(nint element, string attribute)
+    {
+        var v = Copy(element, attribute);
+        if (!v.IsKnown) return v.IsAbsent ? Evidence<CFRange>.Absent(v.Reason) : Evidence<CFRange>.Unknown(v.Reason);
+        using var r = v.Value!;
+        CFRange range;
+        return CF.CFGetTypeID(r.Ptr) == AX.AXValueGetTypeID() && AX.AXValueGetValue(r.Ptr, AXValueType.CFRange, &range) != 0 ? Evidence<CFRange>.Known(range) : Evidence<CFRange>.Unknown("not a range");
+    }
+
+    /// <summary>An array attribute's items, retained; a missing attribute is an empty list only when <paramref name="missingIsEmpty"/>.</summary>
+    public static Evidence<List<CFRef>> Items(nint element, string attribute, bool missingIsEmpty = false)
+    {
+        var v = Copy(element, attribute);
+        if (!v.IsKnown) return v.IsAbsent && missingIsEmpty ? Evidence<List<CFRef>>.Known([]) : v.IsAbsent ? Evidence<List<CFRef>>.Absent(v.Reason) : Evidence<List<CFRef>>.Unknown(v.Reason);
+        using var arr = v.Value!;
+        if (CF.CFGetTypeID(arr.Ptr) != CF.CFArrayGetTypeID()) return Evidence<List<CFRef>>.Unknown($"{attribute} is not an array");
+        var list = new List<CFRef>();
+        var n = CF.CFArrayGetCount(arr.Ptr);
+        for (nint i = 0; i < n; i++) list.Add(CFRef.Retain(CF.CFArrayGetValueAtIndex(arr.Ptr, i)));
+        return Evidence<List<CFRef>>.Known(list);
+    }
+
+    /// <summary>Copies a parameterized attribute whose parameter is an array of integers (AXCellForColumnAndRow: [column, row]).</summary>
+    public static unsafe Evidence<CFRef> CopyParameterized(nint element, string attribute, params long[] parameter)
+    {
+        var numbers = new nint[parameter.Length];
+        try
+        {
+            for (var i = 0; i < parameter.Length; i++) numbers[i] = CF.CreateNumber(parameter[i]);
+            nint array;
+            fixed (nint* p = numbers) array = CF.CFArrayCreate(0, p, numbers.Length, CF.TypeArrayCallBacks);
+            using var arr = CFRef.Own(array);
+            nint value;
+            var e = AX.AXUIElementCopyParameterizedAttributeValue(element, CF.Str(attribute), arr.Ptr, &value);
+            if (e != AXError.Success) return Classify<CFRef>(e);
+            return value == 0 ? Evidence<CFRef>.Absent("no value") : Evidence<CFRef>.Known(CFRef.Own(value));
+        }
+        finally
+        {
+            foreach (var n in numbers) if (n != 0) CF.CFRelease(n);
+        }
+    }
+
     public static unsafe Evidence<CGSize> Size(nint element, string attribute)
     {
         var v = Copy(element, attribute);

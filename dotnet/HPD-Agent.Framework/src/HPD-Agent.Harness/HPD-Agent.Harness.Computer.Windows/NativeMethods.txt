@@ -48,3 +48,7 @@ SetWindowPos
 SET_WINDOW_POS_FLAGS
 IUIAutomationTransformPattern
 WindowVisualState
+IUIAutomationGridPattern
+IUIAutomationTablePattern
+IUIAutomationSelectionPattern
+IUIAutomationElementArray

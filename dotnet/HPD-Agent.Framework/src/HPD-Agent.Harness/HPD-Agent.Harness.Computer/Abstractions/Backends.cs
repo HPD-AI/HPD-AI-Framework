@@ -144,7 +144,17 @@ public interface IAccessibilityBackend : IAsyncDisposable
 
     /// <summary>Reads canonical properties of a resolved element through the generated sources (<see cref="PropertyResolver"/>).</summary>
     ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads a table without walking it, through the generated steps (<see cref="TableReader"/>): one cell's text,
+    /// the header texts, or the selected row numbers (<see cref="TableOperationInfo.Returns"/>).
+    /// <paramref name="cell"/> is read only by operations that take a cell.
+    /// </summary>
+    ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken cancellationToken = default);
 }
+
+/// <summary>A 0-based cell address.</summary>
+public readonly record struct TableCellAddress(int Row, int Column);
 
 // ---------------------------------------------------------------- physical input
 

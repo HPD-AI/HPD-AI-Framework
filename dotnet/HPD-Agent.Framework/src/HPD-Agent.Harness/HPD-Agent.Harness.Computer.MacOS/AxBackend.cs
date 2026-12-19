@@ -438,7 +438,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
 
     /// <summary>Property source kinds this backend reads; a unit test checks the generated sources against it.</summary>
     internal static bool Handles(PropertySource s) =>
-        s.Kind == PropertySourceKind.Attribute || (s.Kind == PropertySourceKind.Function && s.Members[0] == "AXUIElementGetPid");
+        (s.Kind == PropertySourceKind.Attribute && s.Decode is null or "range_location") || (s.Kind == PropertySourceKind.Function && s.Members[0] == "AXUIElementGetPid");
 
     private static ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(AxNodeFacts f, IEnumerable<Property> properties, Deadline deadline, CancellationToken ct) =>
         PropertyResolver.ResolveAllAsync(AccessibilityPlatform.Ax, properties, f, f.Secure, source => new ValueTask<Evidence<string>>(
@@ -463,6 +463,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             return lo && hi ? Evidence<string>.Known(PropertyFormat.Range(a, b)) : Evidence<string>.Unknown("range unreadable");
         }
         var member = source.Members[0];
+        if (source.Decode == "range_location") return AxCall.Range(el, member).Map(r => PropertyFormat.Integer(r.Location));
         return f.Values.TryGetValue(member, out var cached) ? cached : AxCall.CopyText(el, member);
     }
 

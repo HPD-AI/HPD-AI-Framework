@@ -667,7 +667,9 @@ properties:
   #   key:      object-attribute key (Accessible.GetAttributes)
   #   gate:     { pattern: P } | { interface: I }: read only when the element has it
   #   decode:   heading_level (HeadingLevelN -> N, HeadingLevel_None -> absent)
-  #   computed: bus_process_id (pid of the app's bus name)   function: AX C function
+  #             range_location (an AX CFRange; the property is its location)
+  #   computed: bus_process_id (pid of the app's bus name), table_row_of_child /
+  #             table_column_of_child (the parent Table's Get{Row,Column}AtIndex(IndexInParent))   function: AX C function
   #   count:    the attribute is an array; the property is its length
   # type: text | number | integer | rect (x,y,w,h) | range (min..max) | url
   # secure: never_read = never read for an element with state secure.
@@ -732,6 +734,16 @@ properties:
     uia:   []
     atspi: [{ method: Hyperlink.GetURI, gate: { interface: Hyperlink } }]
     ax:    [{ attribute: AXURL }]
+  row_index:
+    type: integer
+    uia:   [{ property: GridItemRow, gate: { pattern: GridItem } }]
+    atspi: [{ computed: table_row_of_child, note: "Table.GetRowAtIndex(IndexInParent) on the parent table" }]
+    ax:    [{ attribute: AXRowIndexRange, decode: range_location }]
+  column_index:
+    type: integer
+    uia:   [{ property: GridItemColumn, gate: { pattern: GridItem } }]
+    atspi: [{ computed: table_column_of_child, note: "Table.GetColumnAtIndex(IndexInParent) on the parent table" }]
+    ax:    [{ attribute: AXColumnIndexRange, decode: range_location }]
   process_id:
     type: integer
     uia:   [{ property: ProcessId }]
@@ -1030,35 +1042,38 @@ tables:
     - "Never enumerate a container that manages its descendants (see virtualization). Address cells by row/column."
     - "Spreadsheet cells are named by A1 address; the tree shows `cell \"A1\" = value` (HCU)."
     - "Some spreadsheets expose neither Grid nor Table (LibreOffice through IAccessible2 on Windows). Reach visible cells by hit-testing the viewport, one probe per cell, bounded (HCU UiaSpreadsheetGrid.cs)."
-  properties:
-    row_count:     { uia: { uia_pattern: Grid, uia_property: GridRowCount },    atspi: { atspi: Table.NRows },    ax: { ax_attr: [AXRowCount, AXRows] } }
-    column_count:  { uia: { uia_pattern: Grid, uia_property: GridColumnCount }, atspi: { atspi: Table.NColumns }, ax: { ax_attr: [AXColumnCount, AXColumns] } }
-    row_index:     { uia: { uia_pattern: GridItem, uia_property: GridItemRow },    atspi: { atspi: TableCell.Position }, ax: { ax_attr: AXRowIndexRange } }
-    column_index:  { uia: { uia_pattern: GridItem, uia_property: GridItemColumn }, atspi: { atspi: TableCell.Position }, ax: { ax_attr: AXColumnIndexRange } }
-    row_span:      { uia: { uia_pattern: GridItem, uia_property: GridItemRowSpan },    atspi: { atspi: TableCell.RowSpan },    ax: { ax_attr: AXRowIndexRange } }
-    column_span:   { uia: { uia_pattern: GridItem, uia_property: GridItemColumnSpan }, atspi: { atspi: TableCell.ColumnSpan }, ax: { ax_attr: AXColumnIndexRange } }
-    column_headers: { uia: { uia_pattern: Table, uia_property: TableColumnHeaders }, atspi: { atspi: [Table.GetColumnHeader, TableCell.GetColumnHeaderCells] }, ax: { ax_attr: AXColumnHeaderUIElements } }
-    row_headers:    { uia: { uia_pattern: Table, uia_property: TableRowHeaders },    atspi: { atspi: [Table.GetRowHeader, TableCell.GetRowHeaderCells] },       ax: { ax_attr: AXRowHeaderUIElements } }
-    visible_rows:   { uia: null, atspi: { computed: "hit-test container corners with Component.GetAccessibleAtPoint, then Table.GetRowAtIndex" }, ax: { ax_attr: AXVisibleRows } }
-    caption:        { uia: null, atspi: { atspi: Table.Caption }, ax: { ax_attr: AXTitle } }
+  # Cell position, spans and headers are properties (see properties: row_index, column_index).
+  # The operations read a table without walking it (a table may manage its descendants):
+  #   returns: text (one cell's text: its value, else its name, else its first named child's),
+  #            texts (one per item), indexes (row numbers).
+  # Selecting a row or cell is the select action on that row or cell (actions: select).
+  # A step: call (pattern | interface method) or attribute (AX; parameterized_attribute takes the
+  # arguments). per: call once for each row|column (0..row_count|column_count). at: take that item of
+  # the array. then: read this on each item (then_at: take that item of what it returns).
+  # Steps are tried in order; the first that answers wins.
   operations:
     cell_at:
-      uia:   { uia_pattern: Grid, call: GetItem }
-      atspi: { atspi: Table.GetAccessibleAt }
-      ax:    { ax_attr: AXCellForColumnAndRow }
+      note: "Arguments: row, column (0-based)."
+      returns: text
+      uia:   [{ pattern: Grid, call: GetItem }]
+      atspi: [{ interface: Table, call: GetAccessibleAt }]
+      ax:    [{ parameterized_attribute: AXCellForColumnAndRow },
+              { attribute: AXRows, at: row, then: AXChildren, then_at: column, note: "a row's children are its cells" }]
+    column_headers:
+      returns: texts
+      uia:   [{ pattern: Table, call: GetCurrentColumnHeaders }]
+      atspi: [{ interface: Table, call: GetColumnHeader, per: column }]
+      ax:    [{ attribute: AXColumnHeaderUIElements }]
+    row_headers:
+      returns: texts
+      uia:   [{ pattern: Table, call: GetCurrentRowHeaders }]
+      atspi: [{ interface: Table, call: GetRowHeader, per: row }]
+      ax:    [{ attribute: AXRowHeaderUIElements }]
     selected_rows:
-      uia:   { uia_pattern: Selection, call: GetSelection }
-      atspi: { atspi: Table.GetSelectedRows }
-      ax:    { ax_attr: AXSelectedRows }
-    select_row:
-      uia:   { uia_pattern: SelectionItem, call: Select }
-      atspi: { atspi: Table.AddRowSelection }
-      ax:    { ax_attr: AXSelectedRows, write: true }
-    select_cell_range:
-      note: "From one cell through another; readback must equal the requested rectangle (HCU `[select] selected 4 cells A2:B3`)."
-      uia:   { uia_pattern: SelectionItem, call: "Select first, AddToSelection rest", verify: true }
-      atspi: { atspi: Selection.SelectChild, verify: true }
-      ax:    { ax_attr: AXSelectedCells, write: true, verify: true }
+      returns: indexes
+      uia:   [{ pattern: Selection, call: GetCurrentSelection, then: GridItemRow }]
+      atspi: [{ interface: Table, call: GetSelectedRows }]
+      ax:    [{ attribute: AXSelectedRows, then: AXIndex }]
 
 # ---------------------------------------------------------------------------
 # Virtualization: lists and tables that build items on demand.

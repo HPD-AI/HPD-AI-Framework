@@ -38,6 +38,9 @@ public sealed record ControlSpec(string Name, Role Role, SmokeOs[] On, string? V
 /// <summary>A property read through the generated sources. Value null: must be Absent. "$pid": the fixture's process id.</summary>
 public sealed record PropertySpec(string Control, Property Property, string? Value, SmokeOs[] On, string? Why = null);
 
+/// <summary>A table read through the generated steps. Value null: must be Absent; ["*"]: any known answer.</summary>
+public sealed record TableSpec(TableOperation Operation, int Row, int Column, string[]? Value, SmokeOs[] On, string? Why = null);
+
 /// <summary>One action, in order: actions change the fixture, so later rows see earlier effects.</summary>
 public sealed record ActionSpec(string What, string Control, AccessibleAction Action, Expected Result, SmokeOs[] On, string? Value = null);
 
@@ -93,6 +96,16 @@ public static class FixtureSpec
         new("Fixture link", Property.Url, null, Windows, "UIA exposes no URL: the spec lists no source"),
     ];
 
+    /// <summary>The fixture table: columns Name and Value; rows ("Row one", 1), ("Row two", 2), ("Row three", 3).</summary>
+    public static readonly TableSpec[] Tables =
+    [
+        new(TableOperation.CellAt, 1, 0, ["Row two"], All),
+        new(TableOperation.CellAt, 2, 1, ["3"], All),
+        new(TableOperation.CellAt, 9, 0, null, All, "outside the table"),
+        new(TableOperation.ColumnHeaders, 0, 0, ["Name", "Value"], All),
+        new(TableOperation.SelectedRows, 0, 0, ["*"], All, "whatever the toolkit selected first"),
+    ];
+
     public static readonly ActionSpec[] Actions =
     [
         // The first action is also the event check: it must be heard and then settle.
@@ -116,7 +129,9 @@ public static class FixtureSpec
 
         // Window placement on the fixture window itself (last: it moves and hides the window).
         new("move the window", WindowTitle, AccessibleAction.MoveWindow, Expected.Confirmed, All, "160,120"),
-        new("resize the window", WindowTitle, AccessibleAction.ResizeWindow, Expected.Confirmed, All, "760,700"),
+        // Between the GTK fixture's minimum (717,520: a smaller request is ignored) and the macOS runner's
+        // visible screen (a window is constrained to it: 760,700 became 760,677).
+        new("resize the window", WindowTitle, AccessibleAction.ResizeWindow, Expected.Confirmed, All, "780,600"),
         new("minimize the window", WindowTitle, AccessibleAction.MinimizeWindow, Expected.Confirmed, NotLinux),
         new("minimize has no AT-SPI route (a window manager hint)", WindowTitle, AccessibleAction.MinimizeWindow, Expected.Refused, Linux),
         new("restore the window", WindowTitle, AccessibleAction.RestoreWindow, Expected.Confirmed, NotLinux),

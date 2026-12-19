@@ -43,6 +43,9 @@ internal enum AXValueType
 internal struct CGPoint { public double X, Y; }
 
 [StructLayout(LayoutKind.Sequential)]
+internal struct CFRange { public nint Location, Length; }
+
+[StructLayout(LayoutKind.Sequential)]
 internal struct CGSize { public double Width, Height; }
 
 [SupportedOSPlatform("macos")]
@@ -54,6 +57,7 @@ internal static unsafe partial class AX
     [LibraryImport(Lib)] internal static partial nint AXUIElementCreateApplication(int pid);
     [LibraryImport(Lib)] internal static partial nuint AXUIElementGetTypeID();
     [LibraryImport(Lib)] internal static partial AXError AXUIElementCopyAttributeValue(nint element, nint attribute, nint* value);
+    [LibraryImport(Lib)] internal static partial AXError AXUIElementCopyParameterizedAttributeValue(nint element, nint parameterizedAttribute, nint parameter, nint* result);
     [LibraryImport(Lib)] internal static partial AXError AXUIElementCopyAttributeNames(nint element, nint* names);
     [LibraryImport(Lib)] internal static partial AXError AXUIElementCopyActionNames(nint element, nint* names);
     [LibraryImport(Lib)] internal static partial AXError AXUIElementIsAttributeSettable(nint element, nint attribute, byte* settable);

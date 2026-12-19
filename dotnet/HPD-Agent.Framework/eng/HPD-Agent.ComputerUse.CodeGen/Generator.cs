@@ -40,6 +40,7 @@ internal sealed class Generator(string schemaDir, string header)
             ["NativeErrors.g.cs"] = NativeErrors(),
             ["PropertyVocabulary.g.cs"] = PropertyVocabulary(properties),
             ["NativePropertySources.g.cs"] = PropertySources(properties),
+            ["TableVocabulary.g.cs"] = TableVocabulary(),
             ["NativeReferences.g.cs"] = NativeReferences(roles, states, actions, properties),
             ["EventVocabulary.g.cs"] = EventVocabulary(),
             ["AtspiNumbers.g.cs"] = AtspiNumbers(),
@@ -450,6 +451,69 @@ internal sealed class Generator(string schemaDir, string header)
         b.AppendLine("    ];\n");
         b.AppendLine("    public static IEnumerable<PropertySource> For(AccessibilityPlatform platform, Property property) =>");
         b.AppendLine("        All.Where(s => s.Platform == platform && s.Property == property);\n}");
+        return b.ToString();
+    }
+
+    // ---------------------------------------------------------------- tables
+
+    private static readonly string[] TableResults = ["text", "texts", "indexes"];
+
+    private string TableVocabulary()
+    {
+        var ops = _a11y.Map("tables")!.Map("operations")!.Entries().ToList();
+        var b = Begin(PublicNs);
+        b.AppendLine("/// <summary>Operations that read a table without walking it.</summary>");
+        b.AppendLine("public enum TableOperation\n{");
+        foreach (var (k, v) in ops)
+            b.Append("    /// <summary><c>").Append(k).Append("</c>").Append(v.Str("note") is { } n ? ": " + Xml(n) : "").AppendLine("</summary>").Append("    ").Append(Pascal(k)).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("public static partial class TableOperationInfo\n{");
+        b.AppendLine("    public static readonly TableOperation[] All = [" + string.Join(", ", ops.Select(o => "TableOperation." + Pascal(o.Key))) + "];\n");
+        b.AppendLine("    public static string Token(TableOperation operation) => operation switch\n    {");
+        foreach (var (k, _) in ops) b.Append("        TableOperation.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
+        b.AppendLine("        _ => operation.ToString(),\n    };\n");
+        b.AppendLine("    public static TableResult Returns(TableOperation operation) => operation switch\n    {");
+        foreach (var (k, v) in ops)
+        {
+            var r = v.Str("returns") ?? "";
+            if (!TableResults.Contains(r)) throw new InvalidOperationException($"tables.operations.{k}: unknown returns '{r}'.");
+            b.Append("        TableOperation.").Append(Pascal(k)).Append(" => TableResult.").Append(Pascal(r)).AppendLine(",");
+        }
+        b.AppendLine("        _ => TableResult.Texts,\n    };\n");
+        b.AppendLine("    public static bool TryParse(string token, out TableOperation operation)\n    {");
+        b.AppendLine("        switch (token)\n        {");
+        foreach (var (k, _) in ops) b.Append("            case ").Append(Q(k)).Append(": operation = TableOperation.").Append(Pascal(k)).AppendLine("; return true;");
+        b.AppendLine("            default: operation = default; return false;\n        }\n    }\n}\n");
+
+        b.AppendLine("/// <summary>Per-OS steps of each table operation, in the order they are tried.</summary>");
+        b.AppendLine("internal static class NativeTableRoutes\n{");
+        b.AppendLine("    public static readonly TableRoute[] All =\n    [");
+        string Axis(YamlNode st, string key) => st.Str(key) switch
+        {
+            null => "null",
+            "row" => "TableAxis.Row",
+            "column" => "TableAxis.Column",
+            var x => throw new InvalidOperationException($"tables: '{key}: {x}' must be row or column."),
+        };
+        foreach (var (k, v) in ops)
+            for (var i = 0; i < AxOs.Length; i++)
+                foreach (var st in v.Get(AxOs[i]).Items())
+                {
+                    var (kind, member) = st.Str("call") is { } c ? ("Call", c)
+                        : st.Str("parameterized_attribute") is { } pa ? ("ParameterizedAttribute", pa)
+                        : st.Str("attribute") is { } at ? ("Attribute", at)
+                        : throw new InvalidOperationException($"tables.operations.{k}.{AxOs[i]}: a step names no member.");
+                    var owner = st.Str("pattern") ?? st.Str("interface");
+                    if (kind == "Call" && owner is null) throw new InvalidOperationException($"tables.operations.{k}.{AxOs[i]}: a call needs its pattern or interface.");
+                    b.Append("        new(TableOperation.").Append(Pascal(k)).Append(", AccessibilityPlatform.").Append(PlatformName[i])
+                     .Append(", TableMemberKind.").Append(kind).Append(", ").Append(owner is null ? "null" : Q(owner)).Append(", ").Append(Q(member))
+                     .Append(", ").Append(Axis(st, "per")).Append(", ").Append(Axis(st, "at")).Append(", ")
+                     .Append(st.Str("then") is { } th ? Q(th) : "null").Append(", ").Append(Axis(st, "then_at")).Append(", ")
+                     .Append(st.Flag("verify") ? "true" : "false").AppendLine("),");
+                }
+        b.AppendLine("    ];\n");
+        b.AppendLine("    public static IEnumerable<TableRoute> For(AccessibilityPlatform platform, TableOperation operation) =>");
+        b.AppendLine("        All.Where(r => r.Platform == platform && r.Operation == operation);\n}");
         return b.ToString();
     }
 

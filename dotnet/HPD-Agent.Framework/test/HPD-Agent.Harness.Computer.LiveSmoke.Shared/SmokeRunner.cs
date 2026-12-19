@@ -77,6 +77,16 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
             if (p.Value is null) Check(e.IsAbsent && !(e.Reason ?? "").Contains("s3cret", StringComparison.Ordinal), what, e.ToString());
             else Check(e.IsKnown && e.Value == (p.Value == "$pid" ? fixture.Id.ToString(CultureInfo.InvariantCulture) : p.Value), what, e.ToString());
         }
+        // ---- tables through the generated steps
+        foreach (var t in FixtureSpec.Tables.Where(t => Here(t.On)))
+        {
+            var e = await Table("Fixture table", t.Operation, new TableCellAddress(t.Row, t.Column));
+            var what = $"table {TableOperationInfo.Token(t.Operation)}{(TableOperationInfo.Returns(t.Operation) == TableResult.Text ? $"({t.Row},{t.Column})" : "")}{(t.Why is null ? "" : " (" + t.Why + ")")}";
+            var shown = e.IsKnown ? "[" + string.Join(", ", e.Value!) + "]" : e.ToString();
+            if (t.Value is null) Check(e.IsAbsent, what, shown);
+            else if (t.Value is ["*"]) Check(e.IsKnown, what, shown);
+            else Check(e.IsKnown && e.Value!.SequenceEqual(t.Value), what, shown);
+        }
         var withProps = await backend.ReadTreeAsync(window.Id, new TreeQuery(Properties: new HashSet<Property> { Property.NativeId, Property.Level }), Deadline.After(TimeSpan.FromSeconds(30)));
         // Toolkits add or drop transient elements between walks (AppKit), so compare the reads, not the counts.
         Check(withProps.Nodes.Count > 1 && withProps.Nodes.All(n => n.Properties.Count == 2), "tree walk reads requested properties for every node", $"{withProps.Nodes.Count} nodes");
@@ -154,6 +164,19 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
             if (node == _tree.Nodes.Last(n => n.Name.Value == name)) return e;
         }
         return Evidence<string>.Unknown("not observed");
+    }
+
+    private async Task<Evidence<IReadOnlyList<string>>> Table(string name, TableOperation operation, TableCellAddress cell)
+    {
+        Evidence<IReadOnlyList<string>> last = Evidence<IReadOnlyList<string>>.Unknown("not observed");
+        foreach (var node in _tree.Nodes.Where(n => n.Name.Value == name))
+        {
+            var live = await backend.ResolveAsync(node.Identity, Deadline.After(TimeSpan.FromSeconds(5)));
+            if (!live.IsKnown) continue;
+            last = await backend.ReadTableAsync(live.Value!, operation, cell, Deadline.After(TimeSpan.FromSeconds(10)));
+            if (last.IsKnown) return last;
+        }
+        return last;
     }
 
     private int Finish()

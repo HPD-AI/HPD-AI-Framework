@@ -14,6 +14,7 @@ What each generated file holds, and who applies it:
 | `NativeActionRoutes.g.cs` | per-OS route ladders; a step may name a child (`child_role`, `child_subrole`) and role limits (`only_role`, `only_native_role`) | each backend's step runner |
 | `ActionReadback.g.cs` | `actions.*.readback` proofs | `Readback` (shared verifier) |
 | `PropertyVocabulary.g.cs`, `NativePropertySources.g.cs` | `properties` types and ordered per-OS sources (gates, keys, decoders) | `PropertyResolver` |
+| `TableVocabulary.g.cs` | `tables.operations`: what each returns and its ordered per-OS steps (`per`, `at`, `then`, `then_at`) | `TableReader`, each backend's `ReadTableAsync` |
 | `NativeReferences.g.cs` | every UIA property and pattern the rules and sources name | the UIA backend's cache request |
 | `EventVocabulary.g.cs` | `events.kinds` and `events.settle` | `ChangeFeed`, each backend's listener |
 | `AtspiNumbers.g.cs`, `UiaEnums.g.cs` | pinned native value snapshots | the AT-SPI and UIA backends |
