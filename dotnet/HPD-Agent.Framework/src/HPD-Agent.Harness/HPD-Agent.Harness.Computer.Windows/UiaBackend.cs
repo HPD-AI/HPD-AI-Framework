@@ -38,8 +38,6 @@ public sealed class UiaElement : LiveElement
 [SupportedOSPlatform("windows10.0")]
 public sealed class UiaBackend : IAccessibilityBackend
 {
-    private static readonly TimeSpan ReadbackWindow = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan ReadbackPoll = TimeSpan.FromMilliseconds(50);
 
     // LegacyIAccessibleState bits (oleacc STATE_SYSTEM_*), used by the spec's hand-written hooks.
     private const int StateSystemPressed = (int)global::Windows.Win32.UI.Controls.COMBOBOXINFO_BUTTON_STATE.STATE_SYSTEM_PRESSED;
@@ -262,7 +260,7 @@ public sealed class UiaBackend : IAccessibilityBackend
         {
             // Composite: read, act only if needed, verify (spec actions.check).
             var want = request.Action == AccessibleAction.Check;
-            if (IsOn(el.Facts) is { } now && now == want)
+            if (Readback.IsOn(States(el.Role.Role, el.Facts), Readback.OnStates) is { } now && now == want)
                 return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new("state_readback", want ? "already checked" : "already unchecked")]);
             // A radio button is checked by selecting it and cannot be unchecked on its own.
             if (el.Role.Role == Role.Radio && !el.Facts.Has("Toggle"))
@@ -278,7 +276,7 @@ public sealed class UiaBackend : IAccessibilityBackend
                 var pressed = await UiaCall.Run(() => { invoke.Value.Act(); return true; }, deadline, cancellationToken).ConfigureAwait(false);
                 if (!pressed.IsKnown)
                     return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, pressRoute, [], Hint: $"The press did not complete ({pressed.Reason}); read the element before retrying.");
-                return await VerifyAsync(el, new AccessibleActionRequest(AccessibleAction.Select), pressRoute, deadline, cancellationToken).ConfigureAwait(false);
+                return await VerifyAsync(el, new AccessibleActionRequest(AccessibleAction.Select), pressRoute, Snapshot(el, el.Facts, ReadbackProof.StatePresent).Value!, deadline, cancellationToken).ConfigureAwait(false);
             }
             var toggled = await PerformAsync(el, new AccessibleActionRequest(AccessibleAction.Toggle), deadline, cancellationToken).ConfigureAwait(false);
             return toggled with { Route = route + "/" + toggled.Route };
@@ -289,6 +287,7 @@ public sealed class UiaBackend : IAccessibilityBackend
         if (PInvoke.IsHungAppWindow(new HWND(el.Window)))
             return Outcome.Refused(RefusalCode.InputBusy, route, "The window is not responding; nothing was sent.");
 
+        var before = Snapshot(el, el.Facts, ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None).Value!;
         foreach (var step in ladder.Steps)
         {
             var rung = Rung(el, step, request);
@@ -300,7 +299,7 @@ public sealed class UiaBackend : IAccessibilityBackend
                 return Outcome.Refused(RefusalCode.ActionUnsupported, stepRoute, $"The provider refused the call ({delivered.Reason}); nothing changed.");
             if (!delivered.IsKnown)
                 return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: $"The call did not complete ({delivered.Reason}); read the element before retrying.");
-            return await VerifyAsync(el, request, stepRoute, deadline, cancellationToken).ConfigureAwait(false);
+            return await VerifyAsync(el, request, stepRoute, before, deadline, cancellationToken).ConfigureAwait(false);
         }
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No UIA route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}.");
     }
@@ -389,98 +388,53 @@ public sealed class UiaBackend : IAccessibilityBackend
         _ => null,
     };
 
-    /// <summary>Reads the element back until the requested effect shows, or the element is gone.</summary>
-    private async Task<Outcome> VerifyAsync(UiaElement el, AccessibleActionRequest request, string route, Deadline deadline, CancellationToken ct)
+    /// <summary>The shared read-back (spec <c>actions.*.readback</c>) over fresh UIA reads of this element.</summary>
+    private Task<Outcome> VerifyAsync(UiaElement el, AccessibleActionRequest request, string route, ElementSnapshot before, Deadline deadline, CancellationToken ct)
     {
-        var before = el.Facts;
-        var secure = before.IsPassword;
-        if (request.Action == AccessibleAction.CloseWindow) return await VerifyClosedAsync(el, route, deadline, ct).ConfigureAwait(false);
-
-        Func<UiaNodeFacts, Task<EvidenceItem?>>? check = request.Action switch
-        {
-            AccessibleAction.Toggle => f => Done(IsOn(f) is { } now && IsOn(before) is { } was && now != was ? new("state_readback", $"{(was ? "on" : "off")} -> {(now ? "on" : "off")}") : null),
-            AccessibleAction.Expand => f => Done(f.Is("ExpandCollapseExpandCollapseState", "Expanded") ? new("state_readback", "expanded") : null),
-            AccessibleAction.Collapse => f => Done(f.Is("ExpandCollapseExpandCollapseState", "Collapsed") ? new("state_readback", "collapsed") : null),
-            AccessibleAction.Select => f => Done(f.Is("SelectionItemIsSelected", "true") ? new("state_readback", "selected") : null),
-            AccessibleAction.Focus => f => Done(f.Is("HasKeyboardFocus", "true") ? new("state_readback", "focused") : null),
-            AccessibleAction.ScrollIntoView => f => Done(f.Is("IsOffscreen", "false") ? new("state_readback", "on screen") : null),
-            AccessibleAction.SetValue when secure => null, // never read back or echo a secure value
-            AccessibleAction.SetValue => f => ValueMatchesAsync(el, f, request.Value!, deadline, ct),
-            AccessibleAction.Increment or AccessibleAction.Decrement => f =>
+        var proof = ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None;
+        return Readback.VerifyAsync(request, route, before,
+            async c =>
             {
-                var was = before.Number("RangeValueValue");
-                var now = f.Number("RangeValueValue");
-                if (!was.IsKnown || !now.IsKnown) return Done(null);
-                var moved = request.Action == AccessibleAction.Increment ? now.Value > was.Value : now.Value < was.Value;
-                return Done(moved ? new("value_readback", $"{was.Value.ToString(CultureInfo.InvariantCulture)} -> {now.Value.ToString(CultureInfo.InvariantCulture)}") : null);
+                var facts = await UiaCall.Run(() => UiaNodeFacts.FromCache(el.Element.BuildUpdatedCache(_cache), null), deadline, c).ConfigureAwait(false);
+                if (!facts.IsKnown) return facts.IsAbsent ? Evidence<ElementSnapshot>.Absent(facts.Reason) : Evidence<ElementSnapshot>.Unknown(facts.Reason);
+                return proof == ReadbackProof.ValueEquals && !facts.Value!.IsPassword && facts.Value.Has("Value")
+                    ? await SnapshotWithValueAsync(el, facts.Value, deadline, c).ConfigureAwait(false)
+                    : Snapshot(el, facts.Value!, proof);
             },
-            AccessibleAction.Scroll => f => Done(
-                f.Prop("ScrollVerticalScrollPercent").Value != before.Prop("ScrollVerticalScrollPercent").Value
-                || f.Prop("ScrollHorizontalScrollPercent").Value != before.Prop("ScrollHorizontalScrollPercent").Value
-                    ? new("scroll_readback", $"vertical {before.Prop("ScrollVerticalScrollPercent").Value} -> {f.Prop("ScrollVerticalScrollPercent").Value}") : null),
-            _ => null, // press, show_menu: no generic read-back proves the effect
-        };
-        if (check is null)
-            return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [],
-                Hint: secure ? "Secure field: the value is never read back." : "Delivered; nothing on the element proves the effect. Observe the window to check.");
-
-        var until = DateTimeOffset.UtcNow + ReadbackWindow;
-        while (true)
-        {
-            var now = await UiaCall.Run(() => UiaNodeFacts.FromCache(el.Element.BuildUpdatedCache(_cache), null), deadline, ct).ConfigureAwait(false);
-            if (now.IsAbsent && now.Reason == "gone")
-                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [new("element", "gone after the action")]);
-            if (now.IsKnown && await check(now.Value!).ConfigureAwait(false) is { } proof)
-                return new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, route, [proof]);
-            if (DateTimeOffset.UtcNow >= until || deadline.Expired)
-                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, route, [new("state_readback", now.IsKnown ? "unchanged" : now.ToString())],
-                    Hint: "The readable state did not change; observe before retrying.");
-            await Task.Delay(ReadbackPoll, ct).ConfigureAwait(false);
-        }
-    }
-
-    private static Task<EvidenceItem?> Done(EvidenceItem? item) => Task.FromResult(item);
-
-    private async Task<EvidenceItem?> ValueMatchesAsync(UiaElement el, UiaNodeFacts f, string expected, Deadline d, CancellationToken ct)
-    {
-        if (f.Has("Value"))
-        {
-            var got = await UiaCall.Run(() =>
+            async c =>
             {
-                var v = el.Element.GetCurrentPropertyValue(UIA_PROPERTY_ID.UIA_ValueValuePropertyId);
-                try { return UiaProperties.Render("ValueValue", ref v); }
-                finally { v.Dispose(); }
-            }, d, ct).ConfigureAwait(false);
-            return got is { IsKnown: true, Value.IsKnown: true } && got.Value.Value == expected
-                ? new EvidenceItem("value_readback", $"value equals the requested {expected.Length} characters") : null;
-        }
-        if (f.Has("RangeValue") && double.TryParse(expected, NumberStyles.Float, CultureInfo.InvariantCulture, out var want) && f.Number("RangeValueValue") is { IsKnown: true } now)
-            return Math.Abs(now.Value - want) < 1e-9 ? new EvidenceItem("value_readback", $"value {now.Value.ToString(CultureInfo.InvariantCulture)}") : null;
-        return null;
+                var inv = await ListWindowsAsync(deadline, c).ConfigureAwait(false);
+                if (!inv.Complete) return Evidence<bool>.Unknown("the window listing was incomplete");
+                return Evidence<bool>.Known(inv.Windows.All(w => !TryDecodeWindow(w.Id, out _, out _, out var h) || h != el.Window));
+            },
+            deadline, ct);
     }
 
-    /// <summary>spec actions.close_window: the window is absent from a complete window listing.</summary>
-    private async Task<Outcome> VerifyClosedAsync(UiaElement el, string route, Deadline deadline, CancellationToken ct)
+    /// <summary>
+    /// The element in canonical terms for <see cref="Readback"/>, from one cached read. The text value
+    /// is not part of the cache (it is never read for a secure field); see <see cref="SnapshotWithValueAsync"/>.
+    /// </summary>
+    private static Evidence<ElementSnapshot> Snapshot(UiaElement el, UiaNodeFacts f, ReadbackProof proof)
     {
-        var until = DateTimeOffset.UtcNow + ReadbackWindow;
-        while (true)
+        var scroll = f.Has("Scroll")
+            ? f.Prop("ScrollVerticalScrollPercent") is { IsKnown: true } v && f.Prop("ScrollHorizontalScrollPercent") is { IsKnown: true } h
+                ? Evidence<string>.Known($"v={v.Value},h={h.Value}") : Evidence<string>.Unknown("scroll percent unreadable")
+            : Evidence<string>.Absent("no Scroll pattern");
+        var number = f.Has("RangeValue") ? f.Number("RangeValueValue") : Evidence<double>.Absent("no RangeValue pattern");
+        var text = proof == ReadbackProof.ValueEquals ? Evidence<string>.Unknown("not read") : Evidence<string>.Absent("not needed");
+        return Evidence<ElementSnapshot>.Known(new ElementSnapshot(States(el.Role.Role, f), text, number, scroll, f.IsPassword));
+    }
+
+    private async Task<Evidence<ElementSnapshot>> SnapshotWithValueAsync(UiaElement el, UiaNodeFacts f, Deadline d, CancellationToken ct)
+    {
+        var got = await UiaCall.Run(() =>
         {
-            var inv = await ListWindowsAsync(deadline, ct).ConfigureAwait(false);
-            if (inv.Complete && inv.Windows.All(w => !TryDecodeWindow(w.Id, out _, out _, out var h) || h != el.Window))
-                return new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, route, [new("window_listing", "window absent from a complete listing")]);
-            if (DateTimeOffset.UtcNow >= until || deadline.Expired)
-                return new Outcome(Delivery.DeliveredUnverified, inv.Complete ? ActionEffect.SuspectedNoop : ActionEffect.Unverifiable, route, [],
-                    Hint: inv.Complete ? "The window is still listed (it may be asking to save)." : "The window listing was incomplete.");
-            await Task.Delay(ReadbackPoll, ct).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>Checked or pressed from one read; for a radio button, selected. Null when not readable.</summary>
-    private static bool? IsOn(UiaNodeFacts f)
-    {
-        if (f.Prop("ToggleToggleState") is { IsKnown: true } t) return t.Value == "On";
-        if (f.Prop("SelectionItemIsSelected") is { IsKnown: true } s) return s.Value == "true";
-        return null;
+            var v = el.Element.GetCurrentPropertyValue(UIA_PROPERTY_ID.UIA_ValueValuePropertyId);
+            try { return UiaProperties.Render("ValueValue", ref v); }
+            finally { v.Dispose(); }
+        }, d, ct).ConfigureAwait(false);
+        var text = got.IsKnown ? got.Value : got.IsAbsent ? Evidence<string>.Absent(got.Reason) : Evidence<string>.Unknown(got.Reason);
+        return Evidence<ElementSnapshot>.Known(Snapshot(el, f, ReadbackProof.ValueEquals).Value! with { Text = text });
     }
 
     // ---------------------------------------------------------------- identity helpers

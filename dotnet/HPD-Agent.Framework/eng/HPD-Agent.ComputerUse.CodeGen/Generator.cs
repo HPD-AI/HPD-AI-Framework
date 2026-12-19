@@ -35,6 +35,7 @@ internal sealed class Generator(string schemaDir, string header)
             ["NativeRoleRules.g.cs"] = RoleRules(roles),
             ["NativeStateRules.g.cs"] = StateRules(states),
             ["NativeActionRoutes.g.cs"] = ActionRoutes(actions),
+            ["ActionReadback.g.cs"] = ActionReadback(actions),
             ["AtspiNumbers.g.cs"] = AtspiNumbers(),
             ["UiaEnums.g.cs"] = UiaEnums(roles),
             ["PhysicalVocabulary.g.cs"] = PhysicalVocabulary(keys, modifiers),
@@ -198,10 +199,46 @@ internal sealed class Generator(string schemaDir, string header)
                 var steps = blk.Get("route").Items().Select(Step).ToList();
                 var fg = blk.Str("foreground") switch { "yes" => "Yes", "may" => "May", _ => "No" };
                 b.Append("        new(AccessibleAction.").Append(Pascal(action)).Append(", AccessibilityPlatform.").Append(PlatformName[i])
-                 .Append(", [").Append(string.Join(", ", steps)).Append("], ForegroundEffect.").Append(fg).Append(", ")
-                 .Append(v.Str("readback") is { } rb ? Q(rb) : "null").AppendLine("),");
+                 .Append(", [").Append(string.Join(", ", steps)).Append("], ForegroundEffect.").Append(fg).AppendLine("),");
             }
         b.AppendLine("    ];\n}");
+        return b.ToString();
+    }
+
+    private static readonly string[] ReadbackProofs =
+        ["none", "state_flips", "state_present", "state_absent", "value_equals", "value_increases", "value_decreases", "scroll_position_changes", "window_absent"];
+
+    private string ActionReadback(List<(string Key, YamlNode Value)> actions)
+    {
+        var stateNames = _a11y.Map("states")!.Entries().Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        var b = Begin(PublicNs);
+        b.AppendLine("/// <summary>How each action's effect is proven, from the spec's <c>readback</c> blocks; applied by <see cref=\"Readback\"/>.</summary>");
+        b.AppendLine("public static partial class ActionReadback\n{");
+        b.AppendLine("    public static readonly ReadbackRule[] All =\n    [");
+        foreach (var (action, v) in actions)
+        {
+            if (v.Get("composite") is not null) continue; // verified by its own steps
+            var rb = v.Get("readback") as YamlMappingNode ?? throw new InvalidOperationException($"actions.{action}: needs a structured readback.");
+            var proof = rb.Str("proof") ?? "";
+            if (!ReadbackProofs.Contains(proof)) throw new InvalidOperationException($"actions.{action}.readback: unknown proof '{proof}'.");
+            var states = rb.List("states").Concat(rb.Str("state") is { } one ? [one] : []).ToList();
+            foreach (var st in states)
+                if (!stateNames.Contains(st)) throw new InvalidOperationException($"actions.{action}.readback: '{st}' is not a canonical state.");
+            b.Append("        new(AccessibleAction.").Append(Pascal(action)).Append(", ReadbackProof.").Append(Pascal(proof)).Append(", [")
+             .Append(string.Join(", ", states.Select(st => "State." + Pascal(st)))).Append("], ")
+             .Append(rb.Str("secure") == "unverifiable" ? "true" : "false").Append(", ")
+             .Append(rb.Str("note") is { } note ? Q(note) : "null").AppendLine("),");
+        }
+        b.AppendLine("    ];\n");
+        b.AppendLine("    /// <summary>The read-back rule of an action, or null for a composite action (check, uncheck).</summary>");
+        b.AppendLine("    public static ReadbackRule? For(AccessibleAction action) => action switch\n    {");
+        var i = 0;
+        foreach (var (action, v) in actions)
+        {
+            if (v.Get("composite") is not null) continue;
+            b.Append("        AccessibleAction.").Append(Pascal(action)).Append(" => All[").Append(i++.ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine("],");
+        }
+        b.AppendLine("        _ => null,\n    };\n}");
         return b.ToString();
     }
 

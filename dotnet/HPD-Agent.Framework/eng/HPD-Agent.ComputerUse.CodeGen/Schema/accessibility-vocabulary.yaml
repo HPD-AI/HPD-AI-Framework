@@ -654,7 +654,17 @@ properties:
 # Semantic actions (accessibility routes only; no physical input).
 # `route` is an ordered ladder: try in order, stop at the first that applies.
 # `foreground` = may take focus / raise the window (permission middleware gates it).
-# `readback` = how the effect is verified; no readback => result is "unverifiable".
+# `readback` = how the effect is verified, in canonical terms, after re-reading the element:
+#   none                   nothing generic proves it          -> unverifiable
+#   state_flips: [s...]    "on" (any listed state present) differs from before
+#   state_present: s       s is present (positive evidence)
+#   state_absent: s        s is known absent (Unknown is not absent)
+#   value_equals           value equals the request (numbers compared as numbers);
+#                          `secure: unverifiable` = never read a secure field back
+#   value_increases / value_decreases   numeric value moved that way
+#   scroll_position_changes             scroll position differs from before
+#   window_absent          the window is missing from a *complete* window listing
+# Anything else is unverifiable. Unchanged after the read-back window is "suspected no-op".
 # ---------------------------------------------------------------------------
 actions:
   press:
@@ -666,12 +676,12 @@ actions:
       route: [{ interface: Action, call: DoAction, action_name: [click, press, activate, jump] }]
     ax:
       route: [{ action: AXPress }]
-    readback: "window/tree change; no generic proof"
+    readback: { proof: none, note: "window/tree change; no generic proof" }
   toggle:
     uia:   { route: [{ pattern: Toggle, call: Toggle }] }
     atspi: { route: [{ interface: Action, call: DoAction, action_name: [toggle, click, press] }] }
     ax:    { route: [{ action: AXPress }] }
-    readback: "state checked/pressed flips"
+    readback: { proof: state_flips, states: [checked, pressed] }
   check:
     note: >
       Idempotent: read state first; toggle only if not already checked; verify. Same for uncheck.
@@ -685,72 +695,75 @@ actions:
     uia:   { route: [{ pattern: ExpandCollapse, call: Expand }], foreground: may, note: "popup-opening expands can take focus" }
     atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, click, activate] }], note: "Only on an EXPANDABLE element: GtkExpander offers just `activate`, which on other roles means Enter. Action names are GetName(i), never GetActions (localized)." }
     ax:    { route: [{ set_attribute: { AXDisclosing: true } }, { set_attribute: { AXExpanded: true } }, { action: AXShowMenu }] }
-    readback: "state expanded"
+    readback: { proof: state_present, state: expanded }
   collapse:
     uia:   { route: [{ pattern: ExpandCollapse, call: Collapse }] }
     atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, activate] }], note: "Only on an EXPANDABLE element (see expand)." }
     ax:    { route: [{ set_attribute: { AXDisclosing: false } }, { set_attribute: { AXExpanded: false } }, { action: AXCancel }] }
-    readback: "state collapsed"
+    readback: { proof: state_present, state: collapsed }
   select:
     uia:   { route: [{ pattern: SelectionItem, call: Select }, { pattern: SelectionItem, call: AddToSelection, when: multiselect }] }
     atspi: { route: [{ parent_interface: Selection, call: SelectChild, by: index_in_parent }] }
     ax:    { route: [{ set_attribute: { AXSelected: true } }, { parent_set_attribute: AXSelectedChildren }, { parent_set_attribute: AXSelectedRows }] }
-    readback: "state selected"
+    readback: { proof: state_present, state: selected }
   set_value:
     note: "Replaces the whole value. Text insertion at the caret is physical typing (other layer)."
     uia:   { route: [{ pattern: Value, call: SetValue }, { pattern: RangeValue, call: SetValue }, { pattern: LegacyIAccessible, call: SetValue }] }
     atspi: { route: [{ interface: EditableText, call: SetTextContents }, { interface: Value, set_property: CurrentValue }] }
     ax:    { route: [{ set_attribute: { AXValue: "$value" }, when: { attribute_settable: AXValue } }] }
-    readback: "value equals requested (skipped for secure fields: result is unverifiable)"
+    readback: { proof: value_equals, secure: unverifiable }
   focus:
     uia:   { route: [{ element_call: SetFocus }], foreground: yes, note: "UIA SetFocus can bring the window forward" }
     atspi: { route: [{ interface: Component, call: GrabFocus }] }
     ax:    { route: [{ set_attribute: { AXFocused: true } }] }
-    readback: "state focused"
+    readback: { proof: state_present, state: focused }
   increment:
     uia:   { route: [{ pattern: RangeValue, call: SetValue, value: "current + SmallChange" }] }
     atspi: { route: [{ interface: Value, set_property: CurrentValue, value: "current + MinimumIncrement" }] }
     ax:    { route: [{ action: AXIncrement }] }
-    readback: "value increased"
+    readback: { proof: value_increases }
   decrement:
     uia:   { route: [{ pattern: RangeValue, call: SetValue, value: "current - SmallChange" }] }
     atspi: { route: [{ interface: Value, set_property: CurrentValue, value: "current - MinimumIncrement" }] }
     ax:    { route: [{ action: AXDecrement }] }
-    readback: "value decreased"
+    readback: { proof: value_decreases }
   scroll:
     uia:   { route: [{ pattern: Scroll, call: Scroll }, { pattern: Scroll, call: SetScrollPercent }] }
     atspi: { route: [{ child_role: scrollbar, interface: Value, set_property: CurrentValue }], verify: true }
     ax:    { route: [{ child_role: scrollbar, set_attribute: { AXValue: "$position" } }, { child_role: scrollbar, action: AXIncrement }], verify: true }
-    readback: "scroll position changed; unchanged at a boundary is a verified no-op"
+    readback: { proof: scroll_position_changes, note: "unchanged at a boundary is a no-op, not a failure" }
   scroll_into_view:
     uia:   { route: [{ pattern: ScrollItem, call: ScrollIntoView }] }
     atspi: { route: [{ interface: Component, call: ScrollTo }] }
     ax:    { route: [{ action: AXScrollToVisible, verify: true }] }
-    readback: "offscreen cleared"
+    readback: { proof: state_absent, state: offscreen }
   show_menu:
     aliases: [context_menu]
     uia:   { route: [], note: "no UIA pattern; needs physical right-click (other layer)" }
     atspi: { route: [{ interface: Action, call: DoAction, action_name: [menu, "show menu"], verify: true }] }
     ax:    { route: [{ action: AXShowMenu }] }
-    readback: "menu surface opened"
+    readback: { proof: none, note: "a menu surface opening is observed on the window, not the element" }
   confirm:
     uia:   { route: [] }
     atspi: { route: [] }
     ax:    { route: [{ action: AXConfirm }] }
+    readback: { proof: none }
   cancel:
     uia:   { route: [] }
     atspi: { route: [] }
     ax:    { route: [{ action: AXCancel }] }
+    readback: { proof: none }
   raise:
     note: "Window level. Always a foreground effect."
     uia:   { route: [], note: "no UIA route; SetForegroundWindow is the other layer" }
     atspi: { route: [] }
     ax:    { route: [{ action: AXRaise }], foreground: yes }
+    readback: { proof: none, note: "foreground is observed through the window listing (other layer)" }
   close_window:
     uia:   { route: [{ pattern: Window, call: Close }] }
     atspi: { route: [], note: "window manager / keyboard (other layer)" }
     ax:    { route: [{ child_subrole: AXCloseButton, action: AXPress }] }
-    readback: "window absent from a complete window listing"
+    readback: { proof: window_absent }
 
 # ===========================================================================
 # v0.2 additions: text, tables, virtualization, window operations, events.

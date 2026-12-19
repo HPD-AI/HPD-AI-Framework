@@ -1,0 +1,172 @@
+using System.Globalization;
+
+namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+/// <summary>
+/// What a backend read from one element for read-back, in canonical terms. Backends fill it
+/// from a fresh native read; <see cref="Readback"/> compares two of them.
+/// </summary>
+/// <param name="States">Canonical states, hooks applied.</param>
+/// <param name="Text">The text value (Value pattern, Text interface). Never read for a secure field.</param>
+/// <param name="Number">The numeric value (RangeValue, Value interface).</param>
+/// <param name="ScrollPosition">An opaque, comparable scroll position (for example "v=40,h=0").</param>
+/// <param name="Secure">A secure field: its value is never read back or echoed.</param>
+public sealed record ElementSnapshot(StateResolution States, Evidence<string> Text, Evidence<double> Number, Evidence<string> ScrollPosition, bool Secure)
+{
+    /// <summary>A snapshot of states only; value facts unread.</summary>
+    public static ElementSnapshot OfStates(StateResolution states, bool secure = false) =>
+        new(states, Evidence<string>.Unknown("not read"), Evidence<double>.Unknown("not read"), Evidence<string>.Unknown("not read"), secure);
+}
+
+/// <summary>
+/// Applies the generated <see cref="ActionReadback"/> rules: one verifier for every backend.
+/// An action is <see cref="ActionEffect.Confirmed"/> only with a read-back item as evidence
+/// (lessons ledger C2, C3); unchanged after the read-back window is a suspected no-op;
+/// unreadable is unverifiable, never a guess.
+/// </summary>
+public static class Readback
+{
+    /// <summary>How long the element is re-read after an action before the effect is judged absent.</summary>
+    public static readonly TimeSpan Window = TimeSpan.FromSeconds(1);
+
+    /// <summary>Delay between re-reads.</summary>
+    public static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>
+    /// Whether the element is "on" for a flip rule: true when any listed state is present, null when
+    /// none is present but one is unknown, false otherwise.
+    /// </summary>
+    public static bool? IsOn(StateResolution states, IReadOnlyList<State> on)
+    {
+        ArgumentNullException.ThrowIfNull(states);
+        ArgumentNullException.ThrowIfNull(on);
+        if (on.Any(states.Present.Contains)) return true;
+        if (on.Any(states.Unknown.Contains)) return null;
+        return false;
+    }
+
+    /// <summary>The states that make an element "on" for check/uncheck: those of the toggle read-back.</summary>
+    public static IReadOnlyList<State> OnStates => ActionReadback.For(AccessibleAction.Toggle)?.States ?? [State.Checked];
+
+    /// <summary>
+    /// One comparison. Known: proven (the item is the evidence). Absent: not (yet) shown.
+    /// Unknown: the needed facts could not be read.
+    /// </summary>
+    public static Evidence<EvidenceItem> Evaluate(ReadbackRule rule, ElementSnapshot before, ElementSnapshot after, string? requested)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        switch (rule.Proof)
+        {
+            case ReadbackProof.StateFlips:
+            {
+                var was = IsOn(before.States, rule.States);
+                var now = IsOn(after.States, rule.States);
+                if (was is null || now is null) return Evidence<EvidenceItem>.Unknown("state unreadable");
+                return now != was
+                    ? Proven("state_readback", $"{(was.Value ? "on" : "off")} -> {(now.Value ? "on" : "off")}")
+                    : Evidence<EvidenceItem>.Absent("unchanged");
+            }
+            case ReadbackProof.StatePresent:
+            {
+                var s = rule.States[0];
+                if (after.States.Present.Contains(s)) return Proven("state_readback", StateInfo.Token(s));
+                return after.States.Unknown.Contains(s) ? Evidence<EvidenceItem>.Unknown($"{StateInfo.Token(s)} unreadable") : Evidence<EvidenceItem>.Absent("unchanged");
+            }
+            case ReadbackProof.StateAbsent:
+            {
+                var s = rule.States[0];
+                if (after.States.Present.Contains(s)) return Evidence<EvidenceItem>.Absent("unchanged");
+                return after.States.Unknown.Contains(s) ? Evidence<EvidenceItem>.Unknown($"{StateInfo.Token(s)} unreadable") : Proven("state_readback", $"not {StateInfo.Token(s)}");
+            }
+            case ReadbackProof.ValueEquals:
+            {
+                if (requested is null) return Evidence<EvidenceItem>.Unknown("no requested value");
+                if (after.Secure) return Evidence<EvidenceItem>.Unknown("secure field: never read back");
+                if (double.TryParse(requested, NumberStyles.Float, CultureInfo.InvariantCulture, out var want) && after.Number.IsKnown)
+                    return Math.Abs(after.Number.Value - want) < 1e-9
+                        ? Proven("value_readback", $"value {after.Number.Value.ToString(CultureInfo.InvariantCulture)}")
+                        : Evidence<EvidenceItem>.Absent("value differs");
+                if (after.Text.IsKnown)
+                    return after.Text.Value == requested
+                        ? Proven("value_readback", $"value equals the requested {requested.Length} characters")
+                        : Evidence<EvidenceItem>.Absent("value differs");
+                return Evidence<EvidenceItem>.Unknown("value unreadable");
+            }
+            case ReadbackProof.ValueIncreases or ReadbackProof.ValueDecreases:
+            {
+                if (!before.Number.IsKnown || !after.Number.IsKnown) return Evidence<EvidenceItem>.Unknown("value unreadable");
+                var moved = rule.Proof == ReadbackProof.ValueIncreases ? after.Number.Value > before.Number.Value : after.Number.Value < before.Number.Value;
+                return moved
+                    ? Proven("value_readback", $"{before.Number.Value.ToString(CultureInfo.InvariantCulture)} -> {after.Number.Value.ToString(CultureInfo.InvariantCulture)}")
+                    : Evidence<EvidenceItem>.Absent("unchanged");
+            }
+            case ReadbackProof.ScrollPositionChanges:
+            {
+                if (!before.ScrollPosition.IsKnown || !after.ScrollPosition.IsKnown) return Evidence<EvidenceItem>.Unknown("scroll position unreadable");
+                return after.ScrollPosition.Value != before.ScrollPosition.Value
+                    ? Proven("scroll_readback", $"{before.ScrollPosition.Value} -> {after.ScrollPosition.Value}")
+                    : Evidence<EvidenceItem>.Absent("unchanged (possibly at a boundary)");
+            }
+            default:
+                return Evidence<EvidenceItem>.Unknown("no element read-back proves this action");
+        }
+    }
+
+    /// <summary>
+    /// Re-reads until the rule shows the effect, the read-back window ends, or the deadline expires.
+    /// </summary>
+    /// <param name="read">A fresh snapshot of the element. Absent("gone") when it no longer exists.</param>
+    /// <param name="windowGone">For <see cref="ReadbackProof.WindowAbsent"/>: true when a complete window listing lacks the window; Unknown when the listing is incomplete.</param>
+    public static async Task<Outcome> VerifyAsync(
+        AccessibleActionRequest request,
+        string route,
+        ElementSnapshot before,
+        Func<CancellationToken, Task<Evidence<ElementSnapshot>>> read,
+        Func<CancellationToken, Task<Evidence<bool>>>? windowGone,
+        Deadline deadline,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(read);
+        var rule = ActionReadback.For(request.Action);
+        if (rule is null || rule.Proof == ReadbackProof.None || (rule.Proof == ReadbackProof.WindowAbsent && windowGone is null))
+            return Unverifiable(route, rule?.Note ?? "Delivered; nothing on the element proves the effect. Observe the window to check.");
+        if (rule.Proof == ReadbackProof.ValueEquals && rule.SecureUnverifiable && before.Secure)
+            return Unverifiable(route, "Secure field: the value is never read back.");
+
+        var until = DateTimeOffset.UtcNow + Window;
+        Evidence<EvidenceItem> last;
+        while (true)
+        {
+            if (rule.Proof == ReadbackProof.WindowAbsent)
+            {
+                var gone = await windowGone!(cancellationToken).ConfigureAwait(false);
+                last = gone.IsKnown
+                    ? gone.Value ? Proven("window_listing", "window absent from a complete listing") : Evidence<EvidenceItem>.Absent("the window is still listed (it may be asking to save)")
+                    : Evidence<EvidenceItem>.Unknown(gone.Reason ?? "the window listing was incomplete");
+            }
+            else
+            {
+                var now = await read(cancellationToken).ConfigureAwait(false);
+                if (now.IsAbsent && now.Reason == "gone")
+                    return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [new("element", "gone after the action")]);
+                last = now.IsKnown ? Evaluate(rule, before, now.Value!, request.Value) : Evidence<EvidenceItem>.Unknown(now.Reason ?? "element unreadable");
+            }
+            if (last.IsKnown) return new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, route, [last.Value!]);
+            if (DateTimeOffset.UtcNow >= until || deadline.Expired) break;
+            await Task.Delay(Poll, cancellationToken).ConfigureAwait(false);
+        }
+        return last.IsAbsent
+            ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, route, [new("readback", last.Reason ?? "unchanged")],
+                Hint: "The readable state did not change; observe before retrying.")
+            : Unverifiable(route, $"The effect could not be read back ({last.Reason}); observe before retrying.");
+    }
+
+    private static Evidence<EvidenceItem> Proven(string kind, string detail) => Evidence<EvidenceItem>.Known(new EvidenceItem(kind, detail));
+
+    private static Outcome Unverifiable(string route, string hint) =>
+        new(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: hint);
+}

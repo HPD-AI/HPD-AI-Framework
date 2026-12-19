@@ -92,4 +92,39 @@ public enum ForegroundEffect
     Yes,
 }
 
-internal sealed record ActionRoute(AccessibleAction Action, AccessibilityPlatform Platform, ActionStep[] Steps, ForegroundEffect Foreground, string? Readback);
+internal sealed record ActionRoute(AccessibleAction Action, AccessibilityPlatform Platform, ActionStep[] Steps, ForegroundEffect Foreground);
+
+/// <summary>How an action's effect is proven after re-reading the element (spec <c>actions.*.readback.proof</c>).</summary>
+public enum ReadbackProof
+{
+    /// <summary>Nothing generic proves the effect: the outcome is unverifiable.</summary>
+    None,
+
+    /// <summary>"On" (any of <see cref="ReadbackRule.States"/> present) differs from before.</summary>
+    StateFlips,
+
+    /// <summary>The state is present (positive evidence).</summary>
+    StatePresent,
+
+    /// <summary>The state is absent; Unknown is not absent.</summary>
+    StateAbsent,
+
+    /// <summary>The value equals the request; numbers compare as numbers.</summary>
+    ValueEquals,
+
+    /// <summary>The numeric value went up.</summary>
+    ValueIncreases,
+
+    /// <summary>The numeric value went down.</summary>
+    ValueDecreases,
+
+    /// <summary>The scroll position differs from before.</summary>
+    ScrollPositionChanges,
+
+    /// <summary>The window is missing from a complete window listing.</summary>
+    WindowAbsent,
+}
+
+/// <summary>The generated read-back rule of one action, in canonical terms, the same on every OS.</summary>
+/// <param name="SecureUnverifiable">A secure field is never read back: the outcome is unverifiable.</param>
+public sealed record ReadbackRule(AccessibleAction Action, ReadbackProof Proof, IReadOnlyList<State> States, bool SecureUnverifiable, string? Note);

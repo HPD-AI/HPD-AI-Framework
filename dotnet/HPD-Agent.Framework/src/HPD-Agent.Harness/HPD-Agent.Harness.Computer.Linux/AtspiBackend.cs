@@ -30,8 +30,6 @@ public sealed class AtspiBackend : IAccessibilityBackend
 {
     private const string RegistryBus = "org.a11y.atspi.Registry";
     private const string RootPath = "/org/a11y/atspi/accessible/root";
-    private static readonly TimeSpan ReadbackWindow = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan ReadbackPoll = TimeSpan.FromMilliseconds(50);
 
     private readonly DBusConnection _session;
     private readonly DBusConnection _a11y;
@@ -173,7 +171,7 @@ public sealed class AtspiBackend : IAccessibilityBackend
         {
             // Composite: read, act only if needed, verify (spec actions.check).
             var want = request.Action == AccessibleAction.Check;
-            if (IsOn(el.Facts) == want)
+            if (Readback.IsOn(StateResolver.Resolve(AccessibilityPlatform.Atspi, el.Role.Role, el.Facts), Readback.OnStates) == want)
                 return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new("state_readback", want ? "already checked" : "already unchecked")]);
             var toggled = await PerformAsync(el, new AccessibleActionRequest(AccessibleAction.Toggle), deadline, cancellationToken).ConfigureAwait(false);
             return toggled with { Route = route + "/" + toggled.Route };
@@ -186,10 +184,9 @@ public sealed class AtspiBackend : IAccessibilityBackend
         var ladder = NativeActionRoutes.All.FirstOrDefault(r => r.Action == request.Action && r.Platform == AccessibilityPlatform.Atspi);
         if (ladder is null || ladder.Steps.Length == 0) return Outcome.Refused(RefusalCode.ActionUnsupported, route);
 
-        var before = el.Facts;
-        double? valueBefore = el.Facts.Implements("Value")
-            ? (await AtspiCall.Run(new AtspiValue(_a11y, el.Facts.Bus, el.Facts.Path).GetCurrentValueAsync, deadline, cancellationToken).ConfigureAwait(false)).ValueOr(double.NaN)
-            : null;
+        var proof = ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None;
+        var before = (await SnapshotAsync(el, el.Facts, proof, deadline, cancellationToken).ConfigureAwait(false)).Value!;
+        double? valueBefore = el.Facts.Implements("Value") ? before.Number.ValueOr(double.NaN) : null;
 
         foreach (var step in ladder.Steps)
         {
@@ -201,7 +198,13 @@ public sealed class AtspiBackend : IAccessibilityBackend
                 return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: $"The call did not complete ({delivered.Reason}); read the element before retrying.");
             if (!delivered.Value)
                 return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: "The toolkit reported that the action failed; read the element before retrying.");
-            return await VerifyAsync(el, request, before, valueBefore, stepRoute, deadline, cancellationToken).ConfigureAwait(false);
+            return await Readback.VerifyAsync(request, stepRoute, before,
+                async c =>
+                {
+                    var now = await AtspiNodeFacts.ReadAsync(_a11y, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, c).ConfigureAwait(false);
+                    return now.NativeRole is null ? Evidence<ElementSnapshot>.Absent("gone") : await SnapshotAsync(el, now, proof, deadline, c).ConfigureAwait(false);
+                },
+                windowGone: null, deadline, cancellationToken).ConfigureAwait(false);
         }
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No AT-SPI route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}.");
     }
@@ -260,67 +263,26 @@ public sealed class AtspiBackend : IAccessibilityBackend
         }
     }
 
-    /// <summary>Reads the element back until the requested effect shows, or the window closes.</summary>
-    private async Task<Outcome> VerifyAsync(AtspiElement el, AccessibleActionRequest request, AtspiNodeFacts before, double? valueBefore, string route, Deadline deadline, CancellationToken ct)
+    /// <summary>
+    /// The element in canonical terms for <see cref="Readback"/>. The text is read only when the
+    /// proof needs it, and never for a secure field (PASSWORD_TEXT).
+    /// </summary>
+    private async Task<Evidence<ElementSnapshot>> SnapshotAsync(AtspiElement el, AtspiNodeFacts f, ReadbackProof proof, Deadline d, CancellationToken ct)
     {
-        var secure = el.Facts.NativeRole == "PASSWORD_TEXT";
-        Func<AtspiNodeFacts, Task<EvidenceItem?>>? check = request.Action switch
+        var secure = f.NativeRole == "PASSWORD_TEXT";
+        var number = f.Implements("Value")
+            ? await AtspiCall.Run(new AtspiValue(_a11y, f.Bus, f.Path).GetCurrentValueAsync, d, ct).ConfigureAwait(false)
+            : Evidence<double>.Absent("no Value interface");
+        var text = Evidence<string>.Unknown("not read");
+        if (proof == ReadbackProof.ValueEquals && !secure && f.Implements("Text"))
         {
-            AccessibleAction.Toggle => f => Task.FromResult(IsOn(f) is { } now && IsOn(before) is { } was && now != was ? new EvidenceItem("state_readback", $"{(was ? "on" : "off")} -> {(now ? "on" : "off")}") : null),
-            AccessibleAction.Expand => f => Task.FromResult(f.Has("EXPANDED") ? new EvidenceItem("state_readback", "expanded") : null),
-            AccessibleAction.Collapse => f => Task.FromResult(!f.Has("EXPANDED") && f.States.IsKnown ? new EvidenceItem("state_readback", "collapsed") : null),
-            AccessibleAction.Select => f => Task.FromResult(f.Has("SELECTED") ? new EvidenceItem("state_readback", "selected") : null),
-            AccessibleAction.Focus => f => Task.FromResult(f.Has("FOCUSED") ? new EvidenceItem("state_readback", "focused") : null),
-            AccessibleAction.SetValue when secure => null, // never read back or echo a secure value
-            AccessibleAction.SetValue => f => ValueMatchesAsync(f, request.Value!, deadline, ct),
-            AccessibleAction.Increment or AccessibleAction.Decrement => async f =>
-            {
-                var now = await AtspiCall.Run(new AtspiValue(_a11y, f.Bus, f.Path).GetCurrentValueAsync, deadline, ct).ConfigureAwait(false);
-                if (!now.IsKnown || valueBefore is not { } was || double.IsNaN(was)) return null;
-                var moved = request.Action == AccessibleAction.Increment ? now.Value > was : now.Value < was;
-                return moved ? new EvidenceItem("value_readback", $"{was.ToString(CultureInfo.InvariantCulture)} -> {now.Value.ToString(CultureInfo.InvariantCulture)}") : null;
-            },
-            _ => null, // press, show_menu, scroll_into_view: no generic read-back proves the effect
-        };
-        if (check is null)
-            return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [],
-                Hint: secure ? "Secure field: the value is never read back." : "Delivered; nothing on the element proves the effect. Observe the window to check.");
-
-        var until = DateTimeOffset.UtcNow + ReadbackWindow;
-        while (true)
-        {
-            var now = await AtspiNodeFacts.ReadAsync(_a11y, el.Facts.Bus, el.Facts.Path, null, children: false, deadline, ct).ConfigureAwait(false);
-            if (now.NativeRole is null)
-                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [new("element", "gone after the action")]);
-            if (await check(now).ConfigureAwait(false) is { } proof)
-                return new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, route, [proof]);
-            if (DateTimeOffset.UtcNow >= until || deadline.Expired)
-                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, route, [new("state_readback", "unchanged")],
-                    Hint: "The readable state did not change; observe before retrying.");
-            await Task.Delay(ReadbackPoll, ct).ConfigureAwait(false);
+            var t = new Text(_a11y, f.Bus, f.Path);
+            var count = await AtspiCall.Run(t.GetCharacterCountAsync, d, ct).ConfigureAwait(false);
+            text = count.IsKnown ? await AtspiCall.Run(() => t.GetTextAsync(0, count.Value), d, ct).ConfigureAwait(false) : Evidence<string>.Unknown(count.Reason);
         }
+        var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, el.Role.Role, f);
+        return Evidence<ElementSnapshot>.Known(new ElementSnapshot(states, text, number, Evidence<string>.Absent("no scroll position on AT-SPI elements"), secure));
     }
-
-    private async Task<EvidenceItem?> ValueMatchesAsync(AtspiNodeFacts f, string expected, Deadline d, CancellationToken ct)
-    {
-        if (f.Implements("Text"))
-        {
-            var text = new Text(_a11y, f.Bus, f.Path);
-            var count = await AtspiCall.Run(text.GetCharacterCountAsync, d, ct).ConfigureAwait(false);
-            if (!count.IsKnown) return null;
-            var got = await AtspiCall.Run(() => text.GetTextAsync(0, count.Value), d, ct).ConfigureAwait(false);
-            return got.IsKnown && got.Value == expected ? new EvidenceItem("value_readback", $"text equals the requested {expected.Length} characters") : null;
-        }
-        if (f.Implements("Value") && double.TryParse(expected, NumberStyles.Float, CultureInfo.InvariantCulture, out var want))
-        {
-            var now = await AtspiCall.Run(new AtspiValue(_a11y, f.Bus, f.Path).GetCurrentValueAsync, d, ct).ConfigureAwait(false);
-            return now.IsKnown && Math.Abs(now.Value - want) < 1e-9 ? new EvidenceItem("value_readback", $"value {now.Value.ToString(CultureInfo.InvariantCulture)}") : null;
-        }
-        return null;
-    }
-
-    /// <summary>Checked or pressed, from one read; null when the state set was not read.</summary>
-    private static bool? IsOn(AtspiNodeFacts f) => f.States.IsKnown ? f.Has("CHECKED") || f.Has("PRESSED") : null;
 
     // ---------------------------------------------------------------- identity helpers
 
