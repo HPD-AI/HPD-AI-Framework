@@ -6,6 +6,7 @@ name: Computer harness conformance
 #   vocabulary, ax-headers, probe-*  copied from ewoofcoding/hpd-agent-tester
 #                      (computer-harness-conformance.yml); they check out that repository
 #                      and run only when the workflow is started by hand (macOS minutes cost 10x).
+#                      A push whose commit message contains [macos-probe] runs probe-macos alone.
 #
 # Runs by hand (workflow_dispatch). The push trigger is limited to the computer harness
 # development branch, because workflow_dispatch cannot start a workflow until its file is
@@ -31,6 +32,7 @@ env:
 jobs:
   framework-linux:
     name: Framework (Linux, AT-SPI backend, GTK fixture)
+    if: "!contains(github.event.head_commit.message, '[macos-probe]')"
     runs-on: ubuntu-24.04
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
     steps:
@@ -64,6 +66,7 @@ jobs:
 
   framework-windows:
     name: Framework (Windows, UIA backend, WinForms fixture)
+    if: "!contains(github.event.head_commit.message, '[macos-probe]')"
     runs-on: windows-latest
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
     steps:
@@ -229,7 +232,8 @@ jobs:
 
   probe-macos:
     name: Probe (macOS, AX, TextEdit)
-    if: github.event_name == 'workflow_dispatch'
+    # Also runs, alone, for a push whose commit message contains [macos-probe] (macOS minutes cost 10x).
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos-probe]')
     runs-on: macos-latest
     continue-on-error: true
     defaults: { run: { working-directory: tester/computer-harness } }
