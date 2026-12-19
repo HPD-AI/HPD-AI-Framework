@@ -15,7 +15,7 @@ using Xunit.Abstractions;
 namespace HPD.Media.LiveKit.Interop.Tests;
 
 /// <summary>
-/// LiveKit data through a real SFU (<c>livekit-server</c> 1.13.11 in Docker, design T-S9 sections 6.3, 6.4, 7.4 and 12):
+/// LiveKit data through a real SFU (<c>livekit-server</c> 1.14.1 in Docker, design T-S9 sections 6.3, 6.4, 7.4 and 12):
 /// this side's SCTP against the SFU's (pion/sctp), with LiveKit's negotiated <c>_reliable</c> and <c>_lossy</c> channels.
 /// Two HPD clients exchange 1000 reliable messages in order (60 KiB ones among them) and lossy ones;
 /// <c>destination_identities</c> is honored; the server API's <c>SendData</c> arrives without a sender; a hosted application's

@@ -18,9 +18,10 @@ internal static class FakeRoom
         {
             Room = new Room { Sid = RoomSid, Name = RoomName, NumParticipants = (uint)others.Length + 1, CreationTimeMs = 1764500000000 },
             Participant = Participant(LocalSid, LocalIdentity, version: 1),
-            ServerVersion = "1.13.11",
-            // What livekit-server v1.13.11 reports (types.CurrentProtocol at the v1.13.11 tag).
-            ServerInfo = new ServerInfo { Version = "1.13.11", Protocol = 18 },
+            ServerVersion = "1.14.1",
+            // The protocol version this client speaks (18). livekit-server v1.14.1 itself reports types.CurrentProtocol = 20
+            // and accepts 18; the fake keeps 18 so the tests describe the negotiated client protocol.
+            ServerInfo = new ServerInfo { Version = "1.14.1", Protocol = 18 },
             PingInterval = pingInterval,
             PingTimeout = pingTimeout
         };

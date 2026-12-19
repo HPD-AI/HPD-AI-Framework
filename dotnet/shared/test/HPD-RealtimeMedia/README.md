@@ -22,7 +22,7 @@ HPD.Media.Architecture.Tests          the package dependency graph, the publish 
 HPD.Media.Diagnostics.Tests.Telemetry
 HPD.Media.Dtls.BouncyCastle.Tests     includes the WebRtcAudioCall end-to-end tests
 HPD.Media.LiveKit.Tests               the LiveKit protobuf codec and generator, golden vectors, tokens, the signal client, the room connection, reconnection, the server API client
-HPD.Media.LiveKit.Interop.Tests       against livekit/livekit-server:v1.13.11 in Docker (skipped without Docker); the SIP tests add livekit/sip:v1.26.0, redis:7, and Asterisk 22
+HPD.Media.LiveKit.Interop.Tests       against livekit/livekit-server:v1.14.1 in Docker (skipped without Docker); the SIP tests add livekit/sip:v1.29.0, redis:7, and Asterisk 22
 HPD.Media.Rtp.Tests.Vectors
 HPD.Media.Rtp.Audio.Tests.Vectors
 HPD.Media.Rtp.Audio.Sdp.Tests.Vectors

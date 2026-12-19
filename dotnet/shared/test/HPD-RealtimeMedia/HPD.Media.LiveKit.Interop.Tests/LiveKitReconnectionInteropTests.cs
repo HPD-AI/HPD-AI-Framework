@@ -12,7 +12,7 @@ using Xunit.Abstractions;
 namespace HPD.Media.LiveKit.Interop.Tests;
 
 /// <summary>
-/// Session recovery against a real SFU (<c>livekit-server</c> 1.13.11 in Docker, design T-S9 sections 6.4 and 12; the
+/// Session recovery against a real SFU (<c>livekit-server</c> 1.14.1 in Docker, design T-S9 sections 6.4 and 12; the
 /// clients use the server's TURN only, through the fixture's relay, so a test can cut media alone): an echo
 /// agent's LiveKit call with a user survives (1) a cut signal connection (resume), (2) media dropped long enough for ICE
 /// consent to fail (resume with an ICE restart), and (3) a forced full rejoin (the server's <c>RECONNECT</c> with

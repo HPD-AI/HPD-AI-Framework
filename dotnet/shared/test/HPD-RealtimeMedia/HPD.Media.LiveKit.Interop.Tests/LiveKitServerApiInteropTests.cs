@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace HPD.Media.LiveKit.Interop.Tests;
 
 /// <summary>
-/// The server API client against a real LiveKit server (<c>livekit-server</c> 1.13.11 <c>--dev</c> in Docker, design T-S9
+/// The server API client against a real LiveKit server (<c>livekit-server</c> 1.14.1 <c>--dev</c> in Docker, design T-S9
 /// sections 6.6 and 12): rooms created, listed, updated and deleted; participants listed, read, updated, muted, subscribed and
 /// removed; data sent; errors as the server reports them. The server runs without Redis, so its SIP service answers
 /// <c>internal</c> ("sip not connected"): the dialer is checked up to that answer (room created, joined, call admitted and

@@ -14,7 +14,7 @@ out, and codecs come from the layer above.
   and re-offers, coalescing requests while an offer is outstanding. Each answer's `mid_to_track_id` says which track
   arrives on which m-line.
 - **Tokens:** `LiveKitAccessToken` mints HS256 access tokens (Native AOT safe, source-generated JSON).
-- **Codec:** the LiveKit protobuf messages (livekit/protocol `36e1b27375d9`) are generated, reflection-free, and checked
+- **Codec:** the LiveKit protobuf messages (livekit/protocol `74479d5d92ba`) are generated, reflection-free, and checked
   against golden vectors written by LiveKit's own JavaScript codec. Unknown fields are skipped and counted.
 
 ## Install

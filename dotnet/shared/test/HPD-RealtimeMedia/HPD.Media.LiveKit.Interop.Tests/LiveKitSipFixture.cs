@@ -8,9 +8,8 @@ using System.Text.Json;
 namespace HPD.Media.LiveKit.Interop.Tests;
 
 /// <summary>
-/// LiveKit with SIP for the interop tests (design T-S9 section 12): <c>redis:7</c>, <c>livekit/livekit-server:v1.13.11</c>
-/// configured with that Redis, <c>livekit/sip:v1.26.0</c> (the published image nearest the pinned bridge source c071285, six
-/// commits after it: no tag exists for c071285), and Asterisk 22 (<c>andrius/asterisk:22.11.0_debian-trixie</c>) as the
+/// LiveKit with SIP for the interop tests (design T-S9 section 12): <c>redis:7</c>, <c>livekit/livekit-server:v1.14.1</c>
+/// configured with that Redis, <c>livekit/sip:v1.29.0</c> (the pinned bridge source tag), and Asterisk 22 (<c>andrius/asterisk:22.11.0_debian-trixie</c>) as the
 /// phone network, with an outbound trunk to Asterisk and an inbound trunk from it.
 /// </summary>
 /// <remarks>
@@ -36,7 +35,7 @@ namespace HPD.Media.LiveKit.Interop.Tests;
 public sealed class LiveKitSipFixture : IAsyncLifetime
 {
     public const string ServerImage = LiveKitServerFixture.Image;
-    public const string SipImage = "livekit/sip:v1.26.0";
+    public const string SipImage = "livekit/sip:v1.29.0";
     public const string RedisImage = "redis:7";
     public const string AsteriskImage = "andrius/asterisk:22.11.0_debian-trixie";
     public const string TrunkNumber = "+15550000000";

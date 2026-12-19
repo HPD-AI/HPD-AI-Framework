@@ -8,7 +8,7 @@ using System.Net.Sockets;
 namespace HPD.Media.LiveKit.Interop.Tests;
 
 /// <summary>
-/// Runs its own <c>livekit/livekit-server:v1.13.11 --dev</c> in Docker for the reconnection tests, with media through a
+/// Runs its own <c>livekit/livekit-server:v1.14.1 --dev</c> in Docker for the reconnection tests, with media through a
 /// UDP relay in this process that a test can cut (<see cref="BlockMedia"/>), and a server that a test can kill and start
 /// again (<see cref="KillAsync"/>, <see cref="StartAsync"/>).
 /// </summary>

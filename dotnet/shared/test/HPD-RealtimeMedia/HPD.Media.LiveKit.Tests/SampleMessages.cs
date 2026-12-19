@@ -13,7 +13,7 @@ internal static class SampleMessages
         {
             Room = new Room { Sid = "RM_1", Name = "room", Metadata = new string('m', 300), CreationTimeMs = 1764500000999 },
             Participant = Participant(0),
-            ServerVersion = "1.13.11",
+            ServerVersion = "1.14.1",
             PingTimeout = 15,
             PingInterval = 5,
             SifTrailer = new byte[] { 1, 2, 3 },
