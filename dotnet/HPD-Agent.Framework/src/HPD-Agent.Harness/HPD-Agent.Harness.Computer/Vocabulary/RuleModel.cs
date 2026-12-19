@@ -45,6 +45,9 @@ public enum ConditionKind
 
     /// <summary>AX: the subrole is Name.</summary>
     Subrole,
+
+    /// <summary>AT-SPI: the Action interface offers an action named Name (e.g. GTK 3's switch offers <c>toggle</c>).</summary>
+    ActionName,
 }
 
 /// <summary>One native test. Backends answer it; the resolver applies <see cref="Negate"/>.</summary>

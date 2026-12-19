@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Tests" />
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Linux" />
   </ItemGroup>
 
 </Project>

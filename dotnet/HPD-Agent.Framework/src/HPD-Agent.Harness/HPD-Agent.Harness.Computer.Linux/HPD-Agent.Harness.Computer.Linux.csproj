@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Linux AT-SPI2 accessibility backend for the computer harness. D-Bus proxies
+    are generated at build time by Tmds.DBus.Generator from the at-spi2-core
+    interface XML in Atspi/Xml (pinned; see Atspi/Xml/UPSTREAM.md) and run on
+    Tmds.DBus.Protocol, which is Native AOT compatible.
+  -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>HPD.Agent.ToolHarness.Computer.Linux</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <PackageId>HPD-Agent.ToolHarness.Computer.Linux</PackageId>
+    <Description>Linux AT-SPI2 accessibility backend for the HPD-Agent computer harness.</Description>
+    <PackageTags>ai;agent;computer-use;accessibility;atspi;linux;toolharness;hpd-agent</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
+    <PackageReference Include="Tmds.DBus.Generator" Version="0.95.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="Atspi/Xml/*.xml" GenerateDBusTypes="true" DBusGeneratorMode="Proxy"
+                     Namespace="HPD.Agent.ToolHarness.Computer.Linux.Atspi.Bindings" Visibility="internal" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Tests" />
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Linux.LiveSmoke" />
+  </ItemGroup>
+
+</Project>

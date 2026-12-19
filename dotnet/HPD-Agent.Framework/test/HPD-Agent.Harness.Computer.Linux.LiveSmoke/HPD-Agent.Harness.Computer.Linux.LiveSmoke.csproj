@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Live smoke test of the Linux AT-SPI backend against a real GTK 3 window.
+    Needs a desktop session with an accessibility bus; run it through
+    run-live.sh, which starts Xvfb, a private D-Bus session and the AT-SPI bus.
+    Also publishable as Native AOT (-p:PublishAot=true) to prove the backend
+    works compiled ahead of time.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Linux/HPD-Agent.Harness.Computer.Linux.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="fixtures/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

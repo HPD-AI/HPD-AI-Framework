@@ -675,6 +675,8 @@ refusals:
   modified_pointer_unavailable: { meaning: "This route cannot hold modifiers during a pointer gesture.", from: { CUA: modified_pointer_unavailable } }
   ambiguous_key:          { meaning: "The key name has different meanings across OSes; use the explicit name.", hpd: true }
   unsupported_key:        { meaning: "This OS has no such key.", from: { HCU: unsupported_key } }
+  action_unsupported:     { meaning: "The element offers no route for this action on this OS; nothing sent.", from: { AD: ACTION_NOT_SUPPORTED, CUA: background_unavailable } }
+  stale_element:          { meaning: "The element is gone or changed since it was observed; observe again.", from: { AD: STALE_REF, HCU: stale_ref, CUA: stale_element_token } }
   blocked_combo:          { meaning: "The shortcut leaves the app or changes the session; needs explicit approval.", from: { AD: blocked_combo } }
   layout_changed:         { meaning: "The window under a coordinate changed since its capture; nothing sent, fresh capture attached.", from: { HCU: gui_frame_stale, CUA: [capture_generation_mismatch, px_frame_mismatch] } }
   text_dropped:           { meaning: "Typed text did not fully arrive; the confirmed length is reported.", from: { AD: TEXT_DROPPED, CUA: type_text_incomplete } }

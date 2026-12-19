@@ -23,6 +23,7 @@
   <Folder Name="/AOT Smoke Tests/">
     <Project Path="test/HPD-Agent.AIFunctionContracts.AotSmoke/HPD-Agent.AIFunctionContracts.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.Harness.Computer.AotSmoke/HPD-Agent.Harness.Computer.AotSmoke.csproj" />
+    <Project Path="test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/HPD-Agent.Harness.Computer.Linux.LiveSmoke.csproj" />
     <Project Path="test/HPD-Agent.ApplicationComposition.AotSmoke/HPD-Agent.ApplicationComposition.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.Evaluations.AotSmoke/HPD-Agent.Evaluations.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.EventComposition.AotSmoke/HPD-Agent.EventComposition.AotSmoke.csproj" />
@@ -111,6 +112,7 @@
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.TUI/HPD-Agent.Harness.Coding.TUI.csproj" />
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.SourceGenerator/HPD-Agent.Harness.Coding.SourceGenerator.csproj" />
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj" />
+    <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Linux/HPD-Agent.Harness.Computer.Linux.csproj" />
   </Folder>
   <Folder Name="/Specialized/">
     <Project Path="src/HPD-Agent.Evaluations.HpdBase/HPD-Agent.Evaluations.HpdBase.csproj" />

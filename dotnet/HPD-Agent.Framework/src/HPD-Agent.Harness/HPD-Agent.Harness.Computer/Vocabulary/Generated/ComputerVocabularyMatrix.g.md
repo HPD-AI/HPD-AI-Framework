@@ -6,12 +6,12 @@ Generated from the pinned vocabularies. A count is the number of native rules or
 
 | Role | Kind | UIA | AT-SPI | AX |
 |---|---|---|---|---|
-| `button` | interactive | 1 | 3 | 7* |
+| `button` | interactive | 1 | 4 | 7* |
 | `checkbox` | interactive | 1 | 1 | 1 |
 | `radio` | interactive | 1 | 1 | 1 |
-| `switch` | interactive | 1* | 1 | 1 |
-| `link` | interactive | 1 | 1 | 1* |
-| `textbox` | interactive | 2 | 5 | 6* |
+| `switch` | interactive | 1* | 2 | 1 |
+| `link` | interactive | 1 | 2 | 1* |
+| `textbox` | interactive | 2 | 6 | 6* |
 | `combobox` | interactive | 1 | 2 | 2 |
 | `listbox` | interactive | 1 | 2 | 1* |
 | `option` | interactive | 1 | 1 | 1* |

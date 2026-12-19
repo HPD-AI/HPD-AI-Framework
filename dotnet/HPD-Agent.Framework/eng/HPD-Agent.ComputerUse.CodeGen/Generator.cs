@@ -159,6 +159,7 @@ internal sealed class Generator(string schemaDir, string header)
                         case "state": all.AddRange(Yaml.Strings(val).Select(s => Cond("State", s))); break;
                         case "states": all.AddRange(Yaml.Strings(val).Select(s => Cond("State", s))); break;
                         case "not_states": all.AddRange(Yaml.Strings(val).Select(s => Cond("State", s, null, true))); break;
+                        case "any_states": any.AddRange(Yaml.Strings(val).Select(s => Cond("State", s))); break;
                         case "role_is": natives.AddRange(Yaml.Strings(val)); break;
                         case "applies_to_roles": natives.AddRange(Yaml.Strings(val)); break;
                         case "attribute_equals": all.AddRange(val.Entries().Select(e => Cond("AttributeEquals", e.Key, Scalar(e.Value)))); break;
@@ -168,8 +169,8 @@ internal sealed class Generator(string schemaDir, string header)
                         case "computed": case "also": hooks.Add(Scalar(val)); break;
                     }
                 }
-                // With both all and any present, `or` offers an alternative to the last attribute test (AX expanded: AXExpanded or AXDisclosing).
-                if (any.Count > 0 && all.Count > 0) { any.Insert(0, all[^1]); all.RemoveAt(all.Count - 1); }
+                // `or` offers an alternative to the last attribute test (AX expanded: AXExpanded or AXDisclosing).
+                if (src.Get("or") is not null && all.Count > 0) { any.Insert(0, all[^1]); all.RemoveAt(all.Count - 1); }
                 var appliesTo = v.List("applies_to").Concat(src.List("applies_to")).Select(r => "Role." + Pascal(r));
                 b.Append("        new(State.").Append(Pascal(state)).Append(", ").Append(CondArr(all)).Append(", ").Append(CondArr(any)).Append(", ")
                  .Append(Arr(natives)).Append(", [").Append(string.Join(", ", appliesTo)).Append("], ")
@@ -486,6 +487,8 @@ internal sealed class Generator(string schemaDir, string header)
                     case "attribute_settable": list.Add(Cond("AttributeSettable", Scalar(v))); break;
                     case "attribute_equals": list.AddRange(v.Entries().Select(e => Cond("AttributeEquals", e.Key, Scalar(e.Value)))); break;
                     case "parent_role": list.Add(Cond("ParentRole", Scalar(v))); break;
+                    case "action_name": list.Add(Cond("ActionName", Scalar(v))); break;
+                    case "note": break;
                     default: throw new InvalidOperationException($"Unknown condition '{k}'.");
                 }
         return list;

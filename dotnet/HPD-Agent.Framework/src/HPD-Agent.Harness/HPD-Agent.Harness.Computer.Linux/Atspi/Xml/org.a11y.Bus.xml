@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The session-bus service that hands out the accessibility bus address
+     (served by at-spi-bus-launcher). Not part of at-spi2-core's xml/ set. -->
+<node>
+  <interface name="org.a11y.Bus">
+    <method name="GetAddress">
+      <arg type="s" name="address" direction="out"/>
+    </method>
+  </interface>
+  <interface name="org.a11y.Status">
+    <property name="IsEnabled" type="b" access="readwrite"/>
+    <property name="ScreenReaderEnabled" type="b" access="readwrite"/>
+  </interface>
+</node>

@@ -1,4 +1,4 @@
-# HPD Computer Harness - accessibility vocabulary (DRAFT v0.2)
+# HPD Computer Harness - accessibility vocabulary (DRAFT v0.3)
 #
 # One platform-neutral vocabulary for the accessibility layer, mapped onto the
 # three native accessibility APIs. A generator reads this file and emits, per OS:
@@ -18,7 +18,7 @@
 # desktop. Every native token is checked against the OS metadata snapshots in
 # ./os-constants/ by validate_vocabulary.py.
 
-version: 0.2.0
+version: 0.3.0
 
 sources:
   uia:   { metadata: Microsoft.Windows.SDK.Win32Metadata 71.0.52-preview, namespace: Windows.Win32.UI.Accessibility }
@@ -57,6 +57,7 @@ rules:
 #          property_equals: {<PropertyName>: <value>}   parent_role: <canonical>
 #   atspi: state: <STATE>              interface: <org.a11y.atspi.X short name>
 #          xml_role: [<aria token>...]  (object attribute "xml-roles")
+#          action_name: <name>          (an Action interface action, e.g. "toggle")
 #   ax:    subrole: <AXSubrole>        attribute_settable: <AXAttribute>
 #          attribute_equals: {<AXAttribute>: <value>}
 
@@ -78,8 +79,9 @@ roles:
     uia:
       - { control_type: Button, unless: [{ pattern: ExpandCollapse }, { property_equals: { ClassName: ToggleSwitch } }] }
     atspi:
-      - { role: BUTTON, unless: [{ state: HAS_POPUP }] }
+      - { role: BUTTON, unless: [{ state: HAS_POPUP }, { interface: Hyperlink }] }
       - { role: TOGGLE_BUTTON }
+      - { role: TOGGLE_BUTTON, when: [{ state: EXPANDABLE }], variant: disclosure, note: "GTK 3 GtkExpander (probe: action 'activate', EXPANDABLE)" }
       - { role: DESKTOP_ICON, variant: dock }
     ax:
       - { role: AXButton }
@@ -108,13 +110,17 @@ roles:
     aliases: [toggleswitch]
     uia:
       - { control_type: Button, when: [{ pattern: Toggle }, { property_equals: { ClassName: ToggleSwitch } }], verify: true }
-    atspi: [{ role: SWITCH }]
+    atspi:
+      - { role: SWITCH }
+      - { role: TOGGLE_BUTTON, when: [{ action_name: toggle }], note: "GTK 3 GtkSwitch reports TOGGLE_BUTTON; its only action is 'toggle' where GtkToggleButton's is 'click' (probe)" }
     ax:    [{ role: AXCheckBox, subrole: [AXSwitch, AXToggle] }]
 
   link:
     kind: interactive
     uia:   [{ control_type: Hyperlink }]
-    atspi: [{ role: LINK }]
+    atspi:
+      - { role: LINK }
+      - { role: BUTTON, when: [{ interface: Hyperlink }], note: "GTK 3 GtkLinkButton reports BUTTON with the Hyperlink interface (probe)" }
     ax:    [{ role: AXLink, verify: true, note: "WebKit-emitted; not an AppKit constant" }]
 
   textbox:
@@ -128,6 +134,7 @@ roles:
     atspi:
       - { role: ENTRY }
       - { role: PASSWORD_TEXT }
+      - { role: TEXT, when: [{ state: EDITABLE }, { state: SINGLE_LINE }], note: "GtkEntry is TEXT, not ENTRY (live GTK 3 run)" }
       - { role: TEXT, when: [{ state: EDITABLE }], variant: multiline }
       - { role: TERMINAL, when: [{ state: FOCUSABLE }], unless: [{ state: READ_ONLY }], variant: terminal }
       - { role: DATE_EDITOR, variant: date }
@@ -572,7 +579,7 @@ states:
   pressed:
     applies_to: [button]
     uia:   { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: On }, also: "LegacyIAccessibleState & STATE_SYSTEM_PRESSED" }
-    atspi: { state: PRESSED, applies_to_roles: [BUTTON, PUSH_BUTTON_MENU, TOGGLE_BUTTON] }
+    atspi: { any_states: [PRESSED, CHECKED], applies_to_roles: [BUTTON, PUSH_BUTTON_MENU, TOGGLE_BUTTON], note: "GTK 3 toggle buttons set CHECKED, not PRESSED (probe)" }
     ax:    { attribute_equals: { AXValue: 1 }, applies_to_roles: [AXButton] }
   selected:
     uia:   { gate: { pattern: SelectionItem }, property_true: SelectionItemIsSelected }
@@ -670,12 +677,12 @@ actions:
     composite: [read_state:checked, toggle, verify_state:not_checked]
   expand:
     uia:   { route: [{ pattern: ExpandCollapse, call: Expand }], foreground: may, note: "popup-opening expands can take focus" }
-    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, click] }] }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, click, activate] }], note: "Only on an EXPANDABLE element: GtkExpander offers just `activate`, which on other roles means Enter. Action names are GetName(i), never GetActions (localized)." }
     ax:    { route: [{ set_attribute: { AXDisclosing: true } }, { set_attribute: { AXExpanded: true } }, { action: AXShowMenu }] }
     readback: "state expanded"
   collapse:
     uia:   { route: [{ pattern: ExpandCollapse, call: Collapse }] }
-    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle] }] }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, activate] }], note: "Only on an EXPANDABLE element (see expand)." }
     ax:    { route: [{ set_attribute: { AXDisclosing: false } }, { set_attribute: { AXExpanded: false } }, { action: AXCancel }] }
     readback: "state collapsed"
   select:
@@ -870,7 +877,7 @@ tables:
 virtualization:
   detect:
     uia:   { uia_pattern: [ItemContainer, VirtualizedItem], note: "container offers ItemContainer; unbuilt items offer VirtualizedItem" }
-    atspi: { atspi_state: MANAGES_DESCENDANTS, note: "children cannot be enumerated (a Calc sheet reports ~1.07 billion)" }
+    atspi: { atspi_state: MANAGES_DESCENDANTS, note: "read ChildCount before GetChildren: a Calc sheet reports ~1.07 billion; a GTK 3 tree view reports its rows and can be walked under the bound" }
     ax:    { computed: "AXVisibleRows smaller than AXRows", ax_attr: [AXVisibleRows, AXRows] }
   rules:
     - "Never walk all children of a virtualized container; it is either huge or only the realized part."

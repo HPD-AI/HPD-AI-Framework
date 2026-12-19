@@ -69,6 +69,13 @@ public readonly record struct Rect(double X, double Y, double Width, double Heig
 public sealed record WindowInfo(WindowId Id, int ProcessId, Evidence<string> Title, Evidence<Rect> Bounds, Evidence<bool> Focused);
 
 /// <summary>
+/// The windows found. When an application does not answer, its windows are missing and
+/// <see cref="Complete"/> is false: confirmed windows stay usable, but a missing window
+/// proves nothing (it did not necessarily close).
+/// </summary>
+public sealed record WindowInventory(IReadOnlyList<WindowInfo> Windows, bool Complete, IReadOnlyList<string> Issues);
+
+/// <summary>
 /// The identity evidence needed to find an element again before acting on it.
 /// Values and bounds are never identity (lessons ledger E3).
 /// </summary>
@@ -86,9 +93,14 @@ public sealed record ObservedNode(
     Evidence<Rect> Bounds,
     ElementIdentity Identity,
     string? NativeRole,
-    string? NativeSubrole);
+    string? NativeSubrole,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> NativeDetail);
 
-public sealed record TreeQuery(int MaxNodes = 2000, int MaxDepth = 40);
+/// <param name="MaxManagedChildren">
+/// A container that manages its descendants (virtualized) is walked only when it reports at most this
+/// many children; above it the walk stops there and the tree is incomplete.
+/// </param>
+public sealed record TreeQuery(int MaxNodes = 2000, int MaxDepth = 40, int MaxManagedChildren = 1200);
 
 /// <summary>
 /// An observed window tree. <see cref="Complete"/> is false when the walk was cut short;
@@ -119,7 +131,7 @@ public interface IAccessibilityBackend : IAsyncDisposable
 
     BackendCapabilities Capabilities { get; }
 
-    ValueTask<Evidence<IReadOnlyList<WindowInfo>>> ListWindowsAsync(Deadline deadline, CancellationToken cancellationToken = default);
+    ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken cancellationToken = default);
 
     ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken cancellationToken = default);
 
