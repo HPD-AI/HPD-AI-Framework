@@ -1,4 +1,3 @@
-using System.Text;
 using HPD.Agent.ToolHarness.Computer.Linux.Atspi.Bindings;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
 using Tmds.DBus.Protocol;
@@ -45,7 +44,8 @@ public sealed partial class AtspiBackend
         {
             foreach (var (native, forKinds) in byNative)
             {
-                var (iface, member, registration) = Split(native);
+                if (EventInfo.AtspiSignal(native) is not { } signal) continue; // not an AT-SPI signal the generator knows
+                var (iface, member, registration) = signal;                     // generated: interface, member, registration
                 var reg = await AtspiCall.Run(async () => { await registry.RegisterEventAsync(registration, [], appBus ?? "").ConfigureAwait(false); return true; }, deadline, cancellationToken).ConfigureAwait(false);
                 if (reg.IsKnown) registered.Add(registration);
                 var rule = new MatchRule { Type = MessageType.Signal, Interface = iface, Member = member, Sender = appBus };
@@ -68,23 +68,6 @@ public sealed partial class AtspiBackend
             throw;
         }
         return new Subscription(feed, listening, matches, registered, registry, appBus);
-    }
-
-    /// <summary><c>Object:StateChanged</c> -> (org.a11y.atspi.Event.Object, StateChanged, object:state-changed).</summary>
-    internal static (string Interface, string Member, string Registration) Split(string native)
-    {
-        var colon = native.IndexOf(':', StringComparison.Ordinal);
-        var cls = native[..colon];
-        var member = native[(colon + 1)..];
-        var kebab = new StringBuilder();
-        foreach (var c in member)
-        {
-            if (char.IsUpper(c) && kebab.Length > 0) kebab.Append('-');
-            kebab.Append(char.ToLowerInvariant(c));
-        }
-        // Focus:Focus is registered as "focus:" (libatspi's name for it).
-        var registration = cls == "Focus" ? "focus:" : $"{cls.ToLowerInvariant()}:{kebab}";
-        return ($"org.a11y.atspi.Event.{cls}", member, registration);
     }
 
     private sealed class Subscription(ChangeFeed feed, IReadOnlySet<EventKind> listening, List<IDisposable> matches, List<string> registered, Registry registry, string? appBus) : IChangeSubscription

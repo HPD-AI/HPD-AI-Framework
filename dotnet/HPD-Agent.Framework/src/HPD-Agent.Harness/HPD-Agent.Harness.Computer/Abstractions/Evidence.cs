@@ -72,6 +72,17 @@ public static class Evidence
     /// <summary>Known false, or Absent (the provider answered it has none). Unknown is not false.</summary>
     public static bool IsFalse(this Evidence<bool> e) => (e.IsKnown && !e.Value) || e.IsAbsent;
 
+    /// <summary>
+    /// Evidence for a failed native call from the generated <c>NativeErrors</c> table: Absent or Unknown with
+    /// the spec's reason, or Unknown(<paramref name="unlisted"/>) for a code the spec does not list.
+    /// </summary>
+    public static Evidence<T> FromNativeError<T>((EvidenceKind Kind, string Reason)? classified, string unlisted) => classified switch
+    {
+        { Kind: EvidenceKind.Absent } c => Evidence<T>.Absent(c.Reason),
+        { } c => Evidence<T>.Unknown(c.Reason),
+        null => Evidence<T>.Unknown(unlisted),
+    };
+
     /// <summary>Negates a known value and keeps Absent/Unknown as they are.</summary>
     public static Evidence<bool> Not(this Evidence<bool> e) => e.IsKnown ? Evidence<bool>.Known(!e.Value) : e;
 }

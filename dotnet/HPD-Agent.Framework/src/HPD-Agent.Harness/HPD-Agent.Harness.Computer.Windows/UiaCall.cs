@@ -1,5 +1,5 @@
 using System.Runtime.Versioning;
-using Windows.Win32;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 namespace HPD.Agent.ToolHarness.Computer.Windows;
 
@@ -16,12 +16,6 @@ internal static class UiaCall
     /// <summary>Upper bound for one call, inside any longer deadline.</summary>
     public static readonly TimeSpan PerCall = TimeSpan.FromSeconds(3);
 
-    private const uint RPC_E_DISCONNECTED = 0x80010108;
-    private const uint RPC_S_SERVER_UNAVAILABLE = 0x800706BA;
-    private const uint CO_E_OBJNOTCONNECTED = 0x800401FD;
-    private const uint E_NOTIMPL = 0x80004001;
-    private const uint E_NOINTERFACE = 0x80004002;
-    private const uint COR_E_TIMEOUT = 0x80131505;
 
     public static async Task<Evidence<T>> Run<T>(Func<T> call, Deadline deadline, CancellationToken ct)
     {
@@ -42,13 +36,7 @@ internal static class UiaCall
         }
     }
 
-    internal static Evidence<T> Classify<T>(int hresult) => unchecked((uint)hresult) switch
-    {
-        PInvoke.UIA_E_ELEMENTNOTAVAILABLE or RPC_E_DISCONNECTED or RPC_S_SERVER_UNAVAILABLE or CO_E_OBJNOTCONNECTED => Evidence<T>.Absent("gone"),
-        PInvoke.UIA_E_NOTSUPPORTED or E_NOTIMPL or E_NOINTERFACE => Evidence<T>.Absent("not supported"),
-        PInvoke.UIA_E_ELEMENTNOTENABLED => Evidence<T>.Absent("not enabled"),
-        PInvoke.UIA_E_INVALIDOPERATION => Evidence<T>.Absent("invalid operation"),
-        PInvoke.UIA_E_TIMEOUT or COR_E_TIMEOUT => Evidence<T>.Unknown("timeout"),
-        var hr => Evidence<T>.Unknown($"HRESULT 0x{hr:X8}"),
-    };
+    /// <summary>How an HRESULT reads as evidence comes from the spec (errors.uia); unlisted is Unknown.</summary>
+    internal static Evidence<T> Classify<T>(int hresult) =>
+        Evidence.FromNativeError<T>(NativeErrors.Uia(unchecked((uint)hresult)), $"HRESULT 0x{unchecked((uint)hresult):X8}");
 }

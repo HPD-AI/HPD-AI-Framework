@@ -37,6 +37,7 @@ internal sealed class Generator(string schemaDir, string header)
             ["NativeStateRules.g.cs"] = StateRules(states),
             ["NativeActionRoutes.g.cs"] = ActionRoutes(actions),
             ["ActionReadback.g.cs"] = ActionReadback(actions),
+            ["NativeErrors.g.cs"] = NativeErrors(),
             ["PropertyVocabulary.g.cs"] = PropertyVocabulary(properties),
             ["NativePropertySources.g.cs"] = PropertySources(properties),
             ["NativeReferences.g.cs"] = NativeReferences(roles, states, actions, properties),
@@ -249,7 +250,50 @@ internal sealed class Generator(string schemaDir, string header)
             if (v.Get("composite") is not null) continue;
             b.Append("        AccessibleAction.").Append(Pascal(action)).Append(" => All[").Append(i++.ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine("],");
         }
+        b.AppendLine("        _ => null,\n    };\n");
+
+        // Composites (check, uncheck): the shared executor runs them (CompositeAction.RunAsync).
+        b.AppendLine("    /// <summary>The composite rule of check/uncheck (spec actions.*.composite), or null for a plain action.</summary>");
+        b.AppendLine("    public static CompositeRule? Composite(AccessibleAction action) => action switch\n    {");
+        foreach (var (action, v) in actions)
+        {
+            if (v.Get("composite") is not YamlMappingNode comp) continue;
+            var want = comp.Str("want") switch { "on" => "true", "off" => "false", var x => throw new InvalidOperationException($"actions.{action}.composite.want: '{x}' (quote on/off: YAML 1.1 reads them as booleans).") };
+            string Acts(IEnumerable<string> names) => "[" + string.Join(", ", names.Select(n => actions.Any(a => a.Key == n && a.Value.Get("composite") is null)
+                ? "AccessibleAction." + Pascal(n) : throw new InvalidOperationException($"actions.{action}.composite: '{n}' is not a plain action."))) + "]";
+            var radio = comp.Str("radio") == "refuse" ? "null" : Acts(comp.List("radio"));
+            b.Append("        AccessibleAction.").Append(Pascal(action)).Append(" => new(AccessibleAction.").Append(Pascal(action)).Append(", ").Append(want)
+             .Append(", ").Append(Acts(comp.List("steps"))).Append(", ").Append(radio).AppendLine("),");
+        }
         b.AppendLine("        _ => null,\n    };\n}");
+        return b.ToString();
+    }
+
+    private string NativeErrors()
+    {
+        var errors = _a11y.Map("errors") ?? throw new InvalidOperationException("errors is required.");
+        var b = Begin(PublicNs);
+        b.AppendLine("/// <summary>How a failed native call reads as evidence (spec errors): absent, gone or unknown. Unlisted = null (the backend reports unknown).</summary>");
+        b.AppendLine("public static class NativeErrors\n{");
+        foreach (var (os, method, keyType) in new[] { ("uia", "Uia", "uint"), ("atspi", "Atspi", "string"), ("ax", "Ax", "string") })
+        {
+            b.Append("    public static (EvidenceKind Kind, string Reason)? ").Append(method).Append('(').Append(keyType).AppendLine(" code) => code switch\n    {");
+            foreach (var row in errors.Get(os).Items())
+            {
+                var code = row.Str("code") ?? throw new InvalidOperationException($"errors.{os}: a row without code.");
+                var key = os == "uia" ? code + "u" : Q(code);
+                var (kind, reason) = row.Str("means") switch
+                {
+                    "absent" => ("EvidenceKind.Absent", row.Str("reason") ?? "not supported"),
+                    "gone" => ("EvidenceKind.Absent", "gone"),
+                    "unknown" => ("EvidenceKind.Unknown", row.Str("reason") ?? "unknown"),
+                    var m => throw new InvalidOperationException($"errors.{os}.{code}: unknown means '{m}'."),
+                };
+                b.Append("        ").Append(key).Append(" => (").Append(kind).Append(", ").Append(Q(reason)).AppendLine("),");
+            }
+            b.AppendLine("        _ => null,\n    };\n");
+        }
+        b.AppendLine("}");
         return b.ToString();
     }
 
@@ -279,6 +323,21 @@ internal sealed class Generator(string schemaDir, string header)
         b.AppendLine("    /// <summary>More queued signals than this: every app is marked dirty instead of trusting a partial count (spec events.settle.backlog_limit).</summary>");
         b.Append("    public static readonly int BacklogLimit = ").Append(Positive("backlog_limit")).AppendLine(";\n");
         b.AppendLine("    /// <summary>The native events behind each kind, per OS.</summary>");
+        // AT-SPI: Object:StateChanged -> signal interface org.a11y.atspi.Event.Object, member StateChanged,
+        // registry registration object:state-changed (Focus:Focus registers as focus:).
+        var atspiNames = kinds.SelectMany(k => Yaml.Strings(k.Value.Get("atspi")?.Get("atspi_event"))).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+        b.AppendLine("    /// <summary>An AT-SPI event's D-Bus signal (interface, member) and its registry registration name.</summary>");
+        b.AppendLine("    public static (string Interface, string Member, string Registration)? AtspiSignal(string native) => native switch\n    {");
+        foreach (var n in atspiNames)
+        {
+            var colon = n.IndexOf(':', StringComparison.Ordinal);
+            if (colon < 1) throw new InvalidOperationException($"events: AT-SPI event '{n}' is not Class:Member.");
+            var (cls, member) = (n[..colon], n[(colon + 1)..]);
+            var kebab = string.Concat(member.Select((c, i) => char.IsUpper(c) && i > 0 ? "-" + char.ToLowerInvariant(c) : char.ToLowerInvariant(c).ToString()));
+            var registration = cls == "Focus" ? "focus:" : $"{cls.ToLowerInvariant()}:{kebab}";
+            b.Append("        ").Append(Q(n)).Append(" => (").Append(Q("org.a11y.atspi.Event." + cls)).Append(", ").Append(Q(member)).Append(", ").Append(Q(registration)).AppendLine("),");
+        }
+        b.AppendLine("        _ => null,\n    };\n");
         b.AppendLine("    public static IEnumerable<NativeEventSource> Sources(AccessibilityPlatform platform, EventKind kind) =>");
         b.AppendLine("        NativeEventSources.All.Where(s => s.Platform == platform && s.Kind == kind);\n}");
         b.AppendLine();
@@ -304,8 +363,15 @@ internal sealed class Generator(string schemaDir, string header)
                     _ => ("AxNotification", Yaml.Strings(blk.Get("ax_notification"))),
                 };
                 if (names.Count == 0) throw new InvalidOperationException($"events.kinds.{k}.{AxOs[i]}: no native event.");
-                b.Append("        new(EventKind.").Append(Pascal(k)).Append(", AccessibilityPlatform.").Append(PlatformName[i]).Append(", EventMechanism.").Append(mech)
-                 .Append(", ").Append(Arr(names)).Append(", ").Append(blk.Flag("verify") ? "true" : "false").AppendLine("),");
+                // UIA registers focus, structure and any-property events with their own handler types:
+                // one source per handler kind, so a backend never special-cases event names.
+                var groups = mech == "UiaEvent"
+                    ? names.GroupBy(n => n switch { "AutomationFocusChanged" => "UiaFocusChanged", "StructureChanged" => "UiaStructureChanged", "AutomationPropertyChanged" => "UiaAnyPropertyChanged", _ => "UiaEvent" })
+                           .Select(gr => (Mech: gr.Key, Names: gr.ToList())).ToList()
+                    : [(Mech: mech, Names: names)];
+                foreach (var (gm, gn) in groups)
+                    b.Append("        new(EventKind.").Append(Pascal(k)).Append(", AccessibilityPlatform.").Append(PlatformName[i]).Append(", EventMechanism.").Append(gm)
+                     .Append(", ").Append(Arr(gn)).Append(", ").Append(blk.Flag("verify") ? "true" : "false").AppendLine("),");
             }
         b.AppendLine("    ];\n}");
         return b.ToString();
@@ -411,7 +477,10 @@ internal sealed class Generator(string schemaDir, string header)
         foreach (var (_, v) in actions)
             if (v.Get("uia") is YamlMappingNode blk)
                 foreach (var step in blk.Get("route").Items())
+                {
                     if (step.Str("pattern") is { } pat) uiaPatterns.Add(pat);
+                    FromConditions(step.Get("when").Items());
+                }
         foreach (var (_, v) in properties)
             foreach (var src in v.Get("uia").Items())
             {
@@ -443,9 +512,10 @@ internal sealed class Generator(string schemaDir, string header)
         args.AddRange(s.List("action_name"));
         if (s.Str("value") is { } val) args.Add(val);
         if (s.Str("by") is { } by) args.Add(by);
+        var when = s.Get("when") is { } w ? CondArr(Conditions(w.Items())) : "null";
         var onlyRole = s.Str("only_role") is { } or ? "Role." + Pascal(or) : "null";
         var onlyNative = s.Str("only_native_role") is { } onr ? Q(onr) : "null";
-        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative})";
+        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative}, {when})";
     }
 
     private string AtspiNumbers()
@@ -500,6 +570,20 @@ internal sealed class Generator(string schemaDir, string header)
             foreach (var (name, value) in values) b.Append("        ").Append(value.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(" => ").Append(Q(name)).AppendLine(",");
             b.AppendLine("        _ => null,\n    };\n");
         }
+        // Enum-valued properties (spec native_enums.uia): member names without the enum prefix, from the metadata snapshot.
+        var enums = File.ReadAllLines(Path.Combine(schemaDir, "uia_property_enums.txt")).Where(l => l.Trim().Length > 0)
+            .Select(l => l.Split(' ')).Select(p => (Enum: p[0], Member: p[1], Value: p[2])).ToList();
+        var byProperty = (_a11y.Map("native_enums")?.Get("uia")).Entries().Select(e => (Property: e.Key, Enum: Scalar(e.Value))).ToList();
+        foreach (var (prop, en) in byProperty)
+            if (!enums.Any(x => x.Enum == en)) throw new InvalidOperationException($"native_enums.uia.{prop}: enum '{en}' is not in uia_property_enums.txt.");
+        b.AppendLine("    /// <summary>The member name (without the enum prefix) of an enum-valued UIA property's value, or null (spec native_enums.uia).</summary>");
+        b.AppendLine("    public static string? ValueName(string property, int value) => (property, value) switch\n    {");
+        foreach (var (prop, en) in byProperty)
+            foreach (var x in enums.Where(x => x.Enum == en))
+                b.Append("        (").Append(Q(prop)).Append(", ").Append(x.Value).Append(") => ").Append(Q(x.Member)).AppendLine(",");
+        b.AppendLine("        _ => null,\n    };\n");
+        b.AppendLine("    /// <summary>Whether a UIA property's values are an enum this table names.</summary>");
+        b.AppendLine("    public static bool IsEnumProperty(string property) => property is " + string.Join(" or ", byProperty.Select(p => Q(p.Property)).DefaultIfEmpty("\"\"")) + ";\n");
         // properties.level: HeadingLevelN -> N; HeadingLevel_None -> no level.
         b.AppendLine("    /// <summary>The heading level (1-9) of a UIA HeadingLevel value, or null for HeadingLevel_None or an unknown value.</summary>");
         b.AppendLine("    public static int? HeadingLevelNumber(int value) => value switch\n    {");

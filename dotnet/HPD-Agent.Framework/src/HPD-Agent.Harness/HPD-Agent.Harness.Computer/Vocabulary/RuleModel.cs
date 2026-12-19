@@ -91,11 +91,17 @@ internal sealed record StateRule(State State, NativeCondition[] All, NativeCondi
 /// <param name="Child">When set, the step acts on a child of the element: <c>role:scrollbar</c> (canonical role) or <c>subrole:AXCloseButton</c> (native subrole).</param>
 /// <param name="OnlyRole">The step applies only to an element of this canonical role (spec <c>only_role</c>).</param>
 /// <param name="OnlyNativeRole">The step applies only to an element of this native role (spec <c>only_native_role</c>).</param>
-internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null)
+/// <param name="When">Preconditions in the role-rule grammar (spec <c>when</c>); every one must read Known true.</param>
+internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null, NativeCondition[]? When = null)
 {
-    /// <summary>Whether the step's role limits allow it on this element. Backends skip a step that does not apply.</summary>
-    public bool AppliesTo(Role role, string? nativeRole) =>
-        (OnlyRole is null || OnlyRole == role) && (OnlyNativeRole is null || string.Equals(OnlyNativeRole, nativeRole, StringComparison.Ordinal));
+    /// <summary>
+    /// Whether the step's limits and preconditions allow it on this element. A precondition that cannot be
+    /// read skips the step: a backend never acts on a guess. Backends skip a step that does not apply.
+    /// </summary>
+    public bool AppliesTo(Role role, INativeFacts facts) =>
+        (OnlyRole is null || OnlyRole == role)
+        && (OnlyNativeRole is null || string.Equals(OnlyNativeRole, facts.NativeRole, StringComparison.Ordinal))
+        && (When is null || When.All(c => Condition.Evaluate(c, facts).IsTrue()));
 }
 
 /// <summary>Whether an action can bring a window forward or take focus. The permission layer gates <see cref="May"/> and <see cref="Yes"/>.</summary>
@@ -201,6 +207,15 @@ public enum EventMechanism
     /// <summary>A UIA automation event (UIA_{name}EventId).</summary>
     UiaEvent,
 
+    /// <summary>UIA focus changes (AddFocusChangedEventHandler).</summary>
+    UiaFocusChanged,
+
+    /// <summary>UIA structure changes (AddStructureChangedEventHandler).</summary>
+    UiaStructureChanged,
+
+    /// <summary>UIA AutomationPropertyChanged for any property the backend reads.</summary>
+    UiaAnyPropertyChanged,
+
     /// <summary>UIA AutomationPropertyChanged for one property (UIA_{name}PropertyId).</summary>
     UiaPropertyChanged,
 
@@ -216,3 +231,11 @@ public enum EventMechanism
 
 /// <summary>The native events that signal one canonical event kind on one OS, from the spec.</summary>
 public sealed record NativeEventSource(EventKind Kind, AccessibilityPlatform Platform, EventMechanism Mechanism, IReadOnlyList<string> Names, bool Unproven);
+
+/// <summary>
+/// A composite action (check, uncheck; spec <c>actions.*.composite</c>), run by <see cref="CompositeAction"/>.
+/// </summary>
+/// <param name="WantOn">The state asked for: on (checked/pressed) or off.</param>
+/// <param name="Steps">Actions tried in order, each verified as "on" flipping.</param>
+/// <param name="RadioSteps">The steps for a radio button; null = refused (a radio button is never unchecked on its own).</param>
+public sealed record CompositeRule(AccessibleAction Action, bool WantOn, IReadOnlyList<AccessibleAction> Steps, IReadOnlyList<AccessibleAction>? RadioSteps);

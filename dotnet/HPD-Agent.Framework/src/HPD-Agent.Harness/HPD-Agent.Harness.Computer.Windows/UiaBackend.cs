@@ -282,39 +282,25 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         if (element is not UiaElement el) throw new ArgumentException("Not a UIA element.", nameof(element));
         var route = $"uia.{AccessibleActionInfo.Token(request.Action)}";
 
-        if (request.Action is AccessibleAction.Check or AccessibleAction.Uncheck)
-        {
-            // Composite: read, act only if needed, verify (spec actions.check).
-            var want = request.Action == AccessibleAction.Check;
-            if (Readback.IsOn(States(el.Role.Role, el.Facts), Readback.OnStates) is { } now && now == want)
-                return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new("state_readback", want ? "already checked" : "already unchecked")]);
-            // A radio button is checked by selecting it and cannot be unchecked on its own.
-            if (el.Role.Role == Role.Radio && !el.Facts.Has("Toggle"))
-            {
-                if (!want) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "A radio button is unchecked by checking another one.");
-                var selected = await PerformAsync(el, new AccessibleActionRequest(AccessibleAction.Select), deadline, cancellationToken).ConfigureAwait(false);
-                if (selected.Effect != ActionEffect.SuspectedNoop) return selected with { Route = route + "/" + selected.Route };
-                // WinForms advertises SelectionItem on a radio button but its Select does nothing; its
-                // default action clicks. Pressing a radio button can only check it, so one press, verified, is safe.
-                var invoke = Rung(el, new ActionStep("pattern", "Invoke", "Invoke", [], false), new AccessibleActionRequest(AccessibleAction.Press));
-                if (invoke is null) return selected with { Route = route + "/" + selected.Route };
-                var pressRoute = $"{route}/{selected.Route}+Invoke.Invoke";
-                var pressed = await UiaCall.Run(() => { invoke.Value.Act(); return true; }, deadline, cancellationToken).ConfigureAwait(false);
-                if (!pressed.IsKnown)
-                    return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, pressRoute, [], Hint: $"The press did not complete ({pressed.Reason}); read the element before retrying.");
-                return await VerifyAsync(el, new AccessibleActionRequest(AccessibleAction.Select), pressRoute, Snapshot(el, el.Facts, ReadbackProof.StatePresent).Value!, deadline, cancellationToken).ConfigureAwait(false);
-            }
-            var toggled = await PerformAsync(el, new AccessibleActionRequest(AccessibleAction.Toggle), deadline, cancellationToken).ConfigureAwait(false);
-            return toggled with { Route = route + "/" + toggled.Route };
-        }
+        // Composites (check, uncheck) run in the shared executor, from the generated rule: a radio button
+        // tries toggle, then select, then press (WinForms' Select does nothing; its default action clicks).
+        if (ActionReadback.Composite(request.Action) is { } composite)
+            return await CompositeAction.RunAsync(composite, el.Role.Role, States(el.Role.Role, el.Facts), route,
+                (step, verify, c) => PerformStepAsync(el, step, verify, deadline, c), cancellationToken).ConfigureAwait(false);
+        return await PerformStepAsync(el, request, null, deadline, cancellationToken).ConfigureAwait(false);
+    }
 
+    /// <summary>One plain action through the generated ladder, verified by its own read-back rule or <paramref name="verify"/>.</summary>
+    private async Task<Outcome> PerformStepAsync(UiaElement el, AccessibleActionRequest request, ReadbackRule? verify, Deadline deadline, CancellationToken cancellationToken)
+    {
+        var route = $"uia.{AccessibleActionInfo.Token(request.Action)}";
         var ladder = NativeActionRoutes.All.FirstOrDefault(r => r.Action == request.Action && r.Platform == AccessibilityPlatform.Uia);
         if (ladder is null || ladder.Steps.Length == 0) return Outcome.Refused(RefusalCode.ActionUnsupported, route);
         if (PInvoke.IsHungAppWindow(new HWND(el.Window)))
             return Outcome.Refused(RefusalCode.InputBusy, route, "The window is not responding; nothing was sent.");
 
         var before = Snapshot(el, el.Facts, ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None).Value!;
-        if (Readback.AlreadyDone(request, route, before) is { } done) return done;
+        if (verify is null && Readback.AlreadyDone(request, route, before) is { } done) return done;
         foreach (var step in ladder.Steps)
         {
             var rung = Rung(el, step, request);
@@ -326,7 +312,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
                 return Outcome.Refused(RefusalCode.ActionUnsupported, stepRoute, $"The provider refused the call ({delivered.Reason}); nothing changed.");
             if (!delivered.IsKnown)
                 return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: $"The call did not complete ({delivered.Reason}); read the element before retrying.");
-            return await VerifyAsync(el, request, stepRoute, before, deadline, cancellationToken).ConfigureAwait(false);
+            return await VerifyAsync(el, request, stepRoute, before, deadline, cancellationToken, verify).ConfigureAwait(false);
         }
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No UIA route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}.");
     }
@@ -337,7 +323,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         var f = el.Facts;
         var e = el.Element;
         if (step.Child is not null) return null; // a step on a child must never run on the element itself
-        if (!step.AppliesTo(el.Role.Role, f.NativeRole)) return null;
+        if (!step.AppliesTo(el.Role.Role, f)) return null; // role limits and preconditions (spec when:)
         if (step.Mechanism == "element_call" && step.Target == "SetFocus") return ("SetFocus", e.SetFocus);
         if (step.Mechanism != "pattern" || !f.Has(step.Target)) return null;
 
@@ -355,7 +341,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
                 return ("Select", () => Pattern<IUIAutomationSelectionItemPattern>(e, UIA_PATTERN_ID.UIA_SelectionItemPatternId).Select());
             case ("SelectionItem", "AddToSelection"):
                 return ("AddToSelection", () => Pattern<IUIAutomationSelectionItemPattern>(e, UIA_PATTERN_ID.UIA_SelectionItemPatternId).AddToSelection());
-            case ("Value", "SetValue") when request.Value is not null && !f.Is("ValueIsReadOnly", "true"):
+            case ("Value", "SetValue") when request.Value is not null:
                 return ("SetValue", () => SetValue(Pattern<IUIAutomationValuePattern>(e, UIA_PATTERN_ID.UIA_ValuePatternId), request.Value));
             case ("RangeValue", "SetValue"):
             {
@@ -418,7 +404,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
     };
 
     /// <summary>The shared read-back (spec <c>actions.*.readback</c>) over fresh UIA reads of this element.</summary>
-    private Task<Outcome> VerifyAsync(UiaElement el, AccessibleActionRequest request, string route, ElementSnapshot before, Deadline deadline, CancellationToken ct)
+    private Task<Outcome> VerifyAsync(UiaElement el, AccessibleActionRequest request, string route, ElementSnapshot before, Deadline deadline, CancellationToken ct, ReadbackRule? verify = null)
     {
         var proof = ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None;
         return Readback.VerifyAsync(request, route, before,
@@ -436,7 +422,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
                 if (!inv.Complete) return Evidence<bool>.Unknown("the window listing was incomplete");
                 return Evidence<bool>.Known(inv.Windows.All(w => !TryDecodeWindow(w.Id, out _, out _, out var h) || h != el.Window));
             },
-            deadline, ct);
+            deadline, ct, verify);
     }
 
     /// <summary>

@@ -237,28 +237,24 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     {
         if (element is not AtspiElement el) throw new ArgumentException("Not an AT-SPI element.", nameof(element));
         var route = $"atspi.{AccessibleActionInfo.Token(request.Action)}";
+        // Composites (check, uncheck) run in the shared executor, from the generated rule.
+        if (ActionReadback.Composite(request.Action) is { } composite)
+            return await CompositeAction.RunAsync(composite, el.Role.Role, StateResolver.Resolve(AccessibilityPlatform.Atspi, el.Role.Role, el.Facts), route,
+                (step, verify, c) => PerformStepAsync(el, step, verify, deadline, c), cancellationToken).ConfigureAwait(false);
+        return await PerformStepAsync(el, request, null, deadline, cancellationToken).ConfigureAwait(false);
+    }
 
-        if (request.Action is AccessibleAction.Check or AccessibleAction.Uncheck)
-        {
-            // Composite: read, act only if needed, verify (spec actions.check).
-            var want = request.Action == AccessibleAction.Check;
-            if (Readback.IsOn(StateResolver.Resolve(AccessibilityPlatform.Atspi, el.Role.Role, el.Facts), Readback.OnStates) == want)
-                return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new("state_readback", want ? "already checked" : "already unchecked")]);
-            var toggled = await PerformAsync(el, new AccessibleActionRequest(AccessibleAction.Toggle), deadline, cancellationToken).ConfigureAwait(false);
-            return toggled with { Route = route + "/" + toggled.Route };
-        }
-
-        // Spec actions.expand/collapse: the `activate` rung means Enter on anything but an expandable element.
-        if (request.Action is AccessibleAction.Expand or AccessibleAction.Collapse && !el.Facts.Has("EXPANDABLE"))
-            return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"This {el.Facts.NativeRole} is not expandable.");
-
+    /// <summary>One plain action through the generated ladder, verified by its own read-back rule or <paramref name="verify"/>.</summary>
+    private async Task<Outcome> PerformStepAsync(AtspiElement el, AccessibleActionRequest request, ReadbackRule? verify, Deadline deadline, CancellationToken cancellationToken)
+    {
+        var route = $"atspi.{AccessibleActionInfo.Token(request.Action)}";
         var ladder = NativeActionRoutes.All.FirstOrDefault(r => r.Action == request.Action && r.Platform == AccessibilityPlatform.Atspi);
         if (ladder is null || ladder.Steps.Length == 0) return Outcome.Refused(RefusalCode.ActionUnsupported, route);
 
         var proof = ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None;
         var before = (await SnapshotAsync(el, el.Facts, proof, deadline, cancellationToken).ConfigureAwait(false)).Value!;
         double? valueBefore = el.Facts.Implements("Value") ? before.Number.ValueOr(double.NaN) : null;
-        if (Readback.AlreadyDone(request, route, before) is { } done) return done;
+        if (verify is null && Readback.AlreadyDone(request, route, before) is { } done) return done;
 
         foreach (var step in ladder.Steps)
         {
@@ -276,7 +272,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                     var now = await AtspiNodeFacts.ReadAsync(_a11y, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, c).ConfigureAwait(false);
                     return now.NativeRole is null ? Evidence<ElementSnapshot>.Absent("gone") : await SnapshotAsync(el, now, proof, deadline, c).ConfigureAwait(false);
                 },
-                windowGone: null, deadline, cancellationToken).ConfigureAwait(false);
+                windowGone: null, deadline, cancellationToken, verify).ConfigureAwait(false);
         }
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No AT-SPI route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}.");
     }
@@ -287,7 +283,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var f = el.Facts;
         // A step on a child (scroll through the child scrollbar) must never run on the element itself.
         if (step.Child is not null) return null;
-        if (!step.AppliesTo(el.Role.Role, f.NativeRole)) return null;
+        if (!step.AppliesTo(el.Role.Role, f)) return null; // role limits and preconditions (spec when:)
         switch (step.Mechanism, step.Target)
         {
             case ("interface", "Action") when f.Actions.IsKnown:

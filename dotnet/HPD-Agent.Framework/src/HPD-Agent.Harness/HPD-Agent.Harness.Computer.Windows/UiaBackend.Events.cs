@@ -107,13 +107,13 @@ public sealed partial class UiaBackend
         {
             switch (mechanism)
             {
-                case EventMechanism.UiaEvent when name == "AutomationFocusChanged":
+                case EventMechanism.UiaFocusChanged:
                     FocusKinds.Add(kind);
                     break;
-                case EventMechanism.UiaEvent when name == "StructureChanged":
+                case EventMechanism.UiaStructureChanged:
                     StructureKinds.Add(kind);
                     break;
-                case EventMechanism.UiaEvent when name == "AutomationPropertyChanged":
+                case EventMechanism.UiaAnyPropertyChanged:
                     // Any property: the properties this backend reads (a change elsewhere does not concern it).
                     AnyPropertyKinds.Add(kind);
                     PropertyKinds.Add(kind);

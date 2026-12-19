@@ -573,20 +573,20 @@ states:
   checked:
     applies_to: [checkbox, radio, switch, menuitem]
     uia:
-      - { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: On } }
+      - { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: "On" } }
       - { gate: { pattern: SelectionItem }, property_true: SelectionItemIsSelected, applies_to: [radio], note: "a radio button reports selection, not toggle state (WinForms live run)" }
     atspi: { state: CHECKED, note: "TOGGLE_BUTTON reports CHECKED, mapped to pressed (see pressed)" }
     ax:    { attribute_equals: { AXValue: 1 } }
   indeterminate:
     aliases: [mixed]
     applies_to: [checkbox, menuitem]
-    uia:   { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: Indeterminate } }
+    uia:   { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: "Indeterminate" } }
     atspi: { state: INDETERMINATE }
     ax:    { attribute_equals: { AXValue: 2 } }
   pressed:
     applies_to: [button]
     uia:
-      - { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: On } }
+      - { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: "On" } }
       - { gate: { pattern: LegacyIAccessible }, property_has_bit: { LegacyIAccessibleState: STATE_SYSTEM_PRESSED } }
     atspi: { any_states: [PRESSED, CHECKED], applies_to_roles: [BUTTON, PUSH_BUTTON_MENU, TOGGLE_BUTTON], note: "GTK 3 toggle buttons set CHECKED, not PRESSED (probe)" }
     ax:    { attribute_equals: { AXValue: 1 }, applies_to_roles: [AXButton, AXCheckBox], note: "an AppKit toggle button is AXCheckBox + AXToggle (live AX run)" }
@@ -729,6 +729,52 @@ properties:
     ax:    [{ function: AXUIElementGetPid }]
 
 # ---------------------------------------------------------------------------
+# Enum-valued native properties. Rules compare these properties by member name without the enum
+# prefix (ToggleToggleState: On); the names and values come from the OS metadata snapshot
+# (os-constants/uia_property_enums.txt), so a misspelled value is an error.
+# ---------------------------------------------------------------------------
+native_enums:
+  uia:
+    ToggleToggleState: ToggleState
+    ExpandCollapseExpandCollapseState: ExpandCollapseState
+
+# ---------------------------------------------------------------------------
+# How a failed native call reads as evidence: absent (an answer: the element has no such
+# member), gone (the element no longer exists: stale), unknown (could not tell). Anything not
+# listed is unknown, never a guess.
+# ---------------------------------------------------------------------------
+errors:
+  uia:   # HRESULT
+    - { code: "0x80040201", name: UIA_E_ELEMENTNOTAVAILABLE, means: gone }
+    - { code: "0x80010108", name: RPC_E_DISCONNECTED, means: gone }
+    - { code: "0x800706BA", name: RPC_S_SERVER_UNAVAILABLE, means: gone }
+    - { code: "0x800401FD", name: CO_E_OBJNOTCONNECTED, means: gone }
+    - { code: "0x80040204", name: UIA_E_NOTSUPPORTED, means: absent, reason: not supported }
+    - { code: "0x80004001", name: E_NOTIMPL, means: absent, reason: not supported }
+    - { code: "0x80004002", name: E_NOINTERFACE, means: absent, reason: not supported }
+    - { code: "0x80040200", name: UIA_E_ELEMENTNOTENABLED, means: absent, reason: not enabled }
+    - { code: "0x80131509", name: UIA_E_INVALIDOPERATION, means: absent, reason: invalid operation }
+    - { code: "0x80131505", name: UIA_E_TIMEOUT, means: unknown, reason: timeout }
+  atspi: # D-Bus error names
+    - { code: org.freedesktop.DBus.Error.UnknownMethod, means: absent, reason: UnknownMethod }
+    - { code: org.freedesktop.DBus.Error.UnknownInterface, means: absent, reason: UnknownInterface }
+    - { code: org.freedesktop.DBus.Error.UnknownProperty, means: absent, reason: UnknownProperty }
+    - { code: org.freedesktop.DBus.Error.NotSupported, means: absent, reason: NotSupported }
+    - { code: org.freedesktop.DBus.Error.UnknownObject, means: gone }
+    - { code: org.freedesktop.DBus.Error.ServiceUnknown, means: gone }
+    - { code: org.freedesktop.DBus.Error.NameHasNoOwner, means: gone }
+  ax:    # AXError (AXError.h)
+    - { code: AttributeUnsupported, means: absent, reason: not supported }
+    - { code: NoValue, means: absent, reason: not supported }
+    - { code: ActionUnsupported, means: absent, reason: not supported }
+    - { code: ParameterizedAttributeUnsupported, means: absent, reason: not supported }
+    - { code: NotImplemented, means: absent, reason: not supported }
+    - { code: NotificationUnsupported, means: absent, reason: not supported }
+    - { code: InvalidUIElement, means: gone }
+    - { code: CannotComplete, means: unknown, reason: "cannot complete (the app is busy or did not answer in time)" }
+    - { code: APIDisabled, means: unknown, reason: accessibility is not enabled for this process }
+
+# ---------------------------------------------------------------------------
 # Semantic actions (accessibility routes only; no physical input).
 # `route` is an ordered ladder: try in order, stop at the first that applies.
 # `foreground` = may take focus / raise the window (permission middleware gates it).
@@ -744,7 +790,8 @@ properties:
 #   window_absent          the window is missing from a *complete* window listing
 # Anything else is unverifiable. Unchanged after the read-back window is "suspected no-op".
 # A state_present action whose state is already present is not sent (idempotent, like check).
-# Route steps may be limited: only_role: <canonical role>, only_native_role: <native role>.
+# Route steps may be limited: only_role: <canonical role>, only_native_role: <native role>, and
+# when: [conditions] (the role-rule grammar); a condition that cannot be read skips the step.
 # ---------------------------------------------------------------------------
 actions:
   press:
@@ -764,36 +811,37 @@ actions:
     readback: { proof: state_flips, states: [checked, pressed] }
   check:
     note: >
-      Idempotent: read state first; toggle only if not already checked; verify. Same for uncheck.
-      A radio button without Toggle is checked by select; when the read-back shows no change,
-      press once and verify (WinForms advertises SelectionItem on RadioButton but Select does
-      nothing; its default action clicks). A radio button is never unchecked on its own.
-    composite: [read_state:checked, toggle, verify_state:checked]
+      Idempotent: when the element is already "on" (any state of toggle's readback), nothing is
+      sent. Otherwise the steps run in order, each verified as "on" flipping; the next step runs
+      only when the previous was refused or read back unchanged. A radio button uses `radio`:
+      WinForms advertises SelectionItem on RadioButton but Select does nothing; its default
+      action clicks. `radio: refuse` = a radio button is never unchecked on its own.
+    composite: { want: "on", steps: [toggle], radio: [toggle, select, press] }
   uncheck:
-    composite: [read_state:checked, toggle, verify_state:not_checked]
+    composite: { want: "off", steps: [toggle], radio: refuse }
   expand:
-    uia:   { route: [{ pattern: ExpandCollapse, call: Expand }], foreground: may, note: "popup-opening expands can take focus" }
-    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, click, activate] }], note: "Only on an EXPANDABLE element: GtkExpander offers just `activate`, which on other roles means Enter. Action names are GetName(i), never GetActions (localized)." }
+    uia:   { route: [{ pattern: ExpandCollapse, call: Expand }], foreground: "may", note: "popup-opening expands can take focus" }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, click, activate], when: [{ state: EXPANDABLE }] }], note: "Only on an EXPANDABLE element: GtkExpander offers just `activate`, which on other roles means Enter. Action names are GetName(i), never GetActions (localized)." }
     ax:    { route: [{ set_attribute: { AXDisclosing: true } }, { set_attribute: { AXExpanded: true } }, { action: AXPress, only_native_role: AXDisclosureTriangle }, { action: AXShowMenu }], note: "a disclosure triangle has only AXPress; pressing toggles, so an expanded one is not pressed (state check before acting)" }
     readback: { proof: state_present, state: expanded }
   collapse:
     uia:   { route: [{ pattern: ExpandCollapse, call: Collapse }] }
-    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, activate] }], note: "Only on an EXPANDABLE element (see expand)." }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, activate], when: [{ state: EXPANDABLE }] }], note: "Only on an EXPANDABLE element (see expand)." }
     ax:    { route: [{ set_attribute: { AXDisclosing: false } }, { set_attribute: { AXExpanded: false } }, { action: AXPress, only_native_role: AXDisclosureTriangle }, { action: AXCancel }] }
     readback: { proof: state_present, state: collapsed }
   select:
-    uia:   { route: [{ pattern: SelectionItem, call: Select }, { pattern: SelectionItem, call: AddToSelection, when: multiselect }] }
+    uia:   { route: [{ pattern: SelectionItem, call: Select }, { pattern: SelectionItem, call: AddToSelection, note: "for a multi-select container" }] }
     atspi: { route: [{ parent_interface: Selection, call: SelectChild, by: index_in_parent }] }
     ax:    { route: [{ set_attribute: { AXSelected: true } }, { parent_set_attribute: AXSelectedChildren }, { parent_set_attribute: AXSelectedRows }, { action: AXPress, only_role: tab }], note: "an AppKit tab is selected by pressing it (live AX run)" }
     readback: { proof: state_present, state: selected }
   set_value:
     note: "Replaces the whole value. Text insertion at the caret is physical typing (other layer)."
-    uia:   { route: [{ pattern: Value, call: SetValue }, { pattern: RangeValue, call: SetValue }, { pattern: LegacyIAccessible, call: SetValue }] }
+    uia:   { route: [{ pattern: Value, call: SetValue, when: [{ property_equals: { ValueIsReadOnly: false } }] }, { pattern: RangeValue, call: SetValue }, { pattern: LegacyIAccessible, call: SetValue }] }
     atspi: { route: [{ interface: EditableText, call: SetTextContents }, { interface: Value, set_property: CurrentValue }] }
-    ax:    { route: [{ set_attribute: { AXValue: "$value" }, when: { attribute_settable: AXValue } }] }
+    ax:    { route: [{ set_attribute: { AXValue: "$value" }, when: [{ attribute_settable: AXValue }] }] }
     readback: { proof: value_equals, secure: unverifiable }
   focus:
-    uia:   { route: [{ element_call: SetFocus }], foreground: yes, note: "UIA SetFocus can bring the window forward" }
+    uia:   { route: [{ element_call: SetFocus }], foreground: "yes", note: "UIA SetFocus can bring the window forward" }
     atspi: { route: [{ interface: Component, call: GrabFocus }] }
     ax:    { route: [{ set_attribute: { AXFocused: true } }] }
     readback: { proof: state_present, state: focused }
@@ -837,7 +885,7 @@ actions:
     note: "Window level. Always a foreground effect."
     uia:   { route: [], note: "no UIA route; SetForegroundWindow is the other layer" }
     atspi: { route: [] }
-    ax:    { route: [{ action: AXRaise }], foreground: yes }
+    ax:    { route: [{ action: AXRaise }], foreground: "yes" }
     readback: { proof: none, note: "foreground is observed through the window listing (other layer)" }
   close_window:
     uia:   { route: [{ pattern: Window, call: Close }] }
@@ -912,7 +960,7 @@ text:
       atspi: { atspi: Text.GetOffsetAtPoint }
       ax:    { ax_attr: AXRangeForPosition }
     select_text:
-      foreground: no
+      foreground: "no"
       uia:   { uia_pattern: Text, call: "FindText(unique) -> range.Select", gate: "SupportedTextSelection != None" }
       atspi: { route: [{ atspi: Text.SetSelection }, { atspi: Text.AddSelection }] }
       ax:    { ax_attr: AXSelectedTextRange, write: true }
@@ -988,7 +1036,7 @@ virtualization:
       atspi: { atspi: Table.GetAccessibleAt, note: "address by row/column instead of by name" }
       ax:    { supported: false, note: "scroll the containing scroll area and re-read" }
     realize:
-      foreground: may
+      foreground: "may"
       uia:
         uia_pattern: VirtualizedItem
         call: Realize

@@ -135,6 +135,7 @@ public static class Readback
     /// </summary>
     /// <param name="read">A fresh snapshot of the element. Absent("gone") when it no longer exists.</param>
     /// <param name="windowGone">For <see cref="ReadbackProof.WindowAbsent"/>: true when a complete window listing lacks the window; Unknown when the listing is incomplete.</param>
+    /// <param name="rule">Overrides the action's generated rule (a composite step).</param>
     public static async Task<Outcome> VerifyAsync(
         AccessibleActionRequest request,
         string route,
@@ -142,12 +143,14 @@ public static class Readback
         Func<CancellationToken, Task<Evidence<ElementSnapshot>>> read,
         Func<CancellationToken, Task<Evidence<bool>>>? windowGone,
         Deadline deadline,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ReadbackRule? rule = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(read);
-        var rule = ActionReadback.For(request.Action);
+        // A composite step is verified by the composite's rule, not the step action's own (CompositeAction).
+        rule ??= ActionReadback.For(request.Action);
         if (rule is null || rule.Proof == ReadbackProof.None || (rule.Proof == ReadbackProof.WindowAbsent && windowGone is null))
             return Unverifiable(route, rule?.Note ?? "Delivered; nothing on the element proves the effect. Observe the window to check.");
         if (rule.Proof == ReadbackProof.ValueEquals && rule.SecureUnverifiable && before.Secure)

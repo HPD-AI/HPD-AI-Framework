@@ -107,14 +107,11 @@ internal static class UiaProperties
 
     internal static Evidence<string> RenderInt(string name, int value) => name switch
     {
-        "ToggleToggleState" => Name(value, "Off", "On", "Indeterminate"),
-        "ExpandCollapseExpandCollapseState" => Name(value, "Collapsed", "Expanded", "PartiallyExpanded", "LeafNode"),
+        _ when UiaEnums.IsEnumProperty(name) => UiaEnums.ValueName(name, value) is { } member
+            ? Evidence<string>.Known(member) : Evidence<string>.Unknown($"{name} value {value} is not in the metadata"),
         "HeadingLevel" => UiaEnums.HeadingLevelName(value) is { } level ? Evidence<string>.Known(level) : Evidence<string>.Unknown($"HeadingLevel value {value} is not in the metadata"),
         _ => Evidence<string>.Known(value.ToString(CultureInfo.InvariantCulture)),
     };
-
-    private static Evidence<string> Name(int value, params string[] names) =>
-        value >= 0 && value < names.Length ? Evidence<string>.Known(names[value]) : Evidence<string>.Unknown($"enum value {value} out of range");
 
     /// <summary>The control type name as the rules use it (<c>UIA_ButtonControlTypeId</c> -> <c>Button</c>).</summary>
     public static string ControlTypeName(int id)

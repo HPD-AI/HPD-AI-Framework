@@ -79,7 +79,7 @@ public class ChangeFeedTests
     [InlineData("Document:LoadComplete", "org.a11y.atspi.Event.Document", "LoadComplete", "document:load-complete")]
     public void Atspi_event_names_become_signal_matches_and_registrations(string native, string iface, string member, string registration)
     {
-        AtspiBackend.Split(native).Should().Be((iface, member, registration));
+        EventInfo.AtspiSignal(native).Should().Be((iface, member, registration));
     }
 
     [Fact]

@@ -1,0 +1,7 @@
+ExpandCollapseState Collapsed 0
+ExpandCollapseState Expanded 1
+ExpandCollapseState LeafNode 3
+ExpandCollapseState PartiallyExpanded 2
+ToggleState Indeterminate 2
+ToggleState Off 0
+ToggleState On 1
