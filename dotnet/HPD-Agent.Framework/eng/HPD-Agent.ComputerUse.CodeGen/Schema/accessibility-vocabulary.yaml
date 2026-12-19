@@ -979,62 +979,59 @@ text:
     - "Secure fields are never read; a write to one is never echoed and its readback is unverifiable."
     - "Pages are at most 4000 code points and carry `total` and a next-page call (HCU read_text). A length change during one read fails the read."
     - "A native read can be silently capped: UIA/MSAA Value of an Edit control stops at 4096 UTF-16 units, so native Edit/RichEdit reads use WM_GETTEXT (HCU WindowsTextReadNative.cs)."
+  # The generated operations. Offsets and lengths are code points at this layer; each backend
+  # converts to its native unit (text.units). Steps are tried in order and the first that answers
+  # wins, as in tables.operations:
+  #   call: a UIA Text-pattern member or AT-SPI method (pattern|interface names its owner);
+  #   property: an AT-SPI D-Bus property or UIA property; attribute / parameterized_attribute: AX;
+  #   write_attribute: an AX attribute written with the target range.
+  # returns: count (code points), text (a page: text, start, total), range (start, length),
+  #          offset (a caret), none (a write: proven by reading the operation named by proof).
+  # Writes take a target: a code-point range and the unique substring at it (UIA finds ranges by text).
   operations:
     length:
-      uia:   { uia_pattern: Text, call: "DocumentRange.GetText(-1).length", note: "no native length property" }
-      atspi: { atspi: Text.CharacterCount }
-      ax:    { ax_attr: AXNumberOfCharacters }
+      returns: count
+      uia:   [{ pattern: Text, call: DocumentRange.GetText, note: "no native length: the whole text, counted" },
+              { pattern: Value, property: ValueValue }]
+      atspi: [{ interface: Text, property: CharacterCount }]
+      ax:    [{ attribute: AXNumberOfCharacters }, { attribute: AXValue }]
     read_range:
-      uia:
-        route:
-          - { uia_pattern: Text, call: "DocumentRange.GetText" }
-          - { uia_pattern: Value, uia_property: ValueValue }
-          - { win32: SendMessageTimeoutW, call: WM_GETTEXT, when: "native Edit/RichEdit class", note: "avoids the 4096-unit cap" }
-          - { uia_pattern: LegacyIAccessible, call: "IAccessible2 text via QueryService", verify: true }
-      atspi: { route: [{ atspi: Text.GetText }] }
-      ax:    { route: [{ ax_attr: AXStringForRange }, { ax_attr: AXValue }] }
+      returns: text
+      uia:   [{ pattern: Text, call: DocumentRange.GetText, note: "UTF-16 prefix up to twice the end, then sliced" },
+              { pattern: Value, property: ValueValue }]
+      atspi: [{ interface: Text, call: GetText }]
+      ax:    [{ parameterized_attribute: AXStringForRange }, { attribute: AXValue }]
     read_selection:
-      uia:   { uia_pattern: Text, call: GetSelection }
-      atspi: { atspi: [Text.GetNSelections, Text.GetSelection] }
-      ax:    { ax_attr: [AXSelectedTextRange, AXSelectedText, AXSelectedTextRanges] }
+      returns: range
+      uia:   [{ pattern: Text, call: GetSelection }]
+      atspi: [{ interface: Text, call: GetSelection }]
+      ax:    [{ attribute: AXSelectedTextRange }]
     read_caret:
-      uia:   { uia_pattern: Text, interface: IUIAutomationTextPattern2, call: GetCaretRange, note: "TextPattern2 has no pattern id; query Text and cast" }
-      atspi: { atspi: Text.CaretOffset }
-      ax:    { ax_attr: [AXSelectedTextRange, AXInsertionPointLineNumber], note: "caret = zero-length selected range" }
-    visible_range:
-      uia:   { uia_pattern: Text, call: GetVisibleRanges }
-      atspi: { atspi: Text.GetBoundedRanges }
-      ax:    { ax_attr: AXVisibleCharacterRange }
-    range_bounds:
-      uia:   { uia_pattern: Text, call: "range.GetBoundingRectangles" }
-      atspi: { atspi: Text.GetRangeExtents }
-      ax:    { ax_attr: AXBoundsForRange }
-    offset_at_point:
-      uia:   { uia_pattern: Text, call: RangeFromPoint }
-      atspi: { atspi: Text.GetOffsetAtPoint }
-      ax:    { ax_attr: AXRangeForPosition }
-    select_text:
-      foreground: "no"
-      uia:   { uia_pattern: Text, call: "FindText(unique) -> range.Select", gate: "SupportedTextSelection != None" }
-      atspi: { route: [{ atspi: Text.SetSelection }, { atspi: Text.AddSelection }] }
-      ax:    { ax_attr: AXSelectedTextRange, write: true }
-      readback: "exact selected range and text"
+      returns: offset
+      uia:   [{ pattern: Text, call: GetSelection, note: "a collapsed selection is the caret; TextPattern2.GetCaretRange is not in every provider" }]
+      atspi: [{ interface: Text, property: CaretOffset }]
+      ax:    [{ attribute: AXSelectedTextRange, note: "caret = location of a zero-length selected range" }]
+    select_range:
+      returns: none
+      proof: read_selection
+      uia:   [{ pattern: Text, call: FindText, then: Select }]
+      atspi: [{ interface: Text, call: SetSelection }, { interface: Text, call: AddSelection }]
+      ax:    [{ write_attribute: AXSelectedTextRange }]
     set_caret:
-      uia:   { uia_pattern: Text, call: "collapsed range.Select" }
-      atspi: { atspi: Text.SetCaretOffset }
-      ax:    { ax_attr: AXSelectedTextRange, write: true, value: "{location, length: 0}" }
-    scroll_text_into_view:
-      uia:   { uia_pattern: Text, call: "range.ScrollIntoView" }
-      atspi: { atspi: Text.ScrollSubstringTo }
-      ax:    { ax_action: AXScrollToVisible, verify: true }
-    select_across_elements:
-      note: "From the start of one element through the end of another (two paragraphs, two cells)."
-      uia:   { uia_pattern: Text, call: "container DocumentRange spanning both", verify: true }
-      atspi: { supported: false, note: "AT-SPI selects inside one object only; HCU puts the caret at the start and uses Ctrl+Shift+Down (physical layer)" }
-      ax:    { supported: false, note: "HCU refuses cross-element selection on macOS" }
+      returns: none
+      proof: read_caret
+      uia:   [{ pattern: Text, call: FindText, then: Select, note: "the range collapsed to its start; the document end when the target is empty" }]
+      atspi: [{ interface: Text, call: SetCaretOffset }]
+      ax:    [{ write_attribute: AXSelectedTextRange, note: "length 0" }]
+  # Not generated yet (prose; the native members are the starting point):
+  planned:
+    visible_range:          { uia: "Text.GetVisibleRanges", atspi: "Text.GetBoundedRanges", ax: AXVisibleCharacterRange }
+    range_bounds:           { uia: "range.GetBoundingRectangles", atspi: "Text.GetRangeExtents", ax: AXBoundsForRange }
+    offset_at_point:        { uia: "Text.RangeFromPoint", atspi: "Text.GetOffsetAtPoint", ax: AXRangeForPosition }
+    scroll_text_into_view:  { uia: "range.ScrollIntoView", atspi: "Text.ScrollSubstringTo", ax: "AXScrollToVisible (verify)" }
+    select_across_elements: { uia: "container DocumentRange spanning both (verify)", atspi: "unsupported: one object only; HCU uses the caret and Ctrl+Shift+Down", ax: "unsupported (HCU refuses)" }
+    native_edit_read:       { uia: "WM_GETTEXT via SendMessageTimeoutW for native Edit/RichEdit (the 4096-unit Value cap)", atspi: null, ax: null }
 
-# ---------------------------------------------------------------------------
-# Tables and grids: addressing, headers, selection.
 # ---------------------------------------------------------------------------
 tables:
   rules:
@@ -1063,7 +1060,8 @@ tables:
       returns: texts
       uia:   [{ pattern: Table, call: GetCurrentColumnHeaders }]
       atspi: [{ interface: Table, call: GetColumnHeader, per: column }]
-      ax:    [{ attribute: AXColumnHeaderUIElements }]
+      ax:    [{ attribute: AXColumnHeaderUIElements },
+              { attribute: AXColumns, then: AXHeader, note: "NSTableView answers no AXColumnHeaderUIElements; each column carries its header (live AX run)" }]
     row_headers:
       returns: texts
       uia:   [{ pattern: Table, call: GetCurrentRowHeaders }]
@@ -1071,7 +1069,7 @@ tables:
       ax:    [{ attribute: AXRowHeaderUIElements }]
     selected_rows:
       returns: indexes
-      uia:   [{ pattern: Selection, call: GetCurrentSelection, then: GridItemRow }]
+      uia:   [{ pattern: Selection, call: GetCurrentSelection, then: GridItemRow, note: "WinForms DataGridView offers no Selection pattern (live UIA run)" }]
       atspi: [{ interface: Table, call: GetSelectedRows }]
       ax:    [{ attribute: AXSelectedRows, then: AXIndex }]
 

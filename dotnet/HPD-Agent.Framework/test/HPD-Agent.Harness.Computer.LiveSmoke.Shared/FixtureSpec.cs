@@ -103,7 +103,8 @@ public static class FixtureSpec
         new(TableOperation.CellAt, 2, 1, ["3"], All),
         new(TableOperation.CellAt, 9, 0, null, All, "outside the table"),
         new(TableOperation.ColumnHeaders, 0, 0, ["Name", "Value"], All),
-        new(TableOperation.SelectedRows, 0, 0, ["*"], All, "whatever the toolkit selected first"),
+        new(TableOperation.SelectedRows, 0, 0, ["*"], NotWindows, "whatever the toolkit selected first"),
+        new(TableOperation.SelectedRows, 0, 0, null, Windows, "WinForms DataGridView offers no UIA Selection pattern"),
     ];
 
     public static readonly ActionSpec[] Actions =
@@ -129,9 +130,9 @@ public static class FixtureSpec
 
         // Window placement on the fixture window itself (last: it moves and hides the window).
         new("move the window", WindowTitle, AccessibleAction.MoveWindow, Expected.Confirmed, All, "160,120"),
-        // Between the GTK fixture's minimum (717,520: a smaller request is ignored) and the macOS runner's
-        // visible screen (a window is constrained to it: 760,700 became 760,677).
-        new("resize the window", WindowTitle, AccessibleAction.ResizeWindow, Expected.Confirmed, All, "780,600"),
+        // Above both fixtures' minimum (GTK 717,520; AppKit kept 648 for a height of 600) and inside the macOS
+        // runner's visible screen (a window is constrained to it: 760,700 became 760,677).
+        new("resize the window", WindowTitle, AccessibleAction.ResizeWindow, Expected.Confirmed, All, "780,660"),
         new("minimize the window", WindowTitle, AccessibleAction.MinimizeWindow, Expected.Confirmed, NotLinux),
         new("minimize has no AT-SPI route (a window manager hint)", WindowTitle, AccessibleAction.MinimizeWindow, Expected.Refused, Linux),
         new("restore the window", WindowTitle, AccessibleAction.RestoreWindow, Expected.Confirmed, NotLinux),

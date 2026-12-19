@@ -285,3 +285,44 @@ public enum TableMemberKind
 /// </summary>
 public sealed record TableRoute(TableOperation Operation, AccessibilityPlatform Platform, TableMemberKind Kind, string? Owner, string Member,
     TableAxis? Per, TableAxis? At, string? Then, TableAxis? ThenAt, bool Unproven);
+
+/// <summary>What a text operation returns (spec <c>text.operations.*.returns</c>).</summary>
+public enum TextResult
+{
+    /// <summary>A number of code points.</summary>
+    Count,
+
+    /// <summary>A piece of the text.</summary>
+    Text,
+
+    /// <summary>A code-point range (start, length).</summary>
+    Range,
+
+    /// <summary>A caret offset.</summary>
+    Offset,
+
+    /// <summary>A write, proven by reading its proof operation.</summary>
+    None,
+}
+
+/// <summary>The kind of native member a text step reads or writes.</summary>
+public enum TextMemberKind
+{
+    /// <summary>A UIA Text-pattern member or an AT-SPI method.</summary>
+    Call,
+
+    /// <summary>An AT-SPI D-Bus property or a UIA property.</summary>
+    Property,
+
+    /// <summary>An AX attribute.</summary>
+    Attribute,
+
+    /// <summary>An AX parameterized attribute.</summary>
+    ParameterizedAttribute,
+
+    /// <summary>An AX attribute written with the target range.</summary>
+    WriteAttribute,
+}
+
+/// <summary>One generated way to run a text operation on one OS; steps are tried in order and the first that answers wins.</summary>
+public sealed record TextRoute(TextOperation Operation, AccessibilityPlatform Platform, TextMemberKind Kind, string? Owner, string Member, string? Then, bool Unproven);

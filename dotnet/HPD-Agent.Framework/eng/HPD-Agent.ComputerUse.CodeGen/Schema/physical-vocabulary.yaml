@@ -682,6 +682,9 @@ refusals:
   text_dropped:           { meaning: "Typed text did not fully arrive; the confirmed length is reported.", from: { AD: TEXT_DROPPED, CUA: type_text_incomplete } }
   screen_locked:          { meaning: "The session is locked.", from: { CUA: screen_locked } }
   input_busy:             { meaning: "A previous call's input is still finishing.", from: { CUA: input_busy } }
+  text_not_found:         { meaning: "The text to select is not in the element; nothing sent.", from: { HCU: text_not_found } }
+  text_ambiguous:         { meaning: "The text occurs more than once; give a longer, unique piece. Nothing sent.", from: { HCU: text_not_unique } }
+  secure_text:            { meaning: "The element is a secure field: its text is never read, so it cannot be searched or proven.", hpd: true }
 
 # ---------------------------------------------------------------------------
 # Timing defaults (tunable; measured reasons where the reference gives one)

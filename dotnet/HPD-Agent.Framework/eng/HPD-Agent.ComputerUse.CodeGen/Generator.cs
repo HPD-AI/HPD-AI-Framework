@@ -41,6 +41,7 @@ internal sealed class Generator(string schemaDir, string header)
             ["PropertyVocabulary.g.cs"] = PropertyVocabulary(properties),
             ["NativePropertySources.g.cs"] = PropertySources(properties),
             ["TableVocabulary.g.cs"] = TableVocabulary(),
+            ["TextVocabulary.g.cs"] = TextVocabulary(),
             ["NativeReferences.g.cs"] = NativeReferences(roles, states, actions, properties),
             ["EventVocabulary.g.cs"] = EventVocabulary(),
             ["AtspiNumbers.g.cs"] = AtspiNumbers(),
@@ -513,6 +514,64 @@ internal sealed class Generator(string schemaDir, string header)
                 }
         b.AppendLine("    ];\n");
         b.AppendLine("    public static IEnumerable<TableRoute> For(AccessibilityPlatform platform, TableOperation operation) =>");
+        b.AppendLine("        All.Where(r => r.Platform == platform && r.Operation == operation);\n}");
+        return b.ToString();
+    }
+
+    // ---------------------------------------------------------------- text
+
+    private static readonly string[] TextResults = ["count", "text", "range", "offset", "none"];
+    private static readonly (string Key, string Kind)[] TextMembers =
+        [("call", "Call"), ("property", "Property"), ("parameterized_attribute", "ParameterizedAttribute"), ("write_attribute", "WriteAttribute"), ("attribute", "Attribute")];
+
+    private string TextVocabulary()
+    {
+        var ops = _a11y.Map("text")!.Map("operations")!.Entries().ToList();
+        var names = ops.Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
+        var b = Begin(PublicNs);
+        b.AppendLine("/// <summary>Text operations; offsets and lengths are code points (spec <c>text.units</c>).</summary>");
+        b.AppendLine("public enum TextOperation\n{");
+        foreach (var (k, v) in ops) b.Append("    /// <summary><c>").Append(k).AppendLine("</c></summary>").Append("    ").Append(Pascal(k)).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("public static partial class TextOperationInfo\n{");
+        b.AppendLine("    public static readonly TextOperation[] All = [" + string.Join(", ", ops.Select(o => "TextOperation." + Pascal(o.Key))) + "];\n");
+        b.AppendLine("    public static string Token(TextOperation operation) => operation switch\n    {");
+        foreach (var (k, _) in ops) b.Append("        TextOperation.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
+        b.AppendLine("        _ => operation.ToString(),\n    };\n");
+        b.AppendLine("    public static TextResult Returns(TextOperation operation) => operation switch\n    {");
+        foreach (var (k, v) in ops)
+        {
+            var r = v.Str("returns") ?? "";
+            if (!TextResults.Contains(r)) throw new InvalidOperationException($"text.operations.{k}: unknown returns '{r}'.");
+            b.Append("        TextOperation.").Append(Pascal(k)).Append(" => TextResult.").Append(Pascal(r)).AppendLine(",");
+        }
+        b.AppendLine("        _ => TextResult.Text,\n    };\n");
+        b.AppendLine("    /// <summary>The reading operation that proves a write (spec <c>proof</c>); null for a read.</summary>");
+        b.AppendLine("    public static TextOperation? Proof(TextOperation operation) => operation switch\n    {");
+        foreach (var (k, v) in ops)
+            if (v.Str("proof") is { } pr)
+            {
+                if (!names.Contains(pr)) throw new InvalidOperationException($"text.operations.{k}: proof '{pr}' is not an operation.");
+                b.Append("        TextOperation.").Append(Pascal(k)).Append(" => TextOperation.").Append(Pascal(pr)).AppendLine(",");
+            }
+        b.AppendLine("        _ => null,\n    };\n}\n");
+
+        b.AppendLine("/// <summary>Per-OS steps of each text operation, in the order they are tried.</summary>");
+        b.AppendLine("internal static class NativeTextRoutes\n{");
+        b.AppendLine("    public static readonly TextRoute[] All =\n    [");
+        foreach (var (k, v) in ops)
+            for (var i = 0; i < AxOs.Length; i++)
+                foreach (var st in v.Get(AxOs[i]).Items())
+                {
+                    var hit = TextMembers.Where(m => st.Str(m.Key) is not null).ToList();
+                    if (hit.Count != 1) throw new InvalidOperationException($"text.operations.{k}.{AxOs[i]}: a step names exactly one member.");
+                    var owner = st.Str("pattern") ?? st.Str("interface");
+                    b.Append("        new(TextOperation.").Append(Pascal(k)).Append(", AccessibilityPlatform.").Append(PlatformName[i])
+                     .Append(", TextMemberKind.").Append(hit[0].Kind).Append(", ").Append(owner is null ? "null" : Q(owner)).Append(", ").Append(Q(st.Str(hit[0].Key)!))
+                     .Append(", ").Append(st.Str("then") is { } th ? Q(th) : "null").Append(", ").Append(st.Flag("verify") ? "true" : "false").AppendLine("),");
+                }
+        b.AppendLine("    ];\n");
+        b.AppendLine("    public static IEnumerable<TextRoute> For(AccessibilityPlatform platform, TextOperation operation) =>");
         b.AppendLine("        All.Where(r => r.Platform == platform && r.Operation == operation);\n}");
         return b.ToString();
     }

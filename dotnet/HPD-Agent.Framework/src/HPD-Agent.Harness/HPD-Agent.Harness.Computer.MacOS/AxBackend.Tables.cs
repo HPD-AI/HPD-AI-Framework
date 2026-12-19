@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.Versioning;
+using HPD.Agent.ToolHarness.Computer.MacOS.Native;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 namespace HPD.Agent.ToolHarness.Computer.MacOS;
@@ -11,7 +12,7 @@ public sealed partial class AxBackend
     internal static bool HandlesTableStep(TableRoute r) => r.Kind switch
     {
         TableMemberKind.ParameterizedAttribute => r.Member == "AXCellForColumnAndRow",
-        TableMemberKind.Attribute => r.Per is null && (r.Then is null or "AXIndex" or "AXChildren"),
+        TableMemberKind.Attribute => r.Per is null && (r.Then is null or "AXIndex" or "AXChildren" or "AXHeader"),
         _ => false,
     };
 
@@ -58,7 +59,7 @@ public sealed partial class AxBackend
                     try { texts.Add(j < sub.Value!.Count ? CellText(sub.Value[j].Ptr) : Evidence<string>.Absent($"no item {j} in {then}")); }
                     finally { foreach (var s in sub.Value!) s.Dispose(); }
                 }
-                else texts.Add(AxCall.CopyText(item.Ptr, then));
+                else texts.Add(ItemText(item.Ptr, then));
             }
             if (returns == TableResult.Indexes)
             {
@@ -72,6 +73,15 @@ public sealed partial class AxBackend
         {
             foreach (var i in items.Value!) i.Dispose();
         }
+    }
+
+    /// <summary>An attribute of an item: an element (a column's AXHeader) reads as its cell text, anything else as rendered.</summary>
+    private static Evidence<string> ItemText(nint item, string attribute)
+    {
+        var v = AxCall.Copy(item, attribute);
+        if (!v.IsKnown) return v.IsAbsent ? Evidence<string>.Absent(v.Reason) : Evidence<string>.Unknown(v.Reason);
+        using var r = v.Value!;
+        return CF.CFGetTypeID(r.Ptr) == AX.AXUIElementGetTypeID() ? CellText(r.Ptr) : AxCall.Render(r.Ptr);
     }
 
     private static Evidence<IReadOnlyList<string>> Fail<T>(Evidence<T> e) =>
