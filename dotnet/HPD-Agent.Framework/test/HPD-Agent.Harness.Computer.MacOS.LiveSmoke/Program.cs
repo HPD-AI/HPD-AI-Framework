@@ -121,7 +121,8 @@ internal static class Smoke
             ExpectProp(await Prop("Fixture button", Property.ProcessId), app.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), "process id");
             ExpectProp(await Prop("Fixture slider", Property.Range), "0..100", "slider range");
             var withProps = await backend.ReadTreeAsync(window.Id, new TreeQuery(Properties: new HashSet<Property> { Property.NativeId, Property.Level }), Deadline.After(TimeSpan.FromSeconds(30)));
-            Check(withProps.Nodes.Count == tree.Nodes.Count && withProps.Nodes.All(n => n.Properties.Count == 2), "tree walk reads requested properties for every node", $"{withProps.Nodes.Count} nodes");
+            // AppKit adds or drops transient elements between walks, so compare the reads, not the node counts.
+            Check(withProps.Nodes.Count > 1 && withProps.Nodes.All(n => n.Properties.Count == 2), "tree walk reads requested properties for every node", $"{withProps.Nodes.Count} nodes");
 
             // ---- events: dirty bits from the generated event table, and the settle wait
             await using var changes = await backend.SubscribeAsync(window.Id, new HashSet<EventKind> { EventKind.PropertyChanged, EventKind.StructureChanged, EventKind.FocusChanged }, Deadline.After(TimeSpan.FromSeconds(5)));
@@ -141,6 +142,8 @@ internal static class Smoke
             Expect(await Do("Fixture radio A", AccessibleAction.Check), ActionEffect.Confirmed, "check radio A (selects it)");
             Expect(await Do("Fixture entry", AccessibleAction.SetValue, "typed by HPD"), ActionEffect.Confirmed, "set_value on entry");
             Expect(await Do("Fixture expander", AccessibleAction.Expand), ActionEffect.Confirmed, "expand disclosure");
+            var expandAgain = await Do("Fixture expander", AccessibleAction.Expand);
+            Check(expandAgain.Effect == ActionEffect.Confirmed && expandAgain.Delivery == Delivery.NotDelivered, "expanding an expanded disclosure sends nothing (pressing would collapse it)", expandAgain.Evidence.FirstOrDefault()?.Detail);
             Expect(await Do("Tab two", AccessibleAction.Select), ActionEffect.Confirmed, "select second tab");
             Expect(await Do("Fixture slider", AccessibleAction.Increment), ActionEffect.Confirmed, "increment slider");
             Expect(await Do("Fixture entry", AccessibleAction.Focus), ActionEffect.Confirmed, "focus entry");
