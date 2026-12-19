@@ -15,7 +15,7 @@ packet and `InboundMki` must be present in every accepted one (`AllowMki` enable
 factory counts the packets its master keys protect and accept, across all SSRCs, against the key
 lifetime (`OutboundKeyLifetime`, `InboundKeyLifetime`; absent means the RFC 3711 maxima of 2^48
 SRTP and 2^31 SRTCP packets). A key that reaches its lifetime yields
-`PacketProtectionStatus.KeyExpired`. Replay protection uses a window of up to 64 packets.
+`PacketProtectionStatus.KeyExpired`. Replay protection uses a sliding window of 1 to 1024 packets (default 64, the RFC 3711 section 3.3.2 minimum).
 Protecting and unprotecting allocate nothing after the first packet.
 
 ## Install

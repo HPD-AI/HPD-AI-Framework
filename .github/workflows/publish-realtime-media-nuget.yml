@@ -194,6 +194,7 @@ jobs:
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Audio.Sdp/HPD-Media.Rtp.Audio.Sdp.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Repair/HPD-Media.Rtp.Repair.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Srtp/HPD-Media.Srtp.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.RtpTransport/HPD-Media.RtpTransport.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Sdes/HPD-Media.Sdes.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Sip/HPD-Media.Sip.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Sctp/HPD-Media.Sctp.csproj"

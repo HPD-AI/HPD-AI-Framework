@@ -48,6 +48,9 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Media.Sdp"] = [],
             ["HPD.Media.Sdes"] = ["HPD.Media.Sdp", "HPD.Media.Transport"],
             ["HPD.Media.Srtp"] = ["HPD.Media.Diagnostics", "HPD.Media.Transport"],
+            // The media-neutral RTP transport: senders, receivers, pacer, RTCP, keying and latching over one datagram path. Negotiated
+            // parameters arrive as typed values and keys as packet protector factories, so it references no SDP, WebRTC or audio project.
+            ["HPD.Media.RtpTransport"] = ["HPD.Buffers", "HPD.Media.Diagnostics", "HPD.Media.Rtcp", "HPD.Media.Rtcp.Feedback", "HPD.Media.Rtp", "HPD.Media.Rtp.Repair", "HPD.Media.Srtp", "HPD.Media.Transport"],
             // The bundled peer connection resends NACKed packets with the feedback parser and repair requests, and runs data
             // channels on the SCTP association (T-S9 N2).
             ["HPD.Media.WebRTC"] = ["HPD.Media.Rtcp", "HPD.Media.Rtcp.Feedback", "HPD.Media.Rtp", "HPD.Media.Rtp.Repair", "HPD.Media.Sctp", "HPD.Media.Sdp", "HPD.Media.Stun", "HPD.Media.Transport"],
@@ -86,6 +89,13 @@ public sealed class RealtimeMediaDependencyDagTests
         AssertNoTransitiveReference(projects, "HPD.Media.Sdes", name => name is "HPD.Media.Srtp" or "HPD.Media.WebRTC" || name.StartsWith("HPD.Audio.", StringComparison.Ordinal));
         AssertNoTransitiveReference(projects, "HPD.Media.Srtp", name => name is "HPD.Media.WebRTC" or "HPD.Media.Sdp" or "HPD.Media.Rtp" || name.StartsWith("HPD.Audio.", StringComparison.Ordinal));
         AssertNoTransitiveReference(projects, "HPD.Media.WebRTC", name => name is "HPD.Audio.Codecs.Opus" or "HPD.Media.Rtp.Audio" or "HPD.Events");
+        // The RTP transport reaches no SDP, WebRTC, audio, call, Opus, DTLS or SCTP project (design section 9).
+        AssertNoTransitiveReference(projects, "HPD.Media.RtpTransport", name =>
+            name is "HPD.Media.Sdp" or "HPD.Media.WebRTC" or "HPD.Media.Sctp" ||
+            name.StartsWith("HPD.Audio.", StringComparison.Ordinal) ||
+            name.StartsWith("HPD.Calls", StringComparison.Ordinal) ||
+            name.Contains("Opus", StringComparison.Ordinal) ||
+            name.StartsWith("HPD.Media.Dtls.", StringComparison.Ordinal));
         // The STUN codec is shared by WebRTC and SIP and stands alone.
         AssertNoTransitiveReference(projects, "HPD.Media.Stun", name => name != "HPD.Buffers");
         // The SIP core knows nothing above signaling: no audio, SDP, RTP/RTCP, SRTP, media transport, or WebRTC.

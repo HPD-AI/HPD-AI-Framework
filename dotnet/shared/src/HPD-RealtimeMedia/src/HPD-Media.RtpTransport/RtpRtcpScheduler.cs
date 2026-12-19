@@ -1,0 +1,672 @@
+#nullable enable
+
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Text;
+using HPD.Media.Diagnostics;
+using HPD.Media.Rtcp;
+
+namespace HPD.Media.RtpTransport;
+
+/// <summary>
+/// RTCP for one transport (RFC 3550 section 6): the reception statistics of every remote source, the group estimate that
+/// scales the interval, the timer that decides when to report, and the compound packets of reports, SDES, and BYE.
+/// </summary>
+/// <remarks>
+/// <para>
+/// One compound covers every sender and receiver of the transport (RFC 8834 section 4.9: one CNAME per transport): a
+/// sender report for each sending SSRC with the reception report blocks, receiver report blocks for the remote sources
+/// (at most 31 per report, more reports when needed), one SDES with the CNAME of each local SSRC and its media
+/// identifier under BUNDLE (RFC 9143 section 15), and, when the transport ends, a BYE for every local SSRC.
+/// </para>
+/// <para>
+/// NTP timestamps and arrival times come from the transport's <see cref="TimeProvider"/>: its monotonic timestamp, anchored
+/// to its wall time at construction. They need to be consistent only with themselves: the peer echoes them back as LSR, and
+/// the round trip is measured against the same clock.
+/// </para>
+/// <para>
+/// Sequence and loss statistics count every authenticated RTP packet of a remote SSRC, whatever its payload; interarrival
+/// jitter (RFC 3550 appendix A.8) is computed from audio packets only, because RFC 4733 events repeat one timestamp for the
+/// whole event and comfort noise is sparse. All members are thread-safe.
+/// </para>
+/// </remarks>
+internal sealed class RtpRtcpScheduler : IDisposable
+{
+    /// <summary>The bytes of lower-layer headers RFC 3550 section 6.2 counts into the average RTCP size: IPv4 and UDP.</summary>
+    internal const int LowerLayerOverheadBytes = 28;
+
+    private const long NtpEpochOffsetSeconds = 2_208_988_800L;
+    private const byte ByePacketType = 203;
+    private const byte CnameItem = 1;
+    private const byte MidItem = 15;
+
+    private readonly object gate = new();
+    private readonly RtpTransport transport;
+    private readonly TimeProvider time;
+    private readonly DateTimeOffset anchor;
+    private readonly long started;
+    private readonly RtpRtcpTiming timing;
+    private readonly byte[] cname;
+    private readonly RealtimeMediaTelemetryEmitters? telemetry;
+    private readonly Dictionary<uint, RemoteSource> remotes = [];
+    private readonly RtcpReceptionReportBlock[] blocks = new RtcpReceptionReportBlock[RtpTransportLimits.MaxRemoteSources];
+    private readonly RtcpReceptionReportBlock[] scratch = new RtcpReceptionReportBlock[1];
+    private ITimer? timer;
+    private bool disposed;
+    private bool sourceLimitLogged;
+    private long reportsSent;
+    private long previousReport;
+    private long secondPreviousReport;
+    private bool everSentRtcp;
+
+    public RtpRtcpScheduler(
+        RtpTransport transport,
+        RtpRtcpOptions options,
+        TimeProvider time,
+        Func<double> random,
+        string canonicalName,
+        RealtimeMediaTelemetryEmitters? telemetry)
+    {
+        this.transport = transport;
+        this.time = time;
+        this.telemetry = telemetry;
+        anchor = time.GetUtcNow();
+        started = time.GetTimestamp();
+        cname = Encoding.UTF8.GetBytes(canonicalName);
+        timing = new RtpRtcpTiming(options, time.TimestampFrequency, random, 100 + LowerLayerOverheadBytes);
+    }
+
+    /// <summary>Gets the number of remote sources tracked.</summary>
+    public int RemoteSourceCount
+    {
+        get
+        {
+            lock (gate)
+            {
+                return remotes.Count;
+            }
+        }
+    }
+
+    /// <summary>Gets the compound reports sent.</summary>
+    public long ReportsSent => Interlocked.Read(ref reportsSent);
+
+    /// <summary>Gets a value indicating whether an RTP or RTCP packet was ever sent: a BYE is sent only then (RFC 3550 section 6.3.7).</summary>
+    public bool EverSent => Volatile.Read(ref everSentRtcp) || transport.AnyRtpSent;
+
+    /// <summary>Gets the wall-clock time, anchored to the <see cref="TimeProvider"/> at construction.</summary>
+    public DateTimeOffset Now => anchor + time.GetElapsedTime(started);
+
+    /// <summary>Gets the next time a report is due, for tests.</summary>
+    internal long NextDue
+    {
+        get
+        {
+            lock (gate)
+            {
+                return timing.NextDue;
+            }
+        }
+    }
+
+    /// <summary>Gets the timing state, for tests.</summary>
+    internal RtpRtcpTiming Timing => timing;
+
+    /// <summary>Starts the report timer (RFC 3550 section 6.3.2).</summary>
+    public void Start()
+    {
+        lock (gate)
+        {
+            long now = time.GetTimestamp();
+            timing.Start(now);
+            timer = time.CreateTimer(static state => ((RtpRtcpScheduler)state!).OnTimer(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            ArmLocked(now);
+        }
+    }
+
+    /// <summary>Observes an authenticated inbound RTP packet.</summary>
+    /// <param name="ssrc">The packet's SSRC.</param>
+    /// <param name="sequenceNumber">The packet's sequence number.</param>
+    /// <param name="rtpTimestamp">The packet's RTP timestamp.</param>
+    /// <param name="clockRate">The RTP clock rate of the packet's payload type, or 0 when it is unknown.</param>
+    /// <param name="updateJitter">True for audio packets, whose timestamps advance with the media; false for events, comfort noise, and unknown payloads.</param>
+    public void OnRtpReceived(uint ssrc, ushort sequenceNumber, uint rtpTimestamp, int clockRate, bool updateJitter)
+    {
+        double elapsed = time.GetElapsedTime(started).TotalSeconds;
+        long now = time.GetTimestamp();
+        lock (gate)
+        {
+            RemoteSource? source = GetOrAddLocked(ssrc, now);
+            if (source is null)
+            {
+                return;
+            }
+
+            source.LastHeard = now;
+            source.LastRtp = now;
+            source.HasSent = true;
+            updateJitter &= clockRate > 0;
+            if (updateJitter && clockRate != source.ClockRate)
+            {
+                // A codec switch to another clock: the transit of the new clock is not comparable.
+                if (source.ClockRate != 0)
+                {
+                    source.Reporter.ResetJitter();
+                }
+
+                source.ClockRate = clockRate;
+            }
+
+            // The reporter validates the sequence (RFC 3550 appendix A.1) and keeps the jitter (appendix A.8) from audio
+            // packets only, never across a sequence restart. A payload type no receiver knows still counts for loss.
+            uint arrival = updateJitter ? (uint)(long)(elapsed * clockRate) : 0;
+            source.Reporter.OnRtpPacket(ssrc, sequenceNumber, rtpTimestamp, arrival, updateJitter);
+        }
+    }
+
+    /// <summary>Observes an authenticated inbound compound RTCP packet of <paramref name="size"/> bytes (RFC 3550 section 6.3.3).</summary>
+    public void OnRtcpReceived(int size)
+    {
+        lock (gate)
+        {
+            timing.OnReceived(size + LowerLayerOverheadBytes);
+        }
+    }
+
+    /// <summary>Notes that a remote SSRC sent RTCP, which keeps its member entry alive.</summary>
+    public void OnRemoteHeard(uint ssrc)
+    {
+        long now = time.GetTimestamp();
+        lock (gate)
+        {
+            if (GetOrAddLocked(ssrc, now) is { } source)
+            {
+                source.LastHeard = now;
+            }
+        }
+    }
+
+    /// <summary>Observes a remote sender report: it gives the reporter the LSR and DLSR the next reception report block carries.</summary>
+    public void OnSenderReport(in RtcpSenderReport report)
+    {
+        DateTimeOffset now = Now;
+        long ticks = time.GetTimestamp();
+        lock (gate)
+        {
+            if (GetOrAddLocked(report.SenderSsrc, ticks) is { } source)
+            {
+                source.LastHeard = ticks;
+                source.Reporter.OnSenderReport(report, now);
+            }
+        }
+    }
+
+    /// <summary>RFC 3550 section 6.3.4: a BYE removes the member and, when the group shrank, moves the next report earlier.</summary>
+    public void OnBye(uint ssrc)
+    {
+        lock (gate)
+        {
+            if (disposed || !remotes.Remove(ssrc))
+            {
+                return;
+            }
+
+            RecountLocked(time.GetTimestamp());
+            ArmLocked(time.GetTimestamp());
+        }
+    }
+
+    /// <summary>Forgets every remote source's statistics, as for a new remote.</summary>
+    public void ResetReception()
+    {
+        lock (gate)
+        {
+            remotes.Clear();
+            RecountLocked(time.GetTimestamp());
+        }
+    }
+
+    /// <summary>
+    /// Converts a wall-clock time to a 64-bit NTP timestamp (RFC 3550 section 4: seconds since 1900 in the high word).
+    /// </summary>
+    public static ulong ToNtp(DateTimeOffset time)
+    {
+        long ticks = time.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks;
+        ulong seconds = (ulong)((ticks / TimeSpan.TicksPerSecond) + NtpEpochOffsetSeconds);
+        ulong fraction = (ulong)((ticks % TimeSpan.TicksPerSecond) * (4_294_967_296.0 / TimeSpan.TicksPerSecond));
+        return (seconds << 32) | fraction;
+    }
+
+    /// <summary>
+    /// Builds the periodic compound report, protects nothing (the egress loop does), and hands each compound to the
+    /// transport. Public for the timer and for tests that drive it directly.
+    /// </summary>
+    /// <returns>The plaintext bytes of the compounds.</returns>
+    public int SendReport() => BuildAndQueue(bye: false);
+
+    /// <summary>Builds and queues the closing compound: the report, then BYE for every local SSRC (RFC 3550 section 6.6).</summary>
+    /// <returns>The number of SSRCs the BYE names, or 0 when no BYE is due.</returns>
+    public int SendBye()
+    {
+        RtpSender[] senders = transport.SenderSnapshot();
+        uint reporter = transport.ReporterSsrc;
+        lock (gate)
+        {
+            if (disposed || !EverSent)
+            {
+                // RFC 3550 section 6.3.7: a participant that never sent an RTP or RTCP packet MUST NOT send a BYE.
+                return 0;
+            }
+
+            if (remotes.Count + 1 > 50)
+            {
+                // RFC 3550 section 6.3.7: with more than 50 members the BYE is subject to a back-off the transport's 250 ms bound
+                // cannot wait for, and a participant MAY leave the group without sending a BYE at all.
+                return 0;
+            }
+
+            BuildAndQueueLocked(bye: true, senders, reporter, final: true);
+            return senders.Length == 0 ? 1 : senders.Length;
+        }
+    }
+
+    /// <summary>
+    /// Queues a BYE for SSRCs that ended while the transport goes on (a sender removed or moved to a new SSRC). The caller
+    /// calls it only for SSRCs that sent RTP, which is what RFC 3550 section 6.3.7 asks of a BYE.
+    /// </summary>
+    public void SendByeFor(uint[] ssrcs)
+    {
+        RtpSender[] senders = transport.SenderSnapshot();
+        uint reporter = transport.ReporterSsrc;
+        lock (gate)
+        {
+            if (disposed || ssrcs.Length == 0)
+            {
+                return;
+            }
+
+            BuildAndQueueLocked(bye: true, senders, reporter, byeSsrcs: ssrcs, includeAllLocalInBye: false);
+        }
+    }
+
+    public void Dispose()
+    {
+        ITimer? disposing;
+        lock (gate)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            disposed = true;
+            disposing = timer;
+            timer = null;
+        }
+
+        disposing?.Dispose();
+    }
+
+    /// <summary>The RTT of RFC 3550 section 6.4.1: A - LSR - DLSR, in 1/65536 s of the compact NTP clock.</summary>
+    public TimeSpan? RoundTripTime(in RtcpReceptionReportBlock block)
+    {
+        if (block.LastSenderReport == 0)
+        {
+            return null;
+        }
+
+        uint arrival = (uint)(ToNtp(Now) >> 16);
+        int units = unchecked((int)(arrival - block.LastSenderReport - block.DelaySinceLastSenderReport));
+        return units >= 0 ? TimeSpan.FromTicks((long)(units * (TimeSpan.TicksPerSecond / 65536.0))) : null;
+    }
+
+    private void OnTimer()
+    {
+        lock (gate)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            long now = time.GetTimestamp();
+            RecountLocked(now);
+            if (timing.OnTimerExpired(now))
+            {
+                timing.OnSent(BuildAndQueueLocked(bye: false, transport.SenderSnapshot(), transport.ReporterSsrc) + LowerLayerOverheadBytes);
+                secondPreviousReport = previousReport;
+                previousReport = now;
+            }
+
+            ArmLocked(now);
+        }
+    }
+
+    private void ArmLocked(long now)
+    {
+        if (disposed || timer is null)
+        {
+            return;
+        }
+
+        long wait = Math.Max(0, timing.NextDue - now);
+        timer.Change(TimeSpan.FromSeconds(wait / (double)time.TimestampFrequency), Timeout.InfiniteTimeSpan);
+    }
+
+    private int BuildAndQueue(bool bye)
+    {
+        RtpSender[] senders = transport.SenderSnapshot();
+        uint reporter = transport.ReporterSsrc;
+        lock (gate)
+        {
+            return disposed ? 0 : BuildAndQueueLocked(bye, senders, reporter);
+        }
+    }
+
+    /// <summary>Recounts the group (RFC 3550 sections 6.3.3 and 6.3.5): times out silent members and senders, then updates the timing.</summary>
+    private void RecountLocked(long now)
+    {
+        TimeSpan basis = timing.TimeoutBasis();
+        long timeout = (long)(RtpRtcpTiming.TimeoutMultiplier * basis.TotalSeconds * time.TimestampFrequency);
+        long senderTimeout = (long)(2 * basis.TotalSeconds * time.TimestampFrequency);
+        List<uint>? stale = null;
+        int remoteSenders = 0;
+        foreach ((uint ssrc, RemoteSource source) in remotes)
+        {
+            if (now - source.LastHeard > timeout)
+            {
+                (stale ??= []).Add(ssrc);
+                continue;
+            }
+
+            if (source.HasSent && now - source.LastRtp > senderTimeout)
+            {
+                source.HasSent = false;
+            }
+
+            if (source.HasSent)
+            {
+                remoteSenders++;
+            }
+        }
+
+        if (stale is not null)
+        {
+            foreach (uint ssrc in stale)
+            {
+                remotes.Remove(ssrc);
+            }
+        }
+
+        long weSentSince = secondPreviousReport == 0 && previousReport == 0 ? long.MinValue : secondPreviousReport;
+        bool weSent = transport.AnySenderSentSince(weSentSince);
+        timing.SetGroup(1 + remotes.Count, remoteSenders + (weSent ? 1 : 0), weSent, now);
+    }
+
+    private RemoteSource? GetOrAddLocked(uint ssrc, long now)
+    {
+        if (disposed)
+        {
+            return null;
+        }
+
+        if (remotes.TryGetValue(ssrc, out RemoteSource? source))
+        {
+            return source;
+        }
+
+        if (remotes.Count >= RtpTransportLimits.MaxRemoteSources)
+        {
+            if (!sourceLimitLogged)
+            {
+                sourceLimitLogged = true;
+                transport.OnSourceLimitReached();
+            }
+
+            return null;
+        }
+
+        source = new RemoteSource(telemetry is { } emitters ? new RtcpReceptionReporter(emitters) : new RtcpReceptionReporter()) { LastHeard = now };
+        remotes[ssrc] = source;
+        return source;
+    }
+
+    /// <summary>Builds the compound report(s) and queues them; returns the plaintext bytes.</summary>
+    private int BuildAndQueueLocked(bool bye, RtpSender[] senders, uint reporterSsrc, uint[]? byeSsrcs = null, bool includeAllLocalInBye = true, bool final = false)
+    {
+        DateTimeOffset wall = Now;
+        long nowTicks = time.GetTimestamp();
+        bool reducedSize = transport.ReducedSizeRtcp;
+
+        // Reception report blocks of every valid remote source (RFC 3550 appendix A.3).
+        int blockCount = 0;
+        foreach ((uint ssrc, RemoteSource source) in remotes)
+        {
+            if (source.Reporter.TryCreateReceiverReport(reporterSsrc, ssrc, wall, scratch, out RtcpReceiverReport _))
+            {
+                blocks[blockCount++] = scratch[0];
+            }
+        }
+
+        // The sending SSRCs report as senders (RFC 3550 section 6.4: an SR when data was sent since the second previous report).
+        long sentSince = secondPreviousReport == 0 && previousReport == 0 ? long.MinValue : secondPreviousReport;
+        var senderReports = new List<(RtpSender Sender, RtpSender.SenderReportInfo Info)>();
+        foreach (RtpSender sender in senders)
+        {
+            if (sender.TryGetSenderReport(nowTicks, wall, sentSince, out RtpSender.SenderReportInfo info))
+            {
+                senderReports.Add((sender, info));
+            }
+        }
+
+        int total = 0;
+        int nextBlock = 0;
+        int senderIndex = 0;
+        bool firstCompound = true;
+        int budget = transport.RtcpBudget;
+        while (true)
+        {
+            int blockAtStart = nextBlock;
+            int senderAtStart = senderIndex;
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(transport.MaxPacketSize + 64);
+            Span<byte> span = buffer.AsSpan(0, Math.Min(buffer.Length, budget));
+            int written = 0;
+            bool wroteReport = false;
+            bool lastCompound;
+
+            // Sender reports first, each with as many blocks as fit.
+            while (senderIndex < senderReports.Count)
+            {
+                (RtpSender sender, RtpSender.SenderReportInfo info) = senderReports[senderIndex];
+                int room = ReportBlockRoom(span.Length - written - 28 - SdesReserve(senders.Length));
+                if (wroteReport && room < 0)
+                {
+                    break;
+                }
+
+                int take = Math.Max(0, Math.Min(Math.Min(RtpTransportLimits.MaxReportBlocksPerReport, blockCount - nextBlock), room));
+                if (RtcpPacketWriter.TryWriteSenderReport(
+                        new RtcpSenderReport
+                        {
+                            SenderSsrc = info.Ssrc,
+                            NtpTimestamp = ToNtp(wall),
+                            RtpTimestamp = info.RtpTimestamp,
+                            SenderPacketCount = info.PacketCount,
+                            SenderOctetCount = info.OctetCount,
+                            Reports = blocks.AsMemory(nextBlock, take)
+                        },
+                        span[written..],
+                        out int srBytes) != RtcpPacketStatus.Success)
+                {
+                    break;
+                }
+
+                written += srBytes;
+                nextBlock += take;
+                senderIndex++;
+                wroteReport = true;
+            }
+
+            // Receiver reports for the blocks left, or one empty one when nothing else leads the compound.
+            while (!wroteReport || nextBlock < blockCount)
+            {
+                int room = ReportBlockRoom(span.Length - written - 8 - SdesReserve(senders.Length));
+                int take = Math.Max(0, Math.Min(Math.Min(RtpTransportLimits.MaxReportBlocksPerReport, blockCount - nextBlock), room));
+                if (take == 0 && nextBlock < blockCount)
+                {
+                    break;
+                }
+
+                if (RtcpPacketWriter.TryWriteReceiverReport(
+                        new RtcpReceiverReport { ReporterSsrc = reporterSsrc, Reports = blocks.AsMemory(nextBlock, take) },
+                        span[written..],
+                        out int rrBytes) != RtcpPacketStatus.Success)
+                {
+                    break;
+                }
+
+                written += rrBytes;
+                nextBlock += take;
+                wroteReport = true;
+                if (take == 0)
+                {
+                    break;
+                }
+            }
+
+            lastCompound = nextBlock >= blockCount && senderIndex >= senderReports.Count;
+            if (!lastCompound && nextBlock == blockAtStart && senderIndex == senderAtStart)
+            {
+                // Nothing fits the packet size (a very long CNAME in a small packet): leave out the rest rather than loop.
+                nextBlock = blockCount;
+                senderIndex = senderReports.Count;
+                lastCompound = true;
+            }
+
+            // RFC 3550 section 6.1: every compound carries the CNAME. A BYE leaves it out with reduced-size RTCP.
+            bool writeSdes = !(bye && reducedSize && lastCompound);
+            if (writeSdes)
+            {
+                written += WriteSdes(span[written..], firstCompound ? senders : [], reporterSsrc);
+            }
+
+            if (bye && lastCompound)
+            {
+                written += WriteBye(span[written..], senders, reporterSsrc, byeSsrcs, includeAllLocalInBye);
+            }
+
+            total += written;
+            transport.EnqueueRtcp(buffer, written, final && bye);
+            Volatile.Write(ref everSentRtcp, true);
+            Interlocked.Increment(ref reportsSent);
+            firstCompound = false;
+            if (lastCompound)
+            {
+                return total;
+            }
+        }
+    }
+
+    private static int ReportBlockRoom(int bytes) => bytes < 0 ? -1 : bytes / 24;
+
+    private int SdesReserve(int localSsrcs) => 8 + (Math.Min(localSsrcs + 1, 31) * (4 + 2 + cname.Length + 2 + 16 + 4));
+
+    /// <summary>Writes the SDES packet(s): the CNAME of each local SSRC and, under BUNDLE, its media identifier.</summary>
+    private int WriteSdes(Span<byte> destination, RtpSender[] senders, uint reporterSsrc)
+    {
+        int written = 0;
+        var chunks = new List<RtcpSdesChunk>(senders.Length + 1);
+        bool reporterListed = false;
+        foreach (RtpSender sender in senders)
+        {
+            uint ssrc = sender.Ssrc;
+            reporterListed |= ssrc == reporterSsrc;
+            byte[]? mid = sender.MidBytesForRtcp;
+            RtcpSdesItem[] items = mid is { Length: > 0 and <= 255 }
+                ? [new RtcpSdesItem { Type = CnameItem, Utf8Value = cname }, new RtcpSdesItem { Type = MidItem, Utf8Value = mid }]
+                : [new RtcpSdesItem { Type = CnameItem, Utf8Value = cname }];
+            chunks.Add(new RtcpSdesChunk { Ssrc = ssrc, Items = items });
+        }
+
+        if (!reporterListed)
+        {
+            chunks.Insert(0, new RtcpSdesChunk { Ssrc = reporterSsrc, Items = new[] { new RtcpSdesItem { Type = CnameItem, Utf8Value = cname } } });
+        }
+
+        for (int start = 0; start < chunks.Count; start += 31)
+        {
+            int count = Math.Min(31, chunks.Count - start);
+            if (RtcpPacketWriter.TryWriteSourceDescription(
+                    new RtcpSourceDescription { Chunks = chunks.GetRange(start, count).ToArray() },
+                    destination[written..],
+                    out int bytes) != RtcpPacketStatus.Success)
+            {
+                break;
+            }
+
+            written += bytes;
+        }
+
+        return written;
+    }
+
+    /// <summary>Writes BYE packets (RFC 3550 section 6.6) naming the SSRCs that end, at most 31 per packet.</summary>
+    private static int WriteBye(Span<byte> destination, RtpSender[] senders, uint reporterSsrc, uint[]? only, bool includeAllLocal)
+    {
+        var ssrcs = new List<uint>();
+        if (only is not null)
+        {
+            ssrcs.AddRange(only);
+        }
+
+        if (includeAllLocal)
+        {
+            foreach (RtpSender sender in senders)
+            {
+                ssrcs.Add(sender.Ssrc);
+            }
+
+            if (ssrcs.Count == 0)
+            {
+                ssrcs.Add(reporterSsrc);
+            }
+        }
+
+        int written = 0;
+        for (int start = 0; start < ssrcs.Count; start += 31)
+        {
+            int count = Math.Min(31, ssrcs.Count - start);
+            int length = 4 + (count * 4);
+            if (destination.Length - written < length)
+            {
+                break;
+            }
+
+            Span<byte> packet = destination[written..];
+            packet[0] = (byte)(0x80 | count);
+            packet[1] = ByePacketType;
+            BinaryPrimitives.WriteUInt16BigEndian(packet[2..], (ushort)count);
+            for (int i = 0; i < count; i++)
+            {
+                BinaryPrimitives.WriteUInt32BigEndian(packet[(4 + (i * 4))..], ssrcs[start + i]);
+            }
+
+            written += length;
+        }
+
+        return written;
+    }
+
+    private sealed class RemoteSource(RtcpReceptionReporter reporter)
+    {
+        public RtcpReceptionReporter Reporter { get; } = reporter;
+
+        public int ClockRate { get; set; }
+
+        public long LastHeard { get; set; }
+
+        public long LastRtp { get; set; }
+
+        public bool HasSent { get; set; }
+    }
+}

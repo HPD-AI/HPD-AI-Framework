@@ -46,6 +46,7 @@
     <Project Path="src/HPD-Media.Rtcp.Feedback/HPD-Media.Rtcp.Feedback.csproj" />
     <Project Path="src/HPD-Media.Rtcp.Twcc/HPD-Media.Rtcp.Twcc.csproj" />
     <Project Path="src/HPD-Media.Srtp/HPD-Media.Srtp.csproj" />
+    <Project Path="src/HPD-Media.RtpTransport/HPD-Media.RtpTransport.csproj" />
     <Project Path="src/HPD-Media.Dtls.BouncyCastle/HPD-Media.Dtls.BouncyCastle.csproj" />
     <Project Path="src/HPD-Media.Sctp/HPD-Media.Sctp.csproj" />
     <Project Path="src/HPD-Media.WebRTC/HPD-Media.WebRTC.csproj" />
@@ -91,6 +92,7 @@
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Rtp.Audio.Tests.Vectors/HPD.Media.Rtp.Audio.Tests.Vectors.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Rtp.Audio.Sdp.Tests.Vectors/HPD.Media.Rtp.Audio.Sdp.Tests.Vectors.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Rtp.Repair.Tests.Vectors/HPD.Media.Rtp.Repair.Tests.Vectors.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.RtpTransport.Tests/HPD.Media.RtpTransport.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Rtcp.Tests.Vectors/HPD.Media.Rtcp.Tests.Vectors.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Rtcp.Feedback.Tests.Vectors/HPD.Media.Rtcp.Feedback.Tests.Vectors.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Rtcp.Twcc.Tests.Vectors/HPD.Media.Rtcp.Twcc.Tests.Vectors.csproj" />

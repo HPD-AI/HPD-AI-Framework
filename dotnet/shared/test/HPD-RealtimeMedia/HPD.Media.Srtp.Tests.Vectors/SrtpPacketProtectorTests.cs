@@ -507,7 +507,7 @@ public sealed class SrtpPacketProtectorTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(65)]
+    [InlineData(1025)]
     public void Create_WithInvalidReplayWindowSize_ReturnsUnsupportedProtector(int replayWindowSize)
     {
         byte[] masterKey = Convert.FromHexString("E1F97A0D3E018BE0D64FA32C06DE4139");

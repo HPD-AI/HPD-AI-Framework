@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Media.RtpTransport</RootNamespace>
+    <AssemblyName>HPD.Media.RtpTransport</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Media.RtpTransport</PackageId>
+    <Description>The media-neutral RTP transport for HPD realtime media: senders and receivers, header extensions, the pacer, the retransmission store, RTCP scheduling, SRTP keying, and symmetric-RTP latching, over one datagram path.</Description>
+    <PackageTags>hpd;media;rtp;rtcp;srtp;pacer;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Media.RtpTransport.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Buffers\HPD-Buffers.csproj" />
+    <ProjectReference Include="..\HPD-Media.Diagnostics\HPD-Media.Diagnostics.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtcp\HPD-Media.Rtcp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtcp.Feedback\HPD-Media.Rtcp.Feedback.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp\HPD-Media.Rtp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp.Repair\HPD-Media.Rtp.Repair.csproj" />
+    <ProjectReference Include="..\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+  </ItemGroup>
+
+</Project>
