@@ -79,9 +79,10 @@ internal static class Smoke
                 ("Tab two", Role.Tab), ("Fixture static text", Role.Text),
             })
             {
-                var n = Find(name);
-                Check(n is not null && n.Role.Role == role, $"{name} is {RoleInfo.Token(role)}",
-                    n is null ? "not found" : $"{n.NativeRole} -> {RoleInfo.Token(n.Role.Role)}{(n.Role.Variant is null ? "" : "/" + n.Role.Variant)}");
+                // A control can be several elements with one name (WinForms LinkLabel: a Text with a Hyperlink child).
+                var named = tree.Nodes.Where(n => n.Name.Value == name).ToList();
+                Check(named.Any(n => n.Role.Role == role), $"{name} is {RoleInfo.Token(role)}",
+                    named.Count == 0 ? "not found" : string.Join(", ", named.Select(n => $"{n.NativeRole} -> {RoleInfo.Token(n.Role.Role)}{(n.Role.Variant is null ? "" : "/" + n.Role.Variant)}")));
             }
             bool HasState(string name, State s) => Find(name)?.States.Present.Contains(s) == true;
             Check(HasState("Fixture checkbox", State.Checked), "checkbox is checked");
@@ -108,7 +109,9 @@ internal static class Smoke
             Expect(await Do("Fixture entry", AccessibleAction.SetValue, "typed by HPD"), ActionEffect.Confirmed, "set_value on entry");
             Expect(await Do("Fixture expander", AccessibleAction.Expand), ActionEffect.Confirmed, "expand tree node");
             Expect(await Do("Tab two", AccessibleAction.Select), ActionEffect.Confirmed, "select second tab");
-            Expect(await Do("Fixture slider", AccessibleAction.Increment), ActionEffect.Confirmed, "increment slider");
+            // WinForms TrackBar offers Value, not RangeValue: UIA has no increment route, so it must be refused cleanly.
+            var increment = await Do("Fixture slider", AccessibleAction.Increment);
+            Check(increment.Refusal == RefusalCode.ActionUnsupported && increment.Delivery == Delivery.NotDelivered, "increment on a slider without RangeValue is refused before sending", increment.Hint);
             Expect(await Do("Fixture entry", AccessibleAction.Focus), ActionEffect.Confirmed, "focus entry");
             var press = await Do("Fixture button", AccessibleAction.Press);
             Check(press.Effect == ActionEffect.Unverifiable && press.Delivery == Delivery.DeliveredUnverified, "press is delivered but unverifiable (no read-back proves a click)", press.Route);

@@ -161,10 +161,18 @@ public sealed class UiaBackend : IAccessibilityBackend
         return list;
     }
 
+    /// <summary>
+    /// States whose UIA rule carries a hand-written hook. Read from the rules themselves: the
+    /// resolver lists a hook only for rules without conditions, and the checked/pressed rules have
+    /// conditions (first Windows run: radio B was selected but not reported checked).
+    /// </summary>
+    private static readonly HashSet<State> HookedStates = NativeStateRules.Uia.Where(r => r.Hook is not null).Select(r => r.State).ToHashSet();
+
     /// <summary>Generated rules first, then the spec's hand-written hooks for this platform.</summary>
     private static StateResolution States(Role role, UiaNodeFacts f)
     {
-        var s = StateResolver.Resolve(AccessibilityPlatform.Uia, role, f);
+        var resolved = StateResolver.Resolve(AccessibilityPlatform.Uia, role, f);
+        var s = resolved with { Hooks = new HashSet<State>(resolved.Hooks.Concat(HookedStates)) };
         var present = new HashSet<State>(s.Present);
         // states.checked uia hook: a radio button reports selection, not toggle state.
         if (role == Role.Radio && s.Hooks.Contains(State.Checked) && f.Is("SelectionItemIsSelected", "true")) present.Add(State.Checked);
@@ -261,7 +269,16 @@ public sealed class UiaBackend : IAccessibilityBackend
             {
                 if (!want) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "A radio button is unchecked by checking another one.");
                 var selected = await PerformAsync(el, new AccessibleActionRequest(AccessibleAction.Select), deadline, cancellationToken).ConfigureAwait(false);
-                return selected with { Route = route + "/" + selected.Route };
+                if (selected.Effect != ActionEffect.SuspectedNoop) return selected with { Route = route + "/" + selected.Route };
+                // WinForms advertises SelectionItem on a radio button but its Select does nothing; its
+                // default action clicks. Pressing a radio button can only check it, so one press, verified, is safe.
+                var invoke = Rung(el, new ActionStep("pattern", "Invoke", "Invoke", [], false), new AccessibleActionRequest(AccessibleAction.Press));
+                if (invoke is null) return selected with { Route = route + "/" + selected.Route };
+                var pressRoute = $"{route}/{selected.Route}+Invoke.Invoke";
+                var pressed = await UiaCall.Run(() => { invoke.Value.Act(); return true; }, deadline, cancellationToken).ConfigureAwait(false);
+                if (!pressed.IsKnown)
+                    return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, pressRoute, [], Hint: $"The press did not complete ({pressed.Reason}); read the element before retrying.");
+                return await VerifyAsync(el, new AccessibleActionRequest(AccessibleAction.Select), pressRoute, deadline, cancellationToken).ConfigureAwait(false);
             }
             var toggled = await PerformAsync(el, new AccessibleActionRequest(AccessibleAction.Toggle), deadline, cancellationToken).ConfigureAwait(false);
             return toggled with { Route = route + "/" + toggled.Route };
