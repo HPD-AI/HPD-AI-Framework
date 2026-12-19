@@ -1,0 +1,697 @@
+# HPD Computer Harness - physical vocabulary (DRAFT v0.1)
+#
+# The platform-neutral tables for the physical layer: keys, text typing,
+# pointer, coordinate spaces, screen capture, and the input/capture ROUTES as
+# data. A generator reads this file and emits per-OS key maps, route ladders,
+# the capability matrix, the permission metadata the HPD middleware shows for
+# approval, and the model-facing enums. Sequencing, timing loops, focus checks
+# and fallbacks stay hand-written; this file is their contract.
+#
+# Every native token is a typed key checked by validate_physical.py against
+# os-constants/physical/ (extracted by extract_physical_constants.sh):
+#   vk / win32 / win32_const        Windows  (Win32 metadata via tools/winmd-dump)
+#   winrt                           Windows  WinRT types (not in Win32 metadata; unchecked)
+#   keysym / xtest                  Linux X11 (xorgproto, xcb-proto)
+#   evdev / wayland / libei / dbus  Linux Wayland + portals (kernel uapi, protocol XML, D-Bus XML)
+#   kvk / cg                        macOS    (HIToolbox Events.h, CoreGraphics headers)
+#   private: true                   private SPI (SkyLight); cannot be validated, flagged in the matrix
+#   tool: <name>                    an external program, not an API
+#
+# Seeded from the three references, read for this purpose:
+#   HCU     microsoft/Hybrid-Computer-Use  native/{windows,macos,linux}
+#   AD      vercel-labs/agent-desktop      crates/{core,windows,macos,linux}/src/input, system/capture; FINDINGS rows Ann-n / Lnn-n / Pn-n
+#   CUA     trycua/cua libs/cua-driver     rust/crates/platform-*/src/input, routes.rs, cua-driver-testkit CaseSpec
+# `hpd:` marks an HPD decision where the references disagree; `verify: true` an unproven entry.
+
+version: 0.1.0
+
+rules:
+  delivery_evidence: >
+    A synthetic input API's return value is never evidence of delivery. SendInput
+    reports success when UIPI blocks it (AD A9-3); a Wayland virtual-pointer click
+    after absolute motion lands 1-2 times in 10 without a sync roundtrip (AD P3-15..20).
+    Results are not_delivered | delivered_unverified | delivered_verified, and only
+    an independent read-back makes `verified`.
+  validate_before_focus: >
+    Parse and validate every key, button and coordinate before taking focus or
+    emitting anything: taking focus already interrupts the user (HCU ax_actions.py).
+  release_guards: >
+    Multi-event sequences (chords, drags, held modifiers) arm a release guard first
+    and post corrective key-up/button-up on any abort (AD A20-3). The X server keeps
+    XTEST state after the client dies, so held input is journaled and swept on the
+    next start (AD L28-5).
+  never_replay_unknown: "A partial or unknown delivery is never retried blindly; read state first."
+  effects_are_declared: >
+    Every route declares its side effects (focus_steal, cursor_move, clipboard_write)
+    and requirements. The permission middleware decides per call from those
+    declarations (AD Effect model; CUA delivery_mode). A refusal never grants a
+    broader route.
+  no_app_specific: "Routing tests toolkit/framework facts, never application names."
+
+# ---------------------------------------------------------------------------
+# Modifiers. `meta` is the platform logo key: Win on Windows, Super on Linux,
+# Command on macOS. `primary` is the shortcut modifier: Command on macOS, Ctrl elsewhere.
+# ---------------------------------------------------------------------------
+modifiers:
+  ctrl:    { aliases: [control], vk: VK_CONTROL, keysym: XK_Control_L, evdev: KEY_LEFTCTRL, kvk: kVK_Control }
+  shift:   { vk: VK_SHIFT,   keysym: XK_Shift_L,   evdev: KEY_LEFTSHIFT, kvk: kVK_Shift }
+  alt:     { aliases: [option, opt], vk: VK_MENU, keysym: XK_Alt_L, evdev: KEY_LEFTALT, kvk: kVK_Option,
+             note: "macOS Option. HCU maps SUPER to Cmd and ALT to Option on macOS; same here via `meta`." }
+  meta:    { aliases: [cmd, command, win, windows, super], vk: VK_LWIN, keysym: XK_Super_L, evdev: KEY_LEFTMETA, kvk: kVK_Command }
+  lctrl:   { vk: VK_LCONTROL, keysym: XK_Control_L, evdev: KEY_LEFTCTRL,  kvk: kVK_Control }
+  rctrl:   { vk: VK_RCONTROL, keysym: XK_Control_R, evdev: KEY_RIGHTCTRL, kvk: kVK_RightControl }
+  lshift:  { vk: VK_LSHIFT,   keysym: XK_Shift_L,   evdev: KEY_LEFTSHIFT, kvk: kVK_Shift }
+  rshift:  { vk: VK_RSHIFT,   keysym: XK_Shift_R,   evdev: KEY_RIGHTSHIFT, kvk: kVK_RightShift }
+  lalt:    { aliases: [lopt, loption], vk: VK_LMENU, keysym: XK_Alt_L, evdev: KEY_LEFTALT,  kvk: kVK_Option }
+  ralt:    { aliases: [ropt, roption, altgr], vk: VK_RMENU, keysym: XK_Alt_R, evdev: KEY_RIGHTALT, kvk: kVK_RightOption }
+  lmeta:   { aliases: [lcmd, lwin, lsuper], vk: VK_LWIN, keysym: XK_Super_L, evdev: KEY_LEFTMETA,  kvk: kVK_Command }
+  rmeta:   { aliases: [rcmd, rwin, rsuper], vk: VK_RWIN, keysym: XK_Super_R, evdev: KEY_RIGHTMETA, kvk: kVK_RightCommand }
+  fn:      { kvk: kVK_Function, only: [macos], note: "CUA accepts fn on macOS only" }
+  primary: { resolves: { windows: ctrl, linux: ctrl, macos: meta },
+             hpd: "Cross-OS shortcut modifier, so `primary+s` saves everywhere (CUA's packed `shortcut` maps save/find/undo this way)." }
+  rules:
+    - "Neutral modifiers post the left key; sided ones post that exact key (AD key_plan.rs posts real sided modifier events on macOS)."
+    - "A bare uppercase letter in a chord implies shift (AD combo.rs)."
+    - "On macOS, letter chords resolve the key that types that character on the live layout, under the Command layer for cmd (AD, CUA); TIS calls need the main thread."
+
+# ---------------------------------------------------------------------------
+# Keys. `families` expand {x}; listed keys are explicit. A key without an OS
+# entry is unsupported there and refused before any input.
+# ---------------------------------------------------------------------------
+keys:
+  families:
+    letters: { range: "a-z", vk: "VK_{X}", keysym: "XK_{x}", evdev: "KEY_{X}", kvk: "kVK_ANSI_{X}",
+               note: "Physical US positions. Windows single characters go through VkKeyScanExW on the target's layout (AD, CUA)." }
+    digits:  { range: "0-9", vk: "VK_{x}", keysym: "XK_{x}", evdev: "KEY_{x}", kvk: "kVK_ANSI_{x}" }
+    function_keys:      { range: "1-20", token: "f{x}", vk: "VK_F{x}", keysym: "XK_F{x}", evdev: "KEY_F{x}", kvk: "kVK_F{x}" }
+    function_keys_high: { range: "21-24", token: "f{x}", vk: "VK_F{x}", keysym: "XK_F{x}", evdev: "KEY_F{x}", note: "macOS stops at F20" }
+    keypad_digits: { range: "0-9", token: "kp_{x}", vk: "VK_NUMPAD{x}", keysym: "XK_KP_{x}", evdev: "KEY_KP{x}", kvk: "kVK_ANSI_Keypad{x}" }
+
+  enter:        { aliases: [return], vk: VK_RETURN, keysym: XK_Return, evdev: KEY_ENTER, kvk: kVK_Return }
+  tab:          { vk: VK_TAB, keysym: XK_Tab, evdev: KEY_TAB, kvk: kVK_Tab }
+  space:        { aliases: [spacebar], vk: VK_SPACE, keysym: XK_space, evdev: KEY_SPACE, kvk: kVK_Space }
+  escape:       { aliases: [esc], vk: VK_ESCAPE, keysym: XK_Escape, evdev: KEY_ESC, kvk: kVK_Escape }
+  backspace:    { aliases: [bksp], vk: VK_BACK, keysym: XK_BackSpace, evdev: KEY_BACKSPACE, kvk: kVK_Delete,
+                  note: "macOS calls this key `delete` (kVK_Delete)." }
+  forward_delete: { aliases: [forwarddelete, fwddelete, del], vk: VK_DELETE, keysym: XK_Delete, evdev: KEY_DELETE, kvk: kVK_ForwardDelete }
+  delete:
+    ambiguous: [backspace, forward_delete]
+    hpd: >
+      Refused with `ambiguous_key` naming both. The references disagree: HCU and CUA
+      read `delete` as backspace on macOS and forward-delete elsewhere; AD reads it
+      as backspace everywhere. A model saying "delete" means either, so guessing
+      deletes the wrong character.
+  insert:       { aliases: [ins], vk: VK_INSERT, keysym: XK_Insert, evdev: KEY_INSERT, kvk: kVK_Help,
+                  note: "macOS has no Insert; HCU maps it to Help.", verify: true }
+  home:         { vk: VK_HOME, keysym: XK_Home, evdev: KEY_HOME, kvk: kVK_Home }
+  end:          { vk: VK_END,  keysym: XK_End,  evdev: KEY_END,  kvk: kVK_End }
+  pageup:       { aliases: [page_up, pgup, prior], vk: VK_PRIOR, keysym: XK_Prior, evdev: KEY_PAGEUP, kvk: kVK_PageUp }
+  pagedown:     { aliases: [page_down, pgdn, next], vk: VK_NEXT, keysym: XK_Next, evdev: KEY_PAGEDOWN, kvk: kVK_PageDown }
+  left:         { aliases: [arrowleft, leftarrow], vk: VK_LEFT,  keysym: XK_Left,  evdev: KEY_LEFT,  kvk: kVK_LeftArrow }
+  right:        { aliases: [arrowright, rightarrow], vk: VK_RIGHT, keysym: XK_Right, evdev: KEY_RIGHT, kvk: kVK_RightArrow }
+  up:           { aliases: [arrowup, uparrow], vk: VK_UP,   keysym: XK_Up,   evdev: KEY_UP,   kvk: kVK_UpArrow }
+  down:         { aliases: [arrowdown, downarrow], vk: VK_DOWN, keysym: XK_Down, evdev: KEY_DOWN, kvk: kVK_DownArrow }
+  caps_lock:    { aliases: [capslock], vk: VK_CAPITAL, keysym: XK_Caps_Lock, evdev: KEY_CAPSLOCK, kvk: kVK_CapsLock }
+  num_lock:     { aliases: [numlock], vk: VK_NUMLOCK, keysym: XK_Num_Lock, evdev: KEY_NUMLOCK }
+  scroll_lock:  { aliases: [scrolllock], vk: VK_SCROLL, keysym: XK_Scroll_Lock, evdev: KEY_SCROLLLOCK }
+  print_screen: { aliases: [print, prtsc], vk: VK_SNAPSHOT, keysym: XK_Print, evdev: KEY_SYSRQ }
+  pause:        { vk: VK_PAUSE, keysym: XK_Pause, evdev: KEY_PAUSE }
+  menu:         { aliases: [apps, context_menu], vk: VK_APPS, keysym: XK_Menu, evdev: KEY_COMPOSE, kvk: kVK_ContextualMenu, verify: true }
+  # Punctuation by name (US positions). Prefer text typing for characters; these exist for shortcuts.
+  grave:        { aliases: ["`", backtick], vk: VK_OEM_3, keysym: XK_grave, evdev: KEY_GRAVE, kvk: kVK_ANSI_Grave }
+  minus:        { aliases: ["-", hyphen, dash], vk: VK_OEM_MINUS, keysym: XK_minus, evdev: KEY_MINUS, kvk: kVK_ANSI_Minus }
+  equal:        { aliases: ["=", equals], vk: VK_OEM_PLUS, keysym: XK_equal, evdev: KEY_EQUAL, kvk: kVK_ANSI_Equal }
+  left_bracket: { aliases: ["[", bracketleft, leftbracket], vk: VK_OEM_4, keysym: XK_bracketleft, evdev: KEY_LEFTBRACE, kvk: kVK_ANSI_LeftBracket }
+  right_bracket: { aliases: ["]", bracketright, rightbracket], vk: VK_OEM_6, keysym: XK_bracketright, evdev: KEY_RIGHTBRACE, kvk: kVK_ANSI_RightBracket }
+  backslash:    { aliases: ["\\"], vk: VK_OEM_5, keysym: XK_backslash, evdev: KEY_BACKSLASH, kvk: kVK_ANSI_Backslash }
+  semicolon:    { aliases: [";"], vk: VK_OEM_1, keysym: XK_semicolon, evdev: KEY_SEMICOLON, kvk: kVK_ANSI_Semicolon }
+  quote:        { aliases: ["'", apostrophe], vk: VK_OEM_7, keysym: XK_apostrophe, evdev: KEY_APOSTROPHE, kvk: kVK_ANSI_Quote }
+  comma:        { aliases: [","], vk: VK_OEM_COMMA, keysym: XK_comma, evdev: KEY_COMMA, kvk: kVK_ANSI_Comma }
+  period:       { aliases: [".", dot], vk: VK_OEM_PERIOD, keysym: XK_period, evdev: KEY_DOT, kvk: kVK_ANSI_Period }
+  slash:        { aliases: ["/"], vk: VK_OEM_2, keysym: XK_slash, evdev: KEY_SLASH, kvk: kVK_ANSI_Slash }
+  kp_enter:     { vk: VK_RETURN, extended: true, keysym: XK_KP_Enter, evdev: KEY_KPENTER, kvk: kVK_ANSI_KeypadEnter }
+  kp_add:       { aliases: [kp_plus], vk: VK_ADD, keysym: XK_KP_Add, evdev: KEY_KPPLUS, kvk: kVK_ANSI_KeypadPlus }
+  kp_subtract:  { aliases: [kp_minus], vk: VK_SUBTRACT, keysym: XK_KP_Subtract, evdev: KEY_KPMINUS, kvk: kVK_ANSI_KeypadMinus }
+  kp_multiply:  { vk: VK_MULTIPLY, keysym: XK_KP_Multiply, evdev: KEY_KPASTERISK, kvk: kVK_ANSI_KeypadMultiply }
+  kp_divide:    { vk: VK_DIVIDE, keysym: XK_KP_Divide, evdev: KEY_KPSLASH, kvk: kVK_ANSI_KeypadDivide }
+  kp_decimal:   { vk: VK_DECIMAL, keysym: XK_KP_Decimal, evdev: KEY_KPDOT, kvk: kVK_ANSI_KeypadDecimal }
+  volume_up:    { vk: VK_VOLUME_UP, keysym: XF86XK_AudioRaiseVolume, evdev: KEY_VOLUMEUP, kvk: kVK_VolumeUp }
+  volume_down:  { vk: VK_VOLUME_DOWN, keysym: XF86XK_AudioLowerVolume, evdev: KEY_VOLUMEDOWN, kvk: kVK_VolumeDown }
+  mute:         { aliases: [volume_mute], vk: VK_VOLUME_MUTE, keysym: XF86XK_AudioMute, evdev: KEY_MUTE, kvk: kVK_Mute }
+  media_play_pause: { vk: VK_MEDIA_PLAY_PAUSE, keysym: XF86XK_AudioPlay, evdev: KEY_PLAYPAUSE }
+  media_next:   { vk: VK_MEDIA_NEXT_TRACK, keysym: XF86XK_AudioNext, evdev: KEY_NEXTSONG }
+  media_previous: { vk: VK_MEDIA_PREV_TRACK, keysym: XF86XK_AudioPrev, evdev: KEY_PREVIOUSSONG }
+
+  windows_rules:
+    extended_flag: [VK_PRIOR, VK_NEXT, VK_END, VK_HOME, VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN, VK_INSERT, VK_DELETE, VK_DIVIDE, VK_NUMLOCK, VK_LWIN, VK_RWIN, VK_RCONTROL, VK_RMENU, VK_SNAPSHOT]
+    extended_reason: "Without KEYEVENTF_EXTENDEDKEY, NumLock turns navigation keys into keypad digits (HCU NativeDesktop.Input.cs; AD keyboard_event.rs; CUA is_extended)."
+  linux_rules:
+    - "Resolve keysym -> keycode on the live keymap; if no keycode emits the keysym, borrow a spare keycode, remap, settle, restore (AD keymap, CUA keycode_for_keysym)."
+    - "Never send keysyms through AT-SPI's generate_keyboard_event SYM path for non-Latin-1 keys: libatspi truncates to 8 bits, so Escape emits 'r' (HCU ax_actions.py)."
+    - "Keypad navigation keys need NumLock unlocked around them (HCU input_primitives.py)."
+  wayland_rules:
+    - "zwp_virtual_keyboard_v1 uploads a keymap; a fixed US pc105 keymap ignores the user's layout (CUA virtual_keyboard.rs). Upload the session's keymap or add missing characters to a temporary copy (CUA niri) and restore it."
+    - "Check the focused window before every key; focus can move between check and key (CUA niri)."
+
+# ---------------------------------------------------------------------------
+# Shortcuts refused unless explicitly authorized (they leave the app or change the session).
+# ---------------------------------------------------------------------------
+blocked_combos:
+  source: "AD crates/{windows,macos,linux}/src/input/blocked_combo.rs"
+  match: "key equal and the held modifiers are a superset"
+  windows: ["alt+f4", "meta+l", "meta+d", "alt+tab", "meta+r", "meta+x", "meta+e", "ctrl+shift+escape"]
+  windows_note: "ctrl+alt+delete is absent: SendInput cannot synthesize the Secure Attention Sequence."
+  macos:   ["meta+q", "meta+shift+q", "meta+alt+escape", "ctrl+meta+q", "meta+shift+backspace"]
+  linux:   ["alt+f4", "alt+tab", "alt+f2", "meta+l", "meta+d", "meta+tab", "ctrl+alt+t", "ctrl+alt+backspace", "ctrl+alt+forward_delete", "ctrl+alt+l", "ctrl+alt+f1-f12", "meta"]
+  linux_note: "ctrl+alt+F1..F12 switch virtual terminals; a bare Super opens the shell overview."
+
+# ---------------------------------------------------------------------------
+# Text typing (text, not keys). Each route is in `routes`.
+# ---------------------------------------------------------------------------
+text:
+  rules:
+    - "Chunk on grapheme-cluster boundaries (ZWJ sequences and CRLF stay whole); chunk size is a route parameter: AD 32 UTF-16 units, CUA 16, HCU macOS 64."
+    - "After each chunk read the field back; retype only a missing tail, once; otherwise report text_dropped with the confirmed length (AD echo typing)."
+    - "Enter and Tab inside text are real key presses only when the intent is a key; as characters they are text (HCU input method notes)."
+    - "Secure fields: never echo the value in results; readback is unverifiable."
+    - "Never use the clipboard implicitly; the paste route declares clipboard_write and restores the previous clipboard (HCU pasteboard snapshot)."
+  per_os:
+    windows: { preferred: win_sendinput_unicode, alt: [win_wm_char_edit], note: "KEYEVENTF_UNICODE carries one UTF-16 unit; a surrogate pair is two events and round-trips (AD A4-1)." }
+    macos:   { preferred: mac_cgevent_unicode_pid, alt: [mac_paste] }
+    linux_x11: { preferred: x11_xtest_keymap, alt: [x11_ibus_compose], note: "35 ms per non-ASCII character on the keymap path: 20 ms still lost characters (HCU)." }
+    linux_wayland: { preferred: [wl_virtual_keyboard, libei_portal], note: "Mutter's RemoteDesktop drops the first key; send a throwaway lead key (AD L13-16, L28-9)." }
+
+# ---------------------------------------------------------------------------
+# Pointer
+# ---------------------------------------------------------------------------
+pointer:
+  buttons:
+    left:    { win32_const: MOUSEEVENTF_LEFTDOWN,   keysym_button: 1, evdev: BTN_LEFT,   cg: kCGMouseButtonLeft }
+    right:   { win32_const: MOUSEEVENTF_RIGHTDOWN,  keysym_button: 3, evdev: BTN_RIGHT,  cg: kCGMouseButtonRight }
+    middle:  { aliases: [wheel], win32_const: MOUSEEVENTF_MIDDLEDOWN, keysym_button: 2, evdev: BTN_MIDDLE, cg: kCGMouseButtonCenter,
+               note: "HCU macOS global input treats `wheel` as left; HPD maps both tokens to middle everywhere." }
+    back:    { win32_const: MOUSEEVENTF_XDOWN, xbutton: 1, keysym_button: 8, evdev: BTN_SIDE,  macos: unsupported }
+    forward: { win32_const: MOUSEEVENTF_XDOWN, xbutton: 2, keysym_button: 9, evdev: BTN_EXTRA, macos: unsupported }
+  multi_click:
+    note: "Double and triple click are expressed differently per OS; the count is canonical (1-3)."
+    windows: "N down/up pairs; AD: 10 ms hold, 20 ms gap. GetDoubleClickTime is not read by any reference."
+    macos:   { cg: kCGMouseEventClickState, note: "Set click state 1..N on each pair (HCU, AD)." }
+    linux_x11: "Discrete clicks with press-to-press under 300 ms: GTK, Qt and GNOME use a 400 ms window (AD gesture.rs)."
+    linux_wayland: "Sync roundtrip after absolute motion before the first press (AD P3-15..20)."
+  scroll:
+    canonical_unit: notch
+    pixels_per_notch: 100
+    hpd: "Model asks in notches (1-50); pixels convert at 100 px per notch (CUA SCROLL_PIXELS_PER_NOTCH)."
+    windows: { win32_const: WHEEL_DELTA, per_notch: 120, flags: [MOUSEEVENTF_WHEEL, MOUSEEVENTF_HWHEEL] }
+    macos:   { cg: kCGScrollEventUnitLine, note: "Units differ across references (HCU 12 lines per page unit, AD 10-line chunks, CUA pixel units delta/12); measure per app.", verify: true }
+    linux_x11: { keysym_button: [4, 5, 6, 7], note: "One button click per notch" }
+    linux_wayland: { wayland: [zwlr_virtual_pointer_v1.axis_discrete, zwlr_virtual_pointer_v1.axis_source], libei: ei_scroll.scroll_discrete }
+  drag:
+    params: { duration_ms: { default: 300, max: 60000 }, steps: { default: "ceil(duration/16)", max: 4096 }, pickup_ms: 200, drop_dwell_ms: { default: 500, linux: 150 } }
+    source: "AD drag_plan.rs / drag.rs defaults; HCU macOS interpolates >=24 steps over ~1 s; CUA steps 1-200 default 20."
+    rules:
+      - "Interpolate linearly; re-check the target window's place before every motion and stop with the button released if it moved (CUA niri)."
+      - "An AppKit drag-and-drop session cannot be delivered in the background (CUA drag_and_drop_session)."
+  hold: "Standalone button/key down and up are refused until a long-lived owner can guarantee the release (AD requires_daemon_owned_transaction)."
+
+# ---------------------------------------------------------------------------
+# Coordinate spaces
+# ---------------------------------------------------------------------------
+coordinates:
+  spaces:
+    model_image: "Pixels of the image the model was shown: the capture scaled to fit 1366x768, never enlarged (HCU)."
+    desktop_native_px: "Windows physical pixels (Per-Monitor-V2) over the virtual desktop; Linux X root pixels over the union of monitors."
+    desktop_points: "macOS global points (CGDisplayBounds union); Retina backing pixels are not input coordinates."
+    desktop_logical: "Wayland/libei logical layout; screenshots may be physical, so map through the compositor's logical layout (CUA logical_layout.rs)."
+    window_local_px: "Pixels of a window capture; origin is the window's frame (CUA coordinate_frame=window, AD --window-xy)."
+  mapping: "native = origin + clamp((u + 0.5) * native_size / image_size - 0.5, 0, native_size - 1), per axis (identical in all three HCU providers)."
+  rules:
+    - "Points outside the image are refused, never clamped (HCU Linux)."
+    - "Every coordinate action names the capture it was planned on: a capture id bound to session and generation with its transform (CUA capture_id) or a layout lease hash (HCU frame_id). A changed window under the point refuses with layout_changed and returns a fresh capture."
+    - "Windows absolute coordinates normalize against the primary monitor unless MOUSEEVENTF_VIRTUALDESK is set; set it (AD A10-6)."
+  windows: { win32: [SetProcessDpiAwarenessContext, GetDpiForWindow, GetDpiForMonitor, EnumDisplayMonitors], win32_const: [MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_VIRTUALDESK] }
+  macos:   { cg: [CGGetActiveDisplayList, CGDisplayBounds, CGDisplayPixelsWide] }
+  linux_wayland: { wayland: [wp_fractional_scale_manager_v1, wp_viewporter], note: "CUA reads scale from compositor IPC instead; fractional scales can put a pixel off the frame." }
+
+# ---------------------------------------------------------------------------
+# Capture
+# ---------------------------------------------------------------------------
+capture:
+  rules:
+    - "Identity sandwich: verify the window or display identity before and after a capture; a change discards the bytes (AD)."
+    - "Stillness: sample every 100 ms; quiet = >=4 identical samples spanning >=300 ms; give up at settle_ms (max 3000) and return quiescent=false (HCU, same on all three OSes)."
+    - "A uniformly black capture is a failure, not an image: Hyprland's permission denial returns a black frame (CUA), HCU rejects a 16x16 grid with all channels <=3."
+    - "Encode PNG, then JPEG 85/70/55/40, to fit the image budget (HCU 480,000 base64 characters)."
+    - "Consent dialogs belong to the user. A route that bypasses the portal's consent is not used even if it works (AD L29-28)."
+  targets: [display, window, region]
+  per_os:
+    windows: { window: [win_wgc, win_printwindow, win_bitblt], display: [win_wgc, win_dxgi_duplication, win_bitblt] }
+    macos:   { window: [mac_sck, mac_screencapture_cli, mac_skylight_window_list], display: [mac_sck, mac_screencapture_cli] }
+    linux_x11: { window: [x11_getimage, x11_composite_redirect], display: [x11_getimage] }
+    linux_wayland:
+      display: [wl_ext_image_copy, wl_wlr_screencopy, kwin_screenshot2, portal_screenshot]
+      window:  [wl_ext_toplevel_capture, kwin_screenshot2, hyprland_toplevel_export]
+      note: "AD refuses window capture on Wayland outright; CUA has per-compositor window routes. Each is a route with its own requirements."
+
+# ---------------------------------------------------------------------------
+# Routes as data. Each route: kind, mechanism, effects, requires, background,
+# evidence, refusals, and the native calls (validated). The generator emits the
+# per-OS ladders from `ladders` and the permission metadata from effects/requires.
+# effects:  focus_steal | cursor_move | clipboard_write
+# requires: foreground_window | keyboard_focus_verified | window_unoccluded |
+#           tcc_accessibility | tcc_screen_recording | portal_consent |
+#           same_or_lower_integrity | compositor_protocol | helper_installed | opt_in
+# ---------------------------------------------------------------------------
+routes:
+  # ---- Windows ----
+  win_sendinput:
+    os: windows
+    kind: [keyboard, pointer]
+    mechanism: global_synthetic
+    effects: [focus_steal, cursor_move]
+    requires: [foreground_window, keyboard_focus_verified, same_or_lower_integrity]
+    background: false
+    evidence: none
+    win32: [SendInput, SetForegroundWindow, AttachThreadInput, GetTokenInformation]
+    win32_const: [MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_VIRTUALDESK, KEYEVENTF_SCANCODE, TokenIntegrityLevel]
+    refusals: [uipi_blocked, foreground_unavailable]
+    notes:
+      - "Compare token integrity first: a higher-integrity target silently drops input (AD A9-2/A9-3). HCU does not check this."
+      - "Foreground: SetForegroundWindow, then AttachThreadInput fallback; HCU waits 250 ms direct / 750 ms total."
+  win_sendinput_unicode:
+    os: windows
+    kind: [text]
+    mechanism: global_synthetic
+    effects: [focus_steal]
+    requires: [foreground_window, keyboard_focus_verified, same_or_lower_integrity]
+    background: false
+    evidence: field_readback
+    win32: [SendInput]
+    win32_const: [KEYEVENTF_UNICODE]
+  win_wm_char_edit:
+    os: windows
+    kind: [text]
+    mechanism: window_message
+    effects: []
+    requires: [native_edit_control]
+    background: true
+    evidence: field_readback
+    win32: [SendMessageTimeoutW]
+    win32_const: [WM_CHAR]
+    notes: ["HCU: only known Edit/RichEdit classes; avoids keyboard queues whose modal loops drop VK_PACKET."]
+  win_postmessage:
+    os: windows
+    kind: [pointer, keyboard]
+    mechanism: window_message
+    effects: []
+    requires: [win32_classic_window]
+    background: true
+    evidence: none
+    win32: [PostMessageW]
+    win32_const: [WM_LBUTTONDOWN, WM_LBUTTONUP, WM_KEYDOWN, WM_KEYUP]
+    refusals: [background_unavailable]
+    notes:
+      - "Dead for Chromium (AD A4-4) and cannot carry modifier state (AD A4-5)."
+      - "CUA refuses before dispatch for Chrome_WidgetWin_*, CefBrowser*, WPF, Tk, GTK, VCL (would_be_silently_dropped)."
+  win_synthetic_pointer:
+    os: windows
+    kind: [pointer]
+    mechanism: process_targeted
+    effects: []
+    requires: [window_unoccluded]
+    background: true
+    evidence: none
+    win32: [CreateSyntheticPointerDevice, InjectSyntheticPointerInput]
+    refusals: [background_occluded, background_unavailable]
+    notes: ["CUA: goes through the input queue so Chromium accepts it, without moving the user's cursor."]
+
+  # ---- macOS ----
+  mac_cgevent_hid:
+    os: macos
+    kind: [keyboard, pointer]
+    mechanism: global_synthetic
+    effects: [focus_steal, cursor_move]
+    requires: [tcc_accessibility, foreground_window]
+    background: false
+    evidence: none
+    cg: [CGEventCreateKeyboardEvent, CGEventCreateMouseEvent, CGEventCreateScrollWheelEvent2, CGEventPost, kCGHIDEventTap]
+  mac_cgevent_pid:
+    os: macos
+    kind: [keyboard, pointer]
+    mechanism: process_targeted
+    effects: []
+    requires: [tcc_accessibility, keyboard_focus_verified]
+    background: true
+    evidence: none
+    cg: [CGEventPostToPid]
+    notes:
+      - "The exact window must be proven the app's key window before any key, or a key can land in a sibling window (CUA prime_exact_window_key)."
+      - "Chromium and Catalyst ignore public post-to-pid as live input; see mac_skylight_pid."
+  mac_skylight_pid:
+    os: macos
+    kind: [keyboard, pointer]
+    mechanism: process_targeted
+    private: true
+    effects: []
+    requires: [tcc_accessibility]
+    background: true
+    evidence: none
+    notes:
+      - "Private SkyLight SPI (SLEventPostToPid; keys to Chromium on macOS 14+ carry an SLSEventAuthenticationMessage) - CUA skylight.rs; HCU sky_click."
+      - "Private API: may break on any macOS release; HPD treats it as opt-in."
+  mac_cgevent_unicode_pid:
+    os: macos
+    kind: [text]
+    mechanism: process_targeted
+    effects: []
+    requires: [tcc_accessibility, keyboard_focus_verified]
+    background: true
+    evidence: field_readback
+    cg: [CGEventKeyboardSetUnicodeString, CGEventPostToPid]
+  mac_paste:
+    os: macos
+    kind: [text]
+    mechanism: process_targeted
+    effects: [clipboard_write]
+    requires: [tcc_accessibility]
+    background: true
+    evidence: field_readback
+    notes: ["HCU: snapshot the pasteboard, write, Cmd+V, restore; 0.5 s consumption delay."]
+
+  # ---- Linux X11 ----
+  x11_xtest:
+    os: linux
+    display_server: x11
+    kind: [keyboard, pointer, text]
+    mechanism: global_synthetic
+    effects: [focus_steal, cursor_move]
+    requires: [foreground_window, keyboard_focus_verified]
+    background: false
+    evidence: none
+    xtest: [XTest.FakeInput]
+    notes:
+      - "_NET_ACTIVE_WINDOW == target does not prove keys land: a pending shell dialog holds the grab; check the AT-SPI frame `active` state (AD L5-6)."
+      - "State survives client death: journal held input (AD L28-5)."
+  x11_xsendevent:
+    os: linux
+    display_server: x11
+    kind: [keyboard, pointer]
+    mechanism: window_message
+    effects: []
+    requires: [toolkit_accepts_send_event]
+    background: true
+    evidence: none
+    refusals: [background_unavailable]
+    notes: ["GTK3/4, Chromium/Electron/CEF drop synthetic send_event; CUA detects them and refuses or escalates."]
+  x11_xi2_mpx:
+    os: linux
+    display_server: x11
+    kind: [keyboard, pointer]
+    mechanism: process_targeted
+    effects: []
+    requires: [real_xorg, uinput_access]
+    background: true
+    evidence: none
+    notes: ["CUA: an agent master pointer pair plus a uinput keyboard; real events to the master's focus. Removing masters crashes Qt 6.5+."]
+    verify: true
+  x11_xtest_keymap:
+    os: linux
+    display_server: x11
+    kind: [text]
+    mechanism: global_synthetic
+    effects: [focus_steal]
+    requires: [foreground_window, keyboard_focus_verified]
+    background: false
+    evidence: field_readback
+    xtest: [XTest.FakeInput]
+  x11_ibus_compose:
+    os: linux
+    display_server: x11
+    kind: [text]
+    mechanism: input_method
+    effects: [focus_steal]
+    requires: [ibus_context, foreground_window]
+    background: false
+    evidence: commit_ack
+    notes: ["HCU: Ctrl+Shift+U composition through IBus; acknowledgements prove delivery, not field contents."]
+  x11_pty:
+    os: linux
+    kind: [text]
+    mechanism: process_targeted
+    effects: []
+    requires: [terminal_target]
+    background: true
+    evidence: none
+    notes: ["CUA writes to the terminal's pty master instead of synthesizing keys."]
+
+  # ---- Linux Wayland ----
+  wl_virtual_pointer:
+    os: linux
+    display_server: wayland
+    kind: [pointer]
+    mechanism: compositor_protocol
+    effects: [cursor_move]
+    requires: [compositor_protocol]
+    compositors: [wlroots, sway, hyprland]
+    background: false
+    evidence: none
+    wayland: [zwlr_virtual_pointer_manager_v1, zwlr_virtual_pointer_v1.motion_absolute, zwlr_virtual_pointer_v1.button, zwlr_virtual_pointer_v1.frame]
+    notes: ["Not offered by GNOME (AD L13-13); refused on niri (CUA)."]
+  wl_virtual_keyboard:
+    os: linux
+    display_server: wayland
+    kind: [keyboard, text]
+    mechanism: compositor_protocol
+    effects: []
+    requires: [compositor_protocol, keyboard_focus_verified]
+    compositors: [wlroots, sway, niri]
+    background: false
+    evidence: none
+    wayland: [zwp_virtual_keyboard_manager_v1, zwp_virtual_keyboard_v1.keymap, zwp_virtual_keyboard_v1.key, zwp_virtual_keyboard_v1.modifiers]
+  libei_portal:
+    os: linux
+    display_server: wayland
+    kind: [keyboard, pointer, text]
+    mechanism: portal
+    effects: [cursor_move]
+    requires: [portal_consent]
+    compositors: [gnome, kde]
+    background: false
+    evidence: none
+    dbus: [org.freedesktop.portal.RemoteDesktop.CreateSession, org.freedesktop.portal.RemoteDesktop.SelectDevices, org.freedesktop.portal.RemoteDesktop.Start, org.freedesktop.portal.RemoteDesktop.ConnectToEIS]
+    libei: [ei_seat, ei_pointer_absolute.motion_absolute, ei_button.button, ei_keyboard.key, ei_scroll.scroll_discrete]
+    notes:
+      - "One consent dialog; persist the restore token. The consent wait is 30 s, longer than the portal's 25 s (AD L29-33)."
+      - "libei coordinates are logical; read the layout through the compositor (CUA)."
+  mutter_remote_desktop:
+    os: linux
+    display_server: wayland
+    kind: [keyboard]
+    mechanism: compositor_dbus
+    effects: []
+    requires: [gnome_session]
+    compositors: [gnome]
+    background: false
+    evidence: none
+    dbus: [org.gnome.Mutter.RemoteDesktop.CreateSession, org.gnome.Mutter.RemoteDesktop.Session.NotifyKeyboardKeysym, org.gnome.Mutter.RemoteDesktop.Session.NotifyKeyboardKeycode]
+    notes: ["Pointer cannot be aimed (no global window origin, AD L13-17); drops the first key (AD L13-16)."]
+  kwin_input_gate:
+    os: linux
+    display_server: wayland
+    kind: [keyboard, pointer]
+    mechanism: compositor_plugin
+    effects: [focus_steal]
+    requires: [helper_installed, opt_in, foreground_window]
+    compositors: [kde]
+    background: false
+    evidence: none
+    notes: ["CUA: a KWin filter only lets this process's libei events reach the target window; without it raw input is refused."]
+    verify: true
+  hyprland_plugin:
+    os: linux
+    display_server: wayland
+    kind: [keyboard, pointer]
+    mechanism: compositor_plugin
+    effects: [focus_steal, cursor_move]
+    requires: [helper_installed]
+    compositors: [hyprland]
+    background: true
+    evidence: none
+    notes: ["CUA: background TARGET only for native Wayland clients bound to the agent seats; Chromium refuses with client_not_bound."]
+    verify: true
+  wtype:
+    os: linux
+    display_server: wayland
+    kind: [keyboard, text]
+    mechanism: external_tool
+    tool: wtype
+    effects: []
+    requires: [compositor_protocol]
+    background: false
+    evidence: none
+
+  # ---- Capture routes ----
+  win_wgc:
+    os: windows
+    kind: [capture]
+    capture: { window: true, display: true, covered_window: true, minimized: false }
+    requires: []
+    winrt: [Windows.Graphics.Capture.GraphicsCaptureItem, Windows.Graphics.Capture.Direct3D11CaptureFramePool]
+    win32: [CreateDirect3D11DeviceFromDXGIDevice, D3D11CreateDevice]
+    notes: ["Gate on GraphicsCaptureSession.IsSupported, never on build number (AD A22-1). WinRT types come from the windows10.0 TFM projection, not Win32 metadata."]
+  win_printwindow:
+    os: windows
+    kind: [capture]
+    capture: { window: true, covered_window: true }
+    win32: [PrintWindow]
+    win32_const: [PW_RENDERFULLCONTENT]
+    notes: ["Skip WS_EX_LAYERED windows (CUA: can crash); probe that the window pumps messages first (AD)."]
+  win_dxgi_duplication:
+    os: windows
+    kind: [capture]
+    capture: { display: true, fullscreen_d3d: true }
+    win32: [D3D11CreateDevice]
+    notes: ["IDXGIOutputDuplication; CUA uses it for fullscreen Direct3D windows."]
+  win_bitblt:
+    os: windows
+    kind: [capture]
+    capture: { display: true, window: true, covered_window: false }
+    win32: [BitBlt, GetDC]
+    win32_const: [CAPTUREBLT]
+    notes: ["HCU's only route (CopyFromScreen). Last rung."]
+  mac_sck:
+    os: macos
+    kind: [capture]
+    capture: { window: true, display: true, covered_window: true }
+    requires: [tcc_screen_recording]
+    framework: "ScreenCaptureKit via Microsoft.macOS bindings (SCScreenshotManager.CaptureImage)"
+    cg: [CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess]
+    notes: ["HCU's only route; 5 s timeout means restart the provider."]
+  mac_screencapture_cli:
+    os: macos
+    kind: [capture]
+    capture: { window: true, display: true }
+    requires: [tcc_screen_recording]
+    tool: screencapture
+    notes: ["AD's route (`screencapture -x -t png -l <id> -o`); CUA's fallback, off when embedded."]
+  mac_skylight_window_list:
+    os: macos
+    kind: [capture]
+    private: true
+    capture: { window: true, other_space: true }
+    requires: [tcc_screen_recording, opt_in]
+    notes: ["CUA: SLSHWCaptureWindowList reads a window on another Space without switching."]
+  x11_getimage:
+    os: linux
+    display_server: x11
+    kind: [capture]
+    capture: { window: true, display: true, covered_window: false }
+    notes: ["MIT-SHM / XGetImage. AD refuses a root grab under a compositor; CUA composes top-levels."]
+  x11_composite_redirect:
+    os: linux
+    display_server: x11
+    kind: [capture]
+    capture: { window: true, covered_window: true }
+    notes: ["The only way to grab a covered window without a compositor (AD L29-10)."]
+  wl_ext_image_copy:
+    os: linux
+    display_server: wayland
+    kind: [capture]
+    capture: { display: true }
+    requires: [compositor_protocol]
+    wayland: [ext_image_copy_capture_manager_v1, ext_image_copy_capture_frame_v1.capture, ext_output_image_capture_source_manager_v1]
+    notes: ["The standard protocol (Mutter 47+, niri after 26.04)."]
+  wl_ext_toplevel_capture:
+    os: linux
+    display_server: wayland
+    kind: [capture]
+    capture: { window: true, covered_window: true }
+    requires: [compositor_protocol]
+    wayland: [ext_foreign_toplevel_image_capture_source_manager_v1, ext_foreign_toplevel_list_v1]
+  wl_wlr_screencopy:
+    os: linux
+    display_server: wayland
+    kind: [capture]
+    capture: { display: true }
+    requires: [compositor_protocol]
+    compositors: [wlroots, sway, niri]
+    wayland: [zwlr_screencopy_manager_v1, zwlr_screencopy_frame_v1.copy]
+  kwin_screenshot2:
+    os: linux
+    display_server: wayland
+    kind: [capture]
+    capture: { window: true, display: true, covered_window: true }
+    requires: [opt_in]
+    compositors: [kde]
+    dbus: [org.kde.KWin.ScreenShot2.CaptureWindow, org.kde.KWin.ScreenShot2.CaptureScreen]
+  hyprland_toplevel_export:
+    os: linux
+    display_server: wayland
+    kind: [capture]
+    capture: { window: true }
+    compositors: [hyprland]
+    notes: ["hyprland-toplevel-export-v1 (vendored XML in CUA). A denied capture returns a black frame."]
+    verify: true
+  portal_screenshot:
+    os: linux
+    display_server: wayland
+    kind: [capture]
+    capture: { display: true }
+    requires: [portal_consent]
+    dbus: [org.freedesktop.portal.Screenshot.Screenshot]
+    notes: ["AD's preferred Wayland route; never bypassed for Mutter's consent-free ScreenCast (AD L29-28)."]
+
+  ladders:
+    windows:   { keyboard: [win_sendinput], pointer_background: [win_synthetic_pointer, win_postmessage], pointer: [win_sendinput], text: [win_sendinput_unicode, win_wm_char_edit] }
+    macos:     { keyboard_background: [mac_cgevent_pid, mac_skylight_pid], keyboard: [mac_cgevent_hid], pointer_background: [mac_cgevent_pid, mac_skylight_pid], pointer: [mac_cgevent_hid], text: [mac_cgevent_unicode_pid, mac_paste] }
+    linux_x11: { keyboard_background: [x11_xi2_mpx, x11_xsendevent], keyboard: [x11_xtest], pointer: [x11_xtest], text: [x11_pty, x11_xtest_keymap, x11_ibus_compose] }
+    linux_wayland:
+      keyboard: [wl_virtual_keyboard, kwin_input_gate, libei_portal, mutter_remote_desktop, wtype]
+      pointer:  [wl_virtual_pointer, kwin_input_gate, hyprland_plugin, libei_portal]
+      text:     [wl_virtual_keyboard, libei_portal, wtype]
+    note: "The order is a preference; each rung applies only if its `requires` hold. Background rungs never escalate to a foreground rung without the permission middleware approving the added effects."
+
+# ---------------------------------------------------------------------------
+# Interaction policy -> allowed effects (AD's model; HPD maps it to permissions)
+# ---------------------------------------------------------------------------
+policies:
+  headless:       { allows: [] }
+  focus_fallback: { allows: [focus_steal] }
+  headed:         { allows: [focus_steal, cursor_move, clipboard_write] }
+  note: "A denied effect refuses before dispatch with policy_denied, naming the effect."
+
+# ---------------------------------------------------------------------------
+# Refusal vocabulary (model-facing), mapped to what the references emit.
+# ---------------------------------------------------------------------------
+refusals:
+  policy_denied:          { meaning: "The route needs an effect the policy does not allow; nothing sent.", from: { AD: POLICY_DENIED } }
+  background_unavailable: { meaning: "No background route reaches this target; foreground needs approval.", from: { CUA: background_unavailable } }
+  background_occluded:    { meaning: "The target point is covered.", from: { CUA: [background_occluded, target_occluded] } }
+  uipi_blocked:           { meaning: "The target runs at a higher integrity level.", from: { CUA: background_uipi_blocked, AD: PERM_DENIED } }
+  foreground_unavailable: { meaning: "The window could not be proven foreground.", from: { CUA: foreground_unavailable, HCU: window_target_stale } }
+  focus_unproven:         { meaning: "Keyboard focus is not on the target element.", from: { CUA: [window_not_key, target_focus_unconfirmed], AD: lost_focus } }
+  consent_required:       { meaning: "A portal or OS consent prompt must be answered by the user.", from: { AD: [no_grant, NoGrant], CUA: automation_consent_required } }
+  permission_missing:     { meaning: "An OS permission (Accessibility, Screen Recording) is not granted.", from: { HCU: permission_denied, AD: PERM_DENIED } }
+  modified_pointer_unavailable: { meaning: "This route cannot hold modifiers during a pointer gesture.", from: { CUA: modified_pointer_unavailable } }
+  ambiguous_key:          { meaning: "The key name has different meanings across OSes; use the explicit name.", hpd: true }
+  unsupported_key:        { meaning: "This OS has no such key.", from: { HCU: unsupported_key } }
+  blocked_combo:          { meaning: "The shortcut leaves the app or changes the session; needs explicit approval.", from: { AD: blocked_combo } }
+  layout_changed:         { meaning: "The window under a coordinate changed since its capture; nothing sent, fresh capture attached.", from: { HCU: gui_frame_stale, CUA: [capture_generation_mismatch, px_frame_mismatch] } }
+  text_dropped:           { meaning: "Typed text did not fully arrive; the confirmed length is reported.", from: { AD: TEXT_DROPPED, CUA: type_text_incomplete } }
+  screen_locked:          { meaning: "The session is locked.", from: { CUA: screen_locked } }
+  input_busy:             { meaning: "A previous call's input is still finishing.", from: { CUA: input_busy } }
+
+# ---------------------------------------------------------------------------
+# Timing defaults (tunable; measured reasons where the reference gives one)
+# ---------------------------------------------------------------------------
+timing:
+  click_hold_ms:        { default: 10, sources: { AD: 10, CUA_mac: 28, HCU_linux: 35 }, reason: "CUA: an NSButton tracking loop can miss a tighter down/up gap; HPD uses 28 on macOS." }
+  multi_click_gap_ms:   { default: 20, sources: { AD: 20, CUA_mac: 80, HCU_linux: 50 }, linux_max_press_to_press: 300 }
+  key_gap_ms:           { default: 8, sources: { CUA_mac: 8, CUA_windows: 4, CUA_x11: 10 }, reason: "Some targets coalesce or drop back-to-back events (CUA key_pacing.rs)." }
+  chord_hold_ms:        { default: 20, sources: { HCU_windows: 20 } }
+  non_ascii_char_ms_x11_keymap: { default: 35, reason: "20 ms still lost characters on the keycode-rebinding path; 35 ms did not (HCU)." }
+  pointer_to_keyboard_barrier_ms: { default: 120, reason: "Toolkits move focus asynchronously after a pointer action (HCU Linux)." }
+  typing_chunk_deadline_ms: { default: 400, reason: "Per-chunk echo deadline, first poll 2 ms doubling to 15 ms (AD typing driver)." }
+  foreground_activation_ms: { direct: 250, total: 750, poll: 25, source: "HCU Windows" }
+  stillness: { poll_ms: 100, min_samples: 4, min_span_ms: 300, max_settle_ms: 3000, source: "HCU, all three OSes" }
+  portal_consent_wait_ms: { default: 30000, reason: "Longer than the portal's own 25 s dialog timeout (AD L29-33)." }

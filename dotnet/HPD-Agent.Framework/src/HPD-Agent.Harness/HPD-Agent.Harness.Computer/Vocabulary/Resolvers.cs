@@ -1,0 +1,132 @@
+using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
+
+namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+/// <summary>The canonical role chosen for one element, and how.</summary>
+/// <param name="Role">The canonical role; <see cref="Role.Unknown"/> when no rule claims the native role.</param>
+/// <param name="Variant">The variant the matching rule names (e.g. <c>multiline</c>), if any.</param>
+/// <param name="Matched">Whether a rule matched. False means the native role is unmapped, which is a positive statement.</param>
+/// <param name="SkippedUnknown">Whether a more specific rule was skipped because one of its reads was Unknown.</param>
+/// <param name="Unproven">Whether the matching rule is still marked <c>verify</c> in the spec.</param>
+public readonly record struct RoleResolution(Role Role, string? Variant, bool Matched, bool SkippedUnknown, bool Unproven);
+
+/// <summary>
+/// Applies the generated native role rules. Rules for the element's native role
+/// are tried in this order: rules that name a subrole, then rules with
+/// conditions, then the plain rule; spec order within each group. A <c>when</c>
+/// condition (all must hold) that reads Unknown skips its rule, so an
+/// unreadable refinement falls back to the unrefined role instead of guessing.
+/// An <c>unless</c> condition (any excludes) excludes only on a known true.
+/// </summary>
+public static class RoleResolver
+{
+    public static RoleResolution Resolve(AccessibilityPlatform platform, INativeFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        if (facts.NativeRole is not { } native) return new(Role.Unknown, null, false, false, false);
+        var skippedUnknown = false;
+        foreach (var rule in Ordered(NativeRoleRules.For(platform), native, facts.NativeSubrole))
+        {
+            switch (Holds(rule, facts))
+            {
+                case true: return new(rule.Role, rule.Variant, true, skippedUnknown, rule.Unproven);
+                case null: skippedUnknown = true; break;
+            }
+        }
+        return new(Role.Unknown, null, false, skippedUnknown, false);
+    }
+
+    private static IEnumerable<RoleRule> Ordered(RoleRule[] rules, string native, string? subrole)
+    {
+        var candidates = rules.Where(r => string.Equals(r.NativeRole, native, StringComparison.Ordinal)).ToArray();
+        foreach (var r in candidates) if (r.Subroles.Length > 0 && subrole is not null && r.Subroles.Contains(subrole, StringComparer.Ordinal)) yield return r;
+        foreach (var r in candidates) if (r.Subroles.Length == 0 && (r.When.Length > 0 || r.Unless.Length > 0)) yield return r;
+        foreach (var r in candidates) if (r.Subroles.Length == 0 && r.When.Length == 0 && r.Unless.Length == 0) yield return r;
+    }
+
+    /// <summary>True: the rule applies. False: it does not. Null: a <c>when</c> read was Unknown.</summary>
+    private static bool? Holds(RoleRule rule, INativeFacts facts)
+    {
+        foreach (var c in rule.When)
+        {
+            var e = Condition.Evaluate(c, facts);
+            if (e.IsUnknown) return null;
+            if (!e.IsTrue()) return false;
+        }
+        foreach (var c in rule.Unless)
+            if (Condition.Evaluate(c, facts).IsTrue()) return false;
+        return true;
+    }
+}
+
+/// <summary>The states established for one element.</summary>
+/// <param name="Present">States with positive native evidence.</param>
+/// <param name="Unknown">States whose evidence could not be read. Neither present nor absent.</param>
+/// <param name="Hooks">States the spec leaves to hand-written code on this platform (e.g. AX offscreen from bounds).</param>
+public sealed record StateResolution(IReadOnlySet<State> Present, IReadOnlySet<State> Unknown, IReadOnlySet<State> Hooks);
+
+/// <summary>
+/// Applies the generated native state rules. A state is present only when every
+/// required condition reads Known true (after negation) and, if the rule has
+/// alternatives, at least one alternative does. A rule with an Unknown read and
+/// no false read reports the state as Unknown.
+/// </summary>
+public static class StateResolver
+{
+    public static StateResolution Resolve(AccessibilityPlatform platform, Role role, INativeFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        var present = new HashSet<State>(); var unknown = new HashSet<State>(); var hooks = new HashSet<State>();
+        foreach (var rule in NativeStateRules.For(platform))
+        {
+            if (rule.AppliesTo.Length > 0 && !rule.AppliesTo.Contains(role)) continue;
+            if (rule.NativeRoles.Length > 0 && (facts.NativeRole is null || !rule.NativeRoles.Contains(facts.NativeRole, StringComparer.Ordinal))) continue;
+            if (rule.All.Length == 0 && rule.Any.Length == 0)
+            {
+                if (rule.Hook is not null) hooks.Add(rule.State);
+                // A rule that only restricts the native role (AT-SPI secure = PASSWORD_TEXT) holds by that match alone.
+                else if (rule.NativeRoles.Length > 0) present.Add(rule.State);
+                continue;
+            }
+            var sawUnknown = false; var failed = false;
+            foreach (var c in rule.All)
+            {
+                var e = Condition.Evaluate(c, facts);
+                if (e.IsUnknown) sawUnknown = true;
+                else if (!e.IsTrue()) { failed = true; break; }
+            }
+            if (!failed && rule.Any.Length > 0)
+            {
+                var anyTrue = false; var anyUnknown = false;
+                foreach (var c in rule.Any)
+                {
+                    var e = Condition.Evaluate(c, facts);
+                    if (e.IsTrue()) { anyTrue = true; break; }
+                    if (e.IsUnknown) anyUnknown = true;
+                }
+                if (!anyTrue) { if (anyUnknown) sawUnknown = true; else failed = true; }
+            }
+            if (failed) continue;
+            if (sawUnknown) unknown.Add(rule.State);
+            else present.Add(rule.State);
+        }
+        unknown.ExceptWith(present);
+        return new(present, unknown, hooks);
+    }
+}
+
+internal static class Condition
+{
+    public static Evidence<bool> Evaluate(NativeCondition c, INativeFacts facts)
+    {
+        var e = c.Kind switch
+        {
+            ConditionKind.ParentRole => facts.ParentRole is { } parent
+                ? Evidence<bool>.Known(RoleInfo.TryParse(c.Name, out var want) && want == parent)
+                : Evidence<bool>.Unknown("parent role not resolved"),
+            ConditionKind.Subrole => Evidence<bool>.Known(string.Equals(facts.NativeSubrole, c.Name, StringComparison.Ordinal)),
+            _ => facts.Test(c),
+        };
+        return c.Negate ? e.Not() : e;
+    }
+}

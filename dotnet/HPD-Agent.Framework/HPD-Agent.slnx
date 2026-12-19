@@ -12,6 +12,7 @@
   </Folder>
   <Folder Name="/Engineering/">
     <Project Path="eng/HPD-Agent.DebugProtocol.CodeGen/HPD-Agent.DebugProtocol.CodeGen.csproj" />
+    <Project Path="eng/HPD-Agent.ComputerUse.CodeGen/HPD-Agent.ComputerUse.CodeGen.csproj" />
     <Project Path="src/HPD-Agent.ClientGenerator/HPD-Agent.ClientGenerator.csproj" />
     <Project Path="src/HPD-Agent.GoGenerator/HPD-Agent.GoGenerator.csproj" />
     <Project Path="src/HPD-Agent.PythonGenerator/HPD-Agent.PythonGenerator.csproj" />
@@ -21,6 +22,7 @@
   </Folder>
   <Folder Name="/AOT Smoke Tests/">
     <Project Path="test/HPD-Agent.AIFunctionContracts.AotSmoke/HPD-Agent.AIFunctionContracts.AotSmoke.csproj" />
+    <Project Path="test/HPD-Agent.Harness.Computer.AotSmoke/HPD-Agent.Harness.Computer.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.ApplicationComposition.AotSmoke/HPD-Agent.ApplicationComposition.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.Evaluations.AotSmoke/HPD-Agent.Evaluations.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.EventComposition.AotSmoke/HPD-Agent.EventComposition.AotSmoke.csproj" />
@@ -108,6 +110,7 @@
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Coding/HPD-Agent.Harness.Coding.csproj" />
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.TUI/HPD-Agent.Harness.Coding.TUI.csproj" />
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.SourceGenerator/HPD-Agent.Harness.Coding.SourceGenerator.csproj" />
+    <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj" />
   </Folder>
   <Folder Name="/Specialized/">
     <Project Path="src/HPD-Agent.Evaluations.HpdBase/HPD-Agent.Evaluations.HpdBase.csproj" />
@@ -185,6 +188,7 @@
     <Project Path="test/HPD-Agent.Sandbox.HostContainers.Tests/HPD-Agent.Sandbox.HostContainers.Tests.csproj" />
     <Project Path="test/HPD-Agent.Sandbox.VirtualMachine.Tests/HPD-Agent.Sandbox.VirtualMachine.Tests.csproj" />
     <Project Path="test/HPD-Agent.Harness.Coding.Tests/HPD-Agent.Harness.Coding.Tests.csproj" />
+    <Project Path="test/HPD-Agent.Harness.Computer.Tests/HPD-Agent.Harness.Computer.Tests.csproj" />
     <Project Path="test/HPD-Agent.Harness.Coding.TUI.Tests/HPD-Agent.Harness.Coding.TUI.Tests.csproj" />
     <Project Path="test/HPD-Agent.TUI.Tests/HPD-Agent.TUI.Tests.csproj" />
     <Project Path="test/HPD-Agent.TUI.Sample.Tests/HPD-Agent.TUI.Sample.Tests.csproj" />

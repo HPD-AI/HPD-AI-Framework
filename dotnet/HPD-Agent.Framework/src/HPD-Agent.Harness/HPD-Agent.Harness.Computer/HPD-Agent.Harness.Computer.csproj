@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Computer harness: the platform-neutral lower layer (interfaces, evidence model,
+    vocabulary and the resolvers that apply the generated native rule tables).
+    Vocabulary/Generated is produced by eng/HPD-Agent.ComputerUse.CodeGen from the
+    pinned specs; it is plain C# (no YAML or reflection at runtime).
+  -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <!-- Inherits TargetFrameworks from Directory.Build.props: net11.0;net10.0 -->
+    <RootNamespace>HPD.Agent.ToolHarness.Computer</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <PackageId>HPD-Agent.ToolHarness.Computer</PackageId>
+    <Description>Computer harness lower layer for HPD-Agent: platform-neutral accessibility, input and capture interfaces with a generated cross-OS vocabulary (UI Automation, AT-SPI2, macOS AX).</Description>
+    <PackageTags>ai;agent;computer-use;accessibility;uia;atspi;toolharness;hpd-agent</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Tests" />
+  </ItemGroup>
+
+</Project>

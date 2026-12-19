@@ -1,0 +1,535 @@
+using System.Globalization;
+using System.Text;
+using YamlDotNet.RepresentationModel;
+
+namespace HPD.Agent.ComputerUse.CodeGen;
+
+/// <summary>
+/// Turns the two vocabulary specs into C#: public enums and lookups, internal
+/// native rule tables, per-OS key codes, the route catalog and a capability
+/// matrix. Everything emitted is plain data (switches and arrays) so the
+/// harness stays trimmable and Native AOT compatible.
+/// </summary>
+internal sealed class Generator(string schemaDir, string header)
+{
+    private const string PublicNs = "HPD.Agent.ToolHarness.Computer.Vocabulary";
+    private const string NativeNs = "HPD.Agent.ToolHarness.Computer.Vocabulary.Native";
+    private static readonly string[] AxOs = ["uia", "atspi", "ax"];
+    private static readonly string[] PlatformName = ["Uia", "Atspi", "Ax"];
+
+    private readonly YamlMappingNode _a11y = Yaml.Load(Path.Combine(schemaDir, "accessibility-vocabulary.yaml"));
+    private readonly YamlMappingNode _phys = Yaml.Load(Path.Combine(schemaDir, "physical-vocabulary.yaml"));
+
+    public Dictionary<string, string> Generate()
+    {
+        var roles = _a11y.Map("roles")!.Entries().ToList();
+        var states = _a11y.Map("states")!.Entries().ToList();
+        var actions = _a11y.Map("actions")!.Entries().ToList();
+        var keys = ExpandKeys();
+        var modifiers = _phys.Map("modifiers")!.Entries().Where(e => e.Key != "rules").ToList();
+        var routes = _phys.Map("routes")!.Entries().Where(e => e.Key != "ladders").ToList();
+
+        return new(StringComparer.Ordinal)
+        {
+            ["AccessibilityVocabulary.g.cs"] = AccessibilityVocabulary(roles, states, actions),
+            ["NativeRoleRules.g.cs"] = RoleRules(roles),
+            ["NativeStateRules.g.cs"] = StateRules(states),
+            ["NativeActionRoutes.g.cs"] = ActionRoutes(actions),
+            ["AtspiNumbers.g.cs"] = AtspiNumbers(),
+            ["PhysicalVocabulary.g.cs"] = PhysicalVocabulary(keys, modifiers),
+            ["NativeKeyCodes.g.cs"] = KeyCodes(keys, modifiers),
+            ["InputRoutes.g.cs"] = InputRoutes(routes),
+            ["ComputerVocabularyMatrix.g.md"] = Matrix(roles, actions, keys, routes),
+        };
+    }
+
+    // ---------------------------------------------------------------- accessibility
+
+    private string AccessibilityVocabulary(List<(string Key, YamlNode Value)> roles, List<(string Key, YamlNode Value)> states, List<(string Key, YamlNode Value)> actions)
+    {
+        var b = Begin(PublicNs);
+        b.AppendLine("/// <summary>Canonical accessibility roles (ARIA names where ARIA has one).</summary>");
+        b.AppendLine("public enum Role\n{");
+        foreach (var (k, v) in roles) b.Append("    /// <summary>").Append(Xml(v.Str("kind") ?? "")).Append(" role <c>").Append(k).AppendLine("</c>.</summary>").Append("    ").Append(Pascal(k)).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("/// <summary>What a role is for: interactive roles get refs.</summary>");
+        b.AppendLine("public enum RoleKind\n{");
+        foreach (var kind in roles.Select(r => r.Value.Str("kind") ?? "content").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)) b.Append("    ").Append(Pascal(kind)).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("public static partial class RoleInfo\n{");
+        b.AppendLine("    public static RoleKind Kind(Role role) => role switch\n    {");
+        foreach (var (k, v) in roles) b.Append("        Role.").Append(Pascal(k)).Append(" => RoleKind.").Append(Pascal(v.Str("kind") ?? "content")).AppendLine(",");
+        b.AppendLine("        _ => RoleKind.Content,\n    };\n");
+        b.AppendLine("    public static string Token(Role role) => role switch\n    {");
+        foreach (var (k, _) in roles) b.Append("        Role.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
+        b.AppendLine("        _ => \"unknown\",\n    };\n");
+        b.AppendLine("    /// <summary>Parses a canonical token or alias, case-insensitively.</summary>");
+        b.AppendLine("    public static bool TryParse(string? token, out Role role)\n    {\n        switch (token?.Trim().ToLowerInvariant())\n        {");
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (k, v) in roles)
+            foreach (var n in new[] { k }.Concat(v.List("aliases")).Where(n => seen.Add(n.ToLowerInvariant())))
+                b.Append("            case ").Append(Q(n.ToLowerInvariant())).Append(": role = Role.").Append(Pascal(k)).AppendLine("; return true;");
+        b.AppendLine("            default: role = Role.Unknown; return false;\n        }\n    }\n");
+        b.AppendLine("    /// <summary>Roles that get a ref: an agent can act on them.</summary>");
+        b.AppendLine("    public static bool IsInteractive(Role role) => Kind(role) == RoleKind.Interactive;\n}\n");
+
+        b.AppendLine("/// <summary>Canonical state tokens; a state is reported only on positive native evidence.</summary>");
+        b.AppendLine("public enum State\n{");
+        foreach (var (k, _) in states) b.Append("    ").Append(Pascal(k)).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("public static partial class StateInfo\n{");
+        b.AppendLine("    public static string Token(State state) => state switch\n    {");
+        foreach (var (k, _) in states) b.Append("        State.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
+        b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(state)),\n    };\n");
+        b.AppendLine("    public static bool TryParse(string? token, out State state)\n    {\n        switch (token?.Trim().ToLowerInvariant())\n        {");
+        seen.Clear();
+        foreach (var (k, v) in states)
+            foreach (var n in new[] { k }.Concat(v.List("aliases")).Where(n => seen.Add(n.ToLowerInvariant())))
+                b.Append("            case ").Append(Q(n)).Append(": state = State.").Append(Pascal(k)).AppendLine("; return true;");
+        b.AppendLine("            default: state = default; return false;\n        }\n    }\n}\n");
+
+        b.AppendLine("/// <summary>Semantic accessibility actions (no physical input).</summary>");
+        b.AppendLine("public enum AccessibleAction\n{");
+        foreach (var (k, _) in actions) b.Append("    ").Append(Pascal(k)).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("public static partial class AccessibleActionInfo\n{");
+        b.AppendLine("    public static string Token(AccessibleAction action) => action switch\n    {");
+        foreach (var (k, _) in actions) b.Append("        AccessibleAction.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
+        b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(action)),\n    };\n");
+        b.AppendLine("    public static bool TryParse(string? token, out AccessibleAction action)\n    {\n        switch (token?.Trim().ToLowerInvariant())\n        {");
+        seen.Clear();
+        foreach (var (k, v) in actions)
+            foreach (var n in new[] { k }.Concat(v.List("aliases")).Where(n => seen.Add(n.ToLowerInvariant())))
+                b.Append("            case ").Append(Q(n)).Append(": action = AccessibleAction.").Append(Pascal(k)).AppendLine("; return true;");
+        b.AppendLine("            default: action = default; return false;\n        }\n    }\n");
+        b.AppendLine("    /// <summary>Actions defined as a sequence of other steps (read state, act, verify).</summary>");
+        b.AppendLine("    public static bool IsComposite(AccessibleAction action) => action switch\n    {");
+        foreach (var (k, v) in actions.Where(a => a.Value.Get("composite") is not null)) b.Append("        AccessibleAction.").Append(Pascal(k)).AppendLine(" => true,");
+        b.AppendLine("        _ => false,\n    };\n}");
+        return b.ToString();
+    }
+
+    private string RoleRules(List<(string Key, YamlNode Value)> roles)
+    {
+        var b = Begin(NativeNs, "using HPD.Agent.ToolHarness.Computer.Vocabulary;");
+        b.AppendLine("/// <summary>Native role -> canonical role rules, in spec order. See <see cref=\"RoleResolver\"/>.</summary>");
+        b.AppendLine("internal static class NativeRoleRules\n{");
+        for (var i = 0; i < AxOs.Length; i++)
+        {
+            var os = AxOs[i];
+            b.Append("    public static readonly RoleRule[] ").Append(PlatformName[i]).AppendLine(" =\n    [");
+            foreach (var (role, v) in roles)
+                foreach (var rule in v.Get(os).Items())
+                {
+                    var native = rule.Str(os == "uia" ? "control_type" : "role")!;
+                    var when = Conditions(rule.Get("when").Items());
+                    var unless = Conditions(rule.Get("unless").Items());
+                    b.Append("        new(").Append(Q(native)).Append(", ").Append(Arr(rule.List("subrole"))).Append(", ")
+                     .Append(CondArr(when)).Append(", ").Append(CondArr(unless)).Append(", Role.").Append(Pascal(role)).Append(", ")
+                     .Append(rule.Str("variant") is { } var ? Q(var) : "null").Append(", ").Append(rule.Flag("verify") ? "true" : "false").AppendLine("),");
+                }
+            b.AppendLine("    ];\n");
+        }
+        b.AppendLine("    public static RoleRule[] For(AccessibilityPlatform platform) => platform switch\n    {");
+        for (var i = 0; i < AxOs.Length; i++) b.Append("        AccessibilityPlatform.").Append(PlatformName[i]).Append(" => ").Append(PlatformName[i]).AppendLine(",");
+        b.AppendLine("        _ => [],\n    };\n}");
+        return b.ToString();
+    }
+
+    private string StateRules(List<(string Key, YamlNode Value)> states)
+    {
+        var b = Begin(NativeNs, "using HPD.Agent.ToolHarness.Computer.Vocabulary;");
+        b.AppendLine("/// <summary>Native evidence -> canonical state rules. A state needs positive evidence; see <see cref=\"StateResolver\"/>.</summary>");
+        b.AppendLine("internal static class NativeStateRules\n{");
+        for (var i = 0; i < AxOs.Length; i++)
+        {
+            var os = AxOs[i];
+            b.Append("    public static readonly StateRule[] ").Append(PlatformName[i]).AppendLine(" =\n    [");
+            foreach (var (state, v) in states)
+            {
+                if (v.Get(os) is not YamlMappingNode src) continue;
+                var all = new List<string>(); var any = new List<string>(); var natives = new List<string>(); var hooks = new List<string>();
+                foreach (var (k, val) in src.Entries())
+                {
+                    switch (k)
+                    {
+                        case "gate": all.AddRange(Conditions([val])); break;
+                        case "property_true": all.Add(Cond("PropertyTrue", Scalar(val))); break;
+                        case "property_equals": all.AddRange(val.Entries().Select(e => Cond("PropertyEquals", e.Key, Scalar(e.Value)))); break;
+                        case "state": all.AddRange(Yaml.Strings(val).Select(s => Cond("State", s))); break;
+                        case "states": all.AddRange(Yaml.Strings(val).Select(s => Cond("State", s))); break;
+                        case "not_states": all.AddRange(Yaml.Strings(val).Select(s => Cond("State", s, null, true))); break;
+                        case "role_is": natives.AddRange(Yaml.Strings(val)); break;
+                        case "applies_to_roles": natives.AddRange(Yaml.Strings(val)); break;
+                        case "attribute_equals": all.AddRange(val.Entries().Select(e => Cond("AttributeEquals", e.Key, Scalar(e.Value)))); break;
+                        case "or": any.AddRange(val.Entries().Select(e => Cond("AttributeEquals", e.Key, Scalar(e.Value)))); break;
+                        case "subrole": all.Add(Cond("Subrole", Scalar(val))); break;
+                        case "not_settable": all.Add(Cond("AttributeSettable", Scalar(val), null, true)); break;
+                        case "computed": case "also": hooks.Add(Scalar(val)); break;
+                    }
+                }
+                // With both all and any present, `or` offers an alternative to the last attribute test (AX expanded: AXExpanded or AXDisclosing).
+                if (any.Count > 0 && all.Count > 0) { any.Insert(0, all[^1]); all.RemoveAt(all.Count - 1); }
+                var appliesTo = v.List("applies_to").Concat(src.List("applies_to")).Select(r => "Role." + Pascal(r));
+                b.Append("        new(State.").Append(Pascal(state)).Append(", ").Append(CondArr(all)).Append(", ").Append(CondArr(any)).Append(", ")
+                 .Append(Arr(natives)).Append(", [").Append(string.Join(", ", appliesTo)).Append("], ")
+                 .Append(hooks.Count > 0 ? Q(string.Join("; ", hooks)) : "null").Append(", ").Append(src.Flag("verify") ? "true" : "false").AppendLine("),");
+            }
+            b.AppendLine("    ];\n");
+        }
+        b.AppendLine("    public static StateRule[] For(AccessibilityPlatform platform) => platform switch\n    {");
+        for (var i = 0; i < AxOs.Length; i++) b.Append("        AccessibilityPlatform.").Append(PlatformName[i]).Append(" => ").Append(PlatformName[i]).AppendLine(",");
+        b.AppendLine("        _ => [],\n    };\n}");
+        return b.ToString();
+    }
+
+    private string ActionRoutes(List<(string Key, YamlNode Value)> actions)
+    {
+        var b = Begin(NativeNs, "using HPD.Agent.ToolHarness.Computer.Vocabulary;");
+        b.AppendLine("/// <summary>Per-OS route ladders for each semantic action: try in order, first applicable wins.</summary>");
+        b.AppendLine("internal static class NativeActionRoutes\n{");
+        b.AppendLine("    public static readonly ActionRoute[] All =\n    [");
+        foreach (var (action, v) in actions)
+            for (var i = 0; i < AxOs.Length; i++)
+            {
+                if (v.Get(AxOs[i]) is not YamlMappingNode blk) continue;
+                var steps = blk.Get("route").Items().Select(Step).ToList();
+                var fg = blk.Str("foreground") switch { "yes" => "Yes", "may" => "May", _ => "No" };
+                b.Append("        new(AccessibleAction.").Append(Pascal(action)).Append(", AccessibilityPlatform.").Append(PlatformName[i])
+                 .Append(", [").Append(string.Join(", ", steps)).Append("], ForegroundEffect.").Append(fg).Append(", ")
+                 .Append(v.Str("readback") is { } rb ? Q(rb) : "null").AppendLine("),");
+            }
+        b.AppendLine("    ];\n}");
+        return b.ToString();
+    }
+
+    private static string Step(YamlNode s)
+    {
+        string[] mechanisms = ["pattern", "interface", "action", "set_attribute", "parent_interface", "parent_set_attribute", "element_call", "child_role", "child_subrole"];
+        var mech = mechanisms.FirstOrDefault(m => s.Get(m) is not null) ?? "unknown";
+        var node = s.Get(mech);
+        string target; var args = new List<string>();
+        if (node is YamlMappingNode m) { var e = m.Entries().First(); target = e.Key; args.Add(Scalar(e.Value)); }
+        else target = Scalar(node);
+        args.AddRange(s.List("action_name"));
+        if (s.Str("value") is { } val) args.Add(val);
+        if (s.Str("by") is { } by) args.Add(by);
+        // A child step may also name the action it runs on the child.
+        if (mech is "child_role" or "child_subrole")
+        {
+            if (s.Str("action") is { } act) args.Add("action:" + act);
+            if (s.Get("set_attribute") is YamlMappingNode sa) { var e = sa.Entries().First(); args.Add("set_attribute:" + e.Key + "=" + Scalar(e.Value)); }
+            if (s.Str("interface") is { } itf) args.Add("interface:" + itf);
+        }
+        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")})";
+    }
+
+    private string AtspiNumbers()
+    {
+        var b = Begin(NativeNs);
+        b.AppendLine("/// <summary>AT-SPI reports roles as numbers and states as bit indices; these are the AtspiRole / AtspiStateType names.</summary>");
+        b.AppendLine("internal static class AtspiNumbers\n{");
+        foreach (var (name, file) in new[] { ("RoleName", "atspi_role_numbers.txt"), ("StateName", "atspi_state_numbers.txt") })
+        {
+            b.Append("    public static string? ").Append(name).AppendLine("(uint value) => value switch\n    {");
+            foreach (var line in File.ReadAllLines(Path.Combine(schemaDir, file)).Where(l => l.Trim().Length > 0))
+            {
+                var p = line.Split(' ', 2);
+                b.Append("        ").Append(p[0]).Append(" => ").Append(Q(p[1].Trim())).AppendLine(",");
+            }
+            b.AppendLine("        _ => null,\n    };\n");
+        }
+        b.AppendLine("}");
+        return b.ToString();
+    }
+
+    // ---------------------------------------------------------------- physical
+
+    private sealed record KeyDef(string Token, string Member, List<string> Aliases, Dictionary<string, string> Native, string? Only, bool Ambiguous, List<string> AmbiguousWith, bool Unproven = false);
+
+    private List<KeyDef> ExpandKeys()
+    {
+        var keys = new List<KeyDef>();
+        var section = _phys.Map("keys")!;
+        foreach (var (fname, fam) in section.Map("families").Entries())
+        {
+            var range = fam.Str("range")!.Split('-');
+            IEnumerable<string> xs = char.IsDigit(range[0][0])
+                ? Enumerable.Range(int.Parse(range[0], CultureInfo.InvariantCulture), int.Parse(range[1], CultureInfo.InvariantCulture) - int.Parse(range[0], CultureInfo.InvariantCulture) + 1).Select(i => i.ToString(CultureInfo.InvariantCulture))
+                : Enumerable.Range(range[0][0], range[1][0] - range[0][0] + 1).Select(c => ((char)c).ToString());
+            foreach (var x in xs)
+            {
+                string F(string t) => t.Replace("{x}", x).Replace("{X}", x.ToUpperInvariant());
+                var token = F(fam.Str("token") ?? "{x}");
+                var native = new Dictionary<string, string>();
+                foreach (var kind in new[] { "vk", "keysym", "evdev", "kvk" }) if (fam.Str(kind) is { } t) native[kind] = F(t);
+                keys.Add(new(token, KeyMember(token), [], native, null, false, [], fam.Flag("verify")));
+            }
+        }
+        foreach (var (k, v) in section.Entries())
+        {
+            if (k is "families" or "windows_rules" or "linux_rules" or "wayland_rules" || v is not YamlMappingNode) continue;
+            var native = new Dictionary<string, string>();
+            foreach (var kind in new[] { "vk", "keysym", "evdev", "kvk" }) if (v.Str(kind) is { } t) native[kind] = t;
+            var amb = v.List("ambiguous");
+            keys.Add(new(k, KeyMember(k), v.List("aliases"), native, null, amb.Count > 0, amb, v.Flag("verify")));
+        }
+        return keys;
+    }
+
+    private string PhysicalVocabulary(List<KeyDef> keys, List<(string Key, YamlNode Value)> modifiers)
+    {
+        var b = Begin(PublicNs);
+        b.AppendLine("/// <summary>Canonical keys. Characters are typed as text; keys are for keystrokes and shortcuts.</summary>");
+        b.AppendLine("public enum Key\n{");
+        foreach (var k in keys.Where(k => !k.Ambiguous)) b.Append("    ").Append(k.Member).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("/// <summary>Modifiers. <see cref=\"Meta\"/> is Win / Super / Command; <see cref=\"Primary\"/> is Command on macOS and Ctrl elsewhere.</summary>");
+        b.AppendLine("public enum Modifier\n{");
+        foreach (var (k, _) in modifiers) b.Append("    ").Append(ModMember(k)).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("public enum KeyParseResult { Key, Modifier, Ambiguous, Unknown }\n");
+        b.AppendLine("public static partial class KeyInfo\n{");
+        b.AppendLine("    public static string Token(Key key) => key switch\n    {");
+        foreach (var k in keys.Where(k => !k.Ambiguous)) b.Append("        Key.").Append(k.Member).Append(" => ").Append(Q(k.Token)).AppendLine(",");
+        b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(key)),\n    };\n");
+        b.AppendLine("    /// <summary>Parses one key or modifier name. Ambiguous names (e.g. <c>delete</c>) are reported, never guessed.</summary>");
+        b.AppendLine("    public static KeyParseResult Parse(string? token, out Key key, out Modifier modifier, out string[] candidates)\n    {");
+        b.AppendLine("        key = default; modifier = default; candidates = [];\n        switch (token?.Trim().ToLowerInvariant())\n        {");
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (k, v) in modifiers)
+            foreach (var n in new[] { k }.Concat(v.List("aliases")).Select(x => x.ToLowerInvariant()).Where(used.Add))
+                b.Append("            case ").Append(Q(n)).Append(": modifier = Modifier.").Append(ModMember(k)).AppendLine("; return KeyParseResult.Modifier;");
+        foreach (var k in keys)
+            foreach (var n in new[] { k.Token }.Concat(k.Aliases).Select(x => x.ToLowerInvariant()).Where(used.Add))
+                b.Append("            case ").Append(Q(n)).Append(k.Ambiguous ? $": candidates = {Arr(k.AmbiguousWith)}; return KeyParseResult.Ambiguous;" : $": key = Key.{k.Member}; return KeyParseResult.Key;").AppendLine();
+        b.AppendLine("            default: return KeyParseResult.Unknown;\n        }\n    }\n}");
+        return b.ToString();
+    }
+
+    private string KeyCodes(List<KeyDef> keys, List<(string Key, YamlNode Value)> modifiers)
+    {
+        var values = new Dictionary<string, Dictionary<string, string>>
+        {
+            ["vk"] = Values("win32_virtual_keys.txt"), ["keysym"] = Values("x11_keysyms.txt"),
+            ["evdev"] = Values("linux_evdev_codes.txt"), ["kvk"] = Values("macos_virtual_keys.txt"),
+        };
+        var b = Begin(NativeNs, "using HPD.Agent.ToolHarness.Computer.Vocabulary;");
+        b.AppendLine("/// <summary>Native key codes per OS, resolved from the OS metadata at generation time. Null: no such key on that OS.</summary>");
+        b.AppendLine("internal static class NativeKeyCodes\n{");
+        foreach (var (kind, method, type) in new[] { ("vk", "WindowsVirtualKey", "ushort"), ("keysym", "X11Keysym", "uint"), ("evdev", "Evdev", "ushort"), ("kvk", "MacVirtualKey", "ushort") })
+        {
+            b.Append("    /// <summary>").Append(kind).AppendLine(" code of a key.</summary>");
+            b.Append("    public static ").Append(type).Append("? ").Append(method).AppendLine("(Key key) => key switch\n    {");
+            foreach (var k in keys.Where(k => !k.Ambiguous && k.Native.ContainsKey(kind)))
+            {
+                // An unproven entry whose code is not in this OS's metadata is left out, so the key is refused there.
+                if (TryResolve(values[kind], k.Native[kind]) is not { } code)
+                {
+                    if (!k.Unproven) throw new InvalidOperationException($"No native value for '{k.Native[kind]}' ({k.Token}).");
+                    b.Append("        // Key.").Append(k.Member).Append(": ").Append(k.Native[kind]).AppendLine(" is not in this OS's metadata (unproven); refused.");
+                    continue;
+                }
+                b.Append("        Key.").Append(k.Member).Append(" => ").Append(code).Append(", // ").AppendLine(k.Native[kind]);
+            }
+            b.AppendLine("        _ => null,\n    };\n");
+            b.Append("    public static ").Append(type).Append("? ").Append(method).AppendLine("(Modifier modifier) => modifier switch\n    {");
+            foreach (var (m, v) in modifiers)
+                if (v.Str(kind) is { } n) b.Append("        Modifier.").Append(ModMember(m)).Append(" => ").Append(Resolve(values[kind], n)).Append(", // ").AppendLine(n);
+            b.AppendLine("        _ => null,\n    };\n");
+        }
+        b.AppendLine("    /// <summary>The modifier <see cref=\"Modifier.Primary\"/> resolves to per OS.</summary>");
+        var res = modifiers.First(m => m.Key == "primary").Value.Map("resolves")!;
+        b.Append("    public static Modifier Primary(bool macOS) => macOS ? Modifier.").Append(ModMember(res.Str("macos")!)).Append(" : Modifier.").Append(ModMember(res.Str("windows")!)).AppendLine(";");
+        b.AppendLine("}");
+        return b.ToString();
+    }
+
+    private Dictionary<string, string> Values(string file)
+    {
+        var d = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var line in File.ReadAllLines(Path.Combine(schemaDir, file)))
+        {
+            var p = line.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+            if (p.Length == 2) d[p[0]] = p[1].Trim();
+        }
+        return d;
+    }
+
+    private static string Resolve(Dictionary<string, string> values, string name) =>
+        TryResolve(values, name) ?? throw new InvalidOperationException($"No numeric value for native key '{name}'.");
+
+    private static string? TryResolve(Dictionary<string, string> values, string name)
+    {
+        var seen = new HashSet<string>();
+        var v = name;
+        while (values.TryGetValue(v, out var next) && seen.Add(v)) v = next; // aliases such as KEY_MIN_INTERESTING KEY_MUTE
+        if (v.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) return "0x" + v[2..].ToUpperInvariant();
+        if (long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)) return v;
+        return null;
+    }
+
+    private string InputRoutes(List<(string Key, YamlNode Value)> routes)
+    {
+        var b = Begin(PublicNs);
+        b.AppendLine("/// <summary>Side effects a physical route can have; the permission layer allows or refuses them per call.</summary>");
+        b.AppendLine("[Flags]\npublic enum Effect\n{\n    None = 0,\n    FocusSteal = 1,\n    CursorMove = 2,\n    ClipboardWrite = 4,\n}\n");
+        b.AppendLine("/// <summary>One input or capture route, as declared in the physical vocabulary.</summary>");
+        b.AppendLine("public sealed record InputRoute(string Id, string Os, string? DisplayServer, IReadOnlyList<string> Kinds, string? Mechanism, Effect Effects, IReadOnlyList<string> Requires, bool Background, string? Evidence, bool IsPrivate, bool Unproven, IReadOnlyList<string> Compositors);\n");
+        b.AppendLine("public static partial class InputRouteCatalog\n{");
+        b.AppendLine("    public static IReadOnlyList<InputRoute> All { get; } =\n    [");
+        foreach (var (id, r) in routes)
+        {
+            var effects = r.List("effects").Select(e => "Effect." + Pascal(e)).DefaultIfEmpty("Effect.None");
+            b.Append("        new(").Append(Q(id)).Append(", ").Append(Q(r.Str("os")!)).Append(", ").Append(r.Str("display_server") is { } ds ? Q(ds) : "null").Append(", ")
+             .Append(Arr(r.List("kind"))).Append(", ").Append(r.Str("mechanism") is { } mech ? Q(mech) : "null").Append(", ").Append(string.Join(" | ", effects)).Append(", ")
+             .Append(Arr(r.List("requires"))).Append(", ").Append(r.Flag("background") ? "true" : "false").Append(", ").Append(r.Str("evidence") is { } ev ? Q(ev) : "null").Append(", ")
+             .Append(r.Flag("private") ? "true" : "false").Append(", ").Append(r.Flag("verify") ? "true" : "false").Append(", ").Append(Arr(r.List("compositors"))).AppendLine("),");
+        }
+        b.AppendLine("    ];\n");
+        b.AppendLine("    /// <summary>The preferred order of routes for one platform and input kind (e.g. <c>linux_wayland</c>, <c>keyboard</c>).</summary>");
+        b.AppendLine("    public static IReadOnlyList<string> Ladder(string platform, string kind) => (platform, kind) switch\n    {");
+        foreach (var (plat, blk) in _phys.Map("routes")!.Map("ladders").Entries())
+            foreach (var (kind, list) in blk.Entries())
+                b.Append("        (").Append(Q(plat)).Append(", ").Append(Q(kind)).Append(") => ").Append(Arr(Yaml.Strings(list))).AppendLine(",");
+        b.AppendLine("        _ => [],\n    };\n");
+        b.AppendLine("    /// <summary>Effects an interaction policy allows (<c>headless</c>, <c>focus_fallback</c>, <c>headed</c>).</summary>");
+        b.AppendLine("    public static Effect Allowed(string policy) => policy switch\n    {");
+        foreach (var (p, v) in _phys.Map("policies").Entries().Where(e => e.Value is YamlMappingNode))
+            b.Append("        ").Append(Q(p)).Append(" => ").Append(string.Join(" | ", v.List("allows").Select(e => "Effect." + Pascal(e)).DefaultIfEmpty("Effect.None"))).AppendLine(",");
+        b.AppendLine("        _ => Effect.None,\n    };\n}\n");
+
+        b.AppendLine("/// <summary>Model-facing refusal codes.</summary>");
+        b.AppendLine("public enum RefusalCode\n{");
+        foreach (var (k, v) in _phys.Map("refusals").Entries()) b.Append("    /// <summary>").Append(Xml(v.Str("meaning") ?? "")).AppendLine("</summary>").Append("    ").Append(Pascal(k)).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("public static partial class RefusalInfo\n{");
+        b.AppendLine("    public static string Token(RefusalCode code) => code switch\n    {");
+        foreach (var (k, _) in _phys.Map("refusals").Entries()) b.Append("        RefusalCode.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
+        b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(code)),\n    };\n");
+        b.AppendLine("    public static string Meaning(RefusalCode code) => code switch\n    {");
+        foreach (var (k, v) in _phys.Map("refusals").Entries()) b.Append("        RefusalCode.").Append(Pascal(k)).Append(" => ").Append(Q(v.Str("meaning") ?? "")).AppendLine(",");
+        b.AppendLine("        _ => \"\",\n    };\n}\n");
+
+        b.AppendLine("/// <summary>Shortcuts refused unless explicitly authorized, per OS (modifier+key tokens).</summary>");
+        b.AppendLine("public static partial class BlockedCombos\n{");
+        var bc = _phys.Map("blocked_combos")!;
+        foreach (var os in new[] { "windows", "macos", "linux" })
+            b.Append("    public static IReadOnlyList<string> ").Append(Pascal(os == "macos" ? "mac_os" : os)).Append(" { get; } = ").Append(Arr(bc.List(os))).AppendLine(";");
+        b.AppendLine("}");
+        return b.ToString();
+    }
+
+    // ---------------------------------------------------------------- matrix
+
+    private string Matrix(List<(string Key, YamlNode Value)> roles, List<(string Key, YamlNode Value)> actions, List<KeyDef> keys, List<(string Key, YamlNode Value)> routes)
+    {
+        var b = new StringBuilder("# Generated computer harness capability matrix\n\nGenerated from the pinned vocabularies. A count is the number of native rules or route steps; `—` means the OS has none. `*` marks entries still marked `verify`.\n\n");
+        b.AppendLine("## Roles\n\n| Role | Kind | UIA | AT-SPI | AX |\n|---|---|---|---|---|");
+        foreach (var (k, v) in roles)
+        {
+            b.Append("| `").Append(k).Append("` | ").Append(v.Str("kind")).Append(" |");
+            foreach (var os in AxOs)
+            {
+                var rules = v.Get(os).Items().ToList();
+                b.Append(' ').Append(rules.Count == 0 ? "—" : rules.Count + (rules.Any(r => r.Flag("verify")) ? "*" : "")).Append(" |");
+            }
+            b.AppendLine();
+        }
+        b.AppendLine("\n## Semantic actions\n\n| Action | UIA | AT-SPI | AX |\n|---|---|---|---|");
+        foreach (var (k, v) in actions)
+        {
+            b.Append("| `").Append(k).Append("` |");
+            foreach (var os in AxOs)
+            {
+                var steps = v.Get(os)?.Get("route").Items().ToList() ?? [];
+                b.Append(' ').Append(v.Get("composite") is not null ? "composite" : steps.Count == 0 ? "—" : steps.Count.ToString(CultureInfo.InvariantCulture)).Append(" |");
+            }
+            b.AppendLine();
+        }
+        var usable = keys.Where(k => !k.Ambiguous).ToList();
+        b.AppendLine("\n## Keys\n\n| OS | Keys with a native code |\n|---|---|");
+        // Counted from the spec; an unproven code missing from the metadata is excluded in the generated tables.
+        foreach (var (kind, label) in new[] { ("vk", "Windows"), ("keysym", "Linux X11"), ("evdev", "Linux Wayland / libei"), ("kvk", "macOS") })
+            b.Append("| ").Append(label).Append(" | ").Append(usable.Count(k => k.Native.ContainsKey(kind))).Append(" / ").Append(usable.Count).AppendLine(" |");
+        b.AppendLine("\n## Input and capture routes\n\n| Route | OS | Kinds | Effects | Requires | Background | Notes |\n|---|---|---|---|---|---|---|");
+        foreach (var (id, r) in routes)
+            b.Append("| `").Append(id).Append("` | ").Append(r.Str("os")).Append(r.Str("display_server") is { } ds ? "/" + ds : "").Append(" | ")
+             .Append(string.Join(", ", r.List("kind"))).Append(" | ").Append(string.Join(", ", r.List("effects")).DefaultIfEmptyText("none")).Append(" | ")
+             .Append(string.Join(", ", r.List("requires")).DefaultIfEmptyText("—")).Append(" | ").Append(r.Flag("background") ? "yes" : "no").Append(" | ")
+             .Append(r.Flag("private") ? "private SPI" : "").Append(r.Flag("verify") ? " unproven" : "").AppendLine(" |");
+        return b.ToString();
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private StringBuilder Begin(string ns, string? usings = null)
+    {
+        var b = new StringBuilder(header);
+        if (usings is not null) b.AppendLine(usings).AppendLine();
+        return b.Append("namespace ").Append(ns).AppendLine(";\n");
+    }
+
+    private static List<string> Conditions(IEnumerable<YamlNode> items)
+    {
+        var list = new List<string>();
+        foreach (var item in items)
+            foreach (var (k, v) in item.Entries())
+                switch (k)
+                {
+                    case "pattern": list.Add(Cond("Pattern", Scalar(v))); break;
+                    case "property_true": list.Add(Cond("PropertyTrue", Scalar(v))); break;
+                    case "property_equals": list.AddRange(v.Entries().Select(e => Cond("PropertyEquals", e.Key, Scalar(e.Value)))); break;
+                    case "state": list.Add(Cond("State", Scalar(v))); break;
+                    case "interface": list.Add(Cond("Interface", Scalar(v))); break;
+                    case "xml_role": list.Add(Cond("XmlRole", string.Join("|", Yaml.Strings(v)))); break;
+                    case "attribute_settable": list.Add(Cond("AttributeSettable", Scalar(v))); break;
+                    case "attribute_equals": list.AddRange(v.Entries().Select(e => Cond("AttributeEquals", e.Key, Scalar(e.Value)))); break;
+                    case "parent_role": list.Add(Cond("ParentRole", Scalar(v))); break;
+                    default: throw new InvalidOperationException($"Unknown condition '{k}'.");
+                }
+        return list;
+    }
+
+    private static string Cond(string kind, string name, string? value = null, bool negate = false) =>
+        $"new(ConditionKind.{kind}, {Q(name)}{(value is null ? "" : ", " + Q(value))}{(negate ? (value is null ? ", null, true" : ", true") : "")})";
+
+    private static string CondArr(List<string> c) => c.Count == 0 ? "[]" : "[" + string.Join(", ", c) + "]";
+    private static string Arr(IEnumerable<string> s) { var l = s.ToList(); return l.Count == 0 ? "[]" : "[" + string.Join(", ", l.Select(Q)) + "]"; }
+    private static string Scalar(YamlNode? n) => (n as YamlScalarNode)?.Value ?? "";
+    private static string Q(string s) => "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+    private static string Xml(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").ReplaceLineEndings(" ");
+
+    // Canonical tokens are lowercase run-together words (ARIA style); these splits give readable C# names.
+    private static readonly Dictionary<string, string> Words = new(StringComparer.Ordinal)
+    {
+        ["alertdialog"] = "AlertDialog", ["columnheader"] = "ColumnHeader", ["rowheader"] = "RowHeader", ["menubar"] = "MenuBar",
+        ["menubutton"] = "MenuButton", ["menuitem"] = "MenuItem", ["tablist"] = "TabList", ["tabpanel"] = "TabPanel",
+        ["radiogroup"] = "RadioGroup", ["listbox"] = "ListBox", ["listitem"] = "ListItem", ["combobox"] = "ComboBox",
+        ["scrollarea"] = "ScrollArea", ["scrollbar"] = "ScrollBar", ["progressbar"] = "ProgressBar", ["spinbutton"] = "SpinButton",
+        ["treeitem"] = "TreeItem", ["webarea"] = "WebArea", ["checkbox"] = "Checkbox", ["contentinfo"] = "ContentInfo",
+        ["textbox"] = "TextBox", ["haspopup"] = "HasPopup", ["multiselectable"] = "MultiSelectable", ["readonly"] = "ReadOnly",
+    };
+
+    internal static string Pascal(string token)
+    {
+        if (Words.TryGetValue(token, out var w)) return w;
+        var parts = token.Split(['_', '-', ' '], StringSplitOptions.RemoveEmptyEntries);
+        var s = string.Concat(parts.Select(p => Words.TryGetValue(p, out var pw) ? pw : char.ToUpperInvariant(p[0]) + p[1..]));
+        return char.IsDigit(s[0]) ? "_" + s : s;
+    }
+
+    private static string KeyMember(string token) => token.Length == 1 && char.IsDigit(token[0]) ? "D" + token : Pascal(token);
+
+    private static string ModMember(string token) => token switch
+    {
+        "lctrl" => "LeftCtrl", "rctrl" => "RightCtrl", "lshift" => "LeftShift", "rshift" => "RightShift",
+        "lalt" => "LeftAlt", "ralt" => "RightAlt", "lmeta" => "LeftMeta", "rmeta" => "RightMeta",
+        "fn" => "Fn", _ => Pascal(token),
+    };
+}
+
+internal static class TextExtensions
+{
+    public static string DefaultIfEmptyText(this string s, string fallback) => s.Length == 0 ? fallback : s;
+}

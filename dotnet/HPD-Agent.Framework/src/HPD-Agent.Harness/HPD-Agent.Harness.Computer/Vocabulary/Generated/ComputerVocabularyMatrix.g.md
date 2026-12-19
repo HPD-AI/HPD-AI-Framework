@@ -1,0 +1,153 @@
+# Generated computer harness capability matrix
+
+Generated from the pinned vocabularies. A count is the number of native rules or route steps; `—` means the OS has none. `*` marks entries still marked `verify`.
+
+## Roles
+
+| Role | Kind | UIA | AT-SPI | AX |
+|---|---|---|---|---|
+| `button` | interactive | 1 | 3 | 7* |
+| `checkbox` | interactive | 1 | 1 | 1 |
+| `radio` | interactive | 1 | 1 | 1 |
+| `switch` | interactive | 1* | 1 | 1 |
+| `link` | interactive | 1 | 1 | 1* |
+| `textbox` | interactive | 2 | 5 | 6* |
+| `combobox` | interactive | 1 | 2 | 2 |
+| `listbox` | interactive | 1 | 2 | 1* |
+| `option` | interactive | 1 | 1 | 1* |
+| `menuitem` | interactive | 1 | 4 | 2 |
+| `menubutton` | interactive | 2 | 2 | 1 |
+| `tab` | interactive | 1 | 1 | 2* |
+| `treeitem` | interactive | 1 | 1 | 1 |
+| `slider` | interactive | 1 | 2 | 2* |
+| `spinbutton` | interactive | 1 | 1 | 1 |
+| `cell` | interactive | 3 | 1 | 1 |
+| `window` | surface | 1 | 3 | 2 |
+| `dialog` | surface | 2 | 5 | 1 |
+| `alertdialog` | surface | — | 1* | 1* |
+| `sheet` | surface | — | — | 1 |
+| `popover` | surface | — | — | 1 |
+| `menu` | surface | 1 | 2 | 1 |
+| `tooltip` | surface | 1 | 1 | 2* |
+| `application` | container | — | 1 | 2 |
+| `menubar` | container | 1 | 1 | 1 |
+| `toolbar` | container | 2 | 1 | 1 |
+| `tablist` | container | 1 | 1 | 1 |
+| `tabpanel` | container | — | — | 1* |
+| `radiogroup` | container | — | — | 1 |
+| `list` | container | 1 | 2 | 2 |
+| `listitem` | content | 1* | 1 | — |
+| `table` | container | 1 | 1 | 1 |
+| `grid` | container | 1 | 1* | 1 |
+| `row` | container | 1 | 1 | 2 |
+| `columnheader` | content | 1 | 2 | 1 |
+| `rowheader` | content | — | 2 | — |
+| `tree` | container | 1 | 2 | 2 |
+| `scrollarea` | container | — | 2 | 1 |
+| `scrollbar` | container | 1 | 1 | 1 |
+| `splitter` | container | — | 1 | 1 |
+| `separator` | content | 1 | 1 | 1 |
+| `handle` | content | 1 | — | 2 |
+| `document` | container | 1 | 7 | 1* |
+| `webarea` | container | — | 1 | 1* |
+| `group` | container | 6 | 23 | 11* |
+| `text` | content | 1 | 9 | 1 |
+| `heading` | content | 1* | 1 | 1* |
+| `paragraph` | content | — | 1 | 1* |
+| `image` | content | 1 | 7 | 2* |
+| `progressbar` | content | 1 | 1 | 2 |
+| `meter` | content | — | 2 | 3* |
+| `status` | content | 1 | 2 | 1* |
+| `alert` | content | — | 2 | 1* |
+| `log` | content | — | 1 | 1* |
+| `marquee` | content | — | 1 | 1* |
+| `timer` | content | — | 1 | 1* |
+| `math` | content | — | 3 | 1* |
+| `note` | content | — | 2 | 1* |
+| `article` | content | — | 1 | 1* |
+| `definition` | content | — | 2 | 1* |
+| `term` | content | — | 1 | 1* |
+| `banner` | landmark | — | 1 | 1* |
+| `main` | landmark | — | 1 | 1* |
+| `navigation` | landmark | — | 1 | 1* |
+| `complementary` | landmark | — | 1 | 1* |
+| `contentinfo` | landmark | — | 1 | 1* |
+| `search` | landmark | — | 1 | 1* |
+| `form` | landmark | — | 1 | 1* |
+| `region` | landmark | — | 1 | 1* |
+| `unknown` | content | 1 | 6 | 1 |
+
+## Semantic actions
+
+| Action | UIA | AT-SPI | AX |
+|---|---|---|---|
+| `press` | 4 | 1 | 1 |
+| `toggle` | 1 | 1 | 1 |
+| `check` | composite | composite | composite |
+| `uncheck` | composite | composite | composite |
+| `expand` | 1 | 1 | 3 |
+| `collapse` | 1 | 1 | 3 |
+| `select` | 2 | 1 | 3 |
+| `set_value` | 3 | 2 | 1 |
+| `focus` | 1 | 1 | 1 |
+| `increment` | 1 | 1 | 1 |
+| `decrement` | 1 | 1 | 1 |
+| `scroll` | 2 | 1 | 2 |
+| `scroll_into_view` | 1 | 1 | 1 |
+| `show_menu` | — | 1 | 1 |
+| `confirm` | — | — | 1 |
+| `cancel` | — | — | 1 |
+| `raise` | — | — | 1 |
+| `close_window` | 1 | — | 1 |
+
+## Keys
+
+| OS | Keys with a native code |
+|---|---|
+| Windows | 114 / 114 |
+| Linux X11 | 114 / 114 |
+| Linux Wayland / libei | 114 / 114 |
+| macOS | 103 / 114 |
+
+## Input and capture routes
+
+| Route | OS | Kinds | Effects | Requires | Background | Notes |
+|---|---|---|---|---|---|---|
+| `win_sendinput` | windows | keyboard, pointer | focus_steal, cursor_move | foreground_window, keyboard_focus_verified, same_or_lower_integrity | no |  |
+| `win_sendinput_unicode` | windows | text | focus_steal | foreground_window, keyboard_focus_verified, same_or_lower_integrity | no |  |
+| `win_wm_char_edit` | windows | text | none | native_edit_control | yes |  |
+| `win_postmessage` | windows | pointer, keyboard | none | win32_classic_window | yes |  |
+| `win_synthetic_pointer` | windows | pointer | none | window_unoccluded | yes |  |
+| `mac_cgevent_hid` | macos | keyboard, pointer | focus_steal, cursor_move | tcc_accessibility, foreground_window | no |  |
+| `mac_cgevent_pid` | macos | keyboard, pointer | none | tcc_accessibility, keyboard_focus_verified | yes |  |
+| `mac_skylight_pid` | macos | keyboard, pointer | none | tcc_accessibility | yes | private SPI |
+| `mac_cgevent_unicode_pid` | macos | text | none | tcc_accessibility, keyboard_focus_verified | yes |  |
+| `mac_paste` | macos | text | clipboard_write | tcc_accessibility | yes |  |
+| `x11_xtest` | linux/x11 | keyboard, pointer, text | focus_steal, cursor_move | foreground_window, keyboard_focus_verified | no |  |
+| `x11_xsendevent` | linux/x11 | keyboard, pointer | none | toolkit_accepts_send_event | yes |  |
+| `x11_xi2_mpx` | linux/x11 | keyboard, pointer | none | real_xorg, uinput_access | yes |  unproven |
+| `x11_xtest_keymap` | linux/x11 | text | focus_steal | foreground_window, keyboard_focus_verified | no |  |
+| `x11_ibus_compose` | linux/x11 | text | focus_steal | ibus_context, foreground_window | no |  |
+| `x11_pty` | linux | text | none | terminal_target | yes |  |
+| `wl_virtual_pointer` | linux/wayland | pointer | cursor_move | compositor_protocol | no |  |
+| `wl_virtual_keyboard` | linux/wayland | keyboard, text | none | compositor_protocol, keyboard_focus_verified | no |  |
+| `libei_portal` | linux/wayland | keyboard, pointer, text | cursor_move | portal_consent | no |  |
+| `mutter_remote_desktop` | linux/wayland | keyboard | none | gnome_session | no |  |
+| `kwin_input_gate` | linux/wayland | keyboard, pointer | focus_steal | helper_installed, opt_in, foreground_window | no |  unproven |
+| `hyprland_plugin` | linux/wayland | keyboard, pointer | focus_steal, cursor_move | helper_installed | yes |  unproven |
+| `wtype` | linux/wayland | keyboard, text | none | compositor_protocol | no |  |
+| `win_wgc` | windows | capture | none | — | no |  |
+| `win_printwindow` | windows | capture | none | — | no |  |
+| `win_dxgi_duplication` | windows | capture | none | — | no |  |
+| `win_bitblt` | windows | capture | none | — | no |  |
+| `mac_sck` | macos | capture | none | tcc_screen_recording | no |  |
+| `mac_screencapture_cli` | macos | capture | none | tcc_screen_recording | no |  |
+| `mac_skylight_window_list` | macos | capture | none | tcc_screen_recording, opt_in | no | private SPI |
+| `x11_getimage` | linux/x11 | capture | none | — | no |  |
+| `x11_composite_redirect` | linux/x11 | capture | none | — | no |  |
+| `wl_ext_image_copy` | linux/wayland | capture | none | compositor_protocol | no |  |
+| `wl_ext_toplevel_capture` | linux/wayland | capture | none | compositor_protocol | no |  |
+| `wl_wlr_screencopy` | linux/wayland | capture | none | compositor_protocol | no |  |
+| `kwin_screenshot2` | linux/wayland | capture | none | opt_in | no |  |
+| `hyprland_toplevel_export` | linux/wayland | capture | none | — | no |  unproven |
+| `portal_screenshot` | linux/wayland | capture | none | portal_consent | no |  |

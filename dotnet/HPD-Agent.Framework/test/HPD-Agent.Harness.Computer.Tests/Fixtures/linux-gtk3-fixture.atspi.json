@@ -1,0 +1,954 @@
+{
+ "probe": "hpd-a11y-probe",
+ "os": "linux",
+ "note": "hpd-a11y-probe walk of computer-harness/fixtures/linux/gtk_fixture.py (GTK 3, AT-SPI2, Xvfb). Raw native facts; no canonical mapping.",
+ "node_count": 42,
+ "truncated": false,
+ "windows": [
+  {
+   "nodes": [
+    {
+     "depth": 0,
+     "index_path": "0",
+     "role": 23,
+     "role_name": "frame",
+     "name": "HPD A11y Fixture",
+     "child_count": 1,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Collection"
+     ],
+     "state_bits": [
+      1,
+      8,
+      21,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 1,
+     "index_path": "0.0",
+     "role": 20,
+     "role_name": "filler",
+     "name": "",
+     "child_count": 10,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      24,
+      25,
+      29,
+      30
+     ]
+    },
+    {
+     "depth": 2,
+     "index_path": "0.0.0",
+     "role": 34,
+     "role_name": "menu bar",
+     "name": "",
+     "child_count": 1,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Selection",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.0.0",
+     "role": 33,
+     "role_name": "menu",
+     "name": "File",
+     "child_count": 2,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Selection",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      22,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 4,
+     "index_path": "0.0.0.0.0",
+     "role": 35,
+     "role_name": "menu item",
+     "name": "Open",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Selection",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      22,
+      24,
+      30
+     ]
+    },
+    {
+     "depth": 4,
+     "index_path": "0.0.0.0.1",
+     "role": 8,
+     "role_name": "check menu item",
+     "name": "Autosave",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Selection",
+      "Collection"
+     ],
+     "state_bits": [
+      4,
+      8,
+      22,
+      24,
+      30
+     ]
+    },
+    {
+     "depth": 2,
+     "index_path": "0.0.1",
+     "role": 20,
+     "role_name": "filler",
+     "name": "",
+     "child_count": 6,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      14,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.1.0",
+     "role": 43,
+     "role_name": "push button",
+     "name": "Fixture button",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Image",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      11,
+      12,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.1.1",
+     "role": 62,
+     "role_name": "toggle button",
+     "name": "Fixture toggle",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Image",
+      "Collection"
+     ],
+     "state_bits": [
+      4,
+      8,
+      11,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.1.2",
+     "role": 7,
+     "role_name": "check box",
+     "name": "Fixture checkbox",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Image",
+      "Collection"
+     ],
+     "state_bits": [
+      4,
+      8,
+      11,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.1.3",
+     "role": 44,
+     "role_name": "radio button",
+     "name": "Fixture radio A",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Image",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      11,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.1.4",
+     "role": 44,
+     "role_name": "radio button",
+     "name": "Fixture radio B",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Image",
+      "Collection"
+     ],
+     "state_bits": [
+      4,
+      8,
+      11,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.1.5",
+     "role": 62,
+     "role_name": "toggle button",
+     "name": "Fixture switch",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Collection"
+     ],
+     "state_bits": [
+      4,
+      8,
+      11,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 2,
+     "index_path": "0.0.2",
+     "role": 20,
+     "role_name": "filler",
+     "name": "",
+     "child_count": 4,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      14,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.2.0",
+     "role": 61,
+     "role_name": "text",
+     "name": "Fixture entry",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "EditableText",
+      "Text",
+      "Collection"
+     ],
+     "state_bits": [
+      7,
+      8,
+      11,
+      24,
+      25,
+      26,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.2.1",
+     "role": 40,
+     "role_name": "password text",
+     "name": "Fixture password",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "EditableText",
+      "Text",
+      "Collection"
+     ],
+     "state_bits": [
+      7,
+      8,
+      11,
+      24,
+      25,
+      26,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.2.2",
+     "role": 11,
+     "role_name": "combo box",
+     "name": "Fixture combo",
+     "child_count": 1,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Selection",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 4,
+     "index_path": "0.0.2.2.0",
+     "role": 33,
+     "role_name": "menu",
+     "name": "",
+     "child_count": 3,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Selection",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      24
+     ]
+    },
+    {
+     "depth": 5,
+     "index_path": "0.0.2.2.0.0",
+     "role": 35,
+     "role_name": "menu item",
+     "name": "Alpha",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Selection",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      22,
+      24,
+      30
+     ]
+    },
+    {
+     "depth": 5,
+     "index_path": "0.0.2.2.0.1",
+     "role": 35,
+     "role_name": "menu item",
+     "name": "Beta",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Selection",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      22,
+      24,
+      30
+     ]
+    },
+    {
+     "depth": 5,
+     "index_path": "0.0.2.2.0.2",
+     "role": 35,
+     "role_name": "menu item",
+     "name": "Gamma",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Selection",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      22,
+      24,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.2.3",
+     "role": 52,
+     "role_name": "spin button",
+     "name": "Fixture spin",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "EditableText",
+      "Text",
+      "Value",
+      "Collection"
+     ],
+     "state_bits": [
+      7,
+      8,
+      11,
+      14,
+      24,
+      25,
+      26,
+      30
+     ]
+    },
+    {
+     "depth": 2,
+     "index_path": "0.0.3",
+     "role": 51,
+     "role_name": "slider",
+     "name": "Fixture slider",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Value",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      11,
+      14,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 2,
+     "index_path": "0.0.4",
+     "role": 42,
+     "role_name": "progress bar",
+     "name": "Fixture progress",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Value",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      14,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 2,
+     "index_path": "0.0.5",
+     "role": 43,
+     "role_name": "push button",
+     "name": "Fixture link",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Image",
+      "Collection",
+      "Hyperlink"
+     ],
+     "state_bits": [
+      8,
+      11,
+      13,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 2,
+     "index_path": "0.0.6",
+     "role": 62,
+     "role_name": "toggle button",
+     "name": "Fixture expander",
+     "child_count": 1,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      9,
+      11,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.6.0",
+     "role": 29,
+     "role_name": "label",
+     "name": "Hidden detail",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Text",
+      "Hypertext",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      17,
+      24,
+      30
+     ]
+    },
+    {
+     "depth": 2,
+     "index_path": "0.0.7",
+     "role": 55,
+     "role_name": "table",
+     "name": "Fixture table",
+     "child_count": 8,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Selection",
+      "Table",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      11,
+      24,
+      25,
+      30,
+      31
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.7.0",
+     "role": 57,
+     "role_name": "table column header",
+     "name": "Name",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Image",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.7.1",
+     "role": 57,
+     "role_name": "table column header",
+     "name": "Value",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Image",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.7.2",
+     "role": 56,
+     "role_name": "table cell",
+     "name": "Row one",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Text",
+      "TableCell",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      11,
+      22,
+      24,
+      25,
+      26,
+      28,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.7.3",
+     "role": 56,
+     "role_name": "table cell",
+     "name": "1",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Text",
+      "TableCell",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      11,
+      22,
+      24,
+      25,
+      26,
+      28,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.7.4",
+     "role": 56,
+     "role_name": "table cell",
+     "name": "Row two",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Text",
+      "TableCell",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      11,
+      22,
+      24,
+      25,
+      26,
+      28,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.7.5",
+     "role": 56,
+     "role_name": "table cell",
+     "name": "2",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Text",
+      "TableCell",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      11,
+      22,
+      24,
+      25,
+      26,
+      28,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.7.6",
+     "role": 56,
+     "role_name": "table cell",
+     "name": "Row three",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Text",
+      "TableCell",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      11,
+      22,
+      24,
+      25,
+      26,
+      28,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.7.7",
+     "role": 56,
+     "role_name": "table cell",
+     "name": "3",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Action",
+      "Component",
+      "Text",
+      "TableCell",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      11,
+      22,
+      24,
+      25,
+      26,
+      28,
+      30
+     ]
+    },
+    {
+     "depth": 2,
+     "index_path": "0.0.8",
+     "role": 38,
+     "role_name": "page tab list",
+     "name": "Fixture tabs",
+     "child_count": 2,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Selection",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      11,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.8.0",
+     "role": 37,
+     "role_name": "page tab",
+     "name": "Tab one",
+     "child_count": 1,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      17,
+      22,
+      23,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 4,
+     "index_path": "0.0.8.0.0",
+     "role": 29,
+     "role_name": "label",
+     "name": "First page",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Text",
+      "Hypertext",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      17,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 3,
+     "index_path": "0.0.8.1",
+     "role": 37,
+     "role_name": "page tab",
+     "name": "Tab two",
+     "child_count": 1,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      17,
+      22,
+      24,
+      25,
+      30
+     ]
+    },
+    {
+     "depth": 4,
+     "index_path": "0.0.8.1.0",
+     "role": 29,
+     "role_name": "label",
+     "name": "Second page",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Text",
+      "Hypertext",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      17,
+      24,
+      30
+     ]
+    },
+    {
+     "depth": 2,
+     "index_path": "0.0.9",
+     "role": 29,
+     "role_name": "label",
+     "name": "Fixture static text",
+     "child_count": 0,
+     "interfaces": [
+      "Accessible",
+      "Component",
+      "Text",
+      "Hypertext",
+      "Collection"
+     ],
+     "state_bits": [
+      8,
+      17,
+      24,
+      25,
+      30
+     ]
+    }
+   ]
+  }
+ ]
+}
