@@ -186,6 +186,17 @@ internal static unsafe partial class CG
     [LibraryImport(Lib)] internal static partial uint CGMainDisplayID();
     [LibraryImport(Lib)] internal static partial CGRect CGDisplayBounds(uint display);
     [LibraryImport(Lib)] internal static partial byte CGPreflightScreenCaptureAccess();
+    [LibraryImport(Lib)] internal static partial nuint CGDisplayPixelsWide(uint display);
+
+    // CGImage.h, CGBitmapContext.h, CGColorSpace.h (drawing a CGImage into BGRA bytes)
+    internal const uint BitmapBgraPremultiplied = 2 | (2 << 12); // kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little
+    [LibraryImport(Lib)] internal static partial nuint CGImageGetWidth(nint image);
+    [LibraryImport(Lib)] internal static partial nuint CGImageGetHeight(nint image);
+    [LibraryImport(Lib)] internal static partial nint CGColorSpaceCreateDeviceRGB();
+    [LibraryImport(Lib)] internal static partial void CGColorSpaceRelease(nint space);
+    [LibraryImport(Lib)] internal static partial nint CGBitmapContextCreate(void* data, nuint width, nuint height, nuint bitsPerComponent, nuint bytesPerRow, nint space, uint bitmapInfo);
+    [LibraryImport(Lib)] internal static partial void CGContextDrawImage(nint context, CGRect rect, nint image);
+    [LibraryImport(Lib)] internal static partial void CGContextRelease(nint context);
 
     // CGEvent.h, CGEventTypes.h
     internal const uint HidEventTap = 0;            // kCGHIDEventTap

@@ -14,14 +14,14 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 /// checks the window's frame before and after; a change discards the bytes. Captures are registered in <see cref="Ledger"/>.
 /// </summary>
 [SupportedOSPlatform("macos")]
-public sealed class AxCaptureBackend : ICaptureBackend
+public sealed partial class AxCaptureBackend : ICaptureBackend
 {
     public AxCaptureBackend(CaptureLedger? ledger = null) => Ledger = ledger ?? new CaptureLedger();
 
     public CaptureLedger Ledger { get; }
 
-    public IReadOnlyList<InputRoute> AvailableRoutes { get; } =
-        File.Exists("/usr/sbin/screencapture") ? InputRouteCatalog.All.Where(r => r.Id == "mac_screencapture_cli").ToList() : [];
+    public IReadOnlyList<InputRoute> AvailableRoutes { get; } = InputRouteCatalog.All
+        .Where(r => (r.Id == "mac_sck" && SckAvailable) || (r.Id == "mac_screencapture_cli" && File.Exists("/usr/sbin/screencapture"))).ToList();
 
     public async ValueTask<Evidence<CapturedImage>> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default)
     {
@@ -51,12 +51,24 @@ public sealed class AxCaptureBackend : ICaptureBackend
                 args = ["-x", "-m", "-t", "png"];
                 break;
         }
-        var settled = await CaptureCore.SettleAsync(() => Shoot(args, deadline), settle, deadline, cancellationToken).ConfigureAwait(false);
+        // A window goes to ScreenCaptureKit first; the rung that answers the probe serves the whole settle.
+        var route = "mac_screencapture_cli";
+        string? sckWhy = null;
+        if (windowNumber != 0)
+        {
+            var probe = Sck(windowNumber, bounds);
+            if (probe.IsKnown) route = "mac_sck";
+            else sckWhy = probe.Reason;
+        }
+        var wn = windowNumber;
+        var frameNow = bounds;
+        var settled = await CaptureCore.SettleAsync(() => route == "mac_sck" ? Sck(wn, frameNow) : Shoot(args, deadline), settle, deadline, cancellationToken).ConfigureAwait(false);
+        if (!settled.IsKnown && sckWhy is not null) settled = Evidence<(RawFrame, bool)>.Unknown($"{settled.Reason} (mac_sck: {sckWhy})");
         if (!settled.IsKnown && windowNumber != 0) settled = Evidence<(RawFrame, bool)>.Unknown($"{settled.Reason} (window {windowNumber.ToString(CultureInfo.InvariantCulture)}, frame {bounds})");
         if (!settled.IsKnown) return settled.IsAbsent ? Evidence<CapturedImage>.Absent(settled.Reason) : Evidence<CapturedImage>.Unknown(settled.Reason);
         if (windowNumber != 0 && Frame(target.Window!.Value) is var after && after != bounds)
             return Evidence<CapturedImage>.Unknown("the window moved or resized during the capture; bytes discarded");
-        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: "mac_screencapture_cli");
+        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: route);
     }
 
     /// <summary>One screencapture run into a temporary file, decoded.</summary>
