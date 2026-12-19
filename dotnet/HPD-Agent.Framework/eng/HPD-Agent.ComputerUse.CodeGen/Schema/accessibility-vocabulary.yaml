@@ -885,7 +885,8 @@ actions:
     ax:    { route: [{ child_role: scrollbar, set_attribute: { AXValue: "$position" } }, { child_role: scrollbar, action: AXIncrement }], verify: true }
     readback: { proof: scroll_position_changes, note: "unchanged at a boundary is a no-op, not a failure" }
   scroll_into_view:
-    uia:   { route: [{ pattern: ScrollItem, call: ScrollIntoView }] }
+    uia:   { route: [{ pattern: VirtualizedItem, call: Realize, note: "returns before the item is usable: the readback re-reads it; reaches combo boxes without a Scroll pattern (agent-desktop select_container.rs)" },
+                     { pattern: ScrollItem, call: ScrollIntoView }] }
     atspi: { route: [{ interface: Component, call: ScrollTo }] }
     ax:    { route: [{ action: AXScrollToVisible, verify: true }] }
     readback: { proof: state_absent, state: offscreen }
@@ -1077,35 +1078,23 @@ tables:
 # Virtualization: lists and tables that build items on demand.
 # ---------------------------------------------------------------------------
 virtualization:
+  # A container is virtualized when any of its OS's conditions holds (the same condition forms as role
+  # rules). A virtualized container's children are read only up to max_probe, and the tree says so.
+  max_probe: 1200
   detect:
-    uia:   { uia_pattern: [ItemContainer, VirtualizedItem], note: "container offers ItemContainer; unbuilt items offer VirtualizedItem" }
-    atspi: { atspi_state: MANAGES_DESCENDANTS, note: "read ChildCount before GetChildren: a Calc sheet reports ~1.07 billion; a GTK 3 tree view reports its rows and can be walked under the bound" }
-    ax:    { computed: "AXVisibleRows smaller than AXRows", ax_attr: [AXVisibleRows, AXRows] }
+    uia:   [{ pattern: ItemContainer, note: "container offers ItemContainer; unbuilt items offer VirtualizedItem" }]
+    atspi: [{ state: MANAGES_DESCENDANTS, note: "read ChildCount before GetChildren: a Calc sheet reports ~1.07 billion; a GTK 3 tree view reports its rows and can be walked under the bound" }]
+    ax:    [{ native_role: AXTable }, { native_role: AXOutline }, { native_role: AXBrowser },
+            { native_role: AXGrid, note: "AppKit realizes rows lazily; AXVisibleRows names the realized ones" }]
   rules:
     - "Never walk all children of a virtualized container; it is either huge or only the realized part."
     - "A thin or short tree does not prove absence: the item may not be realized yet."
     - "Bound every probe: HCU renders at most 1200 cells per self-managed table (~37x21 viewport in ~0.12 s)."
-  operations:
-    find_unrealized:
-      uia:   { uia_pattern: ItemContainer, call: "FindItemByProperty(Name)" }
-      atspi: { atspi: Table.GetAccessibleAt, note: "address by row/column instead of by name" }
-      ax:    { supported: false, note: "scroll the containing scroll area and re-read" }
-    realize:
-      foreground: "may"
-      uia:
-        uia_pattern: VirtualizedItem
-        call: Realize
-        note: >
-          Realize returns before the item is usable: look the item up again and wait
-          until it is on screen; never act on the reference from before Realize.
-          No scroll is needed, so it reaches combo boxes without a Scroll pattern
-          (agent-desktop select_container.rs).
-      atspi: { atspi: Component.ScrollTo }
-      ax:    { ax_action: AXScrollToVisible, verify: true }
-    visible_cells:
-      uia:   { computed: "hit-test viewport cells (HCU SpreadsheetGrid)", verify: true }
-      atspi: { computed: "hit-test two opposite corners with Component.GetAccessibleAtPoint, read Table.GetRowAtIndex/GetColumnAtIndex, then Table.GetAccessibleAt per cell", atspi: [Component.GetAccessibleAtPoint, Table.GetRowAtIndex, Table.GetColumnAtIndex] }
-      ax:    { ax_attr: [AXVisibleRows, AXVisibleColumns] }
+  # Realizing an item is the scroll_into_view action (UIA VirtualizedItem.Realize is its first rung).
+  # Not generated yet (prose; the native members are the starting point):
+  planned:
+    find_unrealized: { uia: "ItemContainer.FindItemByProperty(Name)", atspi: "Table.GetAccessibleAt by row/column (tables: cell_at)", ax: "unsupported: scroll the scroll area and re-read" }
+    visible_cells:   { uia: "hit-test viewport cells (HCU SpreadsheetGrid, verify)", atspi: "hit-test opposite corners with Component.GetAccessibleAtPoint, Table.GetRowAtIndex/GetColumnAtIndex, then Table.GetAccessibleAt", ax: "AXVisibleRows, AXVisibleColumns" }
 
 # ---------------------------------------------------------------------------
 # Window operations. On Windows and Linux these are window-manager calls, not

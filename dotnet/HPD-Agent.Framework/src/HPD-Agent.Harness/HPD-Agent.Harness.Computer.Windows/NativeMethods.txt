@@ -12,6 +12,7 @@ IUIAutomationValuePattern
 IUIAutomationRangeValuePattern
 IUIAutomationScrollPattern
 IUIAutomationScrollItemPattern
+IUIAutomationVirtualizedItemPattern
 IUIAutomationWindowPattern
 IUIAutomationLegacyIAccessiblePattern
 UIA_PROPERTY_ID

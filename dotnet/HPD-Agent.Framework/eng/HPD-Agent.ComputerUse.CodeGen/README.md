@@ -16,6 +16,7 @@ What each generated file holds, and who applies it:
 | `PropertyVocabulary.g.cs`, `NativePropertySources.g.cs` | `properties` types and ordered per-OS sources (gates, keys, decoders) | `PropertyResolver` |
 | `TableVocabulary.g.cs` | `tables.operations`: what each returns and its ordered per-OS steps (`per`, `at`, `then`, `then_at`) | `TableReader`, each backend's `ReadTableAsync` |
 | `TextVocabulary.g.cs` | `text.operations`: results, write proofs, ordered per-OS steps | `TextOperations`, each backend's `TextAsync` |
+| `VirtualizationRules.g.cs` | `virtualization`: per-OS detect conditions and the `max_probe` bound | `Virtualization.Detect`, each backend's tree walk, `TreeQuery` |
 | `NativeReferences.g.cs` | every UIA property and pattern the rules and sources name | the UIA backend's cache request |
 | `EventVocabulary.g.cs` | `events.kinds` and `events.settle` | `ChangeFeed`, each backend's listener |
 | `AtspiNumbers.g.cs`, `UiaEnums.g.cs` | pinned native value snapshots | the AT-SPI and UIA backends |

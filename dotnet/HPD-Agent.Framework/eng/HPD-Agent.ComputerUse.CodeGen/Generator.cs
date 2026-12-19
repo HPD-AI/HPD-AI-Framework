@@ -42,6 +42,7 @@ internal sealed class Generator(string schemaDir, string header)
             ["NativePropertySources.g.cs"] = PropertySources(properties),
             ["TableVocabulary.g.cs"] = TableVocabulary(),
             ["TextVocabulary.g.cs"] = TextVocabulary(),
+            ["VirtualizationRules.g.cs"] = VirtualizationRules(),
             ["NativeReferences.g.cs"] = NativeReferences(roles, states, actions, properties),
             ["EventVocabulary.g.cs"] = EventVocabulary(),
             ["AtspiNumbers.g.cs"] = AtspiNumbers(),
@@ -518,6 +519,30 @@ internal sealed class Generator(string schemaDir, string header)
         return b.ToString();
     }
 
+    // ---------------------------------------------------------------- virtualization
+
+    private string VirtualizationRules()
+    {
+        var v = _a11y.Map("virtualization")!;
+        var probe = int.Parse(v.Str("max_probe") ?? throw new InvalidOperationException("virtualization.max_probe missing."), CultureInfo.InvariantCulture);
+        var b = Begin(PublicNs);
+        b.AppendLine("/// <summary>Bounds on virtualized containers (spec <c>virtualization</c>).</summary>");
+        b.AppendLine("public static partial class VirtualizationInfo\n{");
+        b.AppendLine("    /// <summary>The most children read from a virtualized container (spec <c>max_probe</c>).</summary>");
+        b.Append("    public const int MaxProbe = ").Append(probe.ToString(CultureInfo.InvariantCulture)).AppendLine(";\n}\n");
+        b.AppendLine("/// <summary>Per-OS conditions that mark a container virtualized; any one holding is enough.</summary>");
+        b.AppendLine("internal static class NativeVirtualization\n{");
+        b.AppendLine("    public static NativeCondition[] Detect(AccessibilityPlatform platform) => platform switch\n    {");
+        for (var i = 0; i < AxOs.Length; i++)
+        {
+            var conds = Conditions(v.Map("detect")!.Get(AxOs[i]).Items());
+            if (conds.Count == 0) throw new InvalidOperationException($"virtualization.detect.{AxOs[i]}: no conditions.");
+            b.Append("        AccessibilityPlatform.").Append(PlatformName[i]).Append(" => ").Append(CondArr(conds)).AppendLine(",");
+        }
+        b.AppendLine("        _ => [],\n    };\n}");
+        return b.ToString();
+    }
+
     // ---------------------------------------------------------------- text
 
     private static readonly string[] TextResults = ["count", "text", "range", "offset", "none"];
@@ -604,6 +629,7 @@ internal sealed class Generator(string schemaDir, string header)
                 FromConditions([st]);
                 FromConditions(st.Get("gate") is { } gate ? [gate] : []);
             }
+        FromConditions(_a11y.Map("virtualization")!.Map("detect")!.Get("uia").Items());
         foreach (var (_, v) in actions)
             if (v.Get("uia") is YamlMappingNode blk)
                 foreach (var step in blk.Get("route").Items())
@@ -971,7 +997,8 @@ internal sealed class Generator(string schemaDir, string header)
                     case "attribute_equals": list.AddRange(v.Entries().Select(e => Cond("AttributeEquals", e.Key, Scalar(e.Value)))); break;
                     case "parent_role": list.Add(Cond("ParentRole", Scalar(v))); break;
                     case "action_name": list.Add(Cond("ActionName", Scalar(v))); break;
-                    case "note": break;
+                    case "native_role": list.Add(Cond("NativeRole", Scalar(v))); break;
+                    case "note": case "verify": break;
                     default: throw new InvalidOperationException($"Unknown condition '{k}'.");
                 }
         return list;

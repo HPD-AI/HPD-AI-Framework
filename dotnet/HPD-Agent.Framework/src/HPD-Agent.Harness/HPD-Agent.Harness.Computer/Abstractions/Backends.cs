@@ -102,7 +102,7 @@ public sealed record ObservedNode(
 /// A container that manages its descendants (virtualized) is walked only when it reports at most this
 /// many children; above it the walk stops there and the tree is incomplete.
 /// </param>
-public sealed record TreeQuery(int MaxNodes = 2000, int MaxDepth = 40, int MaxManagedChildren = 1200, IReadOnlySet<Property>? Properties = null);
+public sealed record TreeQuery(int MaxNodes = 2000, int MaxDepth = 40, int MaxManagedChildren = VirtualizationInfo.MaxProbe, IReadOnlySet<Property>? Properties = null);
 
 /// <summary>
 /// An observed window tree. <see cref="Complete"/> is false when the walk was cut short;

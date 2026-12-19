@@ -139,3 +139,23 @@ internal static class Condition
         return c.Negate ? e.Not() : e;
     }
 }
+
+/// <summary>
+/// Whether a container is virtualized, from the generated per-OS conditions (spec <c>virtualization.detect</c>):
+/// true when any holds, Unknown when none holds but one could not be read (treat as virtualized: bounded), else false.
+/// </summary>
+public static class Virtualization
+{
+    public static Evidence<bool> Detect(AccessibilityPlatform platform, INativeFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        string? unknown = null;
+        foreach (var c in NativeVirtualization.Detect(platform))
+        {
+            var e = Condition.Evaluate(c, facts);
+            if (e.IsTrue()) return Evidence<bool>.Known(true);
+            if (e.IsUnknown) unknown ??= $"{c.Kind} {c.Name} unreadable";
+        }
+        return unknown is null ? Evidence<bool>.Known(false) : Evidence<bool>.Unknown(unknown);
+    }
+}

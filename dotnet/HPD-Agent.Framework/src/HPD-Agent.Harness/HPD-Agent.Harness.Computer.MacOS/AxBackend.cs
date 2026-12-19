@@ -162,9 +162,10 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             var children = kids.Value!;
             if (children.Count == 0) continue;
             if (depth + 1 > query.MaxDepth) { incomplete ??= "max_depth"; continue; }
-            if (children.Count > query.MaxManagedChildren)
+            // A virtualized container's children are read only up to the generated bound (spec virtualization).
+            if (children.Count > query.MaxManagedChildren && !Virtualization.Detect(AccessibilityPlatform.Ax, facts).IsFalse())
             {
-                incomplete ??= $"more than {query.MaxManagedChildren} children ({children.Count})";
+                incomplete ??= $"virtualized: more than {query.MaxManagedChildren} children ({children.Count})";
                 children = children.GetRange(0, query.MaxManagedChildren);
             }
             for (var i = children.Count - 1; i >= 0; i--)

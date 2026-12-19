@@ -136,7 +136,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
 
             if (depth + 1 > query.MaxDepth) { incomplete ??= "max_depth"; continue; }
             // A virtualizing container lists only realized items: what is missing is unknown, not absent (lessons ledger E4).
-            var virtualized = f.Has("ItemContainer");
+            var virtualized = !Virtualization.Detect(AccessibilityPlatform.Uia, f).IsFalse();
             // Read one past the limit to tell "exactly at the limit" from "more"; never overflow (int.MaxValue + 1 read nothing).
             var limit = virtualized ? query.MaxManagedChildren : query.MaxNodes;
             var kids = await UiaCall.Run(() => Children(el, ChildReadLimit(limit)), deadline, cancellationToken).ConfigureAwait(false);
@@ -382,6 +382,8 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
                 return ($"Scroll({request.Value})", () => Pattern<IUIAutomationScrollPattern>(e, UIA_PATTERN_ID.UIA_ScrollPatternId).Scroll(amounts.H, amounts.V));
             case ("Scroll", "SetScrollPercent") when double.TryParse(request.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var percent):
                 return ($"SetScrollPercent({percent.ToString(CultureInfo.InvariantCulture)})", () => Pattern<IUIAutomationScrollPattern>(e, UIA_PATTERN_ID.UIA_ScrollPatternId).SetScrollPercent(-1, percent)); // -1 = UIA_ScrollPatternNoScroll
+            case ("VirtualizedItem", "Realize"):
+                return ("Realize", () => Pattern<IUIAutomationVirtualizedItemPattern>(e, UIA_PATTERN_ID.UIA_VirtualizedItemPatternId).Realize());
             case ("ScrollItem", "ScrollIntoView"):
                 return ("ScrollIntoView", () => Pattern<IUIAutomationScrollItemPattern>(e, UIA_PATTERN_ID.UIA_ScrollItemPatternId).ScrollIntoView());
             case ("Transform", "Move") when Readback.TryPair(request.Value, out var mx, out var my):
