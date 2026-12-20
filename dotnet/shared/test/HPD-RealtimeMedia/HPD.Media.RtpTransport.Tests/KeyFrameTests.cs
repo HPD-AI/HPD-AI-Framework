@@ -254,15 +254,20 @@ public sealed class KeyFrameTests
         kit.Process(RepairKit.Media(100));
         for (int i = 0; i < 257; i++)
         {
+            // Each command waits until its FIR is on the wire: a new command issued while the last one is still queued replaces it (a newer
+            // number), so the wire would skip numbers and the test would race the egress loop.
+            int before = Fir(kit).Count;
             Assert.True(kit.Receiver.RequestDecoderRefresh());
+            await SendPathTests.WaitUntilAsync(() => Fir(kit).Count > before);
             kit.Receiver.KeyFrameReceived();
             kit.Time.Advance(TimeSpan.FromMilliseconds(500));
         }
 
-        await SendPathTests.WaitUntilAsync(() => Fir(kit).Count >= 20);
         await RepairKit.SettleAsync(kit.Path);
         List<byte> sequences = [.. Fir(kit).Select(static fir => fir.Bytes[16])];
+        Assert.Equal(257, sequences.Count);
         Assert.Equal(1, sequences[0]);
+        Assert.Equal(1, sequences[256]);
         Assert.All(sequences.Zip(sequences.Skip(1), static (a, b) => (byte)(b - a)), step => Assert.Equal(1, step));
     }
 
