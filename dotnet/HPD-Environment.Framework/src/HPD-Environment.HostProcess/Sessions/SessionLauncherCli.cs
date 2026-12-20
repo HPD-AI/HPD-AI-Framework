@@ -5,9 +5,12 @@ namespace HPD.Environment.HostProcess.Sessions;
 /// <summary>
 /// <c>hpd-session-launcher setup | check | remove</c>, run by the user who owns the agent:
 /// <list type="bullet">
-/// <item><c>setup --account &lt;name&gt; [--grant &lt;program&gt;]... [--password &lt;pw&gt;] [--auto-login] [--yes] [--print] [--no-wait] [--timeout &lt;minutes&gt;]</c>:
+/// <item><c>setup --account &lt;name&gt; [--grant &lt;program&gt;]... [--sign &lt;identity&gt; [--keychain &lt;path&gt;]] [--password &lt;pw&gt;] [--auto-login] [--yes] [--print] [--no-wait] [--timeout &lt;minutes&gt;]</c>:
 /// shows the administrator script (<see cref="SessionAccountSetup.RootScript"/>), runs it with sudo once confirmed,
-/// then guides the one login and the permission approvals, and waits until the account is ready.</item>
+/// then guides the one login and the permission approvals, and waits until the account is ready. With
+/// <c>--sign</c> the launcher and the programs are signed with that identity first (fixed identifiers, hardened
+/// runtime), so their grants survive a later build signed the same way; without it they are installed as they
+/// are, and an ad-hoc signature is reported, since a rebuild then loses the grants.</item>
 /// <item><c>check --account &lt;name&gt; [--grant &lt;installed program&gt;]...</c>: the readiness checks; exit 0 when ready.</item>
 /// <item><c>remove --account &lt;name&gt; [--delete-account] [--yes] [--print]</c>: undoes setup.</item>
 /// </list>
@@ -23,7 +26,7 @@ public static class SessionLauncherCli
     {
         var o = output ?? Console.Out;
         if (!OperatingSystem.IsMacOS()) { o.WriteLine("hpd-session-launcher: agent accounts are macOS only"); return 2; }
-        string? account = null, password = null;
+        string? account = null, password = null, sign = null, keychain = null;
         var grants = new List<string>();
         bool yes = false, print = false, wait = true, autoLogin = false, deleteAccount = false;
         var timeout = TimeSpan.FromMinutes(15);
@@ -35,6 +38,8 @@ public static class SessionLauncherCli
                 case "--account": account = Next(); break;
                 case "--grant": grants.Add(Path.GetFullPath(Next())); break;
                 case "--password": password = Next(); break;
+                case "--sign": sign = Next(); break;
+                case "--keychain": keychain = Next(); break;
                 case "--auto-login": autoLogin = true; break;
                 case "--yes": yes = true; break;
                 case "--print": print = true; break;
@@ -52,7 +57,7 @@ public static class SessionLauncherCli
             {
                 "check" => await CheckAsync(account, grants, o).ConfigureAwait(false),
                 "remove" => await RunRootAsync(SessionAccountSetup.RemoveScript(account, deleteAccount), null, yes, print, o).ConfigureAwait(false),
-                _ => await SetupAsync(account, grants, password, autoLogin, yes, print, wait, timeout, o).ConfigureAwait(false),
+                _ => await SetupAsync(account, grants, password, autoLogin, yes, print, wait, timeout, sign, keychain, o).ConfigureAwait(false),
             };
         }
         catch (ArgumentException e)
@@ -63,7 +68,7 @@ public static class SessionLauncherCli
     }
 
     private static async Task<int> SetupAsync(string account, List<string> grants, string? password, bool autoLogin,
-        bool yes, bool print, bool wait, TimeSpan timeout, TextWriter o)
+        bool yes, bool print, bool wait, TimeSpan timeout, string? sign, string? keychain, TextWriter o)
     {
         var owner = OwnerUid();
         if (owner == 0) { o.WriteLine("hpd-session-launcher: run setup as the user who will own the agent, not as root (it asks for sudo itself)"); return 2; }
@@ -71,7 +76,26 @@ public static class SessionLauncherCli
         var generated = false;
         if (!exists && password is null) { password = SessionAccountSetup.NewPassword(); generated = true; }
         var launcher = System.Environment.ProcessPath ?? throw new InvalidOperationException("cannot tell where this launcher is");
-        var options = new SessionAccountSetupOptions(account, owner, launcher, grants, password, autoLogin);
+        var sources = grants.Prepend(launcher).ToList();
+        if (sign is not null && !print)
+        {
+            // Signed as this user (the identity is in this user's keychain), in copies, before root installs them.
+            var staging = Directory.CreateTempSubdirectory("hpd-setup-");
+            var signed = new List<string>();
+            foreach (var program in sources)
+            {
+                var copy = Path.Combine(staging.FullName, Path.GetFileName(program));
+                File.Copy(program, copy, overwrite: true);
+                var (signedExit, text) = Run("/usr/bin/codesign", SessionAccountSetup.SignArguments(copy, sign, keychain));
+                if (signedExit != 0) { o.WriteLine($"hpd-session-launcher: signing {Path.GetFileName(program)} with {sign} failed: {text.Trim()}"); return 1; }
+                signed.Add(copy);
+            }
+            sources = signed;
+            o.WriteLine($"Signed {string.Join(", ", sources.Select(Path.GetFileName))} with {sign}.");
+        }
+        foreach (var program in sources.Where(IsAdHoc))
+            o.WriteLine($"warning: {Path.GetFileName(program)} is ad-hoc signed: its permission grants will not survive a rebuild (use --sign <identity>).");
+        var options = new SessionAccountSetupOptions(account, owner, sources[0], sources.Skip(1).ToList(), password, autoLogin);
         var script = SessionAccountSetup.RootScript(options);
 
         o.WriteLine(exists
@@ -167,6 +191,24 @@ public static class SessionLauncherCli
         await sudo.WaitForExitAsync().ConfigureAwait(false);
         if (sudo.ExitCode != 0) o.WriteLine($"The script failed (exit {sudo.ExitCode}); running setup again is safe.");
         return sudo.ExitCode;
+    }
+
+    /// <summary>Whether a program is unsigned or ad-hoc signed (its designated requirement is then its own hash).</summary>
+    private static bool IsAdHoc(string program)
+    {
+        var (code, text) = Run("/usr/bin/codesign", ["-dv", program]);
+        return code != 0 || text.Contains("Signature=adhoc", StringComparison.Ordinal);
+    }
+
+    private static (int Code, string Output) Run(string file, IReadOnlyList<string> args)
+    {
+        var start = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in args) start.ArgumentList.Add(a);
+        using var p = Process.Start(start)!;
+        var output = p.StandardOutput.ReadToEndAsync();
+        var error = p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        return (p.ExitCode, output.Result + error);
     }
 
     private static async Task<bool> Until(DateTime until, Func<Task<bool>> done)

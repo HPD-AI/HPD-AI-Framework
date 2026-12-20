@@ -115,6 +115,18 @@ public sealed class SessionAccountSetupTests
     }
 
     [Fact]
+    public void Desktop_programs_are_signed_with_fixed_identifiers_and_the_hardened_runtime()
+    {
+        var developerId = SessionAccountSetup.SignArguments("/b/hpd-computer-helper", "Developer ID Application: HPD (TEAM123456)");
+        Assert.Equal(["--force", "--sign", "Developer ID Application: HPD (TEAM123456)", "--identifier", "dev.hpd.computer-helper",
+            "--options", "runtime", "--timestamp", "/b/hpd-computer-helper"], developerId);
+        var local = SessionAccountSetup.SignArguments("/b/hpd-session-launcher", "Apple Development: me", "/k.keychain");
+        Assert.Contains("dev.hpd.session-launcher", local);
+        Assert.Contains("--timestamp=none", local);
+        Assert.Equal("/k.keychain", local[local.ToList().IndexOf("--keychain") + 1]);
+    }
+
+    [Fact]
     public void A_generated_password_is_long_and_typeable()
     {
         var p = SessionAccountSetup.NewPassword();

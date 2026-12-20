@@ -195,6 +195,16 @@ jobs:
           dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
           dotnet publish ../HPD-Environment.Framework/src/HPD-Environment.SessionLauncher -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/launcher-aot"
           dotnet build "$SMOKE" -c Release
+      - name: Sign the helper and the launcher (a throwaway identity standing in for a Developer ID)
+        run: |
+          id=$(bash ../eng/macos/create-test-identity.sh "$RUNNER_TEMP/hpd-signing.keychain-db" "HPD CI Code Signing" | tail -1)
+          [ -n "$id" ] || { echo "no signing identity"; exit 1; }
+          { echo "SIGN_IDENTITY=$id"; echo "KEYCHAIN=$RUNNER_TEMP/hpd-signing.keychain-db"; } >> "$GITHUB_ENV"
+          bash ../eng/macos/sign-desktop-binaries.sh --identity "$id" --keychain "$RUNNER_TEMP/hpd-signing.keychain-db" \
+            "$RUNNER_TEMP/helper-aot/hpd-computer-helper" "$RUNNER_TEMP/launcher-aot/hpd-session-launcher"
+          # Hardened runtime: the AOT binaries must still run.
+          "$RUNNER_TEMP/helper-aot/hpd-computer-helper" --check-permissions || true
+          "$RUNNER_TEMP/launcher-aot/hpd-session-launcher" check --account nobody-here || true
       - name: Set up an agent account behind the console (hpd-session-launcher setup, check before and after its login)
         run: |
           bash "$SMOKE/second-session/setup.sh" "$RUNNER_TEMP/helper-aot/hpd-computer-helper" "$RUNNER_TEMP/launcher-aot/hpd-session-launcher" \
@@ -204,6 +214,25 @@ jobs:
           "$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --record "$RUNNER_TEMP/ax-dump-host-desktop.json" \
             --host-desktop /usr/local/libexec/hpd/hpd-computer-helper --account hpdagent --fixture "$STAGE/hpd-ax-fixture" \
             --outside /Users/Shared/hpd-shared-probe.txt 2>&1 | tee "$RUNNER_TEMP/smoke.log"
+      - name: A signed update keeps the helper's grants; an ad-hoc one loses them
+        run: |
+          launcher="$RUNNER_TEMP/launcher-aot/hpd-session-launcher" installed=/usr/local/libexec/hpd/hpd-computer-helper
+          before=$(codesign -dv "$installed" 2>&1 | sed -n 's/^CDHash=//p')
+          # A different build: another version string in the binary.
+          dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r osx-arm64 -p:PublishAot=true \
+            -p:InformationalVersion=hpd-update-test -o "$RUNNER_TEMP/helper-update"
+          "$launcher" setup --account hpdagent --grant "$RUNNER_TEMP/helper-update/hpd-computer-helper" \
+            --sign "$SIGN_IDENTITY" --keychain "$KEYCHAIN" --yes --no-wait
+          after=$(codesign -dv "$installed" 2>&1 | sed -n 's/^CDHash=//p')
+          echo "installed helper: $before -> $after"
+          [ -n "$after" ] && [ "$before" != "$after" ] || { echo "FAIL the update did not install a different build"; exit 1; }
+          "$launcher" check --account hpdagent --grant "$installed" || { echo "FAIL the signed update lost its grants"; exit 1; }
+          echo "ok   the signed update kept its grants"
+          # Control: the same path signed ad-hoc no longer meets the requirement the grant is keyed to.
+          sudo codesign --force --sign - --identifier dev.hpd.computer-helper --options runtime "$installed"
+          sudo pkill -x tccd || true; sleep 2
+          if "$launcher" check --account hpdagent --grant "$installed"; then echo "FAIL an ad-hoc build kept the grants"; exit 1; fi
+          echo "ok   an ad-hoc build of the same path lost them (control)"
       - name: Isolation checks and evidence
         if: always()
         run: |

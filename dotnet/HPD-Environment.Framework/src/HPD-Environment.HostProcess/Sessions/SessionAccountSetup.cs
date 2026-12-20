@@ -157,6 +157,27 @@ public static class SessionAccountSetup
         return s.ToString();
     }
 
+    /// <summary>The identifier a desktop program is signed with: fixed, since a permission grant names it.</summary>
+    public static string SigningIdentifier(string program) => Path.GetFileName(program) switch
+    {
+        "hpd-computer-helper" => "dev.hpd.computer-helper",
+        "hpd-session-launcher" => "dev.hpd.session-launcher",
+        var name => "dev.hpd." + name,
+    };
+
+    /// <summary>
+    /// codesign's arguments for a desktop program: its fixed identifier, the hardened runtime, and a secure
+    /// timestamp for a Developer ID identity (the others cannot get one).
+    /// </summary>
+    public static IReadOnlyList<string> SignArguments(string program, string identity, string? keychain = null)
+    {
+        var args = new List<string> { "--force", "--sign", identity, "--identifier", SigningIdentifier(program), "--options", "runtime" };
+        if (keychain is not null) { args.Add("--keychain"); args.Add(keychain); }
+        args.Add(identity.StartsWith("Developer ID Application:", StringComparison.Ordinal) ? "--timestamp" : "--timestamp=none");
+        args.Add(program);
+        return args;
+    }
+
     /// <summary>A generated password for a new account: 24 characters a person can type.</summary>
     public static string NewPassword()
     {

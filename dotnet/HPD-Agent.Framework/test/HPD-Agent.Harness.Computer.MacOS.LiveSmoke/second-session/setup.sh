@@ -7,6 +7,9 @@
 #
 #   setup.sh <helper binary> <launcher binary> <fixture> <sentinel> [<control>]
 #
+# With SIGN_IDENTITY (and KEYCHAIN) set, setup signs the launcher and the helper with it (--sign), and the helper's
+# grant is keyed to that signature, as System Settings keys it; otherwise grants are keyed to the path alone.
+#
 # The readiness check (hpd-session-launcher check) must fail before the agent's login and pass after. The helper
 # and the launcher end up in /usr/local/libexec/hpd; the fixture, sentinel and control in $STAGE.
 set -uo pipefail
@@ -63,7 +66,9 @@ sudo -u "$CONSOLE" sh -c 'echo "hpd probe: shared" > "$1"; chmod 644 "$1"' sh /U
 # ---- the agent account, by the product's setup command: account, Setup Assistant, launcher and helper installed,
 # the launcher's LaunchAgent, every other home closed to it by ACL. Its readiness check then names what is missing.
 say "hpd-session-launcher setup"
-"$LAUNCHER" setup --account "$AGENT" --password "$PASSWORD" --grant "$HELPER" --yes --no-wait || fail "the setup command failed"
+sign=(); [ -z "${SIGN_IDENTITY:-}" ] || sign=(--sign "$SIGN_IDENTITY" ${KEYCHAIN:+--keychain "$KEYCHAIN"})
+"$LAUNCHER" setup --account "$AGENT" --password "$PASSWORD" --grant "$HELPER" "${sign[@]}" --yes --no-wait || fail "the setup command failed"
+codesign -dv "$INSTALLED_HELPER" 2>&1 | grep -E '^(Identifier|Authority|Signature|Runtime)|flags=' | sed 's/^/   installed helper: /' || true
 for home in /Users/*; do ls -led "$home" | sed -n 2p | sed "s|^ *|   $home: |"; done
 say "readiness before the agent's login (must fail)"
 if "$LAUNCHER" check --account "$AGENT" --grant "$INSTALLED_HELPER"; then fail "the account reads as ready before it ever logged in"; fi
@@ -90,7 +95,8 @@ sudo cp "$FIXTURE" "$STAGE/hpd-ax-fixture"; sudo cp "$SENTINEL" "$STAGE/hpd-cons
 [ -z "$CONTROL" ] || sudo cp "$CONTROL" "$STAGE/hpd-post-events"
 sudo chmod -R a+rX "$STAGE"; sudo chmod 1777 "$STAGE/run"
 # What the agent account's owner approves in System Settings, written to the TCC database instead (SIP is off here).
-for bin in "$INSTALLED_HELPER" ${CONTROL:+"$STAGE/hpd-post-events"}; do
+if [ -n "${SIGN_IDENTITY:-}" ]; then "$HERE/grant-signed.sh" "$INSTALLED_HELPER"; else "$HERE/../macos-grant-accessibility.sh" "$INSTALLED_HELPER" | grep -v '^---' || true; fi
+for bin in ${CONTROL:+"$STAGE/hpd-post-events"}; do
   "$HERE/../macos-grant-accessibility.sh" "$bin" | grep -v '^---' || true
 done
 # tccd caches the database: a row written behind its back may or may not be seen (one run had the grant, the next
