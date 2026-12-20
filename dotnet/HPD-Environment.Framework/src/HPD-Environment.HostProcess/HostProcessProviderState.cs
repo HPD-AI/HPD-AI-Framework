@@ -20,4 +20,17 @@ internal sealed class HostProcessProviderState
     }
 
     public ProviderResourceLedger Ledger { get; }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _privateTemp =
+        new(StringComparer.Ordinal);
+
+    /// <summary>The unit's private temporary directory, created on first use (Linux sandbox only).</summary>
+    public string? PrivateTemp(string unitId) =>
+        OperatingSystem.IsLinux() ? _privateTemp.GetOrAdd(unitId, _ => HostProcessPrivateTemp.Create()) : null;
+
+    public void ReleasePrivateTemp(string unitId)
+    {
+        if (_privateTemp.TryRemove(unitId, out var root))
+            HostProcessPrivateTemp.Delete(root);
+    }
 }

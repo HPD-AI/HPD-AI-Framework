@@ -104,6 +104,19 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             },
             cancellationToken).ConfigureAwait(false);
 
+        // The unit's processes share one private /tmp, and only it (see HostProcessPrivateTemp).
+        if (HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } unit &&
+            _state.PrivateTemp(unit.Entry!.Resource.Id.Value) is { } privateTemp)
+        {
+            plan = plan with
+            {
+                Plan = plan.Plan with
+                {
+                    ProviderExtensions = [.. plan.Plan.ProviderExtensions, HostProcessPrivateTemp.Extension(privateTemp)],
+                },
+            };
+        }
+
         PreparedSandboxCommand command = await _sandboxApplicator.ApplyAsync(
             CommandInvocation.From(
                 spec.Command.FileName,

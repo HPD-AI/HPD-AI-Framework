@@ -109,6 +109,7 @@ internal sealed class HostProcessExecutionUnitProvider(
             ExecutionUnit,
             ExecutionUnitSpec,
             ExecutionUnitStatus>(unit);
+        state.ReleasePrivateTemp(unit.Id.Value);
         return ValueTask.CompletedTask;
     }
 

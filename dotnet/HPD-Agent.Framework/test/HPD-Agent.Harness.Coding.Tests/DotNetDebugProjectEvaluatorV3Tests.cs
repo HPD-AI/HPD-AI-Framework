@@ -218,8 +218,10 @@ public sealed class DotNetDebugProjectEvaluatorV3Tests
         if (OperatingSystem.IsWindows())
             return;
 
+        // Not under /tmp: the sandboxed msbuild sees a private /tmp, never the host's, and this project is not a
+        // declared workspace root.
         var root = Path.Combine(
-            Path.GetTempPath(),
+            AppContext.BaseDirectory,
             "hpd-real-msbuild-evaluation-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         await using var module = new HostProcessProviderModule();

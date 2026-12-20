@@ -271,6 +271,13 @@ public sealed class BubblewrapBuilder
         return this;
     }
 
+    /// <summary>Binds a host directory, writable, at another path in the sandbox.</summary>
+    public BubblewrapBuilder WithBind(string source, string destination)
+    {
+        _args.AddRange(["--bind", source, destination]);
+        return this;
+    }
+
     /// <summary>
     /// Sets up a tmpfs at /tmp.
     /// </summary>

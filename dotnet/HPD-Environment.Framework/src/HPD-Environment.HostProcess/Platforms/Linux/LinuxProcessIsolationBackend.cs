@@ -211,15 +211,25 @@ internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
         // 1. Read-only root filesystem
         builder.WithReadOnlyRoot();
 
-        // Mount the disposable temp filesystem before writable workspace binds,
-        // otherwise a workspace beneath /tmp would be shadowed.
-        builder.WithTmpfs("/tmp");
-
-        // 2. Prepare writable paths (user-specified + defaults)
         var effectivePlan = plan ?? _plan;
 
+        // A private /tmp and /var/tmp, mounted before the writable workspace binds so a workspace beneath /tmp is not
+        // shadowed: the unit's own directory, shared by its processes, or a fresh in-memory one for a process outside
+        // any unit. The host's /tmp is never bound in (lessons ledger O51).
+        if (HostProcessPrivateTemp.Read(effectivePlan) is { } privateTemp)
+        {
+            builder.WithBind(HostProcessPrivateTemp.Tmp(privateTemp), "/tmp");
+            builder.WithBind(HostProcessPrivateTemp.VarTmp(privateTemp), "/var/tmp");
+        }
+        else
+        {
+            builder.WithTmpfs("/tmp");
+            builder.WithTmpfs("/var/tmp");
+        }
+
+        // 2. Prepare writable paths (user-specified + defaults; the temp directories are private mounts above)
         var writePaths = effectivePlan.Filesystem.AllowWritePaths()
-            .Concat(SandboxDefaults.DefaultWritePaths)
+            .Concat(SandboxDefaults.DefaultWritePaths.Where(path => path is not ("/tmp" or "/var/tmp" or "/private/tmp")))
             .DefaultIfEmpty(".")
             .Distinct()
             .ToArray();
