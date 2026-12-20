@@ -60,7 +60,7 @@ filesystem or network:
 
 - [HPD Agent sandbox](../../HPD-Agent/Sandbox/README.md)
   for backend-neutral process isolation.
-- the Host Containers Environment provider
+- the Docker Containers Environment provider
   for container-backed execution and workspace projection.
 
 The application must provision only the workspace roots and process

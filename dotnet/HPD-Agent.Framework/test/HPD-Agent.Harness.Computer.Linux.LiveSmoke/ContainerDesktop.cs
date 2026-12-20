@@ -2,12 +2,12 @@ using System.Text;
 using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Computer.Sandbox;
 using HPD.Environment.Contracts;
-using HPD.Environment.HostContainers;
+using HPD.Environment.Containers.Docker;
 
 namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 
 /// <summary>
-/// A desktop in a Host Containers sandbox unit, made the way an agent's workspace would make it: the Agent's sandbox
+/// A desktop in a Docker Containers sandbox unit, made the way an agent's workspace would make it: the Agent's sandbox
 /// middleware, a <see cref="SandboxSessionRequest"/> with <see cref="SandboxDesktop.WithLinuxDesktop"/>, and the GTK
 /// fixture as an application service. Network blocked, read-only root, uid 1000. Nothing touches the host's display.
 /// </summary>
@@ -52,7 +52,7 @@ internal sealed class ContainerDesktop : IAsyncDisposable
                     Source = new ContentSelector
                     {
                         Kind = ContentSelectorKind.ProviderSource,
-                        ProviderSource = new ProviderSourceSelection(HostContainersProviderDescriptor.ProviderId, "desktop-smoke"),
+                        ProviderSource = new ProviderSourceSelection(DockerContainersProviderDescriptor.ProviderId, "desktop-smoke"),
                     },
                 },
             ],
@@ -64,7 +64,7 @@ internal sealed class ContainerDesktop : IAsyncDisposable
             ]));
 
         var middleware = new EnvironmentSandboxMiddleware(
-            new HostContainersProviderModule(new HostContainersProviderOptions
+            new DockerContainersProviderModule(new DockerContainersProviderOptions
             {
                 EngineSocketPath = System.Environment.GetEnvironmentVariable("HPD_CONTAINER_ENGINE_SOCKET") ?? "/var/run/docker.sock",
                 WorkloadStateRoot = state,

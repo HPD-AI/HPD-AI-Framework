@@ -7,14 +7,14 @@
     <Project Path="src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Contracts/HPD-Environment.Virtualization.Contracts.csproj" />
     <Project Path="src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.GuestAgent/HPD-Environment.Virtualization.GuestAgent.csproj" />
     <Project Path="src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Apple/HPD-Environment.Virtualization.Apple.csproj" />
-    <Project Path="src/HPD-Environment.HostContainers/HPD-Environment.HostContainers.csproj" />
+    <Project Path="src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/HPD-Environment.Containers.Docker.csproj" />
   </Folder>
   <Folder Name="/test/">
     <Project Path="test/HPD-Environment.Contracts.Tests/HPD-Environment.Contracts.Tests.csproj" />
     <Project Path="test/HPD-Environment.Runtime.Tests/HPD-Environment.Runtime.Tests.csproj" />
     <Project Path="test/HPD-Environment.HostProcess.Tests/HPD-Environment.HostProcess.Tests.csproj" />
     <Project Path="test/HPD-Environment.Virtualization.Apple.Tests/HPD-Environment.Virtualization.Apple.Tests.csproj" />
-    <Project Path="test/HPD-Environment.HostContainers.Tests/HPD-Environment.HostContainers.Tests.csproj" />
+    <Project Path="test/HPD-Environment.Containers.Docker.Tests/HPD-Environment.Containers.Docker.Tests.csproj" />
     <Project Path="test/HPD-Environment.NativeAotSmoke/HPD-Environment.NativeAotSmoke.csproj" />
   </Folder>
 </Solution>

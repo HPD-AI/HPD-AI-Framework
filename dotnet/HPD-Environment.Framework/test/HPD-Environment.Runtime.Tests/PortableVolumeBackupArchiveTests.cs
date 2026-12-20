@@ -233,7 +233,7 @@ public sealed class PortableVolumeBackupArchiveTests
                     CompatibilityDomain = "penpot-v1",
                     LogicalVolumeId = "data",
                     VolumeGeneration = 3,
-                    ProviderId = "hpd.execution.host-containers",
+                    ProviderId = "hpd.execution.docker-containers",
                     Consistency = VolumeBackupConsistency.Stopped,
                     CreatedAt = DateTimeOffset.UtcNow,
                     LogicalBytes = 0,

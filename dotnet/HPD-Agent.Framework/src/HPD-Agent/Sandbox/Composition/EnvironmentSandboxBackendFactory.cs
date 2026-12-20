@@ -44,7 +44,7 @@ public sealed record EnvironmentSandboxBackendDefinition
 
 /// <summary>
 /// Composes one Environment-backed sandbox session. The same lifecycle is used
-/// for Host Process, Host Containers, and Virtual Machine providers.
+/// for Host Process, Docker Containers, and Virtual Machine providers.
 /// </summary>
 public sealed class EnvironmentSandboxBackendFactory
     : ISandboxBackendFactory, IAsyncDisposable

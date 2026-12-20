@@ -1,6 +1,6 @@
 using HPD.Environment.Virtualization.Apple;
 using HPD.Environment.Contracts;
-using HPD.Environment.HostContainers;
+using HPD.Environment.Containers.Docker;
 using HPD.Environment.Runtime;
 
 var options = new AppleVirtualizationProviderOptions
@@ -15,8 +15,8 @@ var options = new AppleVirtualizationProviderOptions
 
 var registry = new EnvironmentProviderRegistry();
 registry.RegisterModule(new AppleVirtualizationProviderModule(options));
-registry.RegisterModule(new HostContainersProviderModule(
-    new HostContainersProviderOptions
+registry.RegisterModule(new DockerContainersProviderModule(
+    new DockerContainersProviderOptions
     {
         EnableWellKnownSocketDiscovery = false,
     }));
@@ -26,17 +26,17 @@ ProviderDescriptor? appleDescriptor =
 ProviderCapabilityReport appleCapabilities =
     await registry.GetCapabilitiesAsync(AppleVirtualizationProviderDescriptor.ProviderId);
 ProviderDescriptor? localDescriptor =
-    await registry.GetAsync(HostContainersProviderDescriptor.ProviderId);
+    await registry.GetAsync(DockerContainersProviderDescriptor.ProviderId);
 ProviderCapabilityReport localCapabilities =
-    await registry.GetCapabilitiesAsync(HostContainersProviderDescriptor.ProviderId);
+    await registry.GetCapabilitiesAsync(DockerContainersProviderDescriptor.ProviderId);
 
 bool valid =
     appleDescriptor is not null &&
     appleDescriptor.Id.Equals(AppleVirtualizationProviderDescriptor.ProviderId) &&
     appleCapabilities.ProviderId.Equals(AppleVirtualizationProviderDescriptor.ProviderId) &&
     localDescriptor is not null &&
-    localDescriptor.Id.Equals(HostContainersProviderDescriptor.ProviderId) &&
-    localCapabilities.ProviderId.Equals(HostContainersProviderDescriptor.ProviderId) &&
+    localDescriptor.Id.Equals(DockerContainersProviderDescriptor.ProviderId) &&
+    localCapabilities.ProviderId.Equals(DockerContainersProviderDescriptor.ProviderId) &&
     registry.RuntimeHostProviders.Count == 2 &&
     registry.ExecutionUnitProviders.Count == 2 &&
     registry.ProcessProviders.Count == 2 &&

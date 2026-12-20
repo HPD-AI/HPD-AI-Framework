@@ -17,13 +17,13 @@ on:
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/Sandbox*.cs"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/StandardSandboxEnvironmentCapabilities.cs"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Runtime/SandboxServiceSupervisor.cs"
-      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostContainers/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/**"
-      - "dotnet/HPD-Environment.Framework/test/HPD-Environment.HostContainers.Tests/**"
+      - "dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests/**"
       - "dotnet/HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests/**"
       - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostProcess.Tests/**"
       - "dotnet/HPD-Agent.Framework/src/HPD-Agent/Sandbox/**"
-      - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostContainers.Tests/**"
+      - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Sandbox.Docker.Tests/**"
 
 permissions:
   contents: read
@@ -54,16 +54,16 @@ jobs:
           # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; bubblewrap needs them.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Provider tests (fake engine)
-        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostContainers.Tests -f net11.0
+        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests -f net11.0
       - name: Host Process provider, its OS sandbox and the service supervisor (real host processes)
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
       - name: Services on Host Process through the Agent sandbox middleware
         run: dotnet test HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostProcess.Tests -f net11.0
       - name: End to end through the Agent sandbox middleware (real engine)
-        run: dotnet test HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostContainers.Tests -f net11.0
+        run: dotnet test HPD-Agent.Framework/test/HPD-Agent.Sandbox.Docker.Tests -f net11.0
       - name: No unit left behind
         if: always()
-        run: test -z "$(docker ps -aq --filter label=io.hpd.provider=hpd.execution.host-containers)"
+        run: test -z "$(docker ps -aq --filter label=io.hpd.provider=hpd.execution.docker-containers)"
 
   macos-host-process:
     name: Host Process sandbox (macOS, Seatbelt)

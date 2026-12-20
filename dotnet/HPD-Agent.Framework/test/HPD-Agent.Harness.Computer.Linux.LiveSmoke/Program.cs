@@ -35,7 +35,7 @@ for (var i = 0; i < args.Length; i++)
     }
 if (container is not null)
 {
-    // Through HPD Environment, all the way: a Host Containers unit built from the desktop image, the display, buses,
+    // Through HPD Environment, all the way: a Docker Containers unit built from the desktop image, the display, buses,
     // window manager and fixture as its services, and the helper as a sidecar started through the session's process
     // binding. The host needs a container engine and nothing else.
     await using var unit = await ContainerDesktop.StartAsync(container, windowManager, line => Console.Error.Write(line));

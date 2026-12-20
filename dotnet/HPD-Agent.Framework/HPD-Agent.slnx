@@ -196,7 +196,7 @@
     <Project Path="../HPD-Environment.Framework/test/HPD-Environment.Virtualization.Apple.Tests/HPD-Environment.Virtualization.Apple.Tests.csproj" />
     <Project Path="test/HPD-Agent.Sandbox.Tests/HPD-Agent.Sandbox.Tests.csproj" />
     <Project Path="test/HPD-Agent.Sandbox.HostProcess.Tests/HPD-Agent.Sandbox.HostProcess.Tests.csproj" />
-    <Project Path="test/HPD-Agent.Sandbox.HostContainers.Tests/HPD-Agent.Sandbox.HostContainers.Tests.csproj" />
+    <Project Path="test/HPD-Agent.Sandbox.Docker.Tests/HPD-Agent.Sandbox.Docker.Tests.csproj" />
     <Project Path="test/HPD-Agent.Sandbox.VirtualMachine.Tests/HPD-Agent.Sandbox.VirtualMachine.Tests.csproj" />
     <Project Path="test/HPD-Agent.Harness.Coding.Tests/HPD-Agent.Harness.Coding.Tests.csproj" />
     <Project Path="test/HPD-Agent.Harness.Computer.Tests/HPD-Agent.Harness.Computer.Tests.csproj" />

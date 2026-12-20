@@ -1,5 +1,5 @@
 # A headless accessible Linux desktop for the computer harness, run as an HPD Environment
-# sandbox unit (Host Containers). Nothing here starts on its own: the unit's services run
+# sandbox unit (Docker Containers). Nothing here starts on its own: the unit's services run
 # `hpd-desktop <part>` and gate on `hpd-desktop ready <part>` (see SandboxDesktop.cs), and the
 # harness starts hpd-computer-helper as a sidecar and speaks to it over stdin/stdout.
 #
