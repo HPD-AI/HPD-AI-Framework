@@ -133,13 +133,19 @@ public class RemoteTests
         o.Effect.Should().Be(ActionEffect.Unverifiable);
     }
 
+    // The field an input is meant for travels with it, so the helper can post to it where nothing holds focus.
+    private static readonly ElementIdentity FieldIdentity = new(new WindowId("uia|42|1a2b"), "42.7",
+        new Dictionary<string, string> { ["index_path"] = "0/3", ["native_window"] = "1a2c" });
+
     [Fact]
     public void Every_input_request_round_trips()
     {
         InputRequest[] all =
         [
             new KeyChordInput([Modifier.Ctrl, Modifier.Shift], Key.A),
+            new KeyChordInput([], Key.Backspace) { Field = FieldIdentity },
             new TextInput("é✓\n"),
+            new TextInput("typed") { Field = FieldIdentity },
             new ClickInput(new ScreenPoint(1.5, 2, "cap-1"), PointerButton.Right, 2, [Modifier.Alt]),
             new ScrollInput(new ScreenPoint(3, 4, "cap-2"), -1, 5),
             new DragInput([new ScreenPoint(0, 0, "cap-3"), new ScreenPoint(9, 9, "cap-3")], PointerButton.Left, TimeSpan.FromMilliseconds(250)),

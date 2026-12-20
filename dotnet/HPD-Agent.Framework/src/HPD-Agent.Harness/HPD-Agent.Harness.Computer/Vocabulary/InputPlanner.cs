@@ -138,7 +138,7 @@ public static class TextTyping
         ArgumentNullException.ThrowIfNull(accessibility);
         ArgumentException.ThrowIfNullOrEmpty(text);
         var before = (await accessibility.ReadPropertiesAsync(field, [Property.Value], deadline, ct).ConfigureAwait(false))[Property.Value];
-        var sent = await input.SendAsync(new TextInput(text), window, allowed, deadline, ct).ConfigureAwait(false);
+        var sent = await input.SendAsync(new TextInput(text) { Field = field.Identity }, window, allowed, deadline, ct).ConfigureAwait(false);
         if (sent.Delivery == Delivery.NotDelivered) return sent;
         if (before.IsAbsent && before.Reason == "secure: never read")
             return sent with { Effect = ActionEffect.Unverifiable, Hint = "Secure field: the value is never read back." };

@@ -118,6 +118,8 @@ internal sealed class WireOut
     public WireOut Identity(ElementIdentity i) =>
         Window(i.Window).Str(i.NativeId).List(i.Fields.ToArray(), (o, kv) => o.Str(kv.Key).Str(kv.Value));
 
+    public WireOut NIdentity(ElementIdentity? i) { Bool(i is not null); if (i is not null) Identity(i); return this; }
+
     public WireOut Outcome(Outcome o)
     {
         Int((int)o.Delivery).Int((int)o.Effect).Str(o.Route).List(o.Evidence, (w, e) => w.Str(e.Kind).Str(e.Detail));
@@ -149,8 +151,8 @@ internal sealed class WireOut
     {
         switch (r)
         {
-            case KeyChordInput k: Byte(1).List(k.Modifiers, (o, m) => o.Int((int)m)).Int((int)k.Key); break;
-            case TextInput t: Byte(2).Str(t.Text); break;
+            case KeyChordInput k: Byte(1).List(k.Modifiers, (o, m) => o.Int((int)m)).Int((int)k.Key).NIdentity(k.Field); break;
+            case TextInput t: Byte(2).Str(t.Text).NIdentity(t.Field); break;
             case ClickInput c: Byte(3).Point(c.Point).Int((int)c.Button).Int(c.Count).List(c.Modifiers ?? [], (o, m) => o.Int((int)m)); break;
             case ScrollInput s: Byte(4).Point(s.Point).Int(s.NotchesX).Int(s.NotchesY); break;
             case DragInput d:
@@ -200,6 +202,8 @@ internal sealed class WireIn(byte[] data)
     public WindowId Window() => new(Str());
     public WindowId? NWindow() => Bool() ? Window() : null;
 
+    public ElementIdentity? NIdentity() => Bool() ? Identity() : null;
+
     public ElementIdentity Identity() =>
         new(Window(), Str(), List(r => (r.Str(), r.Str())).ToDictionary(kv => kv.Item1, kv => kv.Item2, StringComparer.Ordinal));
 
@@ -240,8 +244,8 @@ internal sealed class WireIn(byte[] data)
 
     public InputRequest Input() => Byte() switch
     {
-        1 => new KeyChordInput(List(r => (Modifier)r.Int()), (Key)Int()),
-        2 => new TextInput(Str()),
+        1 => new KeyChordInput(List(r => (Modifier)r.Int()), (Key)Int()) { Field = NIdentity() },
+        2 => new TextInput(Str()) { Field = NIdentity() },
         3 => new ClickInput(Point(), (PointerButton)Int(), Int(), List(r => (Modifier)r.Int())),
         4 => new ScrollInput(Point(), Int(), Int()),
         5 => DragOf(this),

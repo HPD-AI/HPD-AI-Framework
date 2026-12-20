@@ -49,7 +49,7 @@ public sealed class Win32InputBackend : IInputBackend
         {
             return await InputPlanner.RunAsync(Platform, kind, allowed, AvailableRoutes, async r => r.Id switch
             {
-                "win_wm_char_edit" => request is TextInput t ? WmChar(hwnd, t.Text, r.Id, deadline) : InputPlanner.Skip("text only"),
+                "win_wm_char_edit" => request is TextInput t ? WmChar(hwnd, t.Text, t.Field, r.Id, deadline) : InputPlanner.Skip("text only"),
                 "win_postmessage" => await PostAsync(hwnd, request, r.Id, cancellationToken).ConfigureAwait(false),
                 _ => await GlobalAsync(request, hwnd, r.Id, allowed, deadline, cancellationToken).ConfigureAwait(false),
             }).ConfigureAwait(false);
@@ -84,20 +84,32 @@ public sealed class Win32InputBackend : IInputBackend
         return new string(buf, 0, Math.Max(0, n));
     }
 
-    /// <summary>The control holding keyboard focus in the target window's thread (even while the window is in the background).</summary>
-    private static unsafe HWND FocusOf(nint hwnd)
+    /// <summary>
+    /// The control that takes the keys: the one holding keyboard focus in the target window's thread (even while the
+    /// window is in the background), else the field the caller named, if it is a control of the same window. On a
+    /// desktop that is never shown nothing holds focus, and focus cannot be set there, so the field is the only target.
+    /// </summary>
+    private static unsafe HWND FocusOf(nint hwnd, ElementIdentity? field)
     {
+        var root = PInvoke.GetAncestor(new HWND(hwnd), GET_ANCESTOR_FLAGS.GA_ROOT);
         var thread = PInvoke.GetWindowThreadProcessId(new HWND(hwnd), null);
         var info = new GUITHREADINFO { cbSize = (uint)sizeof(GUITHREADINFO) };
-        if (!PInvoke.GetGUIThreadInfo(thread, ref info) || info.hwndFocus.IsNull) return HWND.Null;
-        return PInvoke.GetAncestor(info.hwndFocus, GET_ANCESTOR_FLAGS.GA_ROOT) == PInvoke.GetAncestor(new HWND(hwnd), GET_ANCESTOR_FLAGS.GA_ROOT) ? info.hwndFocus : HWND.Null;
+        if (PInvoke.GetGUIThreadInfo(thread, ref info) && !info.hwndFocus.IsNull &&
+            PInvoke.GetAncestor(info.hwndFocus, GET_ANCESTOR_FLAGS.GA_ROOT) == root)
+            return info.hwndFocus;
+        if (field?.Fields.TryGetValue("native_window", out var hex) == true &&
+            long.TryParse(hex, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var value) &&
+            new HWND((nint)value) is var control && PInvoke.IsWindow(control) &&
+            PInvoke.GetAncestor(control, GET_ANCESTOR_FLAGS.GA_ROOT) == root)
+            return control;
+        return HWND.Null;
     }
 
     /// <summary>Text into a native Edit/RichEdit control as WM_CHAR, one UTF-16 unit each (spec win_wm_char_edit; HCU).</summary>
-    private static unsafe Outcome WmChar(nint hwnd, string text, string route, Deadline deadline)
+    private static unsafe Outcome WmChar(nint hwnd, string text, ElementIdentity? field, string route, Deadline deadline)
     {
-        var focus = FocusOf(hwnd);
-        if (focus.IsNull) return InputPlanner.Skip("no focused control in the target window");
+        var focus = FocusOf(hwnd, field);
+        if (focus.IsNull) return InputPlanner.Skip("no focused control in the target window, and no field named");
         var cls = ClassOf(focus);
         if (!cls.Contains("EDIT", StringComparison.OrdinalIgnoreCase)) return InputPlanner.Skip($"the focused control ({cls}) is not a native edit control");
         var sent = 0;
@@ -129,8 +141,8 @@ public sealed class Win32InputBackend : IInputBackend
             {
                 if (k.Modifiers.Count > 0) return InputPlanner.Skip("posted messages cannot carry modifier state");
                 if (NativeKeyCodes.WindowsVirtualKey(k.Key) is not { } vk) return Outcome.Refused(RefusalCode.UnsupportedKey, route);
-                var focus = FocusOf(hwnd);
-                if (focus.IsNull) return InputPlanner.Skip("no focused control in the target window");
+                var focus = FocusOf(hwnd, k.Field);
+                if (focus.IsNull) return InputPlanner.Skip("no focused control in the target window, and no field named");
                 var scan = PInvoke.MapVirtualKey(vk, MAP_VIRTUAL_KEY_TYPE.MAPVK_VK_TO_VSC);
                 var ext = NativeKeyCodes.WindowsExtended(k.Key) ? 1u << 24 : 0;
                 PInvoke.PostMessage(focus, PInvoke.WM_KEYDOWN, vk, (nint)(1 | (scan << 16) | ext));

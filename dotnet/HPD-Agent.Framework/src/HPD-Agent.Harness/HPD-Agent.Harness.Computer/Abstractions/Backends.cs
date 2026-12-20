@@ -180,9 +180,20 @@ public sealed record ScreenPoint(double X, double Y, string CaptureId);
 /// <summary>One physical input request. The backend picks a route from the generated ladders.</summary>
 public abstract record InputRequest;
 
-public sealed record KeyChordInput(IReadOnlyList<Modifier> Modifiers, Key Key) : InputRequest;
+public sealed record KeyChordInput(IReadOnlyList<Modifier> Modifiers, Key Key) : InputRequest
+{
+    /// <summary>
+    /// The element the keys are meant for, when the caller knows it. A route that delivers to the focused control can
+    /// fall back to it where nothing holds keyboard focus (a desktop that is never shown).
+    /// </summary>
+    public ElementIdentity? Field { get; init; }
+}
 
-public sealed record TextInput(string Text) : InputRequest;
+public sealed record TextInput(string Text) : InputRequest
+{
+    /// <summary>The field the text is meant for, when the caller knows it (see <see cref="KeyChordInput.Field"/>).</summary>
+    public ElementIdentity? Field { get; init; }
+}
 
 public sealed record ClickInput(ScreenPoint Point, PointerButton Button = PointerButton.Left, int Count = 1, IReadOnlyList<Modifier>? Modifiers = null) : InputRequest;
 

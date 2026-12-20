@@ -185,6 +185,9 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         if (f.ParentRole is { } pr) fields["parent_role"] = RoleInfo.Token(pr);
         if (f.Name is { IsKnown: true, Value.Length: > 0 } n) fields["name"] = n.Value!;
         if (f.AutomationId is { IsKnown: true, Value.Length: > 0 } a) fields["automation_id"] = a.Value!;
+        // The control's own window, for input routes that post to it (not used to match the element again).
+        if (f.Number("NativeWindowHandle") is { IsKnown: true } h && h.Value != 0)
+            fields["native_window"] = ((long)h.Value).ToString("x", System.Globalization.CultureInfo.InvariantCulture);
         return new ElementIdentity(window, f.RuntimeId.IsKnown ? f.RuntimeId.Value! : "", fields);
     }
 

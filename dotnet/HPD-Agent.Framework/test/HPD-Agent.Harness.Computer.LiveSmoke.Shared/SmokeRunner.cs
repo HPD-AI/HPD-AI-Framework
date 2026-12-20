@@ -243,7 +243,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
                         case InputCheck.Key:
                         {
                             var before = (await backend.ReadPropertiesAsync(entryLive.Value!, [Property.Value], d))[Property.Value];
-                            o = await input.SendAsync(Chord(i.Arg), window.Id, headed, d);
+                            o = await input.SendAsync(Chord(i.Arg) with { Field = entryLive.Value!.Identity }, window.Id, headed, d);
                             await Task.Delay(300);
                             var after = (await backend.ReadPropertiesAsync(entryLive.Value!, [Property.Value], d))[Property.Value];
                             got = o.Delivery == Delivery.NotDelivered ? Token(o)
@@ -251,7 +251,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
                             break;
                         }
                         default:
-                            o = await input.SendAsync(Chord(i.Arg), window.Id, headed, d);
+                            o = await input.SendAsync(Chord(i.Arg) with { Field = entryLive.Value!.Identity }, window.Id, headed, d);
                             got = Token(o);
                             break;
                     }
