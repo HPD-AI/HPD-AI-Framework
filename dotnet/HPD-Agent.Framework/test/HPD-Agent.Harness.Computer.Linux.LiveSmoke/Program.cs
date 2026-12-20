@@ -6,6 +6,7 @@ using HPD.Agent.ToolHarness.Computer.LiveSmoke;
 // Linux live smoke: the GTK 3 fixture through the AT-SPI backend, checked against FixtureSpec
 // (HPD-Agent.Harness.Computer.LiveSmoke.Shared). Run it through run-live.sh.
 //   hpd-computer-linux-smoke --fixture <gtk_fixture.py> [--python python3] [--record dump.json]
+//   hpd-computer-linux-smoke --container <image>   (the desktop, fixture and helper all in a sandbox unit)
 if (args is ["--wayland-globals"])
 {
     using var w = HPD.Agent.ToolHarness.Computer.Linux.Wayland.WaylandClient.Connect();
@@ -17,6 +18,8 @@ string? fixture = null, record = null, python = "python3";
 var wayland = false;
 string? remote = null;
 string? sandbox = null;
+string? container = null;
+var windowManager = true;
 for (var i = 0; i < args.Length; i++)
     switch (args[i])
     {
@@ -26,8 +29,23 @@ for (var i = 0; i < args.Length; i++)
         case "--wayland": wayland = true; break;
         case "--remote": remote = args[++i]; break;
         case "--sandbox": sandbox = args[++i]; break;
+        case "--container": container = args[++i]; break;
+        case "--no-window-manager": windowManager = false; break;
         default: Console.Error.WriteLine($"unknown argument {args[i]}"); return 2;
     }
+if (container is not null)
+{
+    // Through HPD Environment, all the way: a Host Containers unit built from the desktop image, the display, buses,
+    // window manager and fixture as its services, and the helper as a sidecar started through the session's process
+    // binding. The host needs a container engine and nothing else.
+    await using var unit = await ContainerDesktop.StartAsync(container, windowManager, line => Console.Error.Write(line));
+    await using var desktop = await HPD.Agent.ToolHarness.Computer.Sandbox.SandboxComputer.StartAsync(unit.Session.Execution,
+        new HPD.Agent.ToolHarness.Computer.Sandbox.SandboxComputerOptions(HPD.Agent.ToolHarness.Computer.Sandbox.SandboxDesktop.HelperPath, Diagnostics: line => Console.Error.Write(line)),
+        Deadline.After(TimeSpan.FromSeconds(20)));
+    Console.WriteLine($"  (container unit: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}], fixture pid {unit.FixtureProcessId})");
+    if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
+    return await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, unit.FixtureProcessId, desktop.Input, desktop.Capture).RunAsync(record);
+}
 if (fixture is null) { Console.Error.WriteLine("--fixture is required"); return 2; }
 
 using var app = Process.Start(new ProcessStartInfo(python, [fixture]) { UseShellExecute = false })!;
@@ -44,8 +62,8 @@ try
         Console.WriteLine($"  (sandbox unit: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}])");
         if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
         return wayland
-            ? await new WaylandSmoke(desktop.Accessibility, app, desktop.Input, desktop.Capture).RunAsync()
-            : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app, desktop.Input, desktop.Capture).RunAsync(record);
+            ? await new WaylandSmoke(desktop.Accessibility, app.Id, desktop.Input, desktop.Capture).RunAsync()
+            : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app.Id, desktop.Input, desktop.Capture).RunAsync(record);
     }
     if (remote is not null)
     {
@@ -55,19 +73,19 @@ try
         Console.WriteLine($"  (remote: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}])");
         if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
         return wayland
-            ? await new WaylandSmoke(desktop.Accessibility, app, desktop.Input, desktop.Capture).RunAsync()
-            : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app, desktop.Input, desktop.Capture).RunAsync(record);
+            ? await new WaylandSmoke(desktop.Accessibility, app.Id, desktop.Input, desktop.Capture).RunAsync()
+            : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app.Id, desktop.Input, desktop.Capture).RunAsync(record);
     }
     await using var backend = await AtspiBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
     if (wayland)
     {
         await using var wcapture = WaylandCaptureBackend.TryOpen();
         await using var winput = WaylandInputBackend.TryOpen(wcapture?.Ledger);
-        return await new WaylandSmoke(backend, app, winput, wcapture).RunAsync();
+        return await new WaylandSmoke(backend, app.Id, winput, wcapture).RunAsync();
     }
     await using var capture = X11CaptureBackend.TryOpen();
     await using var input = X11InputBackend.TryOpen(capture?.Ledger);
-    return await new SmokeRunner(SmokeOs.Linux, backend, app, input, capture).RunAsync(record);
+    return await new SmokeRunner(SmokeOs.Linux, backend, app.Id, input, capture).RunAsync(record);
 }
 finally
 {

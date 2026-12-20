@@ -20,6 +20,7 @@
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Remote/HPD-Agent.Harness.Computer.Remote.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Sandbox/HPD-Agent.Harness.Computer.Sandbox.csproj" />
     <ProjectReference Include="../../../HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj" />
+    <ProjectReference Include="../../../HPD-Environment.Framework/src/HPD-Environment.HostContainers/HPD-Environment.HostContainers.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="fixtures/**" CopyToOutputDirectory="PreserveNewest" />

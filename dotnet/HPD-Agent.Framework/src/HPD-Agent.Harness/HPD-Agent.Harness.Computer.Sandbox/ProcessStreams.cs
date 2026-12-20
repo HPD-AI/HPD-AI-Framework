@@ -104,9 +104,11 @@ internal sealed class ProcessStdout : Stream
         finally { _chunks.Writer.TryComplete(); }
     }
 
+    private int _disposed;
+
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && Interlocked.Exchange(ref _disposed, 1) == 0)
         {
             _stop.Cancel();
             _chunks.Writer.TryComplete();

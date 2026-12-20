@@ -1,0 +1,57 @@
+#!/bin/sh
+# One headless accessible desktop part per call, for sandbox-unit services:
+#   hpd-desktop <part>          run the part in the foreground (a service's command)
+#   hpd-desktop ready <part>    exit 0 once the part answers (its readiness command)
+# Parts: display (Xvfb), session-bus (D-Bus), a11y-bus (AT-SPI bus launcher),
+#        a11y-registry (AT-SPI registry), window-manager (Openbox).
+# The environment (DISPLAY, DBUS_SESSION_BUS_ADDRESS, XDG_RUNTIME_DIR, HOME) comes from the image.
+set -eu
+
+# Readiness must never start what it checks: both buses activate names on demand, and a probe that called a method
+# on org.a11y.Bus or the registry would launch a second copy that races the supervised one. NameHasOwner does not.
+owned() { # owned <bus option> <name>
+  dbus-send "$1" --dest=org.freedesktop.DBus --print-reply=literal /org/freedesktop/DBus \
+    org.freedesktop.DBus.NameHasOwner "string:$2" 2>/dev/null | grep -q true
+}
+
+a11y_address() {
+  dbus-send --session --dest=org.a11y.Bus --print-reply=literal /org/a11y/bus org.a11y.Bus.GetAddress | tr -d ' '
+}
+
+run() {
+  case "$1" in
+    display)
+      mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+      exec Xvfb "$DISPLAY" -screen 0 "${HPD_SCREEN:-1280x1024x24}" -nolisten tcp -nolisten local ;;
+    session-bus)
+      mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+      exec dbus-daemon --session --nofork --nopidfile --address="$DBUS_SESSION_BUS_ADDRESS" ;;
+    a11y-bus)
+      exec /usr/libexec/at-spi-bus-launcher --launch-immediately ;;
+    a11y-registry)
+      exec /usr/libexec/at-spi2-registryd ;;
+    window-manager)
+      exec openbox --sm-disable ;;
+    *) echo "hpd-desktop: unknown part '$1'" >&2; exit 2 ;;
+  esac
+}
+
+ready() {
+  case "$1" in
+    display) test -S "/tmp/.X11-unix/X${DISPLAY#:}" && xdpyinfo >/dev/null 2>&1 ;;
+    session-bus) dbus-send --session --dest=org.freedesktop.DBus --print-reply / org.freedesktop.DBus.GetId >/dev/null 2>&1 ;;
+    a11y-bus) owned --session org.a11y.Bus ;;
+    a11y-registry)
+      owned --session org.a11y.Bus || exit 1
+      address=$(a11y_address 2>/dev/null) || exit 1
+      owned --bus="$address" org.a11y.atspi.Registry ;;
+    window-manager) xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id' ;;
+    *) echo "hpd-desktop: unknown part '$1'" >&2; exit 2 ;;
+  esac
+}
+
+case "${1:-}" in
+  ready) ready "${2:?part}" ;;
+  "") echo "usage: hpd-desktop <part> | hpd-desktop ready <part>" >&2; exit 2 ;;
+  *) run "$1" ;;
+esac

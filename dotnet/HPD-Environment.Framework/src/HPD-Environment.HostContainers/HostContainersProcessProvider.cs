@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Threading.Channels;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
 
@@ -767,6 +768,9 @@ internal sealed class HostContainersProcessOperation :
     private readonly Action<ProcessInvocationStatus> _statusChanged;
     private readonly object _outputGate = new();
     private readonly List<ProcessOutputChunk> _chunks = [];
+    // Live readers: a stdio protocol (a language server, the computer helper) reads while the process runs.
+    private readonly List<ChannelWriter<ProcessOutputChunk>> _readers = [];
+    private bool _outputEnded;
     private readonly MemoryStream _stdout = new();
     private readonly MemoryStream _stderr = new();
     private readonly TaskCompletionSource<ProcessInvocationResult>
@@ -1059,18 +1063,43 @@ internal sealed class HostContainersProcessOperation :
         await _completion.Task.WaitAsync(cancellationToken)
             .ConfigureAwait(false);
 
+    /// <summary>
+    /// Replays the retained output, then follows new output as it arrives, until the process's output ends.
+    /// </summary>
     public async IAsyncEnumerable<ProcessOutputChunk> ReadOutputAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        await _completion.Task.WaitAsync(cancellationToken)
-            .ConfigureAwait(false);
-        ProcessOutputChunk[] chunks;
+        var channel = Channel.CreateUnbounded<ProcessOutputChunk>(
+            new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
         lock (_outputGate)
-            chunks = _chunks.ToArray();
-        foreach (ProcessOutputChunk chunk in chunks)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            yield return chunk;
+            foreach (ProcessOutputChunk chunk in _chunks)
+                channel.Writer.TryWrite(chunk);
+            if (_outputEnded)
+                channel.Writer.TryComplete();
+            else
+                _readers.Add(channel.Writer);
+        }
+        try
+        {
+            await foreach (ProcessOutputChunk chunk in channel.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+                yield return chunk;
+        }
+        finally
+        {
+            lock (_outputGate)
+                _readers.Remove(channel.Writer);
+        }
+    }
+
+    private void EndOutput()
+    {
+        lock (_outputGate)
+        {
+            _outputEnded = true;
+            foreach (ChannelWriter<ProcessOutputChunk> reader in _readers)
+                reader.TryComplete();
+            _readers.Clear();
         }
     }
 
@@ -1157,6 +1186,8 @@ internal sealed class HostContainersProcessOperation :
                 {
                     if (_chunks.Count < 1024)
                         _chunks.Add(chunk);
+                    foreach (ChannelWriter<ProcessOutputChunk> reader in _readers)
+                        reader.TryWrite(chunk);
                 }
                 if (_sink is not null)
                     await _sink.OnOutputAsync(chunk)
@@ -1196,6 +1227,7 @@ internal sealed class HostContainersProcessOperation :
         {
             completion = ProcessCompletionKind.Faulted;
         }
+        EndOutput();
         DateTimeOffset exitedAt = DateTimeOffset.UtcNow;
         int? exitCode = process.HasExited ? process.ExitCode : null;
         ProcessInvocationResult result = Result(

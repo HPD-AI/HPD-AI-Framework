@@ -256,6 +256,67 @@ public sealed class HostContainersSandboxUnitAcceptanceTests
         }
     }
 
+    [SkippableFact]
+    [Trait("Category", "RealAdapter")]
+    public async Task Output_streams_while_the_process_runs_so_a_stdio_protocol_works()
+    {
+        var (image, socket) = RequireEngine();
+        string root = Path.Combine(Path.GetTempPath(), "hpd-unit-acceptance-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            await using var middleware = new EnvironmentSandboxMiddleware(
+                new HostContainersProviderModule(new HostContainersProviderOptions
+                {
+                    SandboxImage = image,
+                    EngineSocketPath = socket,
+                    WorkloadStateRoot = Path.Combine(root, "provider"),
+                }),
+                new SandboxSessionRequest { Isolation = ContainerIsolation, Workspaces = [ProviderWorkspace()] });
+            await middleware.InitializeAsync();
+            var session = middleware.Session!;
+            await using var process = await session.Execution.ProcessProvider.StartAsync(new ProcessInvocationSpec
+            {
+                Target = session.Execution.ExecutionTarget,
+                Role = ProcessRole.Sidecar,
+                Command = new ProcessCommandSpec
+                {
+                    FileName = "/bin/sh",
+                    Arguments = ["-c", "while read line; do echo \"got:$line\"; done"],
+                },
+                Io = new ProcessIoSpec
+                {
+                    StandardInput = new ProcessInputSpec { Kind = ProcessInputKind.Stream },
+                    StandardOutput = new ProcessOutputSpec { Capture = false, Stream = true },
+                    StandardError = new ProcessOutputSpec { Capture = false, Stream = true },
+                },
+                Policy = new ProcessInvocationPolicy { AllowBackground = true, StopOnRunCancellation = false },
+                Isolation = session.Execution.Isolation,
+                ObservationRetention = ObservationRetentionPolicy.None,
+            });
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            await using var output = process.ReadOutputAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+            foreach (var word in new[] { "one", "two" })
+            {
+                // Each answer arrives before the next question is asked: the process is still running.
+                await process.WriteStdinAsync(Encoding.UTF8.GetBytes(word + "\n"), timeout.Token);
+                var seen = new StringBuilder();
+                while (!seen.ToString().Contains("got:" + word))
+                {
+                    (await output.MoveNextAsync()).Should().BeTrue("output must not end while the process runs");
+                    seen.Append(Encoding.UTF8.GetString(output.Current.Bytes.Span));
+                }
+            }
+            await process.CloseStdinAsync();
+            (await process.WaitAsync(timeout.Token)).ExitCode.Should().Be(0);
+            while (await output.MoveNextAsync()) { }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Host_process_refuses_unit_features_before_anything_starts()
     {

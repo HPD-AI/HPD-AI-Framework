@@ -60,13 +60,15 @@ public static class SandboxComputer
             cancellationToken: ct).ConfigureAwait(false);
         var stdin = new ProcessStdin(process);
         var stdout = new ProcessStdout(process, options.Diagnostics);
+        // One owner: a failed handshake may already have disposed it through the connection.
+        var owner = new Owner(process, stdin, stdout);
         try
         {
-            return await RemoteDesktop.ConnectAsync(stdout, stdin, deadline, ct, new Owner(process, stdin, stdout)).ConfigureAwait(false);
+            return await RemoteDesktop.ConnectAsync(stdout, stdin, deadline, ct, owner).ConfigureAwait(false);
         }
         catch
         {
-            await new Owner(process, stdin, stdout).DisposeAsync().ConfigureAwait(false);
+            await owner.DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }
@@ -74,8 +76,11 @@ public static class SandboxComputer
     /// <summary>Closes the helper's stdin (it exits), then stops the process if it lingers.</summary>
     private sealed class Owner(IProcessInvocationHandle process, Stream stdin, Stream stdout) : IAsyncDisposable
     {
+        private int _disposed;
+
         public async ValueTask DisposeAsync()
         {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
             stdin.Dispose();
             using (var wait = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
             {

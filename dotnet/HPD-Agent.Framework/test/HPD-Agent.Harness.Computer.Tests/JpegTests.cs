@@ -26,7 +26,7 @@ public class JpegTests
         hi[..2].Should().Equal(0xFF, 0xD8);
         hi[^2..].Should().Equal(0xFF, 0xD9);
         lo.Length.Should().BeLessThan(hi.Length);
-        if (Environment.GetEnvironmentVariable("HPD_JPEG_OUT") is { } dir)
+        if (System.Environment.GetEnvironmentVariable("HPD_JPEG_OUT") is { } dir)
         {
             File.WriteAllBytes(Path.Combine(dir, "q85.jpg"), hi);
             File.WriteAllBytes(Path.Combine(dir, "q40.jpg"), lo);

@@ -12,7 +12,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// read-back, refusals and staleness against <see cref="FixtureSpec"/>. Only core interfaces are used,
 /// so the three OS mains differ only in how they create the backend and start the fixture.
 /// </summary>
-public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Process fixture, IInputBackend? input = null, ICaptureBackend? capture = null)
+public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int fixtureProcessId, IInputBackend? input = null, ICaptureBackend? capture = null)
 {
     private readonly List<string> _failures = [];
     private ObservedTree _tree = null!;
@@ -34,7 +34,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
         for (var attempt = 0; attempt < 60 && window is null; attempt++)
         {
             var inv = await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)));
-            window = inv.Windows.FirstOrDefault(w => w.ProcessId == fixture.Id);
+            window = inv.Windows.FirstOrDefault(w => w.ProcessId == fixtureProcessId);
             if (window is null) await Task.Delay(250);
         }
         Check(window is not null, "fixture window listed by process id");
@@ -75,7 +75,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
             var e = await Prop(p.Control, p.Property);
             var what = $"{p.Control} {PropertyInfo.Token(p.Property)}{(p.Why is null ? "" : " (" + p.Why + ")")}";
             if (p.Value is null) Check(e.IsAbsent && !(e.Reason ?? "").Contains("s3cret", StringComparison.Ordinal), what, e.ToString());
-            else Check(e.IsKnown && e.Value == (p.Value == "$pid" ? fixture.Id.ToString(CultureInfo.InvariantCulture) : p.Value), what, e.ToString());
+            else Check(e.IsKnown && e.Value == (p.Value == "$pid" ? fixtureProcessId.ToString(CultureInfo.InvariantCulture) : p.Value), what, e.ToString());
         }
         // ---- tables through the generated steps
         foreach (var t in FixtureSpec.Tables.Where(t => Here(t.On)))
@@ -311,7 +311,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
             node = Find(name) ?? (name == FixtureSpec.WindowTitle && _tree.Nodes.Count > 0 ? _tree.Nodes[0] : null);
             if (node is null)
             {
-                var all = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows.Where(w => w.ProcessId == fixture.Id);
+                var all = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows.Where(w => w.ProcessId == fixtureProcessId);
                 Console.WriteLine($"         (observed again: windows {string.Join("; ", all.Select(w => $"{w.Id.Value} title {w.Title} bounds {w.Bounds}"))}; " +
                     $"tree of {again?.Id.Value}: {_tree.Nodes.Count} nodes, root {(_tree.Nodes.Count > 0 ? $"{_tree.Nodes[0].NativeRole} {_tree.Nodes[0].Name}" : _tree.IncompleteReason)})");
             }
@@ -346,7 +346,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, Proce
         for (var attempt = 0; attempt < 12; attempt++)
         {
             found = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows
-                .Where(w => w.ProcessId == fixture.Id).OrderByDescending(w => w.Title.Value == FixtureSpec.WindowTitle).FirstOrDefault();
+                .Where(w => w.ProcessId == fixtureProcessId).OrderByDescending(w => w.Title.Value == FixtureSpec.WindowTitle).FirstOrDefault();
             if (found?.Title.Value == FixtureSpec.WindowTitle) break;
             await Task.Delay(500);
         }

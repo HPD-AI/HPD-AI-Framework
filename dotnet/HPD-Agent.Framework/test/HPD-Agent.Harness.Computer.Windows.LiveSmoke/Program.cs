@@ -32,7 +32,7 @@ internal static class Main
             IWindowsCaptureRung[] rungs = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041) ? [new HPD.Agent.ToolHarness.Computer.Windows.GraphicsCapture.GraphicsCaptureRung()] : [];
             await using var capture = new Win32CaptureBackend(rungs: rungs);
             await using var input = new Win32InputBackend(capture.Ledger);
-            return await new SmokeRunner(SmokeOs.Windows, backend, app, input, capture).RunAsync(record);
+            return await new SmokeRunner(SmokeOs.Windows, backend, app.Id, input, capture).RunAsync(record);
         }
         finally
         {

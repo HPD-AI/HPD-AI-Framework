@@ -11,7 +11,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// virtual keyboard and pointer, and capture through screencopy, checked through AT-SPI. Accessibility actions and
 /// window placement are the X11 smoke's (a Wayland client cannot place its window).
 /// </summary>
-internal sealed class WaylandSmoke(IAccessibilityBackend backend, Process fixture, IInputBackend? input, ICaptureBackend? capture)
+internal sealed class WaylandSmoke(IAccessibilityBackend backend, int fixtureProcessId, IInputBackend? input, ICaptureBackend? capture)
 {
     private readonly List<string> _failures = [];
 
@@ -28,12 +28,12 @@ internal sealed class WaylandSmoke(IAccessibilityBackend backend, Process fixtur
         WindowInfo? window = null;
         for (var i = 0; i < 60 && window is null; i++)
         {
-            window = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows.FirstOrDefault(w => w.ProcessId == fixture.Id);
+            window = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows.FirstOrDefault(w => w.ProcessId == fixtureProcessId);
             if (window is null) await Task.Delay(250);
         }
         Check(window is not null, "fixture window listed by process id");
         if (window is null || input is null || capture is null) return Finish();
-        var sway = SwayIpc.Window(fixture.Id);
+        var sway = SwayIpc.Window(fixtureProcessId);
         Check(sway is not null, "the compositor knows the window", sway?.ToString());
 
         var tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
