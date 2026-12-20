@@ -21,6 +21,7 @@ public sealed record SandboxFilesystemIsolationPlan
     public DangerousPathPolicy DangerousPaths { get; init; } = DangerousPathPolicy.Default;
     public SymlinkEvaluationPolicy Symlinks { get; init; } = SymlinkEvaluationPolicy.ResolveExistingPaths;
     public MoveProtectionPolicy MoveProtection { get; init; } = MoveProtectionPolicy.ProtectDeniedPaths;
+    public FilesystemRootView RootView { get; init; } = FilesystemRootView.Host;
 }
 
 public sealed record SandboxPathAccessRule(

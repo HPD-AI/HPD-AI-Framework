@@ -76,15 +76,13 @@ public sealed class SandboxHostDesktopTests
     }
 
     [Fact]
-    public void Sockets_are_allowed_only_with_the_network_blocked_and_the_host_socket_places_hidden()
+    public void Sockets_are_allowed_only_with_the_network_blocked_and_a_system_only_view()
     {
         var isolation = Request().Isolation;
         isolation.Mode.Should().Be(ProcessIsolationMode.Isolated);
         isolation.UnixSockets.AllowAll.Should().BeTrue();
         isolation.Network.Mode.Should().Be(NetworkEgressMode.Blocked);
-        var denied = isolation.Filesystem.Rules.Where(r => r.Kind == PathAccessRuleKind.DenyRead).Select(r => r.Path.Value).ToArray();
-        foreach (var place in new[] { "/run", "/var/run", "/root" }.Where(Directory.Exists))
-            denied.Should().Contain(place);
+        isolation.Filesystem.RootView.Should().Be(FilesystemRootView.SystemOnly);
         isolation.Filesystem.Rules.Where(r => r.Kind == PathAccessRuleKind.AllowRead).Select(r => r.Path.Value)
             .Should().Contain(["/opt/tools", "/srv/apps", Path.GetDirectoryName(SandboxDesktop.HostScriptPath)!]);
         isolation.Environment.InjectedVariables.Should().ContainKeys("DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "HPD_APP_PIDS")

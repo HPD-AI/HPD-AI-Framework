@@ -207,11 +207,21 @@ internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
         await EnsureInitializedAsync(cancellationToken);
 
         var builder = new BubblewrapBuilder();
-
-        // 1. Read-only root filesystem
-        builder.WithReadOnlyRoot();
-
         var effectivePlan = plan ?? _plan;
+
+        // 1. Read-only root: the whole host, or only its system directories (and then no host socket outside them
+        // exists for the process; the audit refuses a view that would still hold one).
+        if (effectivePlan.Filesystem.RootView == FilesystemRootView.SystemOnly)
+        {
+            if (SystemRootSockets.Value is { } socket)
+                throw new UnauthorizedAccessException(
+                    $"hpd.environment.host-process.system-view-socket: '{socket}' is a Unix socket inside the system directories a system-only view exposes; refusing to start rather than leave it reachable.");
+            builder.WithSystemRoot();
+        }
+        else
+        {
+            builder.WithReadOnlyRoot();
+        }
 
         // A private /tmp and /var/tmp, mounted before the writable workspace binds so a workspace beneath /tmp is not
         // shadowed: the unit's own directory, shared by its processes, or a fresh in-memory one for a process outside
@@ -417,6 +427,25 @@ internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
         }
         return "/bin/sh";
     }
+
+    /// <summary>
+    /// The first Unix socket in the system directories, or null: checked once per process. Standard systems keep none
+    /// there (sockets live in /run, /var, /tmp and homes); a view with one would not be airtight.
+    /// </summary>
+    private static readonly Lazy<string?> SystemRootSockets = new(() =>
+    {
+        var roots = BubblewrapBuilder.SystemDirectories
+            .Where(path => Directory.Exists(path) && new FileInfo(path).LinkTarget is null)
+            .ToArray();
+        var start = new System.Diagnostics.ProcessStartInfo("find") { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var root in roots) start.ArgumentList.Add(root);
+        foreach (var argument in new[] { "-xdev", "-type", "s", "-print", "-quit" }) start.ArgumentList.Add(argument);
+        using var find = System.Diagnostics.Process.Start(start)
+            ?? throw new InvalidOperationException("hpd.environment.host-process.system-view-audit: find could not be started.");
+        var found = find.StandardOutput.ReadToEnd().Trim();
+        find.WaitForExit();
+        return found.Length > 0 ? found.Split('\n')[0] : null;
+    }, LazyThreadSafetyMode.ExecutionAndPublication);
 
     private bool AllowAllUnixSockets(SandboxIsolationPlan? plan) =>
         plan?.UnixSockets.AllowAll ?? _plan.UnixSockets.AllowAll;

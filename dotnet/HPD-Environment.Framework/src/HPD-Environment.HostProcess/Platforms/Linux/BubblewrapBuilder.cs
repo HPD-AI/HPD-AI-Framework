@@ -49,6 +49,26 @@ public sealed class BubblewrapBuilder
         return this;
     }
 
+    /// <summary>The host's system directories, read-only; nothing else of the host (FilesystemRootView.SystemOnly).</summary>
+    public static IReadOnlyList<string> SystemDirectories { get; } =
+        ["/usr", "/etc", "/opt", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"];
+
+    /// <summary>
+    /// Builds the root from the system directories only. A merged-/usr link (/bin -> usr/bin) stays a link.
+    /// </summary>
+    public BubblewrapBuilder WithSystemRoot()
+    {
+        foreach (var path in SystemDirectories)
+        {
+            var info = new FileInfo(path);
+            if (info.LinkTarget is { } target)
+                _args.AddRange(["--symlink", target, path]);
+            else if (Directory.Exists(path))
+                _args.AddRange(["--ro-bind", path, path]);
+        }
+        return this;
+    }
+
     /// <summary>
     /// Allows writes to a specific path.
     /// </summary>

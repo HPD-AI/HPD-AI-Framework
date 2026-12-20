@@ -112,6 +112,7 @@ public static class SandboxIsolationCompiler
             DangerousPaths = policy.DangerousPaths,
             Symlinks = policy.Symlinks,
             MoveProtection = policy.MoveProtection,
+            RootView = policy.RootView,
         };
     }
 

@@ -95,6 +95,11 @@ internal sealed class HostDesktop : IAsyncDisposable
             {
                 ("the host's /tmp is not visible", $"test -e {probe} && echo visible || echo hidden"),
                 ("a file in the host's home is not visible", $"test -e {homeProbe} && echo visible || echo hidden"),
+                ("/run does not exist and /var holds only the unit's private /var/tmp",
+                    "[ ! -e /run ] && [ \"$(ls -A /var 2>/dev/null)\" = tmp ] && echo hidden || echo \"visible run:$(ls -A /run 2>/dev/null) var:$(ls -A /var 2>/dev/null)\""),
+                // The whole view, except the unit's own /tmp and the kernel's /proc, /dev and /sys: no socket at all.
+                ("no Unix socket is reachable outside the unit's /tmp",
+                    "s=$(find / \\( -path /proc -o -path /tmp -o -path /dev -o -path /sys \\) -prune -o -type s -print 2>/dev/null | head -1); [ -n \"$s\" ] && echo \"visible $s\" || echo hidden"),
             };
             foreach (var socket in new[] { "/var/run/docker.sock", "/run/docker.sock", $"/run/user/{uid}/bus", "/run/dbus/system_bus_socket" })
                 if (File.Exists(socket) || Directory.Exists(Path.GetDirectoryName(socket)))

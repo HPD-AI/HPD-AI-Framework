@@ -124,6 +124,10 @@ public static class StandardSandboxEnvironmentCapabilities
     public static CapabilityId BrowserSandbox { get; } =
         new(Prefix + "browser-sandbox");
 
+    /// <summary>Honours <see cref="FilesystemRootView.SystemOnly"/>: the host's system directories and nothing else.</summary>
+    public static CapabilityId FilesystemSystemRootView { get; } =
+        new(Prefix + "filesystem-system-root-view");
+
     /// <summary>Starts, restarts, and reports service processes.</summary>
     public static CapabilityId Services { get; } =
         new(Prefix + "services");

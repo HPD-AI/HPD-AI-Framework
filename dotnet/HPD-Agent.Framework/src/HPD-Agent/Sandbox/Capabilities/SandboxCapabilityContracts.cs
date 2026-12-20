@@ -107,6 +107,10 @@ public static class SandboxCapabilityAdmission
         {
             required.Add(StandardSandboxEnvironmentCapabilities.ProcessOutputReplay);
         }
+        if (request.Isolation.Filesystem.RootView == FilesystemRootView.SystemOnly)
+        {
+            required.Add(StandardSandboxEnvironmentCapabilities.FilesystemSystemRootView);
+        }
         if (request.Image is not null)
         {
             required.Add(StandardSandboxEnvironmentCapabilities.UnitImage);

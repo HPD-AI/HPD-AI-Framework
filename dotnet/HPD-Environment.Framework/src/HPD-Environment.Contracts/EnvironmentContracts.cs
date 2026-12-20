@@ -954,7 +954,20 @@ public sealed record ProcessIsolationPolicy { public static ProcessIsolationPoli
 public enum ProcessIsolationMode { ProviderDefault, Disabled, Isolated }
 public sealed record ProcessIsolationDegradationPolicy { public static ProcessIsolationDegradationPolicy FailClosed { get; } = new() { Mode = ProcessIsolationDegradationMode.FailClosed }; public ProcessIsolationDegradationMode Mode { get; init; } = ProcessIsolationDegradationMode.FailClosed; public IReadOnlyList<string> AllowDegradedFeatures { get; init; } = Array.Empty<string>(); }
 public enum ProcessIsolationDegradationMode { FailClosed, AllowProviderDegraded, ObserveOnly }
-public sealed record FilesystemAccessPolicy { public static FilesystemAccessPolicy Default { get; } = new(); public IReadOnlyList<PathAccessRule> Rules { get; init; } = Array.Empty<PathAccessRule>(); public DangerousPathPolicy DangerousPaths { get; init; } = DangerousPathPolicy.Default; public SymlinkEvaluationPolicy Symlinks { get; init; } = SymlinkEvaluationPolicy.ResolveExistingPaths; public MoveProtectionPolicy MoveProtection { get; init; } = MoveProtectionPolicy.ProtectDeniedPaths; }
+public sealed record FilesystemAccessPolicy { public static FilesystemAccessPolicy Default { get; } = new(); public IReadOnlyList<PathAccessRule> Rules { get; init; } = Array.Empty<PathAccessRule>(); public DangerousPathPolicy DangerousPaths { get; init; } = DangerousPathPolicy.Default; public SymlinkEvaluationPolicy Symlinks { get; init; } = SymlinkEvaluationPolicy.ResolveExistingPaths; public MoveProtectionPolicy MoveProtection { get; init; } = MoveProtectionPolicy.ProtectDeniedPaths; public FilesystemRootView RootView { get; init; } = FilesystemRootView.Host; }
+/// <summary>How much of the host's filesystem a sandboxed process sees, before the access rules.</summary>
+public enum FilesystemRootView
+{
+    /// <summary>The whole host filesystem, read-only, with the rules applied on top.</summary>
+    Host,
+    /// <summary>
+    /// Only the host's system directories (programs and libraries: /usr, /etc, /opt, /bin, /sbin, /lib*), read-only,
+    /// plus the paths the rules allow. Nothing else of the host exists for the process: not home, /run, /var, /tmp or
+    /// /mnt, so no host socket outside the system directories can be reached. Providers that cannot build such a view
+    /// refuse it.
+    /// </summary>
+    SystemOnly,
+}
 public sealed record PathAccessRule { public required PathAccessRuleKind Kind { get; init; } public required HostPath Path { get; init; } public PathPatternKind PatternKind { get; init; } = PathPatternKind.LiteralOrSubpath; public string? Reason { get; init; } }
 public enum PathAccessRuleKind { AllowRead, DenyRead, AllowWrite, DenyWrite }
 public enum PathPatternKind { Literal, LiteralOrSubpath, Glob, ProviderValidate }

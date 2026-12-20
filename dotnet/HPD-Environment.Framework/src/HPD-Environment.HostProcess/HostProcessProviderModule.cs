@@ -49,6 +49,10 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
         if (request.Workspaces.Any(workspace => workspace.CopyInOut))
             throw new NotSupportedException("Host Process requires live workspace projection.");
         SandboxUnitSupport.RejectUnitFeatures("Host Process", request.Image, request.Unit, allowServices: true);
+        if (request.Isolation.Filesystem.RootView == FilesystemRootView.SystemOnly && !OperatingSystem.IsLinux())
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported,
+                "Host Process builds a system-only filesystem view on Linux only (bubblewrap); refusing rather than show the whole host.");
 
         var readOnlyRoots = request.Workspaces.Where(workspace => workspace.Root.Access == AccessMode.ReadOnly).ToArray();
         var writableRoots = request.Workspaces.Where(workspace => workspace.Root.Access == AccessMode.ReadWrite).ToArray();

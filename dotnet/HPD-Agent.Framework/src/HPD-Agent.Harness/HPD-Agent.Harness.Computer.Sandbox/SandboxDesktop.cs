@@ -94,11 +94,11 @@ public static class SandboxDesktop
     /// so the whole desktop and its apps are one service (<c>hpd-desktop session</c>): the process ids D-Bus reports and
     /// the ids X11 windows carry then come from one namespace and match.
     /// <para>
-    /// X11 and D-Bus are Unix sockets, which the sandbox otherwise forbids creating. They live in the unit's private
-    /// /tmp. So sockets are allowed, the network stays blocked (abstract sockets are per network namespace), and the
-    /// places host sockets live are hidden: home, /run and /var/run, /root, /mnt, /media and /srv. A host socket kept
-    /// anywhere else would still be reachable; that is the limit of this isolation, and a container unit has no such
-    /// limit.
+    /// X11 and D-Bus are Unix sockets, which the sandbox otherwise forbids creating. So sockets are allowed, and only
+    /// with nothing of the host to reach: the network is blocked (abstract sockets are per network namespace) and the
+    /// filesystem view is <see cref="FilesystemRootView.SystemOnly"/>, the host's system directories and the paths this
+    /// desktop needs. Home, /run, /var, the host's /tmp and /mnt do not exist for it, and the provider refuses the view
+    /// if a socket sits in the system directories. The display and buses live in the unit's private /tmp.
     /// </para>
     /// </summary>
     public static SandboxSessionRequest WithHostDesktop(this SandboxSessionRequest request, LinuxHostDesktopOptions options)
@@ -115,9 +115,6 @@ public static class SandboxDesktop
             .. options.WindowManager ? Array.Empty<string>() : ["--no-window-manager"],
             .. (options.Apps ?? []).SelectMany(app => new[] { "--app", $"{app.Name}={app.Command}" }),
         ];
-        var hidden = new[] { "/run", "/var/run", "/root", "/mnt", "/media", "/srv", System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile) }
-            .Where(path => !string.IsNullOrEmpty(path) && Directory.Exists(path))
-            .Distinct(StringComparer.Ordinal);
         var readable = new[] { Path.GetDirectoryName(Path.GetFullPath(options.HelperPath))!, Path.GetDirectoryName(HostScriptPath)! }
             .Concat(options.ReadablePaths ?? [])
             .Select(Path.GetFullPath)
@@ -129,10 +126,10 @@ public static class SandboxDesktop
             UnixSockets = new UnixSocketAccessPolicy { AllowAll = true },
             Filesystem = request.Isolation.Filesystem with
             {
+                RootView = FilesystemRootView.SystemOnly,
                 Rules =
                 [
                     .. request.Isolation.Filesystem.Rules,
-                    .. hidden.Select(path => new PathAccessRule { Kind = PathAccessRuleKind.DenyRead, Path = new HostPath(path), Reason = "host sockets live here" }),
                     .. readable.Select(path => new PathAccessRule { Kind = PathAccessRuleKind.AllowRead, Path = new HostPath(path), Reason = "the desktop needs it" }),
                 ],
             },
@@ -187,8 +184,8 @@ public static class SandboxDesktop
 /// <param name="HelperPath">hpd-computer-helper on this machine.</param>
 /// <param name="Apps">Apps started once the desktop is ready, by name (their process ids go to <see cref="SandboxDesktop.HostAppPidFile"/>).</param>
 /// <param name="ReadablePaths">
-/// Host paths the desktop's processes may read beyond the system: an app's own files, say. The places host sockets
-/// live (home, /run, /root, /mnt, /media, /srv) are hidden from the desktop; see <see cref="SandboxDesktop.WithHostDesktop"/>.
+/// Host paths the desktop's processes may read beyond the system directories: an app's own files, say. Nothing else
+/// of the host exists for them; see <see cref="SandboxDesktop.WithHostDesktop"/>.
 /// </param>
 /// <param name="Display">The X display number the desktop's server takes; private to the unit, so any free-looking number will do.</param>
 public sealed record LinuxHostDesktopOptions(

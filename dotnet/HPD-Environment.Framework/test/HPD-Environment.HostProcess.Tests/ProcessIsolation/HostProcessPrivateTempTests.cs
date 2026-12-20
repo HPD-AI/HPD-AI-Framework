@@ -112,6 +112,34 @@ public sealed class HostProcessPrivateTempTests : IAsyncLifetime
     }
 
     [SkippableFact]
+    public async Task A_system_only_view_shows_the_system_directories_and_nothing_else_of_the_host()
+    {
+        await RequireLinuxSandboxAsync();
+        Skip.IfNot(OperatingSystem.IsLinux(), "The system-only view is the Linux sandbox's.");
+        var (unit, _) = await UnitAsync();
+        var view = Isolated with { Filesystem = Isolated.Filesystem with { RootView = FilesystemRootView.SystemOnly } };
+        async Task<string> InView(string script)
+        {
+            var result = await _module.ProcessProvider.RunAsync(new ProcessInvocationSpec
+            {
+                Target = unit,
+                Command = new ProcessCommandSpec { FileName = "/bin/sh", Arguments = ["-c", script], WorkingDirectory = "/" },
+                Isolation = view,
+            });
+            return Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span).Trim();
+        }
+        (await InView("test -x /usr/bin/env && echo programs")).Should().Be("programs");
+        (await InView("ls -A / | tr '\\n' ' '")).Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Should().NotContain(["home", "root", "run", "mnt", "media", "srv"]);
+        (await InView("ls -A /var")).Should().Be("tmp", "/var holds only the unit's private /var/tmp");
+        (await InView("find / \\( -path /proc -o -path /tmp -o -path /dev -o -path /sys \\) -prune -o -type s -print 2>/dev/null | head -1"))
+            .Should().BeEmpty("no host socket exists in the view");
+        // The same process under the whole-host view sees /home (when the host has one).
+        if (Directory.Exists("/home"))
+            (await ShAsync(unit, "test -d /home && echo host")).Output.Should().Be("host");
+    }
+
+    [SkippableFact]
     public async Task The_units_tmp_is_deleted_with_the_unit()
     {
         await RequireLinuxSandboxAsync();

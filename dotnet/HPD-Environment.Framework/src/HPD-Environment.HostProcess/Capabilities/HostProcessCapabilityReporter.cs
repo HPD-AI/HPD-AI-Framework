@@ -216,6 +216,13 @@ internal sealed class HostProcessCapabilityReporter
 
         AddSandboxFact(
             facts,
+            StandardSandboxEnvironmentCapabilities.FilesystemSystemRootView,
+            OperatingSystem.IsLinux() ? isolation : CapabilityState.Unsupported,
+            OperatingSystem.IsLinux()
+                ? "Bubblewrap builds the root from the host's system directories only; a socket inside them refuses the view."
+                : "Seatbelt and AppContainer cannot replace the process's view of the filesystem.");
+        AddSandboxFact(
+            facts,
             StandardSandboxEnvironmentCapabilities.Services,
             isolation,
             "Services run as sandboxed sidecar processes, gated on readiness and restarted per policy.");
