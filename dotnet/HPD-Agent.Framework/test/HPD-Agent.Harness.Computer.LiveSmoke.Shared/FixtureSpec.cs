@@ -218,10 +218,11 @@ public static class FixtureSpec
         new("unsupported action refused before sending", "Fixture progress", AccessibleAction.Expand, Expected.Refused, All),
 
         // Window placement on the fixture window itself (last: it moves and hides the window).
-        // Inside a 1024x768 screen with the window's ~680 px height: a background session on a macOS runner has that
-        // screen, and AppKit then constrains a window that would cross its bottom, sometimes before the read-back
-        // (160,120 read back as 160,30). The x still moves on every OS.
-        new("move the window", WindowTitle, AccessibleAction.MoveWindow, Expected.Confirmed, All, "160,60"),
+        new("move the window", WindowTitle, AccessibleAction.MoveWindow, Expected.Confirmed, NotMacOS, "160,120"),
+        // A macOS runner's screen is 1024x768 and the fixture's smallest window (~676 px) fills the whole height under
+        // the 30 px menu bar, so AppKit pushes any lower position back up, sometimes before the read-back (160,120
+        // read back as 160,30) and a resize then is refused (160,60 kept 674 for 660). Only x can move there.
+        new("move the window", WindowTitle, AccessibleAction.MoveWindow, Expected.Confirmed, MacOS, "160,30"),
         // Above both fixtures' minimum (GTK 717,520; AppKit kept 648 for a height of 600) and inside the macOS
         // runner's visible screen (a window is constrained to it: 760,700 became 760,677).
         new("resize the window", WindowTitle, AccessibleAction.ResizeWindow, Expected.Confirmed, All, "780,660"),
