@@ -140,6 +140,42 @@ public sealed class HostProcessPrivateTempTests : IAsyncLifetime
     }
 
     [SkippableFact]
+    public async Task A_system_only_view_is_refused_while_something_listens_on_a_socket_inside_it()
+    {
+        await RequireLinuxSandboxAsync();
+        Skip.IfNot(OperatingSystem.IsLinux(), "The system-only view is the Linux sandbox's.");
+        var socketPath = Path.Combine("/opt", "hpd-view-probe-" + Guid.NewGuid().ToString("N")[..8] + ".sock");
+        System.Net.Sockets.Socket listener;
+        try
+        {
+            listener = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.Unix, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Unspecified);
+            listener.Bind(new System.Net.Sockets.UnixDomainSocketEndPoint(socketPath));
+            listener.Listen(1);
+        }
+        catch (Exception error) when (error is System.Net.Sockets.SocketException or UnauthorizedAccessException or IOException)
+        {
+            throw new SkipException($"needs write access to /opt to bind a probe socket ({error.Message})");
+        }
+        try
+        {
+            var (unit, _) = await UnitAsync();
+            var view = Isolated with { Filesystem = Isolated.Filesystem with { RootView = FilesystemRootView.SystemOnly } };
+            var act = () => _module.ProcessProvider.RunAsync(new ProcessInvocationSpec
+            {
+                Target = unit,
+                Command = new ProcessCommandSpec { FileName = "/bin/true", WorkingDirectory = "/" },
+                Isolation = view,
+            }).AsTask();
+            (await act.Should().ThrowAsync<Exception>()).Which.ToString().Should().Contain(socketPath);
+        }
+        finally
+        {
+            listener.Dispose();
+            File.Delete(socketPath);
+        }
+    }
+
+    [SkippableFact]
     public async Task The_units_tmp_is_deleted_with_the_unit()
     {
         await RequireLinuxSandboxAsync();

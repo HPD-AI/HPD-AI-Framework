@@ -210,12 +210,12 @@ internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
         var effectivePlan = plan ?? _plan;
 
         // 1. Read-only root: the whole host, or only its system directories (and then no host socket outside them
-        // exists for the process; the audit refuses a view that would still hold one).
+        // exists for the process; a live socket inside them refuses the view).
         if (effectivePlan.Filesystem.RootView == FilesystemRootView.SystemOnly)
         {
-            if (SystemRootSockets.Value is { } socket)
+            if (LiveSocketInSystemDirectories() is { } socket)
                 throw new UnauthorizedAccessException(
-                    $"hpd.environment.host-process.system-view-socket: '{socket}' is a Unix socket inside the system directories a system-only view exposes; refusing to start rather than leave it reachable.");
+                    $"hpd.environment.host-process.system-view-socket: '{socket}' is a live Unix socket inside the system directories a system-only view exposes; refusing to start rather than leave it reachable.");
             builder.WithSystemRoot();
         }
         else
@@ -429,23 +429,47 @@ internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
     }
 
     /// <summary>
-    /// The first Unix socket in the system directories, or null: checked once per process. Standard systems keep none
-    /// there (sockets live in /run, /var, /tmp and homes); a view with one would not be airtight.
+    /// A live Unix socket inside the system directories, or null. Only a socket something listens on can be connected
+    /// to, and the kernel lists every bound socket with its path in <c>/proc/&lt;pid&gt;/net/unix</c>, one table per network
+    /// namespace: reading the table of every namespace a process here belongs to covers the host and its containers
+    /// (a pathname socket is reachable across network namespaces). Instant at any disk size, unlike walking /usr.
+    /// Checked at each system-only view, so a socket bound since the last command is still seen.
     /// </summary>
-    private static readonly Lazy<string?> SystemRootSockets = new(() =>
+    private static string? LiveSocketInSystemDirectories()
     {
         var roots = BubblewrapBuilder.SystemDirectories
             .Where(path => Directory.Exists(path) && new FileInfo(path).LinkTarget is null)
+            .Select(path => path + "/")
             .ToArray();
-        var start = new System.Diagnostics.ProcessStartInfo("find") { RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var root in roots) start.ArgumentList.Add(root);
-        foreach (var argument in new[] { "-xdev", "-type", "s", "-print", "-quit" }) start.ArgumentList.Add(argument);
-        using var find = System.Diagnostics.Process.Start(start)
-            ?? throw new InvalidOperationException("hpd.environment.host-process.system-view-audit: find could not be started.");
-        var found = find.StandardOutput.ReadToEnd().Trim();
-        find.WaitForExit();
-        return found.Length > 0 ? found.Split('\n')[0] : null;
-    }, LazyThreadSafetyMode.ExecutionAndPublication);
+        var tables = new List<string> { "/proc/net/unix" };
+        var namespaces = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var process in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(process), out _)) continue;
+            try
+            {
+                if (new FileInfo(Path.Combine(process, "ns", "net")).LinkTarget is { } netns && namespaces.Add(netns))
+                    tables.Add(Path.Combine(process, "net", "unix"));
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        foreach (var table in tables)
+        {
+            string[] lines;
+            try { lines = File.ReadAllLines(table); }
+            catch (IOException) { continue; }
+            catch (UnauthorizedAccessException) { continue; }
+            foreach (var line in lines.Skip(1))
+            {
+                // Num RefCount Protocol Flags Type St Inode [Path]; abstract sockets start with '@', pathname ones with '/'.
+                var fields = line.Split(' ', 8, StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length == 8 && fields[7].StartsWith('/') && roots.Any(root => fields[7].StartsWith(root, StringComparison.Ordinal)))
+                    return fields[7];
+            }
+        }
+        return null;
+    }
 
     private bool AllowAllUnixSockets(SandboxIsolationPlan? plan) =>
         plan?.UnixSockets.AllowAll ?? _plan.UnixSockets.AllowAll;
