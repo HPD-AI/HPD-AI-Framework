@@ -36,7 +36,7 @@
 // In your own app, reference the packages instead of the projects:
 //   dotnet add package HPD-RealtimeMedia.Hosting
 //   dotnet add package Microsoft.Extensions.Hosting
-// Docs: /guides/livekit-sip, /guides/livekit-rooms, /reference/audio-call-dialer
+// Docs: /guides/livekit-sip, /guides/livekit-rooms, /reference/call-dialer
 
 using HPD.Calls;
 using HPD.Calls.LiveKit;

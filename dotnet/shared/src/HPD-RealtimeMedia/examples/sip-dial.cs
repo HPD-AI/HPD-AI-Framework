@@ -28,7 +28,7 @@
 // In your own app, reference the packages instead of the projects:
 //   dotnet add package HPD-RealtimeMedia.Hosting
 //   dotnet add package Microsoft.Extensions.Hosting
-// Docs: /getting-started/place-a-phone-call, /guides/sip-outbound-calls, /reference/audio-call-dialer
+// Docs: /getting-started/place-a-phone-call, /guides/sip-outbound-calls, /reference/call-dialer
 
 using System.Net;
 using System.Runtime.InteropServices;

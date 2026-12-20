@@ -27,7 +27,7 @@
 // In your own app, reference the packages instead of the projects:
 //   dotnet add package HPD-RealtimeMedia.Hosting
 //   dotnet add package Microsoft.Extensions.Hosting
-// Docs: /guides/sip-transfer-and-hold, /reference/sip-audio-call
+// Docs: /guides/sip-transfer-and-hold, /reference/sip-call
 
 using HPD.Calls;
 using HPD.Audio.Primitives;

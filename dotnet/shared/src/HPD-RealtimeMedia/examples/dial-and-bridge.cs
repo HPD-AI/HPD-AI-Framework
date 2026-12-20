@@ -34,7 +34,7 @@
 // In your own app, reference the packages instead of the projects:
 //   dotnet add package HPD-RealtimeMedia
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
-// Docs: /getting-started/place-a-phone-call, /guides/bridge-calls, /reference/audio-call-dialer,
+// Docs: /getting-started/place-a-phone-call, /guides/bridge-calls, /reference/call-dialer,
 // /guides/choose-a-route
 
 using System.Net;
