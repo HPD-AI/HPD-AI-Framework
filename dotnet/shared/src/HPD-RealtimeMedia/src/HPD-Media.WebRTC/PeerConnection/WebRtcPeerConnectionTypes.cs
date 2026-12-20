@@ -471,7 +471,34 @@ public enum WebRtcPeerConnectionEventKind
     IceRestartFailed = 11,
 
     /// <summary>The connection closed. The last event.</summary>
-    Closed = 12
+    Closed = 12,
+
+    /// <summary>
+    /// The peer ended the DTLS association: it sent <c>close_notify</c> or a fatal alert (W3C WebRTC section 5.5, DTLS transport
+    /// state <c>closed</c>). It is not a failure and does not change <see cref="WebRtcPeerConnection.State"/>;
+    /// <see cref="WebRtcPeerConnectionEvent.DtlsClose"/> and <see cref="WebRtcPeerConnectionEvent.Message"/> say how. Raised at most once,
+    /// never for this side's own disposal.
+    /// </summary>
+    RemoteClosed = 13
+}
+
+/// <summary>The state of the DTLS transport of a <see cref="WebRtcPeerConnection"/> (W3C WebRTC <c>RTCDtlsTransportState</c>, section 5.5).</summary>
+public enum WebRtcDtlsTransportState
+{
+    /// <summary>DTLS has not started.</summary>
+    New = 0,
+
+    /// <summary>The DTLS handshake is running.</summary>
+    Connecting = 1,
+
+    /// <summary>The handshake completed and the peer's certificate matched its fingerprint.</summary>
+    Connected = 2,
+
+    /// <summary>The peer sent <c>close_notify</c> or a fatal alert after the handshake, or this side closed the connection.</summary>
+    Closed = 3,
+
+    /// <summary>The handshake failed, or the peer's certificate did not match its fingerprint.</summary>
+    Failed = 4
 }
 
 /// <summary>One event of a <see cref="WebRtcPeerConnection"/>, read with <see cref="WebRtcPeerConnection.ReadEventAsync"/>.</summary>
@@ -494,6 +521,12 @@ public readonly struct WebRtcPeerConnectionEvent
 
     /// <summary>Gets the failure of <see cref="WebRtcPeerConnectionEventKind.Failed"/>.</summary>
     public WebRtcPeerConnectionFailure Failure { get; init; }
+
+    /// <summary>
+    /// Gets how the DTLS association ended for <see cref="WebRtcPeerConnectionEventKind.RemoteClosed"/>:
+    /// <see cref="SecureApplicationDataCloseKind.CloseNotify"/> (an orderly close) or <see cref="SecureApplicationDataCloseKind.Alert"/> (a fatal alert).
+    /// </summary>
+    public SecureApplicationDataCloseKind DtlsClose { get; init; }
 
     /// <summary>Gets a description of the event, or null.</summary>
     public string? Message { get; init; }

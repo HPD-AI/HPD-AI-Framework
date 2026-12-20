@@ -660,7 +660,7 @@ public sealed class WebRtcCall : RtpCall
         }
     }
 
-    /// <summary>Maps the connection's consent and ICE restart events to Connected, Disconnected, Connecting and Failed.</summary>
+    /// <summary>Maps the connection's consent, ICE restart and DTLS close events to Connected, Disconnected, Connecting, Failed and a remote hang-up.</summary>
     private async Task WatchAsync(CancellationToken cancellationToken)
     {
         try
@@ -694,6 +694,11 @@ public sealed class WebRtcCall : RtpCall
 
                         Transition(CallState.Connected);
                         break;
+                    case WebRtcPeerConnectionEventKind.RemoteClosed:
+                        // The peer closed DTLS (close_notify or a fatal alert), as a closed browser tab does: a remote hang-up, not a failure.
+                        // The close is not awaited here: it waits for this watch to end.
+                        _ = HangUpAsync(CallEnd.RemoteHungUp).AsTask();
+                        return;
                     case WebRtcPeerConnectionEventKind.Closed:
                         return;
                 }

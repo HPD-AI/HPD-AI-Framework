@@ -122,7 +122,8 @@ internal sealed partial class LiveKitRoomEngine
                 // connection moved media to the new pair without a gap.
                 await CheckSettledAsync().ConfigureAwait(false);
                 break;
-            case WebRtcPeerConnectionEventKind.Disconnected:
+            // The peer closed DTLS (close_notify or a fatal alert): media is lost like on a dead path, so it recovers the same way.
+            case WebRtcPeerConnectionEventKind.Disconnected or WebRtcPeerConnectionEventKind.RemoteClosed:
                 mediaUp = false;
                 LiveKitLog.MediaState(logger, WebRtcPeerConnectionState.Disconnected);
                 Emit(new LiveKitMediaStateChangedEvent(WebRtcPeerConnectionState.Disconnected));
