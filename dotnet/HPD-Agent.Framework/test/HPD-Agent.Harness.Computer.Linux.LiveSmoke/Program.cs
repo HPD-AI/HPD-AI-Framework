@@ -76,15 +76,16 @@ try
             ? await new WaylandSmoke(desktop.Accessibility, app.Id, desktop.Input, desktop.Capture).RunAsync()
             : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app.Id, desktop.Input, desktop.Capture).RunAsync(record);
     }
-    await using var backend = await AtspiBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
     if (wayland)
     {
+        await using var wbackend = await AtspiBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
         await using var wcapture = WaylandCaptureBackend.TryOpen();
         await using var winput = WaylandInputBackend.TryOpen(wcapture?.Ledger);
-        return await new WaylandSmoke(backend, app.Id, winput, wcapture).RunAsync();
+        return await new WaylandSmoke(wbackend, app.Id, winput, wcapture).RunAsync();
     }
     await using var capture = X11CaptureBackend.TryOpen();
     await using var input = X11InputBackend.TryOpen(capture?.Ledger);
+    await using var backend = await AtspiBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)), frames: capture);
     return await new SmokeRunner(SmokeOs.Linux, backend, app.Id, input, capture).RunAsync(record);
 }
 finally

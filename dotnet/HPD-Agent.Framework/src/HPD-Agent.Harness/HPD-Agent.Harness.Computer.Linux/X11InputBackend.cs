@@ -117,7 +117,8 @@ public sealed class X11InputBackend : IInputBackend
                 }
                 case ClickInput c when _ledger is not null && c.Count == 1 && (c.Modifiers ?? []).Count == 0:
                 {
-                    var (mapped, refusal) = PointerPlan.Map(_ledger, [c.Point], route, w => X11Windows.TryBounds(_display, window, out var b) ? b : null);
+                    // The moved check compares frames, as captures record them (O47); event coordinates are the client's.
+                    var (mapped, refusal) = PointerPlan.Map(_ledger, [c.Point], route, w => X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out var b) ? b : null);
                     if (refusal is not null) return refusal;
                     if (!X11Windows.TryBounds(_display, window, out var wb)) return Outcome.Refused(RefusalCode.StaleElement, route, "the window is gone");
                     var (x, y) = mapped![0];
@@ -219,7 +220,7 @@ public sealed class X11InputBackend : IInputBackend
     {
         if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
         var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, _ => (IReadOnlyList<ScreenPoint>)[] };
-        var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, w => X11Windows.TryPid(w, out var pid) && X11Windows.Find(_display, pid) is var x && x != 0 && X11Windows.TryBounds(_display, x, out var b) ? b : null);
+        var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, w => X11Windows.TryPid(w, out var pid) && X11Windows.Find(_display, pid) is var x && x != 0 && X11Windows.TryBounds(_display, X11Windows.Frame(_display, x), out var b) ? b : null);
         if (refusal is not null) return refusal;
         var at = mapped![0];
         switch (request)

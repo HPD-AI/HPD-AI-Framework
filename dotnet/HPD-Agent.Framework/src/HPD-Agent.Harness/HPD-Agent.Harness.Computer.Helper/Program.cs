@@ -18,8 +18,8 @@ try
     var deadline = Deadline.After(TimeSpan.FromSeconds(15));
     if (OperatingSystem.IsLinux())
     {
-        a11y = await AtspiBackend.ConnectAsync(deadline);
-        // A Wayland session uses the compositor's protocols; otherwise X11.
+        // A Wayland session uses the compositor's protocols; otherwise X11. Capture first: on X11 it also tells the
+        // accessibility backend where a window manager's frame ends and the client begins.
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
         {
             capture = WaylandCaptureBackend.TryOpen();
@@ -30,6 +30,7 @@ try
             capture = X11CaptureBackend.TryOpen();
             keys = X11InputBackend.TryOpen(capture?.Ledger);
         }
+        a11y = await AtspiBackend.ConnectAsync(deadline, frames: capture as IWindowFrames);
     }
     else if (OperatingSystem.IsWindowsVersionAtLeast(10))
     {

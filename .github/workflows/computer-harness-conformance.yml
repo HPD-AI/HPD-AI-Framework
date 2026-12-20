@@ -76,10 +76,10 @@ jobs:
           test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --sandbox "$RUNNER_TEMP/helper-aot/hpd-computer-helper"
           test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-wayland.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --sandbox "$RUNNER_TEMP/helper-aot/hpd-computer-helper"
       - name: In a desktop container (Host Containers unit; display, buses and fixture as services, helper as a sidecar)
-        # No window manager: under a reparenting window manager, AT-SPI reports the frame while GTK resizes and X11
-        # captures the client area, so two frame-size checks fail (lessons ledger O47).
+        # With the window manager (the default; its frame is accounted for, lessons ledger O47) and without.
         run: |
           src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Sandbox/Desktop/build-image.sh "$RUNNER_TEMP/helper-aot/hpd-computer-helper" hpd/desktop-smoke:ci smoke
+          env -u DISPLAY -u WAYLAND_DISPLAY "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --container hpd/desktop-smoke:ci
           env -u DISPLAY -u WAYLAND_DISPLAY "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --container hpd/desktop-smoke:ci --no-window-manager
           test -z "$(docker ps -aq --filter label=io.hpd.provider=hpd.execution.host-containers)"
       - uses: actions/upload-artifact@v4

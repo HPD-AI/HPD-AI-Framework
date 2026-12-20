@@ -1,0 +1,33 @@
+namespace HPD.Agent.ToolHarness.Computer.Linux;
+
+/// <summary>The decoration a window manager draws around a client window, in pixels.</summary>
+public readonly record struct FrameInsets(int Left, int Right, int Top, int Bottom)
+{
+    public static FrameInsets None { get; } = new(0, 0, 0, 0);
+    public int Horizontal => Left + Right;
+    public int Vertical => Top + Bottom;
+
+    /// <summary>The decoration between a frame and the client inside it; null when the client is not inside.</summary>
+    public static FrameInsets? Between(Rect frame, Rect client)
+    {
+        var left = (int)(client.X - frame.X);
+        var top = (int)(client.Y - frame.Y);
+        var right = (int)(frame.X + frame.Width - (client.X + client.Width));
+        var bottom = (int)(frame.Y + frame.Height - (client.Y + client.Height));
+        return left < 0 || top < 0 || right < 0 || bottom < 0 ? null : new FrameInsets(left, right, top, bottom);
+    }
+}
+
+/// <summary>
+/// Where a toplevel's frame and client area differ. Under a reparenting window manager GTK reports a window's frame
+/// through AT-SPI (GetExtents) but applies a requested size to the client area (SetExtents); the display server knows
+/// both rectangles (lessons ledger O47).
+/// </summary>
+public interface IWindowFrames
+{
+    /// <summary>
+    /// The decoration around the window of <paramref name="processId"/> whose frame is <paramref name="frame"/>;
+    /// <see cref="FrameInsets.None"/> without a window manager, null when no such window is found.
+    /// </summary>
+    FrameInsets? Insets(int processId, Rect frame);
+}

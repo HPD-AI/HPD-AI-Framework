@@ -34,11 +34,13 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     private readonly DBusConnection _session;
     private readonly DBusConnection _a11y;
     private readonly DBus _daemon;
+    private readonly IWindowFrames? _frames;
 
-    private AtspiBackend(DBusConnection session, DBusConnection a11y)
+    private AtspiBackend(DBusConnection session, DBusConnection a11y, IWindowFrames? frames)
     {
         _session = session;
         _a11y = a11y;
+        _frames = frames;
         _daemon = new DBus(a11y, "org.freedesktop.DBus", "/org/freedesktop/DBus");
     }
 
@@ -53,7 +55,11 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     /// Connects to the session's accessibility bus. Turns session accessibility on the way a
     /// screen reader does (IsEnabled; never ScreenReaderEnabled, which starts Orca on GNOME).
     /// </summary>
-    public static async Task<AtspiBackend> ConnectAsync(Deadline deadline, CancellationToken cancellationToken = default)
+    /// <param name="frames">
+    /// The display server's view of window frames (the X11 capture backend), so move and resize account for a window
+    /// manager's decorations. Without it sizes are sent as read, which is exact when nothing decorates the window.
+    /// </param>
+    public static async Task<AtspiBackend> ConnectAsync(Deadline deadline, CancellationToken cancellationToken = default, IWindowFrames? frames = null)
     {
         var address = DBusAddress.Session ?? throw new InvalidOperationException("No D-Bus session bus (DBUS_SESSION_BUS_ADDRESS is not set).");
         var session = new DBusConnection(address);
@@ -63,7 +69,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         if (!a11yAddress.IsKnown) { session.Dispose(); throw new InvalidOperationException($"The AT-SPI bus address is unavailable ({a11yAddress})."); }
         var a11y = new DBusConnection(a11yAddress.Value!);
         await a11y.ConnectAsync().AsTask().WaitAsync(deadline.Remaining, cancellationToken).ConfigureAwait(false);
-        return new AtspiBackend(session, a11y);
+        return new AtspiBackend(session, a11y, frames);
     }
 
     // ---------------------------------------------------------------- windows
@@ -322,7 +328,13 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 if (!Readback.TryPair(request.Value, out var a, out var b) || !f.Bounds.IsKnown) return null;
                 var r = f.Bounds.Value;
                 var (x, y, w, h) = request.Action == AccessibleAction.ResizeWindow ? (r.X, r.Y, a, b) : (a, b, r.Width, r.Height);
-                return (await AtspiCall.Run(() => SetExtentsAsync(f.Bus, f.Path, (int)x, (int)y, (int)w, (int)h), d, ct).ConfigureAwait(false), $"SetExtents({(int)x},{(int)y},{(int)w},{(int)h})");
+                // GetExtents is the frame; GTK places the frame at (x, y) but gives the size to the client area, so the
+                // size sent is the frame's minus the decoration (O47). Without a window manager the decoration is none.
+                var insets = await FrameInsetsAsync(f, d, ct).ConfigureAwait(false);
+                var (cw, ch) = (w - insets.Horizontal, h - insets.Vertical);
+                if (cw <= 0 || ch <= 0) return null;
+                var shown = insets == FrameInsets.None ? "" : $" frame {(int)w}x{(int)h} less decoration {insets.Horizontal}x{insets.Vertical}";
+                return (await AtspiCall.Run(() => SetExtentsAsync(f.Bus, f.Path, (int)x, (int)y, (int)cw, (int)ch), d, ct).ConfigureAwait(false), $"SetExtents({(int)x},{(int)y},{(int)cw},{(int)ch}){shown}");
             }
             case ("interface", "Component") when f.Implements("Component") && step.Call == "GrabFocus":
                 return (await AtspiCall.Run(new Component(_a11y, f.Bus, f.Path).GrabFocusAsync, d, ct).ConfigureAwait(false), "GrabFocus");
@@ -342,6 +354,13 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             default:
                 return null; // rungs this backend does not drive yet (e.g. scroll through a child scrollbar)
         }
+    }
+
+    private async Task<FrameInsets> FrameInsetsAsync(AtspiNodeFacts f, Deadline d, CancellationToken ct)
+    {
+        if (_frames is null || !f.Bounds.IsKnown) return FrameInsets.None;
+        var pid = await AtspiCall.Run(() => _daemon.GetConnectionUnixProcessIDAsync(f.Bus), d, ct).ConfigureAwait(false);
+        return pid.IsKnown ? _frames.Insets((int)pid.Value, f.Bounds.Value) ?? FrameInsets.None : FrameInsets.None;
     }
 
     /// <summary>

@@ -8,20 +8,65 @@ internal static class X11Windows
     /// <summary>The largest viewable top-level window whose _NET_WM_PID is <paramref name="pid"/>.</summary>
     public static unsafe nuint Find(nint _display, int pid)
     {
-        var atom = Xlib.XInternAtom(_display, "_NET_WM_PID", 1);
-        if (atom == 0) return 0;
         nuint best = 0;
         long bestArea = -1;
+        var attrs = stackalloc byte[Xlib.AttributesSize];
+        foreach (var w in FindAll(_display, pid))
+        {
+            if (Xlib.XGetWindowAttributes(_display, w, attrs) == 0) continue;
+            var area = (long)*(int*)(attrs + Xlib.WidthOffset) * *(int*)(attrs + Xlib.HeightOffset);
+            if (area > bestArea) { best = w; bestArea = area; }
+        }
+        return best;
+    }
+
+    /// <summary>Every viewable top-level client window whose _NET_WM_PID is <paramref name="pid"/>.</summary>
+    public static unsafe List<nuint> FindAll(nint _display, int pid)
+    {
+        var found = new List<nuint>();
+        var atom = Xlib.XInternAtom(_display, "_NET_WM_PID", 1);
+        if (atom == 0) return found;
         var attrs = stackalloc byte[Xlib.AttributesSize];
         foreach (var w in TopLevels(_display))
         {
             if (WindowPid(_display, w, atom) != pid) continue;
             if (Xlib.XGetWindowAttributes(_display, w, attrs) == 0) continue;
             if (*(int*)(attrs + Xlib.MapStateOffset) != Xlib.IsViewable) continue;
-            var area = (long)*(int*)(attrs + Xlib.WidthOffset) * *(int*)(attrs + Xlib.HeightOffset);
-            if (area > bestArea) { best = w; bestArea = area; }
+            found.Add(w);
         }
-        return best;
+        return found;
+    }
+
+    /// <summary>
+    /// The window manager's frame around <paramref name="client"/>: its ancestor that is a child of the root. Without
+    /// a reparenting window manager that is the client itself.
+    /// </summary>
+    public static unsafe nuint Frame(nint display, nuint client)
+    {
+        var rootWindow = Xlib.XDefaultRootWindow(display);
+        var w = client;
+        for (var depth = 0; depth < 16; depth++)
+        {
+            nuint root, parent;
+            nuint* kids;
+            uint n;
+            if (Xlib.XQueryTree(display, w, &root, &parent, &kids, &n) == 0) return client;
+            if (kids != null) Xlib.XFree(kids);
+            if (parent == rootWindow || parent == 0) return w;
+            w = parent;
+        }
+        return client;
+    }
+
+    /// <summary>The decoration around <paramref name="client"/>: its frame's rectangle minus its own.</summary>
+    public static bool TryInsets(nint display, nuint client, out Rect frame, out FrameInsets insets)
+    {
+        insets = FrameInsets.None;
+        frame = default;
+        if (!TryBounds(display, client, out var inner) || !TryBounds(display, Frame(display, client), out frame)) return false;
+        if (FrameInsets.Between(frame, inner) is not { } found) return false; // not a frame around it
+        insets = found;
+        return true;
     }
 
     /// <summary>The root's children and their children (a reparenting window manager puts the client one level down).</summary>

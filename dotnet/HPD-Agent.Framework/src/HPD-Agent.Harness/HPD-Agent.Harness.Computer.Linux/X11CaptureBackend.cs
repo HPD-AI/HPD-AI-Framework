@@ -9,7 +9,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// A window capture checks the window's identity and place before and after; a change discards the bytes.
 /// Each capture is registered in <see cref="Ledger"/>, so coordinate input can be mapped from it.
 /// </summary>
-public sealed class X11CaptureBackend : ICaptureBackend
+public sealed class X11CaptureBackend : ICaptureBackend, IWindowFrames
 {
     private readonly object _gate = new();
     private readonly nint _display;
@@ -50,7 +50,8 @@ public sealed class X11CaptureBackend : ICaptureBackend
                 case CaptureTargetKind.Window:
                     if (target.Window is null || !X11Windows.TryPid(target.Window.Value, out var pid)) return Evidence<CapturedImage>.Absent("needs an AT-SPI window id");
                     window = X11Windows.Find(_display, pid);
-                    if (window == 0 || !X11Windows.TryBounds(_display, window, out bounds)) return Evidence<CapturedImage>.Absent("stale: no viewable X window for the target");
+                    // The frame, decorations included: the window's bounds as the accessibility tree reports them (O47).
+                    if (window == 0 || !X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out bounds)) return Evidence<CapturedImage>.Absent("stale: no viewable X window for the target");
                     break;
                 case CaptureTargetKind.Region when target.Region is { } r:
                     bounds = r;
@@ -67,9 +68,28 @@ public sealed class X11CaptureBackend : ICaptureBackend
         if (window != 0)
             lock (_gate) // identity sandwich (spec capture.rules)
                 if (X11Windows.Find(_display, int.Parse(target.Window!.Value.Value.Split('|')[1], System.Globalization.CultureInfo.InvariantCulture)) != window
-                    || !X11Windows.TryBounds(_display, window, out var after) || Clip(after, Root() ?? after) != bounds)
+                    || !X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out var after) || Clip(after, Root() ?? after) != bounds)
                     return Evidence<CapturedImage>.Unknown("the window changed during the capture; bytes discarded");
         return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: "x11_getimage");
+    }
+
+    /// <inheritdoc />
+    public FrameInsets? Insets(int processId, Rect frame)
+    {
+        if (_disposed) return null;
+        lock (_gate)
+        {
+            FrameInsets? only = null;
+            var candidates = 0;
+            foreach (var client in X11Windows.FindAll(_display, processId))
+            {
+                if (!X11Windows.TryInsets(_display, client, out var f, out var insets)) continue;
+                if (f == frame) return insets;
+                candidates++;
+                only = insets;
+            }
+            return candidates == 1 ? only : null; // one window of that process, mid-move: its decoration still holds
+        }
     }
 
     private Rect? Root() => X11Windows.TryBounds(_display, Xlib.XDefaultRootWindow(_display), out var r) ? r : null;
