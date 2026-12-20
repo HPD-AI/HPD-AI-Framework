@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Net;
 using System.Security.Cryptography;
@@ -56,6 +57,7 @@ using RtpTransport = HPD.Media.RtpTransport.RtpTransport;
 public sealed partial class WebRtcPeerConnection : IAsyncDisposable
 {
     private const int ReceiveBufferBytes = 2048;
+    private const int DrainBufferBytes = 2048;
     private const int EventCapacity = 256;
 
     /// <summary>The SRTP anti-replay window of audio, in packets (RFC 3711 section 3.3.2 sets 64 as the minimum).</summary>
@@ -89,6 +91,11 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     private readonly SctpAssociation? sctp;
     private ISecureApplicationDataTransport? applicationData;
     private int sctpStarted;
+    private readonly object drainGate = new();
+    private CancellationTokenSource? drainStop;
+    private Task drainTask = Task.CompletedTask;
+    private int remoteClosed;
+    private int dtlsTransportState;
     private IDatagramPath? path;
     private CancellationTokenSource? pathStop;
     private Task receiveLoop = Task.CompletedTask;
@@ -152,6 +159,13 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
 
     /// <summary>Gets the connection state.</summary>
     public WebRtcPeerConnectionState State => state;
+
+    /// <summary>
+    /// Gets the state of the DTLS transport (W3C WebRTC section 5.5). It is <see cref="WebRtcDtlsTransportState.Closed"/> once the peer
+    /// sent <c>close_notify</c> or a fatal alert (<see cref="WebRtcPeerConnectionEventKind.RemoteClosed"/>) or this connection closed;
+    /// <see cref="State"/> does not follow it.
+    /// </summary>
+    public WebRtcDtlsTransportState DtlsTransportState => (WebRtcDtlsTransportState)Volatile.Read(ref dtlsTransportState);
 
     /// <summary>
     /// Gets the CNAME of every source this connection sends (RFC 3550 section 6.5.1): <see cref="WebRtcPeerConnectionOptions.CanonicalName"/>,
@@ -444,6 +458,9 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         connectStop?.Cancel();
         await IgnoreFailureAsync(connectTask).ConfigureAwait(false);
         await IgnoreFailureAsync(restartTask).ConfigureAwait(false);
+        // The drain loop stops before the association is disposed: our own close_notify raises nothing.
+        await StopDrainAsync().ConfigureAwait(false);
+        Volatile.Write(ref dtlsTransportState, (int)WebRtcDtlsTransportState.Closed);
         if (sctp is not null)
         {
             // ABORT goes out while the path is up; then the DTLS application data closes (close_notify).
@@ -768,13 +785,14 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     {
         DtlsRole role = dtlsRole ?? DtlsRole.Client;
         SecureHandshakeResult result;
+        Volatile.Write(ref dtlsTransportState, (int)WebRtcDtlsTransportState.Connecting);
         try
         {
             ISecureHandshake provider = options.Dtls(role);
             result = await provider.HandshakeAsync(
                 dtlsView,
                 localCertificate,
-                new SecureHandshakeOptions { PreferredLocalRole = role, SrtpProfiles = options.SrtpProfiles.ToArray(), ApplicationData = sctp is not null },
+                new SecureHandshakeOptions { PreferredLocalRole = role, SrtpProfiles = options.SrtpProfiles.ToArray(), ApplicationData = true },
                 cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -799,20 +817,23 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
             return;
         }
 
-        if (sctp is not null)
+        // The association is always kept (W3C section 5.5: the DTLS transport closes on the peer's close_notify), so its records are
+        // read after the handshake: by SCTP when the data channel section is negotiated, otherwise by the drain loop. A provider that
+        // returns no application data keeps today's behaviour: nothing reads, and a peer close is not seen.
+        if (result.ApplicationData is null)
         {
-            if (result.ApplicationData is null)
+            if (sctp is not null)
             {
                 WebRtcPeerConnectionLog.DataChannelsUnavailable(logger, "the DTLS provider does not keep the association open for application data");
             }
-            else if (Volatile.Read(ref disposed) != 0)
-            {
-                await result.ApplicationData.DisposeAsync().ConfigureAwait(false);
-            }
-            else
-            {
-                Volatile.Write(ref applicationData, result.ApplicationData);
-            }
+        }
+        else if (Volatile.Read(ref disposed) != 0)
+        {
+            await result.ApplicationData.DisposeAsync().ConfigureAwait(false);
+        }
+        else
+        {
+            Volatile.Write(ref applicationData, result.ApplicationData);
         }
 
         IPacketProtectorFactory factory;
@@ -840,9 +861,12 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
 
         WebRtcPeerConnectionLog.DtlsConnected(logger, result.LocalRole, result.NegotiatedSrtpProfile);
         SetState(WebRtcPeerConnectionState.Connected);
+        // A close that beat the Connected event stays Closed.
+        _ = Interlocked.CompareExchange(ref dtlsTransportState, (int)WebRtcDtlsTransportState.Connected, (int)WebRtcDtlsTransportState.Connecting);
         connected.TrySetResult();
         Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.Connected, DtlsRole = result.LocalRole });
         TryStartSctp();
+        StartDrain();
     }
 
     /// <summary>
@@ -859,14 +883,36 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         }
 
         Volatile.Write(ref applicationData, null);
+        Task? draining = TakeDrain();
 
         // RFC 8841: no a=max-message-size means 64 KiB; 0 means no limit.
         sctp.SetRemoteMaxMessageSize(section.RemoteMaxMessageSize ?? 65536);
         ushort remotePort = section.RemoteSctpPort is >= 1 and <= 65535 ? (ushort)section.RemoteSctpPort.Value : (ushort)5000;
+        if (draining is null)
+        {
+            StartSctp(transport, remotePort, section.RemoteMaxMessageSize ?? 65536);
+        }
+        else
+        {
+            // The drain loop was reading until this section arrived; the association has one reader at a time.
+            _ = StartSctpAfterDrainAsync(draining, transport, remotePort, section.RemoteMaxMessageSize ?? 65536);
+        }
+    }
+
+    private async Task StartSctpAfterDrainAsync(Task draining, ISecureApplicationDataTransport transport, ushort remotePort, long remoteMaxMessageSize)
+    {
+        await IgnoreFailureAsync(draining).ConfigureAwait(false);
+        StartSctp(transport, remotePort, remoteMaxMessageSize);
+    }
+
+    private void StartSctp(ISecureApplicationDataTransport transport, ushort remotePort, long remoteMaxMessageSize)
+    {
+        // SCTP reads through an observer, so the peer's close_notify or alert reaches the same handler as in the drain loop.
+        var observed = new ObservedApplicationData(transport, this);
         try
         {
-            sctp.Start(transport, remotePort);
-            WebRtcPeerConnectionLog.SctpStarted(logger, options.SctpPort, remotePort, section.RemoteMaxMessageSize ?? 65536);
+            sctp!.Start(observed, remotePort);
+            WebRtcPeerConnectionLog.SctpStarted(logger, options.SctpPort, remotePort, remoteMaxMessageSize);
         }
         catch (ObjectDisposedException)
         {
@@ -874,8 +920,160 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Starts the loop that reads the DTLS association while SCTP does not (no data channel section, or not negotiated yet). It discards
+    /// application records, none of which are expected, and ends on the association's close. One receive buffer is rented for its life.
+    /// </summary>
+    private void StartDrain()
+    {
+        lock (drainGate)
+        {
+            if (drainStop is not null || Volatile.Read(ref applicationData) is not { } held || Volatile.Read(ref disposed) != 0)
+            {
+                return;
+            }
+
+            drainStop = new CancellationTokenSource();
+            drainTask = DrainAsync(held, drainStop.Token);
+        }
+    }
+
+    /// <summary>Stops the drain loop for a hand-over to SCTP; returns the loop's task, or null when none ran.</summary>
+    private Task? TakeDrain()
+    {
+        lock (drainGate)
+        {
+            if (drainStop is not { } stop)
+            {
+                return null;
+            }
+
+            stop.Cancel();
+            drainStop = null;
+            return drainTask;
+        }
+    }
+
+    private async Task StopDrainAsync()
+    {
+        Task? draining;
+        CancellationTokenSource? stop;
+        lock (drainGate)
+        {
+            stop = drainStop;
+            draining = drainTask;
+            drainStop = null;
+        }
+
+        if (stop is not null)
+        {
+            await stop.CancelAsync().ConfigureAwait(false);
+            await IgnoreFailureAsync(draining).ConfigureAwait(false);
+        }
+    }
+
+    private async Task DrainAsync(ISecureApplicationDataTransport source, CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(DrainBufferBytes);
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                SecureApplicationDataReceiveResult result = await source.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
+                if (result.IsClosed)
+                {
+                    OnApplicationDataEnded(result.CloseKind, result.CloseReason);
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            WebRtcPeerConnectionLog.DtlsDrainFaulted(logger, ex);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    /// <summary>
+    /// The peer ended the DTLS association (W3C WebRTC section 5.5): the DTLS transport becomes closed and
+    /// <see cref="WebRtcPeerConnectionEventKind.RemoteClosed"/> is raised once. Only <c>close_notify</c> and a fatal alert count; this side's own
+    /// disposal and the loss of the datagram path below do not.
+    /// </summary>
+    private void OnApplicationDataEnded(SecureApplicationDataCloseKind kind, string? reason)
+    {
+        if (kind is not (SecureApplicationDataCloseKind.CloseNotify or SecureApplicationDataCloseKind.Alert) ||
+            Volatile.Read(ref disposed) != 0 || closing.IsCancellationRequested ||
+            Interlocked.Exchange(ref remoteClosed, 1) != 0)
+        {
+            return;
+        }
+
+        Volatile.Write(ref dtlsTransportState, (int)WebRtcDtlsTransportState.Closed);
+        string text = reason ?? "no reason given";
+        WebRtcPeerConnectionLog.DtlsRemoteClosed(logger, kind, text);
+        Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.RemoteClosed, DtlsClose = kind, Message = text });
+    }
+
+    /// <summary>Passes the association to SCTP and reports the peer's close to the peer connection when SCTP reads it.</summary>
+    private sealed class ObservedApplicationData(ISecureApplicationDataTransport inner, WebRtcPeerConnection owner) : ISecureApplicationDataTransport
+    {
+        public int MaximumPayloadSize => inner.MaximumPayloadSize;
+
+        public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default) => inner.SendAsync(payload, cancellationToken);
+
+        public async ValueTask<SecureApplicationDataReceiveResult> ReceiveAsync(Memory<byte> destination, CancellationToken cancellationToken = default)
+        {
+            SecureApplicationDataReceiveResult result = await inner.ReceiveAsync(destination, cancellationToken).ConfigureAwait(false);
+            if (result.IsClosed)
+            {
+                owner.OnApplicationDataEnded(result.CloseKind, result.CloseReason);
+            }
+
+            return result;
+        }
+
+        public ValueTask DisposeAsync() => owner.OnSctpReleasedAsync(inner);
+    }
+
+    /// <summary>
+    /// SCTP ended and disposes the association's transport (an ABORT from the peer, a shutdown, or a failure). The DTLS association is
+    /// not SCTP's to close (W3C section 5.5: the DTLS transport has its own state): it goes back to the drain loop, so the peer's
+    /// <c>close_notify</c> that follows its ABORT is still seen, and it closes with the connection.
+    /// </summary>
+    private async ValueTask OnSctpReleasedAsync(ISecureApplicationDataTransport released)
+    {
+        if (Volatile.Read(ref disposed) == 0 && Volatile.Read(ref remoteClosed) == 0)
+        {
+            Volatile.Write(ref applicationData, released);
+            StartDrain();
+            if (Volatile.Read(ref disposed) == 0)
+            {
+                return;
+            }
+
+            // The connection was disposed meanwhile: its disposal may already have passed the association.
+            await StopDrainAsync().ConfigureAwait(false);
+            if (Interlocked.Exchange(ref applicationData, null) is { } late)
+            {
+                await late.DisposeAsync().ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        await released.DisposeAsync().ConfigureAwait(false);
+    }
+
     private void FailDtls(DtlsRole role, string message, Exception? exception)
     {
+        _ = Interlocked.CompareExchange(ref dtlsTransportState, (int)WebRtcDtlsTransportState.Failed, (int)WebRtcDtlsTransportState.Connecting);
         WebRtcPeerConnectionLog.DtlsFailed(logger, role, message, exception);
         Fail(WebRtcPeerConnectionFailure.DtlsFailed, message, exception);
     }
