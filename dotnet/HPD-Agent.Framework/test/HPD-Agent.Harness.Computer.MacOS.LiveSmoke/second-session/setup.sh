@@ -59,6 +59,20 @@ done
 # ---- a file of the console account's that any local account may read (mode 644 in its home), for the
 # confinement check: the account boundary alone does not keep the agent out of it, the app profile must
 sudo -u "$CONSOLE" sh -c 'echo "hpd probe: readable by any local account" > "$1"; chmod 644 "$1"' sh "/Users/$CONSOLE/hpd-probe.txt"
+# and one where no home's ACL reaches (/Users/Shared, outside the stage): only Seatbelt keeps an app out of it
+sudo -u "$CONSOLE" sh -c 'echo "hpd probe: shared" > "$1"; chmod 644 "$1"' sh /Users/Shared/hpd-shared-probe.txt
+
+# ---- every other account's home closed to the agent account, for every process it runs (the helper, Finder, a
+# shell): an ACL entry that denies looking inside, which the kernel checks before the mode bits, so nothing below
+# is reachable whatever its own permissions. Homes are drwxr-x--- with group staff, and every standard account
+# is in staff, so without it the agent account reads whatever the owner left readable to the group or everyone.
+say "close other homes to $AGENT"
+for home in /Users/*; do
+  case "$(basename "$home")" in "$AGENT"|Shared|Guest|.localized) continue ;; esac
+  [ -d "$home" ] || continue
+  sudo chmod +a "user:$AGENT deny list,search,readattr,readextattr,readsecurity" "$home" \
+    && echo "   $home: $(ls -led "$home" | sed -n 2p | sed 's/^ *//')" || fail "could not close $home"
+done
 
 # ---- Screen Sharing on 127.0.0.1:5900, open to the two accounts
 say "Screen Sharing"

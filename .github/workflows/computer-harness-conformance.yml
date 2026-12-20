@@ -213,15 +213,20 @@ jobs:
           baseline=$(cat "$STAGE/run/sentinel-baseline.txt" 2>/dev/null || echo missing)
           count=$(sentinel)
           check "no event reached the console's sentinel during the smoke [$baseline -> $count]" '[ "$count" = "$baseline" ]'
-          # Seatbelt: the fixture runs confined, and the profile keeps the agent's apps out of what the account
-          # boundary alone does not (a file of the console account's that any local account may read).
+          # The agent account is kept out of other homes twice: every process of it by an ACL on each home (the
+          # helper and Finder included), and its apps also by Seatbelt. The probe is a file of the console
+          # account's that any local account may read; without the ACL the agent account reads it (staff group).
           probe=/Users/hpdconsole/hpd-probe.txt
           fixture_pid=$(pgrep -u hpdagent -f hpd-ax-fixture | head -1)
           confined=$(sudo python3 -c 'import ctypes,sys; print(ctypes.CDLL("/usr/lib/libSystem.B.dylib").sandbox_check(int(sys.argv[1]), None, 0))' "$fixture_pid" 2>&1)
           check "the fixture runs under Seatbelt [sandbox_check($fixture_pid) = $confined]" '[ "$confined" = 1 ]'
-          if sudo -u hpdagent cat "$probe" >/dev/null 2>&1; then open_read=readable; else open_read=unreadable; fi
-          echo "info the console account's world-readable file, from an unconfined process of the agent account: $open_read (home $(stat -f '%Sp %Su:%Sg' /Users/hpdconsole))"
-          check "an app under the profile cannot read it" '! sudo -u hpdagent /usr/bin/sandbox-exec -f "$STAGE/desktop-app.sb" /bin/cat "$probe" >/dev/null 2>&1'
+          check "the console account still reads its own file (control)" 'sudo -u hpdconsole cat "$probe" >/dev/null'
+          check "no process of the agent account reads it (the home's ACL) [$(ls -led /Users/hpdconsole | sed -n 2p | sed 's/^ *//')]" '! sudo -u hpdagent cat "$probe" >/dev/null 2>&1'
+          check "no process of the agent account lists the console account's home" '! sudo -u hpdagent ls /Users/hpdconsole >/dev/null 2>&1'
+          check "nor the runner's home" '! sudo -u hpdagent ls /Users/runner >/dev/null 2>&1'
+          shared=/Users/Shared/hpd-shared-probe.txt
+          check "an unconfined process of the agent account reads a shared file no ACL covers (control)" 'sudo -u hpdagent cat "$shared" >/dev/null'
+          check "an app under the profile cannot read it" '! sudo -u hpdagent /usr/bin/sandbox-exec -f "$STAGE/desktop-app.sb" /bin/cat "$shared" >/dev/null 2>&1'
           check "an app under the profile reads its staged files (control)" 'sudo -u hpdagent /usr/bin/sandbox-exec -f "$STAGE/desktop-app.sb" /bin/cat "$STAGE/desktop-app.sb" >/dev/null'
           # Controls, after the checks above (login-loaded LaunchAgents, started by touching their trigger file):
           # the sentinel must hear an event posted in the console's own session, or its silence proves nothing; and
