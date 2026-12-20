@@ -53,11 +53,14 @@ public class ChangeFeedTests
     {
         var feed = new ChangeFeed();
         using var stop = new CancellationTokenSource();
-        var pump = Task.Run(async () => { while (!stop.IsCancellationRequested) { feed.Publish(Signal()); await Task.Delay(10); } });
+        // A thread of its own: on a loaded runner (tests in parallel) a thread-pool publisher stalled past the quiet
+        // window, since every Task.Delay continuation waits for a pool thread, and the feed read as settled (CI did).
+        var pump = new System.Threading.Thread(() => { while (!stop.IsCancellationRequested) { feed.Publish(Signal()); System.Threading.Thread.Sleep(10); } }) { IsBackground = true };
+        pump.Start();
         // The quiet window is 40 publish intervals: a scheduling hiccup on a loaded machine must not read as quiet.
         var result = await feed.SettleAsync(DateTimeOffset.UtcNow, Deadline.After(TimeSpan.FromMilliseconds(1000)), TimeSpan.FromMilliseconds(400));
         stop.Cancel();
-        await pump;
+        pump.Join();
         result.Should().Be(SettleResult.StillChanging);
     }
 
