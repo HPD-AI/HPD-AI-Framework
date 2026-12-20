@@ -64,6 +64,9 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Media.Stun"] = [],
             ["HPD.Media.Sip"] = ["HPD.Buffers", "HPD.Media.Diagnostics", "HPD.Media.Stun"],
             ["HPD.Media.Dtls.BouncyCastle"] = ["HPD.Media.Transport"],
+            // Congestion control: the delay and loss estimates, probes, the allocator and the RFC 8083 circuit breaker are pure
+            // computation over time-stamped events, so the package reaches no RTP, RTCP, SDP, transport or audio project.
+            ["HPD.Media.Congestion"] = ["HPD.Media.Diagnostics"],
             ["HPD.Media.Diagnostics"] = ["HPD.Events"]
         };
 
@@ -99,6 +102,17 @@ public sealed class RealtimeMediaDependencyDagTests
         // The RTP transport reaches no SDP, WebRTC, audio, call, Opus, DTLS or SCTP project (design section 9).
         AssertNoTransitiveReference(projects, "HPD.Media.RtpTransport", name =>
             name is "HPD.Media.Sdp" or "HPD.Media.WebRTC" or "HPD.Media.Sctp" ||
+            name.StartsWith("HPD.Audio.", StringComparison.Ordinal) ||
+            name.StartsWith("HPD.Calls", StringComparison.Ordinal) ||
+            name.Contains("Opus", StringComparison.Ordinal) ||
+            name.StartsWith("HPD.Media.Dtls.", StringComparison.Ordinal));
+        // Congestion control reaches only the diagnostics: no RTP, RTCP, SDP, WebRTC, transport, audio, call, Opus or DTLS project
+        // (design section 9).
+        AssertNoTransitiveReference(projects, "HPD.Media.Congestion", name => name is not ("HPD.Media.Diagnostics" or "HPD.Events"));
+        AssertNoTransitiveReference(projects, "HPD.Media.Congestion", name =>
+            name.StartsWith("HPD.Media.Rtp", StringComparison.Ordinal) ||
+            name.StartsWith("HPD.Media.Rtcp", StringComparison.Ordinal) ||
+            name is "HPD.Media.Sdp" or "HPD.Media.WebRTC" or "HPD.Media.Transport" ||
             name.StartsWith("HPD.Audio.", StringComparison.Ordinal) ||
             name.StartsWith("HPD.Calls", StringComparison.Ordinal) ||
             name.Contains("Opus", StringComparison.Ordinal) ||

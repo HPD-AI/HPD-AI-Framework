@@ -1,0 +1,840 @@
+#nullable enable
+
+using Microsoft.Extensions.Logging;
+
+namespace HPD.Media.Congestion;
+
+/// <summary>The kind of media a sender carries; it sets whether the sender may be padded for.</summary>
+public enum AllocationKind : byte
+{
+    /// <summary>Audio. It never asks for padding (design R8).</summary>
+    Audio = 0,
+
+    /// <summary>Video.</summary>
+    Video = 1,
+}
+
+/// <summary>A sender's share priority, as W3C <c>RTCPriorityType</c>; the weights are 0.5, 1, 2 and 4.</summary>
+public enum AllocationPriority : byte
+{
+    /// <summary>Weight 0.5.</summary>
+    VeryLow = 0,
+
+    /// <summary>Weight 1.</summary>
+    Low = 1,
+
+    /// <summary>Weight 2.</summary>
+    Medium = 2,
+
+    /// <summary>Weight 4.</summary>
+    High = 3,
+}
+
+/// <summary>One encoding of a sender: its bitrate range and whether it is active.</summary>
+public readonly struct EncodingRange
+{
+    /// <summary>Creates a range.</summary>
+    /// <param name="minBitrate">The lowest rate at which the encoding is useful, in bit/s.</param>
+    /// <param name="maxBitrate">The highest rate the encoding uses, in bit/s.</param>
+    /// <param name="active">Whether the encoding is sent.</param>
+    public EncodingRange(long minBitrate, long maxBitrate, bool active = true)
+    {
+        MinBitrate = minBitrate;
+        MaxBitrate = maxBitrate;
+        Active = active;
+    }
+
+    /// <summary>Gets the lowest useful rate, in bit/s.</summary>
+    public long MinBitrate { get; }
+
+    /// <summary>Gets the highest rate, in bit/s.</summary>
+    public long MaxBitrate { get; }
+
+    /// <summary>Gets a value indicating whether the encoding is sent.</summary>
+    public bool Active { get; }
+}
+
+/// <summary>Identifies a sender in the allocator.</summary>
+public readonly struct AllocationHandle : IEquatable<AllocationHandle>
+{
+    internal AllocationHandle(int id)
+    {
+        Id = id;
+    }
+
+    /// <summary>Gets the id, positive for a registered sender.</summary>
+    public int Id { get; }
+
+    /// <inheritdoc/>
+    public bool Equals(AllocationHandle other) => Id == other.Id;
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => obj is AllocationHandle other && Equals(other);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => Id;
+
+    /// <summary>Compares two handles.</summary>
+    public static bool operator ==(AllocationHandle left, AllocationHandle right) => left.Equals(right);
+
+    /// <summary>Compares two handles.</summary>
+    public static bool operator !=(AllocationHandle left, AllocationHandle right) => !left.Equals(right);
+}
+
+/// <summary>What a sender asks the allocator for (design section 4.7).</summary>
+public readonly struct AllocationConfig
+{
+    /// <summary>Gets the kind of media.</summary>
+    public required AllocationKind Kind { get; init; }
+
+    /// <summary>Gets the share priority. <see cref="AllocationPriority.Low"/> (W3C's default) by default.</summary>
+    public AllocationPriority Priority { get; init; }
+
+    /// <summary>Gets a value indicating whether the sender's minimum is allocated even when the target cannot pay for all minimums (audio: true).</summary>
+    public bool EnforceMinimum { get; init; }
+
+    /// <summary>Gets the rate allocated to the sender, after all minimums, before the rest is shared by priority, in bit/s. It is also the rate video may be padded up to.</summary>
+    public long PriorityBitrate { get; init; }
+
+    /// <summary>Gets a value indicating whether the sender may take surplus above its maximum, up to twice the maximum (video: true; audio: false).</summary>
+    public bool Elastic { get; init; }
+
+    /// <summary>Gets the encodings in layer order. A sender's minimum is its first active encoding's minimum; its maximum is the sum of the active maximums.</summary>
+    public required ReadOnlyMemory<EncodingRange> Encodings { get; init; }
+
+    /// <summary>
+    /// Gets the fraction of an allocation that goes to protection (FEC, RTX), between 0 (inclusive) and 1 (exclusive). It raises the
+    /// minimum a paused sender needs to resume (libwebrtc <c>MinBitrateWithHysteresis</c>).
+    /// </summary>
+    public double ProtectionOverhead { get; init; }
+}
+
+/// <summary>One encoding's result of an allocation.</summary>
+public readonly struct EncodingAllocation
+{
+    /// <summary>Gets the sender.</summary>
+    public AllocationHandle Handle { get; init; }
+
+    /// <summary>Gets the encoding's index in the sender's <see cref="AllocationConfig.Encodings"/>.</summary>
+    public int EncodingIndex { get; init; }
+
+    /// <summary>Gets the allocated rate in bit/s; zero when paused.</summary>
+    public long Bitrate { get; init; }
+
+    /// <summary>Gets a value indicating whether the encoding is paused (nothing is allocated to it).</summary>
+    public bool Paused { get; init; }
+}
+
+/// <summary>
+/// Divides the controller's target among the senders and their encodings (libwebrtc <c>call/bitrate_allocator.cc</c>; design
+/// section 4.7).
+/// </summary>
+/// <remarks>
+/// <para>
+/// Allocation rules: a target of zero pauses everything. Below the sum of the minimums (with hysteresis) it enforces minimums first,
+/// then the senders that were running, then paused senders whose resume threshold <c>min + max(10% of min, 20 kbit/s)</c> is covered, in
+/// registration order, and splits the remainder evenly. Otherwise every sender gets its minimum, then its priority bitrate, then the rest by
+/// priority weight. Above the sum of the maximums every sender gets its maximum, and elastic senders share the surplus up to twice their
+/// maximum. Within a sender, encodings fill one layer at a time; a layer needs its minimum, with hysteresis once it was off.
+/// </para>
+/// <para>The allocator holds one leaf lock and never calls out while holding it.</para>
+/// </remarks>
+public sealed class BitrateAllocator
+{
+    /// <summary>The most senders registered at once.</summary>
+    public const int MaxSenders = 64;
+
+    /// <summary>The most encodings per sender.</summary>
+    public const int MaxEncodingsPerSender = 16;
+
+    // bitrate_allocator.cc:45 (kTransmissionMaxBitrateMultiplier): elastic senders take surplus up to twice their maximum.
+    private const long ElasticMultiplier = 2;
+
+    // bitrate_allocator.cc:48-49 (kToggleFactor 0.1, kMinToggleBitrateBps 20 kbit/s): the resume threshold of a paused sender.
+    private const double ToggleFactor = 0.1;
+    private const long MinToggleBitrate = 20_000;
+
+    private readonly object gate = new();
+    private readonly ILogger? logger;
+    private readonly List<Sender> senders = [];
+    private int nextId = 1;
+    private int lastPaused = -1;
+    private AllocationLimits limits;
+    private long[] allocationScratch = new long[8];
+    private double[] capacityScratch = new double[8];
+    private int[] orderScratch = new int[8];
+
+    /// <summary>Initializes an allocator.</summary>
+    /// <param name="logger">A logger for state-change events, or null.</param>
+    public BitrateAllocator(ILogger? logger = null)
+    {
+        this.logger = logger;
+    }
+
+    private sealed class Sender
+    {
+        public int Id;
+        public AllocationConfig Config;
+        public EncodingRange[] Encodings = [];
+        public long[] LastEncodingAllocation = [];
+        public long Min;
+        public long Max;
+        public double Weight;
+        public double MediaRatio = 1.0;
+        public long LastAllocated = -1;
+
+        public long LastAllocatedOrMin => LastAllocated == -1 ? Min : LastAllocated;
+    }
+
+    /// <summary>Gets the totals the controller and the prober read.</summary>
+    public AllocationLimits Limits
+    {
+        get
+        {
+            lock (gate)
+            {
+                return limits;
+            }
+        }
+    }
+
+    /// <summary>Gets the number of registered senders.</summary>
+    public int SenderCount
+    {
+        get
+        {
+            lock (gate)
+            {
+                return senders.Count;
+            }
+        }
+    }
+
+    /// <summary>Gets the number of entries <see cref="Allocate"/> writes: the encodings of all registered senders.</summary>
+    public int EncodingCount
+    {
+        get
+        {
+            lock (gate)
+            {
+                return CountEncodings();
+            }
+        }
+    }
+
+    /// <summary>Registers a sender.</summary>
+    /// <param name="config">What the sender asks for.</param>
+    /// <returns>The sender's handle.</returns>
+    /// <exception cref="ArgumentException">The configuration is invalid, or the allocator is full.</exception>
+    public AllocationHandle Register(in AllocationConfig config)
+    {
+        Validate(config);
+        lock (gate)
+        {
+            if (senders.Count >= MaxSenders)
+            {
+                throw new ArgumentException($"At most {MaxSenders} senders can be registered.", nameof(config));
+            }
+
+            var sender = new Sender { Id = nextId++ };
+            Apply(sender, config);
+            senders.Add(sender);
+            UpdateLimits();
+            return new AllocationHandle(sender.Id);
+        }
+    }
+
+    /// <summary>Replaces a sender's configuration. Its hysteresis state is kept while the encoding count stays.</summary>
+    /// <param name="handle">The sender.</param>
+    /// <param name="config">The new configuration.</param>
+    /// <exception cref="ArgumentException">The handle is unknown or the configuration is invalid.</exception>
+    public void Update(AllocationHandle handle, in AllocationConfig config)
+    {
+        Validate(config);
+        lock (gate)
+        {
+            Sender sender = Find(handle) ?? throw new ArgumentException("The handle is not registered.", nameof(handle));
+            Apply(sender, config);
+            UpdateLimits();
+        }
+    }
+
+    /// <summary>Removes a sender. An unknown handle is ignored.</summary>
+    /// <param name="handle">The sender.</param>
+    public void Unregister(AllocationHandle handle)
+    {
+        lock (gate)
+        {
+            Sender? sender = Find(handle);
+            if (sender is not null)
+            {
+                senders.Remove(sender);
+                UpdateLimits();
+            }
+        }
+    }
+
+    /// <summary>Divides <paramref name="target"/> among the registered senders and writes one entry per encoding, senders in registration order.</summary>
+    /// <param name="target">The target rate in bit/s.</param>
+    /// <param name="result">The caller's buffer, at least <see cref="EncodingCount"/> long; nothing is allocated.</param>
+    /// <exception cref="ArgumentException">The buffer is too small.</exception>
+    public void Allocate(long target, Span<EncodingAllocation> result)
+    {
+        int paused;
+        int senderCount;
+        lock (gate)
+        {
+            int encodingCount = CountEncodings();
+            if (result.Length < encodingCount)
+            {
+                throw new ArgumentException($"The result needs {encodingCount} entries.", nameof(result));
+            }
+
+            int count = senders.Count;
+            senderCount = count;
+            if (count == 0)
+            {
+                return;
+            }
+
+            EnsureScratch(count);
+            Span<long> allocation = allocationScratch.AsSpan(0, count);
+            AllocateSenders(Math.Max(target, 0), allocation);
+
+            int index = 0;
+            paused = 0;
+            for (int i = 0; i < count; i++)
+            {
+                Sender sender = senders[i];
+                long total = allocation[i];
+                FillEncodings(sender, total, result, ref index, out bool anyEnabled);
+                sender.LastAllocated = total;
+                if (total > 0)
+                {
+                    // libwebrtc: the media ratio of a running sender is its allocation without protection.
+                    sender.MediaRatio = 1.0 - sender.Config.ProtectionOverhead;
+                }
+
+                if (!anyEnabled)
+                {
+                    paused++;
+                }
+            }
+
+            UpdateLimits();
+            if (paused == lastPaused)
+            {
+                paused = -1;
+            }
+            else
+            {
+                lastPaused = paused;
+            }
+        }
+
+        if (paused >= 0 && logger is not null)
+        {
+            CongestionLog.PausedChanged(logger, paused, senderCount, target);
+        }
+    }
+
+    private static void Validate(in AllocationConfig config)
+    {
+        if (!Enum.IsDefined(config.Kind))
+        {
+            throw new ArgumentException("The kind is not defined.", "config.Kind");
+        }
+
+        if (!Enum.IsDefined(config.Priority))
+        {
+            throw new ArgumentException("The priority is not defined.", "config.Priority");
+        }
+
+        if (config.PriorityBitrate < 0)
+        {
+            throw new ArgumentException("PriorityBitrate must not be negative.", "config.PriorityBitrate");
+        }
+
+        if (!(config.ProtectionOverhead >= 0.0 && config.ProtectionOverhead < 1.0))
+        {
+            throw new ArgumentException("ProtectionOverhead must be at least 0 and below 1.", "config.ProtectionOverhead");
+        }
+
+        ReadOnlySpan<EncodingRange> encodings = config.Encodings.Span;
+        if (encodings.IsEmpty || encodings.Length > MaxEncodingsPerSender)
+        {
+            throw new ArgumentException($"A sender needs 1 to {MaxEncodingsPerSender} encodings.", "config.Encodings");
+        }
+
+        foreach (EncodingRange range in encodings)
+        {
+            if (range.MinBitrate < 0 || range.MaxBitrate < range.MinBitrate)
+            {
+                throw new ArgumentException("An encoding needs 0 <= MinBitrate <= MaxBitrate.", "config.Encodings");
+            }
+        }
+    }
+
+    private static void Apply(Sender sender, in AllocationConfig config)
+    {
+        ReadOnlySpan<EncodingRange> source = config.Encodings.Span;
+        bool sameShape = sender.Encodings.Length == source.Length;
+        sender.Config = config with { Encodings = default };
+        sender.Encodings = source.ToArray();
+        if (!sameShape)
+        {
+            sender.LastEncodingAllocation = new long[source.Length];
+            Array.Fill(sender.LastEncodingAllocation, -1);
+            sender.LastAllocated = -1;
+        }
+
+        long min = 0;
+        bool haveMin = false;
+        long max = 0;
+        foreach (EncodingRange range in source)
+        {
+            if (!range.Active)
+            {
+                continue;
+            }
+
+            if (!haveMin)
+            {
+                min = range.MinBitrate;
+                haveMin = true;
+            }
+
+            max += range.MaxBitrate;
+        }
+
+        sender.Min = min;
+        sender.Max = max;
+        sender.Weight = config.Priority switch
+        {
+            AllocationPriority.VeryLow => 0.5,
+            AllocationPriority.Low => 1.0,
+            AllocationPriority.Medium => 2.0,
+            _ => 4.0,
+        };
+        sender.MediaRatio = 1.0;
+    }
+
+    private Sender? Find(AllocationHandle handle)
+    {
+        foreach (Sender sender in senders)
+        {
+            if (sender.Id == handle.Id)
+            {
+                return sender;
+            }
+        }
+
+        return null;
+    }
+
+    private int CountEncodings()
+    {
+        int count = 0;
+        foreach (Sender sender in senders)
+        {
+            count += sender.Encodings.Length;
+        }
+
+        return count;
+    }
+
+    private void EnsureScratch(int count)
+    {
+        if (allocationScratch.Length < count)
+        {
+            int size = Math.Max(count, allocationScratch.Length * 2);
+            allocationScratch = new long[size];
+            capacityScratch = new double[size];
+            orderScratch = new int[size];
+        }
+    }
+
+    private static long MinWithHysteresis(Sender sender)
+    {
+        long min = sender.Min;
+        if (sender.LastAllocatedOrMin == 0)
+        {
+            min += Math.Max((long)(ToggleFactor * min), MinToggleBitrate);
+        }
+
+        if (sender.MediaRatio > 0.0 && sender.MediaRatio < 1.0)
+        {
+            min += (long)(min * (1.0 - sender.MediaRatio));
+        }
+
+        return min;
+    }
+
+    private void AllocateSenders(long bitrate, Span<long> allocation)
+    {
+        allocation.Clear();
+        if (bitrate == 0)
+        {
+            return;
+        }
+
+        long sumMin = 0;
+        long sumMax = 0;
+        int active = 0;
+        for (int i = 0; i < senders.Count; i++)
+        {
+            Sender sender = senders[i];
+            sumMin += sender.Min;
+            sumMax += sender.Max;
+            if (sender.Max > 0)
+            {
+                active++;
+            }
+        }
+
+        if (active == 0)
+        {
+            return;
+        }
+
+        if (!EnoughForAll(bitrate, sumMin))
+        {
+            LowRateAllocation(bitrate, allocation);
+        }
+        else if (bitrate <= sumMax)
+        {
+            NormalRateAllocation(bitrate, sumMin, allocation);
+        }
+        else
+        {
+            MaxRateAllocation(bitrate, allocation);
+        }
+    }
+
+    private bool EnoughForAll(long bitrate, long sumMin)
+    {
+        if (bitrate < sumMin)
+        {
+            return false;
+        }
+
+        int active = 0;
+        foreach (Sender sender in senders)
+        {
+            if (sender.Max > 0)
+            {
+                active++;
+            }
+        }
+
+        long extraPerSender = (bitrate - sumMin) / active;
+        foreach (Sender sender in senders)
+        {
+            if (sender.Max > 0 && sender.Min + extraPerSender < MinWithHysteresis(sender))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void LowRateAllocation(long bitrate, Span<long> allocation)
+    {
+        long remaining = bitrate;
+        for (int i = 0; i < senders.Count; i++)
+        {
+            Sender sender = senders[i];
+            long allocated = sender.Max > 0 && sender.Config.EnforceMinimum ? sender.Min : 0;
+            allocation[i] = allocated;
+            remaining -= allocated;
+        }
+
+        if (remaining > 0)
+        {
+            for (int i = 0; i < senders.Count; i++)
+            {
+                Sender sender = senders[i];
+                if (sender.Max == 0 || sender.Config.EnforceMinimum || sender.LastAllocatedOrMin == 0)
+                {
+                    continue;
+                }
+
+                long required = MinWithHysteresis(sender);
+                if (remaining >= required)
+                {
+                    allocation[i] = required;
+                    remaining -= required;
+                }
+            }
+        }
+
+        if (remaining > 0)
+        {
+            for (int i = 0; i < senders.Count; i++)
+            {
+                Sender sender = senders[i];
+                if (sender.Max == 0 || sender.LastAllocatedOrMin != 0)
+                {
+                    continue;
+                }
+
+                long required = MinWithHysteresis(sender);
+                if (remaining >= required)
+                {
+                    allocation[i] = required;
+                    remaining -= required;
+                }
+            }
+        }
+
+        if (remaining > 0)
+        {
+            DistributeEvenly(remaining, includeZero: false, elastic: false, allocation);
+        }
+    }
+
+    private void NormalRateAllocation(long bitrate, long sumMin, Span<long> allocation)
+    {
+        Span<double> capacity = capacityScratch.AsSpan(0, senders.Count);
+        for (int i = 0; i < senders.Count; i++)
+        {
+            Sender sender = senders[i];
+            allocation[i] = sender.Min;
+            capacity[i] = sender.Max - sender.Min;
+        }
+
+        bitrate -= sumMin;
+        for (int i = 0; i < senders.Count; i++)
+        {
+            long margin = senders[i].Config.PriorityBitrate - allocation[i];
+            if (margin > 0 && bitrate > 0 && senders[i].Max > 0)
+            {
+                long extra = Math.Min(margin, bitrate);
+                allocation[i] += extra;
+                capacity[i] -= extra;
+                bitrate -= extra;
+            }
+        }
+
+        if (bitrate > 0)
+        {
+            DistributeRelatively(bitrate, capacity, allocation);
+        }
+    }
+
+    private void DistributeRelatively(long remaining, ReadOnlySpan<double> capacity, Span<long> allocation)
+    {
+        int count = senders.Count;
+        Span<int> order = orderScratch.AsSpan(0, count);
+        double prioritySum = 0;
+        for (int i = 0; i < count; i++)
+        {
+            order[i] = i;
+            prioritySum += senders[i].Weight;
+        }
+
+        // Ascending by capacity per unit of priority: senders that cannot use their share are filled first (bitrate_allocator.cc:<c>DistributeBitrateRelatively</c>).
+        for (int i = 1; i < count; i++)
+        {
+            int key = order[i];
+            double keyValue = capacity[key] / senders[key].Weight;
+            int j = i - 1;
+            while (j >= 0 && capacity[order[j]] / senders[order[j]].Weight > keyValue)
+            {
+                order[j + 1] = order[j];
+                j--;
+            }
+
+            order[j + 1] = key;
+        }
+
+        int position = 0;
+        double remainingBitrate = remaining;
+        for (; position < count; position++)
+        {
+            int i = order[position];
+            double share = senders[i].Weight / prioritySum;
+            double wanted = share * remainingBitrate;
+            if (wanted < capacity[i])
+            {
+                break;
+            }
+
+            allocation[i] += (long)capacity[i];
+            remainingBitrate -= capacity[i];
+            prioritySum -= senders[i].Weight;
+        }
+
+        for (; position < count; position++)
+        {
+            int i = order[position];
+            double fraction = senders[i].Weight / prioritySum;
+            allocation[i] += (long)(fraction * remainingBitrate);
+        }
+    }
+
+    private void MaxRateAllocation(long bitrate, Span<long> allocation)
+    {
+        for (int i = 0; i < senders.Count; i++)
+        {
+            allocation[i] = senders[i].Max;
+            bitrate -= senders[i].Max;
+        }
+
+        DistributeEvenly(bitrate, includeZero: true, elastic: true, allocation);
+    }
+
+    /// <summary>
+    /// Shares <paramref name="bitrate"/> evenly, capped per sender: at the maximum, or at twice the maximum for an elastic sender
+    /// when <paramref name="elastic"/> is set (bitrate_allocator.cc:<c>DistributeBitrateEvenly</c>, review B23).
+    /// </summary>
+    private void DistributeEvenly(long bitrate, bool includeZero, bool elastic, Span<long> allocation)
+    {
+        int count = senders.Count;
+        Span<int> order = orderScratch.AsSpan(0, count);
+        int listed = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (senders[i].Max > 0 && (includeZero || allocation[i] != 0))
+            {
+                order[listed++] = i;
+            }
+        }
+
+        Span<int> list = order[..listed];
+        for (int i = 1; i < list.Length; i++)
+        {
+            int key = list[i];
+            long keyLimit = Limit(key, elastic);
+            int j = i - 1;
+            while (j >= 0 && Limit(list[j], elastic) > keyLimit)
+            {
+                list[j + 1] = list[j];
+                j--;
+            }
+
+            list[j + 1] = key;
+        }
+
+        for (int position = 0; position < list.Length; position++)
+        {
+            int i = list[position];
+            long extra = bitrate / (list.Length - position);
+            long total = extra + allocation[i];
+            bitrate -= extra;
+            long limit = Limit(i, elastic);
+            if (total > limit)
+            {
+                bitrate += total - limit;
+                total = limit;
+            }
+
+            allocation[i] = total;
+        }
+    }
+
+    private long Limit(int index, bool elastic)
+    {
+        Sender sender = senders[index];
+        return elastic && sender.Config.Elastic ? sender.Max * ElasticMultiplier : sender.Max;
+    }
+
+    private void FillEncodings(Sender sender, long total, Span<EncodingAllocation> result, ref int index, out bool anyEnabled)
+    {
+        var handle = new AllocationHandle(sender.Id);
+        long remaining = total;
+        anyEnabled = false;
+        int firstActive = -1;
+        int lastActive = -1;
+        int lastEnabled = -1;
+        int start = index;
+        for (int e = 0; e < sender.Encodings.Length; e++)
+        {
+            EncodingRange range = sender.Encodings[e];
+            long allocated = 0;
+            if (range.Active)
+            {
+                lastActive = e;
+                if (firstActive < 0)
+                {
+                    firstActive = e;
+                }
+
+                // The first active layer takes what the sender was given; a later layer needs its minimum, with hysteresis
+                // once it was off (design section 4.7, item 5).
+                long required = e == firstActive ? 0 : EncodingMinWithHysteresis(sender, e);
+                if (remaining > 0 && remaining >= required)
+                {
+                    allocated = Math.Min(remaining, range.MaxBitrate);
+                }
+            }
+
+            if (allocated > 0)
+            {
+                lastEnabled = e;
+                anyEnabled = true;
+            }
+
+            remaining -= allocated;
+            result[index++] = new EncodingAllocation { Handle = handle, EncodingIndex = e, Bitrate = allocated, Paused = allocated == 0 };
+            sender.LastEncodingAllocation[e] = allocated;
+        }
+
+        if (remaining > 0 && lastEnabled >= 0 && lastEnabled == lastActive)
+        {
+            // Surplus above the maximums (an elastic sender) goes to the highest layer, once every layer is on. A remainder
+            // that could not turn on a higher layer is not surplus and is left unused.
+            int slot = start + lastEnabled;
+            long boosted = result[slot].Bitrate + remaining;
+            result[slot] = new EncodingAllocation { Handle = handle, EncodingIndex = lastEnabled, Bitrate = boosted, Paused = false };
+            sender.LastEncodingAllocation[lastEnabled] = boosted;
+        }
+    }
+
+    private static long EncodingMinWithHysteresis(Sender sender, int encoding)
+    {
+        long min = sender.Encodings[encoding].MinBitrate;
+        long last = sender.LastEncodingAllocation[encoding];
+        if (last == 0)
+        {
+            min += Math.Max((long)(ToggleFactor * min), MinToggleBitrate);
+        }
+
+        return min;
+    }
+
+    private void UpdateLimits()
+    {
+        long minAllocatable = 0;
+        long maxAllocatable = 0;
+        long maxPadding = 0;
+        foreach (Sender sender in senders)
+        {
+            if (sender.Max == 0)
+            {
+                continue;
+            }
+
+            long padding = sender.Config.Kind == AllocationKind.Video ? sender.Config.PriorityBitrate : 0;
+            if (sender.Config.EnforceMinimum)
+            {
+                minAllocatable += sender.Min;
+            }
+            else if (sender.LastAllocated == 0 && sender.Config.Kind == AllocationKind.Video)
+            {
+                padding = Math.Max(MinWithHysteresis(sender), padding);
+            }
+
+            maxPadding += padding;
+            maxAllocatable += sender.Max;
+        }
+
+        limits = new AllocationLimits
+        {
+            MinAllocatableBitrate = minAllocatable,
+            MaxAllocatableBitrate = maxAllocatable,
+            MaxPaddingBitrate = maxPadding,
+        };
+    }
+}
