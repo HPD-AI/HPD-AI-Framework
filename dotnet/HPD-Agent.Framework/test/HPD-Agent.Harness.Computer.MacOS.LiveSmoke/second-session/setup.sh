@@ -8,6 +8,8 @@
 #
 # Afterwards: the helper answers on $STAGE/run/helper.sock (connect as $AGENT, e.g. sudo -u $AGENT nc -U ...),
 # the fixture runs in the agent's session, the sentinel in the console's, writing its count to $STAGE/run/sentinel.txt.
+# With a control binary, touching $STAGE/run/trigger-<account> posts a key press and a click from that account's
+# session (to the HID tap from the agent's, to the session tap from the console's).
 set -uo pipefail
 HELPER_DIR="${1:?helper publish dir}" FIXTURE="${2:?fixture binary}" SENTINEL="${3:?sentinel binary}" CONTROL="${4:-}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -67,18 +69,6 @@ if ! nc -z 127.0.0.1 5900 2>/dev/null; then
 fi
 nc -z 127.0.0.1 5900 2>/dev/null || fail "nothing listens on 127.0.0.1:5900"
 
-# ---- the logins: the agent first (it takes the console), then the console account (the agent moves behind it)
-say "log $AGENT in through Screen Sharing"
-python3 "$HERE/ard_login.py" "$AGENT" "$PASSWORD" --hold 120 || fail "the Screen Sharing login did not give $AGENT the console"
-diag
-say "log $CONSOLE in through Screen Sharing (moves $AGENT off the console)"
-python3 "$HERE/ard_login.py" "$CONSOLE" "$PASSWORD" --hold 120 || fail "the Screen Sharing login did not give $CONSOLE the console"
-sleep 5
-diag
-AGENT_UID=$(id -u "$AGENT") CONSOLE_UID=$(id -u "$CONSOLE")
-sudo launchctl print "gui/$AGENT_UID" >/dev/null 2>&1 || fail "$AGENT's GUI session did not survive the console moving to $CONSOLE"
-[ "$(stat -f %Su /dev/console)" = "$CONSOLE" ] || fail "the console is not $CONSOLE's"
-
 # ---- stage the binaries where both accounts can read them; permissions for the helper
 say "stage $STAGE"
 sudo rm -rf "$STAGE"; sudo mkdir -p "$STAGE/helper" "$STAGE/run"
@@ -103,13 +93,21 @@ agent_plist() { # label, then the plist body
 <plist version="1.0"><dict><key>Label</key><string>$1</string><key>LimitLoadToSessionType</key><string>Aqua</string>$2</dict></plist>
 EOF
 }
+# Written before the accounts log in, so launchd loads them itself at login, as on a Mac someone set up. A job that
+# `sudo launchctl bootstrap` loads from here can have its permission requests charged to the runner's own agent
+# (/opt/hca/hosted-compute-agent, which holds no grant): tccd logged exactly that for a control started that way.
 install_agent() { # user, label, body
-  local user="$1" label="$2" body="$3" uid; uid=$(id -u "$user")
-  local path="/Users/$user/Library/LaunchAgents/$label.plist"
+  local user="$1" label="$2" body="$3"
   sudo -u "$user" mkdir -p "/Users/$user/Library/LaunchAgents"
-  agent_plist "$label" "$body" | sudo -u "$user" tee "$path" >/dev/null
-  sudo launchctl bootout "gui/$uid/$label" 2>/dev/null || true
-  sudo launchctl bootstrap "gui/$uid" "$path" || fail "could not bootstrap $label into gui/$uid"
+  agent_plist "$label" "$body" | sudo -u "$user" tee "/Users/$user/Library/LaunchAgents/$label.plist" >/dev/null
+}
+# A control: posts a key press and a click (to the given tap) each time its trigger file changes.
+install_control() { # user, tap
+  sudo -u "$1" touch "$STAGE/run/trigger-$1"
+  install_agent "$1" dev.hpd.control "
+<key>ProgramArguments</key><array><string>$STAGE/hpd-post-events</string><string>$2</string></array>
+<key>WatchPaths</key><array><string>$STAGE/run/trigger-$1</string></array>
+<key>StandardOutPath</key><string>$STAGE/run/control-$1.log</string><key>StandardErrorPath</key><string>$STAGE/run/control-$1.log</string>"
 }
 say "LaunchAgents"
 install_agent "$AGENT" dev.hpd.computer-helper "
@@ -122,6 +120,19 @@ install_agent "$AGENT" dev.hpd.fixture "
 install_agent "$CONSOLE" dev.hpd.sentinel "
 <key>ProgramArguments</key><array><string>$STAGE/hpd-console-sentinel</string><string>$STAGE/run/sentinel.txt</string></array><key>RunAtLoad</key><true/>
 <key>StandardOutPath</key><string>$STAGE/run/sentinel.log</string><key>StandardErrorPath</key><string>$STAGE/run/sentinel.log</string>"
+if [ -n "$CONTROL" ]; then install_control "$AGENT" hid; install_control "$CONSOLE" session; fi
+
+# ---- the logins: the agent first (it takes the console), then the console account (the agent moves behind it)
+say "log $AGENT in through Screen Sharing"
+python3 "$HERE/ard_login.py" "$AGENT" "$PASSWORD" --hold 120 || fail "the Screen Sharing login did not give $AGENT the console"
+diag
+say "log $CONSOLE in through Screen Sharing (moves $AGENT off the console)"
+python3 "$HERE/ard_login.py" "$CONSOLE" "$PASSWORD" --hold 120 || fail "the Screen Sharing login did not give $CONSOLE the console"
+sleep 5
+diag
+AGENT_UID=$(id -u "$AGENT") CONSOLE_UID=$(id -u "$CONSOLE")
+sudo launchctl print "gui/$AGENT_UID" >/dev/null 2>&1 || fail "$AGENT's GUI session did not survive the console moving to $CONSOLE"
+[ "$(stat -f %Su /dev/console)" = "$CONSOLE" ] || fail "the console is not $CONSOLE's"
 
 for _ in $(seq 1 30); do [ -S "$STAGE/run/helper.sock" ] && [ -s "$STAGE/run/sentinel.txt" ] && pgrep -u "$AGENT" -f hpd-ax-fixture >/dev/null && break; sleep 1; done
 [ -S "$STAGE/run/helper.sock" ] || fail "launchd made no helper socket"
@@ -129,3 +140,5 @@ pgrep -u "$AGENT" -f hpd-ax-fixture >/dev/null || fail "the fixture is not runni
 [ -s "$STAGE/run/sentinel.txt" ] || fail "the console sentinel did not start ($(cat "$STAGE/run/sentinel.log" 2>/dev/null))"
 say "ready: helper socket $(ls -l "$STAGE/run/helper.sock" | awk '{print $1, $3}'), fixture pid $(pgrep -u "$AGENT" -f hpd-ax-fixture | head -1), sentinel: $(head -1 "$STAGE/run/sentinel.txt") events"
 diag
+# The count now is the baseline: whatever reached the sentinel while the sessions came up is not the smoke's.
+head -1 "$STAGE/run/sentinel.txt" > "$STAGE/run/sentinel-baseline.txt"

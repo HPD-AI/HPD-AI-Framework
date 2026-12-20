@@ -206,19 +206,21 @@ jobs:
           owner=$(stat -f %Su /dev/console)
           check "the console still belongs to hpdconsole [$owner]" '[ "$owner" = hpdconsole ]'
           check "the helper reported a session that is not on the console" 'grep -q "session on console: no" "$STAGE/run/helper.log"'
-          count=$(head -1 "$STAGE/run/sentinel.txt" 2>/dev/null || echo missing)
-          check "no event reached the console's sentinel [$count]" '[ "$count" = 0 ]'
-          # Controls, after the checks above: the sentinel must hear an event posted in the console's own session,
-          # or its 0 proves nothing; and an event posted to the HID tap from the agent's session shows whether the
-          # leak the input backend avoids (it posts to the session tap off the console) is real.
-          sentinel() { head -1 "$STAGE/run/sentinel.txt" 2>/dev/null || echo 0; }
-          before=$(sentinel)
-          sudo launchctl asuser "$(id -u hpdagent)" sudo -u hpdagent "$STAGE/hpd-post-events" hid
+          sentinel() { head -1 "$STAGE/run/sentinel.txt" 2>/dev/null || echo missing; }
+          baseline=$(cat "$STAGE/run/sentinel-baseline.txt" 2>/dev/null || echo missing)
+          count=$(sentinel)
+          check "no event reached the console's sentinel during the smoke [$baseline -> $count]" '[ "$count" = "$baseline" ]'
+          # Controls, after the checks above (login-loaded LaunchAgents, started by touching their trigger file):
+          # the sentinel must hear an event posted in the console's own session, or its silence proves nothing; and
+          # one posted to the HID tap from the agent's session shows whether the leak the input backend avoids (it
+          # posts to the session tap off the console) is real.
+          control() { echo x >> "$STAGE/run/trigger-$1"; sleep 4; }
+          control hpdagent
           after_hid=$(sentinel)
-          echo "info an HID-tap key press and click posted from the agent's session: the console's sentinel went $before -> $after_hid"
-          sudo launchctl asuser "$(id -u hpdconsole)" sudo -u hpdconsole "$STAGE/hpd-post-events" session
+          echo "info an HID-tap key press and click from the agent's session: the console's sentinel went $count -> $after_hid ($(tail -1 "$STAGE/run/control-hpdagent.log" 2>/dev/null))"
+          control hpdconsole
           after_console=$(sentinel)
-          check "control: the sentinel counts events posted in the console's session [$after_hid -> $after_console]" '[ "$after_console" -gt "$after_hid" ]'
+          check "control: the sentinel counts events posted in the console's session [$after_hid -> $after_console] ($(tail -1 "$STAGE/run/control-hpdconsole.log" 2>/dev/null))" '[ "$after_console" -gt "$after_hid" ]'
           mkdir -p "$RUNNER_TEMP/evidence"
           sudo launchctl asuser "$(id -u hpdagent)" sudo -u hpdagent /usr/sbin/screencapture -x "$STAGE/run/agent-session.png" || true
           sudo launchctl asuser "$(id -u hpdconsole)" sudo -u hpdconsole /usr/sbin/screencapture -x "$STAGE/run/console.png" || true
@@ -226,9 +228,12 @@ jobs:
           for f in "$STAGE"/run/*.log "$STAGE"/run/sentinel.txt; do echo "--- $f"; tail -40 "$f"; done
           echo "--- TCC rows for the staged binaries"
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT service, client, client_type, auth_value, auth_reason, length(csreq), last_modified FROM access WHERE client LIKE '/Users/Shared/hpd-spike/%';"
-          echo "--- tccd's decisions about them"
-          sudo log show --last 20m --style compact --predicate 'subsystem == "com.apple.TCC"' 2>/dev/null \
-            | grep -i -E "hpd-computer-helper|hpd-post-events" | grep -v -i "debug" | tail -40
+          echo "--- whom tccd charged the agent's and the console's requests to"
+          sudo log show --last 30m --style compact --predicate 'subsystem == "com.apple.TCC"' 2>/dev/null \
+            | grep -E "AUTHREQ_ATTRIBUTION" | grep -E "auid=50[23]" | sed -E 's/.*responsible=\{TCCDProcess: identifier=([^,]*),.*responsible_path=([^,]*),.*(requesting|accessing)=\{TCCDProcess: identifier=([^,]*),.*auid=(50[23]).*/responsible \1 (\2) for \4, uid \5/' \
+            | cut -c1-300 | sort | uniq -c | sort -rn | head -20
+          sudo log show --last 30m --style compact --predicate 'subsystem == "com.apple.TCC"' 2>/dev/null \
+            | grep -E "AUTHREQ_RESULT" | grep -E "hpd-" | sed -E 's/.*(authValue=[0-9]+).*(Requestor: TCCDProcess: identifier=[^,]*).*/\1 \2/' | sort | uniq -c | head -20
           [ "$fails" = 0 ]
       - uses: actions/upload-artifact@v4
         if: always()
