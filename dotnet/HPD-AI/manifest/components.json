@@ -1038,6 +1038,11 @@
       "review_status": "unreviewed"
     },
     {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Congestion/HPD-Media.Congestion.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Diagnostics/HPD-Media.Diagnostics.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"

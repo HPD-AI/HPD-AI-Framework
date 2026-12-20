@@ -169,6 +169,7 @@ jobs:
           PROJECTS=(
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Buffers/HPD-Buffers.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Diagnostics/HPD-Media.Diagnostics.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Congestion/HPD-Media.Congestion.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Primitives/HPD-Audio.Primitives.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Resampling/HPD-Audio.Resampling.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Calls/HPD-Calls.csproj"
