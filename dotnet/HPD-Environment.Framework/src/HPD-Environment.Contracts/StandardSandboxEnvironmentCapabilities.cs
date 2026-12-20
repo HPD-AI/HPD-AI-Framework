@@ -99,4 +99,32 @@ public static class StandardSandboxEnvironmentCapabilities
     /// <summary>Ordered, idempotent sandbox-session cleanup.</summary>
     public static CapabilityId SessionCleanup { get; } =
         new(Prefix + "session-cleanup");
+
+    /// <summary>Honours <see cref="SandboxImageRequest"/>.</summary>
+    public static CapabilityId UnitImage { get; } =
+        new(Prefix + "unit-image");
+
+    /// <summary>Runs <see cref="SandboxUnitRequest.StartCommand"/> as the unit's primary process.</summary>
+    public static CapabilityId UnitStartCommand { get; } =
+        new(Prefix + "unit-start-command");
+
+    /// <summary>Honours scratch mounts, with sizes.</summary>
+    public static CapabilityId UnitScratchMounts { get; } =
+        new(Prefix + "unit-scratch-mounts");
+
+    /// <summary>Honours <see cref="SandboxUnitRequest.SharedMemory"/>.</summary>
+    public static CapabilityId UnitSharedMemory { get; } =
+        new(Prefix + "unit-shared-memory");
+
+    /// <summary>Runs the unit as <see cref="SandboxUnitRequest.User"/>.</summary>
+    public static CapabilityId UnitUser { get; } =
+        new(Prefix + "unit-user");
+
+    /// <summary>Honours <see cref="SandboxSecurityProfile.BrowserSandbox"/>.</summary>
+    public static CapabilityId BrowserSandbox { get; } =
+        new(Prefix + "browser-sandbox");
+
+    /// <summary>Starts, restarts, and reports service processes.</summary>
+    public static CapabilityId Services { get; } =
+        new(Prefix + "services");
 }

@@ -43,4 +43,10 @@ public interface ISandboxSession : IAsyncDisposable
 
     /// <summary>Capabilities used to admit and describe this session.</summary>
     SandboxBackendCapabilities Capabilities { get; }
+
+    /// <summary>Services the session started for its unit; null when it has none.</summary>
+    ISandboxServiceMonitor? Services => null;
+
+    /// <summary>Stops the session's services in reverse order. Idempotent; disposal also does it.</summary>
+    ValueTask StopServicesAsync() => default;
 }

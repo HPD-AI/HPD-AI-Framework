@@ -11,7 +11,15 @@ public enum HostContainersDurableVolumeBackendKind
 
 public sealed record HostContainersProviderOptions
 {
+    /// <summary>Image used when a request names none. Host configuration, so it need not be digest-pinned.</summary>
     public string? SandboxImage { get; init; }
+    /// <summary>Accept request images given by tag rather than digest.</summary>
+    public bool AllowUnpinnedImages { get; init; }
+    /// <summary>
+    /// Repositories a request image may come from (for example <c>ghcr.io/acme/desktop</c>); a trailing
+    /// <c>/</c> or <c>/*</c> admits a namespace. Empty admits any repository.
+    /// </summary>
+    public IReadOnlyList<string> AllowedImageRepositories { get; init; } = Array.Empty<string>();
     public string? EngineSocketPath { get; init; }
     public string? WorkloadStateRoot { get; init; }
     public string? StorageRoot { get; init; }

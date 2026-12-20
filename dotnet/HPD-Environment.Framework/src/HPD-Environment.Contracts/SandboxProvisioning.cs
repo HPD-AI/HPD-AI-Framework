@@ -29,6 +29,8 @@ public sealed record SandboxProvisioningRequest
     public IReadOnlyList<SandboxWorkspaceRequest> Workspaces { get; init; } = [];
     public ResourceQuotaPolicy Resources { get; init; } = ResourceQuotaPolicy.Default;
     public LifecyclePolicy Lifecycle { get; init; } = LifecyclePolicy.Default;
+    public SandboxImageRequest? Image { get; init; }
+    public SandboxUnitRequest Unit { get; init; } = SandboxUnitRequest.Default;
 }
 
 /// <summary>

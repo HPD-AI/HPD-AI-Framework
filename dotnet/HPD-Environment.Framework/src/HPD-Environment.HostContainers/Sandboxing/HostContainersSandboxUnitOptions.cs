@@ -49,22 +49,34 @@ public sealed record HostContainersSandboxUnitOptions
     public IReadOnlyDictionary<string, string> Environment { get; init; } =
         EmptyContainerValues.Instance;
 
-    /// <summary>
-    /// Command that keeps the container alive while Agent processes execute
-    /// through the retained namespace.
-    /// </summary>
-    public IReadOnlyList<string> KeepAliveCommand { get; init; } =
+    /// <summary>The keep-alive loop used when a request sets no start command.</summary>
+    public static IReadOnlyList<string> DefaultStartCommand { get; } =
     [
         "/bin/sh",
         "-c",
         "trap 'exit 0' TERM INT; while :; do sleep 3600; done",
     ];
 
+    /// <summary>
+    /// The container's primary process. It must keep running while Agent processes execute through the retained
+    /// namespace; if it exits the unit is failed.
+    /// </summary>
+    public IReadOnlyList<string> StartCommand { get; init; } = DefaultStartCommand;
+
+    /// <summary>Whether the engine may pull <see cref="Image"/> when it is missing.</summary>
+    public SandboxImagePullPolicy Pull { get; init; } = SandboxImagePullPolicy.IfMissing;
+
+    /// <summary><c>/dev/shm</c> size in bytes; null keeps the engine default.</summary>
+    public long? SharedMemoryBytes { get; init; }
+
+    /// <summary>Seccomp posture; <see cref="SandboxSecurityProfile.BrowserSandbox"/> applies the shipped profile.</summary>
+    public SandboxSecurityProfile SecurityProfile { get; init; } = SandboxSecurityProfile.Default;
+
     /// <summary>Makes the container root filesystem read-only.</summary>
     public bool ReadOnlyRootFilesystem { get; init; } = true;
 
     /// <summary>Container paths mounted as private writable tmpfs areas.</summary>
-    public IReadOnlyList<GuestPath> TmpfsPaths { get; init; } =
+    public IReadOnlyList<SandboxScratchMount> ScratchMounts { get; init; } =
     [
         new("/tmp"),
     ];
@@ -157,12 +169,18 @@ public static class HostContainersSandboxUnitExtension
         ValidateContainerPath(
             options.WorkingDirectory.Value,
             nameof(options.WorkingDirectory));
-        if (options.KeepAliveCommand.Count == 0 ||
-            options.KeepAliveCommand.Any(argument =>
+        if (options.StartCommand.Count == 0 ||
+            options.StartCommand.Any(argument =>
                 argument.Contains('\0')))
         {
             throw new ArgumentException(
-                "Sandbox container keep-alive command must contain at least one NUL-free argument.",
+                "Sandbox container start command must contain at least one NUL-free argument.",
+                nameof(options));
+        }
+        if (options.SharedMemoryBytes is <= 0)
+        {
+            throw new ArgumentException(
+                "Sandbox shared memory size must be positive.",
                 nameof(options));
         }
         HashSet<string> containerPaths =
@@ -212,11 +230,19 @@ public static class HostContainersSandboxUnitExtension
                 "Sandbox user identity is invalid.",
                 nameof(options));
         }
-        foreach (GuestPath path in options.TmpfsPaths)
+        HashSet<string> scratch = new(StringComparer.Ordinal);
+        foreach (SandboxScratchMount mount in options.ScratchMounts)
         {
             ValidateContainerPath(
-                path.Value,
-                nameof(options.TmpfsPaths));
+                mount.Path,
+                nameof(options.ScratchMounts));
+            if (mount.Path.Contains(',') || mount.Path.Contains(':') ||
+                !scratch.Add(mount.Path) || mount.Size is { Value: <= 0 })
+            {
+                throw new ArgumentException(
+                    $"Sandbox scratch mount '{mount.Path}' is invalid or duplicated.",
+                    nameof(options));
+            }
         }
     }
 
@@ -267,18 +293,33 @@ public static class HostContainersSandboxUnitExtension
                 writer.WriteString(name, value);
             }
             writer.WriteEndObject();
-            writer.WriteStartArray("keepAliveCommand");
-            foreach (string argument in options.KeepAliveCommand)
+            writer.WriteStartArray("startCommand");
+            foreach (string argument in options.StartCommand)
             {
                 writer.WriteStringValue(argument);
             }
             writer.WriteEndArray();
-            writer.WriteStartArray("tmpfsPaths");
-            foreach (GuestPath path in options.TmpfsPaths)
+            writer.WriteStartArray("scratchMounts");
+            foreach (SandboxScratchMount mount in options.ScratchMounts)
             {
-                writer.WriteStringValue(path.Value);
+                writer.WriteStartObject();
+                writer.WriteString("path", mount.Path);
+                if (mount.Size is { } size)
+                {
+                    writer.WriteNumber("size", size.Value);
+                }
+                writer.WriteBoolean("noExec", mount.NoExec);
+                writer.WriteEndObject();
             }
             writer.WriteEndArray();
+            writer.WriteString("pull", options.Pull.ToString());
+            if (options.SharedMemoryBytes is { } shm)
+            {
+                writer.WriteNumber("sharedMemoryBytes", shm);
+            }
+            writer.WriteString(
+                "securityProfile",
+                options.SecurityProfile.ToString());
             writer.WriteEndObject();
         }
         return stream.ToArray();
@@ -334,16 +375,30 @@ public static class HostContainersSandboxUnitExtension
                     : null,
             Mounts = mounts,
             Environment = environment,
-            KeepAliveCommand = root.GetProperty(
-                    "keepAliveCommand")
+            StartCommand = root.GetProperty("startCommand")
                 .EnumerateArray()
                 .Select(value => value.GetString()!)
                 .ToArray(),
-            TmpfsPaths = root.GetProperty("tmpfsPaths")
+            ScratchMounts = root.GetProperty("scratchMounts")
                 .EnumerateArray()
-                .Select(value =>
-                    new GuestPath(value.GetString()!))
+                .Select(mount => new SandboxScratchMount(
+                    mount.GetProperty("path").GetString()!,
+                    mount.TryGetProperty("size", out JsonElement size)
+                        ? new ByteSize(size.GetInt64())
+                        : null,
+                    mount.GetProperty("noExec").GetBoolean()))
                 .ToArray(),
+            Pull = Enum.Parse<SandboxImagePullPolicy>(
+                root.GetProperty("pull").GetString()!,
+                ignoreCase: false),
+            SharedMemoryBytes = root.TryGetProperty(
+                    "sharedMemoryBytes",
+                    out JsonElement shm)
+                ? shm.GetInt64()
+                : null,
+            SecurityProfile = Enum.Parse<SandboxSecurityProfile>(
+                root.GetProperty("securityProfile").GetString()!,
+                ignoreCase: false),
         };
     }
 

@@ -57,7 +57,8 @@ internal static class HostContainersDockerCli
         string? socketPath,
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool includeStandardError = false)
     {
         string docker = ResolvePath(options);
         var start = new ProcessStartInfo
@@ -131,7 +132,9 @@ internal static class HostContainersDockerCli
             throw new InvalidOperationException(
                 $"HostContainers.DockerEngineOperationFailed: Docker exited with code {process.ExitCode}: {error.Trim()}");
         }
-        return output.Trim();
+        return includeStandardError
+            ? (output.Trim() + "\n" + error.Trim()).Trim()
+            : output.Trim();
     }
 
     public static string ContainerName(

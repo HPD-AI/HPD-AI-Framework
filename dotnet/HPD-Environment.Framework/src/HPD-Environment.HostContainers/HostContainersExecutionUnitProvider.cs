@@ -200,6 +200,24 @@ internal sealed class HostContainersExecutionUnitProvider(HostContainersProvider
                 state.Options);
         string name = HostContainersDockerCli.ContainerName(
             metadata.Id.Value);
+        if (options.Pull == SandboxImagePullPolicy.Never)
+        {
+            try
+            {
+                _ = await HostContainersDockerCli.RunAsync(
+                        state.Options,
+                        socket,
+                        ["image", "inspect", "--format", "{{.Id}}", options.Image],
+                        TimeSpan.FromSeconds(15),
+                        cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException)
+            {
+                throw new SandboxRequestException(
+                    SandboxErrorCodes.ImageMissing,
+                    $"Image '{options.Image}' is not present in the engine and the request does not allow a pull.");
+            }
+        }
         IReadOnlyList<string> createArguments =
             BuildCreateArguments(
                 metadata,
@@ -210,8 +228,11 @@ internal sealed class HostContainersExecutionUnitProvider(HostContainersProvider
                 state.Options,
                 socket,
                 createArguments,
-                TimeSpan.FromSeconds(60),
+                options.Pull == SandboxImagePullPolicy.Never
+                    ? TimeSpan.FromSeconds(60)
+                    : TimeSpan.FromMinutes(10),
                 cancellationToken).ConfigureAwait(false);
+        containerId = containerId.Trim().Split('\n')[^1].Trim();
         if (containerId.Length is < 12 or > 64 ||
             containerId.Any(character =>
                 !char.IsAsciiHexDigit(character)))
@@ -230,6 +251,41 @@ internal sealed class HostContainersExecutionUnitProvider(HostContainersProvider
                     ],
                     TimeSpan.FromSeconds(30),
                     cancellationToken).ConfigureAwait(false);
+            if (!options.StartCommand.SequenceEqual(
+                    HostContainersSandboxUnitOptions.DefaultStartCommand))
+            {
+                // A start command that exits at once (bad path, missing display server...) fails creation here
+                // rather than on the first workload command.
+                await Task.Delay(
+                    TimeSpan.FromMilliseconds(300),
+                    cancellationToken).ConfigureAwait(false);
+                string state_ = await HostContainersDockerCli.RunAsync(
+                        state.Options,
+                        socket,
+                        ["inspect", "--format", "{{.State.Running}} {{.State.ExitCode}}", containerId],
+                        TimeSpan.FromSeconds(10),
+                        cancellationToken).ConfigureAwait(false);
+                if (!state_.StartsWith("true", StringComparison.OrdinalIgnoreCase))
+                {
+                    string logs = string.Empty;
+                    try
+                    {
+                        logs = await HostContainersDockerCli.RunAsync(
+                                state.Options,
+                                socket,
+                                ["logs", "--tail", "20", containerId],
+                                TimeSpan.FromSeconds(10),
+                                cancellationToken,
+                                includeStandardError: true).ConfigureAwait(false);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                    }
+                    throw new SandboxRequestException(
+                        SandboxErrorCodes.UnitExited,
+                        $"The unit's start command exited (state '{state_.Trim()}'). {logs.Trim()}");
+                }
+            }
         }
         catch
         {
@@ -311,11 +367,33 @@ internal sealed class HostContainersExecutionUnitProvider(HostContainersProvider
                     ? "ro"
                     : "rw"));
         }
-        foreach (GuestPath path in options.TmpfsPaths)
+        foreach (SandboxScratchMount mount in options.ScratchMounts)
         {
             arguments.Add("--tmpfs");
-            arguments.Add($"{path.Value}:rw,nosuid,nodev");
+            arguments.Add(
+                $"{mount.Path}:rw,nosuid,nodev" +
+                (mount.NoExec ? ",noexec" : string.Empty) +
+                (mount.Size is { } size
+                    ? ",size=" + size.Value.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    : string.Empty));
         }
+        if (options.SharedMemoryBytes is { } shm)
+        {
+            arguments.Add("--shm-size");
+            arguments.Add(shm.ToString(
+                System.Globalization.CultureInfo.InvariantCulture));
+        }
+        if (options.SecurityProfile ==
+            SandboxSecurityProfile.BrowserSandbox)
+        {
+            arguments.Add("--security-opt");
+            arguments.Add("seccomp=" + BrowserSeccompProfilePath());
+        }
+        arguments.Add("--pull");
+        arguments.Add(options.Pull == SandboxImagePullPolicy.Never
+            ? "never"
+            : "missing");
         foreach ((string key, string value) in
                  options.Environment.OrderBy(
                      pair => pair.Key,
@@ -351,8 +429,33 @@ internal sealed class HostContainersExecutionUnitProvider(HostContainersProvider
                     .InvariantCulture));
         }
         arguments.Add(options.Image);
-        arguments.AddRange(options.KeepAliveCommand);
+        arguments.AddRange(options.StartCommand);
         return arguments;
+    }
+
+    /// <summary>Writes the shipped browser-sandbox seccomp profile once and returns its host path.</summary>
+    private string BrowserSeccompProfilePath()
+    {
+        string directory = Path.Combine(state.WorkloadStateRoot, "seccomp");
+        string path = Path.Combine(directory, "browser-sandbox.json");
+        using Stream resource =
+            typeof(HostContainersExecutionUnitProvider).Assembly
+                .GetManifestResourceStream(
+                    "HPD.Environment.HostContainers.browser-sandbox.json") ??
+            throw new InvalidOperationException(
+                "HostContainers.SeccompProfileMissing: the browser-sandbox profile is not embedded in the provider.");
+        using var buffer = new MemoryStream();
+        resource.CopyTo(buffer);
+        byte[] bytes = buffer.ToArray();
+        if (!File.Exists(path) ||
+            !File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
+        {
+            Directory.CreateDirectory(directory);
+            string temporary = path + "." + Guid.NewGuid().ToString("N");
+            File.WriteAllBytes(temporary, bytes);
+            File.Move(temporary, path, overwrite: true);
+        }
+        return path;
     }
 
 
@@ -391,21 +494,42 @@ internal sealed class HostContainersExecutionUnitProvider(HostContainersProvider
                 [
                     "inspect",
                     "--format",
-                    "{{.State.Running}}",
+                    "{{.State.Running}} {{.State.ExitCode}}",
                     container.ContainerId,
                 ],
                 TimeSpan.FromSeconds(10),
                 cancellationToken).ConfigureAwait(false);
-        ExecutionUnitStatus observed = entry.Status with
-        {
-            UnitPhase = string.Equals(
-                running,
-                "true",
-                StringComparison.OrdinalIgnoreCase)
-                ? ExecutionUnitPhase.Running
-                : ExecutionUnitPhase.Stopped,
-            LastTransitionAt = DateTimeOffset.UtcNow,
-        };
+        bool isRunning = running.StartsWith(
+            "true",
+            StringComparison.OrdinalIgnoreCase);
+        // A unit nobody stopped whose primary process is gone has failed: its start command must keep running.
+        bool exited = !isRunning &&
+            entry.Status.UnitPhase is not (
+                ExecutionUnitPhase.Stopped or ExecutionUnitPhase.Failed);
+        ExecutionUnitStatus observed = exited
+            ? entry.Status with
+            {
+                Phase = ResourcePhase.Failed,
+                UnitPhase = ExecutionUnitPhase.Failed,
+                LastTransitionAt = DateTimeOffset.UtcNow,
+                Diagnostics =
+                [
+                    new Diagnostic
+                    {
+                        Severity = DiagnosticSeverity.Error,
+                        Code = new DiagnosticCode(SandboxErrorCodes.UnitExited),
+                        Message = $"The unit's start command exited (state '{running.Trim()}').",
+                        ProviderId = ProviderId,
+                    },
+                ],
+            }
+            : entry.Status with
+            {
+                UnitPhase = isRunning
+                    ? ExecutionUnitPhase.Running
+                    : entry.Status.UnitPhase,
+                LastTransitionAt = DateTimeOffset.UtcNow,
+            };
         state.Ledger.Upsert(
             Metadata(entry.Resource),
             entry.Spec,

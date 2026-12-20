@@ -107,6 +107,11 @@ public static class SandboxCapabilityAdmission
         {
             required.Add(StandardSandboxEnvironmentCapabilities.ProcessOutputReplay);
         }
+        if (request.Image is not null)
+        {
+            required.Add(StandardSandboxEnvironmentCapabilities.UnitImage);
+        }
+        required.UnionWith(request.Unit.RequiredCapabilities());
         if (HasResourceRequirements(request.Resources))
         {
             required.Add(StandardSandboxEnvironmentCapabilities.ResourceLimits);

@@ -293,6 +293,13 @@ internal sealed class HostProcessCapabilityReporter
             StandardSandboxEnvironmentCapabilities.ProcessIdentity;
         yield return StandardSandboxEnvironmentCapabilities.Pty;
         yield return StandardSandboxEnvironmentCapabilities.ResourceLimits;
+        yield return StandardSandboxEnvironmentCapabilities.UnitImage;
+        yield return StandardSandboxEnvironmentCapabilities.UnitStartCommand;
+        yield return StandardSandboxEnvironmentCapabilities.UnitScratchMounts;
+        yield return StandardSandboxEnvironmentCapabilities.UnitSharedMemory;
+        yield return StandardSandboxEnvironmentCapabilities.UnitUser;
+        yield return StandardSandboxEnvironmentCapabilities.BrowserSandbox;
+        yield return StandardSandboxEnvironmentCapabilities.Services;
     }
 
     private static IEnumerable<CapabilityId> WorkspaceCapabilities()

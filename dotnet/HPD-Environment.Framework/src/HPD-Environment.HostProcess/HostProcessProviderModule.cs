@@ -48,6 +48,7 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
 
         if (request.Workspaces.Any(workspace => workspace.CopyInOut))
             throw new NotSupportedException("Host Process requires live workspace projection.");
+        SandboxUnitSupport.RejectUnitFeatures("Host Process", request.Image, request.Unit);
 
         var readOnlyRoots = request.Workspaces.Where(workspace => workspace.Root.Access == AccessMode.ReadOnly).ToArray();
         var writableRoots = request.Workspaces.Where(workspace => workspace.Root.Access == AccessMode.ReadWrite).ToArray();

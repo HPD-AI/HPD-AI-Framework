@@ -383,6 +383,38 @@ internal sealed class HostContainersCapabilityReporter(
                     StandardSandboxEnvironmentCapabilities.SessionCleanup,
                     sandboxAvailable,
                     "Processes, projections, and the retained container are released in order."),
+                SandboxFact(
+                    StandardSandboxEnvironmentCapabilities.UnitImage,
+                    sandboxAvailable,
+                    "A request may name its image; digest pinning and the repository allow-list are host policy."),
+                SandboxFact(
+                    StandardSandboxEnvironmentCapabilities.UnitStartCommand,
+                    sandboxAvailable,
+                    "The start command is the container's primary process; its exit fails the unit."),
+                SandboxFact(
+                    StandardSandboxEnvironmentCapabilities.UnitScratchMounts,
+                    sandboxAvailable,
+                    "Scratch mounts are private tmpfs mounts with optional size and noexec."),
+                SandboxFact(
+                    StandardSandboxEnvironmentCapabilities.UnitSharedMemory,
+                    sandboxAvailable,
+                    "Shared memory is sized with the engine's shm-size."),
+                SandboxFact(
+                    StandardSandboxEnvironmentCapabilities.UnitUser,
+                    sandboxAvailable,
+                    "The container and its exec processes run as the requested user."),
+                SandboxFact(
+                    StandardSandboxEnvironmentCapabilities.BrowserSandbox,
+                    HostContainersProviderModule.BrowserSandboxAvailable()
+                        ? sandboxAvailable
+                        : CapabilityState.Unsupported,
+                    HostContainersProviderModule.BrowserSandboxAvailable()
+                        ? "A shipped seccomp profile allows namespace creation; no privileged mode, no added capabilities."
+                        : "User namespaces in the engine's kernel cannot be proven on this host."),
+                SandboxFact(
+                    StandardSandboxEnvironmentCapabilities.Services,
+                    sandboxAvailable,
+                    "Services run as sidecar exec processes, gated on readiness and restarted per policy."),
                 .. UnsupportedSandboxFact(
                     StandardSandboxEnvironmentCapabilities.NetworkAllowlist,
                     "Container sandboxing currently supports blocked or engine-default networks only."),

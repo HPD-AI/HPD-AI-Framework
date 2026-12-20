@@ -12,9 +12,17 @@ public sealed partial class HostContainersProviderModule
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
-        string image = _options.SandboxImage is { Length: > 0 } configuredImage
-            ? configuredImage
-            : throw new InvalidOperationException("A SandboxImage is required for a retained container sandbox.");
+        SandboxUnitRequest unit = request.Unit ?? SandboxUnitRequest.Default;
+        unit.Validate();
+        if (unit.ReadOnlyRootFilesystem && !unit.ScratchMounts.Any(mount => mount.Path == "/tmp" && !mount.NoExec))
+            throw new SandboxRequestException(
+                SandboxErrorCodes.RequestInvalid,
+                "A read-only container unit needs an executable scratch mount at /tmp; the provider keeps process bookkeeping there.");
+        if (unit.SecurityProfile == SandboxSecurityProfile.BrowserSandbox && !BrowserSandboxAvailable())
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported,
+                "The browser sandbox needs a Linux engine host with user namespaces enabled; refusing to run without it.");
+        (string image, SandboxImagePullPolicy pull) = ResolveImage(request.Image);
         var staged = request.Workspaces.Where(workspace => workspace.CopyInOut).ToArray();
         foreach (var workspace in staged)
         {
@@ -47,7 +55,7 @@ public sealed partial class HostContainersProviderModule
         }, SandboxEnforcementLocation.Container)
         {
             Workspaces = workspaces,
-            CreateUnit = host => CreateUnitSpec(request with { Workspaces = workspaces }, host, image),
+            CreateUnit = host => CreateUnitSpec(request with { Workspaces = workspaces }, host, image, pull, unit),
             InitializeWorkspace = async (files, token) =>
             {
                 foreach (var workspace in staged)
@@ -69,7 +77,8 @@ public sealed partial class HostContainersProviderModule
 
     private static ExecutionUnitSpec CreateUnitSpec(
         SandboxProvisioningRequest request,
-        ResourceRef<RuntimeHost> host, string image)
+        ResourceRef<RuntimeHost> host, string image,
+        SandboxImagePullPolicy pull, SandboxUnitRequest unit)
     {
         SandboxWorkspaceRequest? first = request.Workspaces.FirstOrDefault();
         var mounts = request.Workspaces
@@ -108,7 +117,13 @@ public sealed partial class HostContainersProviderModule
                     request.Isolation.Environment
                         .InjectedVariables,
                     StringComparer.Ordinal),
-            ReadOnlyRootFilesystem = true,
+            ReadOnlyRootFilesystem = unit.ReadOnlyRootFilesystem,
+            ScratchMounts = unit.ScratchMounts,
+            StartCommand = unit.StartCommand ?? HostContainersSandboxUnitOptions.DefaultStartCommand,
+            SharedMemoryBytes = unit.SharedMemory?.Value,
+            User = unit.User,
+            SecurityProfile = unit.SecurityProfile,
+            Pull = pull,
         };
         return new ExecutionUnitSpec
         {
@@ -263,6 +278,79 @@ public sealed partial class HostContainersProviderModule
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The request's image, checked against host policy, or the configured image. A configured image is host
+    /// configuration and is not held to the pinning rule; a requested one is.
+    /// </summary>
+    private (string Image, SandboxImagePullPolicy Pull) ResolveImage(SandboxImageRequest? requested)
+    {
+        if (requested is null)
+        {
+            return _options.SandboxImage is { Length: > 0 } configured
+                ? (configured, SandboxImagePullPolicy.IfMissing)
+                : throw new InvalidOperationException("A SandboxImage is required for a retained container sandbox.");
+        }
+        string reference = requested.Reference ?? string.Empty;
+        if (reference.Length is 0 or > 512 ||
+            reference.Any(character => char.IsWhiteSpace(character) || char.IsControl(character)) ||
+            reference.StartsWith('-'))
+            throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, "The image reference is malformed.");
+        if (!IsDigestPinned(reference) && !_options.AllowUnpinnedImages)
+            throw new SandboxRequestException(
+                SandboxErrorCodes.ImageUnpinned,
+                $"Image '{reference}' is not pinned by digest (repo@sha256:...), and this host does not allow unpinned images.");
+        string repository = ImageRepository(reference);
+        if (_options.AllowedImageRepositories.Count > 0 &&
+            !_options.AllowedImageRepositories.Any(allowed => RepositoryMatches(allowed, repository)))
+            throw new SandboxRequestException(
+                SandboxErrorCodes.ImageNotAllowed,
+                $"Image repository '{repository}' is not in this host's allowed repositories.");
+        return (reference, requested.Pull);
+    }
+
+    internal static bool IsDigestPinned(string reference)
+    {
+        int at = reference.IndexOf("@sha256:", StringComparison.Ordinal);
+        if (at <= 0) return false;
+        ReadOnlySpan<char> digest = reference.AsSpan(at + "@sha256:".Length);
+        return digest.Length == 64 && !digest.ContainsAnyExcept("0123456789abcdef");
+    }
+
+    /// <summary>The repository part of a reference: no digest, no tag (a ':' after the last '/').</summary>
+    internal static string ImageRepository(string reference)
+    {
+        string name = reference.Split('@')[0];
+        int slash = name.LastIndexOf('/');
+        int colon = name.LastIndexOf(':');
+        return colon > slash ? name[..colon] : name;
+    }
+
+    internal static bool RepositoryMatches(string allowed, string repository)
+    {
+        string entry = allowed.EndsWith("/*", StringComparison.Ordinal) ? allowed[..^1] : allowed;
+        return entry.EndsWith('/')
+            ? repository.StartsWith(entry, StringComparison.Ordinal) && repository.Length > entry.Length
+            : string.Equals(entry, repository, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The engine shares this kernel only on a Linux host; elsewhere it runs in a VM whose user-namespace support
+    /// the provider cannot prove, so the browser sandbox is not claimed there.
+    /// </summary>
+    public static bool BrowserSandboxAvailable()
+    {
+        if (!OperatingSystem.IsLinux()) return false;
+        try
+        {
+            if (!int.TryParse(File.ReadAllText("/proc/sys/user/max_user_namespaces").Trim(), out int max) || max <= 0)
+                return false;
+            const string debianGate = "/proc/sys/kernel/unprivileged_userns_clone";
+            return !File.Exists(debianGate) || File.ReadAllText(debianGate).Trim() != "0";
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     private static string NormalizeContainerPath(string path)

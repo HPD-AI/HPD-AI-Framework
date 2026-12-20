@@ -20,6 +20,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Sandboxing/Seccomp/browser-sandbox.json" LogicalName="HPD.Environment.HostContainers.browser-sandbox.json" />
+    <None Remove="Sandboxing/Seccomp/derive.py" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="HPD-Environment.HostContainers.Tests" />
   </ItemGroup>
 </Project>

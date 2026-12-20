@@ -37,6 +37,9 @@ public sealed record EnvironmentSandboxBackendDefinition
     /// <summary>Refines the provider report for the requested sandbox policy.</summary>
     public Func<SandboxCapabilitiesQuery, ProviderCapabilityReport, ProviderCapabilityReport>?
         RefineCapabilities { get; init; }
+
+    /// <summary>Receives service output and supervision diagnostics.</summary>
+    public Action<string>? ServiceDiagnostics { get; init; }
 }
 
 /// <summary>
@@ -168,6 +171,7 @@ public sealed class EnvironmentSandboxBackendFactory
             host.Metadata.Scope,
             host.Metadata.Generation);
         ResourceRef<ExecutionUnit>? unitRef = null;
+        SandboxServiceSupervisor? services = null;
         var projections = new List<SandboxWorkspaceProjection>();
         var attachments = new List<WorkspaceFileStoreAttachment>();
         try
@@ -213,6 +217,19 @@ public sealed class EnvironmentSandboxBackendFactory
                 WorkspaceContent = workspace.Content,
                 Isolation = request.Isolation,
             };
+            if (request.Unit.Services.Count > 0)
+            {
+                // After the unit and its workspaces exist, before the session is returned.
+                services = await SandboxServiceSupervisor.StartAsync(
+                        processProvider,
+                        execution.ExecutionTarget,
+                        request.Isolation,
+                        request.Unit.Services,
+                        user: null,
+                        _definition.ServiceDiagnostics,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
             return new EnvironmentSandboxSession(
                 _definition.EnforcementLocation,
                 _runtime,
@@ -221,10 +238,13 @@ public sealed class EnvironmentSandboxBackendFactory
                 workspace,
                 capabilities,
                 projections,
-                attachments);
+                attachments,
+                services);
         }
         catch
         {
+            if (services is not null)
+                await services.DisposeAsync().ConfigureAwait(false);
             await CleanupFailedSessionAsync(
                     unitRef,
                     projections,
@@ -582,9 +602,14 @@ internal sealed class EnvironmentSandboxSession(
     RuntimeWorkspaceBinding workspace,
     SandboxBackendCapabilities capabilities,
     IReadOnlyList<SandboxWorkspaceProjection> projections,
-    IReadOnlyList<WorkspaceFileStoreAttachment> workspaceAttachments)
+    IReadOnlyList<WorkspaceFileStoreAttachment> workspaceAttachments,
+    SandboxServiceSupervisor? services = null)
     : ISandboxSession
 {
+    public ISandboxServiceMonitor? Services => services;
+
+    public ValueTask StopServicesAsync() => services?.StopAsync() ?? default;
+
     private readonly IReadOnlyList<SandboxWorkspaceProjection>
         _projections = projections.ToArray();
     private readonly IReadOnlyList<WorkspaceFileStoreAttachment>
@@ -608,6 +633,14 @@ internal sealed class EnvironmentSandboxSession(
         }
 
         var failures = new List<Exception>();
+        try
+        {
+            await StopServicesAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            failures.Add(exception);
+        }
         foreach (SandboxWorkspaceProjection projection in
                  _projections.Reverse())
         {

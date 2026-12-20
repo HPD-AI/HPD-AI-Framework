@@ -517,7 +517,11 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             return;
         }
 
-        process.CloseMainWindow();
+        // CloseMainWindow only reaches a process with a window; on Unix a graceful stop is SIGTERM.
+        if (OperatingSystem.IsWindows())
+            process.CloseMainWindow();
+        else
+            _ = UnixSignals.Terminate(process.Id);
         TimeSpan grace = request.GracePeriod ?? _spec.Policy.Stop.GracePeriod;
         try
         {
@@ -828,4 +832,15 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         {
         }
     }
+}
+
+internal static partial class UnixSignals
+{
+    private const int SigTerm = 15;
+
+    /// <summary>Sends SIGTERM; false when the process is already gone.</summary>
+    public static bool Terminate(int pid) => pid > 0 && kill(pid, SigTerm) == 0;
+
+    [LibraryImport("libc", SetLastError = true)]
+    private static partial int kill(int pid, int signal);
 }
