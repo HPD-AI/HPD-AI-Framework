@@ -173,7 +173,7 @@ jobs:
     # in through Screen Sharing, so it runs on its own, never with every [macos] push.
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos-session]')
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 40  # a first login of a new account takes 2 to 5 minutes on these runners, and there are two
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
     env:
       SMOKE: test/HPD-Agent.Harness.Computer.MacOS.LiveSmoke
