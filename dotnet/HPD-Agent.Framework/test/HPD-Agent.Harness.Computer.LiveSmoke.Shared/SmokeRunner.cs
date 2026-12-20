@@ -172,7 +172,10 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             {
                 Expected.Confirmed => o.Effect == ActionEffect.Confirmed && o.Delivery == Delivery.DeliveredVerified,
                 Expected.AlreadyDone => o.Effect == ActionEffect.Confirmed && o.Delivery == Delivery.NotDelivered,
-                Expected.Holds => o.Effect == ActionEffect.Confirmed && o.Evidence.Count > 0,
+                Expected.Holds => o.Effect == ActionEffect.Confirmed && o.Evidence.Count > 0
+                    // A desktop that is never shown has no keyboard focus to give (lessons ledger O57): when the
+                    // field did not already have it, the honest answer is that nothing changed.
+                    || (hiddenDesktop && a.Action == AccessibleAction.Focus && o.Effect == ActionEffect.SuspectedNoop),
                 Expected.Unverifiable => o.Effect == ActionEffect.Unverifiable && o.Delivery == Delivery.DeliveredUnverified,
                 Expected.SecureUnverifiable => o.Effect == ActionEffect.Unverifiable && !detail.Contains(a.Value ?? "\0", StringComparison.Ordinal),
                 Expected.Refused => o.Refusal == RefusalCode.ActionUnsupported && o.Delivery == Delivery.NotDelivered,
@@ -236,6 +239,11 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             if (entryLive.IsKnown)
             {
                 await backend.PerformAsync(entryLive.Value!, new AccessibleActionRequest(AccessibleAction.Focus), Deadline.After(TimeSpan.FromSeconds(5)));
+                // Typing goes in at the caret, and backspace removes what is before it: put the caret at the end
+                // through the accessibility text API, which needs no keyboard focus (a desktop that is never shown
+                // has none, so whether the field already had it was luck; one CI run typed at the start).
+                if ((await backend.ReadPropertiesAsync(entryLive.Value!, [Property.Value], Deadline.After(TimeSpan.FromSeconds(5))))[Property.Value] is { IsKnown: true } current)
+                    await TextOperations.SetCaretAsync(backend, entryLive.Value!, current.Value!.Length, Deadline.After(TimeSpan.FromSeconds(5)));
                 foreach (var i in FixtureSpec.Inputs.Where(i => Here(i.On)))
                 {
                     var d = Deadline.After(TimeSpan.FromSeconds(20));
