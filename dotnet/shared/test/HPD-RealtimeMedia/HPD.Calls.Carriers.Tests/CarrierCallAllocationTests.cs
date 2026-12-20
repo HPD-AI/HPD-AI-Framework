@@ -16,11 +16,18 @@ public sealed class CarrierCallAllocationTests(ITestOutputHelper output)
     private const int WarmupFrames = 100;
     private const int MeasuredFrames = 500;
 
+    // The VSTest host batches the results of finished tests and serializes the batch on a timer 1.5 s after
+    // the first of them. That is tens of kilobytes allocated in this process, at an arbitrary moment of the
+    // next test, inside a process-wide measurement. Waiting past the interval first lets the batch of the
+    // tests before this one go out before the measured window opens.
+    private static readonly TimeSpan HostResultBatchSettle = TimeSpan.FromSeconds(2);
+
     [ReleaseOnlyTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SteadyStateMedia_BothWays_AllocatesUnder160BytesPerFrame(bool detectInBandDtmf)
     {
+        await Task.Delay(HostResultBatchSettle);
         var inbound = new CountingSink();
         await using CallHarness harness = await CallHarness.StartAsync(new CarrierCallOptions { Audio = new CallAudioOptions { InboundAudioSink = inbound, DetectInBandDtmf = detectInBandDtmf } });
         IAudioSink outbound = harness.Call.Audio.Outbound!;
@@ -50,6 +57,7 @@ public sealed class CarrierCallAllocationTests(ITestOutputHelper output)
     [ReleaseOnlyFact]
     public async Task SendDtmf_UnderBackpressure_AllocatesUnder1KiBPerDigit()
     {
+        await Task.Delay(HostResultBatchSettle);
         await using CallHarness harness = await CallHarness.StartAsync();
         const int Warmup = 5;
         const int Measured = 20;
