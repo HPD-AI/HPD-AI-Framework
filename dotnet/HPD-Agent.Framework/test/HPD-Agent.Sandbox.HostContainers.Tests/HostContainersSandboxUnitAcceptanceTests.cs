@@ -327,10 +327,6 @@ public sealed class HostContainersSandboxUnitAcceptanceTests
             foreach (var request in new[]
                      {
                          HostProcessSandbox.ForDirectory(root) with { Image = new SandboxImageRequest { Reference = "img" } },
-                         HostProcessSandbox.ForDirectory(root) with
-                         {
-                             Unit = new SandboxUnitRequest { Services = [new SandboxServiceRequest { Name = "s", Command = ["/bin/true"] }] },
-                         },
                          HostProcessSandbox.ForDirectory(root) with { Unit = new SandboxUnitRequest { User = "1000" } },
                      })
             {

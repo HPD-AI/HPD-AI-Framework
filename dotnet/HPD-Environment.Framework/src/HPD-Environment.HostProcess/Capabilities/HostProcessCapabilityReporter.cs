@@ -214,6 +214,12 @@ internal sealed class HostProcessCapabilityReporter
             isolation,
             "Processes, projections, execution units, and host identity are released in order.");
 
+        AddSandboxFact(
+            facts,
+            StandardSandboxEnvironmentCapabilities.Services,
+            isolation,
+            "Services run as sandboxed sidecar processes, gated on readiness and restarted per policy.");
+
         foreach (CapabilityId unsupported in UnsupportedSandboxCapabilities())
         {
             AddSandboxFact(
@@ -299,7 +305,6 @@ internal sealed class HostProcessCapabilityReporter
         yield return StandardSandboxEnvironmentCapabilities.UnitSharedMemory;
         yield return StandardSandboxEnvironmentCapabilities.UnitUser;
         yield return StandardSandboxEnvironmentCapabilities.BrowserSandbox;
-        yield return StandardSandboxEnvironmentCapabilities.Services;
     }
 
     private static IEnumerable<CapabilityId> WorkspaceCapabilities()

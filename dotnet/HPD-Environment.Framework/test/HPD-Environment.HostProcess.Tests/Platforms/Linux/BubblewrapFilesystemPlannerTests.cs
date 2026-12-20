@@ -102,6 +102,29 @@ public class BubblewrapFilesystemPlannerTests : IDisposable
     }
 
     [Fact]
+    public void PlanSandboxFilesystemMounts_ReadAllowOnAWritableRoot_StaysWritable()
+    {
+        // A read-write workspace carries an allow-read and an allow-write rule for the same path. The read allow-back
+        // comes after the write binds, so as a read-only bind it made every writable workspace read-only.
+        var workspace = Path.Combine(_root, "workspace");
+        var outside = Path.Combine(_root, "reference");
+        Directory.CreateDirectory(workspace);
+        Directory.CreateDirectory(outside);
+
+        var plan = BubblewrapFilesystemPlanner.PlanSandboxFilesystemMounts(
+            allowWritePaths: [workspace],
+            denyReadPaths: [],
+            allowReadPaths: [workspace, outside],
+            denyWritePaths: []);
+
+        var last = plan.Mounts.Last(mount => mount.DestinationPath == PathNormalizer.Normalize(workspace));
+        Assert.Equal(BubblewrapMountKind.Bind, last.Kind);
+        Assert.Contains(plan.Mounts, mount =>
+            mount.Kind == BubblewrapMountKind.ReadOnlyBind &&
+            mount.DestinationPath == PathNormalizer.Normalize(outside));
+    }
+
+    [Fact]
     public void PlanReadDenyMounts_UnmatchedGlob_ReportsWarning()
     {
         var plan = BubblewrapFilesystemPlanner.PlanReadDenyMounts(

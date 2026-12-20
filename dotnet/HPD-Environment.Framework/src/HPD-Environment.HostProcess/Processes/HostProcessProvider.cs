@@ -521,7 +521,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         if (OperatingSystem.IsWindows())
             process.CloseMainWindow();
         else
-            _ = UnixSignals.Terminate(process.Id);
+            _ = UnixSignals.Terminate(UnixSignals.SandboxedCommand(process.Id));
         TimeSpan grace = request.GracePeriod ?? _spec.Policy.Stop.GracePeriod;
         try
         {
@@ -840,6 +840,51 @@ internal static partial class UnixSignals
 
     /// <summary>Sends SIGTERM; false when the process is already gone.</summary>
     public static bool Terminate(int pid) => pid > 0 && kill(pid, SigTerm) == 0;
+
+    /// <summary>
+    /// The process a graceful stop should reach. Under the Linux sandbox the started process is bubblewrap, which
+    /// passes no signals on; when it exits the kernel kills its PID namespace outright, so the command would never
+    /// run its own TERM handling. Descend through bubblewrap (outer, then its init in the namespace) to the sandboxed
+    /// command. Anything else is its own target.
+    /// </summary>
+    public static int SandboxedCommand(int pid)
+    {
+        if (!OperatingSystem.IsLinux()) return pid;
+        var target = pid;
+        for (var depth = 0; depth < 4 && Comm(target) == "bwrap"; depth++)
+        {
+            var children = Children(target);
+            if (children.Count != 1) return target;
+            target = children[0];
+        }
+        return target;
+    }
+
+    private static string? Comm(int pid)
+    {
+        try { return File.ReadAllText($"/proc/{pid}/comm").Trim(); }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    private static List<int> Children(int pid)
+    {
+        var children = new List<int>();
+        foreach (var directory in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(directory), out var candidate)) continue;
+            try
+            {
+                // /proc/<pid>/stat: "pid (comm) state ppid ..."; comm may hold spaces and parentheses.
+                var stat = File.ReadAllText(Path.Combine(directory, "stat"));
+                var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
+                if (fields.Length > 1 && int.TryParse(fields[1], out var parent) && parent == pid) children.Add(candidate);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return children;
+    }
 
     [LibraryImport("libc", SetLastError = true)]
     private static partial int kill(int pid, int signal);

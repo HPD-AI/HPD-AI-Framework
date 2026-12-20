@@ -55,11 +55,17 @@ internal static class BubblewrapFilesystemPlanner
         warnings.AddRange(readDenyPlan.Warnings);
 
         // Read-deny tmpfs overlays can wipe out writable subtrees. Rebind the
-        // write roots before allowRead/writeDeny so explicit write policy still
-        // wins where it is meant to.
-        mounts.AddRange(writableMounts);
+        // write roots that lie inside a denied area before allowRead/writeDeny so
+        // explicit write policy still wins where it is meant to. A write root that
+        // contains a denied path is not rebound: that would undo the deny (a secret
+        // under /tmp became readable because /tmp is a default write root).
+        var deniedAreas = readDenyPlan.Mounts.Select(mount => mount.DestinationPath).ToArray();
+        mounts.AddRange(writableMounts.Where(mount =>
+            deniedAreas.Any(denied => IsWithinNormalizedPath(mount.DestinationPath, denied) && mount.DestinationPath != denied)));
 
-        var readAllowPlan = PlanReadAllowMounts(allowReadPaths);
+        // An allow-read back inside a write root re-allows reading, never takes writes away: a read-only bind there
+        // would turn a writable workspace (which carries both rules) read-only.
+        var readAllowPlan = PlanReadAllowMounts(allowReadPaths, writableMounts.Select(mount => mount.DestinationPath));
         mounts.AddRange(readAllowPlan.Mounts);
         warnings.AddRange(readAllowPlan.Warnings);
 
@@ -73,8 +79,11 @@ internal static class BubblewrapFilesystemPlanner
             : new BubblewrapMountPlan(mounts, cleanupPaths) { Warnings = warnings };
     }
 
-    public static BubblewrapMountPlan PlanReadAllowMounts(IEnumerable<string> allowReadPaths)
+    public static BubblewrapMountPlan PlanReadAllowMounts(
+        IEnumerable<string> allowReadPaths,
+        IEnumerable<string>? writableRoots = null)
     {
+        var writable = writableRoots?.ToArray() ?? [];
         var mounts = new List<BubblewrapMount>();
         var warnings = new List<string>();
         var protectedDestinations = new HashSet<string>(StringComparer.Ordinal);
@@ -90,7 +99,9 @@ internal static class BubblewrapFilesystemPlanner
                 if (protectedDestinations.Add(normalized))
                 {
                     mounts.Add(new BubblewrapMount(
-                        BubblewrapMountKind.ReadOnlyBind,
+                        writable.Any(root => IsWithinNormalizedPath(normalized, root))
+                            ? BubblewrapMountKind.Bind
+                            : BubblewrapMountKind.ReadOnlyBind,
                         normalized,
                         normalized));
                 }

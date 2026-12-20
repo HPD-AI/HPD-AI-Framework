@@ -1,7 +1,8 @@
 name: Environment sandbox unit
 
 # Sandbox-unit features (per-request image, unit settings, supervised services) against a real
-# Docker engine, plus the fake-engine and Host Process tests that cover the same code.
+# Docker engine, plus the fake-engine tests, and the Host Process provider under its real OS
+# sandbox (bubblewrap), where services also run.
 #
 # Runs by hand (workflow_dispatch). The push trigger is limited to the development branch and to
 # the files these features live in, because workflow_dispatch cannot start a workflow until its
@@ -17,9 +18,10 @@ on:
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/StandardSandboxEnvironmentCapabilities.cs"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Runtime/SandboxServiceSupervisor.cs"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostContainers/**"
-      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/Processes/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/**"
       - "dotnet/HPD-Environment.Framework/test/HPD-Environment.HostContainers.Tests/**"
-      - "dotnet/HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests/Workspaces/SandboxServiceSupervisorTests.cs"
+      - "dotnet/HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests/**"
+      - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostProcess.Tests/**"
       - "dotnet/HPD-Agent.Framework/src/HPD-Agent/Sandbox/**"
       - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostContainers.Tests/**"
 
@@ -45,12 +47,18 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
-      - name: Pull the test image
-        run: docker pull -q "$HPD_CONTAINER_IMAGE"
+      - name: Pull the test image; install bubblewrap for the Host Process sandbox
+        run: |
+          docker pull -q "$HPD_CONTAINER_IMAGE"
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; bubblewrap needs them.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Provider tests (fake engine)
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostContainers.Tests -f net11.0
-      - name: Service supervisor (real host processes)
-        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0 --filter "FullyQualifiedName~SandboxServiceSupervisor"
+      - name: Host Process provider, its OS sandbox and the service supervisor (real host processes)
+        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
+      - name: Services on Host Process through the Agent sandbox middleware
+        run: dotnet test HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostProcess.Tests -f net11.0
       - name: End to end through the Agent sandbox middleware (real engine)
         run: dotnet test HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostContainers.Tests -f net11.0
       - name: No unit left behind

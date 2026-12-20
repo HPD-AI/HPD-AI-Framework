@@ -197,7 +197,11 @@ public static class SandboxUnitSupport
     /// Throws <see cref="SandboxErrorCodes.CapabilityUnsupported"/> for an image or for unit settings other than
     /// the defaults, before anything starts.
     /// </summary>
-    public static void RejectUnitFeatures(string provider, SandboxImageRequest? image, SandboxUnitRequest? unit)
+    /// <param name="allowServices">
+    /// The provider runs services: they are sidecar processes driven by the provider-neutral supervisor, so any
+    /// provider with background process execution can.
+    /// </param>
+    public static void RejectUnitFeatures(string provider, SandboxImageRequest? image, SandboxUnitRequest? unit, bool allowServices = false)
     {
         if (image is not null)
             throw new SandboxRequestException(SandboxErrorCodes.CapabilityUnsupported, $"{provider} does not run images; remove Image.");
@@ -211,7 +215,7 @@ public static class SandboxUnitSupport
         if (unit.SharedMemory is not null) unsupported.Add(nameof(unit.SharedMemory));
         if (unit.User is not null) unsupported.Add(nameof(unit.User));
         if (unit.SecurityProfile != SandboxSecurityProfile.Default) unsupported.Add(nameof(unit.SecurityProfile));
-        if (unit.Services.Count > 0) unsupported.Add(nameof(unit.Services));
+        if (unit.Services.Count > 0 && !allowServices) unsupported.Add(nameof(unit.Services));
         if (unsupported.Count > 0)
             throw new SandboxRequestException(
                 SandboxErrorCodes.CapabilityUnsupported,
