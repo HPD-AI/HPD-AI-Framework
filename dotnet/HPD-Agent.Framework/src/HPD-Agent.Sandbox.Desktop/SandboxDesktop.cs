@@ -1,7 +1,7 @@
 using HPD.Agent.Sandbox;
 using HPD.Environment.Contracts;
 
-namespace HPD.Agent.ToolHarness.Computer.Sandbox;
+namespace HPD.Agent.Sandbox.Desktop;
 
 /// <summary>Options for a headless Linux desktop unit built from the image in <c>Desktop/</c>.</summary>
 /// <param name="WindowManager">Run Openbox. Without one, windows cannot be raised, moved by the user or decorated.</param>
@@ -102,21 +102,23 @@ public static class SandboxDesktop
         : throw new PlatformNotSupportedException("A host desktop needs Linux, Windows or macOS.");
 
     /// <summary>
-    /// The helper's process policy on a Windows desktop unit and on a macOS agent session: no confinement, on the
-    /// unit's desktop or in the account's session. A UI Automation client does not work from inside an AppContainer,
-    /// and an accessibility client under Seatbelt cannot reach the apps it drives; an ordinary process can read and
-    /// drive sandboxed apps (as screen readers do). The helper is the harness's own code and only carries out harness
-    /// operations; it is the one process of the unit outside the sandbox (on macOS still the agent account's, kept
-    /// out of other homes by their ACLs). Elsewhere the helper shares the unit's policy.
+    /// The process policy for a desktop client: a trusted process that reads and drives the desktop's apps (the
+    /// computer harness's helper, a recorder), as opposed to the apps themselves, which keep the unit's policy. On a
+    /// Windows desktop unit and on a macOS agent session that is no confinement, on the unit's desktop or in the
+    /// account's session: a UI Automation client does not work from inside an AppContainer, and an accessibility client
+    /// under Seatbelt cannot reach the apps it drives, while an ordinary process can read and drive sandboxed apps (as
+    /// screen readers do). It is then the one process of the unit outside the sandbox (on macOS still the agent
+    /// account's, kept out of other homes by their ACLs), so only code the host trusts belongs there. Elsewhere a client
+    /// shares the unit's policy.
     /// </summary>
-    public static ProcessIsolationPolicy HostHelperIsolation(ISandboxSession session)
+    public static ProcessIsolationPolicy ClientIsolation(ISandboxSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
-        return HostHelperIsolation(session.Execution.Isolation);
+        return ClientIsolation(session.Execution.Isolation);
     }
 
-    /// <summary>The helper's process policy for a unit with this policy; see <see cref="HostHelperIsolation(ISandboxSession)"/>.</summary>
-    public static ProcessIsolationPolicy HostHelperIsolation(ProcessIsolationPolicy isolation)
+    /// <summary>A desktop client's process policy for a unit with this policy; see <see cref="ClientIsolation(ISandboxSession)"/>.</summary>
+    public static ProcessIsolationPolicy ClientIsolation(ProcessIsolationPolicy isolation)
     {
         ArgumentNullException.ThrowIfNull(isolation);
         return (OperatingSystem.IsWindows() && isolation.Interactive.PrivateDesktop) || isolation.Interactive.SessionAccount is not null
@@ -223,7 +225,6 @@ public static class SandboxDesktop
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentException.ThrowIfNullOrWhiteSpace(options.HelperPath);
         if (!File.Exists(HostScriptPath))
             throw new FileNotFoundException("The desktop script is not next to the assembly.", HostScriptPath);
 
@@ -233,7 +234,7 @@ public static class SandboxDesktop
             .. options.WindowManager ? Array.Empty<string>() : ["--no-window-manager"],
             .. (options.Apps ?? []).SelectMany(app => new[] { "--app", $"{app.Name}={string.Join(" ", app.Command.Select(ShellQuote))}" }),
         ];
-        var readable = new[] { Path.GetDirectoryName(Path.GetFullPath(options.HelperPath))!, Path.GetDirectoryName(HostScriptPath)! }
+        var readable = new[] { Path.GetDirectoryName(HostScriptPath)! }
             .Concat(options.ReadablePaths ?? [])
             .Select(Path.GetFullPath)
             .Distinct(StringComparer.Ordinal);
@@ -304,18 +305,17 @@ public static class SandboxDesktop
 public sealed record HostDesktopApp(string Name, IReadOnlyList<string> Command);
 
 /// <summary>Options for a desktop in a Host Process unit, on this machine, under its OS sandbox.</summary>
-/// <param name="HelperPath">hpd-computer-helper on this machine.</param>
 /// <param name="Apps">Apps started once the desktop is ready (on Linux their process ids go to <see cref="SandboxDesktop.HostAppPidFile"/>).</param>
 /// <param name="ReadablePaths">
-/// Host paths the desktop's processes may read beyond the system directories: an app's own files, say. Nothing else
-/// of the host exists for them; see <see cref="SandboxDesktop.WithHostDesktop"/>.
+/// Host paths the desktop's processes may read beyond the system directories: an app's own files, or a desktop
+/// client's program (the computer harness's helper). Nothing else of the host exists for them; see
+/// <see cref="SandboxDesktop.WithHostDesktop"/>.
 /// </param>
 /// <param name="WindowManager">Linux: run Openbox (Windows draws its own frames).</param>
 /// <param name="Display">Linux: the X display number the desktop's server takes; private to the unit.</param>
 /// <param name="Account">macOS: the agent account whose GUI session, behind the console, is the desktop.</param>
 /// <param name="AccountHome">macOS: that account's home, when it is not /Users/&lt;account&gt;.</param>
 public sealed record HostDesktopOptions(
-    string HelperPath,
     IReadOnlyList<HostDesktopApp>? Apps = null,
     IReadOnlyList<string>? ReadablePaths = null,
     bool WindowManager = true,

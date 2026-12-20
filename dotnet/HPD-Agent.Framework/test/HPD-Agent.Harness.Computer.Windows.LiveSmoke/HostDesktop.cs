@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Computer.Remote;
+using HPD.Agent.Sandbox.Desktop;
 using HPD.Agent.ToolHarness.Computer.Sandbox;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
@@ -12,7 +13,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// <summary>
 /// A Windows desktop unit: a Host Process unit whose processes share a desktop of their own that is never shown.
 /// The fixture runs in the AppContainer sandbox on it; the helper, unconfined, on the same desktop
-/// (<see cref="SandboxDesktop.HostHelperIsolation(HPD.Agent.Sandbox.ISandboxSession)"/>). Nothing appears on the user's desktop.
+/// (<see cref="SandboxDesktop.ClientIsolation(HPD.Agent.Sandbox.ISandboxSession)"/>). Nothing appears on the user's desktop.
 /// </summary>
 [SupportedOSPlatform("windows10.0")]
 internal static partial class HostDesktop
@@ -21,7 +22,6 @@ internal static partial class HostDesktop
     {
         var request = new SandboxSessionRequest { Isolation = ProcessIsolationPolicy.Default }
             .WithHostDesktop(new HostDesktopOptions(
-                HelperPath: helper,
                 Apps: [new HostDesktopApp("fixture", [fixture])],
                 ReadablePaths: [Path.GetDirectoryName(Path.GetFullPath(fixture))!]));
         await using var sandbox = new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), request,
@@ -31,7 +31,7 @@ internal static partial class HostDesktop
         foreach (var service in session.Services!.Services)
             Console.Error.WriteLine($"  (service {service.Name}: {service.State})");
         await using var desktop = await SandboxComputer.StartAsync(session.Execution,
-            new SandboxComputerOptions(helper, Diagnostics: line => Console.Error.Write(line), Isolation: SandboxDesktop.HostHelperIsolation(session)),
+            new SandboxComputerOptions(helper, Diagnostics: line => Console.Error.Write(line), Isolation: SandboxDesktop.ClientIsolation(session)),
             Deadline.After(TimeSpan.FromSeconds(20)));
         if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
 

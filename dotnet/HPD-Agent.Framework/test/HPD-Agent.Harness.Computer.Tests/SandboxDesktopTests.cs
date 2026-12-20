@@ -1,4 +1,5 @@
 using FluentAssertions;
+using HPD.Agent.Sandbox.Desktop;
 using HPD.Agent.ToolHarness.Computer.Sandbox;
 using HPD.Environment.Contracts;
 
@@ -63,7 +64,7 @@ public sealed class SandboxHostDesktopTests
 {
     private static SandboxSessionRequest Request() =>
         new SandboxSessionRequest { Isolation = ProcessIsolationPolicy.Default }
-            .WithLinuxHostDesktop(new HostDesktopOptions("/opt/tools/hpd-computer-helper", [new HostDesktopApp("editor", ["gedit", "--new-window"])], ["/srv/apps"]));
+            .WithLinuxHostDesktop(new HostDesktopOptions([new HostDesktopApp("editor", ["gedit", "--new-window"])], ["/opt/tools", "/srv/apps"]));
 
     [Fact]
     public void The_desktop_and_its_apps_are_one_service_so_their_process_ids_share_a_namespace()
@@ -94,7 +95,7 @@ public sealed class SandboxWindowsHostDesktopTests
 {
     private static SandboxSessionRequest Request() =>
         new SandboxSessionRequest { Isolation = ProcessIsolationPolicy.Default }
-            .WithWindowsHostDesktop(new HostDesktopOptions(@"C:\hpd\hpd-computer-helper.exe",
+            .WithWindowsHostDesktop(new HostDesktopOptions(
                 [new HostDesktopApp("editor", [@"C:\apps\editor.exe", "--new"])], [Path.GetTempPath()]));
 
     [Fact]
@@ -116,7 +117,7 @@ public sealed class SandboxMacHostDesktopTests
 {
     private static SandboxSessionRequest Request() =>
         new SandboxSessionRequest { Isolation = ProcessIsolationPolicy.Default }
-            .WithMacHostDesktop(new HostDesktopOptions("/Users/Shared/hpd/hpd-computer-helper",
+            .WithMacHostDesktop(new HostDesktopOptions(
                 [new HostDesktopApp("editor", ["/Users/Shared/hpd/editor", "--new"])], ["/Users/Shared/hpd"], Account: "hpdagent"));
 
     [Fact]
@@ -145,14 +146,14 @@ public sealed class SandboxMacHostDesktopTests
     [Fact]
     public void A_macOS_host_desktop_names_its_account()
     {
-        var act = () => new SandboxSessionRequest { Isolation = ProcessIsolationPolicy.Default }.WithMacHostDesktop(new HostDesktopOptions("/x/helper"));
+        var act = () => new SandboxSessionRequest { Isolation = ProcessIsolationPolicy.Default }.WithMacHostDesktop(new HostDesktopOptions());
         act.Should().Throw<ArgumentException>().WithMessage("*agent account*");
     }
 
     [Fact]
     public void The_helper_runs_unconfined_in_the_same_session()
     {
-        var helper = SandboxDesktop.HostHelperIsolation(Request().Isolation);
+        var helper = SandboxDesktop.ClientIsolation(Request().Isolation);
         helper.Mode.Should().Be(ProcessIsolationMode.Disabled);
         helper.Interactive.SessionAccount.Should().Be("hpdagent");
     }

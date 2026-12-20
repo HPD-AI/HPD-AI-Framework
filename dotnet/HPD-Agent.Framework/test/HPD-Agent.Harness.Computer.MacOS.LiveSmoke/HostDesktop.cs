@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
 using HPD.Agent.Sandbox;
+using HPD.Agent.Sandbox.Desktop;
 using HPD.Agent.ToolHarness.Computer.Sandbox;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
@@ -28,7 +29,6 @@ internal static partial class HostDesktop
                 Violations = ProcessViolationPolicy.Default with { Action = ProcessViolationAction.ObserveOnly },
             },
         }.WithHostDesktop(new HostDesktopOptions(
-            HelperPath: helper,
             Apps: [new HostDesktopApp("fixture", [fixture])],
             ReadablePaths: [Path.GetDirectoryName(Path.GetFullPath(fixture))!],
             Account: account));
@@ -39,7 +39,7 @@ internal static partial class HostDesktop
         foreach (var service in session.Services!.Services)
             Console.Error.WriteLine($"  (service {service.Name}: {service.State})");
         await using var desktop = await SandboxComputer.StartAsync(session.Execution,
-            new SandboxComputerOptions(helper, Diagnostics: line => Console.Error.Write(line), Isolation: SandboxDesktop.HostHelperIsolation(session)),
+            new SandboxComputerOptions(helper, Diagnostics: line => Console.Error.Write(line), Isolation: SandboxDesktop.ClientIsolation(session)),
             Deadline.After(TimeSpan.FromSeconds(30)));
         if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
 

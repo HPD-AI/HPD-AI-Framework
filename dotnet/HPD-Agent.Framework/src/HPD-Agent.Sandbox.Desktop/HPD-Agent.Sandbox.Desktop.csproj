@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A desktop in the agent's sandbox: a screen, a session and a place for GUI apps, on any OS and provider (a
+    headless Linux display, a Windows desktop of the unit's own, a macOS agent account's session, a container's
+    display). Built from HPD Environment's generic mechanisms (units, services, PrivateDesktop, SessionAccount),
+    which implement no desktop semantics. Published to harnesses as RuntimeDesktopBinding; the computer harness is
+    one consumer (accessibility, input, capture), a browser or the coding harness's UI tests could be others.
+  -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>HPD.Agent.Sandbox.Desktop</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <PackageId>HPD-Agent.Sandbox.Desktop</PackageId>
+    <Description>A desktop in the HPD-Agent sandbox, for the agent's GUI apps, on Linux, Windows and macOS.</Description>
+    <PackageTags>ai;agent;sandbox;desktop;computer-use;hpd-agent</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD-Agent/HPD-Agent.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The desktop parts, run by a Host Process desktop unit from next to the assembly (containers carry their own copy). -->
+    <None Include="Desktop/hpd-desktop" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="contentFiles/any/any/Desktop/hpd-desktop" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Tests" />
+  </ItemGroup>
+
+</Project>

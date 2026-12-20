@@ -1,5 +1,6 @@
 using System.Text;
 using HPD.Agent.Sandbox;
+using HPD.Agent.Sandbox.Desktop;
 using HPD.Agent.ToolHarness.Computer.Sandbox;
 using HPD.Environment.Contracts;
 using HPD.Environment.Containers.Docker;

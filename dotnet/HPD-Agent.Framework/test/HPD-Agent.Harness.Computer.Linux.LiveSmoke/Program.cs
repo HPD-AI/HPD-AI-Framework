@@ -1,3 +1,4 @@
+using HPD.Agent.Sandbox.Desktop;
 using System.Diagnostics;
 using HPD.Agent.ToolHarness.Computer;
 using HPD.Agent.ToolHarness.Computer.Linux;
@@ -43,7 +44,7 @@ if (container is not null)
     // binding. The host needs a container engine and nothing else.
     await using var unit = await ContainerDesktop.StartAsync(container, windowManager, line => Console.Error.Write(line));
     await using var desktop = await HPD.Agent.ToolHarness.Computer.Sandbox.SandboxComputer.StartAsync(unit.Session.Execution,
-        new HPD.Agent.ToolHarness.Computer.Sandbox.SandboxComputerOptions(HPD.Agent.ToolHarness.Computer.Sandbox.SandboxDesktop.HelperPath, Diagnostics: line => Console.Error.Write(line)),
+        new HPD.Agent.ToolHarness.Computer.Sandbox.SandboxComputerOptions(HPD.Agent.Sandbox.Desktop.SandboxDesktop.HelperPath, Diagnostics: line => Console.Error.Write(line)),
         Deadline.After(TimeSpan.FromSeconds(20)));
     Console.WriteLine($"  (container unit: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}], fixture pid {unit.FixtureProcessId})");
     if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }

@@ -7,9 +7,9 @@ namespace HPD.Agent.ToolHarness.Computer.Tests;
 /// <summary>The stdio bridge: codec round trips, and a client and server over in-memory pipes with fake backends.</summary>
 public class RemoteTests
 {
-    private sealed class FakeElement(ElementIdentity id) : LiveElement(id);
+    internal sealed class FakeElement(ElementIdentity id) : LiveElement(id);
 
-    private sealed class FakeA11y : IAccessibilityBackend
+    internal sealed class FakeA11y : IAccessibilityBackend
     {
         public int Resolves;
         public AccessibilityPlatform Platform => AccessibilityPlatform.Atspi;
@@ -44,7 +44,7 @@ public class RemoteTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private sealed class FakeCapture : ICaptureBackend
+    internal sealed class FakeCapture : ICaptureBackend
     {
         public IReadOnlyList<InputRoute> AvailableRoutes { get; } = InputRouteCatalog.All.Where(r => r.Id == "x11_getimage").ToList();
         public CaptureLedger Ledger { get; } = new();
@@ -65,7 +65,7 @@ public class RemoteTests
         new Dictionary<string, IReadOnlyList<string>> { ["states"] = ["PRESSED"] }, new Dictionary<Property, Evidence<string>> { [Property.Name] = Evidence<string>.Known("OK") });
 
     /// <summary>A connected client and a running server over two in-memory pipes.</summary>
-    private static async Task<(RemoteDesktop Desktop, Pipe ToServer, Task Server, FakeA11y A11y)> ConnectAsync()
+    internal static async Task<(RemoteDesktop Desktop, Pipe ToServer, Task Server, FakeA11y A11y)> ConnectAsync()
     {
         var toServer = new Pipe();
         var toClient = new Pipe();

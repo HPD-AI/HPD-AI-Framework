@@ -1,5 +1,6 @@
 using System.Text;
 using HPD.Agent.Sandbox;
+using HPD.Agent.Sandbox.Desktop;
 using HPD.Agent.ToolHarness.Computer.Sandbox;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
@@ -37,9 +38,9 @@ internal sealed class HostDesktop : IAsyncDisposable
                 Violations = ProcessViolationPolicy.Default with { Action = ProcessViolationAction.ObserveOnly },
             },
         }.WithHostDesktop(new HostDesktopOptions(
-            HelperPath: helper,
             Apps: [new HostDesktopApp("fixture", [python, fixture])],
-            ReadablePaths: [Path.GetDirectoryName(Path.GetFullPath(fixture))!],
+            // The fixture's files, and the helper's: a desktop client reads its own program inside the unit.
+            ReadablePaths: [Path.GetDirectoryName(Path.GetFullPath(fixture))!, Path.GetDirectoryName(Path.GetFullPath(helper))!],
             WindowManager: windowManager));
         var middleware = new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), request,
             serviceDiagnostics: line => Console.Error.WriteLine($"  | {line}"));
