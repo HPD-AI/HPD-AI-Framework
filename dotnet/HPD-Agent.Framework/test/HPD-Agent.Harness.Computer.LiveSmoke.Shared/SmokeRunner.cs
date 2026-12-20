@@ -12,7 +12,12 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// read-back, refusals and staleness against <see cref="FixtureSpec"/>. Only core interfaces are used,
 /// so the three OS mains differ only in how they create the backend and start the fixture.
 /// </summary>
-public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int fixtureProcessId, IInputBackend? input = null, ICaptureBackend? capture = null)
+/// <param name="hiddenDesktop">
+/// The fixture is on a desktop that is never shown (a Windows desktop unit): there is no screen to capture, so the
+/// display check expects the honest refusal instead.
+/// </param>
+public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int fixtureProcessId, IInputBackend? input = null, ICaptureBackend? capture = null,
+    bool hiddenDesktop = false)
 {
     private readonly List<string> _failures = [];
     private ObservedTree _tree = null!;
@@ -216,7 +221,10 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
                         "the capture covers the window's bounds", $"{nb} vs {wb.Value}");
             }
             var desk = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Display), TimeSpan.Zero, Deadline.After(TimeSpan.FromSeconds(15)));
-            Check(desk.IsKnown, "capture the display", desk.IsKnown ? $"{desk.Value!.Width}x{desk.Value.Height}, native {desk.Value.NativeBounds}" : desk.ToString());
+            if (hiddenDesktop)
+                Check(!desk.IsKnown, "a desktop that is never shown has no screen to capture (refused, not faked)", desk.ToString());
+            else
+                Check(desk.IsKnown, "capture the display", desk.IsKnown ? $"{desk.Value!.Width}x{desk.Value.Height}, native {desk.Value.NativeBounds}" : desk.ToString());
         }
 
         // ---- physical input through the generated ladders

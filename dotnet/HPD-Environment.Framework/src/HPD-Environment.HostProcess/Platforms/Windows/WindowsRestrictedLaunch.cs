@@ -27,10 +27,15 @@ internal static partial class WindowsLaunchSecurity
         string workingDirectory,
         IReadOnlyDictionary<string, string> environment,
         WindowsStandardHandles? standardHandles = null,
-        WindowsAppContainerProfile? appContainer = null)
+        WindowsAppContainerProfile? appContainer = null,
+        string? sharedDesktop = null)
     {
-        if ((token is null) == (appContainer is null))
-            throw new ArgumentException("Supply either a restricted token or an AppContainer profile.");
+        // A restricted token or an AppContainer confines the process. Neither is allowed only to place a trusted
+        // process (the desktop unit's computer helper) on a unit's shared desktop.
+        if (token is not null && appContainer is not null)
+            throw new ArgumentException("Supply either a restricted token or an AppContainer profile, not both.");
+        if (token is null && appContainer is null && sharedDesktop is null)
+            throw new ArgumentException("Supply a restricted token, an AppContainer profile, or a shared desktop.");
         if (!Path.IsPathFullyQualified(executable) || !Path.IsPathFullyQualified(workingDirectory))
             throw new ArgumentException("The executable and working directory must be absolute paths.");
         if (commandLine.Contains('\0'))
@@ -42,7 +47,11 @@ internal static partial class WindowsLaunchSecurity
         IntPtr desktopName = IntPtr.Zero;
         try
         {
-            if (token is not null)
+            if (sharedDesktop is not null)
+            {
+                desktopName = Marshal.StringToHGlobalUni(sharedDesktop);
+            }
+            else if (token is not null)
             {
                 string descriptor = $"D:(A;;GA;;;{GetLogonSid(token)})";
                 if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(descriptor, 1, out IntPtr security, IntPtr.Zero))
@@ -202,6 +211,22 @@ internal static partial class WindowsLaunchSecurity
         return entries.Count == 0
             ? ['\0', '\0']
             : (string.Join('\0', entries.Select(entry => $"{entry.Key}={entry.Value}")) + "\0\0").ToCharArray();
+    }
+
+    /// <summary>
+    /// A desktop that is never shown, shared by one execution unit's processes: the user and AppContainer processes
+    /// (ALL APPLICATION PACKAGES) may use it. The caller keeps it open for the unit's lifetime.
+    /// </summary>
+    public static IDisposable CreateSharedDesktop(string name)
+    {
+        string user = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value
+            ?? throw new InvalidOperationException("The current user has no security identifier.");
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW($"D:(A;;GA;;;{user})(A;;GA;;;AC)", 1, out IntPtr security, IntPtr.Zero))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not create the unit desktop access policy.");
+        var desktop = CreatePrivateDesktop(name, security);
+        if (desktop.IsInvalid)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not create the unit's private Windows desktop.");
+        return desktop;
     }
 
     private static DesktopHandle CreatePrivateDesktop(string name, IntPtr security)

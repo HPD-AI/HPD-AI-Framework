@@ -60,6 +60,10 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
         RequireReadyUnit(spec.Target);
         var (prepared, appContainerPlan) = await PrepareSandboxAsync(spec, cancellationToken).ConfigureAwait(false);
         var handle = new HostProcessInvocationHandle(prepared, output);
+        // The unit's processes share one desktop that is never shown (ProcessInteractivePolicy.PrivateDesktop).
+        if (spec.Isolation.Interactive.PrivateDesktop && OperatingSystem.IsWindows() &&
+            HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } unit)
+            handle.SharedDesktop = _state.UnitDesktop(unit.Entry!.Resource.Id.Value);
         if (OperatingSystem.IsWindows() && appContainerPlan is not null)
             await handle.StartAppContainerAsync(appContainerPlan, cancellationToken, _workspaceProfile, _workspacePaths).ConfigureAwait(false);
         else
@@ -246,8 +250,16 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
 
     public ProcessInvocationSpec Spec => _spec;
 
+    /// <summary>The unit desktop this process starts on, when the unit has one (Windows).</summary>
+    internal string? SharedDesktop { get; set; }
+
     public async ValueTask StartAsync(CancellationToken cancellationToken)
     {
+        if (OperatingSystem.IsWindows() && SharedDesktop is { } desktop)
+        {
+            await StartOnDesktopAsync(desktop, cancellationToken).ConfigureAwait(false);
+            return;
+        }
         var startInfo = new ProcessStartInfo
         {
             FileName = _spec.Command.FileName,
@@ -297,6 +309,34 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
 
         await StartPumpsAsync(process, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A process without confinement on the unit's desktop: what a Disabled isolation policy asks for inside a unit
+    /// with a private desktop (the computer helper, which reads and drives the unit's sandboxed apps).
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private async ValueTask StartOnDesktopAsync(string desktop, CancellationToken cancellationToken)
+    {
+        var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (System.Collections.DictionaryEntry entry in System.Environment.GetEnvironmentVariables())
+            environment[(string)entry.Key] = (string)entry.Value!;
+        foreach (var (name, value) in _spec.Command.Environment)
+        {
+            if (value is null) environment.Remove(name);
+            else environment[name] = value;
+        }
+        string workingDirectory = string.IsNullOrWhiteSpace(_spec.Command.WorkingDirectory)
+            ? System.Environment.CurrentDirectory
+            : Path.GetFullPath(_spec.Command.WorkingDirectory);
+        string executable = Path.IsPathFullyQualified(_spec.Command.FileName)
+            ? _spec.Command.FileName
+            : ResolveWindowsExecutable(_spec.Command.FileName, workingDirectory, null, environment);
+        string commandLine = string.Join(" ", _spec.Command.Arguments.Prepend(executable).Select(QuoteWindowsArgument));
+        cancellationToken.ThrowIfCancellationRequested();
+        var child = WindowsRestrictedProcess.Start(null, executable, commandLine, workingDirectory, environment,
+            _spec.Io.MergeStandardError, appContainer: null, sharedDesktop: desktop);
+        await AttachRestrictedProcessAsync(child, cancellationToken).ConfigureAwait(false);
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
@@ -371,7 +411,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             string commandLine = string.Join(" ", arguments.Prepend(executable).Select(QuoteWindowsArgument));
             cancellationToken.ThrowIfCancellationRequested();
             var child = WindowsRestrictedProcess.Start(null, executable, commandLine, workspacePath,
-                environment, _spec.Io.MergeStandardError, profile);
+                environment, _spec.Io.MergeStandardError, profile, SharedDesktop);
             await AttachRestrictedProcessAsync(child, cancellationToken).ConfigureAwait(false);
         }
         catch

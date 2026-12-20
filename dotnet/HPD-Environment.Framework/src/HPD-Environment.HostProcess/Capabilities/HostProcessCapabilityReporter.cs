@@ -223,6 +223,13 @@ internal sealed class HostProcessCapabilityReporter
                 : "Seatbelt and AppContainer cannot replace the process's view of the filesystem.");
         AddSandboxFact(
             facts,
+            StandardSandboxEnvironmentCapabilities.PrivateDesktop,
+            OperatingSystem.IsWindows() ? CapabilityState.Supported : CapabilityState.Unsupported,
+            OperatingSystem.IsWindows()
+                ? "The unit's processes share a desktop of their own in the window station, never shown."
+                : "Only Windows has desktops to give a unit (Linux units get their own display through services).");
+        AddSandboxFact(
+            facts,
             StandardSandboxEnvironmentCapabilities.Services,
             isolation,
             "Services run as sandboxed sidecar processes, gated on readiness and restarted per policy.");

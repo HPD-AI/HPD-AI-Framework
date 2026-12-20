@@ -128,6 +128,10 @@ public static class StandardSandboxEnvironmentCapabilities
     public static CapabilityId FilesystemSystemRootView { get; } =
         new(Prefix + "filesystem-system-root-view");
 
+    /// <summary>Honours <see cref="ProcessInteractivePolicy.PrivateDesktop"/>: the unit's processes share a desktop that is never shown.</summary>
+    public static CapabilityId PrivateDesktop { get; } =
+        new(Prefix + "interactive-private-desktop");
+
     /// <summary>Starts, restarts, and reports service processes.</summary>
     public static CapabilityId Services { get; } =
         new(Prefix + "services");

@@ -9,6 +9,7 @@
     <OutputType>Exe</OutputType>
     <!-- The Windows target framework: Windows.Graphics.Capture (the first capture rung) is a WinRT API. -->
     <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -19,6 +20,8 @@
   <ItemGroup>
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Windows/HPD-Agent.Harness.Computer.Windows.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Windows.GraphicsCapture/HPD-Agent.Harness.Computer.Windows.GraphicsCapture.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Sandbox/HPD-Agent.Harness.Computer.Sandbox.csproj" />
+    <ProjectReference Include="../../../HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The shared runner and the one expectation table for all three OSes. -->

@@ -36,9 +36,9 @@ internal sealed class HostDesktop : IAsyncDisposable
                 Mode = ProcessIsolationMode.Isolated,
                 Violations = ProcessViolationPolicy.Default with { Action = ProcessViolationAction.ObserveOnly },
             },
-        }.WithHostDesktop(new LinuxHostDesktopOptions(
+        }.WithHostDesktop(new HostDesktopOptions(
             HelperPath: helper,
-            Apps: [("fixture", $"{python} {fixture}")],
+            Apps: [new HostDesktopApp("fixture", [python, fixture])],
             ReadablePaths: [Path.GetDirectoryName(Path.GetFullPath(fixture))!],
             WindowManager: windowManager));
         var middleware = new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), request,

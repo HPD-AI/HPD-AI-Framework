@@ -30,6 +30,24 @@ internal sealed class HostProcessProviderState
             ? _privateTemp.GetOrAdd(unitId, _ => HostProcessPrivateTemp.Create())
             : null;
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Name, IDisposable Handle)> _desktops =
+        new(StringComparer.Ordinal);
+
+    /// <summary>The unit's desktop that is never shown, created on first use and kept open for the unit (Windows).</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public string UnitDesktop(string unitId) =>
+        _desktops.GetOrAdd(unitId, _ =>
+        {
+            var name = "HPD-Unit-" + Guid.NewGuid().ToString("N");
+            return (name, HPD.Environment.HostProcess.Platforms.Windows.WindowsLaunchSecurity.CreateSharedDesktop(name));
+        }).Name;
+
+    public void ReleaseUnitDesktop(string unitId)
+    {
+        if (_desktops.TryRemove(unitId, out var desktop))
+            desktop.Handle.Dispose();
+    }
+
     public void ReleasePrivateTemp(string unitId)
     {
         if (_privateTemp.TryRemove(unitId, out var root))

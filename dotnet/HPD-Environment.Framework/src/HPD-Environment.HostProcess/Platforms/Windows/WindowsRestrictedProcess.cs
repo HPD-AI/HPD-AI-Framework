@@ -39,7 +39,7 @@ internal sealed partial class WindowsRestrictedProcess : IDisposable
     public static WindowsRestrictedProcess Start(
         SafeAccessTokenHandle? token, string executable, string commandLine, string workingDirectory,
         IReadOnlyDictionary<string, string> environment, bool mergeStandardError = false,
-        WindowsAppContainerProfile? appContainer = null)
+        WindowsAppContainerProfile? appContainer = null, string? sharedDesktop = null)
     {
         var job = WindowsLaunchSecurity.CreateProcessTreeJob();
         AnonymousPipeServerStream? stdin = null, stdout = null, stderr = null;
@@ -56,7 +56,7 @@ internal sealed partial class WindowsRestrictedProcess : IDisposable
                 token, job, executable, commandLine, workingDirectory, environment,
                 new(stdin.ClientSafePipeHandle.DangerousGetHandle(),
                     stdout.ClientSafePipeHandle.DangerousGetHandle(),
-                    (stderr ?? stdout).ClientSafePipeHandle.DangerousGetHandle()), appContainer);
+                    (stderr ?? stdout).ClientSafePipeHandle.DangerousGetHandle()), appContainer, sharedDesktop);
 
             stdin.DisposeLocalCopyOfClientHandle();
             stdout.DisposeLocalCopyOfClientHandle();

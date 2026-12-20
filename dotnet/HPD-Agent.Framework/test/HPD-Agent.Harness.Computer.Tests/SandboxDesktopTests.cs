@@ -63,14 +63,14 @@ public sealed class SandboxHostDesktopTests
 {
     private static SandboxSessionRequest Request() =>
         new SandboxSessionRequest { Isolation = ProcessIsolationPolicy.Default }
-            .WithHostDesktop(new LinuxHostDesktopOptions("/opt/tools/hpd-computer-helper", [("editor", "gedit --new-window")], ["/srv/apps"]));
+            .WithLinuxHostDesktop(new HostDesktopOptions("/opt/tools/hpd-computer-helper", [new HostDesktopApp("editor", ["gedit", "--new-window"])], ["/srv/apps"]));
 
     [Fact]
     public void The_desktop_and_its_apps_are_one_service_so_their_process_ids_share_a_namespace()
     {
         var service = Request().Unit.Services.Should().ContainSingle().Subject;
         service.Name.Should().Be("desktop");
-        service.Command.Should().Equal("/bin/sh", SandboxDesktop.HostScriptPath, "session", "--app", "editor=gedit --new-window");
+        service.Command.Should().Equal("/bin/sh", SandboxDesktop.HostScriptPath, "session", "--app", "editor='gedit' '--new-window'");
         service.ReadinessCommand.Should().Equal("/bin/sh", SandboxDesktop.HostScriptPath, "ready", "session");
         File.Exists(SandboxDesktop.HostScriptPath).Should().BeTrue("the script ships next to the assembly");
     }
@@ -87,5 +87,27 @@ public sealed class SandboxHostDesktopTests
             .Should().Contain(["/opt/tools", "/srv/apps", Path.GetDirectoryName(SandboxDesktop.HostScriptPath)!]);
         isolation.Environment.InjectedVariables.Should().ContainKeys("DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "HPD_APP_PIDS")
             .And.Contain("HOME", "/tmp/home");
+    }
+}
+
+public sealed class SandboxWindowsHostDesktopTests
+{
+    private static SandboxSessionRequest Request() =>
+        new SandboxSessionRequest { Isolation = ProcessIsolationPolicy.Default }
+            .WithWindowsHostDesktop(new HostDesktopOptions(@"C:\hpd\hpd-computer-helper.exe",
+                [new HostDesktopApp("editor", [@"C:\apps\editor.exe", "--new"])], [Path.GetTempPath()]));
+
+    [Fact]
+    public void The_unit_gets_a_desktop_of_its_own_and_its_apps_run_sandboxed_on_it()
+    {
+        var request = Request();
+        request.Isolation.Mode.Should().Be(ProcessIsolationMode.Isolated);
+        request.Isolation.Interactive.PrivateDesktop.Should().BeTrue();
+        request.Isolation.Network.Mode.Should().Be(NetworkEgressMode.Blocked);
+        request.Isolation.Filesystem.Rules.Should().BeEmpty("an AppContainer takes no path rules; files come as workspaces");
+        request.Unit.Services.Should().ContainSingle().Which.Command.Should().Equal(@"C:\apps\editor.exe", "--new");
+        request.Workspaces.Should().ContainSingle().Which.Root.Access.Should().Be(AccessMode.ReadOnly);
+        HPD.Agent.Sandbox.SandboxCapabilityAdmission.RequiredFor(request).Select(id => id.Value)
+            .Should().Contain(StandardSandboxEnvironmentCapabilities.PrivateDesktop.Value);
     }
 }

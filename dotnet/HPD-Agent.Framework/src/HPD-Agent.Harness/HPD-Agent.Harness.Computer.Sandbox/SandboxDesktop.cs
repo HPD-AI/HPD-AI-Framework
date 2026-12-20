@@ -1,3 +1,4 @@
+using HPD.Agent.Sandbox;
 using HPD.Environment.Contracts;
 
 namespace HPD.Agent.ToolHarness.Computer.Sandbox;
@@ -89,6 +90,66 @@ public static class SandboxDesktop
     public static string HostAppPidFile(string app) => $"/tmp/hpd-apps/{app}.pid";
 
     /// <summary>
+    /// A desktop on this machine for an agent, in a Host Process unit under its OS sandbox: on Linux a headless
+    /// desktop of its own (<see cref="WithLinuxHostDesktop"/>), on Windows a desktop of the unit's own that is never
+    /// shown (<see cref="WithWindowsHostDesktop"/>). macOS has one desktop per user and cannot give a unit another.
+    /// </summary>
+    public static SandboxSessionRequest WithHostDesktop(this SandboxSessionRequest request, HostDesktopOptions options) =>
+        OperatingSystem.IsWindows() ? WithWindowsHostDesktop(request, options)
+        : OperatingSystem.IsLinux() ? WithLinuxHostDesktop(request, options)
+        : throw new PlatformNotSupportedException("macOS gives each user one desktop; a desktop for an agent there is a macOS VM.");
+
+    /// <summary>
+    /// The helper's process policy on a Windows desktop unit: no confinement, on the unit's desktop. A UI Automation
+    /// client does not work from inside an AppContainer, and an ordinary process can read and drive AppContainer apps
+    /// (as screen readers do). The helper is the harness's own code and only carries out harness operations; it is
+    /// the one process of the unit outside the sandbox. Elsewhere the helper shares the unit's policy.
+    /// </summary>
+    public static ProcessIsolationPolicy HostHelperIsolation(ISandboxSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return OperatingSystem.IsWindows() && session.Execution.Isolation.Interactive.PrivateDesktop
+            ? session.Execution.Isolation with { Mode = ProcessIsolationMode.Disabled }
+            : session.Execution.Isolation;
+    }
+
+    /// <summary>
+    /// Windows: the unit's processes share a desktop of their own in the window station that is never shown
+    /// (<see cref="ProcessInteractivePolicy.PrivateDesktop"/>); the apps run in the AppContainer sandbox on it, one
+    /// service each. Windows draws and runs the desktop itself, so there is nothing else to start. Readable paths
+    /// (an app's own files) become read-only workspaces, the way an AppContainer is given files. Foreground input
+    /// cannot reach a desktop that is never shown, and it has no screen to copy: the harness uses the background
+    /// routes and window captures there, and refuses the rest.
+    /// </summary>
+    public static SandboxSessionRequest WithWindowsHostDesktop(this SandboxSessionRequest request, HostDesktopOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(options);
+        var readable = (options.ReadablePaths ?? []).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return request with
+        {
+            Isolation = request.Isolation with
+            {
+                Mode = ProcessIsolationMode.Isolated,
+                Network = request.Isolation.Network with { Mode = NetworkEgressMode.Blocked },
+                Interactive = request.Isolation.Interactive with { PrivateDesktop = true },
+                Violations = request.Isolation.Violations with { Action = ProcessViolationAction.ObserveOnly },
+            },
+            Workspaces =
+            [
+                .. request.Workspaces,
+                .. readable.Select((path, i) => SandboxWorkspaceRequest.HostDirectory(path, AccessMode.ReadOnly, $"desktop-readable-{i}")),
+            ],
+            Unit = new SandboxUnitRequest
+            {
+                Services = (options.Apps ?? [])
+                    .Select(app => new SandboxServiceRequest { Name = app.Name, Command = app.Command, Restart = SandboxServiceRestart.Never })
+                    .ToArray(),
+            },
+        };
+    }
+
+    /// <summary>
     /// A headless desktop on this machine, in a Host Process unit under its OS sandbox (Linux, with Xvfb, D-Bus,
     /// AT-SPI and, for the window manager, Openbox installed). The unit's processes do not share a PID namespace there,
     /// so the whole desktop and its apps are one service (<c>hpd-desktop session</c>): the process ids D-Bus reports and
@@ -101,7 +162,7 @@ public static class SandboxDesktop
     /// if a socket sits in the system directories. The display and buses live in the unit's private /tmp.
     /// </para>
     /// </summary>
-    public static SandboxSessionRequest WithHostDesktop(this SandboxSessionRequest request, LinuxHostDesktopOptions options)
+    public static SandboxSessionRequest WithLinuxHostDesktop(this SandboxSessionRequest request, HostDesktopOptions options)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(options);
@@ -113,7 +174,7 @@ public static class SandboxDesktop
         [
             "/bin/sh", HostScriptPath, "session",
             .. options.WindowManager ? Array.Empty<string>() : ["--no-window-manager"],
-            .. (options.Apps ?? []).SelectMany(app => new[] { "--app", $"{app.Name}={app.Command}" }),
+            .. (options.Apps ?? []).SelectMany(app => new[] { "--app", $"{app.Name}={string.Join(" ", app.Command.Select(ShellQuote))}" }),
         ];
         var readable = new[] { Path.GetDirectoryName(Path.GetFullPath(options.HelperPath))!, Path.GetDirectoryName(HostScriptPath)! }
             .Concat(options.ReadablePaths ?? [])
@@ -167,6 +228,8 @@ public static class SandboxDesktop
         };
     }
 
+    private static string ShellQuote(string argument) => "'" + argument.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+
     /// <summary>A desktop application run as a service, started once the desktop is ready.</summary>
     /// <param name="pidFile">When set, the service writes its process id there (the unit's PID namespace).</param>
     public static SandboxServiceRequest Application(string name, IReadOnlyList<string> command, string? pidFile = null)
@@ -180,17 +243,21 @@ public static class SandboxDesktop
     }
 }
 
-/// <summary>Options for a headless Linux desktop in a Host Process unit, on this machine, under its OS sandbox.</summary>
+/// <summary>An app on a host desktop: a name and the command that starts it.</summary>
+public sealed record HostDesktopApp(string Name, IReadOnlyList<string> Command);
+
+/// <summary>Options for a desktop in a Host Process unit, on this machine, under its OS sandbox.</summary>
 /// <param name="HelperPath">hpd-computer-helper on this machine.</param>
-/// <param name="Apps">Apps started once the desktop is ready, by name (their process ids go to <see cref="SandboxDesktop.HostAppPidFile"/>).</param>
+/// <param name="Apps">Apps started once the desktop is ready (on Linux their process ids go to <see cref="SandboxDesktop.HostAppPidFile"/>).</param>
 /// <param name="ReadablePaths">
 /// Host paths the desktop's processes may read beyond the system directories: an app's own files, say. Nothing else
 /// of the host exists for them; see <see cref="SandboxDesktop.WithHostDesktop"/>.
 /// </param>
-/// <param name="Display">The X display number the desktop's server takes; private to the unit, so any free-looking number will do.</param>
-public sealed record LinuxHostDesktopOptions(
+/// <param name="WindowManager">Linux: run Openbox (Windows draws its own frames).</param>
+/// <param name="Display">Linux: the X display number the desktop's server takes; private to the unit.</param>
+public sealed record HostDesktopOptions(
     string HelperPath,
-    IReadOnlyList<(string Name, string Command)>? Apps = null,
+    IReadOnlyList<HostDesktopApp>? Apps = null,
     IReadOnlyList<string>? ReadablePaths = null,
     bool WindowManager = true,
     string Display = ":99");

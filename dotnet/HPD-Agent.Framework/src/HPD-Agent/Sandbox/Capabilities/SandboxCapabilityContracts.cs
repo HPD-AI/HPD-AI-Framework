@@ -107,6 +107,10 @@ public static class SandboxCapabilityAdmission
         {
             required.Add(StandardSandboxEnvironmentCapabilities.ProcessOutputReplay);
         }
+        if (request.Isolation.Interactive.PrivateDesktop)
+        {
+            required.Add(StandardSandboxEnvironmentCapabilities.PrivateDesktop);
+        }
         if (request.Isolation.Filesystem.RootView == FilesystemRootView.SystemOnly)
         {
             required.Add(StandardSandboxEnvironmentCapabilities.FilesystemSystemRootView);

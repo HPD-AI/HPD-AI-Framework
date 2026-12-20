@@ -60,8 +60,10 @@ public sealed class Win32InputBackend : IInputBackend
     private async Task<Outcome> GlobalAsync(InputRequest request, nint hwnd, string route, Effect allowed, Deadline deadline, CancellationToken cancellationToken)
     {
         {
+            // A window that cannot come to the foreground (focus-steal prevention, or a desktop that is never shown) is
+            // a rung that does not apply: the ladder goes on to a background route the policy allows.
             if (!await ForegroundAsync(hwnd, allowed, deadline, cancellationToken).ConfigureAwait(false))
-                return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, (allowed & Effect.FocusSteal) == 0 ? "the target is not foreground; focus_steal is not allowed" : "the window did not come to the foreground");
+                return InputPlanner.Skip((allowed & Effect.FocusSteal) == 0 ? "the target is not foreground; focus_steal is not allowed" : "the window did not come to the foreground");
             return request switch
             {
                 ClickInput or ScrollInput or DragInput => await PointerAsync(request, route, cancellationToken).ConfigureAwait(false),

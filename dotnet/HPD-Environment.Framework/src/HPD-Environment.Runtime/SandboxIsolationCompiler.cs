@@ -83,6 +83,7 @@ public static class SandboxIsolationCompiler
                 AllowStdin = policy.Interactive.AllowStdin,
                 AllowLocalBinding = policy.Interactive.AllowLocalBinding,
                 AllowedMachLookups = policy.Interactive.AllowedMachLookups,
+                PrivateDesktop = policy.Interactive.PrivateDesktop,
             },
             Violations = new SandboxViolationIsolationPlan
             {

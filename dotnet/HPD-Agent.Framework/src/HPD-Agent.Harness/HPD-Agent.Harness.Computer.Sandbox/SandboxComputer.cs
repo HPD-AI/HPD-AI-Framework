@@ -11,7 +11,9 @@ namespace HPD.Agent.ToolHarness.Computer.Sandbox;
 /// DBUS_SESSION_BUS_ADDRESS...). Null values unset. The unit's own environment applies otherwise.
 /// </param>
 /// <param name="Diagnostics">Receives the helper's stderr.</param>
-public sealed record SandboxComputerOptions(string HelperPath, IReadOnlyDictionary<string, string?>? Environment = null, Action<string>? Diagnostics = null);
+/// <param name="Isolation">The helper's process policy; the unit's own when null (see <see cref="SandboxDesktop.HostHelperIsolation"/>).</param>
+public sealed record SandboxComputerOptions(string HelperPath, IReadOnlyDictionary<string, string?>? Environment = null, Action<string>? Diagnostics = null,
+    ProcessIsolationPolicy? Isolation = null);
 
 /// <summary>
 /// Starts hpd-computer-helper as a sidecar process in the session's execution unit, through the
@@ -53,7 +55,7 @@ public static class SandboxComputer
                     MergeStandardError = false, // stdout carries only frames
                 },
                 Policy = new ProcessInvocationPolicy { AllowBackground = true, StopProcessTree = true, StopOnRunCancellation = false },
-                Isolation = execution.Isolation,
+                Isolation = options.Isolation ?? execution.Isolation,
                 PersistResource = false,
                 ObservationRetention = ObservationRetentionPolicy.None,
             },

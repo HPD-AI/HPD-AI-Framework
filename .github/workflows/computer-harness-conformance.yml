@@ -27,6 +27,7 @@ on:
       - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Computer*/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/**"
 
 permissions:
   contents: read
@@ -120,14 +121,12 @@ jobs:
         run: |
           dotnet publish test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release -r win-x64 -p:PublishAot=true -o "$RUNNER_TEMP/smoke-aot"
           "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --fixture "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe"
-      - name: On a private desktop (experiment; what works on a desktop that is never shown)
+      - name: In a Windows desktop unit (Host Process; fixture in an AppContainer on a desktop never shown, helper on it)
         if: always()
-        continue-on-error: true
-        shell: pwsh
         run: |
-          ./test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/run-on-private-desktop.ps1 `
-            -Smoke "$env:RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" `
-            -Fixture "$env:RUNNER_TEMP/fixture/hpd-uia-fixture.exe"
+          dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r win-x64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
+          "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" \
+            --host-desktop "$RUNNER_TEMP/helper-aot/hpd-computer-helper.exe" --fixture "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: uia-dump, path: "${{ runner.temp }}/uia-dump.json", if-no-files-found: ignore }
