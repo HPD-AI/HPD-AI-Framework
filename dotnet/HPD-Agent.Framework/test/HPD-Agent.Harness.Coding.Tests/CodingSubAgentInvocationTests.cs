@@ -192,12 +192,12 @@ public sealed class CodingSubAgentInvocationTests(Xunit.Abstractions.ITestOutput
                 yield break;
             }
 
+            // The synchronous result answers the call itself. A background terminal notification arrives as an adjacent
+            // call/result pair whose call id starts with "agent_op_", carrying the result in the same form a foreground
+            // call would (AgentOperationNotifications).
             var results = list.SelectMany(m => m.Contents).OfType<FunctionResultContent>()
-                .Where(r => r.CallId == "invoke-explore").ToList();
-            // A background terminal notification reaches the parent as a hidden system message.
-            var notified = list.Where(m => m.Role != ChatRole.Assistant)
-                .Select(m => m.Text).LastOrDefault(t => t.Contains("child-report", StringComparison.Ordinal)
-                    || t.Contains("StoppedWithoutResult", StringComparison.Ordinal));
+                .Where(r => r.CallId == "invoke-explore" || r.CallId.StartsWith("agent_op_", StringComparison.Ordinal)).ToList();
+            var notified = string.Empty;
             var n = Interlocked.Increment(ref _parentRequests);
             if (n == 1)
             {

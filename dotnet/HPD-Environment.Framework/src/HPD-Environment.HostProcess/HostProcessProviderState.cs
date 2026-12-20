@@ -24,9 +24,11 @@ internal sealed class HostProcessProviderState
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _privateTemp =
         new(StringComparer.Ordinal);
 
-    /// <summary>The unit's private temporary directory, created on first use (Linux sandbox only).</summary>
+    /// <summary>The unit's private temporary directory, created on first use (the Linux and macOS sandboxes).</summary>
     public string? PrivateTemp(string unitId) =>
-        OperatingSystem.IsLinux() ? _privateTemp.GetOrAdd(unitId, _ => HostProcessPrivateTemp.Create()) : null;
+        OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
+            ? _privateTemp.GetOrAdd(unitId, _ => HostProcessPrivateTemp.Create())
+            : null;
 
     public void ReleasePrivateTemp(string unitId)
     {

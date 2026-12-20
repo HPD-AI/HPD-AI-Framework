@@ -137,7 +137,18 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
 
         var effectivePlan = plan ?? _plan;
 
-        builder.AllowWrite(SandboxDefaults.DefaultWritePaths);
+        // The execution unit's private temp directory, shared by the unit's processes and nothing else (lessons
+        // ledger O51). The shared /tmp, /var/tmp and the user's TMPDIR are then off limits.
+        var privateTemp = HostProcessPrivateTemp.Read(effectivePlan);
+        if (privateTemp is null)
+        {
+            builder.AllowWrite(SandboxDefaults.DefaultWritePaths);
+        }
+        else
+        {
+            builder.AllowWrite(SandboxDefaults.DefaultWritePaths.Where(path => path is not ("/tmp" or "/private/tmp" or "/var/tmp")));
+            builder.WithPrivateTemp(privateTemp, SharedTempRoots());
+        }
         builder.WithFilesystemPlan(
             effectivePlan.Filesystem,
             dangerousPaths.Concat(effectivePlan.Filesystem.DangerousPaths.AdditionalDeniedWrites.Select(path => path.Value)));
@@ -182,7 +193,9 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
         var profile = builder.Build();
 
         // 6. Build environment variables
-        var environment = BuildEnvironment(plan);
+        var environment = new Dictionary<string, string>(BuildEnvironment(plan));
+        if (privateTemp is not null)
+            environment["TMPDIR"] = HostProcessPrivateTemp.Tmp(privateTemp) + "/";
 
         // 7. Get shell
         var shell = GetShellPath();
@@ -205,6 +218,18 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
             dangerousPaths.Count);
 
         return Task.FromResult(wrappedCommand);
+    }
+
+    /// <summary>The temp areas every process of the user shares: /tmp, /var/tmp and the user's TMPDIR.</summary>
+    private static IEnumerable<string> SharedTempRoots()
+    {
+        yield return "/tmp";
+        yield return "/var/tmp";
+        var tmpdir = System.Environment.GetEnvironmentVariable("TMPDIR");
+        if (!string.IsNullOrEmpty(tmpdir))
+            yield return Path.GetFullPath(tmpdir);
+        else
+            yield return Path.GetTempPath();
     }
 
     private IReadOnlyDictionary<string, string> BuildEnvironment(SandboxIsolationPlan? plan = null)

@@ -7,8 +7,10 @@ using HPD.Environment.HostProcess;
 using HPD.Environment.Runtime;
 
 /// <summary>
-/// The Linux sandbox's /tmp and /var/tmp: one private directory per execution unit, shared by the unit's processes,
-/// invisible to other units, and deleted with the unit; the host's /tmp is never mounted in (lessons ledger O51).
+/// A sandboxed process's temp directory: one private directory per execution unit, shared by the unit's processes,
+/// invisible to other units, and deleted with the unit; the host's /tmp is never visible (lessons ledger O51).
+/// Linux binds it at /tmp and /var/tmp; macOS (Seatbelt cannot remap paths) denies the shared temp areas and points
+/// TMPDIR at it. The scripts use $TMPDIR, which is /tmp under the Linux sandbox.
 /// </summary>
 public sealed class HostProcessPrivateTempTests : IAsyncLifetime
 {
@@ -66,10 +68,11 @@ public sealed class HostProcessPrivateTempTests : IAsyncLifetime
 
     private static async Task RequireLinuxSandboxAsync()
     {
-        Skip.IfNot(OperatingSystem.IsLinux(), "The private unit /tmp is the Linux sandbox's.");
-        using var probe = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/bin/sh", ["-c", "command -v bwrap"]) { RedirectStandardOutput = true })!;
+        Skip.IfNot(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(), "The private unit temp is the Linux and macOS sandboxes'.");
+        var tool = OperatingSystem.IsLinux() ? "bwrap" : "sandbox-exec";
+        using var probe = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/bin/sh", ["-c", $"command -v {tool}"]) { RedirectStandardOutput = true })!;
         await probe.WaitForExitAsync();
-        Skip.If(probe.ExitCode != 0, "bubblewrap is required for local Linux process isolation.");
+        Skip.If(probe.ExitCode != 0, $"{tool} is required for local process isolation.");
     }
 
     [SkippableFact]
@@ -82,7 +85,9 @@ public sealed class HostProcessPrivateTempTests : IAsyncLifetime
         try
         {
             (await ShAsync(unit, $"cat {hostFile} 2>/dev/null || echo hidden")).Output.Should().Be("hidden");
-            (await ShAsync(unit, $"ls /tmp /var/tmp")).Output.Should().NotContain(Path.GetFileName(hostFile));
+            (await ShAsync(unit, "ls /tmp /var/tmp 2>/dev/null")).Output.Should().NotContain(Path.GetFileName(hostFile));
+            (await ShAsync(unit, $"touch /tmp/{Path.GetFileName(hostFile)}-from-sandbox 2>/dev/null; echo done")).Exit.Should().Be(0);
+            File.Exists(hostFile + "-from-sandbox").Should().BeFalse("a sandboxed process cannot write the host's /tmp");
         }
         finally
         {
@@ -96,9 +101,14 @@ public sealed class HostProcessPrivateTempTests : IAsyncLifetime
         await RequireLinuxSandboxAsync();
         var (first, _) = await UnitAsync();
         var (second, _) = await UnitAsync();
-        (await ShAsync(first, "echo shared > /tmp/note; echo kept > /var/tmp/note")).Exit.Should().Be(0);
-        (await ShAsync(first, "cat /tmp/note /var/tmp/note")).Output.Should().Be("shared\nkept");
-        (await ShAsync(second, "cat /tmp/note 2>/dev/null || echo absent")).Output.Should().Be("absent");
+        (await ShAsync(first, "echo shared > \"$TMPDIR/note\"")).Exit.Should().Be(0);
+        (await ShAsync(first, "cat \"$TMPDIR/note\"")).Output.Should().Be("shared");
+        (await ShAsync(second, "cat \"$TMPDIR/note\" 2>/dev/null || echo absent")).Output.Should().Be("absent");
+        if (OperatingSystem.IsLinux())
+        {
+            (await ShAsync(first, "echo kept > /var/tmp/note")).Exit.Should().Be(0);
+            (await ShAsync(first, "cat /var/tmp/note")).Output.Should().Be("kept");
+        }
     }
 
     [SkippableFact]
@@ -107,7 +117,7 @@ public sealed class HostProcessPrivateTempTests : IAsyncLifetime
         await RequireLinuxSandboxAsync();
         var (unit, unitRef) = await UnitAsync();
         var marker = "marker-" + Guid.NewGuid().ToString("N");
-        (await ShAsync(unit, $"touch /tmp/{marker}")).Exit.Should().Be(0);
+        (await ShAsync(unit, $"touch \"$TMPDIR/{marker}\"")).Exit.Should().Be(0);
         var onHost = Directory.EnumerateDirectories(Path.GetTempPath(), "hpd-unit-*")
             .Single(dir => File.Exists(Path.Combine(dir, "tmp", marker)));
         await _runtime.DeleteExecutionUnitAsync(unitRef);

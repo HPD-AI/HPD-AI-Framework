@@ -277,6 +277,8 @@ internal sealed class LinuxProcessIsolationBackend : ISandboxBackend
 
         // 8. Pass through safe environment variables
         builder.WithSafeEnvironmentVariables();
+        // /tmp is the private one (above); a host TMPDIR passed through would point outside it.
+        builder.WithEnvironmentVariable("TMPDIR", "/tmp");
         builder.WithEnvironmentVariables(effectivePlan.Environment.InjectedVariables);
 
         // 9. Network isolation and proxy setup

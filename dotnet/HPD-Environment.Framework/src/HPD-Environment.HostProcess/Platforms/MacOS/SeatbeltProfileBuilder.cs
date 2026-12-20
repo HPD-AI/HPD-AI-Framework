@@ -112,6 +112,7 @@ public sealed class SeatbeltProfileBuilder
     private bool _allowLocalBinding;
     private bool _allowAllUnixSockets;
     private bool _allowTrustdLookup;
+    private bool _privateTemp;
 
     /// <summary>
     /// Creates a new profile builder with the specified log tag.
@@ -120,6 +121,36 @@ public sealed class SeatbeltProfileBuilder
     public SeatbeltProfileBuilder(string logTag)
     {
         _logTag = logTag;
+    }
+
+    /// <summary>
+    /// Gives the process a private temporary directory in place of the shared ones. Seatbelt cannot remap a path, so
+    /// the shared temp areas (/tmp, /var/tmp and the user's TMPDIR) are denied for reading and writing, and only
+    /// <paramref name="directory"/> inside them is allowed. The caller points TMPDIR at it.
+    /// </summary>
+    public SeatbeltProfileBuilder WithPrivateTemp(string directory, IEnumerable<string> sharedTempRoots)
+    {
+        _privateTemp = true;
+        foreach (var root in sharedTempRoots)
+            foreach (var variant in WithPrivateAlias(root))
+                _deniedReadPaths.Add(variant);
+        foreach (var variant in WithPrivateAlias(directory))
+        {
+            _allowedReadPaths.Add(variant);
+            _allowedWritePaths.Add(variant);
+        }
+        return this;
+    }
+
+    /// <summary>macOS exposes /tmp and /var through /private; Seatbelt may see either spelling.</summary>
+    private static IEnumerable<string> WithPrivateAlias(string path)
+    {
+        var trimmed = path.Length > 1 ? path.TrimEnd('/') : path;
+        yield return trimmed;
+        if (trimmed.StartsWith("/private/", StringComparison.Ordinal))
+            yield return trimmed["/private".Length..];
+        else if (trimmed.StartsWith("/tmp", StringComparison.Ordinal) || trimmed.StartsWith("/var/", StringComparison.Ordinal) || trimmed == "/var")
+            yield return "/private" + trimmed;
     }
 
     /// <summary>
@@ -476,13 +507,16 @@ public sealed class SeatbeltProfileBuilder
             AddAllowRule("file-write*", normalized);
         }
 
-        // Always allow /tmp
-        _profile.AppendLine("(allow file-write* (subpath \"/tmp\"))");
-        _profile.AppendLine("(allow file-write* (subpath \"/private/tmp\"))");
+        // The shared temp areas, unless the process has a private one (WithPrivateTemp).
+        if (!_privateTemp)
+        {
+            _profile.AppendLine("(allow file-write* (subpath \"/tmp\"))");
+            _profile.AppendLine("(allow file-write* (subpath \"/private/tmp\"))");
+        }
 
         // Handle macOS TMPDIR pattern
         var tmpdir = System.Environment.GetEnvironmentVariable("TMPDIR");
-        if (!string.IsNullOrEmpty(tmpdir) && tmpdir.Contains("/var/folders/"))
+        if (!_privateTemp && !string.IsNullOrEmpty(tmpdir) && tmpdir.Contains("/var/folders/"))
         {
             var normalizedTmp = Path.GetFullPath(tmpdir).TrimEnd('/');
             _profile.AppendLine($"(allow file-write* (subpath \"{normalizedTmp}\"))");
