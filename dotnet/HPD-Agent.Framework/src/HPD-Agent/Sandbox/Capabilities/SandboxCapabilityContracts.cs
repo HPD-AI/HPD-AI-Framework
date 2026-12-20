@@ -107,6 +107,8 @@ public static class SandboxCapabilityAdmission
         {
             required.Add(StandardSandboxEnvironmentCapabilities.ProcessOutputReplay);
         }
+        if (request.Isolation.Interactive.SessionAccount is not null)
+            required.Add(StandardSandboxEnvironmentCapabilities.SessionAccount);
         if (request.Isolation.Interactive.PrivateDesktop)
         {
             required.Add(StandardSandboxEnvironmentCapabilities.PrivateDesktop);

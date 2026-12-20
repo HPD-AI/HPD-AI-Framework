@@ -230,6 +230,13 @@ internal sealed class HostProcessCapabilityReporter
                 : "Only Windows has desktops to give a unit (Linux units get their own display through services).");
         AddSandboxFact(
             facts,
+            StandardSandboxEnvironmentCapabilities.SessionAccount,
+            OperatingSystem.IsMacOS() ? CapabilityState.Supported : CapabilityState.Unsupported,
+            OperatingSystem.IsMacOS()
+                ? "Processes start through the account's session launcher, in its GUI session behind the console, as that account."
+                : "Only macOS runs a second account's GUI session behind the console's (Linux and Windows units get a desktop of their own instead).");
+        AddSandboxFact(
+            facts,
             StandardSandboxEnvironmentCapabilities.Services,
             isolation,
             "Services run as sandboxed sidecar processes, gated on readiness and restarted per policy.");

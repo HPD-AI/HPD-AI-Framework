@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    hpd-session-launcher: runs processes in an account's GUI session for the Host Process provider
+    (ProcessInteractivePolicy.SessionAccount, macOS). Installed as the account's LaunchAgent in launchd's inetd mode;
+    see HPD.Environment.HostProcess.Sessions.SessionLauncher. Publish Native AOT (-r osx-arm64).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>hpd-session-launcher</AssemblyName>
+    <RootNamespace>HPD.Environment.SessionLauncher</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj" />
+  </ItemGroup>
+
+</Project>

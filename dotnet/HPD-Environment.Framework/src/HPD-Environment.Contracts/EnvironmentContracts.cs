@@ -986,7 +986,13 @@ public sealed record EnvironmentAccessPolicy { public static EnvironmentAccessPo
 public sealed record TlsTrustPolicy { public static TlsTrustPolicy None { get; } = new(); public TlsTrustMode Mode { get; init; } = TlsTrustMode.None; public ResourceRef<AuthorityBinding>? TrustAuthority { get; init; } public bool InjectTrustEnvironmentVariables { get; init; } }
 public enum TlsTrustMode { None, ExistingAuthority, EphemeralProviderAuthority, ExternalMitmProxy }
 public sealed record ProcessInteractivePolicy { public static ProcessInteractivePolicy Default { get; } = new(); public bool AllowPty { get; init; } public bool AllowStdin { get; init; } = true; public bool AllowLocalBinding { get; init; } public IReadOnlyList<string> AllowedMachLookups { get; init; } = Array.Empty<string>(); /// <summary>The execution unit's processes share one desktop that is never shown, instead of the user's (Windows: a desktop of their own in the window station). Providers that cannot give one refuse it.</summary>
-public bool PrivateDesktop { get; init; } }
+public bool PrivateDesktop { get; init; }
+/// <summary>
+/// The processes run in the GUI session of this local account (macOS: an account logged in behind the console,
+/// whose session launcher starts them: HPD.Environment.HostProcess.Sessions.SessionLauncher), as that account and
+/// on its desktop, not the user's. Their isolation still applies. Providers that cannot reach such a session refuse it.
+/// </summary>
+public string? SessionAccount { get; init; } }
 public sealed record ProcessViolationPolicy { public static ProcessViolationPolicy Default { get; } = new(); public ProcessViolationAction Action { get; init; } = ProcessViolationAction.ObserveOnly; public IReadOnlyList<string> IgnorePatterns { get; init; } = Array.Empty<string>(); public int ObservationTailLimit { get; init; } = 100; }
 public enum ProcessViolationAction { ObserveOnly, ObserveAndFailInvocation, ObserveAndBlockFutureInvocations, ProviderDefault }
 public sealed record StopPolicy { public static StopPolicy Default { get; } = new(); public StopKind Kind { get; init; } = StopKind.GracefulThenKill; public TimeSpan GracePeriod { get; init; } = TimeSpan.FromSeconds(10); public string? ProviderSignal { get; init; } }

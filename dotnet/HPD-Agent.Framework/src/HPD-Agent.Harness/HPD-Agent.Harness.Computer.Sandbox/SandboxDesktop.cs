@@ -92,25 +92,82 @@ public static class SandboxDesktop
     /// <summary>
     /// A desktop on this machine for an agent, in a Host Process unit under its OS sandbox: on Linux a headless
     /// desktop of its own (<see cref="WithLinuxHostDesktop"/>), on Windows a desktop of the unit's own that is never
-    /// shown (<see cref="WithWindowsHostDesktop"/>). macOS has one desktop per user and cannot give a unit another.
+    /// shown (<see cref="WithWindowsHostDesktop"/>), on macOS the desktop of an agent account logged in behind the
+    /// console (<see cref="WithMacHostDesktop"/>).
     /// </summary>
     public static SandboxSessionRequest WithHostDesktop(this SandboxSessionRequest request, HostDesktopOptions options) =>
         OperatingSystem.IsWindows() ? WithWindowsHostDesktop(request, options)
         : OperatingSystem.IsLinux() ? WithLinuxHostDesktop(request, options)
-        : throw new PlatformNotSupportedException("macOS gives each user one desktop; a desktop for an agent there is a macOS VM.");
+        : OperatingSystem.IsMacOS() ? WithMacHostDesktop(request, options)
+        : throw new PlatformNotSupportedException("A host desktop needs Linux, Windows or macOS.");
 
     /// <summary>
-    /// The helper's process policy on a Windows desktop unit: no confinement, on the unit's desktop. A UI Automation
-    /// client does not work from inside an AppContainer, and an ordinary process can read and drive AppContainer apps
-    /// (as screen readers do). The helper is the harness's own code and only carries out harness operations; it is
-    /// the one process of the unit outside the sandbox. Elsewhere the helper shares the unit's policy.
+    /// The helper's process policy on a Windows desktop unit and on a macOS agent session: no confinement, on the
+    /// unit's desktop or in the account's session. A UI Automation client does not work from inside an AppContainer,
+    /// and an accessibility client under Seatbelt cannot reach the apps it drives; an ordinary process can read and
+    /// drive sandboxed apps (as screen readers do). The helper is the harness's own code and only carries out harness
+    /// operations; it is the one process of the unit outside the sandbox (on macOS still the agent account's, kept
+    /// out of other homes by their ACLs). Elsewhere the helper shares the unit's policy.
     /// </summary>
     public static ProcessIsolationPolicy HostHelperIsolation(ISandboxSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
-        return OperatingSystem.IsWindows() && session.Execution.Isolation.Interactive.PrivateDesktop
-            ? session.Execution.Isolation with { Mode = ProcessIsolationMode.Disabled }
-            : session.Execution.Isolation;
+        return HostHelperIsolation(session.Execution.Isolation);
+    }
+
+    /// <summary>The helper's process policy for a unit with this policy; see <see cref="HostHelperIsolation(ISandboxSession)"/>.</summary>
+    public static ProcessIsolationPolicy HostHelperIsolation(ProcessIsolationPolicy isolation)
+    {
+        ArgumentNullException.ThrowIfNull(isolation);
+        return (OperatingSystem.IsWindows() && isolation.Interactive.PrivateDesktop) || isolation.Interactive.SessionAccount is not null
+            ? isolation with { Mode = ProcessIsolationMode.Disabled }
+            : isolation;
+    }
+
+    /// <summary>
+    /// macOS: the desktop of an agent account logged in behind the console, so the agent's windows and input never
+    /// touch the user's screen (<see cref="ProcessInteractivePolicy.SessionAccount"/>; the account's session launcher
+    /// starts the unit's processes there, as that account). The apps run under Seatbelt, one service each: nothing
+    /// under /Users is readable but the account's home and the readable paths, they write only to that home and the
+    /// account's temp area, and they have no network. The account itself is set up once, outside this: created,
+    /// other homes closed to it by ACL, the launcher installed, logged in, and its Accessibility and Screen Recording
+    /// approved for the helper.
+    /// </summary>
+    public static SandboxSessionRequest WithMacHostDesktop(this SandboxSessionRequest request, HostDesktopOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(options);
+        if (string.IsNullOrWhiteSpace(options.Account))
+            throw new ArgumentException("A macOS host desktop needs the agent account (HostDesktopOptions.Account).", nameof(options));
+        var home = options.AccountHome ?? $"/Users/{options.Account}";
+        var readable = (options.ReadablePaths ?? []).Select(Path.GetFullPath).Distinct(StringComparer.Ordinal);
+        PathAccessRule Rule(PathAccessRuleKind kind, string path, string reason) => new() { Kind = kind, Path = new HostPath(path), Reason = reason };
+        return request with
+        {
+            Isolation = request.Isolation with
+            {
+                Mode = ProcessIsolationMode.Isolated,
+                Network = request.Isolation.Network with { Mode = NetworkEgressMode.Blocked },
+                Interactive = request.Isolation.Interactive with { SessionAccount = options.Account },
+                Filesystem = request.Isolation.Filesystem with
+                {
+                    Rules =
+                    [
+                        .. request.Isolation.Filesystem.Rules,
+                        Rule(PathAccessRuleKind.DenyRead, "/Users", "other accounts' homes and shared files"),
+                        Rule(PathAccessRuleKind.AllowRead, home, "the agent account's own home"),
+                        Rule(PathAccessRuleKind.AllowWrite, home, "the agent account's own home"),
+                        .. readable.Select(path => Rule(PathAccessRuleKind.AllowRead, path, "the desktop needs it")),
+                    ],
+                },
+            },
+            Unit = new SandboxUnitRequest
+            {
+                Services = (options.Apps ?? [])
+                    .Select(app => new SandboxServiceRequest { Name = app.Name, Command = app.Command, Restart = SandboxServiceRestart.Never })
+                    .ToArray(),
+            },
+        };
     }
 
     /// <summary>
@@ -255,10 +312,14 @@ public sealed record HostDesktopApp(string Name, IReadOnlyList<string> Command);
 /// </param>
 /// <param name="WindowManager">Linux: run Openbox (Windows draws its own frames).</param>
 /// <param name="Display">Linux: the X display number the desktop's server takes; private to the unit.</param>
+/// <param name="Account">macOS: the agent account whose GUI session, behind the console, is the desktop.</param>
+/// <param name="AccountHome">macOS: that account's home, when it is not /Users/&lt;account&gt;.</param>
 public sealed record HostDesktopOptions(
     string HelperPath,
     IReadOnlyList<HostDesktopApp>? Apps = null,
     IReadOnlyList<string>? ReadablePaths = null,
     bool WindowManager = true,
-    string Display = ":99");
+    string Display = ":99",
+    string? Account = null,
+    string? AccountHome = null);
 

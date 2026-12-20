@@ -4,7 +4,7 @@ using HPD.Agent.ToolHarness.Computer.LiveSmoke;
 using HPD.Agent.ToolHarness.Computer;
 using HPD.Agent.ToolHarness.Computer.MacOS;
 using HPD.Agent.ToolHarness.Computer.Remote;
-using HPD.Environment.HostProcess.Platforms.MacOS;
+using HPD.Environment.HostProcess.Sessions;
 
 // macOS live smoke: the AppKit fixture (fixtures/ax_fixture.swift) through the AX backend, checked
 // against FixtureSpec (HPD-Agent.Harness.Computer.LiveSmoke.Shared). Needs the Accessibility permission.
@@ -12,9 +12,11 @@ using HPD.Environment.HostProcess.Platforms.MacOS;
 //   hpd-computer-macos-smoke [--record dump.json] --remote <command that reaches a running helper...>
 // --remote drives a fixture that is already running elsewhere (another user's GUI session behind the console, in
 // the second-session spike) through the helper the command connects to, found by its window title.
-//   hpd-computer-macos-smoke --desktop-app-profile <home> <readable dir>...
-// prints the Seatbelt profile the spike confines its apps with: a GUI session, nothing under /Users readable but
-// <home> and the readable dirs, writes only to <home> and the per-user temp area, no network.
+//   hpd-computer-macos-smoke --host-desktop <helper> --account <name> --fixture <fixture> [--outside <file>] [--record dump.json]
+// drives the fixture on a macOS host desktop (SandboxDesktop.WithMacHostDesktop): an agent account's GUI session behind
+// the console, the fixture under Seatbelt; --outside names a file the unit's processes must not be able to read.
+//   hpd-computer-macos-smoke --session-launcher-plist <launcher> <account home> <allowed uid> [<log>]
+// prints the account's session launcher LaunchAgent (HPD.Environment.HostProcess.Sessions.SessionLauncher).
 if (!OperatingSystem.IsMacOS()) { Console.Error.WriteLine("macOS is required."); return 2; }
 return await Main.RunAsync(args);
 
@@ -23,20 +25,29 @@ internal static class Main
 {
     public static async Task<int> RunAsync(string[] args)
     {
-        string? fixture = null, record = null;
+        string? fixture = null, record = null, hostHelper = null, account = null, outside = null;
         string[]? remote = null;
         for (var i = 0; i < args.Length && remote is null; i++)
             switch (args[i])
             {
                 case "--fixture": fixture = args[++i]; break;
                 case "--record": record = args[++i]; break;
+                case "--host-desktop": hostHelper = args[++i]; break;
+                case "--account": account = args[++i]; break;
+                case "--outside": outside = args[++i]; break;
                 case "--remote": remote = args[(i + 1)..]; break;
-                case "--desktop-app-profile" when i + 1 < args.Length:
-                    Console.Write(DesktopAppProfile(args[i + 1], args[(i + 2)..]));
+                case "--session-launcher-plist" when i + 3 < args.Length:
+                    Console.Write(SessionLauncher.LaunchAgentPlist(args[i + 1], args[i + 2],
+                        [int.Parse(args[i + 3], System.Globalization.CultureInfo.InvariantCulture)], i + 4 < args.Length ? args[i + 4] : null));
                     return 0;
                 default: Console.Error.WriteLine($"unknown argument {args[i]}"); return 2;
             }
         if (remote is { Length: > 0 }) return await RemoteAsync(remote, record);
+        if (hostHelper is not null)
+        {
+            if (fixture is null || account is null) { Console.Error.WriteLine("--host-desktop needs --fixture and --account"); return 2; }
+            return await HostDesktop.RunAsync(hostHelper, fixture, account, outside, record);
+        }
         if (fixture is null) { Console.Error.WriteLine("--fixture or --remote <command> is required"); return 2; }
 
         using var app = Process.Start(new ProcessStartInfo(fixture) { UseShellExecute = false })!;
@@ -52,17 +63,6 @@ internal static class Main
             try { app.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
         }
     }
-
-    private static string DesktopAppProfile(string home, string[] readable) =>
-        new SeatbeltProfileBuilder("hpd-desktop-app")
-            .AllowGuiSession()
-            .WithNetwork(false)
-            .DenyRead("/Users")
-            .AllowRead(home)
-            .AllowRead(readable)
-            .AllowWrite(home)
-            .AllowWrite("/private/var/folders") // the per-user temp and cache directories (DARWIN_USER_*_DIR)
-            .Build();
 
     private static async Task<int> RemoteAsync(string[] command, string? record)
     {

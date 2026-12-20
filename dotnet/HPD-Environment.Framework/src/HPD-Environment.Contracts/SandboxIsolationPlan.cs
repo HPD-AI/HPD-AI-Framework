@@ -71,6 +71,7 @@ public sealed record SandboxInteractiveIsolationPlan
     public bool AllowLocalBinding { get; init; }
     public IReadOnlyList<string> AllowedMachLookups { get; init; } = [];
     public bool PrivateDesktop { get; init; }
+    public string? SessionAccount { get; init; }
 }
 
 public sealed record SandboxViolationIsolationPlan

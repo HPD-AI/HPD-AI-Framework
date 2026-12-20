@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# macOS second-session spike, CI only: gives an agent account a GUI session of its own that is not on the console,
-# with the computer helper serving it, while a second account sits on the console with a sentinel window that
-# counts every event reaching the screen. Run as the runner user (passwordless sudo). Creates accounts, turns on
-# Screen Sharing and logs accounts in: never run it on a Mac someone uses.
+# macOS host desktop on CI: sets up an agent account the way the product expects one (SandboxDesktop.WithMacHostDesktop),
+# then puts a second account on the console with a sentinel window that counts every event reaching the screen.
+# Run as the runner user (passwordless sudo). Creates accounts, turns on Screen Sharing and logs accounts in: never
+# run it on a Mac someone uses.
 #
-#   setup.sh <helper publish dir> <fixture binary> <sentinel binary> [<event-posting control binary> [<app profile>]]
+#   setup.sh <helper publish dir> <launcher binary> <launcher LaunchAgent plist> <fixture> <sentinel> [<control>]
 #
-# With an app profile (a Seatbelt profile, from the smoke's --desktop-app-profile) the fixture runs confined by it.
-#
-# Afterwards: the helper answers on $STAGE/run/helper.sock (connect as $AGENT, e.g. sudo -u $AGENT nc -U ...),
-# the fixture runs in the agent's session, the sentinel in the console's, writing its count to $STAGE/run/sentinel.txt.
-# With a control binary, touching $STAGE/run/trigger-<account> posts a key press and a click from that account's
-# session (to the HID tap from the agent's, to the session tap from the console's).
+# The agent account: other homes closed to it by ACL, Setup Assistant skipped, the session launcher installed as its
+# LaunchAgent (the plist from SessionLauncher.LaunchAgentPlist, which lets the runner's uid connect), logged in behind
+# the console, the helper's Accessibility and Screen Recording granted. Everything else, the fixture and the helper
+# included, is started later by the Host Process provider through the launcher. Staged in $STAGE (readable by all).
+# The sentinel runs in the console's session, writing its count to $STAGE/run/sentinel.txt. With a control binary,
+# touching $STAGE/run/trigger-<account> posts a key press and a click from that account's session.
 set -uo pipefail
-HELPER_DIR="${1:?helper publish dir}" FIXTURE="${2:?fixture binary}" SENTINEL="${3:?sentinel binary}" CONTROL="${4:-}" PROFILE="${5:-}"
+HELPER_DIR="${1:?helper publish dir}" LAUNCHER="${2:?launcher binary}" LAUNCHER_PLIST="${3:?launcher plist}" FIXTURE="${4:?fixture binary}" SENTINEL="${5:?sentinel binary}" CONTROL="${6:-}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STAGE=/Users/Shared/hpd-spike
 AGENT=hpdagent CONSOLE=hpdconsole
@@ -94,8 +94,8 @@ say "stage $STAGE"
 sudo rm -rf "$STAGE"; sudo mkdir -p "$STAGE/helper" "$STAGE/run"
 sudo cp -R "$HELPER_DIR/." "$STAGE/helper/"
 sudo cp "$FIXTURE" "$STAGE/hpd-ax-fixture"; sudo cp "$SENTINEL" "$STAGE/hpd-console-sentinel"
+sudo cp "$LAUNCHER" "$STAGE/hpd-session-launcher"
 [ -z "$CONTROL" ] || sudo cp "$CONTROL" "$STAGE/hpd-post-events"
-[ -z "$PROFILE" ] || sudo cp "$PROFILE" "$STAGE/desktop-app.sb"
 sudo chmod -R a+rX "$STAGE"; sudo chmod 1777 "$STAGE/run"
 for bin in "$STAGE/helper/hpd-computer-helper" ${CONTROL:+"$STAGE/hpd-post-events"}; do
   "$HERE/../macos-grant-accessibility.sh" "$bin" | grep -v '^---' || true
@@ -105,8 +105,7 @@ done
 sudo pkill -x tccd || true
 sleep 2
 
-# ---- LaunchAgents: the helper (one process per connection on a Unix socket only $AGENT can open, launchd's
-# inetd mode) and the fixture in the agent's session; the sentinel in the console's
+# ---- LaunchAgents: the session launcher in the agent's session; the sentinel in the console's
 agent_plist() { # label, then the plist body
   cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -131,15 +130,9 @@ install_control() { # user, tap
 <key>StandardOutPath</key><string>$STAGE/run/control-$1.log</string><key>StandardErrorPath</key><string>$STAGE/run/control-$1.log</string>"
 }
 say "LaunchAgents"
-install_agent "$AGENT" dev.hpd.computer-helper "
-<key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>exec \"\$0\" 2>>$STAGE/run/helper.log</string><string>$STAGE/helper/hpd-computer-helper</string></array>
-<key>Sockets</key><dict><key>Listener</key><dict><key>SockPathName</key><string>$STAGE/run/helper.sock</string><key>SockPathMode</key><integer>384</integer></dict></dict>
-<key>inetdCompatibility</key><dict><key>Wait</key><false/></dict>"
-if [ -n "$PROFILE" ]; then fixture_args="<string>/usr/bin/sandbox-exec</string><string>-f</string><string>$STAGE/desktop-app.sb</string><string>$STAGE/hpd-ax-fixture</string>"
-else fixture_args="<string>$STAGE/hpd-ax-fixture</string>"; fi
-install_agent "$AGENT" dev.hpd.fixture "
-<key>ProgramArguments</key><array>$fixture_args</array><key>RunAtLoad</key><true/>
-<key>StandardOutPath</key><string>$STAGE/run/fixture.log</string><key>StandardErrorPath</key><string>$STAGE/run/fixture.log</string>"
+sudo -u "$AGENT" mkdir -p "/Users/$AGENT/.hpd-session" "/Users/$AGENT/Library/LaunchAgents"
+sudo -u "$AGENT" chmod 755 "/Users/$AGENT/.hpd-session"
+sudo -u "$AGENT" tee "/Users/$AGENT/Library/LaunchAgents/dev.hpd.session-launcher.plist" < "$LAUNCHER_PLIST" >/dev/null
 install_agent "$CONSOLE" dev.hpd.sentinel "
 <key>ProgramArguments</key><array><string>$STAGE/hpd-console-sentinel</string><string>$STAGE/run/sentinel.txt</string></array><key>RunAtLoad</key><true/>
 <key>StandardOutPath</key><string>$STAGE/run/sentinel.log</string><key>StandardErrorPath</key><string>$STAGE/run/sentinel.log</string>"
@@ -157,11 +150,11 @@ AGENT_UID=$(id -u "$AGENT") CONSOLE_UID=$(id -u "$CONSOLE")
 sudo launchctl print "gui/$AGENT_UID" >/dev/null 2>&1 || fail "$AGENT's GUI session did not survive the console moving to $CONSOLE"
 [ "$(stat -f %Su /dev/console)" = "$CONSOLE" ] || fail "the console is not $CONSOLE's"
 
-for _ in $(seq 1 30); do [ -S "$STAGE/run/helper.sock" ] && [ -s "$STAGE/run/sentinel.txt" ] && pgrep -u "$AGENT" -f hpd-ax-fixture >/dev/null && break; sleep 1; done
-[ -S "$STAGE/run/helper.sock" ] || fail "launchd made no helper socket"
-pgrep -u "$AGENT" -f hpd-ax-fixture >/dev/null || fail "the fixture is not running in $AGENT's session ($(cat "$STAGE/run/fixture.log" 2>/dev/null))"
+LAUNCHER_SOCKET="/Users/$AGENT/.hpd-session/launcher.sock"
+for _ in $(seq 1 30); do [ -S "$LAUNCHER_SOCKET" ] && [ -s "$STAGE/run/sentinel.txt" ] && break; sleep 1; done
+[ -S "$LAUNCHER_SOCKET" ] || fail "launchd made no session launcher socket ($(sudo launchctl print "gui/$AGENT_UID/dev.hpd.session-launcher" 2>&1 | head -20))"
 [ -s "$STAGE/run/sentinel.txt" ] || fail "the console sentinel did not start ($(cat "$STAGE/run/sentinel.log" 2>/dev/null))"
-say "ready: helper socket $(ls -l "$STAGE/run/helper.sock" | awk '{print $1, $3}'), fixture pid $(pgrep -u "$AGENT" -f hpd-ax-fixture | head -1), sentinel: $(head -1 "$STAGE/run/sentinel.txt") events"
+say "ready: session launcher $(ls -l "$LAUNCHER_SOCKET" | awk '{print $1, $3}'), sentinel: $(head -1 "$STAGE/run/sentinel.txt") events"
 diag
 # The count now is the baseline: whatever reached the sentinel while the sessions came up is not the smoke's.
 head -1 "$STAGE/run/sentinel.txt" > "$STAGE/run/sentinel-baseline.txt"

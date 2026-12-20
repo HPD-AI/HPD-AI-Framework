@@ -132,6 +132,10 @@ public static class StandardSandboxEnvironmentCapabilities
     public static CapabilityId PrivateDesktop { get; } =
         new(Prefix + "interactive-private-desktop");
 
+    /// <summary>Honours <see cref="ProcessInteractivePolicy.SessionAccount"/>: processes run in another account's GUI session.</summary>
+    public static CapabilityId SessionAccount { get; } =
+        new(Prefix + "interactive-session-account");
+
     /// <summary>Starts, restarts, and reports service processes.</summary>
     public static CapabilityId Services { get; } =
         new(Prefix + "services");

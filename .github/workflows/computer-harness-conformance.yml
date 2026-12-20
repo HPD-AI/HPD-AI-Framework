@@ -11,9 +11,10 @@ name: Computer harness conformance
 #   framework-macos    AX backend live smoke (JIT and Native AOT) on the AppKit fixture
 #                      A push whose commit message contains [macos] also runs framework-macos, with
 #                      Linux and Windows, so one commit is checked on all three.
-#   framework-macos-second-session  spike: an agent account logged in behind the console (Screen Sharing login),
-#                      the helper serving its session over a Unix socket, the live smoke through it, and a sentinel
-#                      on the console counting any event that leaks. Only by hand or with [macos-session].
+#   framework-macos-second-session  the macOS host desktop (SandboxDesktop.WithMacHostDesktop): an agent account
+#                      logged in behind the console, its session launcher starting the Seatbelt-confined fixture and
+#                      the helper, the live smoke through them, and a sentinel on the console counting any event that
+#                      leaks. Only by hand or with [macos-session].
 #
 # Runs by hand (workflow_dispatch). The push trigger is limited to the computer harness
 # development branch, because workflow_dispatch cannot start a workflow until its file is
@@ -30,6 +31,7 @@ on:
       - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Computer*/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.SessionLauncher/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/**"
 
 permissions:
@@ -168,7 +170,7 @@ jobs:
         with: { name: ax-dump, path: "${{ runner.temp }}/ax-dump.json", if-no-files-found: ignore }
 
   framework-macos-second-session:
-    name: Spike (macOS, a second user's GUI session behind the console)
+    name: macOS host desktop (an agent account's session behind the console)
     # Only by hand or for a push whose commit message contains [macos-session]: it creates accounts and logs them
     # in through Screen Sharing, so it runs on its own, never with every [macos] push.
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos-session]')
@@ -185,22 +187,27 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
-      - name: Build the fixture, the console sentinel, the helper (Native AOT) and the smoke
+      - name: Build the fixture, the sentinel, the helper and the session launcher (Native AOT), and the smoke
         run: |
           swiftc "$SMOKE/fixtures/ax_fixture.swift" -o "$RUNNER_TEMP/hpd-ax-fixture"
           swiftc -swift-version 5 "$SMOKE/second-session/console_sentinel.swift" -o "$RUNNER_TEMP/hpd-console-sentinel"
           swiftc "$SMOKE/second-session/post_events.swift" -o "$RUNNER_TEMP/hpd-post-events"
           dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
+          dotnet publish ../HPD-Environment.Framework/src/HPD-Environment.SessionLauncher -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/launcher-aot"
           dotnet build "$SMOKE" -c Release
-          # The Seatbelt profile the fixture runs under, from the product's profile builder.
-          "$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --desktop-app-profile /Users/hpdagent "$STAGE" > "$RUNNER_TEMP/desktop-app.sb"
-          grep -c . "$RUNNER_TEMP/desktop-app.sb"
-      - name: Log an agent account in behind the console
-        run: bash "$SMOKE/second-session/setup.sh" "$RUNNER_TEMP/helper-aot" "$RUNNER_TEMP/hpd-ax-fixture" "$RUNNER_TEMP/hpd-console-sentinel" "$RUNNER_TEMP/hpd-post-events" "$RUNNER_TEMP/desktop-app.sb"
-      - name: Live smoke through the helper in the agent's session
+          # The agent account's launcher LaunchAgent, from the product (it lets this runner's uid connect).
+          "$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --session-launcher-plist \
+            "$STAGE/hpd-session-launcher" /Users/hpdagent "$(id -u)" "$STAGE/run/launcher.log" > "$RUNNER_TEMP/launcher.plist"
+          cat "$RUNNER_TEMP/launcher.plist"
+      - name: Set up an agent account behind the console
         run: |
-          "$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --record "$RUNNER_TEMP/ax-dump-second-session.json" \
-            --remote /usr/bin/sudo -n -u hpdagent /usr/bin/nc -U "$STAGE/run/helper.sock"
+          bash "$SMOKE/second-session/setup.sh" "$RUNNER_TEMP/helper-aot" "$RUNNER_TEMP/launcher-aot/hpd-session-launcher" \
+            "$RUNNER_TEMP/launcher.plist" "$RUNNER_TEMP/hpd-ax-fixture" "$RUNNER_TEMP/hpd-console-sentinel" "$RUNNER_TEMP/hpd-post-events"
+      - name: Live smoke on the macOS host desktop (SandboxDesktop.WithMacHostDesktop)
+        run: |
+          "$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --record "$RUNNER_TEMP/ax-dump-host-desktop.json" \
+            --host-desktop "$STAGE/helper/hpd-computer-helper" --account hpdagent --fixture "$STAGE/hpd-ax-fixture" \
+            --outside /Users/Shared/hpd-shared-probe.txt 2>&1 | tee "$RUNNER_TEMP/smoke.log"
       - name: Isolation checks and evidence
         if: always()
         run: |
@@ -208,30 +215,23 @@ jobs:
           check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
           owner=$(stat -f %Su /dev/console)
           check "the console still belongs to hpdconsole [$owner]" '[ "$owner" = hpdconsole ]'
-          check "the helper reported a session that is not on the console" 'grep -q "session on console: no" "$STAGE/run/helper.log"'
+          check "the helper reported a session that is not on the console" 'grep -q "session on console: no" "$RUNNER_TEMP/smoke.log"'
           sentinel() { head -1 "$STAGE/run/sentinel.txt" 2>/dev/null || echo missing; }
           baseline=$(cat "$STAGE/run/sentinel-baseline.txt" 2>/dev/null || echo missing)
           count=$(sentinel)
           check "no event reached the console's sentinel during the smoke [$baseline -> $count]" '[ "$count" = "$baseline" ]'
-          # The agent account is kept out of other homes twice: every process of it by an ACL on each home (the
-          # helper and Finder included), and its apps also by Seatbelt. The probe is a file of the console
-          # account's that any local account may read; without the ACL the agent account reads it (staff group).
+          # Every process of the agent account is kept out of other homes by an ACL on each (the helper and Finder
+          # included); its apps also by Seatbelt (checked by the smoke, through the unit). The probe is a file of
+          # the console account's that any local account may read: without the ACL the agent reads it (staff).
           probe=/Users/hpdconsole/hpd-probe.txt
-          fixture_pid=$(pgrep -u hpdagent -f hpd-ax-fixture | head -1)
-          confined=$(sudo python3 -c 'import ctypes,sys; print(ctypes.CDLL("/usr/lib/libSystem.B.dylib").sandbox_check(int(sys.argv[1]), None, 0))' "$fixture_pid" 2>&1)
-          check "the fixture runs under Seatbelt [sandbox_check($fixture_pid) = $confined]" '[ "$confined" = 1 ]'
           check "the console account still reads its own file (control)" 'sudo -u hpdconsole cat "$probe" >/dev/null'
           check "no process of the agent account reads it (the home's ACL) [$(ls -led /Users/hpdconsole | sed -n 2p | sed 's/^ *//')]" '! sudo -u hpdagent cat "$probe" >/dev/null 2>&1'
           check "no process of the agent account lists the console account's home" '! sudo -u hpdagent ls /Users/hpdconsole >/dev/null 2>&1'
           check "nor the runner's home" '! sudo -u hpdagent ls /Users/runner >/dev/null 2>&1'
-          shared=/Users/Shared/hpd-shared-probe.txt
-          check "an unconfined process of the agent account reads a shared file no ACL covers (control)" 'sudo -u hpdagent cat "$shared" >/dev/null'
-          check "an app under the profile cannot read it" '! sudo -u hpdagent /usr/bin/sandbox-exec -f "$STAGE/desktop-app.sb" /bin/cat "$shared" >/dev/null 2>&1'
-          check "an app under the profile reads its staged files (control)" 'sudo -u hpdagent /usr/bin/sandbox-exec -f "$STAGE/desktop-app.sb" /bin/cat "$STAGE/desktop-app.sb" >/dev/null'
-          # Controls, after the checks above (login-loaded LaunchAgents, started by touching their trigger file):
-          # the sentinel must hear an event posted in the console's own session, or its silence proves nothing; and
-          # one posted to the HID tap from the agent's session shows whether the leak the input backend avoids (it
-          # posts to the session tap off the console) is real.
+          check "an unconfined process of the agent account reads the shared probe no ACL covers (control for the smoke's Seatbelt check)" 'sudo -u hpdagent cat /Users/Shared/hpd-shared-probe.txt >/dev/null'
+          # Controls (login-loaded LaunchAgents, started by touching their trigger file): the sentinel must hear an
+          # event posted in the console's own session, or its silence proves nothing; one posted to the HID tap from
+          # the agent's session shows whether the leak the input backend avoids is real.
           control() { sudo -u "$1" sh -c 'echo x >> "$1"' sh "$STAGE/run/trigger-$1"; sleep 4; }
           control hpdagent
           after_hid=$(sentinel)
@@ -240,28 +240,22 @@ jobs:
           after_console=$(sentinel)
           check "control: the sentinel counts events posted in the console's session [$after_hid -> $after_console] ($(tail -1 "$STAGE/run/control-hpdconsole.log" 2>/dev/null))" '[ "$after_console" -gt "$after_hid" ]'
           mkdir -p "$RUNNER_TEMP/evidence"
-          sudo launchctl asuser "$(id -u hpdagent)" sudo -u hpdagent /usr/sbin/screencapture -x "$STAGE/run/agent-session.png" || true
-          sudo launchctl asuser "$(id -u hpdconsole)" sudo -u hpdconsole /usr/sbin/screencapture -x "$STAGE/run/console.png" || true
-          cp "$STAGE"/run/*.log "$STAGE"/run/*.txt "$STAGE"/run/*.png "$RUNNER_TEMP/evidence/" 2>/dev/null || true
-          for f in "$STAGE"/run/*.log "$STAGE"/run/sentinel.txt; do echo "--- $f"; tail -40 "$f" || true; done
+          cp "$STAGE"/run/*.log "$STAGE"/run/*.txt "$RUNNER_TEMP/smoke.log" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          for f in "$STAGE"/run/*.log; do echo "--- $f"; tail -40 "$f" || true; done
           echo "--- Seatbelt denials for the fixture"
           sudo log show --last 30m --style compact --predicate 'sender == "Sandbox"' 2>/dev/null | grep -E "hpd-ax-fixture" | sed -E 's/.*(deny\([0-9]+\) [^ ]+ .*)/\1/' | sort | uniq -c | sort -rn | head -25 || true
-          echo "--- TCC rows for the staged binaries"
-          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT service, client, client_type, auth_value, auth_reason, length(csreq), last_modified FROM access WHERE client LIKE '/Users/Shared/hpd-spike/%';"
-          echo "--- whom tccd charged the agent's and the console's requests to"
+          echo "--- whom tccd charged the agent's requests to"
           sudo log show --last 30m --style compact --predicate 'subsystem == "com.apple.TCC"' 2>/dev/null \
-            | grep -E "AUTHREQ_ATTRIBUTION" | grep -E "auid=50[23]" | sed -E 's/.*responsible=\{TCCDProcess: identifier=([^,]*),.*responsible_path=([^,]*),.*(requesting|accessing)=\{TCCDProcess: identifier=([^,]*),.*auid=(50[23]).*/responsible \1 (\2) for \4, uid \5/' \
-            | cut -c1-300 | sort | uniq -c | sort -rn | head -20 || true
-          sudo log show --last 30m --style compact --predicate 'subsystem == "com.apple.TCC"' 2>/dev/null \
-            | grep -E "AUTHREQ_RESULT" | grep -E "hpd-" | sed -E 's/.*(authValue=[0-9]+).*(Requestor: TCCDProcess: identifier=[^,]*).*/\1 \2/' | sort | uniq -c | head -20 || true
+            | grep -E "AUTHREQ_ATTRIBUTION" | grep -E "auid=502" | grep -E "hpd-" | sed -E 's/.*responsible=\{TCCDProcess: identifier=([^,]*),.*(requesting|accessing)=\{TCCDProcess: identifier=([^,]*),.*/responsible \1 for \3/' \
+            | cut -c1-200 | sort | uniq -c | sort -rn | head -20 || true
           [ "$fails" = 0 ]
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: macos-second-session
+          name: macos-host-desktop
           path: |
             ${{ runner.temp }}/evidence
-            ${{ runner.temp }}/ax-dump-second-session.json
+            ${{ runner.temp }}/ax-dump-host-desktop.json
           if-no-files-found: ignore
 
   vocabulary:

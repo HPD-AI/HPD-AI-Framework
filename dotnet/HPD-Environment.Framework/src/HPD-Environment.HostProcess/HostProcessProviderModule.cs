@@ -53,6 +53,10 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
             throw new SandboxRequestException(
                 SandboxErrorCodes.CapabilityUnsupported,
                 "Host Process gives a unit a desktop of its own on Windows only.");
+        if (request.Isolation.Interactive.SessionAccount is not null && !OperatingSystem.IsMacOS())
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported,
+                "Host Process runs processes in another account's GUI session on macOS only (its session launcher).");
         if (request.Isolation.Filesystem.RootView == FilesystemRootView.SystemOnly && !OperatingSystem.IsLinux())
             throw new SandboxRequestException(
                 SandboxErrorCodes.CapabilityUnsupported,

@@ -140,6 +140,14 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
         // The execution unit's private temp directory, shared by the unit's processes and nothing else (lessons
         // ledger O51). The shared /tmp, /var/tmp and the user's TMPDIR are then off limits.
         var privateTemp = HostProcessPrivateTemp.Read(effectivePlan);
+        // In another account's GUI session (ProcessInteractivePolicy.SessionAccount) the process is an AppKit app or
+        // its helper: it needs the window server and the services AppKit looks up, and it writes its own account's
+        // per-user temp and cache directories (under /private/var/folders, each its owner's alone).
+        if (effectivePlan.Interactive.SessionAccount is not null)
+        {
+            builder.AllowGuiSession();
+            builder.AllowWrite("/private/var/folders");
+        }
         if (privateTemp is null)
         {
             builder.AllowWrite(SandboxDefaults.DefaultWritePaths);

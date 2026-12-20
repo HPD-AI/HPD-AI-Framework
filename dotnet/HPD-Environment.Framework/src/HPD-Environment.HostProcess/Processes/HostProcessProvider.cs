@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using HPD.Environment.HostProcess;
 using HPD.Environment.HostProcess.ProcessIsolation;
+using HPD.Environment.HostProcess.Sessions;
 using HPD.Environment.HostProcess.Platforms.Windows;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
@@ -59,6 +60,15 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
         cancellationToken.ThrowIfCancellationRequested();
         RequireReadyUnit(spec.Target);
         var (prepared, appContainerPlan) = await PrepareSandboxAsync(spec, cancellationToken).ConfigureAwait(false);
+        // Another account's GUI session (ProcessInteractivePolicy.SessionAccount): its launcher starts the process.
+        if (spec.Isolation.Interactive.SessionAccount is { } account && OperatingSystem.IsMacOS())
+        {
+            var home = Libc.Instance.HomeOf(account)
+                ?? throw new InvalidOperationException($"There is no local account named {account}.");
+            var session = new HostProcessSessionInvocationHandle(prepared, output, SessionLauncher.SocketPath(home));
+            await session.StartAsync(cancellationToken).ConfigureAwait(false);
+            return session;
+        }
         var handle = new HostProcessInvocationHandle(prepared, output);
         // The unit's processes share one desktop that is never shown (ProcessInteractivePolicy.PrivateDesktop).
         if (spec.Isolation.Interactive.PrivateDesktop && OperatingSystem.IsWindows() &&
@@ -109,7 +119,9 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             cancellationToken).ConfigureAwait(false);
 
         // The unit's processes share one private /tmp, and only it (see HostProcessPrivateTemp).
-        if (HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } unit &&
+        // Not for a process in another account's session: that account could not use a directory of this one's.
+        if (spec.Isolation.Interactive.SessionAccount is null &&
+            HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } unit &&
             _state.PrivateTemp(unit.Entry!.Resource.Id.Value) is { } privateTemp)
         {
             plan = plan with
