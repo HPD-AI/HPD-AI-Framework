@@ -98,7 +98,10 @@ public sealed class SandboxServiceSupervisorTests : IAsyncLifetime
     {
         Skip.If(OperatingSystem.IsWindows(), "POSIX shell services.");
         var changes = new ConcurrentQueue<SandboxServiceStatus>();
-        var crash = Sh("crash", "echo run >> \"$LOG\"; exit 3") with { MaxRestarts = 2 };
+        // Never ready: without a readiness check a service counts as ready once it has stayed up 500 ms, and on a
+        // slow runner the sandboxed crash can take longer than that to start and exit (CI did once), which makes
+        // the session start succeed before the restarts run out. The restart limit is what this test is about.
+        var crash = Sh("crash", "echo run >> \"$LOG\"; exit 3") with { MaxRestarts = 2, ReadinessCommand = ["/bin/sh", "-c", "exit 1"] };
         var act = async () => await StartAsync(crash);
         (await act.Should().ThrowAsync<SandboxRequestException>()).Which.Code.Should().Be(SandboxErrorCodes.ServiceNotReady);
         File.ReadAllLines(Log).Should().HaveCount(3, "one start plus two restarts");
