@@ -72,7 +72,7 @@ public sealed class RtpSender
     private bool haveFirSequence;
     private readonly RtpCoalescedWorkItem keyFrameSignal;
     private readonly object allocationGate = new();
-    private readonly RtpAllocationParameters allocationParameters;
+    private RtpAllocationParameters allocationParameters;
     private AllocationHandle? allocationHandle;
     private RtpSenderAllocation currentAllocation;
     private RtpSenderAllocation lastRaisedAllocation;
@@ -106,9 +106,10 @@ public sealed class RtpSender
 
     /// <summary>
     /// Gets the SSRC of the sender's RTX stream (RFC 4588 section 4, SSRC multiplexing), or 0 while RTX is not negotiated. The sender assigns it when
-    /// <see cref="RtpSenderParameters.Rtx"/> is applied; it is also in <see cref="RtpEncodingParameters.RtxSsrc"/>.
+    /// <see cref="RtpSenderParameters.Rtx"/> is applied, or <see cref="RtpTransport.ReserveRtxSsrc"/> reserved it for the answer that negotiates RTX; it is also in
+    /// <see cref="RtpEncodingParameters.RtxSsrc"/>.
     /// </summary>
-    internal uint RtxSsrc => Volatile.Read(ref rtxSsrc);
+    public uint RtxSsrc => Volatile.Read(ref rtxSsrc);
 
     /// <summary>Gets the media kind.</summary>
     public RtpMediaKind Kind { get; }
@@ -126,6 +127,19 @@ public sealed class RtpSender
                 return haveAllocation ? currentAllocation : null;
             }
         }
+    }
+
+    /// <summary>
+    /// Changes what the sender asks of the bitrate allocator (<see cref="RtpSenderInit.Allocation"/>) after the sender was made. The sender of a peer
+    /// connection or a call exists before its codec is chosen, and the audio pipeline, which knows the encoder's range, sets it when it starts.
+    /// </summary>
+    /// <param name="allocation">The new request.</param>
+    public void SetAllocationParameters(RtpAllocationParameters allocation)
+    {
+        ArgumentNullException.ThrowIfNull(allocation);
+        allocation.Validate();
+        Volatile.Write(ref allocationParameters, allocation);
+        transport.UpdateAllocation(this);
     }
 
     /// <summary>
@@ -230,6 +244,25 @@ public sealed class RtpSender
 
             return transport.MaxPayloadSize(mid?.Length ?? 0);
         }
+    }
+
+    /// <summary>
+    /// Gets the bytes every packet of the sender carries besides its payload: the 12-byte RTP header, the header-extension block its negotiated extensions can
+    /// need (no contributing sources are written), and the SRTP expansion (authentication tag and MKI) of the transport's current keying. It is the
+    /// overhead the bitrate allocator counts in its rates (<see cref="RtpSenderAllocation"/>), so an audio pipeline subtracts it, at its packet rate,
+    /// from an allocation to get the rate of its encoder's payload. It reads no more than one lock and allocates nothing.
+    /// </summary>
+    public int PacketOverheadBytes => RtpWire.FixedHeaderLength + MaximumPacketExtensionAndExpansion();
+
+    private int MaximumPacketExtensionAndExpansion()
+    {
+        byte[]? mid;
+        lock (gate)
+        {
+            mid = midBytes;
+        }
+
+        return transport.PacketOverheadBeyondHeader(mid?.Length ?? 0);
     }
 
     /// <summary>
@@ -590,6 +623,28 @@ public sealed class RtpSender
 
             lastReturned = null;
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Gives the sender the SSRC of its RTX stream before RTX is applied, so the answer that negotiates it can name it (<see cref="RtpTransport.ReserveRtxSsrc"/>).
+    /// An apply that negotiates RTX keeps it; one that does not drops it. Returns the SSRC the sender has.
+    /// </summary>
+    internal uint ReserveRtx(uint newRtxSsrc)
+    {
+        lock (gate)
+        {
+            if (rtxSsrc == 0)
+            {
+                Volatile.Write(ref rtxSsrc, newRtxSsrc);
+                rtxExtendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
+                rtxPacketCount = 0;
+                rtxOctetCount = 0;
+                rtxLastSentTicks = 0;
+                UpdateEncodingRtxSsrcLocked();
+            }
+
+            return Volatile.Read(ref rtxSsrc);
         }
     }
 
@@ -1062,6 +1117,7 @@ public sealed class RtpSender
 
         var ranges = new EncodingRange[current.Length];
         long firstMinimum = 0;
+        RtpAllocationParameters allocationParameters = Volatile.Read(ref this.allocationParameters);
         for (int i = 0; i < current.Length; i++)
         {
             long max = current[i].MaxBitrate ?? (Kind == RtpMediaKind.Audio ? RtpAllocationParameters.DefaultAudioMaxBitrate : RtpAllocationParameters.DefaultVideoMaxBitrate);

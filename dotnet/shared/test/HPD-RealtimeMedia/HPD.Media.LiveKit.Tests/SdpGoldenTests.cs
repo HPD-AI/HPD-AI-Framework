@@ -12,6 +12,8 @@ namespace HPD.Media.LiveKit.Tests;
 /// RTP transport took over the peer connection's media (V-S1) and differs from it only by the session-level
 /// <c>a=extmap-allow-mixed</c> line (RFC 8285 section 6) in the offers, and in the answers to them. Only the values that
 /// change on every run (origin, ICE credentials, fingerprints, SSRCs, CNAMEs, candidates) are replaced by tokens.
+/// V-S2 (design section 11 item 1) adds one line to each description our code writes: the draft-01 transport-wide sequence number
+/// <c>a=extmap:3</c>; an answer to an offer that carries <c>abs-send-time</c> answers it too.
 /// </summary>
 public sealed class SdpGoldenTests
 {
@@ -102,6 +104,7 @@ a=rtcp-fb:111 nack
 a=rtcp-fb:0 nack
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
 a=setup:actpass
 a=rtcp-mux
 a=rtcp-rsize
@@ -129,6 +132,7 @@ a=rtcp-fb:111 nack
 a=rtcp-fb:0 nack
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
 a=setup:active
 a=rtcp-mux
 a=rtcp-rsize
@@ -157,6 +161,7 @@ a=rtcp-fb:111 nack
 a=rtcp-fb:0 nack
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
 a=setup:actpass
 a=rtcp-mux
 a=rtcp-rsize
@@ -171,6 +176,7 @@ a=rtcp-fb:111 nack
 a=rtcp-fb:0 nack
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
 a=setup:actpass
 a=rtcp-mux
 a=rtcp-rsize
@@ -201,6 +207,7 @@ a=rtcp-fb:111 nack
 a=rtcp-fb:0 nack
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
 a=setup:active
 a=rtcp-mux
 a=rtcp-rsize
@@ -216,6 +223,7 @@ a=rtcp-fb:111 nack
 a=rtcp-fb:0 nack
 a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level
 a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
 a=setup:active
 a=rtcp-mux
 a=rtcp-rsize

@@ -355,7 +355,7 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
                     Srtp = LiveKitMedia.SrtpProtectors.Instance,
                     Codecs = new RtpCodecCapabilities { Audio = LiveKitMedia.Capabilities(opus) },
                     Transport = new WebRtcTransportOptions { Rtcp = new RtpRtcpOptions { Interval = calls.RtcpInterval } },
-                    FormatRules = AudioSdpFormatRules.Default,
+                    FormatRules = AudioSdpFormatRules.WithRtx,
                     Certificate = calls.Certificate,
                     SrtpProfiles = calls.SrtpProfiles,
                     BindAddress = calls.BindAddress,

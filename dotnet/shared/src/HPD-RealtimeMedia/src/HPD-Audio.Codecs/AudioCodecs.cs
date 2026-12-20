@@ -349,6 +349,27 @@ public interface IRealtimeAudioEncoder
 }
 
 /// <summary>
+/// Optional rate control of an encoder whose bitrate can follow the network (design section 6): the audio pipeline sets it from the
+/// bitrate allocator's share. An encoder of a fixed-rate codec (G.711, G.722, L16) does not implement it.
+/// </summary>
+/// <remarks>
+/// <see cref="SetBitrate"/> may be called from any thread and only records the value: the encoder applies it on the thread that encodes, before
+/// its next encode, and only when it changed.
+/// </remarks>
+public interface IAudioEncoderRateControl
+{
+    /// <summary>Gets the lowest bitrate the encoder produces useful audio at, in bit/s.</summary>
+    int MinimumBitrate { get; }
+
+    /// <summary>Gets the highest bitrate the encoder is configured for, in bit/s.</summary>
+    int MaximumBitrate { get; }
+
+    /// <summary>Sets the target bitrate in bit/s, clamped to <see cref="MinimumBitrate"/> and <see cref="MaximumBitrate"/>.</summary>
+    /// <param name="bitrate">The target bitrate.</param>
+    void SetBitrate(int bitrate);
+}
+
+/// <summary>
 /// Optional buffer-oriented encoder for codecs that can encode directly into caller-owned storage.
 /// </summary>
 public interface IBufferAudioEncoder : IAudioEncoder

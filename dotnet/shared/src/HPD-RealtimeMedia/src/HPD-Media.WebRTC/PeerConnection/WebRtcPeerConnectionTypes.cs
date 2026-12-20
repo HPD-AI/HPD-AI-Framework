@@ -52,7 +52,8 @@ public sealed record WebRtcPeerConnectionOptions
     /// <summary>
     /// Gets the rules of the offered and accepted formats: how a remote offer's formats match the local ones, and how
     /// telephone-event, comfort noise and the like are answered (<see cref="SdpMediaNegotiator.TryAnswer"/>). The audio rules
-    /// are <c>AudioSdpFormatRules.Default</c> of <c>HPD-Media.Rtp.Audio.Sdp</c>; this package carries no codec rules.
+    /// are <c>AudioSdpFormatRules.WithRtx</c> of <c>HPD-Media.Rtp.Audio.Sdp</c>: the audio rules with RTX, which an answer carries when the
+    /// offer has it and its primary is chosen. This package carries no codec rules.
     /// </summary>
     public required SdpFormatRules FormatRules { get; init; }
 
@@ -209,14 +210,43 @@ public sealed record WebRtcPeerConnectionOptions
     };
 }
 
+/// <summary>The congestion control feedback a connection offers (design section 7). A connection uses one mechanism for its whole BUNDLE group.</summary>
+public enum WebRtcFeedbackMechanism
+{
+    /// <summary>
+    /// Transport-wide congestion control feedback (draft-holmer-rmcat-transport-wide-cc-extensions-01): <c>a=rtcp-fb:&lt;pt&gt; transport-cc</c> on the
+    /// codecs that list it, and the transport-wide sequence number extension. What browsers and LiveKit use.
+    /// </summary>
+    TransportCc = 0,
+
+    /// <summary>
+    /// RTP congestion control feedback (RFC 8888): <c>a=rtcp-fb:&lt;pt&gt; ack ccfb</c> on each codec, offered in place of transport-wide feedback, and no
+    /// transport-wide sequence number extension.
+    /// </summary>
+    CongestionControlFeedback = 1
+}
+
 /// <summary>How the connection's <see cref="RtpTransport"/> sends and receives: the subset of <see cref="RtpTransportOptions"/> a peer connection does not own.</summary>
 public sealed record WebRtcTransportOptions
 {
     /// <summary>Gets the largest RTP packet sent, SRTP protection included. 1200 by default, which leaves room for IPv6, UDP, and TURN headers.</summary>
     public int MaxPacketSize { get; init; } = RtpTransportOptions.DefaultMaxPacketSize;
 
-    /// <summary>Gets the pacer: the budget and queues of the traffic that is not audio.</summary>
+    /// <summary>Gets the pacer: its queue sizes, burst and queue time. The pacer's rate follows the bandwidth estimate (<see cref="Congestion"/>).</summary>
     public RtpPacerOptions Pacer { get; init; } = new();
+
+    /// <summary>
+    /// Gets the congestion control of the transport: the start and bounds of the target rate, and the circuit breaker. The breaker arms from the first
+    /// media packet sent on a peer connection (RFC 8834 section 7.1 requires WebRTC endpoints to implement RFC 8083).
+    /// </summary>
+    public RtpCongestionOptions Congestion { get; init; } = new();
+
+    /// <summary>
+    /// Gets the congestion feedback the connection offers: <see cref="WebRtcFeedbackMechanism.TransportCc"/> by default, or
+    /// <see cref="WebRtcFeedbackMechanism.CongestionControlFeedback"/> to offer RFC 8888 in its place. The answer to an offer keeps the mechanism the
+    /// peer offered, transport-wide feedback first when it offers both and the connection did not negotiate one before.
+    /// </summary>
+    public WebRtcFeedbackMechanism FeedbackMechanism { get; init; } = WebRtcFeedbackMechanism.TransportCc;
 
     /// <summary>Gets RTCP: the report interval and the session bandwidth.</summary>
     public RtpRtcpOptions Rtcp { get; init; } = new();
@@ -232,6 +262,12 @@ public sealed record WebRtcTransportOptions
         ArgumentNullException.ThrowIfNull(Pacer, "options.Transport.Pacer");
         ArgumentNullException.ThrowIfNull(Rtcp, "options.Transport.Rtcp");
         ArgumentNullException.ThrowIfNull(UnknownSsrc, "options.Transport.UnknownSsrc");
+        ArgumentNullException.ThrowIfNull(Congestion, "options.Transport.Congestion");
+        if (!Enum.IsDefined(FeedbackMechanism))
+        {
+            throw new ArgumentOutOfRangeException("options.Transport.FeedbackMechanism", FeedbackMechanism, "The feedback mechanism is not defined.");
+        }
+
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxPacketSize, 256, "options.Transport.MaxPacketSize");
         ArgumentOutOfRangeException.ThrowIfGreaterThan(MaxPacketSize, 9000, "options.Transport.MaxPacketSize");
         ArgumentOutOfRangeException.ThrowIfLessThan(ReceiveCapacity, 1, "options.Transport.ReceiveCapacity");
@@ -286,8 +322,10 @@ public sealed class WebRtcTransceiverNegotiation
         RtpCodecParameters? codec,
         RtpCodecParameters[] sendAuxiliaryCodecs,
         RtpCodecParameters[] receiveCodecs,
-        RtpRemoteSource[] remoteSources)
+        RtpRemoteSource[] remoteSources,
+        RtpRtxParameters? sendRtx)
     {
+        SendRtx = sendRtx;
         Generation = generation;
         LocalRole = localRole;
         LocalSection = localSection;
@@ -335,6 +373,9 @@ public sealed class WebRtcTransceiverNegotiation
 
     /// <summary>Gets the telephone-event and comfort-noise formats of the answer: the payload types the sender may send beside <see cref="Codec"/>.</summary>
     internal RtpCodecParameters[] SendAuxiliaryCodecs { get; }
+
+    /// <summary>Gets the RTX format the answer pairs with <see cref="Codec"/> (RFC 4588 section 8.1, <c>apt</c>), or null when it has none.</summary>
+    internal RtpRtxParameters? SendRtx { get; }
 
     /// <summary>Gets every format of this side's section: the payload types the receiver accepts.</summary>
     internal RtpCodecParameters[] ReceiveCodecs { get; }

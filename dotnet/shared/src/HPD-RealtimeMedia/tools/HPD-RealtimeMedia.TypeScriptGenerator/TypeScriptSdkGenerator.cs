@@ -27,7 +27,7 @@ public sealed record TypeScriptGenerationManifest(
 public sealed class TypeScriptSdkGenerator
 {
     /// <summary>The generator version stamped into the IR and manifest.</summary>
-    public const string GeneratorVersion = "0.2.0";
+    public const string GeneratorVersion = "0.2.1";
 
     /// <summary>Where the client's tests find the shared conformance fixtures, relative to the package.</summary>
     public const string ConformanceFixtures = "../../dotnet/shared/src/HPD-RealtimeMedia/contracts/conformance/signaling.json";

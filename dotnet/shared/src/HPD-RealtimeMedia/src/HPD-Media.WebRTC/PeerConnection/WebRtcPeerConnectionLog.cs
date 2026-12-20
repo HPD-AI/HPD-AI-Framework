@@ -135,6 +135,10 @@ internal static partial class WebRtcPeerConnectionLog
         Message = "Peer connection: reading the DTLS association stopped on an error and the association is not watched further.")]
     public static partial void DtlsDrainFaulted(ILogger logger, Exception exception);
 
+    [LoggerMessage(EventId = 5760, EventName = "WebRtcCongestionMechanismNegotiated", Level = LogLevel.Debug,
+        Message = "WebRTC: congestion feedback negotiated for the bundle: {Mechanism}.")]
+    public static partial void CongestionMechanismNegotiated(ILogger logger, SdpCongestionMechanisms mechanism);
+
     [LoggerMessage(EventId = 5737, EventName = "WebRtcRemoteCandidatesIgnored", Level = LogLevel.Debug,
         Message = "Peer connection: {Count} candidate lines of the remote description are ignored (a transport or TCP type this side does not pair, TCP with ICE-TCP off, or they do not parse); the rest applies.")]
     public static partial void RemoteCandidatesIgnored(ILogger logger, int count);

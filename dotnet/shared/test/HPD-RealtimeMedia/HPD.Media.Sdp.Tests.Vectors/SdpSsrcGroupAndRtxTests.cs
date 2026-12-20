@@ -12,7 +12,8 @@ namespace HPD.Media.Sdp.Tests.Vectors;
 /// </summary>
 public sealed class SdpSsrcGroupAndRtxTests
 {
-    private static readonly SdpFormatRules AudioRtx = AudioSdpFormatRules.Default.With("rtx", RtxSdpFormatRules.Instance);
+    // The rule set the WebRTC and LiveKit routes use: the audio rules with RTX (design section 8: the vectors run through it).
+    private static readonly SdpFormatRules AudioRtx = AudioSdpFormatRules.WithRtx;
 
     private const string AudioWithFid = """
 v=0

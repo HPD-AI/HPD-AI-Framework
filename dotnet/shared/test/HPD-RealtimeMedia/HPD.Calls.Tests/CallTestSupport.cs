@@ -40,7 +40,7 @@ internal sealed class TestCall : Call
 
     public override CallStatistics Statistics => new(null);
 
-    protected override AudioStatistics ReadAudioStatistics() => new(0, Dropped, 0);
+    protected override AudioStatistics ReadAudioStatistics() => new(0, Dropped, 0, null, null);
 
     protected override TimeProvider TimeProvider => clock ?? base.TimeProvider;
 

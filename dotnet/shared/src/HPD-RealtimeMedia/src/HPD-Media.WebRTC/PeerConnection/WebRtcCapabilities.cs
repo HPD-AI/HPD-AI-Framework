@@ -153,14 +153,27 @@ public sealed record RtpHeaderExtensionCapability
     public RtpHeaderExtensionDirection Direction { get; init; } = RtpHeaderExtensionDirection.SendReceive;
 
     /// <summary>
+    /// Gets a value indicating whether the extension is only accepted: an answer carries it when the offer does, and an offer never does. A peer
+    /// that offers it is answered; this side does not ask for it.
+    /// </summary>
+    public bool AnswerOnly { get; init; }
+
+    /// <summary>
     /// Gets the extensions every connection offers unless <see cref="WebRtcPeerConnectionOptions.HeaderExtensions"/> says
-    /// otherwise: the audio level of RFC 6464 (<see cref="RtpHeaderExtension.AudioLevelUri"/>) and the media identifier of
-    /// RFC 9143 section 15 (<see cref="RtpHeaderExtension.MidUri"/>), for audio, both ways.
+    /// otherwise, for audio, both ways: the audio level of RFC 6464 (<see cref="RtpHeaderExtension.AudioLevelUri"/>), the media identifier of
+    /// RFC 9143 section 15 (<see cref="RtpHeaderExtension.MidUri"/>) and the transport-wide sequence number of
+    /// draft-holmer-rmcat-transport-wide-cc-extensions-01 (<see cref="RtpHeaderExtension.TransportSequenceNumberUri"/>), which transport-wide
+    /// congestion control feedback is built from. It also answers, without ever offering them, <c>transport-wide-cc-02</c>
+    /// (<see cref="RtpHeaderExtension.TransportSequenceNumberV2Uri"/>, when offered alone: draft-01 wins when a peer offers both) and the absolute
+    /// send time (<see cref="RtpHeaderExtension.AbsoluteSendTimeUri"/>).
     /// </summary>
     public static IReadOnlyList<RtpHeaderExtensionCapability> Standard { get; } =
     [
         new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.AudioLevelUri },
-        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.MidUri }
+        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.MidUri },
+        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.TransportSequenceNumberUri },
+        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.TransportSequenceNumberV2Uri, AnswerOnly = true },
+        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.AbsoluteSendTimeUri, AnswerOnly = true }
     ];
 
     internal bool OffersFor(RtpMediaKind kind)
@@ -213,8 +226,9 @@ internal sealed class WebRtcCodecTable
 
     private readonly RtpCodecCapability[] codecs;
     private readonly SdpMediaFormat[] formats;
+    private readonly byte[] rtxPayloadTypes;
 
-    public WebRtcCodecTable(IReadOnlyList<RtpCodecCapability> universe)
+    public WebRtcCodecTable(IReadOnlyList<RtpCodecCapability> universe, WebRtcFeedbackMechanism mechanism)
     {
         codecs = [.. universe];
         var used = new HashSet<byte>();
@@ -252,8 +266,21 @@ internal sealed class WebRtcCodecTable
                 used.Add(next);
             }
 
-            formats[i] = ToFormat(codecs[i], payloadType);
+            formats[i] = ToFormat(codecs[i], payloadType, mechanism);
         }
+
+        // The payload types an answer gives an offered RTX format of each codec: free numbers, from the top of the dynamic range down. They are never
+        // offered, and the answer uses the offer's own numbers.
+        var rtx = new List<byte>();
+        for (byte candidate = LastDynamic; candidate >= FirstDynamic && rtx.Count < codecs.Length; candidate--)
+        {
+            if (!used.Contains(candidate))
+            {
+                rtx.Add(candidate);
+            }
+        }
+
+        rtxPayloadTypes = [.. rtx];
     }
 
     /// <summary>Gets the capabilities the table was made from, in order.</summary>
@@ -285,8 +312,67 @@ internal sealed class WebRtcCodecTable
         return selected;
     }
 
+    /// <summary>
+    /// Formats a selection of the table's codecs as an answer may accept them: the formats an offer lists (<see cref="Formats"/>), the other
+    /// congestion feedback mechanism on a codec that has one (a peer that offers only that one is answered with it), and for each primary codec
+    /// an <c>rtx</c> format (RFC 4588) that answers an offered RTX for it. Nothing here is offered.
+    /// </summary>
+    public SdpMediaFormat[] AnswerFormats(IReadOnlyList<RtpCodecCapability> selection)
+    {
+        SdpMediaFormat[] offered = Formats(selection);
+        var answer = new List<SdpMediaFormat>(offered.Length * 2);
+        int rtxNext = 0;
+        for (int i = 0; i < offered.Length; i++)
+        {
+            RtpCodecCapability codec = selection[i];
+            SdpMediaFormat format = offered[i];
+            if (!codec.IsAuxiliary)
+            {
+                format = format with { RtcpFeedback = WithOtherMechanism(format) };
+            }
+
+            answer.Add(format);
+            if (!codec.IsAuxiliary && rtxNext < rtxPayloadTypes.Length)
+            {
+                byte rtx = rtxPayloadTypes[rtxNext++];
+                answer.Add(new SdpMediaFormat
+                {
+                    RtpMap = new SdpRtpMap { PayloadType = rtx, EncodingName = "rtx", ClockRate = format.RtpMap.ClockRate, ChannelCount = format.RtpMap.ChannelCount },
+                    Fmtp = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"apt={format.PayloadType}")
+                });
+            }
+        }
+
+        return [.. answer];
+    }
+
     /// <summary>Formats every codec of the table.</summary>
     public SdpMediaFormat[] All() => [.. formats];
+
+    private static SdpRtcpFeedback[] WithOtherMechanism(in SdpMediaFormat format)
+    {
+        bool transportCc = false;
+        bool ccfb = false;
+        foreach (SdpRtcpFeedback item in format.RtcpFeedback.Span)
+        {
+            transportCc |= item.Type.Equals(SdpCongestionControl.TransportCcFeedbackType, StringComparison.OrdinalIgnoreCase);
+            ccfb |= item.Type.Equals(SdpCongestionControl.AckFeedbackType, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(item.Parameters, SdpCongestionControl.CongestionControlFeedbackParameter, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var feedback = new List<SdpRtcpFeedback>(format.RtcpFeedback.Span.Length + 1);
+        feedback.AddRange(format.RtcpFeedback.Span);
+        if (transportCc && !ccfb)
+        {
+            feedback.Add(new SdpRtcpFeedback { PayloadType = format.PayloadType, Type = SdpCongestionControl.AckFeedbackType, Parameters = SdpCongestionControl.CongestionControlFeedbackParameter });
+        }
+        else if (ccfb && !transportCc)
+        {
+            feedback.Add(new SdpRtcpFeedback { PayloadType = format.PayloadType, Type = SdpCongestionControl.TransportCcFeedbackType });
+        }
+
+        return [.. feedback];
+    }
 
     private int IndexOf(RtpCodecCapability codec)
     {
@@ -328,13 +414,24 @@ internal sealed class WebRtcCodecTable
         return name.Equals("CN", StringComparison.OrdinalIgnoreCase) ? (byte)13 : null;
     }
 
-    private static SdpMediaFormat ToFormat(RtpCodecCapability codec, byte payloadType)
+    private static SdpMediaFormat ToFormat(RtpCodecCapability codec, byte payloadType, WebRtcFeedbackMechanism mechanism)
     {
-        var feedback = new SdpRtcpFeedback[codec.RtcpFeedback.Count];
-        for (int i = 0; i < feedback.Length; i++)
+        var feedback = new List<SdpRtcpFeedback>(codec.RtcpFeedback.Count + 1);
+        foreach (RtpRtcpFeedback item in codec.RtcpFeedback)
         {
-            RtpRtcpFeedback item = codec.RtcpFeedback[i];
-            feedback[i] = new SdpRtcpFeedback { PayloadType = payloadType, Type = item.Type, Parameters = item.Parameter };
+            // RFC 8888 replaces transport-wide feedback (WebRtcFeedbackMechanism): the connection offers one mechanism.
+            if (mechanism == WebRtcFeedbackMechanism.CongestionControlFeedback && item == RtpRtcpFeedback.TransportCc)
+            {
+                continue;
+            }
+
+            feedback.Add(new SdpRtcpFeedback { PayloadType = payloadType, Type = item.Type, Parameters = item.Parameter });
+        }
+
+        if (mechanism == WebRtcFeedbackMechanism.CongestionControlFeedback && !codec.IsAuxiliary)
+        {
+            // RFC 8888 section 6: ack ccfb on each codec, in place of the wildcard, which the table writes per payload type.
+            feedback.Add(new SdpRtcpFeedback { PayloadType = payloadType, Type = SdpCongestionControl.AckFeedbackType, Parameters = SdpCongestionControl.CongestionControlFeedbackParameter });
         }
 
         return new SdpMediaFormat
@@ -347,7 +444,7 @@ internal sealed class WebRtcCodecTable
                 ChannelCount = codec.Channels > 1 ? codec.Channels : null
             },
             Fmtp = string.IsNullOrEmpty(codec.SdpFmtpLine) ? null : codec.SdpFmtpLine,
-            RtcpFeedback = feedback
+            RtcpFeedback = feedback.ToArray()
         };
     }
 }

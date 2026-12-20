@@ -6,6 +6,7 @@ using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.G711;
 using HPD.Audio.Primitives;
 using HPD.Audio.Resampling;
+using HPD.Media.Congestion;
 using HPD.Media.Rtp;
 using HPD.Audio.Rtp;
 using HPD.Media.Rtp.Audio;
@@ -275,13 +276,20 @@ public abstract class RtpCall : Call
         // Packets the transport refused before a receiver got them (failed authentication, an address latching does not take
         // media from, no section for the payload type or SSRC) are drops of the call's media too.
         long dropped = running.DroppedRtpPackets;
+        long? available = null;
+        long? target = null;
         if (Transport is { } carrying)
         {
             RtpTransportStatistics statistics = carrying.Statistics;
             dropped += statistics.DroppedRtpPackets + statistics.RejectedSrtpPackets + statistics.DroppedUnknownSsrcPackets;
+
+            // The estimate is a measurement only once congestion feedback has arrived; the target before is the start rate.
+            RtpBandwidthEstimate estimate = carrying.Bandwidth;
+            target = estimate.TargetBitrate;
+            available = estimate.State == BandwidthState.NoFeedback ? null : estimate.TargetBitrate;
         }
 
-        return new AudioStatistics(running.ReceivedRtpPackets, dropped, running.LostRtpPackets);
+        return new AudioStatistics(running.ReceivedRtpPackets, dropped, running.LostRtpPackets, available, target);
     }
 
     /// <summary>Gets a value indicating whether the running pipeline can send DTMF (<see cref="AudioPipeline.CanSendDtmf"/>).</summary>

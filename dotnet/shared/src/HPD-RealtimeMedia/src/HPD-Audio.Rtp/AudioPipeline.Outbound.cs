@@ -63,6 +63,7 @@ public sealed partial class AudioPipeline
         private bool disposed;
         private bool completed;
         private bool sending = true;
+        private double packetSeconds = 0.02;
 
         // Packet time and regrouping, all under the gate.
         private TimeSpan? packetTime;
@@ -248,6 +249,29 @@ public sealed partial class AudioPipeline
             EndDtmfNow(new InvalidOperationException("The session stopped sending; the digit was ended early."));
 
         /// <summary>
+        /// The allocator gave the sender another share: the encoder follows it, within its own range. It only records the value; the encoding
+        /// thread applies it before its next encode. It runs on the transport's coalescing work item, never under a lock.
+        /// </summary>
+        void IRtpSenderObserver.BitrateAllocated(in RtpSenderAllocation allocation)
+        {
+            if (encoder is IAudioEncoderRateControl control)
+            {
+                // The allocator counts every byte of a packet; the encoder is set to its payload only (libwebrtc subtracts the overhead the same way).
+                long payload = allocation.Bitrate - OverheadBitsPerSecond;
+                control.SetBitrate((int)Math.Clamp(payload, control.MinimumBitrate, control.MaximumBitrate));
+            }
+        }
+
+        /// <summary>Gets or sets the sender whose per-packet overhead the allocation includes. Set once, before the sink is the sender's observer.</summary>
+        public RtpSender? RateSender { get; set; }
+
+        /// <summary>Gets how many packets a second the sink sends: one per packet time (a frame of the default slot when it sends frames as written).</summary>
+        public double PacketsPerSecond => 1.0 / Volatile.Read(ref packetSeconds);
+
+        /// <summary>Gets what the RTP header, the extension block and the SRTP tag add to the payload each second, in bit/s, as the sender reads them now.</summary>
+        public long OverheadBitsPerSecond => RateSender is { } carrying ? (long)Math.Round(carrying.PacketOverheadBytes * 8 * PacketsPerSecond) : 0;
+
+        /// <summary>
         /// Applies a renegotiated media map: payload types, direction, packet time, and the auxiliary payload types.
         /// A digit in progress ends at once (its end packets go out) when the session stops sending or the map no
         /// longer carries the telephone-event payload type it uses.
@@ -423,6 +447,7 @@ public sealed partial class AudioPipeline
 
             packetTime = next;
             slot = next ?? RtpSendPacketTime.Clamp(DefaultSlot, map.RemoteMaxPacketTime, Binding.EncodedFormat, budget);
+            Volatile.Write(ref packetSeconds, slot.TotalSeconds);
             slotSamples = (int)(format.SampleRate * slot.Ticks / TimeSpan.TicksPerSecond);
             slotUnits = (uint)(clockRate * slot.Ticks / TimeSpan.TicksPerSecond);
             slotTicks = StopwatchTicks(slot);

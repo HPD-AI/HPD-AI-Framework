@@ -261,6 +261,58 @@ public sealed class CongestionWiringTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void WithFirstReportArming_AFarEndThatNeverSendsRtcp_NeverTripsTheBreaker()
+    {
+        // The SIP route's arming (design section 4.5, R11): many SIP endpoints send no RTCP at all, which RFC 8083 section 4 lets a breaker stand aside from.
+        using var sim = new CongestionSimulation(Audio(SimulatedFeedback.None) with
+        {
+            Arming = CircuitBreakerArming.FirstReport,
+            RtcpBlackouts = [new Blackout(TimeSpan.Zero, TimeSpan.FromMinutes(10))]
+        });
+
+        sim.RunUntil(TimeSpan.FromSeconds(120));
+
+        Assert.False(sim.Stopped);
+        Assert.Empty(sim.Alerts);
+        Assert.Null(sim.Sender.CircuitBreakerTrip);
+        Assert.True(sim.MediaPacketsSent > 5_000, $"{sim.MediaPacketsSent} packets were sent in two minutes");
+    }
+
+    [Fact]
+    public void WithFirstMediaPacketArming_TheSameSilentFarEnd_TripsTheRtcpTimeout()
+    {
+        // The WebRTC and LiveKit arming: RTCP is signaled there, so silence from the first media packet on is a breaker trip (15 s: three intervals of 5 s).
+        using var sim = new CongestionSimulation(Audio(SimulatedFeedback.None) with
+        {
+            Arming = CircuitBreakerArming.FirstMediaPacket,
+            RtcpBlackouts = [new Blackout(TimeSpan.Zero, TimeSpan.FromMinutes(10))]
+        });
+
+        sim.RunUntil(TimeSpan.FromSeconds(40));
+
+        Assert.True(sim.Stopped);
+        WaitFor(() => sim.Alerts.Contains(RtpTransportAlert.CircuitBreaker), "the circuit breaker alert");
+        Assert.Equal(CircuitBreakerReason.RtcpTimeout, sim.Sender.CircuitBreakerTrip!.Value.Reason);
+    }
+
+    [Fact]
+    public void WithFirstReportArming_TheFirstReportArmsTheBreaker_AndLaterSilenceTripsIt()
+    {
+        using var sim = new CongestionSimulation(Audio(SimulatedFeedback.None) with
+        {
+            Arming = CircuitBreakerArming.FirstReport,
+            RtcpBlackouts = [new Blackout(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(5))]
+        });
+
+        sim.RunUntil(TimeSpan.FromSeconds(40));
+
+        // Reports about our stream arrived for ten seconds, so the breaker was armed and the silence after them trips it.
+        Assert.True(sim.Stopped);
+        WaitFor(() => sim.Alerts.Contains(RtpTransportAlert.CircuitBreaker), "the circuit breaker alert");
+        Assert.Equal(CircuitBreakerReason.RtcpTimeout, sim.Sender.CircuitBreakerTrip!.Value.Reason);
+    }
+
+    [Fact]
     public void TheBreakersCut_PausesTheNonAudioSender_AndAQuietIntervalLiftsIt()
     {
         // 150 kbit/s carries the audio but not 1.2 Mbit/s of video: the congestion breaker cuts the rate to a tenth and pauses the video; with the video

@@ -66,6 +66,29 @@ public sealed partial class RtpTransport
     }
 
     /// <summary>
+    /// Reserves the SSRC of a sender's RTX stream (RFC 4588 section 4) before RTX is negotiated, so the description that negotiates it can already name it
+    /// (<c>a=ssrc-group:FID</c>, RFC 5576 section 4.2). The SSRC is drawn here, unique among every SSRC of the transport, and takes part in the collision rules from
+    /// now on, as the RTX SSRC of an applied sender does (<see cref="RtpTransport.Apply"/> keeps it when it negotiates RTX for the sender, and drops it when it does not).
+    /// A sender that has an RTX SSRC keeps it.
+    /// </summary>
+    /// <param name="sender">A sender of this transport.</param>
+    /// <returns>The sender's RTX SSRC.</returns>
+    /// <exception cref="ArgumentException">The sender does not belong to this transport.</exception>
+    public uint ReserveRtxSsrc(RtpSender sender)
+    {
+        ArgumentNullException.ThrowIfNull(sender);
+        lock (gate)
+        {
+            if (!senders.Contains(sender))
+            {
+                throw new ArgumentException("The sender does not belong to this transport.", nameof(sender));
+            }
+
+            return sender.RtxSsrc != 0 ? sender.RtxSsrc : sender.ReserveRtx(NewSsrcLocked());
+        }
+    }
+
+    /// <summary>
     /// Moves a sender's RTX stream to a new SSRC, as an SSRC collision of the RTX stream asks (RFC 4588 section 4, SSRC multiplexing): the colliding
     /// stream ends with a BYE and takes a new SSRC; the media stream is untouched and no BYE is sent for it. The signaling that names the SSRC
     /// (<c>a=ssrc-group:FID</c>) is the caller's to update.

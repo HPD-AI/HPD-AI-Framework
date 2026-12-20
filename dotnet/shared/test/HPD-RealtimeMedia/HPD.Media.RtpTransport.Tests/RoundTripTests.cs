@@ -218,12 +218,13 @@ public sealed class RoundTripTests
     }
 
     [Fact]
-    public async Task ANonPositiveIceRoundTripIsIgnored()
+    public async Task ANonPositiveOrUnboundedIceRoundTripIsRefused_AndChangesNothing()
     {
         await using FeedbackKit kit = FeedbackKit.Create();
 
-        kit.Transport.ReportIceRoundTrip(TimeSpan.Zero);
-        kit.Transport.ReportIceRoundTrip(TimeSpan.FromMilliseconds(-5));
+        Assert.Throws<ArgumentOutOfRangeException>(() => kit.Transport.ReportIceRoundTrip(TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(() => kit.Transport.ReportIceRoundTrip(TimeSpan.FromMilliseconds(-5)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => kit.Transport.ReportIceRoundTrip(TimeSpan.MaxValue));
 
         Assert.Equal(RtpTransport.DefaultRoundTrip, kit.Transport.RoundTrip);
         Assert.Empty(kit.Sink.RoundTrips);

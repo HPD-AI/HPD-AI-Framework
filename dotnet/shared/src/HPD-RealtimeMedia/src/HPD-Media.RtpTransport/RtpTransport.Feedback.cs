@@ -118,16 +118,18 @@ public sealed partial class RtpTransport
     }
 
     /// <summary>
-    /// Gives the transport the round trip of the selected ICE pair (design section 3.8, R10). The datagram path does not expose it, so the
-    /// owner of the ICE agent reports it: what <c>HPD.Media.WebRTC</c> needs for this is an optional member on its path that returns the
-    /// current round-trip time of the selected candidate pair, which the owner of the transport polls or pushes here.
+    /// Gives the transport the round trip of the selected ICE pair (design section 3.8, R10). The datagram path does not expose it, so whoever owns the
+    /// path and its ICE agent reports it, from the connectivity or consent checks of the selected pair, smoothed as it sees fit. The transport ranks its
+    /// round-trip sources: first the sender-report round trip (RFC 3550 section 6.4.1) when it sends, then this ICE round trip, then RFC 3611 RRTR and DLRR
+    /// on a receive-only leg, then a default of 100 ms. A report counts for 10 s after its last sample, and it also goes to the congestion controller.
     /// </summary>
-    /// <param name="roundTrip">The measurement.</param>
-    internal void ReportIceRoundTrip(TimeSpan roundTrip)
+    /// <param name="roundTrip">The measurement: positive and finite.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The value is zero or less, or not finite (<see cref="TimeSpan.MaxValue"/>).</exception>
+    public void ReportIceRoundTrip(TimeSpan roundTrip)
     {
-        if (roundTrip <= TimeSpan.Zero)
+        if (roundTrip <= TimeSpan.Zero || roundTrip == TimeSpan.MaxValue)
         {
-            return;
+            throw new ArgumentOutOfRangeException(nameof(roundTrip), roundTrip, "The round trip must be positive and finite.");
         }
 
         Interlocked.Exchange(ref sampleIce, roundTrip.Ticks);

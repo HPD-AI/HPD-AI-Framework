@@ -414,7 +414,9 @@ public sealed class LiveKitCall : RtpCall
         long received = Interlocked.Read(ref receivedBefore) + (receiving?.ReceivedRtpPackets ?? 0);
         long dropped = Interlocked.Read(ref droppedBefore) + (receiving?.DroppedRtpPackets ?? 0);
         long lost = Interlocked.Read(ref lostBefore) + (receiving?.LostRtpPackets ?? 0);
-        return new AudioStatistics(received, dropped, lost);
+
+        // LiveKit negotiates no congestion feedback for audio, and the room's transport is the room's: there is no estimate to report.
+        return new AudioStatistics(received, dropped, lost, AvailableBitrate: null, TargetBitrate: null);
     }
 
     /// <summary>

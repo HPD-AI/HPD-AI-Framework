@@ -31,7 +31,7 @@ internal sealed class FakeCall : Call
 
     public override CallStatistics Statistics => new(null);
 
-    protected override AudioStatistics ReadAudioStatistics() => new(0, 0, 0);
+    protected override AudioStatistics ReadAudioStatistics() => new(0, 0, 0, null, null);
 
     /// <summary>The caller presses a key.</summary>
     public void Press(DtmfDigit digit) => PublishDtmf(new DtmfEvent(digit, DtmfSource.Rfc4733, DateTimeOffset.UtcNow, null));

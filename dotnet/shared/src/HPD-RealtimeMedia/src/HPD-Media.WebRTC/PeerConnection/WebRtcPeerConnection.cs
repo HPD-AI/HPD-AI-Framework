@@ -6,6 +6,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading.Channels;
+using HPD.Media.Congestion;
 using HPD.Media.RtpTransport;
 using HPD.Media.Sctp;
 using HPD.Media.Sdp;
@@ -82,6 +83,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     private readonly RtpTransport transport;
     private readonly WebRtcExtensionRegistry extensionRegistry;
     private readonly WebRtcCodecTable codecTable;
+    private SdpCongestionMechanisms congestionMechanism;
     private readonly DtlsView dtlsView;
     private readonly TaskCompletionSource connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object candidateGate = new();
@@ -132,8 +134,8 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
             RemoteOfferValidator = offer => Accepts(WebRtcDescriptionValidator.ValidateOffer(offer, options.FormatRules)),
             RemoteAnswerValidator = (offered, answer) => Accepts(WebRtcDescriptionValidator.ValidateAnswer(offered, answer))
         });
-        extensionRegistry = new WebRtcExtensionRegistry(options.HeaderExtensions);
-        codecTable = new WebRtcCodecTable(options.Codecs.Audio);
+        extensionRegistry = new WebRtcExtensionRegistry(options.HeaderExtensions, offerSequenceNumber: options.Transport.FeedbackMechanism == WebRtcFeedbackMechanism.TransportCc);
+        codecTable = new WebRtcCodecTable(options.Codecs.Audio, options.Transport.FeedbackMechanism);
 
         // The transport sends on whatever path ICE selected: until ICE selects one it holds a path that refuses to send, and keys
         // arrive with DTLS (RtpKeying.Srtp), so what is sent before then is dropped and counted, as before.
@@ -146,6 +148,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
             MaxPacketSize = options.Transport.MaxPacketSize,
             Rtcp = options.Transport.Rtcp,
             Pacer = options.Transport.Pacer,
+            Congestion = options.Transport.Congestion,
             UnknownSsrc = options.Transport.UnknownSsrc,
             ReceiveCapacity = options.Transport.ReceiveCapacity,
             TimeProvider = options.TimeProvider,
@@ -223,6 +226,21 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     /// and the SRTP and SRTCP packets that failed authentication or replay checks (<see cref="RtpTransportStatistics.RejectedSrtpPackets"/>).
     /// </summary>
     public RtpTransport Transport => transport;
+
+    /// <summary>
+    /// Gets the estimate of the bit rate this connection can send at, in bit/s (W3C <c>RTCIceCandidatePairStats.availableOutgoingBitrate</c>): the
+    /// transport's target rate (<see cref="RtpTransport.Bandwidth"/>), over RTP header, payload and SRTP tag, once congestion feedback has arrived.
+    /// It is null before, and on a connection that negotiated no feedback: until then the target is only the start rate, which measures nothing
+    /// (design section 3.11).
+    /// </summary>
+    public long? AvailableOutgoingBitrate
+    {
+        get
+        {
+            RtpBandwidthEstimate estimate = transport.Bandwidth;
+            return estimate.State == BandwidthState.NoFeedback ? null : estimate.TargetBitrate;
+        }
+    }
 
     /// <summary>
     /// Gets the SCTP association that carries data channels, or null without
@@ -1099,6 +1117,12 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     /// </summary>
     private async ValueTask InstallPathAsync(IDatagramPath selected)
     {
+        // The selected pair's consent checks measure the path's round trip: the transport ranks it below the sender-report round trip (design section 3.8).
+        if (selected is IceControlledDatagramPath measured)
+        {
+            measured.SetRoundTripListener(transport.ReportIceRoundTrip);
+        }
+
         selected = SelectedPathWrapperForTesting?.Invoke(selected) ?? selected;
         var stop = CancellationTokenSource.CreateLinkedTokenSource(closing);
         Volatile.Write(ref path, selected);

@@ -245,7 +245,7 @@ public sealed class InboundAudioPumpTests
 
         public override HPD.Calls.CallStatistics Statistics => new(null);
 
-        protected override HPD.Calls.AudioStatistics ReadAudioStatistics() => new(0, 0, 0);
+        protected override HPD.Calls.AudioStatistics ReadAudioStatistics() => new(0, 0, 0, null, null);
 
         public void Feed(byte[] pcm) =>
             Assert.True(InboundFrameSink!.TryWrite(new AudioFrameView(pcm, TestAudio.Format(16_000, 1), pcm.Length / 2)));

@@ -386,7 +386,7 @@ internal sealed class LiveCall : Call
 
     public override CallStatistics Statistics => new(null);
 
-    protected override AudioStatistics ReadAudioStatistics() => new(0, 0, 0);
+    protected override AudioStatistics ReadAudioStatistics() => new(0, 0, 0, null, null);
 
     /// <summary>Speaks (a loud tone) or stays quiet for <paramref name="duration"/>, faster than real time.</summary>
     public async Task SpeakAsync(TimeSpan duration, bool voice)

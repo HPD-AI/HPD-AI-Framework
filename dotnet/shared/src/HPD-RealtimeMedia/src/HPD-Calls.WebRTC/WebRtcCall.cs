@@ -416,7 +416,7 @@ public sealed class WebRtcCall : RtpCall
                 Dtls = options.Dtls,
                 Srtp = SrtpProtectors.Instance,
                 Codecs = new RtpCodecCapabilities { Audio = AudioCapabilities(options) },
-                FormatRules = AudioSdpFormatRules.Default,
+                FormatRules = AudioSdpFormatRules.WithRtx,
                 Transport = new WebRtcTransportOptions { Rtcp = new RtpRtcpOptions { Interval = options.RtcpInterval } },
                 Certificate = options.Certificate,
                 SrtpProfiles = options.SrtpProfiles,
@@ -709,7 +709,7 @@ public sealed class WebRtcCall : RtpCall
         }
     }
 
-    /// <summary>The codecs the call offers and accepts: its available codecs with generic NACK, then telephone events beside them.</summary>
+    /// <summary>The codecs the call offers and accepts: its available codecs with generic NACK (and transport-cc for Opus), then telephone events beside them.</summary>
     private static List<RtpCodecCapability> AudioCapabilities(WebRtcCallOptions options)
     {
         var codecs = new List<RtpCodecCapability>();
@@ -723,8 +723,11 @@ public sealed class WebRtcCall : RtpCall
                 Channels = codec.RtpMap.ChannelCount ?? 0,
                 SdpFmtpLine = codec.FmtpParameters,
 
-                // The peer can ask for lost packets of the sent audio, which are resent from the last 512.
-                RtcpFeedback = [RtpRtcpFeedback.Nack],
+                // The peer can ask for lost packets of the sent audio, which are resent from the last 512. Opus also asks for transport-wide
+                // congestion control feedback, as Chrome does (design section 7); HPD keeps nack in its offer for HPD and LiveKit peers.
+                RtcpFeedback = codec.RtpMap.EncodingName.Equals("opus", StringComparison.OrdinalIgnoreCase)
+                    ? [RtpRtcpFeedback.Nack, RtpRtcpFeedback.TransportCc]
+                    : [RtpRtcpFeedback.Nack],
                 PayloadType = codec.RtpMap.PayloadType
             });
         }

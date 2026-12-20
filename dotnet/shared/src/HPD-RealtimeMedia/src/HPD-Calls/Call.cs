@@ -165,7 +165,15 @@ public readonly record struct CallStatistics(TimeSpan? RoundTripTime);
 /// <param name="ReceivedPackets">The packets received and decoded.</param>
 /// <param name="DroppedPackets">The packets dropped.</param>
 /// <param name="LostPackets">The packets the network lost, as the receiver's sequence numbers show; zero on routes that carry audio over a reliable connection.</param>
-public readonly record struct AudioStatistics(long ReceivedPackets, long DroppedPackets, long LostPackets);
+/// <param name="AvailableBitrate">
+/// The bit rate the path can carry, in bit/s over RTP header, payload and SRTP tag (W3C <c>availableOutgoingBitrate</c>), or null while it is not
+/// measured: before the first congestion feedback arrives, on a route that negotiates none (SIP, LiveKit audio), and on routes with no RTP path.
+/// </param>
+/// <param name="TargetBitrate">
+/// The target bit rate of the call's RTP transport, in bit/s, or null on routes with no RTP transport of the call's own. Before congestion feedback
+/// arrives it is only the transport's start rate (300 kbit/s by default), which measures nothing: <paramref name="AvailableBitrate"/> is null then.
+/// </param>
+public readonly record struct AudioStatistics(long ReceivedPackets, long DroppedPackets, long LostPackets, long? AvailableBitrate, long? TargetBitrate);
 
 /// <summary>The kinds of media a call or a route carries.</summary>
 [Flags]

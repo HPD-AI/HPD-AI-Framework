@@ -216,7 +216,7 @@ public sealed partial class CarrierCall : Call
     /// over a reliable connection.
     /// </summary>
     protected override AudioStatistics ReadAudioStatistics() =>
-        new(Interlocked.Read(ref mediaMessagesReceived), Interlocked.Read(ref droppedMessages), 0);
+        new(Interlocked.Read(ref mediaMessagesReceived), Interlocked.Read(ref droppedMessages), 0, AvailableBitrate: null, TargetBitrate: null);
 
     /// <summary>Gets the carrier-specific media counters.</summary>
     public CarrierCallStatistics CarrierStatistics

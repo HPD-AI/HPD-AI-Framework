@@ -247,6 +247,12 @@ internal sealed class IceAgentResult
 
     /// <summary>Gets DTLS or SRTP datagrams that arrived from the selected endpoint before selection.</summary>
     public required IReadOnlyList<byte[]> EarlyDatagrams { get; init; }
+
+    /// <summary>
+    /// Gets the time from a connectivity check's request to its success response on the selected pair, when the check was sent once, or null.
+    /// A check that was retransmitted gives no sample, because its response may answer any of the transmissions (RFC 6298 section 3, Karn's rule).
+    /// </summary>
+    public TimeSpan? RoundTrip { get; init; }
 }
 
 /// <summary>
@@ -508,7 +514,8 @@ internal sealed class IceConnectivityAgent
                         Relay = selected.Relay,
                         Channel = selected.Channel,
                         TcpConnection = selected.Tcp ? selected.Connection : null,
-                        EarlyDatagrams = TakeEarlyDatagrams(selected.Key)
+                        EarlyDatagrams = TakeEarlyDatagrams(selected.Key),
+                        RoundTrip = selected.RoundTrip
                     };
                 }
 
@@ -885,14 +892,28 @@ internal sealed class IceConnectivityAgent
         {
             // Over TCP the request is sent once: the transport is reliable (RFC 6544 section 7.1).
             TimeSpan retransmission = pair.Tcp ? options.PairTimeout : InitialRetransmissionTimeout;
+            int transmissions = 0;
+            long firstSentAt = 0;
             while (clock.Elapsed < options.PairTimeout)
             {
+                if (transmissions++ == 0)
+                {
+                    firstSentAt = Stopwatch.GetTimestamp();
+                }
+
                 await SendToPairAsync(pair, request.AsMemory(0, requestLength), cancellationToken).ConfigureAwait(false);
                 TimeSpan wait = Min(retransmission, options.PairTimeout - clock.Elapsed);
                 if (wait > TimeSpan.Zero &&
                     await Task.WhenAny(completion.Task, Task.Delay(wait, cancellationToken)).ConfigureAwait(false) == completion.Task)
                 {
-                    return (await completion.Task.ConfigureAwait(false), role);
+                    CheckOutcome answered = await completion.Task.ConfigureAwait(false);
+                    if (answered == CheckOutcome.Succeeded && transmissions == 1)
+                    {
+                        // Only a check that was sent once says how long the path takes (Karn's rule).
+                        pair.RoundTrip = Stopwatch.GetElapsedTime(firstSentAt);
+                    }
+
+                    return (answered, role);
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
@@ -1593,6 +1614,9 @@ internal sealed class IceConnectivityAgent
 
         public PairState State { get; set; }
 
+        /// <summary>Gets or sets the round trip of the latest check that was sent once and answered, or null.</summary>
+        public TimeSpan? RoundTrip { get; set; }
+
         public bool NominatedByRemote { get; set; }
 
         public bool Nominating { get; set; }
@@ -1649,12 +1673,15 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
     private readonly CancellationTokenSource consentLost = new();
     private readonly CancellationTokenSource disposal = new();
     private readonly StunTransactionId[] outstanding = new StunTransactionId[OutstandingConsentChecks];
+    private readonly long[] outstandingSentAt = new long[OutstandingConsentChecks];
     private readonly object gate = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly LinkedCancellationCache linkedCancellation = new();
     private readonly Task consentLoop;
     private int outstandingNext;
     private long lastConsentTicks;
+    private long smoothedRoundTripTicks;
+    private Action<TimeSpan>? roundTripReported;
     private PathState pathState;
     private bool disposed;
 
@@ -1664,13 +1691,18 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
         IReadOnlyList<byte[]> earlyDatagrams,
         IceConsentOptions consent,
         Action<PathState, string>? onStateChanged = null,
-        Task? transportLost = null)
+        Task? transportLost = null,
+        TimeSpan? initialRoundTrip = null)
     {
         this.inner = inner;
         this.state = state;
         this.consent = consent;
         this.onStateChanged = onStateChanged;
         this.earlyDatagrams = new Queue<byte[]>(earlyDatagrams);
+        if (initialRoundTrip is { } first && first > TimeSpan.Zero)
+        {
+            smoothedRoundTripTicks = first.Ticks;
+        }
 
         // Selection itself just proved consent.
         lastConsentTicks = clock.Elapsed.Ticks;
@@ -1681,6 +1713,51 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
         {
             _ = WatchTransportAsync(transportLost);
         }
+    }
+
+    /// <summary>
+    /// Gets the round trip of the selected pair, or null before one was measured. It starts from the connectivity check that selected the pair when
+    /// that check was sent once, and follows the consent checks (RFC 7675) after it, smoothed as RFC 8083 section 4.3 smooths its round trip:
+    /// 0.8 of the old value and 0.2 of the new sample. A consent check that was answered once gives one sample; a duplicate response gives none.
+    /// </summary>
+    public TimeSpan? RoundTrip
+    {
+        get
+        {
+            long ticks = Interlocked.Read(ref smoothedRoundTripTicks);
+            return ticks > 0 ? TimeSpan.FromTicks(ticks) : null;
+        }
+    }
+
+    /// <summary>
+    /// Sets who hears each new round trip: the peer connection hands it to the RTP transport, which ranks it below the sender-report
+    /// round trip (design section 3.8). It is called at once with the round trip the path has, then after each consent check.
+    /// </summary>
+    public void SetRoundTripListener(Action<TimeSpan>? listener)
+    {
+        Volatile.Write(ref roundTripReported, listener);
+        if (listener is not null && RoundTrip is { } current)
+        {
+            listener(current);
+        }
+    }
+
+    private void RecordRoundTrip(TimeSpan sample)
+    {
+        if (sample <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        long smoothed;
+        lock (gate)
+        {
+            long previous = smoothedRoundTripTicks;
+            smoothed = previous <= 0 ? sample.Ticks : (long)((0.8 * previous) + (0.2 * sample.Ticks));
+            Interlocked.Exchange(ref smoothedRoundTripTicks, Math.Max(smoothed, 1));
+        }
+
+        Volatile.Read(ref roundTripReported)?.Invoke(TimeSpan.FromTicks(Math.Max(smoothed, 1)));
     }
 
     /// <summary>
@@ -1804,11 +1881,13 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
                 }
             }
             else if (message.Class == StunMessageClass.SuccessResponse &&
-                IsOutstandingConsentCheck(message.TransactionId) &&
                 message.HasFingerprint &&
-                IceStunMessage.VerifyIntegrity(packet.Span, message, state.RemoteKey))
+                IceStunMessage.VerifyIntegrity(packet.Span, message, state.RemoteKey) &&
+                TryTakeOutstandingConsentCheck(message.TransactionId, out long sentAt))
             {
+                // The response is the first for its check: a duplicate finds the slot empty and gives no second sample.
                 RefreshConsent();
+                RecordRoundTrip(Stopwatch.GetElapsedTime(sentAt));
             }
         }
     }
@@ -1920,6 +1999,7 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
         lock (gate)
         {
             outstanding[outstandingNext] = transactionId;
+            outstandingSentAt[outstandingNext] = Stopwatch.GetTimestamp();
             outstandingNext = (outstandingNext + 1) % outstanding.Length;
         }
 
@@ -1948,18 +2028,22 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
         }
     }
 
-    private bool IsOutstandingConsentCheck(StunTransactionId transactionId)
+    /// <summary>Finds a consent check by its transaction and takes it: a check is answered once, and was sent once (consent checks are not retransmitted).</summary>
+    private bool TryTakeOutstandingConsentCheck(StunTransactionId transactionId, out long sentAt)
     {
         lock (gate)
         {
-            foreach (StunTransactionId candidate in outstanding)
+            for (int i = 0; i < outstanding.Length; i++)
             {
-                if (candidate == transactionId && candidate != default)
+                if (outstanding[i] == transactionId && outstanding[i] != default)
                 {
+                    outstanding[i] = default;
+                    sentAt = outstandingSentAt[i];
                     return true;
                 }
             }
 
+            sentAt = 0;
             return false;
         }
     }

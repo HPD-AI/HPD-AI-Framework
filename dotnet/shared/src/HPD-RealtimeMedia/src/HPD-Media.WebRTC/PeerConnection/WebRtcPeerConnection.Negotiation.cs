@@ -514,6 +514,8 @@ public sealed partial class WebRtcPeerConnection
                     throw new InvalidOperationException("The offer has no m-line this side can accept.");
                 }
 
+                KeepOneCongestionMechanism(sections);
+
                 answer = WriteDescription(WebRtcSessionDescriptionType.Answer, sections, bundle, LocalIceCredentials, SdpMediaNegotiator.AnswersExtmapAllowMixed(offer.Sdp, true));
                 WebRtcSessionStatus status = sessionState.ApplyLocalAnswer(answer, out generation);
                 if (status != WebRtcSessionStatus.Success || generation is null)
@@ -935,26 +937,58 @@ public sealed partial class WebRtcPeerConnection
         }
     }
 
-    /// <summary>The formats a transceiver offers and accepts: its codec preferences, else the connection's codecs, with the connection's payload types.</summary>
+    /// <summary>The formats a transceiver offers: its codec preferences, else the connection's codecs, with the connection's payload types. RTX is not offered for audio.</summary>
     private SdpMediaOfferOptions LocalMedia(WebRtcTransceiver transceiver) => new()
     {
         Kind = SdpMediaKind.Audio,
         Formats = codecTable.Formats(transceiver.CodecPreferences.Count != 0 ? transceiver.CodecPreferences : options.Codecs.For(transceiver.Kind))
     };
 
-    private SdpSsrcAttribute[] SsrcAttributes(WebRtcTransceiver transceiver)
+    /// <summary>
+    /// The formats a transceiver accepts in an offer it answers: <see cref="LocalMedia"/> plus what the connection only answers: the other congestion
+    /// feedback mechanism, and RTX for each primary codec.
+    /// </summary>
+    private SdpMediaOfferOptions AnswerMedia(WebRtcTransceiver transceiver) => new()
+    {
+        Kind = SdpMediaKind.Audio,
+        Formats = codecTable.AnswerFormats(transceiver.CodecPreferences.Count != 0 ? transceiver.CodecPreferences : options.Codecs.For(transceiver.Kind))
+    };
+
+    /// <summary>
+    /// The sources this side sends: the media SSRC with its cname and msid, and, when <paramref name="withRtx"/> and the sender has an RTX stream
+    /// (RFC 4588 section 4), the RTX SSRC with its own (RFC 5576 section 4.2). The RTX SSRC is the transport's, assigned when it applies a negotiated
+    /// RTX format, so the answer that first negotiates RTX cannot carry it; a re-answer does. RTX is never offered for audio, so offers never do.
+    /// </summary>
+    private SdpSsrcAttribute[] SsrcAttributes(WebRtcTransceiver transceiver, bool withRtx = false)
     {
         uint ssrc = transceiver.Sender.Ssrc;
-        if (transceiver.Msid is { } msid)
+        uint rtx = transceiver.Sender.RtxSsrc;
+        var attributes = new List<SdpSsrcAttribute>(4);
+        AddSource(attributes, ssrc, transceiver);
+        if (withRtx && rtx != 0)
         {
-            return
-            [
-                new SdpSsrcAttribute { Ssrc = ssrc, Attribute = "cname", Value = cname },
-                new SdpSsrcAttribute { Ssrc = ssrc, Attribute = "msid", Value = msid.StreamId + " " + msid.TrackId }
-            ];
+            AddSource(attributes, rtx, transceiver);
         }
 
-        return [new SdpSsrcAttribute { Ssrc = ssrc, Attribute = "cname", Value = cname }];
+        return [.. attributes];
+    }
+
+    private void AddSource(List<SdpSsrcAttribute> attributes, uint ssrc, WebRtcTransceiver transceiver)
+    {
+        attributes.Add(new SdpSsrcAttribute { Ssrc = ssrc, Attribute = "cname", Value = cname });
+        if (transceiver.Msid is { } msid)
+        {
+            attributes.Add(new SdpSsrcAttribute { Ssrc = ssrc, Attribute = "msid", Value = msid.StreamId + " " + msid.TrackId });
+        }
+    }
+
+    /// <summary>The <c>a=ssrc-group:FID</c> of the sender and its RTX stream, or none while it has no RTX stream.</summary>
+    private static SdpSsrcGroup[] SsrcGroups(WebRtcTransceiver transceiver)
+    {
+        uint rtx = transceiver.Sender.RtxSsrc;
+        return rtx == 0
+            ? []
+            : [new SdpSsrcGroup { Semantics = SdpSsrcGroup.FlowIdentification, Ssrcs = new[] { transceiver.Sender.Ssrc, rtx } }];
     }
 
     private SdpMediaSection OfferSection(WebRtcTransceiver transceiver)
@@ -1137,12 +1171,12 @@ public sealed partial class WebRtcPeerConnection
             return false;
         }
 
-        SdpMediaOfferOptions audio = LocalMedia(transceiver) with
+        SdpMediaOfferOptions audio = AnswerMedia(transceiver) with
         {
             Mid = offered.Mid ?? transceiver.Mid,
             Port = 9,
             Direction = transceiver.Direction,
-            ExtMaps = extensionRegistry.Offer(transceiver.Kind),
+            ExtMaps = extensionRegistry.Answerable(transceiver.Kind),
             SsrcAttributes = SsrcAttributes(transceiver)
         };
         if (!SdpMediaNegotiator.TryAnswer(offered.SdpMedia, audio, RtpProtocol, SdpAnswerPolicy.Default, options.FormatRules, out answered))
@@ -1151,12 +1185,33 @@ public sealed partial class WebRtcPeerConnection
         }
 
         bool sending = Sends(answered.Direction);
+        bool withRtx = sending && AnswersRtx(answered);
+        if (withRtx)
+        {
+            // The answer names the stream RTX will be sent on: its SSRC is drawn now (unique among the transport's, in its collision rules), and the
+            // transport keeps it when it applies this answer.
+            _ = transport.ReserveRtxSsrc(transceiver.Sender);
+        }
+
         answered = answered with
         {
-            SsrcAttributes = sending ? answered.SsrcAttributes : ReadOnlyMemory<SdpSsrcAttribute>.Empty,
+            SsrcAttributes = sending ? SsrcAttributes(transceiver, withRtx) : ReadOnlyMemory<SdpSsrcAttribute>.Empty,
+            SsrcGroups = withRtx ? SsrcGroups(transceiver) : ReadOnlyMemory<SdpSsrcGroup>.Empty,
             Msids = sending && transceiver.Msids.Length != 0 ? transceiver.Msids : ReadOnlyMemory<SdpMsid>.Empty
         };
         return true;
+    }
+
+    /// <summary>
+    /// Whether an answered section negotiates RTX for what this side sends (RFC 4588): its send codec has <c>nack</c> and an RTX format of the answer names it
+    /// by <c>apt</c>. Only then does the transport send RTX, so only then does the answer name an RTX stream.
+    /// </summary>
+    private bool AnswersRtx(in SdpMediaSection answered)
+    {
+        RtpCodecParameters? codec = WebRtcNegotiatedMedia.SendCodec(answered, options.FormatRules);
+        return codec is not null &&
+            codec.RtcpFeedback.Contains(RtpRtcpFeedback.Nack) &&
+            WebRtcNegotiatedMedia.SendRtx(answered, options.FormatRules, codec) is not null;
     }
 
     /// <summary>The answer's <c>a=setup</c> for an offered one (RFC 5763 section 5): the DTLS client for <c>actpass</c> unless the first exchange made this side the server.</summary>
@@ -1381,7 +1436,8 @@ public sealed partial class WebRtcPeerConnection
                     WebRtcNegotiatedMedia.SendCodec(answered.SdpMedia, options.FormatRules),
                     WebRtcNegotiatedMedia.SendAuxiliaryCodecs(answered.SdpMedia, options.FormatRules),
                     WebRtcNegotiatedMedia.ReceiveCodecs(line.Section, options.FormatRules),
-                    RemoteSources(answered.SdpMedia)));
+                    RemoteSources(answered.SdpMedia),
+                    WebRtcNegotiatedMedia.SendRtx(answered.SdpMedia, options.FormatRules, WebRtcNegotiatedMedia.SendCodec(answered.SdpMedia, options.FormatRules))));
             }
             else
             {
@@ -1397,6 +1453,7 @@ public sealed partial class WebRtcPeerConnection
             dtlsRole = remote == WebRtcDtlsSetup.Active ? DtlsRole.Server : DtlsRole.Client;
         }
 
+        RecordCongestionMechanismLocked();
         ApplyMediaLocked();
     }
 
@@ -1449,7 +1506,8 @@ public sealed partial class WebRtcPeerConnection
                 WebRtcNegotiatedMedia.SendCodec(answered.SdpMedia, options.FormatRules),
                 WebRtcNegotiatedMedia.SendAuxiliaryCodecs(answered.SdpMedia, options.FormatRules),
                 WebRtcNegotiatedMedia.ReceiveCodecs(answered.SdpMedia, options.FormatRules),
-                RemoteSources(offers[line.Index].SdpMedia)));
+                RemoteSources(offers[line.Index].SdpMedia),
+                WebRtcNegotiatedMedia.SendRtx(answered.SdpMedia, options.FormatRules, WebRtcNegotiatedMedia.SendCodec(answered.SdpMedia, options.FormatRules))));
         }
 
         if (dtlsRole is null)
@@ -1458,7 +1516,57 @@ public sealed partial class WebRtcPeerConnection
             dtlsRole = local == WebRtcDtlsSetup.Passive ? DtlsRole.Server : DtlsRole.Client;
         }
 
+        RecordCongestionMechanismLocked();
         ApplyMediaLocked();
+    }
+
+    /// <summary>
+    /// One congestion feedback mechanism for the whole BUNDLE group, chosen in the answer and kept across re-offers (RFC 8888 section 6; design
+    /// section 8): the mechanism the connection negotiated before while a section still lists it, else transport-wide feedback when both are listed
+    /// (R3). Of the two transport-wide sequence numbers, draft-01 wins when any section lists it (R12).
+    /// </summary>
+    private void KeepOneCongestionMechanism(SdpMediaSection[] sections)
+    {
+        SdpCongestionMechanisms listed = SdpCongestionMechanisms.None;
+        bool draft01 = false;
+        foreach (SdpMediaSection section in sections)
+        {
+            if (section.Kind == SdpMediaKind.Audio && section.Port != 0)
+            {
+                listed |= SdpCongestionControl.Of(section);
+                draft01 |= SdpCongestionControl.HasDraft01SequenceNumber(section);
+            }
+        }
+
+        SdpCongestionMechanisms chosen = SdpCongestionControl.Choose(listed, congestionMechanism);
+        for (int i = 0; i < sections.Length; i++)
+        {
+            if (sections[i].Kind == SdpMediaKind.Audio && sections[i].Port != 0)
+            {
+                sections[i] = SdpCongestionControl.Restrict(sections[i], chosen, draft01);
+            }
+        }
+    }
+
+    /// <summary>Remembers the mechanism the applied exchange settled on, so the next exchange keeps it.</summary>
+    private void RecordCongestionMechanismLocked()
+    {
+        SdpCongestionMechanisms listed = SdpCongestionMechanisms.None;
+        foreach (Line line in lines)
+        {
+            if (line.Transceiver is { IsStopped: false, IsStopping: false, Negotiation: { } negotiated })
+            {
+                // The answer is the peer's section when this side offered, and this side's own when it answered.
+                listed |= SdpCongestionControl.Of(negotiated.LocalRole == WebRtcNegotiationRole.Offerer ? negotiated.RemoteSection : negotiated.LocalSection);
+            }
+        }
+
+        SdpCongestionMechanisms chosen = SdpCongestionControl.Choose(listed, congestionMechanism);
+        if (chosen != congestionMechanism)
+        {
+            congestionMechanism = chosen;
+            WebRtcPeerConnectionLog.CongestionMechanismNegotiated(logger, chosen);
+        }
     }
 
     private static bool HasAllowMixed(in WebRtcParsedSessionDescription description)
@@ -1520,6 +1628,7 @@ public sealed partial class WebRtcPeerConnection
                 CanSend = negotiated.CanSend,
                 Codec = negotiated.Codec,
                 AuxiliaryCodecs = negotiated.SendAuxiliaryCodecs,
+                Rtx = negotiated.SendRtx,
                 Mid = transceiver.Mid
             });
             receivers.Add(new RtpReceiverParameters

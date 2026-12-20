@@ -877,6 +877,10 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         }
     }
 
+    /// <summary>The bytes of a packet beyond its fixed header and payload: the extension block the negotiated extensions can need and the SRTP expansion.</summary>
+    internal int PacketOverheadBeyondHeader(int midLength) =>
+        ExtensionMap.MaximumBlockBytes(midLength) + (Volatile.Read(ref keyState)?.RtpExpansion ?? PendingRtpExpansionBytes);
+
     internal int MaxPayloadSize(int midLength)
     {
         int expansion = Volatile.Read(ref keyState)?.RtpExpansion ?? PendingRtpExpansionBytes;

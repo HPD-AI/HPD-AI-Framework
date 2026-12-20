@@ -1,6 +1,6 @@
 {
   "name": "@hpd/realtime-media-client",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Browser client for HPD realtime media audio calls (WebRtcCallEndpoint).",
   "type": "module",
   "main": "./dist/index.js",

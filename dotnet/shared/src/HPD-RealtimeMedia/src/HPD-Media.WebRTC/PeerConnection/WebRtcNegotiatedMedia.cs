@@ -7,8 +7,8 @@ namespace HPD.Media.WebRTC;
 
 /// <summary>
 /// The header-extension identifiers of one connection (RFC 9143 section 12: one identifier space covers the bundle, so a URI keeps
-/// its identifier in every section). The audio level and the media identifier keep 1 and 4, the numbers browsers use; the other
-/// extensions take the lowest free one from 1 to 14 (RFC 8285 section 4.2). An identifier a peer used for an extension stays that
+/// its identifier in every section). The audio level, the absolute send time, the draft-01 transport-wide sequence number and the media
+/// identifier keep 1, 2, 3 and 4, the numbers browsers use; the other extensions take the lowest free one from 1 to 14 (RFC 8285 section 4.2). An identifier a peer used for an extension stays that
 /// extension's, across renegotiations.
 /// </summary>
 internal sealed class WebRtcExtensionRegistry
@@ -16,15 +16,21 @@ internal sealed class WebRtcExtensionRegistry
     private const int FirstId = 1;
     private const int LastOneByteId = 14;
     private const int AudioLevelDefaultId = 1;
+    private const int AbsoluteSendTimeDefaultId = 2;
+    private const int TransportSequenceNumberDefaultId = 3;
     private const int MidDefaultId = 4;
 
     private readonly IReadOnlyList<RtpHeaderExtensionCapability> capabilities;
+    private readonly bool offerSequenceNumber;
     private readonly Dictionary<string, int> ids = new(StringComparer.Ordinal);
     private readonly object gate = new();
 
-    public WebRtcExtensionRegistry(IReadOnlyList<RtpHeaderExtensionCapability> capabilities)
+    /// <param name="capabilities">The extensions the connection offers and accepts.</param>
+    /// <param name="offerSequenceNumber">Whether the transport-wide sequence number is offered: transport-wide feedback needs it, RFC 8888 does not.</param>
+    public WebRtcExtensionRegistry(IReadOnlyList<RtpHeaderExtensionCapability> capabilities, bool offerSequenceNumber)
     {
         this.capabilities = capabilities;
+        this.offerSequenceNumber = offerSequenceNumber;
 
         // The extensions with well-known numbers claim them first, so the list's order does not move them.
         foreach (RtpHeaderExtensionCapability capability in capabilities)
@@ -45,14 +51,22 @@ internal sealed class WebRtcExtensionRegistry
     }
 
     /// <summary>Gets the extensions to offer for a kind, in the capabilities' order, with the connection's identifiers.</summary>
-    public SdpExtMap[] Offer(RtpMediaKind kind)
+    public SdpExtMap[] Offer(RtpMediaKind kind) => Extensions(kind, answering: false);
+
+    /// <summary>
+    /// Gets the extensions an answer may keep for a kind: the ones <see cref="Offer"/> lists and the ones the connection only answers
+    /// (<see cref="RtpHeaderExtensionCapability.AnswerOnly"/>).
+    /// </summary>
+    public SdpExtMap[] Answerable(RtpMediaKind kind) => Extensions(kind, answering: true);
+
+    private SdpExtMap[] Extensions(RtpMediaKind kind, bool answering)
     {
         lock (gate)
         {
             var offered = new List<SdpExtMap>(capabilities.Count);
             foreach (RtpHeaderExtensionCapability capability in capabilities)
             {
-                if (capability.OffersFor(kind))
+                if (capability.OffersFor(kind) && (answering || (!capability.AnswerOnly && (offerSequenceNumber || !IsSequenceNumber(capability.Uri)))))
                 {
                     offered.Add(new SdpExtMap
                     {
@@ -147,9 +161,13 @@ internal sealed class WebRtcExtensionRegistry
         return false;
     }
 
+    private static bool IsSequenceNumber(string uri) => RtpHeaderExtension.KindOf(uri) is RtpHeaderExtensionKind.TransportSequenceNumber or RtpHeaderExtensionKind.TransportSequenceNumberV2;
+
     private static int? DefaultId(string uri) => RtpHeaderExtension.KindOf(uri) switch
     {
         RtpHeaderExtensionKind.AudioLevel => AudioLevelDefaultId,
+        RtpHeaderExtensionKind.AbsoluteSendTime => AbsoluteSendTimeDefaultId,
+        RtpHeaderExtensionKind.TransportSequenceNumber => TransportSequenceNumberDefaultId,
         RtpHeaderExtensionKind.Mid => MidDefaultId,
         _ => null
     };
@@ -200,6 +218,30 @@ internal static class WebRtcNegotiatedMedia
         }
 
         return [.. codecs];
+    }
+
+    /// <summary>
+    /// The RTX format the answer pairs with the send codec (RFC 4588 section 8.1: <c>apt</c> names the primary's payload type), with its
+    /// <c>rtx-time</c>, or null when the answer has none for it.
+    /// </summary>
+    public static RtpRtxParameters? SendRtx(in SdpMediaSection answer, SdpFormatRules rules, RtpCodecParameters? primary)
+    {
+        if (primary is null)
+        {
+            return null;
+        }
+
+        foreach (byte payloadType in answer.PayloadTypes.Span)
+        {
+            if (TryDescribe(answer, payloadType, rules, out RtpCodecParameters? codec) &&
+                codec!.TryGetRtxParameters(out byte apt, out TimeSpan? rtxTime) &&
+                apt == primary.PayloadType)
+            {
+                return new RtpRtxParameters(payloadType, rtxTime);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Every format of a section, as the payload types the receiver accepts: the local section lists what this side receives.</summary>

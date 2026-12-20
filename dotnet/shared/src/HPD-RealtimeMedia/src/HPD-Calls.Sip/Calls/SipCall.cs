@@ -169,7 +169,9 @@ public sealed partial class SipCall : RtpCall
         return new AudioStatistics(
             current.ReceivedPackets + Interlocked.Read(ref retiredReceived),
             current.DroppedPackets + Interlocked.Read(ref retiredDropped),
-            current.LostPackets + Interlocked.Read(ref retiredLost));
+            current.LostPackets + Interlocked.Read(ref retiredLost),
+            current.AvailableBitrate,
+            current.TargetBitrate);
     }
 
     /// <summary>Reads <see cref="Progress"/>, starting with the current value, until the call closes. Any number of readers may read at once.</summary>

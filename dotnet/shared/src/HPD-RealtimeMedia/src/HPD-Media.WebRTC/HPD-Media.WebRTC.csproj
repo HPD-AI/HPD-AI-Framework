@@ -23,6 +23,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="HPD.Media.WebRTC.Tests.AotSmoke" />
     <InternalsVisibleTo Include="HPD.Media.Dtls.BouncyCastle.Tests" />
+    <InternalsVisibleTo Include="HPD.Media.LiveKit.Tests" />
   </ItemGroup>
 
   <ItemGroup>

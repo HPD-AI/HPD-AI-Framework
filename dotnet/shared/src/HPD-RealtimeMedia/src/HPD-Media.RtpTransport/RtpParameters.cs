@@ -59,7 +59,7 @@ public sealed record RtpCodecParameters
         !MimeType.EndsWith("/CN", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Gets a value indicating whether this is the RTX format of RFC 4588 (<c>rtx</c>): its packets carry another format's packets again and are never media.</summary>
-    internal bool IsRtx => MimeType.EndsWith("/rtx", StringComparison.OrdinalIgnoreCase);
+    public bool IsRtx => MimeType.EndsWith("/rtx", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Reads the <c>apt</c> (associated payload type) and <c>rtx-time</c> parameters of an RTX format from its fmtp line (RFC 4588 section 8.1:
@@ -68,7 +68,7 @@ public sealed record RtpCodecParameters
     /// <param name="apt">The associated payload type.</param>
     /// <param name="rtxTime">The <c>rtx-time</c>, or null when the line has none.</param>
     /// <returns>False when the format is not RTX or has no valid <c>apt</c>.</returns>
-    internal bool TryGetRtxParameters(out byte apt, out TimeSpan? rtxTime)
+    public bool TryGetRtxParameters(out byte apt, out TimeSpan? rtxTime)
     {
         apt = 0;
         rtxTime = null;

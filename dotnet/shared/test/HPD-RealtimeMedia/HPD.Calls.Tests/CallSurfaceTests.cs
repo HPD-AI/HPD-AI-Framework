@@ -46,7 +46,7 @@ public sealed class CallSurfaceTests
         await using var call = new TestCall("stats") { Dropped = 7 };
 
         Assert.Null(call.Statistics.RoundTripTime);
-        Assert.Equal(new AudioStatistics(0, 7, 0), call.Audio.Statistics);
+        Assert.Equal(new AudioStatistics(0, 7, 0, null, null), call.Audio.Statistics);
 
         call.Dropped = 9;
         Assert.Equal(9, call.Audio.Statistics.DroppedPackets);

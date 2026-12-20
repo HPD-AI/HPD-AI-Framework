@@ -489,6 +489,12 @@ public sealed partial class AudioPipeline : IAsyncDisposable
         receiveLoops = new Task[receivers.Length];
         for (int i = 0; i < receivers.Length; i++)
         {
+            // A retransmission that arrives after the jitter buffer would play it is of no use: stop asking for it (design section 6).
+            if (options.JitterBuffer is { } buffering)
+            {
+                receivers[i].RepairHorizon = buffering.MaxDelay;
+            }
+
             receiveLoops[i] = ReceiveLoopAsync(receivers[i], stop.Token);
         }
 
@@ -527,9 +533,73 @@ public sealed partial class AudioPipeline : IAsyncDisposable
         // RFC 3550 section 5.1: the initial timestamp is random; the sender chooses the sequence number.
         uint timestamp = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
         var pump = new RtpAudioOutboundPump(realtime, map, sending, payloadType, timestamp);
-        sink = new OutboundAudioSink(pcm, pump, encoder, payloadType, binding, mediaMap, options);
+        sink = new OutboundAudioSink(pcm, pump, encoder, payloadType, binding, mediaMap, options) { RateSender = sending };
+        RegisterAllocation(sending, encoder, binding.EncodedFormat, sink.OverheadBitsPerSecond);
         return true;
     }
+
+    /// <summary>
+    /// Tells the bitrate allocator what the sender needs (design section 6), in the allocator's units: the payload rate plus the per-packet overhead at
+    /// the packet rate. An encoder with rate control asks for its own range and enforced
+    /// minimum, and its maximum is the rate it was configured with; a fixed-rate codec asks for exactly its rate. The sender's own maximum is
+    /// kept when it is lower.
+    /// </summary>
+    private void RegisterAllocation(RtpSender sending, IAudioEncoder encoder, in EncodedAudioFormat format, long overhead)
+    {
+        long minimum;
+        long maximum;
+        if (encoder is IAudioEncoderRateControl control)
+        {
+            minimum = control.MinimumBitrate;
+            maximum = control.MaximumBitrate;
+        }
+        else
+        {
+            minimum = maximum = FixedBitrate(format);
+        }
+
+        // The allocator counts RTP header, extensions and SRTP tag as well as payload: the request is the encoder's rate plus what each second of packets adds.
+        minimum += overhead;
+        maximum += overhead;
+
+        sending.SetAllocationParameters(new RtpAllocationParameters
+        {
+            MinBitrate = minimum,
+            EnforceMinimum = true,
+            PriorityBitrate = minimum,
+            Elastic = false
+        });
+
+        RtpSendParameters parameters = sending.GetParameters();
+        if (parameters.Encodings.Count != 1)
+        {
+            return;
+        }
+
+        RtpEncodingParameters encoding = parameters.Encodings[0];
+        int ceiling = (int)Math.Min(maximum, int.MaxValue);
+        if (encoding.MaxBitrate is { } existing && existing < ceiling)
+        {
+            return;
+        }
+
+        try
+        {
+            sending.SetParameters(parameters with { Encodings = [encoding with { MaxBitrate = ceiling }] });
+        }
+        catch (InvalidOperationException)
+        {
+            // Another caller changed the parameters between the read and the write: the allocator keeps the maximum it has.
+        }
+    }
+
+    /// <summary>The payload bitrate of a codec that cannot change its rate: G.711 and G.722 are 64 kbit/s, L16 is its sample rate times 16 bits.</summary>
+    private static long FixedBitrate(in EncodedAudioFormat format) => format.Encoding switch
+    {
+        AudioEncoding.Pcmu or AudioEncoding.Pcma or AudioEncoding.G722 => 64_000,
+        AudioEncoding.L16 or AudioEncoding.L16LittleEndian => (long)(format.RtpClockRate ?? format.SampleRate) * format.ChannelCount * 16,
+        _ => RtpAllocationParameters.DefaultAudioMaxBitrate
+    };
 
     /// <summary>Copies decoded views out of the decoder's scratch buffer into the inbound pipe.</summary>
     private sealed class CopyingFrameSink(BoundedAudioFramePipe pipe) : IAudioFrameViewSink

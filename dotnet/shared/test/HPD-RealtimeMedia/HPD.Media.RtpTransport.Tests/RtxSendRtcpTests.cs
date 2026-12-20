@@ -204,6 +204,63 @@ public sealed class RtxSendRtcpTests
     }
 
     [Fact]
+    public async Task AReservedRtxSsrc_IsDistinct_IsKeptByAnApplyThatNegotiatesRtx_AndDroppedByOneThatDoesNot()
+    {
+        await using TransportKit kit = TransportKit.Create(null, negotiate: false);
+
+        uint reserved = kit.Transport.ReserveRtxSsrc(kit.Sender);
+
+        Assert.NotEqual(0u, reserved);
+        Assert.NotEqual(Wire.LocalSsrc, reserved);
+        Assert.Equal(reserved, kit.Sender.RtxSsrc);
+        Assert.Equal(reserved, kit.Sender.GetParameters().Encodings[0].RtxSsrc);
+        Assert.Equal(reserved, kit.Transport.ReserveRtxSsrc(kit.Sender));
+        Assert.Throws<ArgumentException>(() => kit.Transport.ReserveRtxSsrc(TransportKit.Create(null, negotiate: false).Sender));
+
+        // The apply that negotiates RTX uses the reserved SSRC and draws no other.
+        kit.Transport.Apply(NackGenerationTests.RtxParameters(kit, null, nack: true, rtxSend: true));
+        Assert.Equal(reserved, kit.Sender.RtxSsrc);
+
+        // One that negotiates none ends the reservation.
+        kit.Transport.Apply(NackGenerationTests.RtxParameters(kit, null, nack: true, rtxSend: false));
+        Assert.Equal(0u, kit.Sender.RtxSsrc);
+        Assert.Null(kit.Sender.GetParameters().Encodings[0].RtxSsrc);
+    }
+
+    [Fact]
+    public async Task APeerPacketWithAReservedRtxSsrc_IsACollision_AndMovesOnlyThatStream()
+    {
+        (RtpKeying left, RtpKeying right) = Keys.Pair();
+        await using TransportKit kit = TransportKit.Create(left, negotiate: false);
+        uint reserved = kit.Transport.ReserveRtxSsrc(kit.Sender);
+
+        byte[] foreign = Wire.Rtp(reserved, 5000, 123, payloadType: 111);
+        IPacketProtector protector = right.Factory.Create(PacketProtectionPurpose.Rtp, PacketDirection.Outbound, reserved);
+        byte[] buffer = new byte[foreign.Length + 64];
+        foreign.CopyTo(buffer, 0);
+        Assert.Equal(PacketProtectionStatus.Success, protector.Protect(buffer, foreign.Length, out int length));
+        kit.Process(buffer[..length]);
+
+        await SendPathTests.WaitUntilAsync(() => kit.Sender.RtxSsrc != reserved);
+        Assert.NotEqual(0u, kit.Sender.RtxSsrc);
+        Assert.Equal(Wire.LocalSsrc, kit.Sender.Ssrc);
+    }
+
+    [Fact]
+    public async Task TheSendersPacketOverhead_IsTheHeaderTheExtensionBlockAndTheSrtpTag()
+    {
+        (RtpKeying left, _) = Keys.Pair();
+        await using TransportKit keyed = TransportKit.Create(left);
+        await using TransportKit plain = TransportKit.Create(null);
+
+        // Plain RTP carries no tag; SRTP adds its authentication tag (10 bytes for HMAC-SHA1-80, 16 for GCM), and both carry the 12-byte header.
+        Assert.True(plain.Sender.PacketOverheadBytes >= 12);
+        Assert.True(keyed.Sender.PacketOverheadBytes >= plain.Sender.PacketOverheadBytes + 10);
+        Assert.Equal(1200 - plain.Sender.MaxPayloadSize, plain.Sender.PacketOverheadBytes);
+        Assert.Equal(1200 - keyed.Sender.MaxPayloadSize, keyed.Sender.PacketOverheadBytes);
+    }
+
+    [Fact]
     public async Task RtxPackets_AreNumberedBySequencer_AndAnOriginalsResendRepeatsItsNumber()
     {
         // Design section 3.1 and handover from Q1: RTX and padding items leave PinnedMap and Recorder null, so they take fresh transport values; a

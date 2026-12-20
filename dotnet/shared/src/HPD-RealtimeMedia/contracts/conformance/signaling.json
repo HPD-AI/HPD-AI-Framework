@@ -1,6 +1,6 @@
 {
   "description": "Signaling conformance fixtures for hpd-realtime-media-v3. Every client language runs these, and the server's tests check them against WebRtcCallEndpoint and CallProblem.",
-  "contractVersion": "3.0.0",
+  "contractVersion": "3.1.0",
   "fixtures": [
     {
       "kind": "request",

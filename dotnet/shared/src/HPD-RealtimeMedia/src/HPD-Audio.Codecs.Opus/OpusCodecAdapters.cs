@@ -65,6 +65,20 @@ public interface IOpusEncoderProvider : IDisposable
         int samplesPerChannel,
         Span<byte> destination,
         out int bytesWritten);
+
+    /// <summary>
+    /// Gets the bitrate the encoder was configured with, in bit/s, which is the most <see cref="SetBitrate"/> raises it to; 0 when the provider
+    /// cannot change its bitrate after creation (the default).
+    /// </summary>
+    int ConfiguredBitrate => 0;
+
+    /// <summary>
+    /// Changes the encoder's target bitrate (<c>OPUS_SET_BITRATE</c>). The encoder's owner calls it from the thread that encodes, between two
+    /// encodes: libopus encoders are not thread-safe. The default changes nothing.
+    /// </summary>
+    /// <param name="bitrate">The bitrate in bit/s.</param>
+    /// <returns>Success, or the status of a refused change.</returns>
+    AudioCodecStatus SetBitrate(int bitrate) => AudioCodecStatus.UnsupportedFormat;
 }
 
 /// <summary>
@@ -383,10 +397,23 @@ public sealed class OpusDecoder : IAudioDecoder, IRealtimeAudioDecoder
 /// <summary>
 /// Opus encoder adapter backed by an explicit provider.
 /// </summary>
-public sealed class OpusEncoder : IAudioEncoder, IRealtimeAudioEncoder
+/// <remarks>
+/// With a provider that can change its bitrate (<see cref="IOpusEncoderProvider.ConfiguredBitrate"/> above zero) the encoder implements
+/// <see cref="IAudioEncoderRateControl"/>. <see cref="SetBitrate"/> only stores the value; the thread that calls <c>Encode</c> applies it before
+/// its next encode, and only when it changed, because libopus encoders are not thread-safe.
+/// </remarks>
+public sealed class OpusEncoder : IAudioEncoder, IRealtimeAudioEncoder, IAudioEncoderRateControl
 {
+    /// <summary>The lowest Opus bitrate at 16 kHz and above, mono (design section 6), in bit/s.</summary>
+    public const int WidebandMinimumBitrate = 12_000;
+
+    /// <summary>The lowest Opus bitrate below 16 kHz (narrowband), mono (design section 6), in bit/s.</summary>
+    public const int NarrowbandMinimumBitrate = 6_000;
+
     private readonly IOpusEncoderProvider provider;
     private readonly byte[] encodedScratch;
+    private int requestedBitrate;
+    private int appliedBitrate;
     private bool disposed;
 
     /// <summary>Initializes a new instance of the <see cref="OpusEncoder"/> class.</summary>
@@ -414,6 +441,41 @@ public sealed class OpusEncoder : IAudioEncoder, IRealtimeAudioEncoder
         InputFormat = provider.InputFormat;
         OutputFormat = provider.OutputFormat;
         encodedScratch = new byte[resolvedOptions.MaxEncodedBytes];
+        MinimumBitrate = provider.InputFormat.SampleRate < 16_000 ? NarrowbandMinimumBitrate : WidebandMinimumBitrate;
+        MaximumBitrate = Math.Max(provider.ConfiguredBitrate, MinimumBitrate);
+        requestedBitrate = appliedBitrate = Math.Max(provider.ConfiguredBitrate, 0);
+    }
+
+    /// <summary>Gets the lowest bitrate the encoder is asked for: 6 kbit/s below 16 kHz, else 12 kbit/s.</summary>
+    public int MinimumBitrate { get; }
+
+    /// <summary>Gets the bitrate the encoder was configured with, the most <see cref="SetBitrate"/> allows; at least <see cref="MinimumBitrate"/>.</summary>
+    public int MaximumBitrate { get; }
+
+    /// <summary>
+    /// Records the target bitrate, clamped to <see cref="MinimumBitrate"/> and <see cref="MaximumBitrate"/>. It touches no libopus state, so any thread may
+    /// call it; the encoding thread applies it before its next encode. It does nothing when the provider cannot change its bitrate.
+    /// </summary>
+    /// <param name="bitrate">The target bitrate in bit/s.</param>
+    public void SetBitrate(int bitrate)
+    {
+        if (provider.ConfiguredBitrate <= 0)
+        {
+            return;
+        }
+
+        Volatile.Write(ref requestedBitrate, Math.Clamp(bitrate, MinimumBitrate, MaximumBitrate));
+    }
+
+    private void ApplyRequestedBitrate()
+    {
+        int wanted = Volatile.Read(ref requestedBitrate);
+        if (wanted != appliedBitrate)
+        {
+            // A refused change is not retried on every frame: the encoder keeps the rate it had.
+            appliedBitrate = wanted;
+            _ = provider.SetBitrate(wanted);
+        }
     }
 
     /// <inheritdoc />
@@ -437,6 +499,7 @@ public sealed class OpusEncoder : IAudioEncoder, IRealtimeAudioEncoder
             return validationStatus;
         }
 
+        ApplyRequestedBitrate();
         AudioCodecStatus status = provider.Encode(
             frame.Data.Span,
             frame.SamplesPerChannel,
@@ -481,6 +544,7 @@ public sealed class OpusEncoder : IAudioEncoder, IRealtimeAudioEncoder
             return validationStatus;
         }
 
+        ApplyRequestedBitrate();
         AudioCodecStatus status = provider.Encode(
             frame.Data,
             frame.SamplesPerChannel,

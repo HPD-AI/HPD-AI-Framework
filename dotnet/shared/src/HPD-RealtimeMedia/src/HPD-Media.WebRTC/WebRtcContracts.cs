@@ -4075,7 +4075,8 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
                 },
                 reason,
                 selectedEndPoint),
-            tcpConnection?.Lost);
+            tcpConnection?.Lost,
+            result.RoundTrip);
     }
 
     /// <summary>Logs and counts the end of a selected ICE-TCP pair's connection: lost by the peer or the network, or closed here.</summary>

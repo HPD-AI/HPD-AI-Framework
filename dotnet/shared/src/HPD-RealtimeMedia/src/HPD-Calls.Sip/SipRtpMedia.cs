@@ -8,6 +8,7 @@ using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Calls.Rtp;
+using HPD.Media.Congestion;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.RtpTransport;
 using HPD.Media.Srtp;
@@ -320,6 +321,16 @@ public sealed class SipRtpMedia : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The congestion control of a SIP call's transport. Many SIP endpoints send no RTCP, which RFC 8083 section 4 lets a breaker stand aside from: it arms on the
+    /// first report about our SSRC, not on the first media packet (design section 4.5; a documented deviation, section 13.1). SIP audio is unpaced and the
+    /// negotiated media has no feedback extension, so the controller runs on report-derived loss only.
+    /// </summary>
+    internal static RtpCongestionOptions CongestionOptions { get; } = new()
+    {
+        CircuitBreaker = new RtpCircuitBreakerOptions { Arming = CircuitBreakerArming.FirstReport }
+    };
+
     private ValueTask<AudioPipeline> StartPipelineAsync(SipNegotiatedMedia media, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -329,6 +340,7 @@ public sealed class SipRtpMedia : IAsyncDisposable
             RtcpPath = rtcpPath,
             Keying = media.Srtp is { } material ? CreateKeying(material) : RtpKeying.None,
             Rtcp = new RtpRtcpOptions { Interval = options.RtcpInterval },
+            Congestion = CongestionOptions,
             Latching = options.Latching,
             Inactivity = options.Inactivity,
             RemoteChanged = handlers?.RemoteChanged,
