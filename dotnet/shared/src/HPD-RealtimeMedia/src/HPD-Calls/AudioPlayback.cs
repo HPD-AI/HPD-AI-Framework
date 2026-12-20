@@ -910,12 +910,17 @@ public sealed class AudioPlayback
 
         public void AddWritten(TimeSpan duration) => Interlocked.Add(ref writtenTicks, duration.Ticks);
 
-        /// <summary>Starts a write unless the playback is paused; <see cref="EndWrite"/> follows a true result.</summary>
-        public bool BeginWrite()
+        /// <summary>
+        /// Starts a write unless the playback is paused, or paused (and perhaps already resumed) since <paramref name="pausesSeen"/>
+        /// pauses were waited out: the audio that pause held is sent again before anything else. <see cref="EndWrite"/> follows a
+        /// true result.
+        /// </summary>
+        /// <param name="pausesSeen">The number of pauses the playback has waited out (<see cref="Pauses"/>).</param>
+        public bool BeginWrite(long pausesSeen)
         {
             lock (pauseGate)
             {
-                if (paused)
+                if (paused || pauses != pausesSeen)
                 {
                     return false;
                 }

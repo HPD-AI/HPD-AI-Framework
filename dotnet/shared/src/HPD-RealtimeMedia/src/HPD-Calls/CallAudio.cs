@@ -541,8 +541,9 @@ public sealed partial class CallAudio
                     }
                 }
 
-                // A pause between the schedule and the write: nothing is written, and the frame stays for the resume.
-                if (!due || !run.BeginWrite())
+                // A pause between the schedule and the write, even one already resumed: nothing is written, and the frame stays
+                // behind the audio that pause held, which the next pass puts back first.
+                if (!due || !run.BeginWrite(pausesSeen))
                 {
                     continue;
                 }

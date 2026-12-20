@@ -978,6 +978,26 @@
       "review_status": "unreviewed"
     },
     {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.TurnDetection.SmartTurn/HPD-Audio.TurnDetection.SmartTurn.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.TurnDetection/HPD-Audio.TurnDetection.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.VoiceActivity.Silero/HPD-Audio.VoiceActivity.Silero.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.VoiceActivity/HPD-Audio.VoiceActivity.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Buffers/HPD-Buffers.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"

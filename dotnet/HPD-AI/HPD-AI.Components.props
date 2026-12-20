@@ -781,6 +781,22 @@
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../shared/src/HPD-RealtimeMedia/src/HPD-Audio.TurnDetection.SmartTurn/HPD-Audio.TurnDetection.SmartTurn.csproj">
+      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../shared/src/HPD-RealtimeMedia/src/HPD-Audio.TurnDetection/HPD-Audio.TurnDetection.csproj">
+      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../shared/src/HPD-RealtimeMedia/src/HPD-Audio.VoiceActivity.Silero/HPD-Audio.VoiceActivity.Silero.csproj">
+      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../shared/src/HPD-RealtimeMedia/src/HPD-Audio.VoiceActivity/HPD-Audio.VoiceActivity.csproj">
+      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
     <HpdFrameworkComponent Include="../shared/src/HPD-RealtimeMedia/src/HPD-Buffers/HPD-Buffers.csproj">
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>

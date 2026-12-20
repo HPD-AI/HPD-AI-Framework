@@ -269,15 +269,31 @@ public sealed class AllocationTests(ITestOutputHelper output)
         const int Reports = 300;
         void Report(int index)
         {
+            long reports = transport.Rtcp.ReportsSent;
             long before = path.Count;
-            time.Advance(TimeSpan.FromSeconds(6));
+
+            // RFC 3550 section 6.3.6: when the timer expires the interval is drawn again, so the report can fall later than the
+            // interval the timer was set for. The clock moves a second at a time until the timer builds the report: it does so
+            // inside Advance, on this thread, so the count says exactly when it happened (an interval is at most 1.5 times the
+            // 5 s configured, and a reconsidered one is drawn again from the same range).
+            for (int seconds = 0; transport.Rtcp.ReportsSent == reports; seconds++)
+            {
+                if (seconds > 60)
+                {
+                    throw new TimeoutException($"Report {index} was not built.");
+                }
+
+                time.Advance(TimeSpan.FromSeconds(1));
+            }
+
+            // The egress loop sends what the timer queued; it runs on its own thread, so wait for it.
             long started = Environment.TickCount64;
             while (path.Count == before)
             {
                 Thread.Yield();
                 if (Environment.TickCount64 - started > 20000)
                 {
-                    throw new TimeoutException($"Report {index} was not sent.");
+                    throw new TimeoutException($"Report {index} was built but not sent.");
                 }
             }
         }

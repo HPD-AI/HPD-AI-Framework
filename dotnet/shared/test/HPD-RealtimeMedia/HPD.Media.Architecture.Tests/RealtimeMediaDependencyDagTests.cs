@@ -87,12 +87,14 @@ public sealed class RealtimeMediaDependencyDagTests
         AssertNoTransitiveReference(projects, "HPD.Audio.Primitives", name => name.StartsWith("HPD.Audio.Codecs", StringComparison.Ordinal));
         AssertNoTransitiveReference(projects, "HPD.Media.Rtp", name => name is "HPD.Media.Rtcp" or "HPD.Media.Srtp" or "HPD.Media.WebRTC" or "HPD.Audio.Codecs");
         AssertNoTransitiveReference(projects, "HPD.Media.Rtcp", name => name is "HPD.Media.Rtcp.Feedback" or "HPD.Media.Rtcp.Twcc" or "HPD.Media.Rtp.Repair" or "HPD.Media.WebRTC" or "HPD.Media.Srtp" or "HPD.Audio.Codecs");
+        // The generic SDP negotiator stands alone: it reaches no project at all, so no HPD.Media.Rtp* project (design section 9).
         AssertNoTransitiveReference(projects, "HPD.Media.Sdp", _ => true);
         // SDES keys travel in SDP and become transport-level SRTP material; the package never reaches the SRTP engine.
         AssertNoTransitiveReference(projects, "HPD.Media.Sdes", name => name is "HPD.Media.Srtp" or "HPD.Media.WebRTC" || (name.StartsWith("HPD.Audio.", StringComparison.Ordinal) || name.StartsWith("HPD.Calls", StringComparison.Ordinal)));
         AssertNoTransitiveReference(projects, "HPD.Media.Srtp", name => name is "HPD.Media.WebRTC" or "HPD.Media.Sdp" or "HPD.Media.Rtp" || (name.StartsWith("HPD.Audio.", StringComparison.Ordinal) || name.StartsWith("HPD.Calls", StringComparison.Ordinal)));
         AssertNoTransitiveReference(projects, "HPD.Media.WebRTC", name => name is "HPD.Audio.Codecs.Opus" or "HPD.Media.Rtp.Audio" or "HPD.Events");
-        // The peer connection knows no audio or call project: codecs come through its options as capabilities.
+        // The peer connection may reach the RTP transport (design section 9) but no audio or call project: codecs come through its
+        // options as capabilities.
         AssertNoTransitiveReference(projects, "HPD.Media.WebRTC", name => name.StartsWith("HPD.Audio.", StringComparison.Ordinal) || name.StartsWith("HPD.Calls", StringComparison.Ordinal));
         // The RTP transport reaches no SDP, WebRTC, audio, call, Opus, DTLS or SCTP project (design section 9).
         AssertNoTransitiveReference(projects, "HPD.Media.RtpTransport", name =>
@@ -111,6 +113,7 @@ public sealed class RealtimeMediaDependencyDagTests
             name is "HPD.Media.Sdp" or "HPD.Media.Sdes" or "HPD.Media.Srtp" or "HPD.Media.Transport" or "HPD.Media.WebRTC" or "HPD.Media.Dtls.BouncyCastle");
         AssertNoTransitiveReference(projects, "HPD.Audio.Codecs.Opus", name => name.StartsWith("HPD.Media.", StringComparison.Ordinal));
         AssertNoTransitiveReference(projects, "HPD.Audio.Resampling", name => name is not ("HPD.Audio.Primitives" or "HPD.Buffers"));
+        // The call model knows no media project, no codec and no transport (design section 9, replacing the old Audio.Calls rule).
         AssertNoTransitiveReference(projects, "HPD.Calls", name => name.StartsWith("HPD.Media.", StringComparison.Ordinal) || name.StartsWith("HPD.Audio.Codecs", StringComparison.Ordinal));
         AssertNoTransitiveReference(projects, "HPD.Calls.Carriers", name => (name.StartsWith("HPD.Media.", StringComparison.Ordinal) && name != "HPD.Media.Diagnostics") || name.StartsWith("HPD.Audio.Codecs.Opus", StringComparison.Ordinal) || name.StartsWith("HPD.Calls.Carriers.", StringComparison.Ordinal) || name is "HPD.Audio.Rtp" or "HPD.Calls.Rtp" or "HPD.Calls.WebRTC" or "HPD.Audio.Bridging");
         HashSet<string> carrierClosure = [.. GetTransitiveRealtimeReferences(projects, "HPD.Calls.Carriers"), "HPD.Calls.Carriers"];
