@@ -22,6 +22,7 @@ public sealed partial class RtpTransport
 
     private readonly TransportSequencer sequencer = new();
     private readonly RtpBufferSlab feedbackSlab;
+    private readonly RtpBufferSlab rtxSlab;
     private readonly RtpReceiveFeedback receiveFeedback;
     private readonly ReportHistory[] reportHistory = new ReportHistory[RtpTransportLimits.MaxSendersAndReceivers];
     private ICongestionFeedbackSink? congestionSink;
@@ -63,6 +64,9 @@ public sealed partial class RtpTransport
         set => Volatile.Write(ref congestionSink, value);
     }
 
+    /// <summary>Gets the slab the RTX packets of the senders are built in (design section 10): a buffer rented on one thread and returned by the egress loop spills nothing to the collector.</summary>
+    internal RtpBufferSlab RtxSlab => rtxSlab;
+
     /// <summary>Gets the sequencer.</summary>
     internal TransportSequencer Sequencer => sequencer;
 
@@ -77,6 +81,9 @@ public sealed partial class RtpTransport
 
     /// <summary>Gets the feedback buffers made so far, for tests of the slab's size.</summary>
     internal int FeedbackBuffersCreated => feedbackSlab.Created;
+
+    /// <summary>Gets the feedback buffers waiting for the egress loop now, for tests that wait for it.</summary>
+    internal int FeedbackBuffersOutstanding => feedbackSlab.Outstanding;
 
     internal void CountFeedbackSent() => Interlocked.Increment(ref feedbackSent);
 
@@ -159,13 +166,17 @@ public sealed partial class RtpTransport
         ICongestionFeedbackSink? sink = CongestionSink;
         foreach (RtcpReceptionReportBlock block in reports)
         {
-            if (FindSender(block.Ssrc) is not { } sender)
+            if (FindSender(block.Ssrc, out bool aboutRtx) is not { } sender)
             {
                 continue;
             }
 
             TimeSpan? rtt = scheduler.RoundTripTime(block);
-            sender.OnReportBlock(block, rtt);
+            if (!aboutRtx)
+            {
+                // The sender's own report is about its media stream; a block about its RTX stream reaches the controller below, never this.
+                sender.OnReportBlock(block, rtt);
+            }
             if (rtt is { } measured)
             {
                 Interlocked.Exchange(ref sampleSr, measured.Ticks);
@@ -253,7 +264,8 @@ public sealed partial class RtpTransport
             return false;
         }
 
-        RtpSender? sender = FindSender(mediaSsrc);
+        // RFC 4588 section 6.3: a NACK is for the original stream only; one that names an RTX SSRC is no request.
+        RtpSender? sender = FindMediaSender(mediaSsrc);
         bool firstBatch = true;
         int filled = 0;
         while (entries.MoveNext())

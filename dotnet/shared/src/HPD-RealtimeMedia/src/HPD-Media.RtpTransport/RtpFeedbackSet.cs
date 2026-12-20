@@ -84,6 +84,7 @@ internal enum RtpCongestionMechanism
 /// <param name="ConsumeCongestionFeedback">The transport uses congestion feedback for the packets it sends.</param>
 /// <param name="ReceiverEstimatedMaximumBitrateCap">A sending codec has <c>goog-remb</c>: a received REMB caps the rate.</param>
 /// <param name="TransportSequenceKind">The transport-wide sequence number extension in use, or null.</param>
+/// <param name="SendRtx">A sending codec has <c>nack</c> and an RTX format is paired with it (<see cref="RtpSenderParameters.Rtx"/>): the transport answers a NACK with an RTX packet on its own SSRC (RFC 4588).</param>
 internal sealed record RtpFeedbackSet(
     bool GenerateNack,
     bool ResendOnNack,
@@ -95,10 +96,11 @@ internal sealed record RtpFeedbackSet(
     bool GenerateCongestionFeedback,
     bool ConsumeCongestionFeedback,
     bool ReceiverEstimatedMaximumBitrateCap,
-    RtpHeaderExtensionKind? TransportSequenceKind)
+    RtpHeaderExtensionKind? TransportSequenceKind,
+    bool SendRtx)
 {
     /// <summary>The set of a transport that negotiated nothing.</summary>
-    public static RtpFeedbackSet None { get; } = new(false, false, false, false, false, false, RtpCongestionMechanism.None, false, false, false, null);
+    public static RtpFeedbackSet None { get; } = new(false, false, false, false, false, false, RtpCongestionMechanism.None, false, false, false, null, false);
 
     /// <summary>
     /// Derives the set from the codecs of the sections that send and receive, the extension map, and the previous mechanism.
@@ -125,11 +127,13 @@ internal sealed record RtpFeedbackSet(
     /// <param name="receiving">The codecs of the receivers that can receive.</param>
     /// <param name="map">The negotiated header extensions.</param>
     /// <param name="previous">The mechanism of the previous negotiation.</param>
+    /// <param name="rtxPaired">A sender that can send has an RTX stream: <see cref="RtpSenderParameters.Rtx"/> was given and its codec has <c>nack</c>. RTX is the second half of resend on NACK, so it counts only with <see cref="ResendOnNack"/>.</param>
     public static RtpFeedbackSet Derive(
         IReadOnlyList<RtpCodecParameters> sending,
         IReadOnlyList<RtpCodecParameters> receiving,
         RtpHeaderExtensionMap map,
-        RtpCongestionMechanism previous)
+        RtpCongestionMechanism previous,
+        bool rtxPaired)
     {
         RtpCodecFeedback send = Union(sending);
         RtpCodecFeedback receive = Union(receiving);
@@ -170,7 +174,8 @@ internal sealed record RtpFeedbackSet(
             GenerateCongestionFeedback: generate,
             ConsumeCongestionFeedback: consume,
             ReceiverEstimatedMaximumBitrateCap: send.ReceiverEstimatedMaximumBitrate,
-            TransportSequenceKind: sequenceKind);
+            TransportSequenceKind: sequenceKind,
+            SendRtx: rtxPaired && send.Nack);
     }
 
     private static RtpCodecFeedback Union(IReadOnlyList<RtpCodecParameters> codecs)

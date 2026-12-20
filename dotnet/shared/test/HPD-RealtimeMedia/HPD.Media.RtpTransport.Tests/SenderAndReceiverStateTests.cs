@@ -144,7 +144,7 @@ public sealed class SenderAndReceiverStateTests
     {
         HeaderExtensions = Codecs.Standard(),
         Senders = [new RtpSenderParameters { Sender = kit.Sender, CanSend = false, Codec = Codecs.Opus(true), Mid = "0" }],
-        Receivers = [new RtpReceiverParameters { Receiver = kit.Receiver, Codecs = [Codecs.Opus(true)], Mid = "0", RemoteSsrcs = [Wire.PeerSsrc] }]
+        Receivers = [new RtpReceiverParameters { Receiver = kit.Receiver, Codecs = [Codecs.Opus(true)], Mid = "0", RemoteSources = [new RtpRemoteSource(Wire.PeerSsrc)] }]
     };
 
     private sealed class StoppingObserver(TransportKit kit) : IRtpSenderObserver

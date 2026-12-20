@@ -1381,7 +1381,7 @@ public sealed partial class WebRtcPeerConnection
                     WebRtcNegotiatedMedia.SendCodec(answered.SdpMedia, options.FormatRules),
                     WebRtcNegotiatedMedia.SendAuxiliaryCodecs(answered.SdpMedia, options.FormatRules),
                     WebRtcNegotiatedMedia.ReceiveCodecs(line.Section, options.FormatRules),
-                    RemoteSsrcs(answered.SdpMedia)));
+                    RemoteSources(answered.SdpMedia)));
             }
             else
             {
@@ -1449,7 +1449,7 @@ public sealed partial class WebRtcPeerConnection
                 WebRtcNegotiatedMedia.SendCodec(answered.SdpMedia, options.FormatRules),
                 WebRtcNegotiatedMedia.SendAuxiliaryCodecs(answered.SdpMedia, options.FormatRules),
                 WebRtcNegotiatedMedia.ReceiveCodecs(answered.SdpMedia, options.FormatRules),
-                RemoteSsrcs(offers[line.Index].SdpMedia)));
+                RemoteSources(offers[line.Index].SdpMedia)));
         }
 
         if (dtlsRole is null)
@@ -1528,7 +1528,7 @@ public sealed partial class WebRtcPeerConnection
                 CanReceive = negotiated.CanReceive,
                 Codecs = negotiated.ReceiveCodecs,
                 Mid = transceiver.Mid,
-                RemoteSsrcs = negotiated.RemoteSsrcs.ToArray()
+                RemoteSources = negotiated.RemoteSources.ToArray()
             });
         }
 
@@ -1693,18 +1693,49 @@ public sealed partial class WebRtcPeerConnection
         return null;
     }
 
-    private static uint[] RemoteSsrcs(in SdpMediaSection section)
+    /// <summary>
+    /// Reads the sources a section names (RFC 5576): the media SSRCs of its <c>a=ssrc</c> lines in order, each with the RTX SSRC an
+    /// <c>a=ssrc-group:FID</c> pairs it with (RFC 5576 section 4.2: a FID group has exactly two SSRCs, the original first). The RTX SSRC of a
+    /// pair is no media source, so it is not listed on its own: it would otherwise be routed as media and its packets read as skipped
+    /// sequence numbers. A FID group of another size, or one that names an SSRC twice, pairs nothing.
+    /// </summary>
+    private static RtpRemoteSource[] RemoteSources(in SdpMediaSection section)
     {
-        var ssrcs = new List<uint>();
-        foreach (SdpSsrcAttribute attribute in section.SsrcAttributes.Span)
+        var rtxOf = new Dictionary<uint, uint>();
+        var rtxSsrcs = new HashSet<uint>();
+        foreach (SdpSsrcGroup group in section.SsrcGroups.Span)
         {
-            if (!ssrcs.Contains(attribute.Ssrc))
+            ReadOnlySpan<uint> pair = group.Ssrcs.Span;
+            if (group.Semantics.Equals(SdpSsrcGroup.FlowIdentification, StringComparison.Ordinal) &&
+                pair.Length == 2 && pair[0] != pair[1] && !rtxSsrcs.Contains(pair[0]) && !rtxOf.ContainsKey(pair[0]) && !rtxOf.ContainsKey(pair[1]))
             {
-                ssrcs.Add(attribute.Ssrc);
+                rtxOf[pair[0]] = pair[1];
+                rtxSsrcs.Add(pair[1]);
             }
         }
 
-        return [.. ssrcs];
+        var sources = new List<RtpRemoteSource>();
+        var seen = new HashSet<uint>();
+        foreach (SdpSsrcAttribute attribute in section.SsrcAttributes.Span)
+        {
+            if (rtxSsrcs.Contains(attribute.Ssrc) || !seen.Add(attribute.Ssrc))
+            {
+                continue;
+            }
+
+            sources.Add(new RtpRemoteSource(attribute.Ssrc, rtxOf.TryGetValue(attribute.Ssrc, out uint rtx) ? rtx : null));
+        }
+
+        // A paired media SSRC the description gives no a=ssrc line for is still a source (RFC 5576 section 4.2 lets a group name it alone).
+        foreach ((uint media, uint rtx) in rtxOf)
+        {
+            if (seen.Add(media))
+            {
+                sources.Add(new RtpRemoteSource(media, rtx));
+            }
+        }
+
+        return [.. sources];
     }
 
     private static int? IntAttribute(in SdpMediaSection section, string name) =>

@@ -178,7 +178,7 @@ public sealed class KeyingTests
         (RtpKeying left, RtpKeying right) = Keys.Pair();
         await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions { Path = path, ReadPath = false, TimeProvider = time });
         RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
-        transport.Apply(new RtpTransportParameters { Receivers = [new RtpReceiverParameters { Receiver = receiver, Codecs = [Codecs.Opus()], RemoteSsrcs = [Wire.LocalSsrc] }] });
+        transport.Apply(new RtpTransportParameters { Receivers = [new RtpReceiverParameters { Receiver = receiver, Codecs = [Codecs.Opus()], RemoteSources = [new RtpRemoteSource(Wire.LocalSsrc)] }] });
         IPacketProtector peer = left.Factory.Create(PacketProtectionPurpose.Rtp, PacketDirection.Outbound, Wire.LocalSsrc);
         for (ushort seq = 1; seq <= 3; seq++)
         {
@@ -274,15 +274,15 @@ public sealed class KeyingTests
     {
         (RtpKeying left, _) = Keys.Pair();
         await using TransportKit kit = TransportKit.Create(left);
-        Assert.Equal(64, RtpTransportLimits.MaxOutboundContexts);
+        Assert.Equal(128, RtpTransportLimits.MaxOutboundContexts);
 
-        for (int i = 0; i < 100; i++)
+        for (int i = 0; i < 200; i++)
         {
             kit.Sender.ReplaceSsrc();
             await kit.SendAsync((uint)i);
         }
 
-        await kit.Path.WaitForSentAsync(100);
+        await kit.Path.WaitForSentAsync(200);
         Assert.Equal(0, kit.Transport.Statistics.SendDroppedPackets);
     }
 

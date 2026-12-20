@@ -76,7 +76,7 @@ public sealed class RetransmissionTests
     }
 
     [Fact]
-    public void Resend_IsThrottledTo100Milliseconds_PerPacket()
+    public void Resend_IsThrottledToOneRoundTrip_PerPacket_Here100Milliseconds()
     {
         using var store = new RtpRetransmissionStore(Audio, Frequency);
         StoreSent(store, 7, 7, Packet(7), default, now: 0);
@@ -87,7 +87,6 @@ public sealed class RetransmissionTests
         Assert.Equal(RetransmissionLookup.Throttled, Take(store, 7, start + (99 * Frequency / 1000), 8, out _, out _));
         Assert.Equal(RetransmissionLookup.Found, Take(store, 8, start + (50 * Frequency / 1000), 8, out _, out _));
         Assert.Equal(RetransmissionLookup.Found, Take(store, 7, start + (100 * Frequency / 1000), 8, out _, out _));
-        Assert.Equal(TimeSpan.FromMilliseconds(100), RtpTransportLimits.MinResendInterval);
     }
 
     [Theory]

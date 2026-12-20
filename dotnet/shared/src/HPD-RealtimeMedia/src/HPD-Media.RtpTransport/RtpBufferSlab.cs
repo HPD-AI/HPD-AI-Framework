@@ -31,6 +31,18 @@ internal sealed class RtpBufferSlab(int bufferSize, int limit)
         }
     }
 
+    /// <summary>Gets the buffers that are out now: made and not given back.</summary>
+    public int Outstanding
+    {
+        get
+        {
+            lock (gate)
+            {
+                return created - freeCount;
+            }
+        }
+    }
+
     /// <summary>Takes a buffer, or returns null when <c>limit</c> buffers are out.</summary>
     public byte[]? TryRent()
     {

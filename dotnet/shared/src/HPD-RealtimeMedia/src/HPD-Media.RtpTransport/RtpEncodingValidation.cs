@@ -41,6 +41,14 @@ internal static class RtpEncodingValidation
 
         ValidateRids(encodings);
         ValidateRanges(encodings);
+        foreach (RtpEncodingParameters encoding in encodings)
+        {
+            if (encoding.RtxSsrc is not null)
+            {
+                throw new ArgumentException("RtxSsrc is read-only: the sender assigns it when RTX is negotiated.", "encodings");
+            }
+        }
+
         RefuseUnsupported(encodings);
         return Normalize(kind, encodings);
     }
@@ -69,6 +77,11 @@ internal static class RtpEncodingValidation
             if (!string.Equals(encodings[i].Rid, current[i].Rid, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException("The encodings cannot be re-ordered and a rid cannot change.");
+            }
+
+            if (encodings[i].RtxSsrc != current[i].RtxSsrc)
+            {
+                throw new InvalidOperationException("RtxSsrc is read-only: it cannot be changed by setParameters.");
             }
         }
 

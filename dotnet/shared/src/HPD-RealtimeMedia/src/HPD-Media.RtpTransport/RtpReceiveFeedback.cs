@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using HPD.Media.Rtcp;
 using HPD.Media.Rtcp.Feedback;
 using HPD.Media.Rtcp.Twcc;
+using HPD.Media.Rtp.Repair;
 
 namespace HPD.Media.RtpTransport;
 
@@ -40,7 +41,7 @@ internal enum EarlyFeedbackClass : byte
 /// a feedback build and a feedback parse allocate nothing.
 /// </para>
 /// </remarks>
-internal sealed class RtpReceiveFeedback : IDisposable
+internal sealed partial class RtpReceiveFeedback : IDisposable
 {
     /// <summary>The shortest interval between periodic congestion feedback (design section 3.9: 50 ms bounds RTCP for audio).</summary>
     public static readonly TimeSpan MinimumInterval = TimeSpan.FromMilliseconds(50);
@@ -69,6 +70,21 @@ internal sealed class RtpReceiveFeedback : IDisposable
     /// <summary>The most repair requests that wait for an early slot at once.</summary>
     public const int MaximumPendingEvents = 16;
 
+    /// <summary>The most FCI entries one generic NACK carries: 64 entries cover up to 1088 numbers, above the list cap, in 268 bytes, which always fit an early compound.</summary>
+    public const int MaximumEntriesPerNack = 64;
+
+    /// <summary>The most media SSRCs of one receiver a key frame request names.</summary>
+    public const int MaximumKeyFrameTargets = 8;
+
+    /// <summary>The shortest interval between two NACK requests of one packet (design section 3.4): <c>max(RTT, 40 ms)</c>.</summary>
+    public static readonly TimeSpan MinimumNackRetryInterval = TimeSpan.FromMilliseconds(40);
+
+    /// <summary>The interval a standing key frame request is repeated at (<c>video_receive_stream2.h:75</c>, <c>kMaxWaitForKeyFrame</c>); an RTT above it is used instead.</summary>
+    public static readonly TimeSpan KeyFrameRepeatInterval = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>How long a standing key frame request is repeated before the consumer must ask again.</summary>
+    public static readonly TimeSpan KeyFrameRequestLifetime = TimeSpan.FromSeconds(10);
+
     private const int MinimumTwccPacket = 28;
     private const int MaximumDatagramsPerSlot = 4;
     private const int MaximumLocalRrtrs = 4;
@@ -92,6 +108,18 @@ internal sealed class RtpReceiveFeedback : IDisposable
     private readonly LocalRrtr[] localRrtrs = new LocalRrtr[MaximumLocalRrtrs];
     private readonly PeerRrtr[] peerRrtrs = new PeerRrtr[MaximumPendingRrtrs];
     private readonly byte[] twccScratch = new byte[MaximumFeedbackPacketBytes];
+    private readonly Dictionary<uint, RtpNackTracker> trackers = [];
+    private readonly RtpRepairRequest[] requestScratch = new RtpRepairRequest[RtpNackTracker.MaximumListSize];
+    private readonly int[] slotScratch = new int[RtpNackTracker.MaximumListSize];
+    private readonly RtcpNackEntry[] entryScratch = new RtcpNackEntry[RtpNackTracker.MaximumListSize];
+    private readonly byte[] nackScratch = new byte[12 + (MaximumEntriesPerNack * 4)];
+    private readonly byte[] keyFrameScratch = new byte[12 + (MaximumKeyFrameTargets * 8)];
+    private readonly List<KeyFrameRequestState> keyFrames = [];
+    private readonly Dictionary<uint, byte> firSequences = [];
+    private ITimer? repairTimer;
+    private long repairDue = long.MaxValue;
+    private int answeredRounds;
+    private int unansweredRounds;
     private readonly RtcpDlrrSubBlock[] dlrrBuffer = new RtcpDlrrSubBlock[MaximumPendingRrtrs];
     private RtpArrivalRing? twccRing;
     private RtcpCongestionControlMetric[]? metricScratch;
@@ -159,10 +187,17 @@ internal sealed class RtpReceiveFeedback : IDisposable
         this.slab = slab;
         cname = canonicalName;
         sdesItems = [new RtcpSdesItem { Type = 1, Utf8Value = cname }];
+        for (int i = 0; i < events.Length; i++)
+        {
+            // The slots of the repair requests are made once, with the component: a request never allocates, whichever slot it takes.
+            events[i].Buffer = new byte[MaximumFeedbackPacketBytes];
+        }
+
         epoch = time.GetTimestamp();
         frequency = time.TimestampFrequency;
         windowTicks = (long)(RecordWindow.TotalSeconds * frequency);
         timer = time.CreateTimer(static state => ((RtpReceiveFeedback)state!).OnTimer(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        repairTimer = time.CreateTimer(static state => ((RtpReceiveFeedback)state!).OnRepairTimer(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>Gets the congestion feedback packets built.</summary>
@@ -305,6 +340,10 @@ internal sealed class RtpReceiveFeedback : IDisposable
         lock (gate)
         {
             ResetRecordLocked();
+            trackers.Clear();
+            keyFrames.Clear();
+            repairDue = long.MaxValue;
+            repairTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
     }
 
@@ -395,39 +434,54 @@ internal sealed class RtpReceiveFeedback : IDisposable
 
         lock (gate)
         {
-            if (disposed)
-            {
-                return false;
-            }
+            return TryEnqueueLocked(feedbackClass, packet, mergeIdentical: false);
+        }
+    }
 
-            int slot = -1;
-            for (int i = 0; i < events.Length; i++)
+    /// <summary>Queues a request for the next early slot; with <paramref name="mergeIdentical"/>, one that already waits unchanged is not queued twice.</summary>
+    private bool TryEnqueueLocked(EarlyFeedbackClass feedbackClass, ReadOnlySpan<byte> packet, bool mergeIdentical)
+    {
+        if (disposed)
+        {
+            return false;
+        }
+
+        int slot = -1;
+        for (int i = 0; i < events.Length; i++)
+        {
+            if (!events[i].InUse)
             {
-                if (!events[i].InUse)
+                if (slot < 0)
                 {
                     slot = i;
-                    break;
                 }
+
+                continue;
             }
 
-            if (slot < 0)
+            if (mergeIdentical && events[i].Class == feedbackClass && packet.SequenceEqual(events[i].Buffer.AsSpan(0, events[i].Length)))
             {
-                droppedEvents++;
-                return false;
+                // The same request already waits for its slot: one is enough (RFC 4585 section 3.5.2). A retry decided while the first still waits adds nothing.
+                return true;
             }
-
-            events[slot].Buffer ??= new byte[MaximumFeedbackPacketBytes];
-            packet.CopyTo(events[slot].Buffer);
-            events[slot].Length = packet.Length;
-            events[slot].Class = feedbackClass;
-            events[slot].Order = ++eventOrder;
-            events[slot].InUse = true;
-            eventCount++;
-            long now = time.GetTimestamp();
-            ServiceLocked(now);
-            ArmLocked(now);
-            return true;
         }
+
+        if (slot < 0)
+        {
+            droppedEvents++;
+            return false;
+        }
+
+        packet.CopyTo(events[slot].Buffer);
+        events[slot].Length = packet.Length;
+        events[slot].Class = feedbackClass;
+        events[slot].Order = ++eventOrder;
+        events[slot].InUse = true;
+        eventCount++;
+        long now = time.GetTimestamp();
+        ServiceLocked(now);
+        ArmLocked(now);
+        return true;
     }
 
     /// <summary>Gets the number of repair requests waiting for an early slot.</summary>
@@ -642,6 +696,7 @@ internal sealed class RtpReceiveFeedback : IDisposable
     public void Dispose()
     {
         ITimer? disposing;
+        ITimer? disposingRepair;
         lock (gate)
         {
             if (disposed)
@@ -652,9 +707,12 @@ internal sealed class RtpReceiveFeedback : IDisposable
             disposed = true;
             disposing = timer;
             timer = null;
+            disposingRepair = repairTimer;
+            repairTimer = null;
         }
 
         disposing?.Dispose();
+        disposingRepair?.Dispose();
     }
 
     private TimeSpan IntervalLocked() => IntervalFor(averageFeedbackBytes + LowerLayerOverhead, rxBitsPerSecond, account.SessionBandwidth);

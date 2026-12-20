@@ -43,7 +43,7 @@ public sealed class SameSsrcResendTests
     {
         HeaderExtensions = extensions,
         Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Opus(), Mid = "0" }],
-        Receivers = [new RtpReceiverParameters { Receiver = kit.Receiver, Codecs = [Codecs.Opus()], Mid = "0", RemoteSsrcs = [Wire.PeerSsrc] }]
+        Receivers = [new RtpReceiverParameters { Receiver = kit.Receiver, Codecs = [Codecs.Opus()], Mid = "0", RemoteSources = [new RtpRemoteSource(Wire.PeerSsrc)] }]
     };
 
     [Theory]
@@ -109,7 +109,7 @@ public sealed class SameSsrcResendTests
         {
             HeaderExtensions = [Ext(1, RtpHeader.AudioLevel), Ext(4, RtpHeader.Mid)],
             Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Opus(), Mid = mid }],
-            Receivers = [new RtpReceiverParameters { Receiver = kit.Receiver, Codecs = [Codecs.Opus()], Mid = mid, RemoteSsrcs = [Wire.PeerSsrc] }]
+            Receivers = [new RtpReceiverParameters { Receiver = kit.Receiver, Codecs = [Codecs.Opus()], Mid = mid, RemoteSources = [new RtpRemoteSource(Wire.PeerSsrc)] }]
         };
 
         kit.Transport.Apply(WithMid("m1"));
@@ -196,6 +196,37 @@ public sealed class SameSsrcResendTests
         store.Clear();
         Assert.False(store.RecordTransmission(513, RtpHeaderExtensionMap.Empty, default));
         Assert.Equal(RetransmissionLookup.NotStored, store.TryTakeForResend(513, 1, buffer, 513, RtpHeaderExtensionMap.Empty, out _, out _, out _, out _));
+    }
+}
+
+/// <summary>The store's lookup as the sender uses it, with the default round trip of 100 ms as the shortest time between two resends of a packet.</summary>
+internal static class RetransmissionStoreExtensions
+{
+    public static RetransmissionLookup TryTakeForResend(
+        this RtpRetransmissionStore store,
+        ushort sequenceNumber,
+        long now,
+        Span<byte> destination,
+        ulong latestExtendedSequenceNumber,
+        RtpHeaderExtensionMap currentMap,
+        out int length,
+        out RtpExtensionValues values,
+        out RtpHeaderExtensionMap? map,
+        out RtpTransportValues transport)
+    {
+        values = default;
+        map = null;
+        transport = default;
+        long minResend = TimeSpan.TicksPerSecond / 10;
+        RetransmissionLookup lookup = store.Probe(sequenceNumber, now, store.ConfiguredMaxAgeTicks, minResend, viaRtx: false, latestExtendedSequenceNumber, currentMap, out length, out _);
+        if (lookup != RetransmissionLookup.Found)
+        {
+            length = 0;
+            return lookup;
+        }
+
+        store.TakeForResend(sequenceNumber, now, destination, out length, out values, out map, out transport);
+        return lookup;
     }
 }
 

@@ -86,9 +86,8 @@ public sealed class OptionsAndLimitsTests
         Assert.Equal(64, RtpTransportLimits.MaxRemoteSources);
         Assert.Equal(31, RtpTransportLimits.MaxReportBlocksPerReport);
         Assert.Equal(256, RtpTransportLimits.MaxInboundContexts);
-        Assert.Equal(64, RtpTransportLimits.MaxOutboundContexts);
+        Assert.Equal(128, RtpTransportLimits.MaxOutboundContexts);
         Assert.Equal(64, RtpTransportLimits.MaxSendersAndReceivers);
-        Assert.Equal(TimeSpan.FromMilliseconds(100), RtpTransportLimits.MinResendInterval);
         Assert.Equal(TimeSpan.FromMilliseconds(250), RtpTransportLimits.ByeSendTimeout);
         Assert.Equal(TimeSpan.FromSeconds(2), RtpTransportLimits.RekeyGrace);
     }

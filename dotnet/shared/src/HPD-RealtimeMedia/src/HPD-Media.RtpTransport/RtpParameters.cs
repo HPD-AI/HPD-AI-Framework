@@ -58,6 +58,52 @@ public sealed record RtpCodecParameters
         !MimeType.EndsWith("/telephone-event", StringComparison.OrdinalIgnoreCase) &&
         !MimeType.EndsWith("/CN", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Gets a value indicating whether this is the RTX format of RFC 4588 (<c>rtx</c>): its packets carry another format's packets again and are never media.</summary>
+    internal bool IsRtx => MimeType.EndsWith("/rtx", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Reads the <c>apt</c> (associated payload type) and <c>rtx-time</c> parameters of an RTX format from its fmtp line (RFC 4588 section 8.1:
+    /// <c>apt=&lt;payload type&gt;;rtx-time=&lt;milliseconds&gt;</c>).
+    /// </summary>
+    /// <param name="apt">The associated payload type.</param>
+    /// <param name="rtxTime">The <c>rtx-time</c>, or null when the line has none.</param>
+    /// <returns>False when the format is not RTX or has no valid <c>apt</c>.</returns>
+    internal bool TryGetRtxParameters(out byte apt, out TimeSpan? rtxTime)
+    {
+        apt = 0;
+        rtxTime = null;
+        if (!IsRtx || SdpFmtpLine is null)
+        {
+            return false;
+        }
+
+        bool haveApt = false;
+        foreach (Range part in SdpFmtpLine.AsSpan().Split(';'))
+        {
+            ReadOnlySpan<char> text = SdpFmtpLine.AsSpan()[part].Trim();
+            int equals = text.IndexOf('=');
+            if (equals <= 0)
+            {
+                continue;
+            }
+
+            ReadOnlySpan<char> key = text[..equals].Trim();
+            ReadOnlySpan<char> value = text[(equals + 1)..].Trim();
+            if (key.Equals("apt", StringComparison.OrdinalIgnoreCase))
+            {
+                haveApt = byte.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out apt) && apt <= 127;
+            }
+            else if (key.Equals("rtx-time", StringComparison.OrdinalIgnoreCase) &&
+                     long.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long milliseconds) &&
+                     milliseconds <= int.MaxValue)
+            {
+                rtxTime = TimeSpan.FromMilliseconds(milliseconds);
+            }
+        }
+
+        return haveApt;
+    }
+
     internal void Validate(string name)
     {
         if (PayloadType > 127)
@@ -69,6 +115,10 @@ public sealed record RtpCodecParameters
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ClockRate, 0, name + ".ClockRate");
         ArgumentOutOfRangeException.ThrowIfNegative(Channels, name + ".Channels");
         ArgumentNullException.ThrowIfNull(RtcpFeedback, name + ".RtcpFeedback");
+        if (IsRtx && !TryGetRtxParameters(out _, out _))
+        {
+            throw new ArgumentException("An RTX format needs an apt parameter that names a payload type, 0 to 127 (RFC 4588 section 8.1).", name + ".SdpFmtpLine");
+        }
     }
 
     internal bool Matches(RtpCodecParameters other) =>
@@ -113,6 +163,14 @@ public sealed record RtpEncodingParameters
 
     /// <summary>Gets the codec the encoding is sent with, or null for the sender's negotiated codec.</summary>
     public RtpCodecParameters? Codec { get; init; }
+
+    /// <summary>
+    /// Gets the SSRC of the encoding's RTX stream (RFC 4588 section 4, SSRC multiplexing), or null when the encoding has none. Read-only: the
+    /// sender assigns it when RTX is negotiated for it (<see cref="RtpSenderParameters.Rtx"/>), and it appears here, in
+    /// <see cref="RtpSender.GetParameters"/>, for <c>a=ssrc-group:FID</c> (RFC 5576 section 4.2). It cannot be given to
+    /// <see cref="RtpTransport.AddSender"/> or changed by <see cref="RtpSender.SetParameters"/>.
+    /// </summary>
+    public uint? RtxSsrc { get; init; }
 }
 
 /// <summary>The RTCP parameters of a sender (W3C WebRTC <c>RTCRtcpParameters</c>).</summary>
@@ -278,7 +336,31 @@ public sealed record RtpSenderParameters
 
     /// <summary>Gets the media identifier of the sender's section under BUNDLE (RFC 9143 section 15), or null.</summary>
     public string? Mid { get; init; }
+
+    /// <summary>
+    /// Gets the RTX format negotiated for <see cref="Codec"/> (RFC 4588 section 8.1), or null for none. With it, and with <c>nack</c> negotiated on
+    /// the codec, the sender answers a NACK with an RTX packet on its own RTX SSRC; without it, with a resend on the media SSRC. RTX never
+    /// travels in <see cref="AuxiliaryCodecs"/>: that list stays the payload types a caller may send on the media SSRC.
+    /// </summary>
+    public RtpRtxParameters? Rtx { get; init; }
 }
+
+/// <summary>
+/// The RTX format a sender negotiated (RFC 4588 section 8.1): the payload type bound to <c>rtx</c> whose <c>apt</c> is the sender's codec, and its
+/// optional <c>rtx-time</c>.
+/// </summary>
+/// <param name="PayloadType">The RTX payload type (0-127). It differs from the codec's and every auxiliary payload type.</param>
+/// <param name="RtxTime">How long the sender keeps a packet for retransmission, measured from its first transmission (<c>rtx-time</c>), or null when none was negotiated. The retransmission store keeps packets at least this long.</param>
+public readonly record struct RtpRtxParameters(byte PayloadType, TimeSpan? RtxTime = null);
+
+/// <summary>
+/// A remote media source of a receiver's section: its SSRC, the SSRC of its RTX stream when the description pairs them
+/// (<c>a=ssrc-group:FID</c>, RFC 5576 section 4.2), and its RTP stream identifier when it has one (RFC 8851).
+/// </summary>
+/// <param name="Ssrc">The media SSRC.</param>
+/// <param name="RtxSsrc">The SSRC of the source's RTX stream, or null when none is signaled.</param>
+/// <param name="Rid">The source's rid, or null.</param>
+public readonly record struct RtpRemoteSource(uint Ssrc, uint? RtxSsrc = null, string? Rid = null);
 
 /// <summary>The negotiated state of one receiver, applied with <see cref="RtpTransportParameters"/>.</summary>
 public sealed record RtpReceiverParameters
@@ -289,14 +371,21 @@ public sealed record RtpReceiverParameters
     /// <summary>Gets a value indicating whether the negotiated direction receives.</summary>
     public bool CanReceive { get; init; } = true;
 
-    /// <summary>Gets the payload types the receiver takes, with their codecs.</summary>
+    /// <summary>
+    /// Gets the payload types the receiver takes, with their codecs. It may include RTX formats (<c>audio/rtx</c> with an <c>apt</c> parameter in
+    /// <see cref="RtpCodecParameters.SdpFmtpLine"/>, RFC 4588 section 8.1) whose <c>apt</c> names another payload type in the list: the
+    /// transport unwraps RTX packets (RFC 4588 section 4) and never delivers one as media.
+    /// </summary>
     public IReadOnlyList<RtpCodecParameters> Codecs { get; init; } = [];
 
     /// <summary>Gets the media identifier of the receiver's section under BUNDLE (RFC 9143 section 9.2), or null.</summary>
     public string? Mid { get; init; }
 
-    /// <summary>Gets the SSRCs the remote description names for the section (<c>a=ssrc</c>). They replace the previous description's.</summary>
-    public IReadOnlyList<uint> RemoteSsrcs { get; init; } = [];
+    /// <summary>
+    /// Gets the sources the remote description names for the section (<c>a=ssrc</c> and <c>a=ssrc-group:FID</c>, RFC 5576), or the signaling that
+    /// names them. They replace the previous description's. An RTX SSRC belongs to the source it is paired with, never to the list of media SSRCs.
+    /// </summary>
+    public IReadOnlyList<RtpRemoteSource> RemoteSources { get; init; } = [];
 }
 
 /// <summary>
@@ -353,4 +442,43 @@ public interface IRtpSenderObserver
 {
     /// <summary>Called when the sender is sending and the next <see cref="RtpTransport.Apply"/> stops it (no send direction, or no codec).</summary>
     void SendingStopping();
+
+    /// <summary>
+    /// Called when the peer asked the sender for a key frame (RTCP PLI, RFC 4585 section 6.3.1, or FIR, RFC 5104 section 4.3.1) and the request is
+    /// to be served: the sender's owner makes its encoder produce one. Requests within 300 ms of the last one served are coalesced, except a FIR
+    /// with a new sequence number, which RFC 5104 section 4.3.1.2 makes a decoder refresh point the encoder MUST send. It is called on a pool
+    /// thread, outside every lock of the transport; audio senders never raise it. The default does nothing.
+    /// </summary>
+    /// <param name="request">What was asked.</param>
+    void KeyFrameRequested(RtpKeyFrameRequest request)
+    {
+    }
+}
+
+/// <summary>The kind of key frame request a peer sent.</summary>
+public enum RtpKeyFrameRequestKind
+{
+    /// <summary>A picture loss indication (RFC 4585 section 6.3.1): the peer lost pictures and wants a point to decode from.</summary>
+    PictureLossIndication = 0,
+
+    /// <summary>A full intra request (RFC 5104 section 4.3.1): the peer needs a decoder refresh point (a new decoder, a switched stream, a joining receiver).</summary>
+    FullIntraRequest = 1
+}
+
+/// <summary>A key frame request a sender's observer hears (<see cref="IRtpSenderObserver.KeyFrameRequested"/>).</summary>
+/// <param name="Kind">The kind of request. A coalesced burst of requests reports the strongest: a full intra request over a picture loss indication.</param>
+/// <param name="Ssrc">The media SSRC of the sender the request named.</param>
+public readonly record struct RtpKeyFrameRequest(RtpKeyFrameRequestKind Kind, uint Ssrc);
+
+/// <summary>Why a receiver needs a key frame (<see cref="RtpReceiver.KeyFrameNeeded"/>, <see cref="RtpReceiver.RequestKeyFrame"/>). Every reason is a loss, which a picture loss indication answers (RFC 5104 section 4.3.1.2).</summary>
+public enum RtpKeyFrameReason
+{
+    /// <summary>The NACK list overflowed (more than 1000 packets missing): repair gave up and the receiver lost its place in the stream.</summary>
+    RepairOverflow = 0,
+
+    /// <summary>Packets were lost and not repaired within the repair horizon (<see cref="RtpReceiver.RepairHorizon"/>).</summary>
+    UnrecoveredLoss = 1,
+
+    /// <summary>The consumer could not decode the stream.</summary>
+    DecodeFailure = 2
 }

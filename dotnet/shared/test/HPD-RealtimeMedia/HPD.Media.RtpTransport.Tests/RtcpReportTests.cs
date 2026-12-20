@@ -208,7 +208,8 @@ public sealed class RtcpReportTests
     [Fact]
     public async Task ReceiverReportBlocks_DescribeTheRemoteSources_WithLossAndHighestSequence()
     {
-        await using TransportKit kit = TransportKit.Create();
+        // Without nack: the gap would be requested at once, and the first packet on the path would be the early NACK, not the report.
+        await using TransportKit kit = TransportKit.Create(nack: false);
         for (ushort seq = 100; seq < 110; seq++)
         {
             if (seq != 104)

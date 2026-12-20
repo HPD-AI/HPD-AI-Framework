@@ -22,8 +22,20 @@ public sealed class FeedbackSetTests
     private static RtpHeaderExtensionMap Sequence(RtpHeaderExtensionDirection direction = RtpHeaderExtensionDirection.SendReceive, string uri = SequenceUri) =>
         Map((3, uri, direction));
 
-    private static RtpFeedbackSet Derive(RtpCodecParameters[] sending, RtpCodecParameters[] receiving, RtpHeaderExtensionMap? map = null, RtpCongestionMechanism previous = RtpCongestionMechanism.None) =>
-        RtpFeedbackSet.Derive(sending, receiving, map ?? RtpHeaderExtensionMap.Empty, previous);
+    private static RtpFeedbackSet Derive(RtpCodecParameters[] sending, RtpCodecParameters[] receiving, RtpHeaderExtensionMap? map = null, RtpCongestionMechanism previous = RtpCongestionMechanism.None, bool rtxPaired = false) =>
+        RtpFeedbackSet.Derive(sending, receiving, map ?? RtpHeaderExtensionMap.Empty, previous, rtxPaired);
+
+    [Fact]
+    public void Rtx_IsSentOnlyWhenResendIsOn_AndAnRtxFormatIsPaired()
+    {
+        // The sending codec has nack and an RTX format is paired (design section 3.2 and handover from Q1): the transport answers with RTX.
+        Assert.True(Derive([Opus(RtpRtcpFeedback.Nack)], [], rtxPaired: true).SendRtx);
+
+        // RTX without nack on the codec is no resend at all; nack without a paired format is a resend on the media SSRC.
+        Assert.False(Derive([Opus()], [], rtxPaired: true).SendRtx);
+        Assert.False(Derive([Opus(RtpRtcpFeedback.Nack)], [], rtxPaired: false).SendRtx);
+        Assert.True(Derive([Opus(RtpRtcpFeedback.Nack)], [], rtxPaired: false).ResendOnNack);
+    }
 
     [Fact]
     public void TheSdpTokens_AreTheTypedConstants()
@@ -192,7 +204,7 @@ public sealed class FeedbackSetTests
                 new RtpSenderParameters { Sender = kit.Sender, Codec = Opus(RtpRtcpFeedback.Nack, RtpRtcpFeedback.TransportCc), Mid = "0" },
                 new RtpSenderParameters { Sender = second, Codec = Opus(), Mid = "1" }
             ],
-            Receivers = [new RtpReceiverParameters { Receiver = kit.Receiver, Codecs = [Opus(RtpRtcpFeedback.PictureLossIndication)], Mid = "0", RemoteSsrcs = [Wire.PeerSsrc] }]
+            Receivers = [new RtpReceiverParameters { Receiver = kit.Receiver, Codecs = [Opus(RtpRtcpFeedback.PictureLossIndication)], Mid = "0", RemoteSources = [new RtpRemoteSource(Wire.PeerSsrc)] }]
         });
 
         RtpFeedbackSet first = kit.Transport.Feedback;
@@ -230,7 +242,7 @@ public sealed class FeedbackSetTests
         {
             HeaderExtensions = extensions,
             Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Opus(feedback), Mid = "0" }],
-            Receivers = [new RtpReceiverParameters { Receiver = kit.Receiver, Codecs = [Opus(feedback)], Mid = "0", RemoteSsrcs = [Wire.PeerSsrc] }]
+            Receivers = [new RtpReceiverParameters { Receiver = kit.Receiver, Codecs = [Opus(feedback)], Mid = "0", RemoteSources = [new RtpRemoteSource(Wire.PeerSsrc)] }]
         };
 
         kit.Transport.Apply(Offer(RtpRtcpFeedback.CongestionControlFeedback));
@@ -260,7 +272,7 @@ public sealed class FeedbackSetTests
         {
             HeaderExtensions = Codecs.Standard(),
             Senders = [new RtpSenderParameters { Sender = receiveNackOnly.Sender, Codec = Opus(), Mid = "0" }],
-            Receivers = [new RtpReceiverParameters { Receiver = receiveNackOnly.Receiver, Codecs = [Opus(RtpRtcpFeedback.Nack)], Mid = "0", RemoteSsrcs = [Wire.PeerSsrc] }]
+            Receivers = [new RtpReceiverParameters { Receiver = receiveNackOnly.Receiver, Codecs = [Opus(RtpRtcpFeedback.Nack)], Mid = "0", RemoteSources = [new RtpRemoteSource(Wire.PeerSsrc)] }]
         });
         await receiveNackOnly.SendAsync(0);
         ushort sent = Wire.Sequence((await receiveNackOnly.Path.WaitForSentAsync(1))[0]);

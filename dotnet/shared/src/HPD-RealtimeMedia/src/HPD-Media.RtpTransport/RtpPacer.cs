@@ -7,8 +7,14 @@ namespace HPD.Media.RtpTransport;
 /// <summary>One packet waiting in the pacer: a leased buffer with the plaintext packet, and what the egress writer needs.</summary>
 internal struct PacerItem
 {
-    /// <summary>The leased buffer (<see cref="ArrayPool{T}.Shared"/>) that holds the plaintext RTP packet: header and payload, no extension.</summary>
+    /// <summary>The leased buffer (<see cref="ArrayPool{T}.Shared"/>, or <see cref="Slab"/> when that is set) that holds the plaintext RTP packet: header and payload, no extension.</summary>
     public byte[] Buffer;
+
+    /// <summary>
+    /// The transport's buffer slab the <see cref="Buffer"/> came from (RTX wrapping and padding, design section 10: a buffer rented on one thread and
+    /// returned on another spills to the garbage collector under <see cref="ArrayPool{T}.Shared"/>), or null for a shared-pool buffer.
+    /// </summary>
+    public RtpBufferSlab? Slab;
 
     public int Length;
 
@@ -275,7 +281,17 @@ internal sealed class RtpPacer
         }
     }
 
-    internal static void ReturnBuffer(in PacerItem item) => ArrayPool<byte>.Shared.Return(item.Buffer);
+    internal static void ReturnBuffer(in PacerItem item)
+    {
+        if (item.Slab is { } slab)
+        {
+            slab.Return(item.Buffer);
+        }
+        else
+        {
+            ArrayPool<byte>.Shared.Return(item.Buffer);
+        }
+    }
 
     private void ApplyRate(long bitsPerSecond)
     {

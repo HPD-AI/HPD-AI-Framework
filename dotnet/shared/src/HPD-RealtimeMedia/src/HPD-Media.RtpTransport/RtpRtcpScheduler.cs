@@ -168,6 +168,28 @@ internal sealed class RtpRtcpScheduler : IDisposable
         }
     }
 
+    /// <summary>
+    /// Observes a packet of a remote SSRC that RTX recovered (RFC 4588 section 4, RFC 3550 section 6.4.1): it counts for the loss accounting, so the
+    /// cumulative loss may fall (RFC 3550 permits it), and never for the interarrival jitter, because its arrival is not the original's.
+    /// </summary>
+    /// <param name="ssrc">The media SSRC.</param>
+    /// <param name="sequenceNumber">The recovered packet's sequence number.</param>
+    public void OnRecoveredPacket(uint ssrc, ushort sequenceNumber)
+    {
+        long now = time.GetTimestamp();
+        lock (gate)
+        {
+            RemoteSource? source = GetOrAddLocked(ssrc, now);
+            if (source is null)
+            {
+                return;
+            }
+
+            source.LastHeard = now;
+            source.Reporter.OnRtpPacket(ssrc, sequenceNumber, 0, 0, false);
+        }
+    }
+
     /// <summary>Observes an authenticated inbound compound RTCP packet of <paramref name="size"/> bytes (RFC 3550 section 6.3.3).</summary>
     public void OnRtcpReceived(int size) => account.OnReceived(size + LowerLayerOverheadBytes);
 
@@ -498,6 +520,12 @@ internal sealed class RtpRtcpScheduler : IDisposable
             {
                 senderReports.Add((sender, info));
             }
+
+            // RFC 4588 section 6.1: the RTX stream reports as an independent sender of the same session.
+            if (sender.TryGetRtxSenderReport(nowTicks, wall, sentSince, out RtpSender.SenderReportInfo rtxInfo))
+            {
+                senderReports.Add((sender, rtxInfo));
+            }
         }
 
         // RFC 3611 (design section 3.8): a receive-only leg sends an RRTR block, so the peer's DLRR gives it the round trip, and answers a
@@ -621,7 +649,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
 
     private static int ReportBlockRoom(int bytes) => bytes < 0 ? -1 : bytes / 24;
 
-    private int SdesReserve(int localSsrcs) => 8 + (Math.Min(localSsrcs + 1, 31) * (4 + 2 + cname.Length + 2 + 16 + 4));
+    private int SdesReserve(int localSsrcs) => 8 + (Math.Min((localSsrcs * 2) + 1, 31) * (4 + 2 + cname.Length + 2 + 16 + 4));
 
     /// <summary>Writes the SDES packet(s): the CNAME of each local SSRC and, under BUNDLE, its media identifier.</summary>
     private int WriteSdes(Span<byte> destination, RtpSender[] senders, uint reporterSsrc)
@@ -634,7 +662,14 @@ internal sealed class RtpRtcpScheduler : IDisposable
             uint ssrc = sender.Ssrc;
             reporterListed |= ssrc == reporterSsrc;
             byte[]? mid = sender.MidBytesForRtcp;
-            sdesChunks.Add(new RtcpSdesChunk { Ssrc = ssrc, Items = mid is { Length: > 0 and <= 255 } ? ItemsWithMid(mid) : sdesItems });
+            RtcpSdesItem[] items = mid is { Length: > 0 and <= 255 } ? ItemsWithMid(mid) : sdesItems;
+            sdesChunks.Add(new RtcpSdesChunk { Ssrc = ssrc, Items = items });
+
+            // RFC 4588 section 5.2: the RTX stream has the CNAME of its media stream (and, under BUNDLE, its media identifier).
+            if (sender.RtxSsrc is not 0 and uint rtxSsrc)
+            {
+                sdesChunks.Add(new RtcpSdesChunk { Ssrc = rtxSsrc, Items = items });
+            }
         }
 
         if (!reporterListed)
@@ -698,6 +733,12 @@ internal sealed class RtpRtcpScheduler : IDisposable
             foreach (RtpSender sender in senders)
             {
                 ssrcs.Add(sender.Ssrc);
+
+                // RFC 4588 section 6.1: BYE packets are sent for both streams.
+                if (sender.RtxSsrc != 0)
+                {
+                    ssrcs.Add(sender.RtxSsrc);
+                }
             }
 
             if (ssrcs.Count == 0)

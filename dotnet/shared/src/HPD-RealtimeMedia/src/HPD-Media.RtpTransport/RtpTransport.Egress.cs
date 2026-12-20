@@ -477,7 +477,7 @@ public sealed partial class RtpTransport
                 bool live = known == fallbackReporterSsrc;
                 foreach (RtpSender sender in current)
                 {
-                    live |= sender.Ssrc == known;
+                    live |= sender.Ssrc == known || (sender.RtxSsrc == known && known != 0);
                 }
 
                 if (!live)

@@ -123,6 +123,22 @@ internal static partial class RtpTransportLog
         Message = "Reduced-size RTCP ended for this session: three NACK rounds got no retransmission while the peer showed it hears our RTCP (RFC 5506 section 4.2.1); early feedback goes out as compound packets.")]
     public static partial void ReducedSizeFallback(ILogger logger);
 
+    [LoggerMessage(EventId = 5853, EventName = "RtpCallbackFailed", Level = LogLevel.Warning,
+        Message = "RTP transport: the {Callback} callback threw {ExceptionType}; the transport carries on.")]
+    public static partial void CallbackFailed(ILogger logger, string callback, string exceptionType);
+
+    [LoggerMessage(EventId = 5854, EventName = "RtxPacketDropped", Level = LogLevel.Debug,
+        Message = "RTP transport: an RTX packet was dropped (a payload of one byte, no RTX payload type, no original stream to associate it with, or a duplicate); counted in the statistics, logged once.")]
+    public static partial void RtxPacketDropped(ILogger logger);
+
+    [LoggerMessage(EventId = 5855, EventName = "RtxAssociated", Level = LogLevel.Debug,
+        Message = "RTP transport: RTX SSRC {RtxSsrc} repairs media SSRC {MediaSsrc} (RFC 4588 section 5.3).")]
+    public static partial void RtxAssociated(ILogger logger, uint rtxSsrc, uint mediaSsrc);
+
+    [LoggerMessage(EventId = 5856, EventName = "RtxSsrcCollision", Level = LogLevel.Debug,
+        Message = "RTP transport: a peer used our RTX SSRC {OldSsrc}; the RTX stream moved to {NewSsrc} and the media stream is unchanged (RFC 4588 section 4).")]
+    public static partial void RtxSsrcCollision(ILogger logger, uint oldSsrc, uint newSsrc);
+
     [LoggerMessage(EventId = 5851, EventName = "RtpPacerDropped", Level = LogLevel.Warning,
         Message = "RTP transport: the pacer's {Priority} queue was full; {Count} packets were dropped.")]
     public static partial void PacerDropped(ILogger logger, RtpPacketPriority priority, long count);

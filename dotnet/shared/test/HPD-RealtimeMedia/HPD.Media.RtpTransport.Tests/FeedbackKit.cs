@@ -180,7 +180,7 @@ internal sealed class FeedbackKit : IAsyncDisposable
         HeaderExtensions = extensions,
         ReducedSizeRtcp = reducedSize,
         Senders = [new RtpSenderParameters { Sender = sender, Codec = Opus(feedback), Mid = "0" }],
-        Receivers = [new RtpReceiverParameters { Receiver = receiver, Codecs = [Opus(feedback)], Mid = "0", RemoteSsrcs = [peerSsrc] }]
+        Receivers = [new RtpReceiverParameters { Receiver = receiver, Codecs = [Opus(feedback)], Mid = "0", RemoteSources = [new RtpRemoteSource(peerSsrc)] }]
     };
 
     public static FeedbackKit Create(

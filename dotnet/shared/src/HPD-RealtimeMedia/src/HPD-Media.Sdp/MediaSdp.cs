@@ -185,6 +185,26 @@ public readonly struct SdpSsrcAttribute
 }
 
 /// <summary>
+/// Represents one SDP source group (<c>a=ssrc-group</c>, RFC 5576 section 4.2): the SSRCs that belong together and how.
+/// </summary>
+/// <remarks>
+/// <c>FID</c> (flow identification, RFC 5576 section 4.2) groups a media SSRC with the SSRC of its RTX stream (RFC 4588): exactly two SSRCs, the
+/// original first. The parser keeps every group as written; reading a group's meaning, including checking that a <c>FID</c> group has two SSRCs, is the
+/// caller's.
+/// </remarks>
+public readonly struct SdpSsrcGroup
+{
+    /// <summary>The semantics of a group of a media SSRC and its RTX SSRC (RFC 5576 section 4.2).</summary>
+    public const string FlowIdentification = "FID";
+
+    /// <summary>Gets the group's semantics token, such as <c>FID</c> or <c>SIM</c> (RFC 5576 section 4.2).</summary>
+    public required string Semantics { get; init; }
+
+    /// <summary>Gets the grouped SSRCs, in the order written.</summary>
+    public required ReadOnlyMemory<uint> Ssrcs { get; init; }
+}
+
+/// <summary>
 /// Represents one SDP MSID declaration.
 /// </summary>
 public readonly struct SdpMsid
@@ -293,6 +313,9 @@ public readonly struct SdpMediaSection
 
     /// <summary>Gets parsed SSRC attributes.</summary>
     public ReadOnlyMemory<SdpSsrcAttribute> SsrcAttributes { get; init; }
+
+    /// <summary>Gets parsed source groups (<c>a=ssrc-group</c>, RFC 5576 section 4.2), in the order written.</summary>
+    public ReadOnlyMemory<SdpSsrcGroup> SsrcGroups { get; init; }
 
     /// <summary>Gets parsed MSID declarations.</summary>
     public ReadOnlyMemory<SdpMsid> Msids { get; init; }
@@ -1015,6 +1038,10 @@ public sealed class SdpParser : ISdpParser
                 return currentMedia is null || !TryParseSsrcAttribute(attributeValue, out SdpSsrcAttribute ssrc)
                     ? SdpStatus.InvalidSyntax
                     : Add(currentMedia.SsrcAttributes, ssrc);
+            case "ssrc-group":
+                return currentMedia is null || !TryParseSsrcGroup(attributeValue, out SdpSsrcGroup group)
+                    ? SdpStatus.InvalidSyntax
+                    : Add(currentMedia.SsrcGroups, group);
             case "msid":
                 return currentMedia is null || !TryParseMsid(attributeValue, out SdpMsid msid)
                     ? SdpStatus.InvalidSyntax
@@ -1032,7 +1059,7 @@ public sealed class SdpParser : ISdpParser
     private static bool IsMediaOnlyAttribute(string name)
     {
         return name is "mid" or "rtcp-mux" or "rtcp-rsize" or "rtpmap" or "fmtp" or "rtcp-fb" or "extmap" or
-            "candidate" or "end-of-candidates" or "ssrc" or "msid";
+            "candidate" or "end-of-candidates" or "ssrc" or "ssrc-group" or "msid";
     }
 
     private static void SplitAttribute(ReadOnlySpan<char> value, out ReadOnlySpan<char> name, out ReadOnlySpan<char> attributeValue)
@@ -1264,6 +1291,36 @@ public sealed class SdpParser : ISdpParser
         return true;
     }
 
+    // RFC 5576 section 4.2: ssrc-group-attr = "ssrc-group:" semantics *(SP ssrc-id), semantics a token, each ssrc-id an unsigned 32-bit number.
+    private static bool TryParseSsrcGroup(ReadOnlySpan<char> value, out SdpSsrcGroup group)
+    {
+        group = default;
+        int end = value.IndexOf(' ');
+        ReadOnlySpan<char> semantics = end < 0 ? value : value[..end];
+        if (!IsValidAttributeName(semantics))
+        {
+            return false;
+        }
+
+        var ssrcs = new List<uint>();
+        ReadOnlySpan<char> rest = end < 0 ? ReadOnlySpan<char>.Empty : value[(end + 1)..];
+        while (!rest.IsEmpty)
+        {
+            int next = rest.IndexOf(' ');
+            ReadOnlySpan<char> item = next < 0 ? rest : rest[..next];
+            if (!uint.TryParse(item, NumberStyles.None, CultureInfo.InvariantCulture, out uint ssrc))
+            {
+                return false;
+            }
+
+            ssrcs.Add(ssrc);
+            rest = next < 0 ? ReadOnlySpan<char>.Empty : rest[(next + 1)..];
+        }
+
+        group = new SdpSsrcGroup { Semantics = semantics.ToString(), Ssrcs = ssrcs.ToArray() };
+        return true;
+    }
+
     private static bool TryParseMsid(ReadOnlySpan<char> value, out SdpMsid msid)
     {
         msid = default;
@@ -1422,6 +1479,8 @@ public sealed class SdpParser : ISdpParser
 
         public List<SdpSsrcAttribute> SsrcAttributes { get; } = [];
 
+        public List<SdpSsrcGroup> SsrcGroups { get; } = [];
+
         public List<SdpMsid> Msids { get; } = [];
 
         public List<SdpAttribute> Attributes { get; } = [];
@@ -1453,6 +1512,7 @@ public sealed class SdpParser : ISdpParser
                 IceCandidates = IceCandidates.ToArray(),
                 EndOfCandidates = EndOfCandidates,
                 SsrcAttributes = SsrcAttributes.ToArray(),
+                SsrcGroups = SsrcGroups.ToArray(),
                 Msids = Msids.ToArray(),
                 Attributes = Attributes.ToArray()
             };
@@ -1724,6 +1784,14 @@ public sealed class SdpWriter : ISdpWriter
                 (media.Setup is not null && !IsValidSetupValue(media.Setup)))
             {
                 return SdpStatus.InvalidSyntax;
+            }
+
+            foreach (SdpSsrcGroup group in media.SsrcGroups.Span)
+            {
+                if (!IsValidAttributeName(group.Semantics))
+                {
+                    return SdpStatus.InvalidSyntax;
+                }
             }
 
             foreach (SdpSsrcAttribute ssrc in media.SsrcAttributes.Span)
@@ -2091,6 +2159,19 @@ public sealed class SdpWriter : ISdpWriter
         if (media.EndOfCandidates)
         {
             WriteLine(destination, "a=end-of-candidates");
+        }
+
+        foreach (SdpSsrcGroup group in media.SsrcGroups.Span)
+        {
+            Write(destination, "a=ssrc-group:");
+            Write(destination, group.Semantics);
+            foreach (uint ssrc in group.Ssrcs.Span)
+            {
+                Write(destination, " ");
+                Write(destination, ssrc.ToString(CultureInfo.InvariantCulture));
+            }
+
+            WriteCrlf(destination);
         }
 
         foreach (SdpSsrcAttribute ssrc in media.SsrcAttributes.Span)

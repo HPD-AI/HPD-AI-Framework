@@ -183,10 +183,13 @@ public readonly record struct RtpSenderStatistics
     /// <summary>Gets the packets <see cref="RtpSender.SendAsync"/> dropped because the encoding is inactive (<see cref="RtpEncodingParameters.Active"/>) or the direction does not send.</summary>
     public long PacketsSuppressed { get; init; }
 
-    /// <summary>Gets the packets queued for resending after generic NACKs.</summary>
+    /// <summary>Gets the packets queued for resending after generic NACKs, as RTX packets or on the media SSRC.</summary>
     public long RetransmittedPackets { get; init; }
 
-    /// <summary>Gets the requested retransmissions not resent: no longer stored (expired or overwritten), resent within the last 100 ms, or 2^15 or more sequence numbers behind the latest packet.</summary>
+    /// <summary>
+    /// Gets the requested retransmissions not resent: no longer stored (expired or overwritten), resent within the last round trip, 2^15 or more sequence
+    /// numbers behind the latest packet (a resend on the media SSRC), not sent yet, or over the retransmission budget (design section 3.5, decision R14).
+    /// </summary>
     public long RetransmissionsSkipped { get; init; }
 
     /// <summary>Gets the generic NACK feedback messages received about the sender's SSRC.</summary>
@@ -200,6 +203,15 @@ public readonly record struct RtpSenderStatistics
 
     /// <summary>Gets the receiver estimated maximum bitrate messages received that name the sender's SSRC.</summary>
     public long RembReceived { get; init; }
+
+    /// <summary>Gets the key frame requests (picture loss indications and full intra requests) received and coalesced into an earlier one served within 300 ms (design section 3.7).</summary>
+    public long KeyFrameRequestsCoalesced { get; init; }
+
+    /// <summary>Gets the key frame requests the observer was told of (<see cref="IRtpSenderObserver.KeyFrameRequested"/>).</summary>
+    public long KeyFrameRequestsServed { get; init; }
+
+    /// <summary>Gets the RTP packets sent on the RTX SSRC, retransmissions of media (RFC 4588 section 4); zero without RTX.</summary>
+    public long RtxPacketsSent { get; init; }
 
     /// <summary>Gets the latest round-trip time from the peer's report blocks about the sender's SSRC, or null before one arrived.</summary>
     public TimeSpan? RoundTripTime { get; init; }
@@ -228,6 +240,24 @@ public readonly record struct RtpReceiverStatistics
     /// appendix A.3: packets expected less packets received), including the streams that ended. Zero until a stream is valid.
     /// </summary>
     public long PacketsLost { get; init; }
+
+    /// <summary>Gets the generic NACK feedback messages the receiver's streams caused (RFC 4585 section 6.2.1); W3C <c>nackCount</c>.</summary>
+    public long NacksSent { get; init; }
+
+    /// <summary>Gets the packets requested in those NACKs, a packet requested again counting again.</summary>
+    public long NackRequests { get; init; }
+
+    /// <summary>Gets the picture loss indications sent for the receiver, repetitions included; W3C <c>pliCount</c>.</summary>
+    public long PictureLossIndicationsSent { get; init; }
+
+    /// <summary>Gets the full intra requests sent for the receiver, repetitions included; W3C <c>firCount</c>.</summary>
+    public long FullIntraRequestsSent { get; init; }
+
+    /// <summary>Gets the packets delivered after RTX recovered them (<see cref="RtpIncomingPacket.IsRecovered"/>); they are also in <see cref="PacketsReceived"/>.</summary>
+    public long RecoveredPackets { get; init; }
+
+    /// <summary>Gets the RTX packets dropped because the packet they carry had already arrived.</summary>
+    public long RecoveredDuplicatesDropped { get; init; }
 }
 
 /// <summary>Statistics of one <see cref="RtpTransport"/>.</summary>
@@ -301,11 +331,26 @@ public readonly record struct RtpTransportStatistics
     /// queue was full. Zero in normal operation; a count means feedback is lost between the transport and the path.
     /// </summary>
     public long FeedbackPacketsDropped { get; init; }
+
+    /// <summary>Gets the RTX packets received on an RTX SSRC (RFC 4588), padding-only ones included.</summary>
+    public long RtxPacketsReceived { get; init; }
+
+    /// <summary>Gets the padding-only packets received on an RTX SSRC (RFC 4588 section 4): they are recorded for feedback and never delivered.</summary>
+    public long PaddingPacketsReceived { get; init; }
+
+    /// <summary>Gets the RTX packets dropped after authentication: a payload of one byte, an unknown RTX payload type, an RTX stream nothing could associate with an original, or a recovered packet that was a duplicate.</summary>
+    public long RtxPacketsDropped { get; init; }
 }
 
 /// <summary>An RTP payload type and what the transport needs to know about it to route and report on it.</summary>
 /// <remarks>Internal: derived from <see cref="RtpCodecParameters"/>.</remarks>
-internal readonly record struct RtpPayloadInfo(byte PayloadType, int ClockRate, bool CountsForJitter);
+/// <param name="PayloadType">The payload type.</param>
+/// <param name="ClockRate">The RTP clock rate.</param>
+/// <param name="CountsForJitter">Whether packets of the type are interarrival jitter samples.</param>
+/// <param name="Nack">Whether the codec negotiated <c>nack</c>.</param>
+/// <param name="IsRtx">Whether the type is an RTX format (RFC 4588): its packets carry other packets again.</param>
+/// <param name="AssociatedPayloadType">For an RTX format, the payload type its <c>apt</c> names.</param>
+internal readonly record struct RtpPayloadInfo(byte PayloadType, int ClockRate, bool CountsForJitter, bool Nack = false, bool IsRtx = false, byte AssociatedPayloadType = 0);
 
 /// <summary>The limits of one <see cref="RtpTransport"/>. Each is checked by a test.</summary>
 public static class RtpTransportLimits
@@ -319,17 +364,14 @@ public static class RtpTransportLimits
     /// <summary>The most SRTP contexts one transport keeps for inbound SSRCs, RTP and RTCP each; a context is kept only after a packet of its SSRC authenticates.</summary>
     public const int MaxInboundContexts = 256;
 
-    /// <summary>The most SRTP contexts one transport keeps for its own SSRCs, RTP and RTCP each.</summary>
-    public const int MaxOutboundContexts = 64;
+    /// <summary>The most SRTP contexts one transport keeps for its own SSRCs, RTP and RTCP each: a media SSRC and an RTX SSRC for each of <see cref="MaxSendersAndReceivers"/> senders.</summary>
+    public const int MaxOutboundContexts = 128;
 
     /// <summary>The most senders, and the most receivers, one transport holds.</summary>
     public const int MaxSendersAndReceivers = 64;
 
     /// <summary>The most packets one retransmission store keeps; a packet can be protected again while it is less than 2^15 sequence numbers behind the latest.</summary>
     public const int MaxRetransmissionPackets = 4096;
-
-    /// <summary>The shortest time between two resends of one packet (RFC 4585 leaves the policy to the sender; this keeps a NACK storm from multiplying the stream).</summary>
-    public static readonly TimeSpan MinResendInterval = TimeSpan.FromMilliseconds(100);
 
     /// <summary>The longest the transport waits to send the closing BYE when it is disposed.</summary>
     public static readonly TimeSpan ByeSendTimeout = TimeSpan.FromMilliseconds(250);

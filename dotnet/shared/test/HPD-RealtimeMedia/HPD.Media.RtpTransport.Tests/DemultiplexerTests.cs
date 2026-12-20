@@ -35,7 +35,7 @@ public sealed class DemultiplexerTests
                     Receiver = receivers[i],
                     Mid = i.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     Codecs = [new RtpCodecParameters { PayloadType = payloadTypes[i], MimeType = "audio/opus", ClockRate = 48000, Channels = 2 }],
-                    RemoteSsrcs = remoteSsrcs?[i] ?? []
+                    RemoteSources = remoteSsrcs?[i].Select(static ssrc => new RtpRemoteSource(ssrc)).ToArray() ?? []
                 });
             }
 
@@ -180,7 +180,7 @@ public sealed class DemultiplexerTests
         await using Kit kit = Kit.Create([111], remoteSsrcs: [[0xB1]], midExtension: false);
         kit.Transport.Apply(new RtpTransportParameters
         {
-            Receivers = [new RtpReceiverParameters { Receiver = kit.Receivers[0], CanReceive = false, Codecs = [Codecs.Opus()], RemoteSsrcs = [0xB1] }]
+            Receivers = [new RtpReceiverParameters { Receiver = kit.Receivers[0], CanReceive = false, Codecs = [Codecs.Opus()], RemoteSources = [new RtpRemoteSource(0xB1)] }]
         });
 
         kit.Process(Wire.Rtp(0xB1, 1, 960, 111));
@@ -246,7 +246,7 @@ public sealed class DemultiplexerTests
         {
             Receivers =
             [
-                new RtpReceiverParameters { Receiver = kit.Receivers[0], Codecs = [Codecs.Opus()], RemoteSsrcs = [0xC1] },
+                new RtpReceiverParameters { Receiver = kit.Receivers[0], Codecs = [Codecs.Opus()], RemoteSources = [new RtpRemoteSource(0xC1)] },
                 new RtpReceiverParameters { Receiver = kit.Receivers[1], Codecs = [Codecs.Opus()] }
             ]
         });

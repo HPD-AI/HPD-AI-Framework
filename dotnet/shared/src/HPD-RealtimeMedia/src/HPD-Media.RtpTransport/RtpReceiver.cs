@@ -25,10 +25,12 @@ public readonly struct RtpIncomingPacket : IDisposable
         ReadOnlyMemory<byte> extensionData,
         RtpExtensionValues extensions,
         DateTimeOffset arrivalTime,
-        bool skipped)
+        bool skipped,
+        bool recovered)
     {
         this.lease = lease;
         IsSkipped = skipped;
+        IsRecovered = recovered;
         this.version = version;
         Header = header;
         Payload = payload;
@@ -43,6 +45,13 @@ public readonly struct RtpIncomingPacket : IDisposable
     /// without treating it as a loss.
     /// </summary>
     public bool IsSkipped { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the packet is a retransmission the transport recovered from an RTX packet (RFC 4588 section 4): its
+    /// header is the original's (SSRC, sequence number and payload type restored), but <see cref="ArrivalTime"/> is the retransmission's, not the
+    /// original's, so it is late by a round trip and no sample of the network's jitter (RFC 3550 section 6.4.1).
+    /// </summary>
+    public bool IsRecovered { get; }
 
     /// <summary>Gets the RTP header; <see cref="RtpHeader.ExtensionProfile"/> says how <see cref="ExtensionData"/> is laid out.</summary>
     public RtpHeader Header { get; }
@@ -82,6 +91,8 @@ internal sealed class RtpPacketLease
     public DateTimeOffset Arrival { get; set; }
 
     public bool Skipped { get; set; }
+
+    public bool Recovered { get; set; }
 
     public int Version => Volatile.Read(ref version);
 
@@ -123,6 +134,15 @@ public sealed class RtpReceiver
     private long packetsReceived;
     private long bytesReceived;
     private long senderReports;
+    private long nacksSent;
+    private long nackRequests;
+    private long pictureLossSent;
+    private long fullIntraSent;
+    private long recovered;
+    private long recoveredDuplicates;
+    private long repairHorizonTicks = DefaultRepairHorizon.Ticks;
+    private readonly RtpCoalescedWorkItem keyFrameSignal;
+    private Action<RtpKeyFrameReason>? keyFrameNeeded;
     private long retiredLost;
     private int lostFrozen;
     private readonly object reportGate = new();
@@ -133,7 +153,97 @@ public sealed class RtpReceiver
         this.transport = transport;
         Kind = kind;
         queue = new ReceiveQueue(capacity);
+        keyFrameSignal = new RtpCoalescedWorkItem(RunKeyFrameNeeded);
     }
+
+    /// <summary>The default for <see cref="RepairHorizon"/>: a packet is worth requesting for a second after it went missing.</summary>
+    public static readonly TimeSpan DefaultRepairHorizon = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Gets or sets how long a missing packet is worth requesting (design section 3.4): NACK retries for a packet end this long after the gap
+    /// was found, because a retransmission that late is of no use. The consumer sets it from its own limit: an audio pipeline sets its
+    /// jitter buffer's maximum. The default is one second.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is zero or less, or above one minute.</exception>
+    public TimeSpan RepairHorizon
+    {
+        get => TimeSpan.FromTicks(Volatile.Read(ref repairHorizonTicks));
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero, nameof(value));
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, TimeSpan.FromMinutes(1), nameof(value));
+            Volatile.Write(ref repairHorizonTicks, value.Ticks);
+        }
+    }
+
+    /// <summary>
+    /// Raised when the receiver needs a key frame it cannot repair its way to: the NACK list overflowed (<see cref="RtpKeyFrameReason.RepairOverflow"/>).
+    /// The consumer decides what to do, typically <see cref="RequestKeyFrame"/> for a video decoder; audio does nothing. It is raised on a pool
+    /// thread, outside every lock of the transport, and several raises before it runs are delivered as one with the latest reason.
+    /// </summary>
+    public event Action<RtpKeyFrameReason>? KeyFrameNeeded
+    {
+        add
+        {
+            Action<RtpKeyFrameReason>? current = Volatile.Read(ref keyFrameNeeded);
+            while (true)
+            {
+                Action<RtpKeyFrameReason>? combined = (Action<RtpKeyFrameReason>?)Delegate.Combine(current, value);
+                Action<RtpKeyFrameReason>? seen = Interlocked.CompareExchange(ref keyFrameNeeded, combined, current);
+                if (ReferenceEquals(seen, current))
+                {
+                    return;
+                }
+
+                current = seen;
+            }
+        }
+
+        remove
+        {
+            Action<RtpKeyFrameReason>? current = Volatile.Read(ref keyFrameNeeded);
+            while (true)
+            {
+                Action<RtpKeyFrameReason>? combined = (Action<RtpKeyFrameReason>?)Delegate.Remove(current, value);
+                Action<RtpKeyFrameReason>? seen = Interlocked.CompareExchange(ref keyFrameNeeded, combined, current);
+                if (ReferenceEquals(seen, current))
+                {
+                    return;
+                }
+
+                current = seen;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Asks the sender for a key frame with a picture loss indication (RFC 4585 section 6.3.1) and repeats it every 200 ms, or every round trip when
+    /// longer, while it stands (design section 3.7: <c>video_receive_stream2.h:75</c>). It stands until <see cref="KeyFrameReceived"/>, or for
+    /// ten seconds. A full intra request is never sent for a loss (RFC 5104 section 4.3.1.2): use <see cref="RequestDecoderRefresh"/> for a
+    /// decoder that needs a refresh point.
+    /// </summary>
+    /// <param name="reason">Why the key frame is needed. Every reason is a loss.</param>
+    /// <returns>False when nothing was asked: the peer did not negotiate <c>nack pli</c> for a codec the receiver takes, the receiver has no media source yet, or it ended.</returns>
+    public bool RequestKeyFrame(RtpKeyFrameReason reason)
+    {
+        if (!Enum.IsDefined(reason))
+        {
+            throw new ArgumentOutOfRangeException(nameof(reason), reason, "The reason is not defined.");
+        }
+
+        return transport.RequestPictureLoss(this);
+    }
+
+    /// <summary>
+    /// Asks the sender for a decoder refresh point with a full intra request (RFC 5104 section 4.3.1): for a new decoder, a switched stream, or a
+    /// joining receiver, when <c>ccm fir</c> was negotiated. Each new request takes the next sequence number of its target, and a repetition
+    /// (every 200 ms, or a round trip, while the request stands) keeps its number (section 4.3.1.1).
+    /// </summary>
+    /// <returns>False when nothing was asked: <c>ccm fir</c> was not negotiated for a codec the receiver takes, the receiver has no media source yet, or it ended.</returns>
+    public bool RequestDecoderRefresh() => transport.RequestFullIntra(this);
+
+    /// <summary>Tells the receiver that a key frame, or a decoder refresh point, arrived: the requests that stand end.</summary>
+    public void KeyFrameReceived() => transport.KeyFrameReceived(this);
 
     /// <summary>Gets the media kind.</summary>
     public RtpMediaKind Kind { get; }
@@ -166,6 +276,12 @@ public sealed class RtpReceiver
         BytesReceived = Interlocked.Read(ref bytesReceived),
         PacketsDropped = queue.Dropped,
         SenderReportsReceived = Interlocked.Read(ref senderReports),
+        NacksSent = Interlocked.Read(ref nacksSent),
+        NackRequests = Interlocked.Read(ref nackRequests),
+        PictureLossIndicationsSent = Interlocked.Read(ref pictureLossSent),
+        FullIntraRequestsSent = Interlocked.Read(ref fullIntraSent),
+        RecoveredPackets = Interlocked.Read(ref recovered),
+        RecoveredDuplicatesDropped = Interlocked.Read(ref recoveredDuplicates),
         PacketsLost = Interlocked.Read(ref retiredLost) + (Volatile.Read(ref lostFrozen) != 0 ? 0 : transport.Rtcp.LostPackets(transport.GetRemoteSsrcs(this)))
     };
 
@@ -176,13 +292,61 @@ public sealed class RtpReceiver
     /// <summary>Gets the codecs the receiver negotiated, or none when it cannot receive.</summary>
     internal IReadOnlyList<RtpCodecParameters> NegotiatedCodecs => Volatile.Read(ref settings) is { CanReceive: true } current ? current.Codecs : [];
 
-    internal bool ReceivesPayloadType(byte payloadType) => Volatile.Read(ref settings).Payloads[payloadType & 0x7F].Known;
+    /// <summary>Whether the receiver takes the payload type as media: an RTX format is known to the transport but never media.</summary>
+    internal bool ReceivesPayloadType(byte payloadType)
+    {
+        PayloadSlot slot = Volatile.Read(ref settings).Payloads[payloadType & 0x7F];
+        return slot.Known && !slot.IsRtx;
+    }
 
     internal bool TryGetPayload(byte payloadType, out RtpPayloadInfo info)
     {
         PayloadSlot slot = Volatile.Read(ref settings).Payloads[payloadType & 0x7F];
-        info = new RtpPayloadInfo(payloadType, slot.ClockRate, slot.CountsForJitter);
+        info = new RtpPayloadInfo(payloadType, slot.ClockRate, slot.CountsForJitter, slot.Nack, slot.IsRtx, slot.AssociatedPayloadType);
         return slot.Known;
+    }
+
+    /// <summary>Gets a value indicating whether an RTX format is negotiated for the receiver (RFC 4588 section 8.1).</summary>
+    internal bool RtxNegotiated => Volatile.Read(ref settings).RtxNegotiated;
+
+    /// <summary>Whether the receiver takes the generic NACK feedback (a codec it receives negotiated <c>nack</c>).</summary>
+    internal bool GeneratesNack => Volatile.Read(ref settings).GeneratesNack;
+
+    internal bool RequestsPictureLoss => Volatile.Read(ref settings).RequestsPictureLoss;
+
+    internal bool RequestsFullIntra => Volatile.Read(ref settings).RequestsFullIntra;
+
+    internal void CountNackSent(int requests)
+    {
+        Interlocked.Increment(ref nacksSent);
+        Interlocked.Add(ref nackRequests, requests);
+    }
+
+    internal void CountPictureLossSent() => Interlocked.Increment(ref pictureLossSent);
+
+    internal void CountFullIntraSent() => Interlocked.Increment(ref fullIntraSent);
+
+    internal void CountRecoveredDuplicate() => Interlocked.Increment(ref recoveredDuplicates);
+
+    /// <summary>Raises <see cref="KeyFrameNeeded"/> through the coalescing work item: latest reason wins, never under a lock of the transport.</summary>
+    internal void RaiseKeyFrameNeeded(RtpKeyFrameReason reason) => keyFrameSignal.Raise((int)reason);
+
+    private void RunKeyFrameNeeded(int reason)
+    {
+        Action<RtpKeyFrameReason>? handler = Volatile.Read(ref keyFrameNeeded);
+        if (handler is null)
+        {
+            return;
+        }
+
+        try
+        {
+            handler((RtpKeyFrameReason)reason);
+        }
+        catch (Exception exception)
+        {
+            transport.OnCallbackFailed("KeyFrameNeeded", exception);
+        }
     }
 
     /// <summary>
@@ -193,19 +357,63 @@ public sealed class RtpReceiver
     /// <exception cref="OperationCanceledException">The token was canceled.</exception>
     public ValueTask<RtpIncomingPacket?> ReadAsync(CancellationToken cancellationToken = default) => queue.ReadAsync(this, cancellationToken);
 
+    /// <summary>
+    /// Checks the RTX formats of a receiver's codecs before anything is applied (RFC 9429 section 5.10): each needs an <c>apt</c> that names another
+    /// payload type of the same list.
+    /// </summary>
+    internal static void ValidateCodecs(IReadOnlyList<RtpCodecParameters> codecs)
+    {
+        foreach (RtpCodecParameters codec in codecs)
+        {
+            if (!codec.IsRtx)
+            {
+                continue;
+            }
+
+            codec.TryGetRtxParameters(out byte apt, out _);
+            bool named = false;
+            foreach (RtpCodecParameters other in codecs)
+            {
+                named |= other.PayloadType == apt && !other.IsRtx;
+            }
+
+            if (!named)
+            {
+                throw new ArgumentException($"The RTX payload type {codec.PayloadType} names payload type {apt}, which is not a format of the section (RFC 9429 section 5.10).", "parameters.Codecs");
+            }
+        }
+    }
+
     internal void Apply(RtpReceiverParameters parameters)
     {
         var payloads = new PayloadSlot[128];
+        bool rtx = false;
+        bool nack = false;
+        bool pli = false;
+        bool fir = false;
         foreach (RtpCodecParameters codec in parameters.Codecs)
         {
-            payloads[codec.PayloadType & 0x7F] = new PayloadSlot(true, codec.ClockRate, codec.CountsForJitter);
+            if (codec.IsRtx)
+            {
+                // RFC 4588 section 8.1: an RTX format maps back to a payload type of the section through apt (checked by ValidateCodecs).
+                codec.TryGetRtxParameters(out byte apt, out _);
+                payloads[codec.PayloadType & 0x7F] = new PayloadSlot(true, codec.ClockRate, false, false, true, apt);
+                rtx = true;
+                continue;
+            }
+
+            RtpCodecFeedback feedback = RtpCodecFeedback.Of(codec);
+            nack |= feedback.Nack;
+            pli |= feedback.PictureLossIndication;
+            fir |= feedback.FullIntraRequest;
+            payloads[codec.PayloadType & 0x7F] = new PayloadSlot(true, codec.ClockRate, codec.CountsForJitter, feedback.Nack, false, 0);
         }
 
         string? mid = parameters.Mid;
-        Volatile.Write(ref settings, new Settings(parameters.CanReceive, mid, mid is null ? [] : Encoding.UTF8.GetBytes(mid), payloads, [.. parameters.Codecs]));
+        Volatile.Write(ref settings, new Settings(parameters.CanReceive, mid, mid is null ? [] : Encoding.UTF8.GetBytes(mid), payloads, [.. parameters.Codecs], rtx, nack, pli, fir));
     }
 
-    internal void Deliver(ReadOnlySpan<byte> packet, in RtpWireView view, RtpExtensionValues extensions, DateTimeOffset arrival)
+    internal void Deliver(ReadOnlySpan<byte> packet, in RtpWireView view, RtpExtensionValues extensions, DateTimeOffset arrival, bool isRecovered = false)
     {
         RtpPacketLease lease = RentSlot();
         byte[] buffer = ArrayPool<byte>.Shared.Rent(packet.Length);
@@ -216,10 +424,15 @@ public sealed class RtpReceiver
         lease.Extensions = extensions;
         lease.Arrival = arrival;
         lease.Skipped = false;
+        lease.Recovered = isRecovered;
         if (queue.TryEnqueue(lease))
         {
             Interlocked.Increment(ref packetsReceived);
             Interlocked.Add(ref bytesReceived, packet.Length);
+            if (isRecovered)
+            {
+                Interlocked.Increment(ref recovered);
+            }
         }
         else
         {
@@ -241,6 +454,7 @@ public sealed class RtpReceiver
         lease.Extensions = default;
         lease.Arrival = arrival;
         lease.Skipped = true;
+        lease.Recovered = false;
         if (!queue.TryEnqueue(lease))
         {
             lease.Release(lease.Version);
@@ -268,7 +482,11 @@ public sealed class RtpReceiver
         }
     }
 
-    internal void Complete() => queue.Complete();
+    internal void Complete()
+    {
+        keyFrameSignal.Stop();
+        queue.Complete();
+    }
 
     internal void Recycle(RtpPacketLease lease)
     {
@@ -294,11 +512,20 @@ public sealed class RtpReceiver
         return new RtpPacketLease(this);
     }
 
-    private readonly record struct PayloadSlot(bool Known, int ClockRate, bool CountsForJitter);
+    private readonly record struct PayloadSlot(bool Known, int ClockRate, bool CountsForJitter, bool Nack, bool IsRtx, byte AssociatedPayloadType);
 
-    private sealed record Settings(bool CanReceive, string? Mid, byte[] MidBytes, PayloadSlot[] Payloads, RtpCodecParameters[] Codecs)
+    private sealed record Settings(
+        bool CanReceive,
+        string? Mid,
+        byte[] MidBytes,
+        PayloadSlot[] Payloads,
+        RtpCodecParameters[] Codecs,
+        bool RtxNegotiated,
+        bool GeneratesNack,
+        bool RequestsPictureLoss,
+        bool RequestsFullIntra)
     {
-        public static readonly Settings Empty = new(false, null, [], new PayloadSlot[128], []);
+        public static readonly Settings Empty = new(false, null, [], new PayloadSlot[128], [], false, false, false, false);
     }
 
     /// <summary>
@@ -468,7 +695,7 @@ public sealed class RtpReceiver
             RtpWireView view = lease.View;
             if (lease.Skipped)
             {
-                return new RtpIncomingPacket(lease, lease.Version, view.ToHeader(), ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty, default, lease.Arrival, skipped: true);
+                return new RtpIncomingPacket(lease, lease.Version, view.ToHeader(), ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty, default, lease.Arrival, skipped: true, recovered: false);
             }
 
             byte[] buffer = lease.Buffer!;
@@ -480,7 +707,8 @@ public sealed class RtpReceiver
                 view.ExtensionLength > 0 ? buffer.AsMemory(view.ExtensionOffset, view.ExtensionLength) : ReadOnlyMemory<byte>.Empty,
                 lease.Extensions,
                 lease.Arrival,
-                skipped: false);
+                skipped: false,
+                recovered: lease.Recovered);
         }
 
         private void CancelWait()

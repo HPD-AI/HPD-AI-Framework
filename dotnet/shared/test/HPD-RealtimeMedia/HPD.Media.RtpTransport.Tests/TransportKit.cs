@@ -158,7 +158,7 @@ internal sealed class TransportKit : IAsyncDisposable
         ],
         Receivers =
         [
-            new RtpReceiverParameters { Receiver = receiver, Codecs = [Codecs.Opus(nack), Codecs.TelephoneEvent()], Mid = mid, RemoteSsrcs = [peerSsrc] }
+            new RtpReceiverParameters { Receiver = receiver, Codecs = [Codecs.Opus(nack), Codecs.TelephoneEvent()], Mid = mid, RemoteSources = [new RtpRemoteSource(peerSsrc)] }
         ]
     };
 

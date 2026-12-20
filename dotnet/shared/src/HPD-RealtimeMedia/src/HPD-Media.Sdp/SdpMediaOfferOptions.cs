@@ -100,6 +100,9 @@ public sealed record SdpMediaOfferOptions
     /// <summary>Gets local SSRC attributes.</summary>
     public ReadOnlyMemory<SdpSsrcAttribute> SsrcAttributes { get; init; }
 
+    /// <summary>Gets local source groups (<c>a=ssrc-group</c>, RFC 5576 section 4.2), such as <c>FID</c> pairs of a media SSRC and its RTX SSRC.</summary>
+    public ReadOnlyMemory<SdpSsrcGroup> SsrcGroups { get; init; }
+
     /// <summary>
     /// Gets additional media-level attributes. An <c>extmap-allow-mixed</c> attribute (RFC 8285 section 6) offers mixed
     /// one-byte and two-byte header extensions; an answer keeps it only when the offer carried it.

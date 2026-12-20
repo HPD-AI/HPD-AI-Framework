@@ -23,8 +23,10 @@ namespace HPD.Media.RtpTransport;
 /// </para>
 /// <para>
 /// <b>Retransmission.</b> A generic NACK (RFC 4585 section 6.2.1) takes the packets from the plaintext store and queues
-/// them at <see cref="RtpPacketPriority.Retransmission"/>; they go through the egress writer and SRTP again, on the same
-/// SSRC and sequence number, at most once per 100 ms each.
+/// them at <see cref="RtpPacketPriority.Retransmission"/>, at most once per round trip each and within the retransmission budget
+/// (<c>target rate x 500 ms</c>). With RTX negotiated (<see cref="RtpSenderParameters.Rtx"/>) the packet goes out as an RTX packet (RFC 4588
+/// section 4) on the encoding's RTX SSRC, with its own sequence number and fresh transport values; without it, on the media SSRC with the
+/// SSRC, sequence number and header extension values of the original, through the egress writer and SRTP again.
 /// </para>
 /// <para>Thread-safe. One writer at a time keeps the sequence numbers in the order the payloads were given.</para>
 /// </remarks>
@@ -54,6 +56,20 @@ public sealed class RtpSender
     private long suppressed;
     private long retransmitted;
     private long skipped;
+    private RtpRtxParameters? rtx;
+    private uint rtxSsrc;
+    private ulong rtxExtendedSequence;
+    private uint rtxPacketCount;
+    private uint rtxOctetCount;
+    private long rtxSent;
+    private long rtxLastSentTicks;
+    private long coalescedKeyFrames;
+    private long servedKeyFrames;
+    private long lastKeyFrameServed;
+    private bool anyKeyFrameServed;
+    private byte lastFirSequence;
+    private bool haveFirSequence;
+    private readonly RtpCoalescedWorkItem keyFrameSignal;
     private long nacks;
     private long plis;
     private long firs;
@@ -71,7 +87,17 @@ public sealed class RtpSender
         this.clock = clock;
         repairs = new RepairSink(this);
         extendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
+        keyFrameSignal = new RtpCoalescedWorkItem(RunKeyFrameRequested);
     }
+
+    /// <summary>The shortest time between two key frame requests the sender serves (design section 3.7, <c>video/encoder_rtcp_feedback.cc:32</c>).</summary>
+    public static readonly TimeSpan KeyFrameCoalesceInterval = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>
+    /// Gets the SSRC of the sender's RTX stream (RFC 4588 section 4, SSRC multiplexing), or 0 while RTX is not negotiated. The sender assigns it when
+    /// <see cref="RtpSenderParameters.Rtx"/> is applied; it is also in <see cref="RtpEncodingParameters.RtxSsrc"/>.
+    /// </summary>
+    internal uint RtxSsrc => Volatile.Read(ref rtxSsrc);
 
     /// <summary>Gets the media kind.</summary>
     public RtpMediaKind Kind { get; }
@@ -163,6 +189,9 @@ public sealed class RtpSender
                     PictureLossIndicationsReceived = plis,
                     FullIntraRequestsReceived = firs,
                     RembReceived = rembs,
+                    KeyFrameRequestsCoalesced = coalescedKeyFrames,
+                    KeyFrameRequestsServed = servedKeyFrames,
+                    RtxPacketsSent = rtxSent,
                     RoundTripTime = roundTrip,
                     RemoteReport = remoteReport
                 };
@@ -406,8 +435,37 @@ public sealed class RtpSender
         }
     }
 
+    /// <summary>Checks the RTX format of the negotiated state before anything is applied: its payload type differs from the codec's and every auxiliary payload type, and its <c>rtx-time</c> is positive.</summary>
+    internal static void ValidateRtx(RtpSenderParameters parameters)
+    {
+        if (parameters.Rtx is not { } requested)
+        {
+            return;
+        }
+
+        if (requested.PayloadType > 127 || requested.RtxTime is { } kept && kept <= TimeSpan.Zero)
+        {
+            throw new ArgumentException("The RTX payload type must be 0 to 127 and its rtx-time above zero.", "parameters.Rtx");
+        }
+
+        bool clash = parameters.Codec is { } codec && codec.PayloadType == requested.PayloadType;
+        foreach (RtpCodecParameters other in parameters.AuxiliaryCodecs)
+        {
+            clash |= other.PayloadType == requested.PayloadType;
+        }
+
+        if (clash)
+        {
+            throw new ArgumentException("The RTX payload type must differ from the codec's and every auxiliary payload type.", "parameters.Rtx");
+        }
+    }
+
     /// <summary>Applies the negotiated state. Returns false when the codec's clock rate changed after media was sent: the SSRC must be replaced first.</summary>
-    internal bool Apply(RtpSenderParameters parameters, RtpRetransmissionOptions retransmission, bool resendOnNack)
+    /// <param name="parameters">The negotiated state.</param>
+    /// <param name="retransmission">How much the sender keeps.</param>
+    /// <param name="resendOnNack">Whether the codec negotiated <c>nack</c>.</param>
+    /// <param name="newRtxSsrc">An SSRC for the RTX stream, used when RTX is applied and the sender has none; the transport chose it under its lock, unique among its SSRCs.</param>
+    internal bool Apply(RtpSenderParameters parameters, RtpRetransmissionOptions retransmission, bool resendOnNack, uint newRtxSsrc)
     {
         RtpCodecParameters? next = parameters.Codec;
         next?.Validate("parameters.Codec");
@@ -428,6 +486,23 @@ public sealed class RtpSender
             auxiliary = [.. parameters.AuxiliaryCodecs];
             canSend = parameters.CanSend && next is not null;
             midBytes = parameters.Mid is { Length: > 0 } mid ? Encoding.UTF8.GetBytes(mid) : null;
+
+            // RFC 4588: RTX answers NACKs, so it needs nack on the codec; it never rides in the auxiliary codecs.
+            rtx = next is not null && resendOnNack ? parameters.Rtx : null;
+            if (rtx is not null && rtxSsrc == 0)
+            {
+                Volatile.Write(ref rtxSsrc, newRtxSsrc);
+                rtxExtendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
+                rtxPacketCount = 0;
+                rtxOctetCount = 0;
+                rtxLastSentTicks = 0;
+            }
+            else if (rtx is null && rtxSsrc != 0)
+            {
+                Volatile.Write(ref rtxSsrc, 0);
+            }
+
+            UpdateEncodingRtxSsrcLocked();
             bool wantStore = next is not null && resendOnNack;
             if (wantStore && store is null)
             {
@@ -444,11 +519,62 @@ public sealed class RtpSender
         }
     }
 
-    internal void SwitchSsrc(uint newSsrc)
+    /// <summary>Puts the RTX SSRC of the encoding into the encodings <see cref="GetParameters"/> returns. Under the sender's lock.</summary>
+    private void UpdateEncodingRtxSsrcLocked()
+    {
+        uint current = Volatile.Read(ref rtxSsrc);
+        uint? wanted = current == 0 ? null : current;
+        for (int i = 0; i < encodings.Length; i++)
+        {
+            if (encodings[i].RtxSsrc != wanted)
+            {
+                encodings[i] = encodings[i] with { RtxSsrc = wanted };
+            }
+        }
+    }
+
+    /// <summary>Moves the RTX stream to a new SSRC with a new random sequence number: its own collision (RFC 4588 section 4).</summary>
+    internal void SwitchRtxSsrc(uint newRtxSsrc)
+    {
+        lock (gate)
+        {
+            Volatile.Write(ref rtxSsrc, newRtxSsrc);
+            rtxExtendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
+            rtxPacketCount = 0;
+            rtxOctetCount = 0;
+            rtxLastSentTicks = 0;
+            UpdateEncodingRtxSsrcLocked();
+        }
+    }
+
+    /// <summary>Gets a value indicating whether the RTX stream sent a packet, so its end is announced with a BYE (RFC 3550 section 6.3.7).</summary>
+    internal bool AnyRtxSent
+    {
+        get
+        {
+            lock (gate)
+            {
+                return rtxPacketCount > 0 && rtxSsrc != 0;
+            }
+        }
+    }
+
+    internal void SwitchSsrc(uint newSsrc, uint newRtxSsrc)
     {
         lock (gate)
         {
             ssrc = newSsrc;
+            if (rtxSsrc != 0)
+            {
+                // RFC 7160 section 4.1: a clock change of the media ends the RTX stream with it (its timestamps are the media's).
+                Volatile.Write(ref rtxSsrc, newRtxSsrc);
+                rtxExtendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
+                rtxPacketCount = 0;
+                rtxOctetCount = 0;
+                rtxLastSentTicks = 0;
+                UpdateEncodingRtxSsrcLocked();
+            }
+
             extendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
             anySent = false;
             packetCount = 0;
@@ -463,6 +589,7 @@ public sealed class RtpSender
 
     internal void MarkRemoved()
     {
+        keyFrameSignal.Stop();
         lock (gate)
         {
             removed = true;
@@ -515,6 +642,46 @@ public sealed class RtpSender
         return true;
     }
 
+    /// <summary>
+    /// Gets what a sender report of the RTX stream needs (RFC 4588 section 6.1: the RTX stream is an independent sender in the same session): its packet
+    /// and octet counts, and the RTP timestamp that corresponds to <paramref name="now"/> on the media's timeline, which the RTX timestamps follow.
+    /// </summary>
+    internal bool TryGetRtxSenderReport(long nowTicks, DateTimeOffset now, long sentSinceTicks, out SenderReportInfo info)
+    {
+        info = default;
+        IRtpSenderClock? timeline = Volatile.Read(ref clock);
+        long lastSent;
+        uint lastRtp;
+        uint packets;
+        uint octets;
+        uint rtxId;
+        int clockRate;
+        lock (gate)
+        {
+            if (rtxSsrc == 0 || rtxPacketCount == 0 || !anySent || codec is null || rtxLastSentTicks < sentSinceTicks)
+            {
+                return false;
+            }
+
+            rtxId = rtxSsrc;
+            lastSent = lastSentTicks;
+            lastRtp = lastRtpTimestamp;
+            packets = rtxPacketCount;
+            octets = rtxOctetCount;
+            clockRate = codec.ClockRate;
+        }
+
+        uint rtp;
+        if (timeline is null || !timeline.TryGetRtpTimestamp(now, out rtp))
+        {
+            double elapsed = transport.ElapsedSeconds(lastSent, nowTicks);
+            rtp = unchecked(lastRtp + (uint)(long)(elapsed * clockRate));
+        }
+
+        info = new SenderReportInfo(rtxId, rtp, packets, octets);
+        return true;
+    }
+
     internal bool HasSentSince(long sinceTicks)
     {
         lock (gate)
@@ -553,19 +720,91 @@ public sealed class RtpSender
         }
     }
 
-    internal void OnPictureLossIndication()
+    /// <summary>
+    /// A picture loss indication named the sender (RFC 4585 section 6.3.1). It is counted; a video sender serves it unless one was served within
+    /// 300 ms (design section 3.7); an audio sender ignores it.
+    /// </summary>
+    internal void OnPictureLossIndication(long now)
     {
+        bool serve;
         lock (gate)
         {
             plis++;
+            serve = AcceptsKeyFrameRequestsLocked && ServeKeyFrameLocked(now, forced: false);
+        }
+
+        if (serve)
+        {
+            keyFrameSignal.Raise((int)RtpKeyFrameRequestKind.PictureLossIndication, keepStrongest: true);
         }
     }
 
-    internal void OnFullIntraRequest()
+    /// <summary>
+    /// A full intra request named the sender (RFC 5104 section 4.3.1). A repetition (the sequence number of the last command) is dropped; a command
+    /// with a new sequence number is always served, even within the coalescing window: RFC 5104 section 4.3.1.2 makes it a decoder refresh point
+    /// the encoder MUST send. An audio sender ignores it.
+    /// </summary>
+    internal void OnFullIntraRequest(byte sequenceNumber, long now)
     {
+        bool serve = false;
         lock (gate)
         {
             firs++;
+            if (AcceptsKeyFrameRequestsLocked)
+            {
+                bool repetition = haveFirSequence && lastFirSequence == sequenceNumber;
+                haveFirSequence = true;
+                lastFirSequence = sequenceNumber;
+                if (repetition)
+                {
+                    coalescedKeyFrames++;
+                }
+                else
+                {
+                    serve = ServeKeyFrameLocked(now, forced: true);
+                }
+            }
+        }
+
+        if (serve)
+        {
+            keyFrameSignal.Raise((int)RtpKeyFrameRequestKind.FullIntraRequest, keepStrongest: true);
+        }
+    }
+
+    private bool AcceptsKeyFrameRequestsLocked => Kind == RtpMediaKind.Video && canSend && negotiated && !removed;
+
+    /// <summary>Decides whether a key frame request is served: within 300 ms of the last one served it is coalesced, unless <paramref name="forced"/>. Under the sender's lock.</summary>
+    private bool ServeKeyFrameLocked(long now, bool forced)
+    {
+        long window = (long)(KeyFrameCoalesceInterval.TotalSeconds * transport.TimestampFrequency);
+        if (!forced && anyKeyFrameServed && now - lastKeyFrameServed < window)
+        {
+            coalescedKeyFrames++;
+            return false;
+        }
+
+        anyKeyFrameServed = true;
+        lastKeyFrameServed = now;
+        servedKeyFrames++;
+        return true;
+    }
+
+    private void RunKeyFrameRequested(int kind)
+    {
+        IRtpSenderObserver? listener = Volatile.Read(ref observer);
+        if (listener is null)
+        {
+            return;
+        }
+
+        try
+        {
+            listener.KeyFrameRequested(new RtpKeyFrameRequest((RtpKeyFrameRequestKind)kind, Ssrc));
+        }
+        catch (Exception exception)
+        {
+            transport.OnCallbackFailed("KeyFrameRequested", exception);
         }
     }
 
@@ -589,23 +828,57 @@ public sealed class RtpSender
         }
     }
 
-    /// <summary>Queues one requested packet for resending, if it is kept and not resent within the last 100 ms. Under the sender's lock.</summary>
+    /// <summary>
+    /// Queues one requested packet for resending when it is kept, went out, was not resent within one round trip, and the retransmission budget has
+    /// room (design section 3.5). Under the sender's lock. With RTX negotiated a packet of the codec goes out as an RTX packet; anything else
+    /// (a telephone event, a comfort noise packet: no RTX format is paired with it) goes out on the media SSRC with the header of its original.
+    /// </summary>
     private void QueueResend(ushort sequenceNumber, long now)
     {
-        if (store is null)
+        if (store is null || codec is null)
         {
             return;
         }
 
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(transport.MaxPacketSize);
-        RetransmissionLookup lookup = store.TryTakeForResend(sequenceNumber, now, buffer, extendedSequence, transport.ExtensionMap, out int length, out RtpExtensionValues values, out RtpHeaderExtensionMap? map, out RtpTransportValues transportValues);
-        if (lookup != RetransmissionLookup.Found)
+        long frequency = transport.TimestampFrequency;
+        long roundTrip = (long)(transport.RoundTrip.TotalSeconds * frequency);
+
+        // The store keeps a packet for max(MaxAge, 3 x RTT), and at least rtx-time when one was negotiated (RFC 4588 section 8.1).
+        long maxAge = Math.Max(store.ConfiguredMaxAgeTicks, 3 * roundTrip);
+        if (rtx is { RtxTime: { } kept })
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            maxAge = Math.Max(maxAge, (long)(kept.TotalSeconds * frequency));
+        }
+
+        bool viaRtx = rtx is not null;
+        RtpHeaderExtensionMap map = transport.ExtensionMap;
+        RetransmissionLookup lookup = store.Probe(sequenceNumber, now, maxAge, roundTrip, viaRtx, extendedSequence, map, out int length, out byte payloadType);
+        if (lookup == RetransmissionLookup.Found && viaRtx && payloadType != codec.PayloadType)
+        {
+            viaRtx = false;
+            lookup = store.Probe(sequenceNumber, now, maxAge, roundTrip, viaRtx: false, extendedSequence, map, out length, out _);
+        }
+
+        if (lookup != RetransmissionLookup.Found || !transport.TryUseRetransmissionBudget(length + (viaRtx ? 2 : 0), now))
+        {
             skipped++;
             return;
         }
 
+        if (viaRtx)
+        {
+            QueueRtx(sequenceNumber, now);
+        }
+        else
+        {
+            QueueSameSsrc(sequenceNumber, now);
+        }
+    }
+
+    private void QueueSameSsrc(ushort sequenceNumber, long now)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(transport.MaxPacketSize);
+        store!.TakeForResend(sequenceNumber, now, buffer, out int length, out RtpExtensionValues values, out RtpHeaderExtensionMap? pinned, out RtpTransportValues transportValues);
         retransmitted++;
         transport.Enqueue(new PacerItem
         {
@@ -616,7 +889,55 @@ public sealed class RtpSender
             Priority = RtpPacketPriority.Retransmission,
             Retransmission = true,
             Transport = transportValues,
-            PinnedMap = map
+            PinnedMap = pinned
+        });
+    }
+
+    /// <summary>
+    /// Queues the RTX packet of a stored packet (RFC 4588 section 4): on the RTX SSRC with its own sequence number, in a slab buffer. The packet carries
+    /// no pinned map and no recorder, so the sequencer numbers it and it takes fresh transport values: the controller sees it.
+    /// </summary>
+    private void QueueRtx(ushort sequenceNumber, long now)
+    {
+        RtpBufferSlab slab = transport.RtxSlab;
+        byte[]? buffer = slab.TryRent();
+        if (buffer is null)
+        {
+            skipped++;
+            return;
+        }
+
+        var mapping = new RtpRtxRepairMapping
+        {
+            MediaSsrc = ssrc,
+            RtxSsrc = rtxSsrc,
+            MediaPayloadType = codec!.PayloadType,
+            RtxPayloadType = rtx!.Value.PayloadType
+        };
+        RtpRepairStatus status = store!.TakeForRtx(sequenceNumber, now, mapping, (ushort)(rtxExtendedSequence + 1), buffer, out int length, out RtpExtensionValues values);
+        if (status != RtpRepairStatus.Success)
+        {
+            slab.Return(buffer);
+            skipped++;
+            return;
+        }
+
+        rtxExtendedSequence++;
+        rtxPacketCount++;
+        rtxOctetCount += (uint)(length - RtpWire.FixedHeaderLength);
+        rtxLastSentTicks = now;
+        rtxSent++;
+        retransmitted++;
+        transport.Enqueue(new PacerItem
+        {
+            Buffer = buffer,
+            Length = length,
+            Ssrc = rtxSsrc,
+            Values = values,
+            Priority = RtpPacketPriority.Retransmission,
+            Retransmission = true,
+            Transport = new RtpTransportValues { Mid = midBytes },
+            Slab = slab
         });
     }
 

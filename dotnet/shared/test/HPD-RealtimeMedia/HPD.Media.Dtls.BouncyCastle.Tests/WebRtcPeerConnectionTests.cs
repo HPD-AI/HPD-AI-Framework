@@ -415,12 +415,52 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
 
         Assert.Equal(SdpMediaDirection.RecvOnly, subscribeA.Negotiation!.Direction);
         Assert.DoesNotContain(subscribeA.Negotiation.Extensions, e => e.Uri == RtpHeaderExtension.MidUri);
-        Assert.Equal([1111u], subscribeA.Negotiation.RemoteSsrcs.ToArray());
-        Assert.Empty(subscribeB.Negotiation!.RemoteSsrcs.ToArray());
+        Assert.Equal([new RtpRemoteSource(1111u)], subscribeA.Negotiation.RemoteSources.ToArray());
+        Assert.Empty(subscribeB.Negotiation!.RemoteSources.ToArray());
 
         // mid_to_track_id resolved to the mid and the track's SSRC by the room engine.
         Assert.True(client.MapRemoteSsrc(2222, subscribeB.Mid));
         Assert.False(client.MapRemoteSsrc(3333, "9"));
+    }
+
+    [Fact]
+    public async Task AFidGroupOfTheRemoteSection_PairsTheRtxSsrcWithItsMediaSsrc_AndTheRtxSsrcIsNoMediaSource()
+    {
+        // RFC 5576 section 4.2: a=ssrc-group:FID <media> <rtx>. The RTX SSRC (1112) belongs to the source it repairs; it is never routed as media.
+        await using WebRtcPeerConnection client = WebRtcPeerConnection.Create(Options());
+        client.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.SendOnly, StreamIds = ["PA_local"], TrackId = "mic-cid-1" });
+        WebRtcTransceiver subscribe = Add(client, SdpMediaDirection.RecvOnly);
+        Add(client, SdpMediaDirection.RecvOnly);
+        await client.WaitForGatheringCompleteAsync();
+        WebRtcLocalOffer offer = await client.CreateOfferAsync();
+        string answer = LiveKitAnswer().Replace(
+            "a=ssrc:1111 cname:PA_remote\r\n",
+            "a=ssrc-group:FID 1111 1112\r\na=ssrc:1111 cname:PA_remote\r\na=ssrc:1112 cname:PA_remote\r\n",
+            StringComparison.Ordinal);
+
+        Assert.Equal(WebRtcSessionStatus.Success, await client.SetRemoteAnswerAsync(answer, offer.OfferId));
+
+        Assert.Equal([new RtpRemoteSource(1111u, 1112u)], subscribe.Negotiation!.RemoteSources.ToArray());
+        Assert.Equal([1111u], subscribe.Receiver.RemoteSsrcs.ToArray());
+    }
+
+    [Fact]
+    public async Task AFidGroupThatIsNotAPair_PairsNothing_AndEverySsrcIsAMediaSource()
+    {
+        await using WebRtcPeerConnection client = WebRtcPeerConnection.Create(Options());
+        client.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.SendOnly, StreamIds = ["PA_local"], TrackId = "mic-cid-1" });
+        WebRtcTransceiver subscribe = Add(client, SdpMediaDirection.RecvOnly);
+        Add(client, SdpMediaDirection.RecvOnly);
+        await client.WaitForGatheringCompleteAsync();
+        WebRtcLocalOffer offer = await client.CreateOfferAsync();
+        string answer = LiveKitAnswer().Replace(
+            "a=ssrc:1111 cname:PA_remote\r\n",
+            "a=ssrc-group:FID 1111 1112 1113\r\na=ssrc:1111 cname:PA_remote\r\na=ssrc:1112 cname:PA_remote\r\n",
+            StringComparison.Ordinal);
+
+        Assert.Equal(WebRtcSessionStatus.Success, await client.SetRemoteAnswerAsync(answer, offer.OfferId));
+
+        Assert.Equal([new RtpRemoteSource(1111u), new RtpRemoteSource(1112u)], subscribe.Negotiation!.RemoteSources.ToArray());
     }
 
     [Fact]

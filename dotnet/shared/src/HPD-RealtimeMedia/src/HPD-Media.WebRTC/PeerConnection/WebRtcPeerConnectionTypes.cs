@@ -286,7 +286,7 @@ public sealed class WebRtcTransceiverNegotiation
         RtpCodecParameters? codec,
         RtpCodecParameters[] sendAuxiliaryCodecs,
         RtpCodecParameters[] receiveCodecs,
-        uint[] remoteSsrcs)
+        RtpRemoteSource[] remoteSources)
     {
         Generation = generation;
         LocalRole = localRole;
@@ -297,7 +297,7 @@ public sealed class WebRtcTransceiverNegotiation
         Codec = codec;
         SendAuxiliaryCodecs = sendAuxiliaryCodecs;
         ReceiveCodecs = receiveCodecs;
-        RemoteSsrcs = remoteSsrcs;
+        RemoteSources = remoteSources;
     }
 
     /// <summary>Gets the media generation of the exchange (<see cref="WebRtcMediaGeneration.Generation"/>).</summary>
@@ -327,8 +327,11 @@ public sealed class WebRtcTransceiverNegotiation
     /// </summary>
     public RtpCodecParameters? Codec { get; }
 
-    /// <summary>Gets the SSRCs the peer's m-line names (<c>a=ssrc</c>).</summary>
-    public ReadOnlyMemory<uint> RemoteSsrcs { get; }
+    /// <summary>
+    /// Gets the media sources the peer's m-line names (<c>a=ssrc</c>), each with the SSRC of its RTX stream when an <c>a=ssrc-group:FID</c> pairs
+    /// them (RFC 5576 section 4.2). An RTX SSRC is no media source of its own: it appears only as <see cref="RtpRemoteSource.RtxSsrc"/>.
+    /// </summary>
+    public ReadOnlyMemory<RtpRemoteSource> RemoteSources { get; }
 
     /// <summary>Gets the telephone-event and comfort-noise formats of the answer: the payload types the sender may send beside <see cref="Codec"/>.</summary>
     internal RtpCodecParameters[] SendAuxiliaryCodecs { get; }

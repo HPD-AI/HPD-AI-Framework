@@ -54,10 +54,10 @@ public sealed partial class RtpTransport
         public long PreviousDeadline { get; set; }
     }
 
-    void IRtpDeliverySink.Deliver(RtpReceiver target, ReadOnlySpan<byte> packet, in RtpWireView view, in RtpReceivedExtensions extensions, DateTimeOffset arrival)
+    void IRtpDeliverySink.Deliver(RtpReceiver target, ReadOnlySpan<byte> packet, in RtpWireView view, in RtpReceivedExtensions extensions, DateTimeOffset arrival, bool recovered)
     {
         var values = new RtpExtensionValues { AudioLevel = extensions.AudioLevel };
-        target.Deliver(packet, view, values, arrival);
+        target.Deliver(packet, view, values, arrival, recovered);
     }
 
     void IRtpDeliverySink.DeliverSkipped(RtpReceiver target, in RtpWireView view, DateTimeOffset arrival) => target.DeliverSkipped(view, arrival);
@@ -220,15 +220,47 @@ public sealed partial class RtpTransport
         inactivityAlerted = false;
         Interlocked.Increment(ref receivedRtp);
 
-        scheduler.OnRtpReceived(ssrc, view.SequenceNumber, view.Timestamp, payloadKnown ? info.ClockRate : 0, payloadKnown && info.CountsForJitter);
+        if (keys.Keying.Protects && IsOurRtxSsrc(ssrc))
+        {
+            // An authenticated packet from the peer carries an SSRC of our RTX stream: an SSRC collision (RFC 3550 section 8.2). Only the colliding stream
+            // changes, the media stream keeps its SSRC (RFC 4588 section 4); the move runs off this lock, through the work item.
+            Interlocked.Exchange(ref collidingRtxSsrc, ssrc);
+            RtxCollisionSignal.Raise(0);
+            return;
+        }
+
+        // An RTX stream is the retransmission of another (RFC 4588): the description paired its SSRC, the receive path learned it, or the payload
+        // type is an RTX format. It is unwrapped here, before the demultiplexer, so held and replayed packets are already media (design section 3.6).
+        bool isRtx = IsRtxSsrcLocked(ssrc) || (payloadKnown && info.IsRtx);
+        if (isRtx)
+        {
+            // RFC 3550 section 6.4.1: the RTX timestamps are the originals' and say nothing about this stream's jitter; the stream still has its own report block (RFC 4588 section 6).
+            scheduler.OnRtpReceived(ssrc, view.SequenceNumber, view.Timestamp, 0, false);
+        }
+        else
+        {
+            scheduler.OnRtpReceived(ssrc, view.SequenceNumber, view.Timestamp, payloadKnown ? info.ClockRate : 0, payloadKnown && info.CountsForJitter);
+        }
 
         // One pass over the extension block serves the arrival record, the router and the receiver.
         RtpReceivedExtensions extensions = RtpHeaderExtensionReader.Read(ExtensionMap, datagram[..clearLength], view);
         receiveFeedback.OnRtp(ssrc, view.SequenceNumber, extensions, arrival, length);
-        RtpRouteOutcome outcome = demultiplexer.RouteRtp(datagram[..clearLength], view, extensions, time.GetUtcNow());
+        if (isRtx)
+        {
+            HandleRtxLocked(datagram, clearLength, view, payloadKnown, info, now);
+            return;
+        }
+
+        RtpRouteOutcome outcome = demultiplexer.RouteRtp(datagram[..clearLength], view, extensions, time.GetUtcNow(), recovered: false, out RtpReceiver? routedTo);
         if (outcome is RtpRouteOutcome.DiscardedNotForDecoding or RtpRouteOutcome.DiscardedNotReceiving)
         {
             Interlocked.Increment(ref droppedRtp);
+        }
+
+        if (routedTo is { GeneratesNack: true })
+        {
+            // Every packet of the stream, whatever its payload type, takes a sequence number: a gap is a loss (RFC 4585 section 6.2.1).
+            receiveFeedback.OnMediaPacket(ssrc, view.SequenceNumber, now, routedTo);
         }
     }
 
@@ -539,6 +571,11 @@ public sealed partial class RtpTransport
                     // RFC 9143 section 15.1: the MID SDES item names the section of the chunk's SSRC.
                     demultiplexer.OnSdesMid(chunk.Ssrc, items.Current.Utf8Value);
                 }
+                else if (items.Current.Type == 1)
+                {
+                    // RFC 4588 section 5.2: an original stream and its RTX stream share a CNAME, which associates them when nothing signaled the pair.
+                    NoteCnameLocked(chunk.Ssrc, items.Current.Utf8Value);
+                }
             }
         }
     }
@@ -551,6 +588,7 @@ public sealed partial class RtpTransport
             uint ssrc = BinaryPrimitives.ReadUInt32BigEndian(packet.Slice(4 + (i * 4), 4));
             scheduler.OnBye(ssrc);
             demultiplexer.OnBye(ssrc);
+            ForgetRtxLocked(ssrc);
         }
     }
 
@@ -578,7 +616,7 @@ public sealed partial class RtpTransport
             case 1:
                 if (RtcpFeedbackPacketReader.TryParsePictureLossIndication(packet, out RtcpPictureLossIndication pli) == RtcpPacketStatus.Success)
                 {
-                    FindSender(pli.MediaSsrc)?.OnPictureLossIndication();
+                    FindMediaSender(pli.MediaSsrc)?.OnPictureLossIndication(now);
                     return;
                 }
 
@@ -588,7 +626,7 @@ public sealed partial class RtpTransport
                 {
                     foreach (RtcpFullIntraRequestEntry entry in fir.Entries.Span)
                     {
-                        FindSender(entry.Ssrc)?.OnFullIntraRequest();
+                        FindMediaSender(entry.Ssrc)?.OnFullIntraRequest(entry.SequenceNumber, now);
                     }
 
                     return;
@@ -607,7 +645,34 @@ public sealed partial class RtpTransport
         Interlocked.Increment(ref unknownRtcp);
     }
 
-    private RtpSender? FindSender(uint ssrc)
+    /// <summary>
+    /// Finds the sender an SSRC belongs to: its media SSRC or its RTX SSRC (design section 3.5: report blocks and REMB about an RTX stream reach the
+    /// sink and the circuit breaker as well).
+    /// </summary>
+    private RtpSender? FindSender(uint ssrc) => FindSender(ssrc, out _);
+
+    private RtpSender? FindSender(uint ssrc, out bool isRtx)
+    {
+        isRtx = false;
+        foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
+        {
+            if (sender.Ssrc == ssrc)
+            {
+                return sender;
+            }
+
+            if (sender.RtxSsrc == ssrc)
+            {
+                isRtx = true;
+                return sender;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Finds the sender whose media SSRC is <paramref name="ssrc"/>: feedback that is only about the original stream (NACK, PLI, FIR) never names an RTX SSRC (RFC 4588 section 6.3).</summary>
+    private RtpSender? FindMediaSender(uint ssrc)
     {
         foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
         {
