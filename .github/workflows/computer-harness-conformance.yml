@@ -218,13 +218,13 @@ jobs:
       - name: A signed update keeps the helper's grants; an ad-hoc one loses them
         run: |
           launcher="$RUNNER_TEMP/launcher-aot/hpd-session-launcher" installed=/usr/local/libexec/hpd/hpd-computer-helper
-          before=$(codesign -dv "$installed" 2>&1 | sed -n 's/^CDHash=//p')
+          before=$(codesign -dvvv "$installed" 2>&1 | sed -n 's/^CDHash=//p')
           # A different build: another version string in the binary.
           dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r osx-arm64 -p:PublishAot=true \
             -p:InformationalVersion=hpd-update-test -o "$RUNNER_TEMP/helper-update"
           "$launcher" setup --account hpdagent --grant "$RUNNER_TEMP/helper-update/hpd-computer-helper" \
             --sign "$SIGN_IDENTITY" --keychain "$KEYCHAIN" --yes --no-wait
-          after=$(codesign -dv "$installed" 2>&1 | sed -n 's/^CDHash=//p')
+          after=$(codesign -dvvv "$installed" 2>&1 | sed -n 's/^CDHash=//p')
           echo "installed helper: $before -> $after"
           [ -n "$after" ] && [ "$before" != "$after" ] || { echo "FAIL the update did not install a different build"; exit 1; }
           "$launcher" check --account hpdagent --grant "$installed" || { echo "FAIL the signed update lost its grants"; exit 1; }
