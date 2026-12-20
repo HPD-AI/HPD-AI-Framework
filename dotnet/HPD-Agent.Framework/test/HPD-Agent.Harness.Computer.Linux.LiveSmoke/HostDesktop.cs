@@ -82,15 +82,19 @@ internal sealed class HostDesktop : IAsyncDisposable
     public async Task<IReadOnlyList<(bool Ok, string What)>> CheckIsolationAsync()
     {
         var probe = Path.Combine("/tmp", "hpd-host-probe-" + Guid.NewGuid().ToString("N"));
+        // A file the user keeps in their home. The home may still show the folders leading to the helper or an app
+        // that the unit is allowed to read: those are the sandbox's own mount points, not the user's files.
+        var home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
+        var homeProbe = Path.Combine(home, ".hpd-home-probe-" + Guid.NewGuid().ToString("N"));
         await File.WriteAllTextAsync(probe, "host");
+        await File.WriteAllTextAsync(homeProbe, "host");
         try
         {
-            var home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
             var uid = await ShAsync("id -u");
             var checks = new List<(string What, string Script)>
             {
                 ("the host's /tmp is not visible", $"test -e {probe} && echo visible || echo hidden"),
-                ("the host's home is not listable", $"[ -n \"$(ls -A {home} 2>/dev/null)\" ] && echo visible || echo hidden"),
+                ("a file in the host's home is not visible", $"test -e {homeProbe} && echo visible || echo hidden"),
             };
             foreach (var socket in new[] { "/var/run/docker.sock", "/run/docker.sock", $"/run/user/{uid}/bus", "/run/dbus/system_bus_socket" })
                 if (File.Exists(socket) || Directory.Exists(Path.GetDirectoryName(socket)))
@@ -106,6 +110,7 @@ internal sealed class HostDesktop : IAsyncDisposable
         finally
         {
             File.Delete(probe);
+            File.Delete(homeProbe);
         }
     }
 

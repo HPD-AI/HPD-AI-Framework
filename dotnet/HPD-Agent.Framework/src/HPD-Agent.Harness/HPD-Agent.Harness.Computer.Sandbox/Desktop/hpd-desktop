@@ -28,6 +28,8 @@ run() {
   case "$1" in
     display)
       mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+      # Xvfb creates its socket directory only as root; the unit's processes are not.
+      mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
       exec Xvfb "$DISPLAY" -screen 0 "${HPD_SCREEN:-1280x1024x24}" -nolisten tcp -nolisten local ;;
     session-bus)
       mkdir -p -m 700 "$XDG_RUNTIME_DIR"
