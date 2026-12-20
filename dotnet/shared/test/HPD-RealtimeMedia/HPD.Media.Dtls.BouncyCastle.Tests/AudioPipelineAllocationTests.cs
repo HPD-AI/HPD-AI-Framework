@@ -105,8 +105,9 @@ public sealed class AudioPipelineAllocationTests
             int from = answererTap!.Of(OpusPayloadType).Length + 25;
             await WaitAsync(() => answererTap.Of(OpusPayloadType).Length > from + 100, "audio stops");
             WirePacket[] window = answererTap.Of(OpusPayloadType)[from..(from + 100)];
-            double seconds = (window[^1].Ticks - window[0].Ticks) / (double)System.Diagnostics.Stopwatch.Frequency;
-            double wireRate = window[1..].Sum(packet => (packet.Payload.Length + 12) * 8.0) / seconds;
+            // Over media time, not arrival time: each packet carries one 20 ms frame, so the rate does not depend on how the threads were scheduled.
+            double seconds = window.Length * 0.020;
+            double wireRate = window.Sum(packet => (packet.Payload.Length + 12) * 8.0) / seconds;
             Assert.InRange(wireRate, 24_000 * 0.9, 24_000 * 1.1);
 
             // A REMB under the minimum: the minimum is enforced, and it is the encoder's 12 kbit/s plus the overhead.

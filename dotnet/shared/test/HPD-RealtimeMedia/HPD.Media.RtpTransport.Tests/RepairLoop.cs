@@ -164,7 +164,26 @@ internal sealed class RepairLoop : IAsyncDisposable
         }
     }
 
-    private Task SettleAsync() => RepairKit.SettleAsync(() => APath.SentCount + (long)BPath.SentCount);
+    /// <summary>
+    /// Waits until both transports have done everything the last step of fake time asked of them: both egress loops parked with no wake-up pending, and
+    /// no datagram sent for a moment. The quiet check alone can return under load before an egress loop has run, and the next step then stamps its
+    /// packets late, which inflates the measured round trip and makes recoveries look slow.
+    /// </summary>
+    private async Task SettleAsync()
+    {
+        long started = Environment.TickCount64;
+        var spin = new SpinWait();
+        while (!(A.EgressIdle && B.EgressIdle))
+        {
+            spin.SpinOnce(sleep1Threshold: -1);
+            if (Environment.TickCount64 - started > 20_000)
+            {
+                throw new TimeoutException("An egress loop did not park.");
+            }
+        }
+
+        await RepairKit.SettleAsync(() => APath.SentCount + (long)BPath.SentCount);
+    }
 
     private bool IsRtcp(byte[] datagram) => Wire.IsRtcp(datagram);
 
