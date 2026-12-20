@@ -98,13 +98,16 @@ internal sealed class HostDesktop : IAsyncDisposable
                 ("a file in the host's home is not visible", $"test -e {homeProbe} && echo visible || echo hidden"),
                 ("/run does not exist and /var holds only the unit's private /var/tmp",
                     "[ ! -e /run ] && [ \"$(ls -A /var 2>/dev/null)\" = tmp ] && echo hidden || echo \"visible run:$(ls -A /run 2>/dev/null) var:$(ls -A /var 2>/dev/null)\""),
-                // The whole view, except the unit's own /tmp and the kernel's /proc, /dev and /sys: no socket at all.
-                ("no Unix socket is reachable outside the unit's /tmp",
-                    "s=$(find / \\( -path /proc -o -path /tmp -o -path /dev -o -path /sys \\) -prune -o -type s -print 2>/dev/null | head -1); [ -n \"$s\" ] && echo \"visible $s\" || echo hidden"),
             };
             foreach (var socket in new[] { "/var/run/docker.sock", "/run/docker.sock", $"/run/user/{uid}/bus", "/run/dbus/system_bus_socket" })
                 if (File.Exists(socket) || Directory.Exists(Path.GetDirectoryName(socket)))
                     checks.Add(($"{socket} is not reachable", $"test -S {socket} && echo visible || echo hidden"));
+            // Every socket something on the host listens on (the kernel's tables, one per network namespace): none of
+            // their paths may exist for the desktop.
+            var live = HostSocketPaths();
+            checks.Add(($"none of the host's {live.Count} live Unix sockets is reachable",
+                "for p in " + string.Join(" ", live.Select(path => "'" + path.Replace("'", "'\\''") + "'")) +
+                "; do [ -S \"$p\" ] && echo \"visible $p\"; done; echo hidden"));
             var results = new List<(bool, string)>();
             foreach (var (what, script) in checks)
             {
@@ -118,6 +121,43 @@ internal sealed class HostDesktop : IAsyncDisposable
             File.Delete(probe);
             File.Delete(homeProbe);
         }
+    }
+
+    /// <summary>The paths of the host's bound Unix sockets outside temp directories, from every network namespace a process here belongs to.</summary>
+    private static IReadOnlyList<string> HostSocketPaths()
+    {
+        var tables = new List<string> { "/proc/net/unix" };
+        var namespaces = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var process in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(process), out _)) continue;
+            try
+            {
+                if (new FileInfo(Path.Combine(process, "ns", "net")).LinkTarget is { } ns && namespaces.Add(ns))
+                    tables.Add(Path.Combine(process, "net", "unix"));
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var table in tables)
+        {
+            try
+            {
+                foreach (var line in File.ReadAllLines(table).Skip(1))
+                {
+                    var fields = line.Split(' ', 8, StringSplitOptions.RemoveEmptyEntries);
+                    // Under /tmp and /var/tmp a path means the unit's own private directory inside the desktop (its display
+                    // and buses are bound there); the host's are not mounted, which the /tmp check proves separately.
+                    if (fields.Length == 8 && fields[7].StartsWith('/') &&
+                        !fields[7].StartsWith("/tmp/", StringComparison.Ordinal) && !fields[7].StartsWith("/var/tmp/", StringComparison.Ordinal))
+                        paths.Add(fields[7]);
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return paths.Order(StringComparer.Ordinal).ToArray();
     }
 
     private async Task<string> ShAsync(string script)
