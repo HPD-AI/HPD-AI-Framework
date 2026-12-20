@@ -124,10 +124,10 @@ if [ -n "$CONTROL" ]; then install_control "$AGENT" hid; install_control "$CONSO
 
 # ---- the logins: the agent first (it takes the console), then the console account (the agent moves behind it)
 say "log $AGENT in through Screen Sharing"
-python3 "$HERE/ard_login.py" "$AGENT" "$PASSWORD" --hold 120 || fail "the Screen Sharing login did not give $AGENT the console"
+python3 -u "$HERE/ard_login.py" "$AGENT" "$PASSWORD" --hold 120 || fail "the Screen Sharing login did not give $AGENT the console"
 diag
 say "log $CONSOLE in through Screen Sharing (moves $AGENT off the console)"
-python3 "$HERE/ard_login.py" "$CONSOLE" "$PASSWORD" --hold 120 || fail "the Screen Sharing login did not give $CONSOLE the console"
+python3 -u "$HERE/ard_login.py" "$CONSOLE" "$PASSWORD" --hold 120 || fail "the Screen Sharing login did not give $CONSOLE the console"
 sleep 5
 diag
 AGENT_UID=$(id -u "$AGENT") CONSOLE_UID=$(id -u "$CONSOLE")
