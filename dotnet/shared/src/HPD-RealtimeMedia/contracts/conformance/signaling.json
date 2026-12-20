@@ -309,6 +309,14 @@
     },
     {
       "kind": "refusal",
+      "name": "media_congested is HTTP 400 with the reason",
+      "status": 400,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:media_congested\", \"title\": \"media congested\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"media_congested\"}",
+      "expectedReason": "media_congested"
+    },
+    {
+      "kind": "refusal",
       "name": "a reason this client does not know is an unexpected response",
       "status": 400,
       "contentType": "application/problem+json",

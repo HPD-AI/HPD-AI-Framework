@@ -115,7 +115,14 @@ public enum CallFailure
 
     /// <summary>The route does not carry a kind of media the call asked for, such as a dial request for video on a route that carries audio only.</summary>
     [JsonStringEnumMemberName("media_not_supported")]
-    MediaNotSupported
+    MediaNotSupported,
+
+    /// <summary>
+    /// The RFC 8083 circuit breaker stopped the call's media: the peer's RTCP stopped, the peer received nothing, or the reported loss said the sending rate
+    /// was far beyond what a TCP flow would get on the path. The call ends; a new call on the same 5-tuple waits at least the breaker's triggering interval.
+    /// </summary>
+    [JsonStringEnumMemberName("media_congested")]
+    MediaCongested
 }
 
 /// <summary>A failed call operation, with the reason.</summary>

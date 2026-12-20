@@ -55,14 +55,21 @@ public sealed partial class RtpTransport
     }
 
     /// <summary>
-    /// Gets or sets where the transport reports what the congestion controller needs (design sections 3.3 and 3.10). It is null until the
-    /// controller is wired; the transport references no congestion package yet.
+    /// Gets or sets where the transport reports what the congestion controller needs (design sections 3.3 and 3.10): the transport's own
+    /// <see cref="RtpCongestionSink"/> for its controller and breaker. A test sets its own to observe what the transport reports; the transport then keeps
+    /// it, and its controller is no longer fed.
     /// </summary>
     internal ICongestionFeedbackSink? CongestionSink
     {
         get => Volatile.Read(ref congestionSink);
-        set => Volatile.Write(ref congestionSink, value);
+        set
+        {
+            Volatile.Write(ref sinkOverridden, true);
+            Volatile.Write(ref congestionSink, value);
+        }
     }
+
+    private bool sinkOverridden;
 
     /// <summary>Gets the slab the RTX packets of the senders are built in (design section 10): a buffer rented on one thread and returned by the egress loop spills nothing to the collector.</summary>
     internal RtpBufferSlab RtxSlab => rtxSlab;
@@ -146,6 +153,26 @@ public sealed partial class RtpTransport
             }
 
             return DefaultRoundTrip;
+        }
+    }
+
+    /// <summary>
+    /// Gets the round trip time of the freshest measurement (SR/RR, the ICE check, or RFC 3611), or zero when nothing was measured for 10 s: the circuit
+    /// breaker's congestion check uses it only when it is real, never the 100 ms default.
+    /// </summary>
+    internal TimeSpan MeasuredRoundTrip
+    {
+        get
+        {
+            long now = time.GetTimestamp();
+            if (Fresh(Volatile.Read(ref sampleSr), Volatile.Read(ref sampleSrAt), now, out TimeSpan value) ||
+                Fresh(Volatile.Read(ref sampleIce), Volatile.Read(ref sampleIceAt), now, out value) ||
+                Fresh(Volatile.Read(ref sampleXr), Volatile.Read(ref sampleXrAt), now, out value))
+            {
+                return value;
+            }
+
+            return TimeSpan.Zero;
         }
     }
 

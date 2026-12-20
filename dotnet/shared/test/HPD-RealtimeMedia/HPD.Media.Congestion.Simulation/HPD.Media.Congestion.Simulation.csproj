@@ -9,11 +9,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../Shared/ManualTimeProvider.cs" Link="Shared/ManualTimeProvider.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Congestion\HPD-Media.Congestion.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.RtpTransport\HPD-Media.RtpTransport.csproj" />
   </ItemGroup>
 
 </Project>

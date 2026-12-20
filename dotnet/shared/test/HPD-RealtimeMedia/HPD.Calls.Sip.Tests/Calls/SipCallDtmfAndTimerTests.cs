@@ -102,6 +102,23 @@ public sealed class SipCallDtmfAndTimerTests
     }
 
     [Fact]
+    public async Task CircuitBreakerAlert_EndsWithByeCause42_AndMediaCongested()
+    {
+        // RFC 8083: the breaker's stop is final for the transport, so a call that stays up on it carries no media (design section 4.5).
+        await using CallStack a = await CallStack.StartAsync("a");
+        await using CallStack b = await CallStack.StartAsync("b");
+        (SipCall near, SipCall far) = await CallKit.ConnectAsync(a, b, CallKit.Options, CallKit.Options);
+
+        near.RaiseTransportAlertForTesting(HPD.Media.RtpTransport.RtpTransportAlert.CircuitBreaker);
+
+        await near.WaitForEndAsync().WithTimeout(TimeSpan.FromSeconds(10));
+        Assert.Equal(CallFailure.MediaCongested, near.Failure);
+        Assert.Equal(CallEnd.Failed, near.End);
+        await far.WaitForEndAsync().WithTimeout();
+        Assert.Equal(new SipReason("Q.850", 42, "switching equipment congestion"), far.Termination!.Reason);
+    }
+
+    [Fact]
     public async Task MediaTimeout_SuspendedWhileRemoteHolds_RestartsOnResume()
     {
         await using CallStack a = await CallStack.StartAsync("a");

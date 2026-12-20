@@ -1,6 +1,7 @@
 #nullable enable
 
 using HPD.Media.Congestion;
+using HPD.Media.RtpTransport;
 
 namespace HPD.Media.Congestion.Simulation;
 
@@ -25,6 +26,9 @@ public enum SimulatedFeedback
 
     /// <summary>RFC 8888: packets named by SSRC and RTP sequence.</summary>
     CongestionControlFeedback,
+
+    /// <summary>No congestion feedback and no repair: what V-S1 negotiated. Audio packets are then byte for byte V-S1's.</summary>
+    None,
 }
 
 /// <summary>A change of the bottleneck capacity at a time.</summary>
@@ -37,7 +41,10 @@ public readonly record struct CapacityStep(TimeSpan At, long BitsPerSecond);
 /// <param name="End">The end.</param>
 public readonly record struct Blackout(TimeSpan Start, TimeSpan End);
 
-/// <summary>Configures a <see cref="CongestionSimulation"/>: the path, the endpoints and the scenario.</summary>
+/// <summary>
+/// Configures a <see cref="CongestionSimulation"/>: the path, the endpoints and the scenario. The receiving transport reports congestion feedback at its
+/// own intervals (50-100 ms) and receiver reports at the RTCP interval of RFC 3550; neither is an option.
+/// </summary>
 public sealed record SimulationOptions
 {
     /// <summary>Gets the seed of every random choice. The same seed gives the same run.</summary>
@@ -91,17 +98,44 @@ public sealed record SimulationOptions
     /// </summary>
     public long OpenLoopVideoBitrate { get; init; }
 
+    /// <summary>
+    /// Gets a rate in bit/s that replaces the controller's decision (the transport's fixed-rate test mode), or null for the controller's own. The breaker
+    /// scenarios use it with <see cref="ClosedLoop"/> false to exercise the RFC 8083 breaker with a sender whose rate control fails: the pacer then lets
+    /// through whatever the open-loop sources send, up to this rate.
+    /// </summary>
+    public long? FixedSendRate { get; init; }
+
     /// <summary>Gets a value indicating whether the sender follows the controller's target (closed loop). False sends audio and video at their maximum.</summary>
     public bool ClosedLoop { get; init; } = true;
 
+    /// <summary>
+    /// Gets a value indicating whether the receiver asks for lost packets to be sent again (NACK, with RTX for the video stream). False by default: the
+    /// congestion rows of design section 12.2 measure the controller, which the retransmissions of a collapsing path would add their own load to
+    /// (<c>SimulationScenarioTests.Drop_WithRepairOn</c> records by how much); the repair rows run with real NACK and RTX in the transport's own simulation.
+    /// </summary>
+    public bool Repair { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the sender's RTCP bypasses the bottleneck's queue (still delayed by the propagation delay, and never dropped), as when
+    /// control traffic is prioritized. False by default: RTCP shares the drop-tail queue with the media. On a path whose capacity is below the audio alone
+    /// (the extreme-congestion rows), shared RTCP is starved, no sender report reaches the receiver, and the sender never measures a round trip.
+    /// </summary>
+    public bool RtcpBypassesQueue { get; init; }
+
+    /// <summary>Gets a value indicating whether the simulation keeps every datagram the sender sends, with the time it was sent (<see cref="CongestionSimulation.SentDatagrams"/>).</summary>
+    public bool CaptureSent { get; init; }
+
+    /// <summary>
+    /// Gets the pacer delay above which the synthetic video source drops the frame it would send, as a video encoder does on <c>RtpSender.QueuedDuration</c>
+    /// (design section 5.2), or null for a source that sends every frame at the allocated rate.
+    /// </summary>
+    public TimeSpan? DropFramesAbove { get; init; }
+
+    /// <summary>Gets the sender's pacer queue-time limit (<see cref="RtpPacerOptions.MaxQueueTime"/>), or null for the default of 2 s.</summary>
+    public TimeSpan? PacerMaxQueueTime { get; init; }
+
     /// <summary>Gets how congestion feedback reaches the sender.</summary>
     public SimulatedFeedback Feedback { get; init; } = SimulatedFeedback.TransportCc;
-
-    /// <summary>Gets the interval between feedback reports (50-100 ms).</summary>
-    public TimeSpan FeedbackInterval { get; init; } = TimeSpan.FromMilliseconds(100);
-
-    /// <summary>Gets the interval between receiver reports (RTCP RR).</summary>
-    public TimeSpan ReportInterval { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>Gets the windows in which congestion feedback is lost (RR still arrives).</summary>
     public IReadOnlyList<Blackout> FeedbackBlackouts { get; init; } = [];
@@ -112,9 +146,7 @@ public sealed record SimulationOptions
     /// <summary>Gets the circuit breaker's arming.</summary>
     public CircuitBreakerArming Arming { get; init; } = CircuitBreakerArming.FirstMediaPacket;
 
-    /// <summary>Gets a value indicating whether the circuit breaker is wired in.</summary>
+    /// <summary>Gets a value indicating whether the circuit breaker of the sending transport is on.</summary>
     public bool CircuitBreaker { get; init; } = true;
 
-    /// <summary>Gets a value indicating whether the controller's periodic ALR probing is on.</summary>
-    public bool PeriodicAlrProbing { get; init; }
 }

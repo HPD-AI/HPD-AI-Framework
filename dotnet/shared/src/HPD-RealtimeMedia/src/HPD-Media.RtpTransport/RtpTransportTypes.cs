@@ -46,7 +46,14 @@ public enum RtpTransportAlert
     MediaTimeout = 0,
 
     /// <summary>An SRTP master key reached its lifetime; new keys must be exchanged (<see cref="RtpTransport.UpdateKeyingAsync"/>).</summary>
-    KeyExpired = 1
+    KeyExpired = 1,
+
+    /// <summary>
+    /// The RFC 8083 circuit breaker stopped the transport's RTP (design section 4.5): the peer's RTCP stopped, the peer received nothing, or the
+    /// reported loss says the rate is far beyond what a TCP flow would get. Stopping is final for the transport; <see cref="RtpTransport.CircuitBreakerTrip"/>
+    /// says which breaker tripped, and a restart on the same 5-tuple waits at least its triggering interval.
+    /// </summary>
+    CircuitBreaker = 2
 }
 
 /// <summary>
@@ -340,6 +347,15 @@ public readonly record struct RtpTransportStatistics
 
     /// <summary>Gets the RTX packets dropped after authentication: a payload of one byte, an unknown RTX payload type, an RTX stream nothing could associate with an original, or a recovered packet that was a duplicate.</summary>
     public long RtxPacketsDropped { get; init; }
+
+    /// <summary>Gets the padding and probe packets sent (design section 5.3). Always zero on a transport with audio senders only.</summary>
+    public long PaddingPacketsSent { get; init; }
+
+    /// <summary>Gets the bytes of the padding and probe packets sent, as RTP packets before protection.</summary>
+    public long PaddingBytesSent { get; init; }
+
+    /// <summary>Gets the probe clusters whose first packet was sent.</summary>
+    public long ProbeClustersSent { get; init; }
 }
 
 /// <summary>An RTP payload type and what the transport needs to know about it to route and report on it.</summary>

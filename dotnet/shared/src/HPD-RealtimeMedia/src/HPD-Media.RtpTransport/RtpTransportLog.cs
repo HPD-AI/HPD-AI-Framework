@@ -14,7 +14,7 @@ namespace HPD.Media.RtpTransport;
 /// <remarks>
 /// <para>
 /// <b>Event ids.</b> The transport owns the event id range 5800-5899; no other package uses it. 5800-5819 are the
-/// transport's lifecycle, keying, and path; 5820-5829 the demultiplexer; 5830-5849 RTCP; 5850-5869 the egress and pacer.
+/// transport's lifecycle, keying, and path; 5820-5829 the demultiplexer; 5830-5849 RTCP; 5850-5869 the egress and pacer; 5852-5859 and the ids above also cover repair, RTX, and the circuit breaker.
 /// </para>
 /// <para>
 /// <b>Levels.</b> Warning reports a media timeout, an SRTP key that reached its lifetime, and packets the pacer dropped;
@@ -138,6 +138,18 @@ internal static partial class RtpTransportLog
     [LoggerMessage(EventId = 5856, EventName = "RtxSsrcCollision", Level = LogLevel.Debug,
         Message = "RTP transport: a peer used our RTX SSRC {OldSsrc}; the RTX stream moved to {NewSsrc} and the media stream is unchanged (RFC 4588 section 4).")]
     public static partial void RtxSsrcCollision(ILogger logger, uint oldSsrc, uint newSsrc);
+
+    [LoggerMessage(EventId = 5857, EventName = "RtpCircuitBreakerStopped", Level = LogLevel.Warning,
+        Message = "RTP transport: the circuit breaker ({Reason}) stopped RTP (RFC 8083); a restart on the same 5-tuple waits at least {TriggeringInterval}.")]
+    public static partial void BreakerStopped(ILogger logger, HPD.Media.Congestion.CircuitBreakerReason reason, TimeSpan triggeringInterval);
+
+    [LoggerMessage(EventId = 5858, EventName = "RtpCircuitBreakerCut", Level = LogLevel.Warning,
+        Message = "RTP transport: the circuit breaker ({Reason}) cut the send rate to {ReducedBitrate} bit/s and paused the non-audio encodings (RFC 8083 section 4.3).")]
+    public static partial void BreakerCut(ILogger logger, HPD.Media.Congestion.CircuitBreakerReason reason, long reducedBitrate);
+
+    [LoggerMessage(EventId = 5859, EventName = "RtpCircuitBreakerResumed", Level = LogLevel.Debug,
+        Message = "RTP transport: the reduced rate resolved the congestion; the circuit breaker's cut is lifted.")]
+    public static partial void BreakerResumed(ILogger logger);
 
     [LoggerMessage(EventId = 5851, EventName = "RtpPacerDropped", Level = LogLevel.Warning,
         Message = "RTP transport: the pacer's {Priority} queue was full; {Count} packets were dropped.")]

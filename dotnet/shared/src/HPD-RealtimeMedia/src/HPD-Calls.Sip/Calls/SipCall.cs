@@ -62,6 +62,7 @@ public sealed partial class SipCall : RtpCall
     private const int MaxRedirects = 3;
     private static readonly SipReason NormalClearing = new("Q.850", 16, null);
     private static readonly SipReason MediaTimeoutReason = new("Q.850", 102, "media timeout");
+    private static readonly SipReason MediaCongestedReason = new("Q.850", 42, "switching equipment congestion");
     private static readonly SipReason MaxDurationReason = new("Q.850", 16, "max duration");
     private static readonly SipReason NoAnswerReason = new("Q.850", 19, "no answer");
     private static readonly TimeSpan SignalingCloseWait = TimeSpan.FromSeconds(5);
@@ -1125,7 +1126,7 @@ public sealed partial class SipCall : RtpCall
 
     /// <inheritdoc />
     /// <remarks>
-    /// A media timeout ends the call with BYE <c>Reason: Q.850;cause=102</c> and <see cref="CallFailure.MediaTimeout"/>,
+    /// A media timeout ends the call with BYE <c>Reason: Q.850;cause=102</c> and <see cref="CallFailure.MediaTimeout"/>; the circuit breaker's stop ends it with <c>Q.850;cause=42</c> and <see cref="CallFailure.MediaCongested"/>,
     /// unless either side holds the call (then it is suspended, and restarted when the hold ends). An expired SRTP key renews
     /// the SDES keys and re-INVITEs, from outside the session's executor.
     /// </remarks>
@@ -1146,6 +1147,10 @@ public sealed partial class SipCall : RtpCall
                 }
 
                 FailAndClose(CallFailure.MediaTimeout, "No media arrived from the peer within the media timeout.", MediaTimeoutReason);
+                break;
+            case RtpTransportAlert.CircuitBreaker:
+                // The RFC 8083 breaker stopped the transport's RTP, which is final (design section 4.5): a call that stays up on it would carry no media.
+                FailAndClose(CallFailure.MediaCongested, "The circuit breaker stopped the media: the path could not carry what was sent (RFC 8083).", MediaCongestedReason);
                 break;
             case RtpTransportAlert.KeyExpired:
                 // A peer that keeps sending on its expired key would re-raise the alert after every rekey: at most one
@@ -1168,6 +1173,9 @@ public sealed partial class SipCall : RtpCall
                 break;
         }
     }
+
+    /// <summary>Raises a transport alert as the call's transport would, for the tests of how the call ends on each.</summary>
+    internal void RaiseTransportAlertForTesting(RtpTransportAlert alert) => OnTransportAlert(alert);
 
     private async Task RekeyAsync()
     {

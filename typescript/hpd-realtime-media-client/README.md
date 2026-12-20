@@ -33,6 +33,6 @@ hand-written runtime.
 
 - Generator: `0.2.0`
 - IR: `1.0`
-- OpenAPI SHA-256: `sha256:7b2c31a6252d7c750a6f0b546fd7c3acbffa5dc23bff40223027e72b1a2e11df`
-- IR SHA-256: `sha256:f68bec11875eb35bce41820d79baf932e289db4744f71a650d2886fe19d705db`
-- Reasons: `offer_rejected`, `answer_rejected`, `no_common_codec`, `ice_failed`, `dtls_failed`, `renegotiation_rejected`, `invalid_state`, `unknown_call`, `busy`, `invalid_request`, `media_timeout`, `remote_busy`, `no_answer`, `declined`, `not_found`, `unreachable`, `authentication_failed`, `not_acceptable`, `connection_lost`, `media_not_supported`
+- OpenAPI SHA-256: `sha256:800671e224f1afd48eeceb1e710bc97b9029bae3caa64d2ae2951eb4cd7c6b39`
+- IR SHA-256: `sha256:286963177bc70967a93efb40828044a13ac0dde6e438e0ed442b353aa7aec47d`
+- Reasons: `offer_rejected`, `answer_rejected`, `no_common_codec`, `ice_failed`, `dtls_failed`, `renegotiation_rejected`, `invalid_state`, `unknown_call`, `busy`, `invalid_request`, `media_timeout`, `remote_busy`, `no_answer`, `declined`, `not_found`, `unreachable`, `authentication_failed`, `not_acceptable`, `connection_lost`, `media_not_supported`, `media_congested`

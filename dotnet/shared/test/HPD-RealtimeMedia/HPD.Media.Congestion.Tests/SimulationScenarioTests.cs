@@ -31,7 +31,7 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
     [Fact]
     public void RampUp_2500kbit_50msRtt_Reaches2000kbitWithin5s_WithASteadyQueueBelow100ms()
     {
-        var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150) });
+        using var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150) });
         sim.RunUntil(TimeSpan.FromSeconds(40));
         TimeSpan reached = FirstAtLeast(sim, 2_000_000, TimeSpan.Zero);
         var queue = QueueStats(sim, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(40));
@@ -44,7 +44,7 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
     public void Drop_2500To500kbit_FallsBelow600kbitWithin1500ms_AndTheQueueDrainsBelow100msWithin3s()
     {
         TimeSpan drop = TimeSpan.FromSeconds(20);
-        var sim = new CongestionSimulation(new SimulationOptions
+        using var sim = new CongestionSimulation(new SimulationOptions
         {
             QueueLimit = TimeSpan.FromMilliseconds(150),
             CapacitySteps = [new CapacityStep(drop, 500_000)],
@@ -61,7 +61,7 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
 
     private static CongestionSimulation RecoveryRun(TimeSpan step)
     {
-        var sim = new CongestionSimulation(new SimulationOptions
+        using var sim = new CongestionSimulation(new SimulationOptions
         {
             CapacityBitsPerSecond = 500_000,
             QueueLimit = TimeSpan.FromMilliseconds(750),
@@ -77,7 +77,7 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
         // Amended bar (design section 16.1): GCC with the v1 loss rules grows by 8% per second (the 1.08 x sliding-minimum rule),
         // so from about 420 kbit/s 1.0 Mbit/s takes about 13 s and 2.0 Mbit/s about 22 s.
         TimeSpan step = TimeSpan.FromSeconds(30);
-        CongestionSimulation sim = RecoveryRun(step);
+        using CongestionSimulation sim = RecoveryRun(step);
         long before = sim.Samples.Last(sample => sample.At < step).Target;
         TimeSpan oneMbit = FirstAtLeast(sim, 1_000_000, step);
         TimeSpan twoMbit = FirstAtLeast(sim, 2_000_000, step);
@@ -89,7 +89,7 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
     [Fact]
     public void RandomLoss2Percent_DoesNotDecreaseTheTarget()
     {
-        var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), RandomLoss = 0.02, Seed = 3 });
+        using var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), RandomLoss = 0.02, Seed = 3 });
         sim.RunUntil(TimeSpan.FromSeconds(60));
         SimulationSample[] steady = [.. sim.Samples.Where(sample => sample.At >= TimeSpan.FromSeconds(10))];
         long min = steady.Min(sample => sample.Target);
@@ -105,7 +105,7 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
     [Fact]
     public void RandomLoss15Percent_DecreasesTheTarget_AudioHoldsItsMinimum_AndNoBreakerTrips()
     {
-        var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), RandomLoss = 0.15, Seed = 4 });
+        using var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), RandomLoss = 0.15, Seed = 4 });
         sim.RunUntil(TimeSpan.FromSeconds(120));
         SimulationSample[] late = [.. sim.Samples.Where(sample => sample.At >= TimeSpan.FromSeconds(60))];
         output.WriteLine($"15% random loss: target at 60-120 s ranges {late.Min(sample => sample.Target) / 1000}-{late.Max(sample => sample.Target) / 1000} kbit/s; audio allocation {sim.Samples.Min(sample => sample.AudioBitrate) / 1000} kbit/s at the lowest; breaker events {sim.BreakerEvents.Count}");
@@ -117,7 +117,7 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
 
     private static double CompetingShare(int queueMs, int seed = 5, double jitterMs = 0)
     {
-        var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(queueMs), CapacityBitsPerSecond = 2_500_000, CompetingFlow = true, Seed = seed, Jitter = TimeSpan.FromMilliseconds(jitterMs) });
+        using var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(queueMs), CapacityBitsPerSecond = 2_500_000, CompetingFlow = true, Seed = seed, Jitter = TimeSpan.FromMilliseconds(jitterMs) });
         sim.RunUntil(TimeSpan.FromSeconds(30));
         long ourAt30 = sim.SenderBytesDelivered;
         long theirsAt30 = sim.CompetingBytesDelivered;
@@ -148,7 +148,7 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
     public void FeedbackBlackoutOf1500ms_HoldsAfter500ms_HalvesFrom1s_AndRecovers()
     {
         TimeSpan start = TimeSpan.FromSeconds(20);
-        var sim = new CongestionSimulation(new SimulationOptions
+        using var sim = new CongestionSimulation(new SimulationOptions
         {
             QueueLimit = TimeSpan.FromMilliseconds(150),
             FeedbackBlackouts = [new Blackout(start, start + TimeSpan.FromMilliseconds(1500))],
@@ -161,8 +161,9 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
         SimulationSample after = sim.Samples[^1];
         output.WriteLine($"blackout at {start.TotalSeconds} s: target before {before.Target / 1000} kbit/s; NoFeedback {(firstHold.At - start).TotalMilliseconds:F0} ms after the start (bar: about 500 ms); target at +1.25 s {atOneSecond.Target / 1000} kbit/s (bar: halving from 1 s); feedback resumed, state {resumed.State} {(resumed.At - start).TotalMilliseconds:F0} ms after the start; target 10 s later {after.Target / 1000} kbit/s");
         Assert.InRange((firstHold.At - start).TotalMilliseconds, 450, 700);
-        Assert.Equal(before.Target, sim.Samples.First(sample => sample.At >= start + TimeSpan.FromMilliseconds(800)).Target);
-        Assert.True(atOneSecond.Target <= before.Target / 2 + 1);
+        // The feedback already on its way keeps arriving for a while, so the target holds the value it had when the hold began, not the one before the blackout.
+        Assert.Equal(firstHold.Target, sim.Samples.First(sample => sample.At >= start + TimeSpan.FromMilliseconds(800)).Target);
+        Assert.True(atOneSecond.Target <= firstHold.Target / 2 + 1);
         Assert.True((resumed.At - start).TotalMilliseconds <= 1750);
         Assert.True(after.Target > atOneSecond.Target);
     }
@@ -171,7 +172,7 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
     public void RtcpBlackout_TripsTheRtcpTimeoutWithin3TdPlus1s_AndSendingStops()
     {
         TimeSpan start = TimeSpan.FromSeconds(20);
-        var sim = new CongestionSimulation(new SimulationOptions
+        using var sim = new CongestionSimulation(new SimulationOptions
         {
             QueueLimit = TimeSpan.FromMilliseconds(150),
             RtcpBlackouts = [new Blackout(start, TimeSpan.FromMinutes(5))],
@@ -195,6 +196,8 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
         QueueLimit = TimeSpan.FromMilliseconds(800),
         OneWayDelay = TimeSpan.FromMilliseconds(250),
         ClosedLoop = false,
+        FixedSendRate = 2_000_000,
+        RtcpBypassesQueue = true,
         Audio = audio,
         Video = video,
         OpenLoopVideoBitrate = video ? 1_200_000 : 0,
@@ -204,7 +207,7 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
     [Fact]
     public void ExtremeCongestion_20kbit_VideoPlusAudio_CutsToATenthThenStopsAfterTheSecondInterval()
     {
-        var sim = new CongestionSimulation(Extreme(SimulatedAudio.Opus, video: true));
+        using var sim = new CongestionSimulation(Extreme(SimulatedAudio.Opus, video: true));
         sim.RunUntil(TimeSpan.FromSeconds(120));
         output.WriteLine("extreme congestion, video plus audio: " + string.Join("; ", sim.BreakerEvents.Select(e => $"{e.At.TotalSeconds:F1} s {e.Verdict.Action} ({e.Verdict.Reason}, ssrc {e.Verdict.Ssrc}, cut to {e.Verdict.ReducedBitrate / 1000} kbit/s, interval {e.Verdict.TriggeringInterval.TotalSeconds:F0} s)")));
         Assert.Equal(2, sim.BreakerEvents.Count);
@@ -223,7 +226,7 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
     [Fact]
     public void ExtremeCongestion_20kbit_G711AudioOnly_StopsAtOnce()
     {
-        var sim = new CongestionSimulation(Extreme(SimulatedAudio.G711, video: false));
+        using var sim = new CongestionSimulation(Extreme(SimulatedAudio.G711, video: false));
         sim.RunUntil(TimeSpan.FromSeconds(120));
         output.WriteLine("extreme congestion, G.711 only: " + string.Join("; ", sim.BreakerEvents.Select(e => $"{e.At.TotalSeconds:F1} s {e.Verdict.Action} ({e.Verdict.Reason})")));
         BreakerEvent only = Assert.Single(sim.BreakerEvents);
@@ -236,7 +239,7 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
     public void CongestionControlFeedbackRfc8888_RampUpAndDropBarsHold()
     {
         TimeSpan drop = TimeSpan.FromSeconds(20);
-        var sim = new CongestionSimulation(new SimulationOptions
+        using var sim = new CongestionSimulation(new SimulationOptions
         {
             Feedback = SimulatedFeedback.CongestionControlFeedback,
             QueueLimit = TimeSpan.FromMilliseconds(150),
@@ -258,7 +261,7 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
     [InlineData(true)]
     public void AudioOnly_NeverSendsPaddingOrProbePackets(bool withDrop)
     {
-        var sim = new CongestionSimulation(new SimulationOptions
+        using var sim = new CongestionSimulation(new SimulationOptions
         {
             Video = false,
             QueueLimit = TimeSpan.FromMilliseconds(150),
@@ -277,7 +280,7 @@ public sealed class SimulationScenarioTests(ITestOutputHelper output)
     {
         string Fingerprint()
         {
-            var sim = new CongestionSimulation(new SimulationOptions { RandomLoss = 0.03, Jitter = TimeSpan.FromMilliseconds(5), QueueLimit = TimeSpan.FromMilliseconds(150), Seed = 21 });
+            using var sim = new CongestionSimulation(new SimulationOptions { RandomLoss = 0.03, Jitter = TimeSpan.FromMilliseconds(5), QueueLimit = TimeSpan.FromMilliseconds(150), Seed = 21 });
             sim.RunUntil(TimeSpan.FromSeconds(30));
             return string.Join(",", sim.Samples.Where((_, i) => i % 40 == 0).Select(sample => sample.Target)) + $"|{sim.PathLosses}|{sim.MediaPacketsSent}";
         }

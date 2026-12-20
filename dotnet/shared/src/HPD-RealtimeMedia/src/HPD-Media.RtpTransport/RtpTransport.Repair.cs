@@ -99,12 +99,6 @@ public sealed partial class RtpTransport
     }
 
     /// <summary>
-    /// Gets the target rate the retransmission budget is a share of (design section 3.5, decision R14): the pacer's rate for now. The congestion
-    /// controller's target replaces it when the controller is wired.
-    /// </summary>
-    internal long RetransmissionTargetBitrate => options.Pacer.InitialRate;
-
-    /// <summary>
     /// Takes <paramref name="bytes"/> from the retransmission budget: <c>target x 500 ms</c> over a sliding 500 ms window. The lock behind it is a leaf.
     /// </summary>
     /// <param name="bytes">The size of the resend.</param>

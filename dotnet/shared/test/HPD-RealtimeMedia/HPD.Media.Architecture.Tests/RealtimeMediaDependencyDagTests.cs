@@ -53,7 +53,7 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Media.Srtp"] = ["HPD.Media.Diagnostics", "HPD.Media.Transport"],
             // The media-neutral RTP transport: senders, receivers, pacer, RTCP, keying and latching over one datagram path. Negotiated
             // parameters arrive as typed values and keys as packet protector factories, so it references no SDP, WebRTC or audio project.
-            ["HPD.Media.RtpTransport"] = ["HPD.Buffers", "HPD.Media.Diagnostics", "HPD.Media.Rtcp", "HPD.Media.Rtcp.Feedback", "HPD.Media.Rtcp.Twcc", "HPD.Media.Rtp", "HPD.Media.Rtp.Repair", "HPD.Media.Srtp", "HPD.Media.Transport"],
+            ["HPD.Media.RtpTransport"] = ["HPD.Buffers", "HPD.Media.Congestion", "HPD.Media.Diagnostics", "HPD.Media.Rtcp", "HPD.Media.Rtcp.Feedback", "HPD.Media.Rtcp.Twcc", "HPD.Media.Rtp", "HPD.Media.Rtp.Repair", "HPD.Media.Srtp", "HPD.Media.Transport"],
             // The bundled peer connection runs its media on one RTP transport (senders, receivers, NACK, RTCP) and its data channels
             // on the SCTP association.
             ["HPD.Media.WebRTC"] = ["HPD.Media.RtpTransport", "HPD.Media.Sctp", "HPD.Media.Sdp", "HPD.Media.Stun", "HPD.Media.Transport"],

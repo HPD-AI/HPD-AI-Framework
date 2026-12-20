@@ -1,15 +1,16 @@
 #nullable enable
 
 using HPD.Media.Congestion;
-using HPD.Media.Tests.Shared;
+using HPD.Media.RtpTransport;
+using SimTransport = HPD.Media.RtpTransport.RtpTransport;
 
 namespace HPD.Media.Congestion.Simulation;
 
 /// <summary>One sample of the run, taken every 50 ms.</summary>
 /// <param name="At">The time since the start of the run.</param>
-/// <param name="Target">The controller's target in bit/s.</param>
+/// <param name="Target">The sending transport's target in bit/s.</param>
 /// <param name="Pacing">The pacing rate in bit/s.</param>
-/// <param name="State">The controller's state.</param>
+/// <param name="State">The estimate's state.</param>
 /// <param name="Limit">What bounds the target.</param>
 /// <param name="QueueDelay">The bottleneck queue's delay.</param>
 /// <param name="AudioBitrate">The audio rate allocated, in bit/s.</param>
@@ -32,72 +33,71 @@ public readonly record struct SimulationSample(
 public readonly record struct BreakerEvent(TimeSpan At, CircuitBreakerVerdict Verdict);
 
 /// <summary>
-/// A deterministic, fake-time model of the path and the endpoints around the congestion controller (design section 12.2): a bottleneck
-/// with a drop-tail queue, delay and jitter, random and Gilbert-Elliott loss, a competing AIMD flow and capacity steps; a sender with
-/// an audio source and a synthetic 30 fps stream, paced at the controller's rates, with probe clusters and padding; and a receiver that
-/// answers with transport-cc or RFC 8888 feedback and receiver reports. Everything runs on a <see cref="TimeProvider"/> that only the
-/// simulation moves.
+/// The network simulator of design section 12.2, end to end: two real <see cref="RtpTransport"/> instances on a fake clock, joined by a model of the
+/// path (a bottleneck with a drop-tail queue, delay and jitter, random and Gilbert-Elliott loss, a competing AIMD flow, capacity steps, and windows in
+/// which feedback or all RTCP is lost on the way back). The sender, <c>A</c>, has an audio sender and a synthetic 30 fps video-kind stream
+/// (<c>AddSenderForTesting</c>) that follow the transport's allocation, paced at the controller's rates, with probe clusters and padding built by the
+/// transport; the receiver, <c>B</c>, answers with transport-cc or RFC 8888 feedback, NACKs and receiver reports of its own. Everything runs on a
+/// <see cref="TimeProvider"/> that only the simulation moves.
 /// </summary>
 /// <remarks>
-/// This version drives the controller, the allocator and the breaker directly with synthetic feedback. A later package adds real
-/// transports as the endpoints.
+/// <para>
+/// <b>Determinism.</b> The simulation moves fake time to the next moment something is due (a timer of a transport, a datagram arriving, a source
+/// ticking), lets the egress loops of both transports finish what that moment made them do (it waits until they are parked, on whatever pool thread they
+/// run), and only then takes the datagrams they sent. A packet therefore leaves at exactly the fake time its pacer released it at, whatever the speed of the
+/// machine, and a run depends only on the seed.
+/// </para>
+/// <para>
+/// <b>No packets are kept.</b> Datagrams are plain RTP (no SRTP): the transports are the real ones, their keying is not under test here.
+/// </para>
 /// </remarks>
-public sealed class CongestionSimulation
+public sealed class CongestionSimulation : IDisposable
 {
-    private const int AudioSsrc = 1000;
-    private const int VideoSsrc = 2000;
-    private const int PacketOverhead = 22;
-    private const int MaxPacket = 1200;
-    private const long RemoteClockOffsetTicks = 70_000_000;
+    /// <summary>The SSRC of the audio sender.</summary>
+    public const uint AudioSsrc = 0xA0A0A001;
+
+    /// <summary>The SSRC of the synthetic video-kind sender.</summary>
+    public const uint VideoSsrc = 0xA0A0A002;
+
+    private const byte AudioPayloadType = 111;
+    private const byte G711PayloadType = 0;
+    private const byte VideoPayloadType = 96;
+    private const byte VideoRtxPayloadType = 97;
+    private const int VideoClockRate = 90_000;
 
     private readonly SimulationOptions options;
-    private readonly ManualTimeProvider clock = new(new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero), timersFire: false);
+    private readonly SimulationClock clock = new(new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero));
     private readonly PriorityQueue<Action, (long Time, long Order)> events = new();
     private readonly Random random;
     private readonly List<SimulationSample> samples = [];
     private readonly List<BreakerEvent> breakerEvents = [];
     private readonly Link link;
-    private readonly Dictionary<long, Sent> sent = [];
-    private readonly Dictionary<long, long> arrivals = [];
-    private readonly Queue<Packet> pacerQueue = new();
     private readonly CompetingFlow? competing;
-    private readonly AllocationHandle audioHandle;
-    private readonly AllocationHandle videoHandle;
-    private readonly bool hasAudio;
-    private readonly bool hasVideo;
+    private readonly SimulationPath pathA = new();
+    private readonly SimulationPath pathB = new();
+    private readonly SimTransport sender;
+    private readonly SimTransport receiver;
+    private readonly RtpSender? audioSender;
+    private readonly RtpSender? videoSender;
+    private readonly AllocationObserver audioObserver = new();
+    private readonly AllocationObserver videoObserver = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<RtpTransportAlert> alerts = new();
+    private readonly List<(TimeSpan At, byte[] Datagram)> sentDatagrams = [];
+    private readonly long audioMaxBitrate;
+    private readonly long start;
 
     private long order;
-    private long nextTransportSequence = 1;
-    private ushort audioSequence;
-    private ushort videoSequence;
-    private long nextAllowedUs;
-    private long pumpAtUs = long.MaxValue;
-    private long audioBitrate;
-    private long videoBitrate;
-    private long lastLimitsMin = -1;
-    private long lastLimitsMax = -1;
-    private long lastLimitsPadding = -1;
-    private long highestReceived = -1;
-    private long nextReportSequence = 1;
-    private long lastForwardDelayUs;
     private long forwardOrderUs;
     private long reverseOrderUs;
     private bool gilbertBad;
-    private long rateCap = long.MaxValue;
-    private bool videoPausedByBreaker;
-    private long videoStart;
-    private long audioReceivedHighest = -1;
-    private long videoReceivedHighest = -1;
-    private long audioExpectedAtReport;
-    private long videoExpectedAtReport;
-    private long audioReceivedAtReport;
-    private long videoReceivedAtReport;
-    private ushort audioFirstReceived;
-    private ushort videoFirstReceived;
-    private bool audioSeen;
-    private bool videoSeen;
-    private long audioReceivedCount;
-    private long videoReceivedCount;
+    private long videoFrameIndex;
+    private uint audioTimestamp;
+    private uint videoTimestamp;
+    private CircuitBreakerState lastBreakerState;
+    private long deliveredBytes;
+    private long mediaPathLosses;
+    private long mediaQueueDrops;
+    private bool disposed;
 
     /// <summary>Creates the simulation. Nothing runs until <see cref="RunUntil"/>.</summary>
     /// <param name="options">The scenario.</param>
@@ -105,144 +105,204 @@ public sealed class CongestionSimulation
     {
         this.options = options;
         random = new Random(options.Seed);
-        clock.Advance(TimeSpan.FromSeconds(1));
-        link = new Link(options.CapacityBitsPerSecond, options.CapacitySteps, options.QueueLimit);
-        hasAudio = options.Audio != SimulatedAudio.None;
-        hasVideo = options.Video;
+        clock.MoveTo(TimeSpan.FromSeconds(1).Ticks);
+        start = Now;
+        link = new Link(options.CapacityBitsPerSecond, options.CapacitySteps, options.QueueLimit) { Origin = start };
 
-        Controller = new CongestionController(new CongestionControllerOptions
+        var transportRandom = new Random(unchecked((options.Seed * 7919) + 13));
+        var receiverRandom = new Random(unchecked((options.Seed * 104729) + 29));
+        sender = SimTransport.Create(new RtpTransportOptions
         {
+            Path = pathA,
+            ReadPath = false,
+            Keying = RtpKeying.None,
             TimeProvider = clock,
-            Matching = options.Feedback == SimulatedFeedback.TransportCc ? CongestionPacketMatching.TransportSequence : CongestionPacketMatching.SsrcAndRtpSequence,
-            PeriodicAlrProbing = options.PeriodicAlrProbing,
+            CanonicalName = "simulation-sender",
+            RandomSource = () => transportRandom.NextDouble(),
+            Alert = alert => alerts.Enqueue(alert),
+            Pacer = options.PacerMaxQueueTime is { } limit ? new RtpPacerOptions { MaxQueueTime = limit } : new RtpPacerOptions(),
+            Congestion = new RtpCongestionOptions
+            {
+                FixedRate = options.FixedSendRate,
+                CircuitBreaker = new RtpCircuitBreakerOptions { Arming = options.Arming, DisabledForTesting = !options.CircuitBreaker }
+            }
         });
-        Allocator = new BitrateAllocator();
-        Breaker = new RtcpCircuitBreaker(new RtcpCircuitBreakerOptions { TimeProvider = clock, Arming = options.Arming });
+        receiver = SimTransport.Create(new RtpTransportOptions
+        {
+            Path = pathB,
+            ReadPath = false,
+            Keying = RtpKeying.None,
+            TimeProvider = clock,
+            CanonicalName = "simulation-receiver",
+            RandomSource = () => receiverRandom.NextDouble(),
+            Congestion = new RtpCongestionOptions { CircuitBreaker = new RtpCircuitBreakerOptions { DisabledForTesting = true } }
+        });
 
+        RtpRtcpFeedback mechanism = options.Feedback == SimulatedFeedback.TransportCc ? RtpRtcpFeedback.TransportCc : RtpRtcpFeedback.CongestionControlFeedback;
+        RtpRtcpFeedback[] Feedback(RtpRtcpFeedback token)
+        {
+            if (options.Feedback == SimulatedFeedback.None)
+            {
+                return [];
+            }
+
+            return options.Repair ? [RtpRtcpFeedback.Nack, token] : [token];
+        }
+
+        RtpCodecParameters audioCodec = options.Audio == SimulatedAudio.G711
+            ? new RtpCodecParameters { PayloadType = G711PayloadType, MimeType = "audio/PCMU", ClockRate = 8000, Channels = 1, RtcpFeedback = Feedback(mechanism) }
+            : new RtpCodecParameters { PayloadType = AudioPayloadType, MimeType = "audio/opus", ClockRate = 48000, Channels = 2, SdpFmtpLine = "minptime=10;useinbandfec=1", RtcpFeedback = Feedback(mechanism) };
+        var videoCodec = new RtpCodecParameters { PayloadType = VideoPayloadType, MimeType = "video/VP8", ClockRate = VideoClockRate, RtcpFeedback = Feedback(mechanism) };
+        var rtxCodec = new RtpCodecParameters { PayloadType = VideoRtxPayloadType, MimeType = "video/rtx", ClockRate = VideoClockRate, SdpFmtpLine = $"apt={VideoPayloadType}" };
+        List<RtpHeaderExtension> extensions = [new RtpHeaderExtension { Id = 4, Uri = RtpHeaderExtension.MidUri }];
+        if (options.Feedback == SimulatedFeedback.TransportCc)
+        {
+            extensions.Add(new RtpHeaderExtension { Id = 3, Uri = RtpHeaderExtension.TransportSequenceNumberUri });
+        }
+
+        bool hasAudio = options.Audio != SimulatedAudio.None;
+        List<RtpSenderParameters> senderParameters = [];
+        List<RtpReceiverParameters> receiverParameters = [];
+        RtpReceiver? audioReceiver = null;
+        RtpReceiver? videoReceiver = null;
+        audioMaxBitrate = options.Audio == SimulatedAudio.G711 ? 64_000 : 32_000;
         if (hasAudio)
         {
             long min = options.Audio == SimulatedAudio.G711 ? 64_000 : 6_000;
-            long max = options.Audio == SimulatedAudio.G711 ? 64_000 : 32_000;
-            audioHandle = Allocator.Register(new AllocationConfig
+            audioSender = sender.AddSender(new RtpSenderInit
             {
-                Kind = AllocationKind.Audio,
-                Priority = AllocationPriority.High,
-                EnforceMinimum = true,
-                PriorityBitrate = min,
-                Elastic = false,
-                Encodings = new[] { new EncodingRange(min, max) },
+                Kind = RtpMediaKind.Audio,
+                Ssrc = AudioSsrc,
+                Encodings = [new RtpEncodingParameters { MaxBitrate = (int)audioMaxBitrate, Priority = RtpPriority.High }],
+                Allocation = new RtpAllocationParameters { MinBitrate = min, PriorityBitrate = min, EnforceMinimum = true, Elastic = false }
             });
-            audioBitrate = max;
+            audioSender.SetNextSequenceNumberForTesting(1000);
+            audioSender.SetObserver(audioObserver);
+            senderParameters.Add(new RtpSenderParameters { Sender = audioSender, Codec = audioCodec, Mid = "0" });
+            audioReceiver = receiver.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
+            receiverParameters.Add(new RtpReceiverParameters { Receiver = audioReceiver, Codecs = [audioCodec], Mid = "0", RemoteSources = [new RtpRemoteSource(AudioSsrc)] });
         }
 
-        if (hasVideo && options.OpenLoopVideoBitrate == 0)
+        if (options.Video)
         {
-            videoHandle = Allocator.Register(new AllocationConfig
+            videoSender = sender.AddSenderForTesting(new RtpSenderInit
             {
-                Kind = AllocationKind.Video,
-                Priority = AllocationPriority.Low,
-                EnforceMinimum = false,
-                PriorityBitrate = options.VideoMinBitrate,
-                Elastic = true,
-                Encodings = new[] { new EncodingRange(options.VideoMinBitrate, options.VideoMaxBitrate) },
+                Kind = RtpMediaKind.Video,
+                Ssrc = VideoSsrc,
+                Encodings = [new RtpEncodingParameters { MaxBitrate = (int)options.VideoMaxBitrate, Priority = RtpPriority.Low }],
+                Allocation = new RtpAllocationParameters { MinBitrate = options.VideoMinBitrate, PriorityBitrate = options.VideoMinBitrate, EnforceMinimum = false, Elastic = true }
             });
+            videoSender.SetObserver(videoObserver);
+            senderParameters.Add(new RtpSenderParameters { Sender = videoSender, Codec = videoCodec, Mid = "1", Rtx = options.Repair ? new RtpRtxParameters(VideoRtxPayloadType) : null });
+            videoReceiver = receiver.AddReceiverForTesting(new RtpReceiverInit { Kind = RtpMediaKind.Video });
         }
 
-        if (options.OpenLoopVideoBitrate > 0)
+        // The sender has a receiver of its own so that it reads the receiver's reports, as an endpoint does.
+        RtpReceiver senderReceiver = sender.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
+        sender.Apply(new RtpTransportParameters
         {
-            videoBitrate = options.OpenLoopVideoBitrate;
+            HeaderExtensions = extensions,
+            Senders = senderParameters,
+            Receivers = [new RtpReceiverParameters { Receiver = senderReceiver, Codecs = [audioCodec], Mid = "2" }]
+        });
+
+        if (videoReceiver is not null && videoSender is not null)
+        {
+            uint rtxSsrc = videoSender.GetParameters().Encodings[0].RtxSsrc ?? 0;
+            receiverParameters.Add(new RtpReceiverParameters { Receiver = videoReceiver, Codecs = [videoCodec, rtxCodec], Mid = "1", RemoteSources = [new RtpRemoteSource(VideoSsrc, rtxSsrc)] });
         }
 
-        Breaker.SetMinimumSendRate(Allocator.Limits.MinAllocatableBitrate);
-        PublishLimits();
+        receiver.Apply(new RtpTransportParameters { HeaderExtensions = extensions, Receivers = receiverParameters });
 
         if (options.CompetingFlow)
         {
             competing = new CompetingFlow(this);
         }
 
-        videoStart = Now;
-        link.Origin = videoStart;
-        if (!options.ClosedLoop)
+        long begin = Now;
+        if (audioSender is not null)
         {
-            audioBitrate = options.Audio == SimulatedAudio.G711 ? 64_000 : 32_000;
-            videoBitrate = options.OpenLoopVideoBitrate > 0 ? options.OpenLoopVideoBitrate : options.VideoMaxBitrate;
+            Schedule(begin, AudioTick);
         }
 
-        long start = Now;
-        Schedule(start, ProcessTick);
-        if (hasAudio)
+        if (videoSender is not null)
         {
-            Schedule(start, AudioTick);
+            Schedule(begin, VideoTick);
         }
 
-        if (hasVideo)
-        {
-            Schedule(start, VideoTick);
-        }
-
-        Schedule(start + (long)options.FeedbackInterval.TotalMilliseconds * 1000, FeedbackTick);
-        Schedule(start + (long)options.ReportInterval.TotalMilliseconds * 1000, ReportTick);
-        Schedule(start, SampleTick);
-        Schedule(start, PaddingTick);
+        Schedule(begin, SampleTick);
         competing?.Start();
     }
 
     /// <summary>Gets the clock the simulation moves.</summary>
     public TimeProvider TimeProvider => clock;
 
-    /// <summary>Gets the controller under test.</summary>
-    public CongestionController Controller { get; }
+    /// <summary>Gets the sending transport.</summary>
+    public SimTransport Sender => sender;
 
-    /// <summary>Gets the allocator under test.</summary>
-    public BitrateAllocator Allocator { get; }
+    /// <summary>Gets the receiving transport.</summary>
+    public SimTransport Receiver => receiver;
 
-    /// <summary>Gets the circuit breaker under test.</summary>
-    public RtcpCircuitBreaker Breaker { get; }
+    /// <summary>Gets the sending transport's audio sender, or null.</summary>
+    public RtpSender? AudioSender => audioSender;
+
+    /// <summary>Gets the sending transport's synthetic video-kind sender, or null.</summary>
+    public RtpSender? VideoSender => videoSender;
+
+    /// <summary>Gets the congestion controller of the sending transport.</summary>
+    public CongestionController Controller => sender.Controller!;
+
+    /// <summary>Gets the bitrate allocator of the sending transport.</summary>
+    public BitrateAllocator Allocator => sender.Allocator;
+
+    /// <summary>Gets the circuit breaker of the sending transport, or null when it is off.</summary>
+    public RtcpCircuitBreaker? Breaker => sender.Breaker;
+
+    /// <summary>Gets the round trip time of the sending transport's own measurement (SR and RR), or zero when none was made.</summary>
+    public TimeSpan MeasuredRoundTrip => sender.MeasuredRoundTrip;
+
+    /// <summary>Gets the alerts the sending transport raised, in order (they are raised on a pool thread, so a test waits for the one it expects).</summary>
+    public IReadOnlyList<RtpTransportAlert> Alerts => [.. alerts];
+
+    /// <summary>Gets every datagram the sender sent with the time it was sent, when <see cref="SimulationOptions.CaptureSent"/> is set.</summary>
+    public IReadOnlyList<(TimeSpan At, byte[] Datagram)> SentDatagrams => sentDatagrams;
 
     /// <summary>Gets the samples taken so far.</summary>
     public IReadOnlyList<SimulationSample> Samples => samples;
 
-    /// <summary>Gets the circuit breaker's verdicts other than <see cref="CircuitBreakerAction.None"/>.</summary>
+    /// <summary>Gets the circuit breaker's actions other than <see cref="CircuitBreakerAction.None"/>, as the sending transport took them.</summary>
     public IReadOnlyList<BreakerEvent> BreakerEvents => breakerEvents;
 
-    /// <summary>Gets a value indicating whether the breaker stopped the sender.</summary>
-    public bool Stopped { get; private set; }
+    /// <summary>Gets a value indicating whether the breaker stopped the sending transport's RTP.</summary>
+    public bool Stopped => sender.RtpStopped;
 
-    /// <summary>Gets the media packets of the sender delivered by the bottleneck, in bytes (the audio and the video, not padding).</summary>
-    public long MediaBytesDelivered { get; private set; }
-
-    /// <summary>Gets every byte of the sender delivered by the bottleneck, padding and probes included.</summary>
-    public long SenderBytesDelivered { get; private set; }
+    /// <summary>Gets the bytes of the sender delivered by the bottleneck: RTP of every kind, padding and probes included.</summary>
+    public long SenderBytesDelivered => deliveredBytes;
 
     /// <summary>Gets the bytes of the competing flow delivered.</summary>
     public long CompetingBytesDelivered => competing?.DeliveredBytes ?? 0;
 
-    /// <summary>Gets the padding packets sent, probe packets excluded.</summary>
-    public long PaddingPacketsSent { get; private set; }
+    /// <summary>Gets the padding packets the sender transport built, probe packets excluded.</summary>
+    public long PaddingPacketsSent => sender.Statistics.PaddingPacketsSent - sender.ProbePacketsSent;
 
-    /// <summary>Gets the probe packets sent.</summary>
-    public long ProbePacketsSent { get; private set; }
+    /// <summary>Gets the probe packets the sender transport built.</summary>
+    public long ProbePacketsSent => sender.ProbePacketsSent;
 
-    /// <summary>Gets the media packets lost in the path after the queue (random and burst loss).</summary>
-    public long PathLosses { get; private set; }
+    /// <summary>Gets the RTP packets lost in the path after the queue (random and burst loss).</summary>
+    public long PathLosses => mediaPathLosses;
 
-    /// <summary>Gets the media packets the bottleneck queue dropped.</summary>
-    public long QueueDrops { get; private set; }
+    /// <summary>Gets the RTP packets the bottleneck queue dropped.</summary>
+    public long QueueDrops => mediaQueueDrops;
 
-    /// <summary>Gets the media packets sent.</summary>
-    public long MediaPacketsSent { get; private set; }
+    /// <summary>Gets the media packets the sender transport sent: audio and video, repairs, padding and probes excluded.</summary>
+    public long MediaPacketsSent => sender.Statistics.SentRtpPackets;
 
     /// <summary>Gets the time since the start of the run.</summary>
-    public TimeSpan Elapsed => TimeSpan.FromTicks((Now - videoStart) * 10);
+    public TimeSpan Elapsed => TimeSpan.FromTicks((Now - start) * 10);
 
     internal long Now => clock.GetTimestamp() / 10;
 
-    internal long NowTicks => clock.GetTimestamp();
-
     internal SimulationOptions Options => options;
-
-    internal Random Random => random;
 
     internal Link Bottleneck => link;
 
@@ -252,311 +312,276 @@ public sealed class CongestionSimulation
     /// <param name="until">The time since the start.</param>
     public void RunUntil(TimeSpan until)
     {
-        long end = videoStart + until.Ticks / 10;
-        while (events.TryPeek(out _, out (long Time, long Order) next) && next.Time <= end)
+        long endTicks = (start * 10) + until.Ticks;
+        while (true)
         {
-            events.TryDequeue(out Action? action, out (long Time, long Order) when);
-            long delta = when.Time - Now;
-            if (delta > 0)
+            long nextEvent = events.TryPeek(out _, out (long Time, long Order) head) ? head.Time * 10 : long.MaxValue;
+            long nextTimer = clock.NextDue ?? long.MaxValue;
+            long next = Math.Min(nextEvent, nextTimer);
+            if (next > endTicks)
             {
-                clock.Advance(TimeSpan.FromTicks(delta * 10));
+                break;
             }
 
-            action!();
+            clock.MoveTo(next);
+
+            // One callback at a time, and the egress loops parked after each: what a transport does at one fake instant then does not depend on
+            // whether its pool thread ran before or after the next thing the simulation does (a rate change, a packet queued).
+            while (clock.FireOneDue())
+            {
+                Step();
+            }
+
+            while (events.TryPeek(out _, out (long Time, long Order) due) && due.Time * 10 <= clock.GetTimestamp())
+            {
+                events.TryDequeue(out Action? action, out _);
+                action!();
+                Step();
+            }
         }
 
-        long remaining = end - Now;
-        if (remaining > 0)
+        clock.MoveTo(endTicks);
+        Step();
+    }
+
+    private void Step()
+    {
+        Settle();
+        Collect();
+        PollBreaker();
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (disposed)
         {
-            clock.Advance(TimeSpan.FromTicks(remaining * 10));
+            return;
         }
+
+        disposed = true;
+        sender.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        receiver.DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
 
     internal void Schedule(long timeUs, Action action) => events.Enqueue(action, (timeUs, order++));
 
-    // ---- sender ----------------------------------------------------------------------------------------------------------
+    // ---- time --------------------------------------------------------------------------------------------------------------
 
-    private void ProcessTick()
+    /// <summary>Waits until both egress loops are parked: nothing either transport has queued could be sent at this fake time.</summary>
+    private void Settle()
     {
-        CongestionUpdate update = Controller.Process(NowTicks);
-        long target = update.TargetBitrate;
-        if (rateCap != long.MaxValue)
+        var spin = new SpinWait();
+        long started = Environment.TickCount64;
+        while (!(sender.EgressIdle && receiver.EgressIdle))
         {
-            target = Math.Min(target, rateCap);
-        }
-
-        if (options.ClosedLoop)
-        {
-            if (Allocator.SenderCount > 0)
+            spin.SpinOnce(sleep1Threshold: -1);
+            if (Environment.TickCount64 - started > 20_000)
             {
-                int count = Allocator.EncodingCount;
-                Span<EncodingAllocation> result = count <= 8 ? stackalloc EncodingAllocation[8] : new EncodingAllocation[count];
-                Allocator.Allocate(target, result);
-                for (int i = 0; i < count; i++)
-                {
-                    if (hasAudio && result[i].Handle == audioHandle)
-                    {
-                        audioBitrate = result[i].Bitrate;
-                    }
-                    else if (hasVideo && options.OpenLoopVideoBitrate == 0 && result[i].Handle == videoHandle)
-                    {
-                        videoBitrate = result[i].Bitrate;
-                    }
-                }
+                throw new TimeoutException("An egress loop did not park.");
             }
         }
-
-        PublishLimits();
-        for (int i = 0; i < update.ProbeClusterCount; i++)
-        {
-            StartCluster(update.GetProbeCluster(i));
-        }
-
-        pacingRate = Math.Max(update.PacingBitrate, 1000);
-        paddingRate = update.PaddingBitrate;
-        if (options.CircuitBreaker)
-        {
-            CircuitBreakerVerdict verdict = Breaker.Process(NowTicks);
-            HandleVerdict(verdict);
-        }
-
-        Schedule(Now + 25_000, ProcessTick);
     }
 
-    private long probeFreeAt;
-    private long pacingRate = 300_000;
-    private long paddingRate;
-
-    private void PublishLimits()
+    private void Collect()
     {
-        AllocationLimits limits = Allocator.Limits;
-        if (limits.MinAllocatableBitrate == lastLimitsMin && limits.MaxAllocatableBitrate == lastLimitsMax && limits.MaxPaddingBitrate == lastLimitsPadding)
+        foreach (byte[] datagram in pathA.Drain())
+        {
+            if (options.CaptureSent)
+            {
+                sentDatagrams.Add((Elapsed, datagram));
+            }
+
+            Forward(datagram);
+        }
+
+        foreach (byte[] datagram in pathB.Drain())
+        {
+            Reverse(datagram);
+        }
+    }
+
+    private void PollBreaker()
+    {
+        if (sender.Breaker is not { } breaker)
         {
             return;
         }
 
-        lastLimitsMin = limits.MinAllocatableBitrate;
-        lastLimitsMax = limits.MaxAllocatableBitrate;
-        lastLimitsPadding = limits.MaxPaddingBitrate;
-        Controller.OnAllocationLimits(limits);
-        Breaker.SetMinimumSendRate(limits.MinAllocatableBitrate);
-    }
-
-    private void HandleVerdict(CircuitBreakerVerdict verdict)
-    {
-        if (verdict.Action == CircuitBreakerAction.None)
+        // The state moves normal -> reduced (a cut), reduced -> normal (the cut was lifted) and to stopped (RTP ended); each move is one event.
+        CircuitBreakerState state = breaker.State;
+        if (state == lastBreakerState)
         {
             return;
         }
 
-        breakerEvents.Add(new BreakerEvent(Elapsed, verdict));
-        switch (verdict.Action)
+        RtpCircuitBreakerTrip? trip = sender.CircuitBreakerTrip;
+        if (state == CircuitBreakerState.Normal)
         {
-            case CircuitBreakerAction.Stop:
-                Stopped = true;
-                pacerQueue.Clear();
-                break;
-            case CircuitBreakerAction.ReduceRate:
-                rateCap = verdict.ReducedBitrate;
-                videoPausedByBreaker = true;
-                break;
-            case CircuitBreakerAction.Resume:
-                rateCap = long.MaxValue;
-                videoPausedByBreaker = false;
-                break;
+            breakerEvents.Add(new BreakerEvent(Elapsed, new CircuitBreakerVerdict { Action = CircuitBreakerAction.Resume }));
         }
+        else if (trip is { } taken)
+        {
+            breakerEvents.Add(new BreakerEvent(Elapsed, new CircuitBreakerVerdict
+            {
+                Action = taken.Action,
+                Reason = taken.Reason,
+                TriggeringInterval = taken.TriggeringInterval,
+                ReducedBitrate = taken.ReducedBitrate
+            }));
+        }
+
+        lastBreakerState = state;
+    }
+
+    // ---- sources -----------------------------------------------------------------------------------------------------------
+
+    private long AudioRate()
+    {
+        if (!options.ClosedLoop || audioSender?.Allocation is not { } allocation)
+        {
+            return audioMaxBitrate;
+        }
+
+        return allocation.Paused ? 0 : allocation.Bitrate;
+    }
+
+    private long VideoRate()
+    {
+        if (options.OpenLoopVideoBitrate > 0)
+        {
+            return options.OpenLoopVideoBitrate;
+        }
+
+        if (!options.ClosedLoop)
+        {
+            return options.VideoMaxBitrate;
+        }
+
+        return videoSender?.Allocation is { } allocation ? (allocation.Paused ? 0 : allocation.Bitrate) : options.VideoMinBitrate;
     }
 
     private void AudioTick()
     {
-        if (!Stopped && audioBitrate > 0)
+        long rate = AudioRate();
+        if (!Stopped && rate > 0)
         {
-            int wire = (int)(audioBitrate / 50 / 8);
-            wire = Math.Max(wire, 10) + PacketOverhead;
-            Enqueue(new Packet { Size = wire, Ssrc = AudioSsrc, Class = CongestionPacketClass.Audio, StartsFrame = true });
+            int clockRate = options.Audio == SimulatedAudio.G711 ? 8000 : 48000;
+            int payload = options.Audio == SimulatedAudio.G711 ? 160 : (int)Math.Max(10, rate / 400);
+            audioTimestamp += (uint)(clockRate / 50);
+            try
+            {
+                audioSender!.SendAsync(new RtpOutgoingPayload { Payload = new byte[payload], Timestamp = audioTimestamp, Priority = RtpPacketPriority.Audio }).AsTask().GetAwaiter().GetResult();
+            }
+            catch (ObjectDisposedException)
+            {
+                // A test removed the sender: the source has nothing to send on.
+            }
         }
 
         Schedule(Now + 20_000, AudioTick);
     }
 
-    private long videoFrameIndex;
-
     private void VideoTick()
     {
-        if (!Stopped && videoBitrate > 0 && !videoPausedByBreaker)
+        long rate = VideoRate();
+        if (!Stopped && rate > 0 && !(options.DropFramesAbove is { } limit && videoSender!.QueuedDuration > limit))
         {
-            int frameBytes = (int)(videoBitrate / 8 / 30);
-            int packets = Math.Max(1, (frameBytes + MaxPacket - 1) / MaxPacket);
-            int each = Math.Max(frameBytes / packets, PacketOverhead + 1);
-            for (int i = 0; i < packets; i++)
+            int frameBytes = (int)(rate / 8 / 30);
+            int maxPayload = videoSender!.MaxPayloadSize;
+            int packets = Math.Max(1, (frameBytes + maxPayload - 1) / maxPayload);
+            int each = Math.Max(frameBytes / packets, 1);
+            videoTimestamp += VideoClockRate / 30;
+            try
             {
-                Enqueue(new Packet { Size = each, Ssrc = VideoSsrc, Class = CongestionPacketClass.Video, StartsFrame = i == 0 });
+                for (int i = 0; i < packets; i++)
+                {
+                    videoSender.SendAsync(new RtpOutgoingPayload
+                    {
+                        Payload = new byte[each],
+                        Timestamp = videoTimestamp,
+                        Marker = i == packets - 1,
+                        Priority = RtpPacketPriority.Video
+                    }).AsTask().GetAwaiter().GetResult();
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                // A test removed the sender: the source has nothing to send on.
             }
         }
 
         videoFrameIndex++;
-        Schedule(videoStart + videoFrameIndex * 1_000_000 / 30, VideoTick);
+        Schedule(start + (videoFrameIndex * 1_000_000 / 30), VideoTick);
     }
 
-    private void Enqueue(Packet packet)
+    // ---- the path ----------------------------------------------------------------------------------------------------------
+
+    private static bool IsRtcp(byte[] datagram) => datagram.Length >= 2 && datagram[1] is >= 192 and <= 223;
+
+    private void Forward(byte[] datagram)
     {
-        if (packet.Class == CongestionPacketClass.Audio || options.OpenLoopVideoBitrate > 0 && packet.Ssrc == VideoSsrc)
-        {
-            // Audio is released at once and its bytes count against the budget; the open-loop source bypasses the pacer.
-            long step = packet.Size * 8_000_000L / pacingRate;
-            nextAllowedUs = Math.Max(nextAllowedUs, Now - 5_000) + step;
-            Transmit(packet);
-            return;
-        }
-
-        pacerQueue.Enqueue(packet);
-        Pump();
-    }
-
-    private void Pump()
-    {
-        if (Stopped)
-        {
-            return;
-        }
-
-        if (Now < probeFreeAt)
-        {
-            // While a probe cluster runs the pacer sends only the cluster: media waits behind it.
-            if (pacerQueue.Count > 0 && pumpAtUs != probeFreeAt)
-            {
-                pumpAtUs = probeFreeAt;
-                long resume = probeFreeAt;
-                Schedule(resume, () =>
-                {
-                    if (pumpAtUs == resume)
-                    {
-                        pumpAtUs = long.MaxValue;
-                    }
-
-                    Pump();
-                });
-            }
-
-            return;
-        }
-
-        while (pacerQueue.Count > 0 && Now >= nextAllowedUs)
-        {
-            Packet packet = pacerQueue.Dequeue();
-            nextAllowedUs = Math.Max(nextAllowedUs, Now - 5_000) + packet.Size * 8_000_000L / pacingRate;
-            Transmit(packet);
-        }
-
-        if (pacerQueue.Count > 0 && pumpAtUs != nextAllowedUs)
-        {
-            pumpAtUs = nextAllowedUs;
-            long at = nextAllowedUs;
-            Schedule(at, () =>
-            {
-                if (pumpAtUs == at)
-                {
-                    pumpAtUs = long.MaxValue;
-                }
-
-                Pump();
-            });
-        }
-    }
-
-    private void PaddingTick()
-    {
-        if (!Stopped && paddingRate > 0 && pacerQueue.Count == 0)
-        {
-            int bytes = (int)(paddingRate * 5 / 8000);
-            while (bytes >= 100)
-            {
-                int size = Math.Min(bytes, MaxPacket);
-                bytes -= size;
-                PaddingPacketsSent++;
-                Transmit(new Packet { Size = size, Ssrc = VideoSsrc, Class = CongestionPacketClass.Padding, StartsFrame = false });
-            }
-        }
-
-        Schedule(Now + 5_000, PaddingTick);
-    }
-
-    private void StartCluster(ProbeClusterConfig cluster)
-    {
-        int packets = Math.Max(cluster.MinPacketCount, (cluster.MinBytes + MaxPacket - 1) / MaxPacket);
-        long interval = MaxPacket * 8_000_000L / cluster.TargetBitrate;
-
-        // The pacer sends one cluster after the other.
-        long at = Math.Max(Now, probeFreeAt);
-        probeFreeAt = at + packets * interval + 2_000;
-        for (int i = 0; i < packets; i++)
-        {
-            long time = at + i * interval;
-            Schedule(time, () =>
-            {
-                if (Stopped)
-                {
-                    return;
-                }
-
-                ProbePacketsSent++;
-                Transmit(new Packet { Size = MaxPacket, Ssrc = VideoSsrc, Class = CongestionPacketClass.Padding, StartsFrame = false, ProbeClusterId = cluster.Id });
-            });
-        }
-    }
-
-    private void Transmit(Packet packet)
-    {
-        if (Stopped)
-        {
-            return;
-        }
-
-        long sequence = nextTransportSequence++;
-        ushort rtpSequence = packet.Ssrc == AudioSsrc ? audioSequence++ : videoSequence++;
         long now = Now;
-        Controller.OnPacketSent(new SentPacketInfo
+        long departure = now;
+        if (!(options.RtcpBypassesQueue && IsRtcp(datagram)) && !link.TryEnqueue(now, datagram.Length, out departure))
         {
-            TransportSequence = sequence,
-            Ssrc = (uint)packet.Ssrc,
-            RtpSequence = rtpSequence,
-            SendTicks = NowTicks,
-            SizeBytes = packet.Size,
-            Class = packet.Class,
-            ProbeClusterId = packet.ProbeClusterId,
-        });
-        if (options.CircuitBreaker)
-        {
-            Breaker.OnPacketSent(NowTicks, (uint)packet.Ssrc, packet.Size, packet.StartsFrame);
-        }
-
-        sent[sequence] = new Sent((uint)packet.Ssrc, rtpSequence, packet.Size, now, packet.Class);
-        if (packet.Class != CongestionPacketClass.Padding)
-        {
-            MediaPacketsSent++;
-        }
-
-        if (!link.TryEnqueue(now, packet.Size, out long departure))
-        {
-            if (packet.Class != CongestionPacketClass.Padding)
+            if (!IsRtcp(datagram))
             {
-                QueueDrops++;
+                mediaQueueDrops++;
             }
 
             return;
         }
 
-        if (LossDecision())
+        if (!IsRtcp(datagram) && LossDecision())
         {
-            PathLosses++;
+            mediaPathLosses++;
             return;
         }
 
-        long deliver = departure + OneWayDelayUs + (options.Jitter > TimeSpan.Zero ? (long)(random.NextDouble() * options.Jitter.TotalMilliseconds * 1000) : 0);
+        long deliver = departure + OneWayDelayUs + Jitter();
         deliver = Math.Max(deliver, forwardOrderUs);
         forwardOrderUs = deliver;
-        int size = packet.Size;
-        Schedule(deliver, () => OnForwardArrival(sequence, size, packet.Class, deliver - now));
+        int size = datagram.Length;
+        Schedule(deliver, () =>
+        {
+            deliveredBytes += size;
+            receiver.ProcessDatagram(datagram, datagram.Length);
+        });
+    }
+
+    private void Reverse(byte[] datagram)
+    {
+        if (IsRtcp(datagram) && (InBlackout(options.RtcpBlackouts) || (IsCongestionFeedback(datagram) && InBlackout(options.FeedbackBlackouts))))
+        {
+            return;
+        }
+
+        long deliver = Now + OneWayDelayUs + Jitter();
+        deliver = Math.Max(deliver, reverseOrderUs);
+        reverseOrderUs = deliver;
+        Schedule(deliver, () => sender.ProcessDatagram(datagram, datagram.Length));
+    }
+
+    private long Jitter() => options.Jitter > TimeSpan.Zero ? (long)(random.NextDouble() * options.Jitter.TotalMilliseconds * 1000) : 0;
+
+    /// <summary>Whether a compound has transport-cc (RTPFB 15) or RFC 8888 (RTPFB 11) feedback in it.</summary>
+    private static bool IsCongestionFeedback(byte[] datagram)
+    {
+        int cursor = 0;
+        while (cursor + 4 <= datagram.Length)
+        {
+            int length = ((datagram[cursor + 2] << 8) | datagram[cursor + 3]) + 1;
+            int format = datagram[cursor] & 0x1F;
+            if (datagram[cursor + 1] == 205 && format is 15 or 11)
+            {
+                return true;
+            }
+
+            cursor += length * 4;
+        }
+
+        return false;
     }
 
     private bool LossDecision()
@@ -571,152 +596,6 @@ public sealed class CongestionSimulation
         }
 
         return options.RandomLoss > 0 && random.NextDouble() < options.RandomLoss;
-    }
-
-    // ---- receiver --------------------------------------------------------------------------------------------------------
-
-    private void OnForwardArrival(long sequence, int size, CongestionPacketClass packetClass, long forwardDelayUs)
-    {
-        arrivals[sequence] = Now;
-        highestReceived = Math.Max(highestReceived, sequence);
-        lastForwardDelayUs = forwardDelayUs;
-        SenderBytesDelivered += size;
-        if (packetClass != CongestionPacketClass.Padding)
-        {
-            MediaBytesDelivered += size;
-        }
-
-        Sent info = sent[sequence];
-        if (info.Ssrc == AudioSsrc)
-        {
-            audioSeen = true;
-            audioReceivedHighest = Math.Max(audioReceivedHighest, info.RtpSequence);
-            audioReceivedCount++;
-        }
-        else if (info.Ssrc == VideoSsrc && packetClass != CongestionPacketClass.Padding)
-        {
-            videoSeen = true;
-            videoReceivedHighest = Math.Max(videoReceivedHighest, info.RtpSequence);
-            videoReceivedCount++;
-        }
-    }
-
-    private void FeedbackTick()
-    {
-        if (highestReceived >= nextReportSequence)
-        {
-            int count = (int)(highestReceived - nextReportSequence + 1);
-            var observations = new PacketObservation[count];
-            for (int i = 0; i < count; i++)
-            {
-                long sequence = nextReportSequence + i;
-                Sent info = sent[sequence];
-                bool received = arrivals.TryGetValue(sequence, out long arrival);
-                observations[i] = new PacketObservation
-                {
-                    TransportSequence = sequence,
-                    Ssrc = info.Ssrc,
-                    RtpSequence = info.RtpSequence,
-                    Received = received,
-                    ArrivalTicks = received ? arrival * 10 + RemoteClockOffsetTicks : 0,
-                };
-            }
-
-            nextReportSequence = highestReceived + 1;
-            if (!InBlackout(options.FeedbackBlackouts) && !InBlackout(options.RtcpBlackouts))
-            {
-                DeliverReverse(40 + count * 2, () =>
-                {
-                    Controller.OnTransportFeedback(observations, NowTicks);
-                    if (options.CircuitBreaker)
-                    {
-                        Breaker.OnRtcpReceived(NowTicks, 40 + count * 2);
-                    }
-                });
-            }
-        }
-
-        Schedule(Now + (long)options.FeedbackInterval.TotalMilliseconds * 1000, FeedbackTick);
-    }
-
-    private void ReportTick()
-    {
-        if (!InBlackout(options.RtcpBlackouts))
-        {
-            long forwardDelay = lastForwardDelayUs;
-            int blocks = (audioSeen ? 1 : 0) + (videoSeen ? 1 : 0);
-            if (blocks > 0)
-            {
-                var reports = new List<ReportBlockObservation>();
-                if (audioSeen)
-                {
-                    reports.Add(MakeBlock(AudioSsrc, audioReceivedHighest, audioReceivedCount, ref audioExpectedAtReport, ref audioReceivedAtReport, ref audioFirstReceived, blocks));
-                }
-
-                if (videoSeen)
-                {
-                    reports.Add(MakeBlock(VideoSsrc, videoReceivedHighest, videoReceivedCount, ref videoExpectedAtReport, ref videoReceivedAtReport, ref videoFirstReceived, blocks));
-                }
-
-                DeliverReverse(8 + 24 * blocks, () =>
-                {
-                    TimeSpan rtt = TimeSpan.FromTicks((forwardDelay + OneWayDelayUs) * 10);
-                    if (options.CircuitBreaker)
-                    {
-                        Breaker.OnRtcpReceived(NowTicks, 8 + 24 * blocks);
-                    }
-
-                    foreach (ReportBlockObservation template in reports)
-                    {
-                        var block = new ReportBlockObservation
-                        {
-                            ReceiveTicks = NowTicks,
-                            Ssrc = template.Ssrc,
-                            FractionLost = template.FractionLost,
-                            ExtendedHighestSequence = template.ExtendedHighestSequence,
-                            RoundTripTime = rtt,
-                            BlocksInReport = template.BlocksInReport,
-                        };
-                        if (options.CircuitBreaker)
-                        {
-                            HandleVerdict(Breaker.OnReportBlock(block));
-                        }
-                    }
-
-                    Controller.OnRoundTripTime(rtt);
-                });
-            }
-        }
-
-        Schedule(Now + (long)options.ReportInterval.TotalMilliseconds * 1000, ReportTick);
-    }
-
-    private ReportBlockObservation MakeBlock(int ssrc, long highest, long receivedCount, ref long expectedAtReport, ref long receivedAtReport, ref ushort first, int blocks)
-    {
-        long expected = highest + 1;
-        long expectedDelta = expected - expectedAtReport;
-        long receivedDelta = receivedCount - receivedAtReport;
-        long lost = Math.Max(expectedDelta - receivedDelta, 0);
-        byte fraction = expectedDelta <= 0 ? (byte)0 : (byte)Math.Min(255, lost * 256 / expectedDelta);
-        expectedAtReport = expected;
-        receivedAtReport = receivedCount;
-        return new ReportBlockObservation
-        {
-            ReceiveTicks = 0,
-            Ssrc = (uint)ssrc,
-            FractionLost = fraction,
-            ExtendedHighestSequence = (uint)highest,
-            BlocksInReport = blocks,
-        };
-    }
-
-    private void DeliverReverse(int size, Action delivered)
-    {
-        _ = size;
-        long deliver = Now + OneWayDelayUs + (options.Jitter > TimeSpan.Zero ? (long)(random.NextDouble() * options.Jitter.TotalMilliseconds * 1000) : 0);
-        deliver = Math.Max(deliver, reverseOrderUs);
-        reverseOrderUs = deliver;
-        Schedule(deliver, delivered);
     }
 
     private bool InBlackout(IReadOnlyList<Blackout> windows)
@@ -735,159 +614,37 @@ public sealed class CongestionSimulation
 
     private void SampleTick()
     {
-        CongestionState state = Controller.State;
+        RtpBandwidthEstimate estimate = sender.Bandwidth;
         samples.Add(new SimulationSample(
             Elapsed,
-            state.TargetBitrate,
-            state.PacingBitrate,
-            state.State,
-            state.Limit,
+            estimate.TargetBitrate,
+            estimate.PacingBitrate,
+            estimate.State,
+            estimate.Limit,
             link.QueueDelay(Now),
-            audioBitrate,
-            videoBitrate,
-            state.LossFraction));
+            audioSender is null ? 0 : AudioRate(),
+            videoSender is null ? 0 : VideoRate(),
+            estimate.LossFraction));
         Schedule(Now + 50_000, SampleTick);
     }
 
-    private struct Packet
+    /// <summary>Counts what the transport delivers to a sender's observer (the callback path is the pool's, so the simulation reads the allocation itself).</summary>
+    private sealed class AllocationObserver : IRtpSenderObserver
     {
-        public int Size;
-        public int Ssrc;
-        public CongestionPacketClass Class;
-        public bool StartsFrame;
-        public int ProbeClusterId;
-    }
+        private long delivered;
 
-    private readonly record struct Sent(uint Ssrc, ushort RtpSequence, int Size, long SendUs, CongestionPacketClass Class);
-}
+        public long Delivered => Interlocked.Read(ref delivered);
 
-/// <summary>The bottleneck: a drop-tail queue served at the capacity in force when a packet reaches the head.</summary>
-internal sealed class Link
-{
-    private readonly CapacityStep[] steps;
-    private readonly long initialCapacity;
-    private readonly long limitBytes;
-    private readonly Queue<(long Departure, int Size)> queue = new();
-    private long queuedBytes;
-    private long busyUntil;
-
-    public Link(long capacity, IReadOnlyList<CapacityStep> capacitySteps, TimeSpan queueLimit)
-    {
-        initialCapacity = capacity;
-        steps = [.. capacitySteps];
-        limitBytes = (long)(capacity / 8.0 * queueLimit.TotalSeconds);
-    }
-
-    /// <summary>Gets the time the simulation started, in microseconds; capacity steps count from it.</summary>
-    public long Origin { get; set; }
-
-    public long CapacityAt(long nowUs)
-    {
-        long capacity = initialCapacity;
-        foreach (CapacityStep step in steps)
+        public void SendingStopping()
         {
-            if (nowUs - Origin >= step.At.Ticks / 10)
-            {
-                capacity = step.BitsPerSecond;
-            }
         }
 
-        return capacity;
+        public void BitrateAllocated(in RtpSenderAllocation allocation) => Interlocked.Increment(ref delivered);
     }
 
-    public bool TryEnqueue(long nowUs, int size, out long departure)
-    {
-        while (queue.Count > 0 && queue.Peek().Departure <= nowUs)
-        {
-            queuedBytes -= queue.Dequeue().Size;
-        }
+    /// <summary>Gets how many allocation callbacks the audio sender's observer heard.</summary>
+    public long AudioAllocationCallbacks => audioObserver.Delivered;
 
-        if (queuedBytes + size > limitBytes)
-        {
-            departure = 0;
-            return false;
-        }
-
-        long start = Math.Max(nowUs, busyUntil);
-        long capacity = Math.Max(CapacityAt(start), 1);
-        departure = start + size * 8_000_000L / capacity;
-        busyUntil = departure;
-        queue.Enqueue((departure, size));
-        queuedBytes += size;
-        return true;
-    }
-
-    public TimeSpan QueueDelay(long nowUs)
-    {
-        while (queue.Count > 0 && queue.Peek().Departure <= nowUs)
-        {
-            queuedBytes -= queue.Dequeue().Size;
-        }
-
-        return TimeSpan.FromTicks(Math.Max(busyUntil - nowUs, 0) * 10);
-    }
-}
-
-/// <summary>A greedy Reno-style flow that shares the bottleneck: slow start, then additive increase and halving on loss.</summary>
-internal sealed class CompetingFlow
-{
-    private const int PacketSize = 1200;
-
-    private readonly CongestionSimulation simulation;
-    private double congestionWindow = 10;
-    private double slowStartThreshold = 1000;
-    private int inFlight;
-    private long lastReduction = long.MinValue;
-    private long forwardOrder;
-
-    public CompetingFlow(CongestionSimulation simulation)
-    {
-        this.simulation = simulation;
-    }
-
-    public long DeliveredBytes { get; private set; }
-
-    public void Start() => simulation.Schedule(simulation.Now, TrySend);
-
-    private void TrySend()
-    {
-        while (inFlight < (int)congestionWindow)
-        {
-            long now = simulation.Now;
-            inFlight++;
-            if (!simulation.Bottleneck.TryEnqueue(now, PacketSize, out long departure))
-            {
-                // The sender learns of the loss about one round trip later.
-                simulation.Schedule(now + 2 * simulation.OneWayDelayUs + 50_000, OnLoss);
-                continue;
-            }
-
-            long arrival = Math.Max(departure + simulation.OneWayDelayUs, forwardOrder);
-            forwardOrder = arrival;
-            long ack = arrival + simulation.OneWayDelayUs;
-            simulation.Schedule(arrival, () => DeliveredBytes += PacketSize);
-            simulation.Schedule(ack, OnAck);
-        }
-    }
-
-    private void OnAck()
-    {
-        inFlight--;
-        congestionWindow += congestionWindow < slowStartThreshold ? 1.0 : 1.0 / congestionWindow;
-        TrySend();
-    }
-
-    private void OnLoss()
-    {
-        inFlight--;
-        long now = simulation.Now;
-        if (lastReduction == long.MinValue || now - lastReduction > 4 * simulation.OneWayDelayUs)
-        {
-            slowStartThreshold = Math.Max(congestionWindow / 2, 2);
-            congestionWindow = slowStartThreshold;
-            lastReduction = now;
-        }
-
-        TrySend();
-    }
+    /// <summary>Gets how many allocation callbacks the video sender's observer heard.</summary>
+    public long VideoAllocationCallbacks => videoObserver.Delivered;
 }

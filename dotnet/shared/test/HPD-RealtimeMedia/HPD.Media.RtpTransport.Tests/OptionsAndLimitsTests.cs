@@ -22,7 +22,11 @@ public sealed class OptionsAndLimitsTests
         Assert.Equal(TimeSpan.FromSeconds(1), options.UnknownSsrc.HoldTime);
         Assert.Equal(64, options.UnknownSsrc.MaxHeldPackets);
         Assert.Equal(TimeSpan.FromSeconds(5), options.Rtcp.Interval);
-        Assert.Equal(2_000_000, options.Pacer.InitialRate);
+        Assert.Equal(TimeSpan.FromSeconds(2), options.Pacer.MaxQueueTime);
+        Assert.Equal(300_000, options.Congestion.StartBitrate);
+        Assert.Equal(5_000, options.Congestion.MinBitrate);
+        Assert.Null(options.Congestion.MaxBitrate);
+        Assert.Equal(HPD.Media.Congestion.CircuitBreakerArming.FirstMediaPacket, options.Congestion.CircuitBreaker.Arming);
         Assert.Same(TimeProvider.System, options.TimeProvider);
         Assert.True(options.ReadPath);
         Assert.Null(options.Keying);

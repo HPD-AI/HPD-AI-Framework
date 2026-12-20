@@ -394,15 +394,27 @@ public abstract class RtpCall : Call
 
     /// <summary>
     /// Handles an alert of the call's transport. A <see cref="RtpTransportAlert.MediaTimeout"/> fails the call with
-    /// <see cref="CallFailure.MediaTimeout"/>; a <see cref="RtpTransportAlert.KeyExpired"/> is left to the call kind
+    /// <see cref="CallFailure.MediaTimeout"/>; a <see cref="RtpTransportAlert.CircuitBreaker"/> (the RFC 8083 breaker stopped the transport's RTP, which is
+    /// final) fails it with <see cref="CallFailure.MediaCongested"/>; a <see cref="RtpTransportAlert.KeyExpired"/> is left to the call kind
     /// that negotiates keys, which overrides this to renew them. It runs on a transport thread and must not block.
     /// </summary>
     /// <param name="alert">The condition.</param>
     protected virtual void OnTransportAlert(RtpTransportAlert alert)
     {
-        if (alert == RtpTransportAlert.MediaTimeout && !IsClosing)
+        if (IsClosing)
         {
-            Fail(CallFailure.MediaTimeout, "No media arrived from the peer within the media timeout.");
+            return;
+        }
+
+        switch (alert)
+        {
+            case RtpTransportAlert.MediaTimeout:
+                Fail(CallFailure.MediaTimeout, "No media arrived from the peer within the media timeout.");
+                break;
+            case RtpTransportAlert.CircuitBreaker:
+                // Stopping is final for the transport (design section 4.5): the media is gone, so the call is.
+                Fail(CallFailure.MediaCongested, "The circuit breaker stopped the media: the path could not carry what was sent (RFC 8083).");
+                break;
         }
     }
 

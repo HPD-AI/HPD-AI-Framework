@@ -60,14 +60,20 @@ public sealed record RtpRtcpOptions
     }
 }
 
-/// <summary>Configures the pacer (design section 3.4): the queues of the four packet classes and the budget of the classes other than audio.</summary>
+/// <summary>
+/// Configures the pacer (design section 5): the queues of the four packet classes, the burst and the queue-time limit. The rate is not an option:
+/// the congestion controller sets it (<see cref="RtpCongestionOptions.StartBitrate"/> until the first estimate).
+/// </summary>
 public sealed record RtpPacerOptions
 {
-    /// <summary>Gets the budget rate in bits per second for retransmissions, video, and padding. Audio is never limited. The default is 2 Mbit/s.</summary>
-    public long InitialRate { get; init; } = 2_000_000;
-
-    /// <summary>Gets the burst the budget allows, as time at the rate. The default is 40 ms.</summary>
+    /// <summary>Gets the burst the budget allows, as time at the rate, at most 63,000 bytes. The default is 40 ms.</summary>
     public TimeSpan MaxBurst { get; init; } = TimeSpan.FromMilliseconds(40);
+
+    /// <summary>
+    /// Gets the longest the queue may take to drain (design section 5.2). When it could not drain in time, the rate rises to
+    /// <c>queued / (limit - average queue time)</c> so that it does. The default is 2 s.
+    /// </summary>
+    public TimeSpan MaxQueueTime { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>Gets how many bytes the audio queue holds; on overflow the oldest packet is dropped and counted. The default is 256 KiB.</summary>
     public int AudioQueueBytes { get; init; } = 256 * 1024;
@@ -83,8 +89,8 @@ public sealed record RtpPacerOptions
 
     internal void Validate()
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(InitialRate, 8_000L, "options.Pacer.InitialRate");
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(InitialRate, 10_000_000_000L, "options.Pacer.InitialRate");
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(MaxQueueTime, TimeSpan.Zero, "options.Pacer.MaxQueueTime");
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(MaxQueueTime, TimeSpan.FromMinutes(1), "options.Pacer.MaxQueueTime");
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(MaxBurst, TimeSpan.Zero, "options.Pacer.MaxBurst");
         ArgumentOutOfRangeException.ThrowIfGreaterThan(MaxBurst, TimeSpan.FromSeconds(5), "options.Pacer.MaxBurst");
         ArgumentOutOfRangeException.ThrowIfLessThan(AudioQueueBytes, 4096, "options.Pacer.AudioQueueBytes");
@@ -175,6 +181,9 @@ public sealed record RtpTransportOptions
     /// <summary>Gets the pacer options.</summary>
     public RtpPacerOptions Pacer { get; init; } = new();
 
+    /// <summary>Gets the congestion control options: the start, minimum and maximum bitrate, and the circuit breaker (design section 3.11).</summary>
+    public RtpCongestionOptions Congestion { get; init; } = new();
+
     /// <summary>Gets how much an audio sender keeps for retransmission. The default is <see cref="RtpRetransmissionOptions.AudioDefault"/>.</summary>
     public RtpRetransmissionOptions AudioRetransmission { get; init; } = RtpRetransmissionOptions.AudioDefault;
 
@@ -204,9 +213,9 @@ public sealed record RtpTransportOptions
     public Action<RtpRemoteChange>? RemoteChanged { get; init; }
 
     /// <summary>
-    /// Gets a callback for <see cref="RtpTransportAlert"/> conditions: a media timeout, or an SRTP key that reached its
-    /// lifetime. Each condition is reported once until it clears (media resumes, or new keys arrive). It runs on a
-    /// transport thread and must not block.
+    /// Gets a callback for <see cref="RtpTransportAlert"/> conditions: a media timeout, an SRTP key that reached its
+    /// lifetime, or a circuit breaker that stopped the transport. Each condition is reported once until it clears (media resumes, or new keys arrive;
+    /// a stopped transport stays stopped). It runs on a transport thread, outside every lock of the transport, and must not block.
     /// </summary>
     public Action<RtpTransportAlert>? Alert { get; init; }
 
@@ -233,6 +242,7 @@ public sealed record RtpTransportOptions
         ArgumentNullException.ThrowIfNull(Path, "options.Path");
         ArgumentNullException.ThrowIfNull(Rtcp, "options.Rtcp");
         ArgumentNullException.ThrowIfNull(Pacer, "options.Pacer");
+        ArgumentNullException.ThrowIfNull(Congestion, "options.Congestion");
         ArgumentNullException.ThrowIfNull(AudioRetransmission, "options.AudioRetransmission");
         ArgumentNullException.ThrowIfNull(VideoRetransmission, "options.VideoRetransmission");
         ArgumentNullException.ThrowIfNull(UnknownSsrc, "options.UnknownSsrc");
@@ -248,6 +258,7 @@ public sealed record RtpTransportOptions
 
         Rtcp.Validate();
         Pacer.Validate();
+        Congestion.Validate();
         AudioRetransmission.Validate("options.AudioRetransmission");
         VideoRetransmission.Validate("options.VideoRetransmission");
         UnknownSsrc.Validate();

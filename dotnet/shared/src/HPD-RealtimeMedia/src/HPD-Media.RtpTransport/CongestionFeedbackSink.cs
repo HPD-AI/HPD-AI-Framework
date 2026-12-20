@@ -30,7 +30,7 @@ internal enum ObservationMatching : byte
 
 /// <summary>
 /// A packet that left the transport (design section 3.3): what the sequencer reports after the path accepted it. Rates count
-/// RTP header plus payload plus SRTP tag, without IP, UDP and TURN. A later package maps it to the congestion controller's type.
+/// RTP header plus payload plus SRTP tag, without IP, UDP and TURN. <see cref="RtpCongestionSink"/> maps it to the congestion controller's type.
 /// </summary>
 internal readonly struct SentPacket
 {
@@ -54,6 +54,9 @@ internal readonly struct SentPacket
 
     /// <summary>Gets the probe cluster the packet belongs to, or 0.</summary>
     public int ProbeClusterId { get; init; }
+
+    /// <summary>Gets a value indicating whether the packet starts a media frame (an audio packet always does; a video packet when its RTP timestamp is a new one); padding and repair never do. The circuit breaker measures frame intervals with it.</summary>
+    public bool StartsFrame { get; init; }
 }
 
 /// <summary>One packet's fate as a congestion feedback report states it.</summary>
@@ -120,8 +123,8 @@ internal readonly struct ReportBlockObservation
 }
 
 /// <summary>
-/// What the transport tells the congestion controller (design sections 3.3 and 3.10). Until the controller is wired, the
-/// transport holds no reference to its package and talks to this internal sink. Every member is called from a thread that
+/// What the transport tells the congestion controller and the circuit breaker (design sections 3.3 and 3.10): the transport talks to this
+/// internal sink, and <see cref="RtpCongestionSink"/> maps it to the types of <c>HPD.Media.Congestion</c>. Every member is called from a thread that
 /// holds no lock of the sink's, with the transport's own lock held where the member says so: the receive-side members under the
 /// receive gate, the send-side members from the egress loop with no lock. An implementation takes its own leaf lock and never
 /// calls back into the transport.

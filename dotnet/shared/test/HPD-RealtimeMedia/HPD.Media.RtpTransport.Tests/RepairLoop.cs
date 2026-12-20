@@ -76,6 +76,11 @@ internal sealed class RepairLoop : IAsyncDisposable
 
     public uint RtxSsrc { get; private set; }
 
+    /// <summary>Gets the RTCP datagrams B sent, with the fake time each was sent at, and whether it carried a NACK (the receiver's NACK count rose with it).</summary>
+    public List<(long At, bool Nack)> BRtcp { get; } = [];
+
+    private long nacksSeen;
+
     public int OriginalsSent => sentAt.Count;
 
     public IReadOnlyCollection<ushort> LostOriginals => lost;
@@ -86,14 +91,14 @@ internal sealed class RepairLoop : IAsyncDisposable
 
     public IReadOnlyDictionary<ushort, bool> DeliveredRecovered => deliveredRecovered;
 
-    public static async Task<RepairLoop> CreateAsync(bool rtx, TimeSpan oneWay, double mediaLoss, double otherLoss, int seed, bool reducedSize = false, TimeSpan? repairHorizon = null)
+    public static async Task<RepairLoop> CreateAsync(bool rtx, TimeSpan oneWay, double mediaLoss, double otherLoss, int seed, bool reducedSize = false, TimeSpan? repairHorizon = null, Func<RtpTransportOptions, RtpTransportOptions>? configure = null)
     {
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero));
         (RtpKeying aKeys, RtpKeying bKeys) = Keys.Pair();
         var aPath = new FakePath();
         var bPath = new FakePath();
-        RtpTransport a = RtpTransport.Create(TransportKit.Options(aPath, time, aKeys));
-        RtpTransport b = RtpTransport.Create(TransportKit.Options(bPath, time, bKeys));
+        RtpTransport a = RtpTransport.Create(TransportKit.Options(aPath, time, aKeys, configure));
+        RtpTransport b = RtpTransport.Create(TransportKit.Options(bPath, time, bKeys, configure));
         RtpSender sender = a.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = AMedia });
         RtpReceiver aReceiver = a.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
         RtpSender bSender = b.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = BMedia });
@@ -205,6 +210,13 @@ internal sealed class RepairLoop : IAsyncDisposable
         IReadOnlyList<byte[]> sentByB = BPath.Sent;
         for (; bIndex < sentByB.Count; bIndex++)
         {
+            if (Wire.IsRtcp(sentByB[bIndex]))
+            {
+                long nacks = Receiver.Statistics.NacksSent;
+                BRtcp.Add((now, nacks > nacksSeen));
+                nacksSeen = nacks;
+            }
+
             if (OtherLoss > 0 && random.NextDouble() < OtherLoss)
             {
                 continue;

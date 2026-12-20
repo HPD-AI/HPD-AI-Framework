@@ -5,6 +5,7 @@ using System.Diagnostics.Metrics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using HPD.Media.Congestion;
 using HPD.Media.Transport;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -92,7 +93,24 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         canonicalName = options.CanonicalName ?? Convert.ToBase64String(RandomNumberGenerator.GetBytes(12));
         fallbackReporterSsrc = BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
         random = options.RandomSource ?? (static () => Random.Shared.NextDouble());
-        pacer = new RtpPacer(options.Pacer, time.TimestampFrequency);
+        allocationSignal = new RtpCoalescedWorkItem(RunAllocations);
+        bandwidthSignal = new RtpCoalescedWorkItem(RunBandwidthChanged);
+        alertSignal = new RtpCoalescedWorkItem(RunAlert);
+        pacer = new RtpPacer(options.Pacer, time.TimestampFrequency, InitialPacingRate(), options.MaxPacketSize);
+        allocator = new BitrateAllocator(options.LoggerFactory?.CreateLogger(AllocatorCategory));
+        if (!options.Congestion.CircuitBreaker.DisabledForTesting)
+        {
+            breaker = new RtcpCircuitBreaker(new RtcpCircuitBreakerOptions
+            {
+                TimeProvider = time,
+                Arming = options.Congestion.CircuitBreaker.Arming,
+                RtcpBandwidth = Math.Max(1000, (int)Math.Min(int.MaxValue, options.Rtcp.SessionBandwidth * 0.05)),
+                Logger = options.LoggerFactory?.CreateLogger(CongestionControllerCategory.Replace("CongestionController", "RtcpCircuitBreaker", StringComparison.Ordinal))
+            });
+        }
+
+        InitializeBandwidth();
+        ConfigureControllerLocked(RtpFeedbackSet.None);
         demultiplexer = new RtpDemultiplexer(
             options.UnknownSsrc,
             time,
@@ -188,7 +206,10 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                     FeedbackPacketsDropped = receiveFeedback.Dropped,
                     RtxPacketsReceived = Interlocked.Read(ref rtxReceived),
                     PaddingPacketsReceived = Interlocked.Read(ref paddingReceived),
-                    RtxPacketsDropped = Interlocked.Read(ref rtxDropped)
+                    RtxPacketsDropped = Interlocked.Read(ref rtxDropped),
+                    PaddingPacketsSent = Interlocked.Read(ref paddingSent),
+                    PaddingBytesSent = Interlocked.Read(ref paddingBytesSent),
+                    ProbeClustersSent = Interlocked.Read(ref probeClustersSent)
                 };
             }
         }
@@ -314,9 +335,11 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                 ssrc = NewSsrcLocked();
             }
 
-            var sender = new RtpSender(this, init.Kind, ssrc, encodings, init.Clock);
+            init.Allocation?.Validate();
+            var sender = new RtpSender(this, init.Kind, ssrc, encodings, init.Clock, init.Allocation);
             senders.Add(sender);
             Volatile.Write(ref senderSnapshot, [.. senders]);
+            RegisterAllocationLocked(sender);
             RtpTransportLog.SenderAdded(logger, init.Kind, ssrc);
             return sender;
         }
@@ -332,6 +355,21 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
     {
         ArgumentNullException.ThrowIfNull(init);
         RtpEncodingValidation.RefuseVideo(init.Kind);
+        return AddReceiverCore(init);
+    }
+
+    /// <summary>
+    /// Adds a receiver of any kind, video included: the test surface of the V-S2 simulator, the receiving end of the synthetic paced stream
+    /// (see <see cref="AddSenderForTesting"/>). <see cref="AddReceiver"/> still refuses video until the stages that carry it.
+    /// </summary>
+    internal RtpReceiver AddReceiverForTesting(RtpReceiverInit init)
+    {
+        ArgumentNullException.ThrowIfNull(init);
+        return AddReceiverCore(init);
+    }
+
+    private RtpReceiver AddReceiverCore(RtpReceiverInit init)
+    {
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref closing) != 0, this);
@@ -380,6 +418,8 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         }
 
         sender.MarkRemoved();
+        UnregisterAllocation(sender);
+        breaker?.OnSendingStopped(ssrc);
         RtpTransportLog.SenderRemoved(logger, ssrc);
         return true;
     }
@@ -520,7 +560,14 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
             receiveFeedback.Configure(derived, map.TransportSequenceKind, parameters.ReducedSizeRtcp);
             demultiplexer.SetExtensionMap(map);
             demultiplexer.SetDescriptionSsrcs(named);
+            ConfigureControllerLocked(derived);
             RtpTransportLog.ParametersApplied(logger, map.Entries.Count, parameters.Senders.Count, parameters.Receivers.Count);
+        }
+
+        // What each sender may send changed: the allocator hears it outside the transport's lock, the controller and the breaker hear the new totals.
+        foreach (RtpSenderParameters senderParameters in parameters.Senders)
+        {
+            UpdateAllocation(senderParameters.Sender);
         }
 
         RefreshReceiveState();
@@ -621,6 +668,9 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                 await old.DisposeAsync().ConfigureAwait(false);
             }
 
+            // A new route: what the controller learned of the old one no longer holds (design section 4.1).
+            Volatile.Read(ref controller)?.OnNetworkRouteChanged();
+
             if (logger.IsEnabled(LogLevel.Debug))
             {
                 RtpTransportLog.PathReplaced(logger, SafeLocal(next), SafeRemote(next));
@@ -718,6 +768,10 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
             return;
         }
 
+        // The process timer first: a run in flight finishes, and none starts again, before the pacer and the senders are torn down.
+        await StopProcessTimerAsync().ConfigureAwait(false);
+        allocationSignal.Stop();
+        bandwidthSignal.Stop();
 
         // The closing BYE is queued before the egress loop is told to wind down, and goes out after the audio still queued.
         int byeSsrcs = scheduler.SendBye();
@@ -756,6 +810,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
             receiver.FreezeLostPackets();
         }
 
+        alertSignal.Stop();
         wakeTimer?.Dispose();
         sweepTimer?.Dispose();
         inactivityTimer?.Dispose();
@@ -904,6 +959,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         wakeTimer = time.CreateTimer(static state => ((RtpTransport)state!).signal.Set(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         sweepTimer = time.CreateTimer(static state => ((RtpTransport)state!).Sweep(), this, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
         scheduler.Start();
+        StartProcessTimer();
         if (options.ReadPath)
         {
             receiveLoop = ReceiveLoopAsync(Volatile.Read(ref path), receiveLoopStop.Token, isRtcpPath: false);

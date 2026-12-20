@@ -74,8 +74,9 @@ internal sealed class RtpRetransmissionStore : IDisposable
     /// <param name="sequenceNumber">The packet's sequence number.</param>
     /// <param name="map">The extension map the packet was written with.</param>
     /// <param name="transport">The transport values the packet was written with.</param>
+    /// <param name="sentAt">When the packet was sent, in timestamp ticks: a request for it within one measured round trip of that is skipped (libwebrtc <c>rtp_packet_history.cc</c>).</param>
     /// <returns>True when the record was kept.</returns>
-    public bool RecordTransmission(ushort sequenceNumber, RtpHeaderExtensionMap map, in RtpTransportValues transport)
+    public bool RecordTransmission(ushort sequenceNumber, RtpHeaderExtensionMap map, in RtpTransportValues transport, long sentAt)
     {
         ref Slot slot = ref slots[sequenceNumber % slots.Length];
         if (!slot.Valid || slot.SequenceNumber != sequenceNumber || slot.Transmitted)
@@ -86,6 +87,7 @@ internal sealed class RtpRetransmissionStore : IDisposable
         slot.Map = map;
         slot.Transport = transport;
         slot.Transmitted = true;
+        slot.SentAt = sentAt;
         return true;
     }
 
@@ -99,6 +101,7 @@ internal sealed class RtpRetransmissionStore : IDisposable
     /// <param name="now">The time, in <see cref="TimeProvider"/> timestamp ticks.</param>
     /// <param name="maxAgeTicks">How long a packet is kept after it was stored.</param>
     /// <param name="minResendTicks">The shortest time between two resends of one packet: one round trip.</param>
+    /// <param name="minSinceSendTicks">The shortest time between the send of the original and a resend: one measured round trip, or zero while none is known.</param>
     /// <param name="viaRtx">True when the resend is an RTX packet.</param>
     /// <param name="latestExtendedSequenceNumber">The extended sequence number of the latest packet the sender wrote.</param>
     /// <param name="currentMap">The extension map now.</param>
@@ -109,6 +112,7 @@ internal sealed class RtpRetransmissionStore : IDisposable
         long now,
         long maxAgeTicks,
         long minResendTicks,
+        long minSinceSendTicks,
         bool viaRtx,
         ulong latestExtendedSequenceNumber,
         RtpHeaderExtensionMap currentMap,
@@ -141,6 +145,12 @@ internal sealed class RtpRetransmissionStore : IDisposable
             {
                 return RetransmissionLookup.TooOld;
             }
+        }
+
+        if (now - slot.SentAt < minSinceSendTicks)
+        {
+            // Sent less than one measured round trip ago: the peer cannot have lost it yet, and the request is a reordering the next packet will settle.
+            return RetransmissionLookup.Throttled;
         }
 
         if (slot.LastResent != long.MinValue && now - slot.LastResent < minResendTicks)
@@ -201,6 +211,42 @@ internal sealed class RtpRetransmissionStore : IDisposable
     }
 
     /// <summary>
+    /// Says whether the packet with <paramref name="sequenceNumber"/> is kept, went out, and is not older than <paramref name="maxAgeTicks"/>, and how big it is:
+    /// the lookup of payload padding (design section 3.5), which does not count as a resend.
+    /// </summary>
+    public bool TryMeasure(ushort sequenceNumber, long now, long maxAgeTicks, out int length, out byte payloadType)
+    {
+        ref Slot slot = ref slots[sequenceNumber % slots.Length];
+        if (!slot.Valid || slot.SequenceNumber != sequenceNumber || !slot.Transmitted || now - slot.StoredAt > maxAgeTicks)
+        {
+            length = 0;
+            payloadType = 0;
+            return false;
+        }
+
+        length = slot.Length;
+        payloadType = (byte)(slot.Buffer![1] & 0x7F);
+        return true;
+    }
+
+    /// <summary>
+    /// Writes the RTX packet of a stored packet as payload padding (design section 3.5): the same packet as <see cref="TakeForRtx"/> makes, which a peer
+    /// that has the original drops as a duplicate, but not recorded as a resend, so a NACK for the packet is still answered.
+    /// </summary>
+    public RtpRepairStatus TakeForPadding(
+        ushort sequenceNumber,
+        in RtpRtxRepairMapping mapping,
+        ushort rtxSequenceNumber,
+        Span<byte> destination,
+        out int length,
+        out RtpExtensionValues values)
+    {
+        ref Slot slot = ref slots[sequenceNumber % slots.Length];
+        values = slot.Values;
+        return RtpRtxPacketizer.TryPacketize(slot.Buffer.AsSpan(0, slot.Length), mapping, rtxSequenceNumber, destination, out length);
+    }
+
+    /// <summary>
     /// Whether a packet can go through the sender's outbound SRTP protector again. The protector derives the index of a packet
     /// behind its highest one from its own ROC and s_l (RFC 3711 section 3.3.1) without moving them, which is unambiguous
     /// only when the packet is less than 2^15 sequence numbers behind the latest (section 3.3.1 estimates within a window of
@@ -243,6 +289,7 @@ internal sealed class RtpRetransmissionStore : IDisposable
         public long StoredAt;
         public bool Valid;
         public long LastResent;
+        public long SentAt;
     }
 }
 

@@ -4,6 +4,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
+using HPD.Media.Congestion;
 using HPD.Media.Rtcp;
 using HPD.Media.Rtcp.Feedback;
 using HPD.Media.Rtp.Repair;
@@ -70,6 +71,15 @@ public sealed class RtpSender
     private byte lastFirSequence;
     private bool haveFirSequence;
     private readonly RtpCoalescedWorkItem keyFrameSignal;
+    private readonly object allocationGate = new();
+    private readonly RtpAllocationParameters allocationParameters;
+    private AllocationHandle? allocationHandle;
+    private RtpSenderAllocation currentAllocation;
+    private RtpSenderAllocation lastRaisedAllocation;
+    private bool haveAllocation;
+    private bool haveRaisedAllocation;
+    private bool pendingAllocation;
+    private bool allocationClosed;
     private long nacks;
     private long plis;
     private long firs;
@@ -78,9 +88,10 @@ public sealed class RtpSender
     private HPD.Media.Rtcp.RtcpReceptionReportBlock? remoteReport;
     private bool removed;
 
-    internal RtpSender(RtpTransport transport, RtpMediaKind kind, uint ssrc, RtpEncodingParameters[] encodings, IRtpSenderClock? clock)
+    internal RtpSender(RtpTransport transport, RtpMediaKind kind, uint ssrc, RtpEncodingParameters[] encodings, IRtpSenderClock? clock, RtpAllocationParameters? allocation = null)
     {
         this.transport = transport;
+        allocationParameters = allocation ?? RtpAllocationParameters.Default(kind);
         Kind = kind;
         this.ssrc = ssrc;
         this.encodings = encodings;
@@ -103,6 +114,41 @@ public sealed class RtpSender
     public RtpMediaKind Kind { get; }
 
     /// <summary>
+    /// Gets what the bitrate allocator gave the sender last (design section 4.7), or null before the transport made its first allocation. The share
+    /// is a rate for each encoding, or a pause; the sender's owner follows it (<see cref="IRtpSenderObserver.BitrateAllocated"/>).
+    /// </summary>
+    public RtpSenderAllocation? Allocation
+    {
+        get
+        {
+            lock (allocationGate)
+            {
+                return haveAllocation ? currentAllocation : null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the time the sender's queued packets need at the pacer's current rate, RTX stream included (design section 5.2). A video encoder drops frames
+    /// on it. Audio is never queued, so it is zero for an audio sender.
+    /// </summary>
+    public TimeSpan QueuedDuration
+    {
+        get
+        {
+            uint media;
+            uint repair;
+            lock (gate)
+            {
+                media = ssrc;
+                repair = rtxSsrc;
+            }
+
+            return transport.QueuedDurationOf(media, repair);
+        }
+    }
+
+    /// <summary>
     /// Sets the media timeline sender reports extrapolate their RTP timestamp from (RFC 3550 section 6.4.1), or null to
     /// extrapolate from the last packet sent. The audio pipeline sets itself when it starts on the sender and clears
     /// itself when it ends, so a sender made before its pipeline (a peer connection's transceiver) gets the same timeline
@@ -111,9 +157,32 @@ public sealed class RtpSender
     /// <param name="timeline">The timeline, or null.</param>
     public void SetClock(IRtpSenderClock? timeline) => Volatile.Write(ref clock, timeline);
 
-    /// <summary>Sets who hears that <see cref="RtpTransport.Apply"/> is about to stop the sender, or null for nobody.</summary>
+    /// <summary>
+    /// Sets who hears that <see cref="RtpTransport.Apply"/> is about to stop the sender, that a peer asked it for a key frame, and what the bitrate
+    /// allocator gave it (<see cref="IRtpSenderObserver.BitrateAllocated"/>, delivered at once when the sender has an allocation), or null for nobody.
+    /// </summary>
     /// <param name="listener">The observer.</param>
-    public void SetObserver(IRtpSenderObserver? listener) => Volatile.Write(ref observer, listener);
+    public void SetObserver(IRtpSenderObserver? listener)
+    {
+        Volatile.Write(ref observer, listener);
+        if (listener is null)
+        {
+            return;
+        }
+
+        // A new observer hears the allocation the sender has now: it would otherwise wait for the next change.
+        bool deliver;
+        lock (allocationGate)
+        {
+            deliver = haveAllocation && !allocationClosed;
+            pendingAllocation |= deliver;
+        }
+
+        if (deliver)
+        {
+            transport.RaiseAllocationDelivery();
+        }
+    }
 
     internal bool IsOf(RtpTransport owner) => ReferenceEquals(transport, owner);
 
@@ -248,6 +317,9 @@ public sealed class RtpSender
             encodings = RtpEncodingValidation.ValidateForSetParameters(Kind, parameters.Encodings, encodings, codec);
             lastReturned = null;
         }
+
+        // The encoding's active flag, maximum and priority are what the allocator shares by: it hears them outside the sender's lock.
+        transport.UpdateAllocation(this);
     }
 
     /// <summary>
@@ -314,8 +386,9 @@ public sealed class RtpSender
                 payloadType = requested;
             }
 
-            if (!canSend || !encodings[0].Active)
+            if (!canSend || !encodings[0].Active || !transport.MaySend(Kind))
             {
+                // Inactive, not negotiated for sending, stopped by the circuit breaker, or a non-audio sender while its cut holds (RFC 8083 section 4.3).
                 suppressed++;
                 return ValueTask.CompletedTask;
             }
@@ -347,6 +420,7 @@ public sealed class RtpSender
                 Values = payload.Extensions,
                 Priority = priority,
                 Retransmission = false,
+                Kind = Kind,
                 Transport = new RtpTransportValues { Mid = midBytes },
                 Recorder = store is null ? null : this
             };
@@ -590,6 +664,12 @@ public sealed class RtpSender
     internal void MarkRemoved()
     {
         keyFrameSignal.Stop();
+        lock (allocationGate)
+        {
+            allocationClosed = true;
+            pendingAllocation = false;
+        }
+
         lock (gate)
         {
             removed = true;
@@ -842,6 +922,7 @@ public sealed class RtpSender
 
         long frequency = transport.TimestampFrequency;
         long roundTrip = (long)(transport.RoundTrip.TotalSeconds * frequency);
+        long sinceSend = (long)(transport.MeasuredRoundTrip.TotalSeconds * frequency);
 
         // The store keeps a packet for max(MaxAge, 3 x RTT), and at least rtx-time when one was negotiated (RFC 4588 section 8.1).
         long maxAge = Math.Max(store.ConfiguredMaxAgeTicks, 3 * roundTrip);
@@ -852,11 +933,11 @@ public sealed class RtpSender
 
         bool viaRtx = rtx is not null;
         RtpHeaderExtensionMap map = transport.ExtensionMap;
-        RetransmissionLookup lookup = store.Probe(sequenceNumber, now, maxAge, roundTrip, viaRtx, extendedSequence, map, out int length, out byte payloadType);
+        RetransmissionLookup lookup = store.Probe(sequenceNumber, now, maxAge, roundTrip, sinceSend, viaRtx, extendedSequence, map, out int length, out byte payloadType);
         if (lookup == RetransmissionLookup.Found && viaRtx && payloadType != codec.PayloadType)
         {
             viaRtx = false;
-            lookup = store.Probe(sequenceNumber, now, maxAge, roundTrip, viaRtx: false, extendedSequence, map, out length, out _);
+            lookup = store.Probe(sequenceNumber, now, maxAge, roundTrip, sinceSend, viaRtx: false, extendedSequence, map, out length, out _);
         }
 
         if (lookup != RetransmissionLookup.Found || !transport.TryUseRetransmissionBudget(length + (viaRtx ? 2 : 0), now))
@@ -888,6 +969,7 @@ public sealed class RtpSender
             Values = values,
             Priority = RtpPacketPriority.Retransmission,
             Retransmission = true,
+            Kind = Kind,
             Transport = transportValues,
             PinnedMap = pinned
         });
@@ -936,10 +1018,278 @@ public sealed class RtpSender
             Values = values,
             Priority = RtpPacketPriority.Retransmission,
             Retransmission = true,
+            Kind = Kind,
             Transport = new RtpTransportValues { Mid = midBytes },
             Slab = slab
         });
     }
+
+    // Allocation (design section 4.7) ---------------------------------------------------------------------------------
+
+    /// <summary>Gets the handle the transport's allocator knows the sender by, or null when it has none (the fixed-rate test mode).</summary>
+    internal AllocationHandle? AllocationHandle
+    {
+        get
+        {
+            lock (allocationGate)
+            {
+                return allocationHandle;
+            }
+        }
+    }
+
+    internal void SetAllocationHandle(AllocationHandle handle)
+    {
+        lock (allocationGate)
+        {
+            allocationHandle = handle;
+        }
+    }
+
+    /// <summary>
+    /// What the sender asks the allocator for now: its kind's defaults or its <see cref="RtpSenderInit.Allocation"/>, completed by the encoding's maximum
+    /// and priority. The encoding is active only while the sender can send what was negotiated.
+    /// </summary>
+    internal AllocationConfig BuildAllocationConfig()
+    {
+        RtpEncodingParameters[] current;
+        bool sending;
+        lock (gate)
+        {
+            current = encodings;
+            sending = canSend && negotiated && !removed;
+        }
+
+        var ranges = new EncodingRange[current.Length];
+        long firstMinimum = 0;
+        for (int i = 0; i < current.Length; i++)
+        {
+            long max = current[i].MaxBitrate ?? (Kind == RtpMediaKind.Audio ? RtpAllocationParameters.DefaultAudioMaxBitrate : RtpAllocationParameters.DefaultVideoMaxBitrate);
+            long min = Math.Min(allocationParameters.MinBitrate, max);
+            ranges[i] = new EncodingRange(min, max, sending && current[i].Active);
+            if (i == 0)
+            {
+                firstMinimum = min;
+            }
+        }
+
+        return new AllocationConfig
+        {
+            Kind = Kind == RtpMediaKind.Audio ? AllocationKind.Audio : AllocationKind.Video,
+            Priority = current[0].Priority switch
+            {
+                RtpPriority.VeryLow => AllocationPriority.VeryLow,
+                RtpPriority.Medium => AllocationPriority.Medium,
+                RtpPriority.High => AllocationPriority.High,
+                _ => AllocationPriority.Low
+            },
+            EnforceMinimum = allocationParameters.EnforceMinimum,
+            PriorityBitrate = Math.Max(allocationParameters.PriorityBitrate ?? firstMinimum, firstMinimum),
+            Elastic = allocationParameters.Elastic,
+            Encodings = ranges
+        };
+    }
+
+    /// <summary>Keeps the allocator's latest share; returns true when it differs enough from the last one raised that the observer should hear it.</summary>
+    internal bool SetAllocation(in RtpSenderAllocation allocation)
+    {
+        lock (allocationGate)
+        {
+            if (allocationClosed)
+            {
+                return false;
+            }
+
+            currentAllocation = allocation;
+            haveAllocation = true;
+            if (haveRaisedAllocation && !allocation.DiffersFrom(lastRaisedAllocation))
+            {
+                return false;
+            }
+
+            lastRaisedAllocation = allocation;
+            haveRaisedAllocation = true;
+            pendingAllocation = true;
+            return true;
+        }
+    }
+
+    /// <summary>Delivers the pending allocation to the observer, outside every lock; never after the sender was removed.</summary>
+    internal void DeliverAllocation()
+    {
+        RtpSenderAllocation allocation;
+        lock (allocationGate)
+        {
+            if (!pendingAllocation || allocationClosed || !haveAllocation)
+            {
+                return;
+            }
+
+            pendingAllocation = false;
+            allocation = currentAllocation;
+        }
+
+        IRtpSenderObserver? listener = Volatile.Read(ref observer);
+        if (listener is null)
+        {
+            return;
+        }
+
+        try
+        {
+            listener.BitrateAllocated(in allocation);
+        }
+        catch (Exception exception)
+        {
+            transport.OnCallbackFailed("BitrateAllocated", exception);
+        }
+    }
+
+    // Padding and probes (design section 5.3) --------------------------------------------------------------------------
+
+    /// <summary>The largest RTP padding the P bit can state: the count is one byte (RFC 3550 section 5.1).</summary>
+    internal const int MaxPaddingBytes = 255;
+
+    /// <summary>The smallest stored packet worth re-sending as payload padding, in bytes (design section 3.5).</summary>
+    internal const int MinimumPayloadPaddingBytes = 50;
+
+    /// <summary>
+    /// Builds the packet that fills a padding or probe request (design sections 3.5 and 5.3), asking for the sender's own state under its own lock, which the
+    /// egress loop calls after it left the pacer's: first payload padding, a recent stored packet sent again as RTX, at least 50 bytes and at most three times the
+    /// request; then a padding-only packet (the P bit, at most 255 bytes of padding and no payload) on the RTX SSRC, or without RTX on the media SSRC.
+    /// An audio sender never pads (design R8).
+    /// </summary>
+    /// <param name="wantedBytes">The size the pacer asks for, as an RTP packet before extensions and protection.</param>
+    /// <param name="clusterId">The probe cluster the packet belongs to, or 0 for plain padding.</param>
+    /// <param name="slab">The slab to build in.</param>
+    /// <param name="now">The time, in timestamp ticks.</param>
+    /// <param name="item">The packet.</param>
+    /// <returns>False when this sender cannot pad now.</returns>
+    internal bool TryCreatePadding(int wantedBytes, int clusterId, RtpBufferSlab slab, long now, out PacerItem item)
+    {
+        item = default;
+        if (Kind == RtpMediaKind.Audio)
+        {
+            return false;
+        }
+
+        byte[]? buffer = slab.TryRent();
+        if (buffer is null)
+        {
+            return false;
+        }
+
+        bool built = false;
+        lock (gate)
+        {
+            if (!removed && canSend && negotiated && codec is not null && encodings[0].Active && transport.MaySend(Kind))
+            {
+                built = TryBuildPaddingLocked(wantedBytes, clusterId, buffer, slab, now, out item);
+            }
+        }
+
+        if (!built)
+        {
+            slab.Return(buffer);
+            item = default;
+        }
+
+        return built;
+    }
+
+    private bool TryBuildPaddingLocked(int wantedBytes, int clusterId, byte[] buffer, RtpBufferSlab slab, long now, out PacerItem item)
+    {
+        item = default;
+        int payloadRoom = transport.MaxPayloadSize(midBytes?.Length ?? 0);
+        bool viaRtx = rtx is not null && rtxSsrc != 0;
+        if (viaRtx && store is not null && wantedBytes > 1)
+        {
+            long maxAge = Math.Max(store.ConfiguredMaxAgeTicks, (long)(transport.RoundTrip.TotalSeconds * 3 * transport.TimestampFrequency));
+            ushort latest = (ushort)extendedSequence;
+            for (int back = 0; back < 8; back++)
+            {
+                ushort sequence = (ushort)(latest - back);
+                if (!store.TryMeasure(sequence, now, maxAge, out int stored, out byte payloadType) ||
+                    stored < MinimumPayloadPaddingBytes || stored > 3 * wantedBytes || stored + 2 > RtpWire.FixedHeaderLength + payloadRoom || payloadType != codec!.PayloadType)
+                {
+                    continue;
+                }
+
+                var mapping = new RtpRtxRepairMapping
+                {
+                    MediaSsrc = ssrc,
+                    RtxSsrc = rtxSsrc,
+                    MediaPayloadType = codec.PayloadType,
+                    RtxPayloadType = rtx!.Value.PayloadType
+                };
+                if (store.TakeForPadding(sequence, mapping, (ushort)(rtxExtendedSequence + 1), buffer, out int length, out RtpExtensionValues values) != RtpRepairStatus.Success)
+                {
+                    continue;
+                }
+
+                rtxExtendedSequence++;
+                rtxPacketCount++;
+                rtxOctetCount += (uint)(length - RtpWire.FixedHeaderLength);
+                rtxLastSentTicks = now;
+                item = PaddingItem(buffer, slab, length, rtxSsrc, values, clusterId);
+                return true;
+            }
+        }
+
+        int padding = Math.Min(Math.Clamp(wantedBytes - RtpWire.FixedHeaderLength, 1, MaxPaddingBytes), payloadRoom);
+        if (padding < 1)
+        {
+            return false;
+        }
+
+        uint packetSsrc;
+        ushort sequenceNumber;
+        byte payloadTypeToUse;
+        if (viaRtx)
+        {
+            rtxExtendedSequence++;
+            sequenceNumber = (ushort)rtxExtendedSequence;
+            packetSsrc = rtxSsrc;
+            payloadTypeToUse = rtx!.Value.PayloadType;
+            rtxPacketCount++;
+            rtxLastSentTicks = now;
+        }
+        else
+        {
+            // Without RTX the padding goes on the media SSRC of a video sender (design section 3.5): it takes a media sequence number, which a
+            // peer counts as a packet and never asks to be resent.
+            extendedSequence++;
+            sequenceNumber = (ushort)extendedSequence;
+            packetSsrc = ssrc;
+            payloadTypeToUse = codec!.PayloadType;
+            packetCount++;
+        }
+
+        int total = RtpWire.FixedHeaderLength + padding;
+        buffer[0] = 0x80 | 0x20;
+        buffer[1] = payloadTypeToUse;
+        BinaryPrimitives.WriteUInt16BigEndian(buffer.AsSpan(2, 2), sequenceNumber);
+        BinaryPrimitives.WriteUInt32BigEndian(buffer.AsSpan(4, 4), lastRtpTimestamp);
+        BinaryPrimitives.WriteUInt32BigEndian(buffer.AsSpan(8, 4), packetSsrc);
+        buffer.AsSpan(RtpWire.FixedHeaderLength, padding).Clear();
+        buffer[total - 1] = (byte)padding;
+        item = PaddingItem(buffer, slab, total, packetSsrc, default, clusterId);
+        return true;
+    }
+
+    private PacerItem PaddingItem(byte[] buffer, RtpBufferSlab slab, int length, uint packetSsrc, in RtpExtensionValues values, int clusterId) => new()
+    {
+        Buffer = buffer,
+        Slab = slab,
+        Length = length,
+        Ssrc = packetSsrc,
+        Values = values,
+        Priority = RtpPacketPriority.Padding,
+        Kind = Kind,
+        ProbeClusterId = clusterId,
+        Generated = true,
+        Transport = new RtpTransportValues { Mid = midBytes }
+    };
 
     /// <summary>
     /// Records what the egress loop wrote into a packet of this sender once it took its SRTP index: the extension map and the
@@ -949,13 +1299,14 @@ public sealed class RtpSender
     /// <param name="sequenceNumber">The packet's sequence number.</param>
     /// <param name="map">The extension map the packet was written with.</param>
     /// <param name="transportValues">The transport values the packet was written with.</param>
-    internal void RecordTransmission(uint packetSsrc, ushort sequenceNumber, RtpHeaderExtensionMap map, in RtpTransportValues transportValues)
+    /// <param name="sentAt">When the packet was sent.</param>
+    internal void RecordTransmission(uint packetSsrc, ushort sequenceNumber, RtpHeaderExtensionMap map, in RtpTransportValues transportValues, long sentAt)
     {
         lock (gate)
         {
             if (packetSsrc == ssrc)
             {
-                store?.RecordTransmission(sequenceNumber, map, transportValues);
+                store?.RecordTransmission(sequenceNumber, map, transportValues, sentAt);
             }
         }
     }

@@ -21,7 +21,8 @@ export type CallFailure =
   | 'authentication_failed'
   | 'not_acceptable'
   | 'connection_lost'
-  | 'media_not_supported';
+  | 'media_not_supported'
+  | 'media_congested';
 
 /** Every `CallFailure` value, in contract order. */
 export const CallFailureValues = [
@@ -45,6 +46,7 @@ export const CallFailureValues = [
   'not_acceptable',
   'connection_lost',
   'media_not_supported',
+  'media_congested',
 ] as const;
 
 /**

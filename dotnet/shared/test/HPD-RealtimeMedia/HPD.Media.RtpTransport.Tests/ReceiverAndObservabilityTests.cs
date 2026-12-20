@@ -151,7 +151,8 @@ public sealed class ReceiverAndObservabilityTests
 
         CapturedLog[] logs = [.. kit.Logs!.Logs];
         Assert.NotEmpty(logs);
-        Assert.All(logs, static log => Assert.InRange(log.Id.Id, 5800, 5899));
+        // The transport's own range, and the congestion package's (7000-7049) for the controller, the allocator and the breaker the transport runs.
+        Assert.All(logs, static log => Assert.True(log.Id.Id is >= 5800 and <= 5899 or >= 7000 and <= 7049, $"event {log.Id.Id}"));
         Assert.Contains(logs, static log => log.Id.Id == 5800);
         Assert.Contains(logs, static log => log.Id.Id == 5805);
         Assert.Contains(logs, static log => log.Id.Id == 5801);
@@ -215,7 +216,8 @@ public sealed class ReceiverAndObservabilityTests
         await using TransportKit kit = TransportKit.Create(left, configure: o => o with
         {
             MeterFactory = meters,
-            Pacer = new RtpPacerOptions { InitialRate = 8_000, MaxBurst = TimeSpan.FromMilliseconds(40), PaddingQueueBytes = 4096 },
+            Pacer = new RtpPacerOptions { MaxBurst = TimeSpan.FromMilliseconds(40), PaddingQueueBytes = 4096 },
+            Congestion = new RtpCongestionOptions { FixedRate = 8_000 },
             UnknownSsrc = new RtpUnknownSsrcOptions { HoldTime = TimeSpan.FromSeconds(1) }
         });
         await kit.SendAsync(0);

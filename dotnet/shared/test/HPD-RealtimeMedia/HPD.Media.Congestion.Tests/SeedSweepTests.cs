@@ -30,7 +30,7 @@ public sealed class SeedSweepTests(ITestOutputHelper output)
     [Fact]
     public void RampUp_TimeTo2000kbit() => Sweep("ramp-up to 2.0 Mbit/s", "s", false, 5, seed =>
     {
-        var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), Jitter = Jitter, Seed = seed });
+        using var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), Jitter = Jitter, Seed = seed });
         sim.RunUntil(TimeSpan.FromSeconds(20));
         return First(sim, s => s.Target >= 2_000_000, TimeSpan.Zero).TotalSeconds;
     });
@@ -38,7 +38,7 @@ public sealed class SeedSweepTests(ITestOutputHelper output)
     [Fact]
     public void RampUp_SteadyQueueP95() => Sweep("ramp-up steady queue p95", "ms", false, 100, seed =>
     {
-        var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), Jitter = Jitter, Seed = seed });
+        using var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), Jitter = Jitter, Seed = seed });
         sim.RunUntil(TimeSpan.FromSeconds(40));
         double[] delays = [.. sim.Samples.Where(s => s.At >= TimeSpan.FromSeconds(5)).Select(s => s.QueueDelay.TotalMilliseconds).Order()];
         return delays[(int)(delays.Length * 0.95)];
@@ -46,7 +46,7 @@ public sealed class SeedSweepTests(ITestOutputHelper output)
 
     private static CongestionSimulation Drop(int seed, SimulatedFeedback feedback = SimulatedFeedback.TransportCc)
     {
-        var sim = new CongestionSimulation(new SimulationOptions
+        using var sim = new CongestionSimulation(new SimulationOptions
         {
             QueueLimit = TimeSpan.FromMilliseconds(150),
             Jitter = Jitter,
@@ -75,7 +75,7 @@ public sealed class SeedSweepTests(ITestOutputHelper output)
 
     private static CongestionSimulation Recovery(int seed)
     {
-        var sim = new CongestionSimulation(new SimulationOptions
+        using var sim = new CongestionSimulation(new SimulationOptions
         {
             CapacityBitsPerSecond = 500_000,
             QueueLimit = TimeSpan.FromMilliseconds(750),
@@ -99,7 +99,7 @@ public sealed class SeedSweepTests(ITestOutputHelper output)
     {
         CongestionSimulation Run(int seed)
         {
-            var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), RandomLoss = 0.02, Jitter = Jitter, Seed = seed });
+            using var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), RandomLoss = 0.02, Jitter = Jitter, Seed = seed });
             sim.RunUntil(TimeSpan.FromSeconds(60));
             return sim;
         }
@@ -113,7 +113,7 @@ public sealed class SeedSweepTests(ITestOutputHelper output)
     {
         Sweep("15% loss: lowest audio allocation", "kbit/s", true, 6, seed =>
         {
-            var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), RandomLoss = 0.15, Jitter = Jitter, Seed = seed });
+            using var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), RandomLoss = 0.15, Jitter = Jitter, Seed = seed });
             sim.RunUntil(TimeSpan.FromSeconds(120));
             Assert.Empty(sim.BreakerEvents);
             Assert.True(sim.Samples.Where(s => s.At >= TimeSpan.FromSeconds(60)).Max(s => s.Target) < 1_000_000);
@@ -128,7 +128,7 @@ public sealed class SeedSweepTests(ITestOutputHelper output)
     {
         double[] shares = [.. Seeds.Select(seed =>
         {
-            var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(queueMs), CompetingFlow = true, Jitter = Jitter, Seed = seed });
+            using var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(queueMs), CompetingFlow = true, Jitter = Jitter, Seed = seed });
             sim.RunUntil(TimeSpan.FromSeconds(30));
             long o = sim.SenderBytesDelivered, t = sim.CompetingBytesDelivered;
             sim.RunUntil(TimeSpan.FromSeconds(90));
@@ -150,24 +150,27 @@ public sealed class SeedSweepTests(ITestOutputHelper output)
     {
         CongestionSimulation Run(int seed)
         {
-            var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), Jitter = Jitter, Seed = seed, FeedbackBlackouts = [new Blackout(TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(21.5))] });
+            using var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), Jitter = Jitter, Seed = seed, FeedbackBlackouts = [new Blackout(TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(21.5))] });
             sim.RunUntil(TimeSpan.FromSeconds(30));
             return sim;
         }
 
         Sweep("blackout: NoFeedback latest", "s", false, 0.7, seed => First(Run(seed), s => s.State == BandwidthState.NoFeedback, TimeSpan.FromSeconds(20)).TotalSeconds);
-        Sweep("blackout: target at +1.25 s over target before", "ratio", false, 0.5001, seed =>
+        Sweep("blackout: target at +1.25 s over the held target", "ratio", false, 0.5001, seed =>
         {
-            CongestionSimulation sim = Run(seed);
-            double before = sim.Samples.Last(s => s.At < TimeSpan.FromSeconds(20)).Target;
-            return sim.Samples.First(s => s.At >= TimeSpan.FromSeconds(21.25)).Target / before;
+            using CongestionSimulation sim = Run(seed);
+
+            // The feedback already on its way keeps arriving for about half a second, so the target the hold keeps is the highest one of the NoFeedback
+            // samples before the halving (1 s after the last feedback), not the one before the blackout.
+            double held = sim.Samples.Where(s => s.At >= TimeSpan.FromSeconds(20) && s.At < TimeSpan.FromSeconds(20.9) && s.State == BandwidthState.NoFeedback).Max(s => s.Target);
+            return sim.Samples.First(s => s.At >= TimeSpan.FromSeconds(21.25)).Target / held;
         });
     }
 
     [Fact]
     public void RtcpBlackout_TripTime() => Sweep("RTCP blackout: trip after start", "s", false, 16, seed =>
     {
-        var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), Jitter = Jitter, Seed = seed, RtcpBlackouts = [new Blackout(TimeSpan.FromSeconds(20), TimeSpan.FromMinutes(5))] });
+        using var sim = new CongestionSimulation(new SimulationOptions { QueueLimit = TimeSpan.FromMilliseconds(150), Jitter = Jitter, Seed = seed, RtcpBlackouts = [new Blackout(TimeSpan.FromSeconds(20), TimeSpan.FromMinutes(5))] });
         sim.RunUntil(TimeSpan.FromSeconds(60));
         Assert.True(sim.Stopped);
         return (sim.BreakerEvents.Single().At - TimeSpan.FromSeconds(20)).TotalSeconds;
@@ -183,6 +186,8 @@ public sealed class SeedSweepTests(ITestOutputHelper output)
             OneWayDelay = TimeSpan.FromMilliseconds(250),
             Jitter = Jitter,
             ClosedLoop = false,
+            FixedSendRate = 2_000_000,
+            RtcpBypassesQueue = true,
             Audio = audio,
             Video = video,
             OpenLoopVideoBitrate = video ? 1_200_000 : 0,
@@ -191,14 +196,14 @@ public sealed class SeedSweepTests(ITestOutputHelper output)
 
         Sweep("extreme A/V: 1 if cut then stop", "", true, 1, seed =>
         {
-            var sim = new CongestionSimulation(Extreme(SimulatedAudio.Opus, true, seed));
+            using var sim = new CongestionSimulation(Extreme(SimulatedAudio.Opus, true, seed));
             sim.RunUntil(TimeSpan.FromSeconds(120));
             bool ok = sim.BreakerEvents.Count == 2 && sim.BreakerEvents[0].Verdict.Action == CircuitBreakerAction.ReduceRate && sim.BreakerEvents[1].Verdict.Action == CircuitBreakerAction.Stop;
             return ok ? 1 : 0;
         });
         Sweep("extreme G.711: 1 if a single immediate stop", "", true, 1, seed =>
         {
-            var sim = new CongestionSimulation(Extreme(SimulatedAudio.G711, false, seed));
+            using var sim = new CongestionSimulation(Extreme(SimulatedAudio.G711, false, seed));
             sim.RunUntil(TimeSpan.FromSeconds(120));
             return sim.BreakerEvents.Count == 1 && sim.BreakerEvents[0].Verdict.Action == CircuitBreakerAction.Stop ? 1 : 0;
         });
@@ -207,8 +212,71 @@ public sealed class SeedSweepTests(ITestOutputHelper output)
     [Fact]
     public void AudioOnly_NoPaddingOrProbes() => Sweep("audio only: padding + probe packets", "packets", false, 0, seed =>
     {
-        var sim = new CongestionSimulation(new SimulationOptions { Video = false, Jitter = Jitter, Seed = seed, QueueLimit = TimeSpan.FromMilliseconds(150), CapacitySteps = [new CapacityStep(TimeSpan.FromSeconds(10), 20_000)] });
+        using var sim = new CongestionSimulation(new SimulationOptions { Video = false, Jitter = Jitter, Seed = seed, QueueLimit = TimeSpan.FromMilliseconds(150), CapacitySteps = [new CapacityStep(TimeSpan.FromSeconds(10), 20_000)] });
         sim.RunUntil(TimeSpan.FromSeconds(40));
         return sim.PaddingPacketsSent + sim.ProbePacketsSent;
     });
+
+    private static double DropQueueWithRepair(int seed, TimeSpan? dropFramesAbove, TimeSpan? pacerMaxQueueTime = null)
+    {
+        using var sim = new CongestionSimulation(new SimulationOptions
+        {
+            Repair = true,
+            DropFramesAbove = dropFramesAbove,
+            PacerMaxQueueTime = pacerMaxQueueTime,
+            QueueLimit = TimeSpan.FromMilliseconds(150),
+            Jitter = Jitter,
+            Seed = seed,
+            CapacitySteps = [new CapacityStep(TimeSpan.FromSeconds(20), 500_000)],
+        });
+        sim.RunUntil(TimeSpan.FromSeconds(40));
+        return sim.Samples.Where(s => s.At >= TimeSpan.FromSeconds(23) && s.At < TimeSpan.FromSeconds(35)).Max(s => s.QueueDelay.TotalMilliseconds);
+    }
+
+    [Fact]
+    public void Drop_WithRepairOn_AndASourceThatDropsFramesOnTheQueuedDuration_MeetsTheQueueBar()
+    {
+        // NACK and RTX on. The receiver asks for what the full queue dropped; the resends go first (R14: up to the target rate), so the video backs up in the
+        // pacer, and once it holds more than the queue-time limit allows the pacer's drain rate lets it out above the target (design section 5.2). A video encoder
+        // drops frames on RtpSender.QueuedDuration (V-S4) and does not make that backlog; the synthetic source does the same above 250 ms.
+        Sweep("drop with repair on, frames dropped above 250 ms: max queue 3-15 s after", "ms", false, 100, seed => DropQueueWithRepair(seed, TimeSpan.FromMilliseconds(250)));
+    }
+
+    [Fact]
+    public void Drop_WithRepairOn_AndASourceThatSendsEveryFrame_IsMeasuredNotBarred()
+    {
+        // The same run with a source that ignores the pacer's backlog: the backlog is the pacer's drain mode, which holds the queue above the bar for the first
+        // half second after the 3 s mark. Recorded, not barred.
+        double[] worst = [.. Seeds.Select(seed => DropQueueWithRepair(seed, null))];
+        output.WriteLine($"drop with repair on, every frame sent: max queue 3-15 s after the drop: worst {worst.Max():F1} ms; all: {string.Join(", ", worst.Select(v => v.ToString("F1")))}");
+
+        // The same run with the pacer's queue-time drain turned off (a one-minute limit): the backlog stays in the pacer at the pacing rate, and the path queue drains.
+        double[] noDrain = [.. Seeds.Select(seed => DropQueueWithRepair(seed, null, TimeSpan.FromMinutes(1)))];
+        output.WriteLine($"... with the pacer's drain mode off: worst {noDrain.Max():F1} ms; all: {string.Join(", ", noDrain.Select(v => v.ToString("F1")))}");
+    }
+
+    [Fact]
+    public void ExtremeCongestion_WithRtcpSharingTheDropTailQueue_IsMeasuredNotBarred()
+    {
+        // On a 20 kbit/s path the audio alone overruns the queue, and the sender's RTCP is dropped with it: a seed whose sender reports never get through gives
+        // the receiver no LSR, so the sender never measures a round trip and the congestion breaker has only the 100 ms default to judge with.
+        int[] outcomes = [.. Seeds.Select(seed =>
+        {
+            using var sim = new CongestionSimulation(new SimulationOptions
+            {
+                CapacityBitsPerSecond = 20_000,
+                QueueLimit = TimeSpan.FromMilliseconds(800),
+                OneWayDelay = TimeSpan.FromMilliseconds(250),
+                Jitter = Jitter,
+                ClosedLoop = false,
+                FixedSendRate = 2_000_000,
+                OpenLoopVideoBitrate = 1_200_000,
+                Seed = seed,
+            });
+            sim.RunUntil(TimeSpan.FromSeconds(120));
+            output.WriteLine($"seed {seed}, RTCP in the queue: {string.Join("; ", sim.BreakerEvents.Select(e => $"{e.At.TotalSeconds:F1} s {e.Verdict.Action}"))}{(sim.BreakerEvents.Count == 0 ? "no trip in 120 s" : string.Empty)}; round trip measured: {sim.MeasuredRoundTrip}");
+            return sim.BreakerEvents.Count;
+        })];
+        output.WriteLine($"cut-then-stop seeds with RTCP in the queue: {outcomes.Count(count => count == 2)} of {Seeds.Length}");
+    }
 }

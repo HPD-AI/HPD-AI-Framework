@@ -186,6 +186,9 @@ public sealed class RtcpCircuitBreaker
     private const int RecordCapacity = 256;
     private const int FrameIntervalBuckets = 11;
 
+    // The bytes the transport sent, by second, for the tenfold-cut check: a window of report intervals can be minutes long.
+    private const int SendBuckets = 512;
+
     private readonly object gate = new();
     private readonly RtcpCircuitBreakerOptions options;
     private readonly TimeScale scale;
@@ -208,6 +211,8 @@ public sealed class RtcpCircuitBreaker
     private CircuitBreakerState state;
     private bool armedLogPending;
     private long lastNow;
+    private readonly long[] sendBucketSecond = new long[SendBuckets];
+    private readonly long[] sendBucketBytes = new long[SendBuckets];
 
     /// <summary>Initializes the breaker.</summary>
     /// <param name="options">The options; validated here.</param>
@@ -331,6 +336,7 @@ public sealed class RtcpCircuitBreaker
             }
 
             lastMedia = time;
+            RecordSend(time, sizeBytes);
             if (options.Arming == CircuitBreakerArming.FirstMediaPacket && !armed)
             {
                 Arm(time);
@@ -675,7 +681,7 @@ public sealed class RtcpCircuitBreaker
 
         // Whether a tenfold cut is possible is a property of the whole transport: its total send rate over the same window, tenfold
         // lower, must stay at or above every enforced minimum (design section 4.5).
-        long sendBitsPerSecond = (long)(TotalSendRate(interval) * 8);
+        long sendBitsPerSecond = (long)(TotalSendRate(totalDuration, lastNow) * 8);
         bool canCut = !reduced && sendBitsPerSecond / 10 >= minimumSendRate;
         if (canCut)
         {
@@ -701,30 +707,38 @@ public sealed class RtcpCircuitBreaker
         };
     }
 
-    /// <summary>The send rate of all streams in bytes per second over their last <paramref name="interval"/> report intervals.</summary>
-    private double TotalSendRate(int interval)
+    private void RecordSend(long time, int sizeBytes)
     {
-        double total = 0;
-        for (int s = 0; s < streamCount; s++)
+        long second = time / 1_000_000;
+        int bucket = (int)(second % SendBuckets);
+        if (sendBucketSecond[bucket] != second)
         {
-            Stream stream = streams[s];
-            int count = Math.Min(interval, stream.RecordCount);
-            long bytes = 0;
-            long duration = 0;
-            for (int i = 0; i < count; i++)
-            {
-                Record record = stream.Records[(stream.RecordHead + stream.RecordCount - 1 - i + RecordCapacity) % RecordCapacity];
-                bytes += record.Bytes;
-                duration += record.Duration;
-            }
+            sendBucketSecond[bucket] = second;
+            sendBucketBytes[bucket] = 0;
+        }
 
-            if (duration > 0)
+        sendBucketBytes[bucket] += sizeBytes;
+    }
+
+    /// <summary>
+    /// The send rate of the whole transport in bytes per second over the last <paramref name="windowMicroseconds"/>, counted in whole seconds before the current one,
+    /// from what the breaker saw sent. It does not depend on which streams have reports: a stream whose packets are all lost has none, and still sends.
+    /// </summary>
+    private double TotalSendRate(long windowMicroseconds, long nowMicroseconds)
+    {
+        long seconds = Math.Clamp((windowMicroseconds + 999_999) / 1_000_000, 1, SendBuckets - 1);
+        long current = nowMicroseconds / 1_000_000;
+        long bytes = 0;
+        for (long second = current - seconds; second < current; second++)
+        {
+            int bucket = (int)(second % SendBuckets);
+            if (second >= 0 && sendBucketSecond[bucket] == second)
             {
-                total += bytes / (duration / 1_000_000.0);
+                bytes += sendBucketBytes[bucket];
             }
         }
 
-        return total;
+        return (double)bytes / seconds;
     }
 
     private void ClearRecords()

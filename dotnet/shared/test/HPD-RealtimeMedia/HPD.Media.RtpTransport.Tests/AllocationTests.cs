@@ -81,6 +81,11 @@ public sealed class AllocationTests(ITestOutputHelper output)
         RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Wire.LocalSsrc });
         RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
         transport.Apply(TransportKit.Parameters(sender, receiver));
+
+        // The gate measures the transport's own send path: its burst of thousands of packets a second is no rate the controller's send history, which
+        // is sized to the packet rate it sees, is built for, so a counting sink stands in for it. The controller's cost on the send path is gated by
+        // CongestionAllocationTests at the rate audio has.
+        transport.CongestionSink = new CountingSink();
         byte[] payload = new byte[160];
         uint timestamp = 0;
 
@@ -144,6 +149,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
         RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
         RtpTransportParameters parameters = TransportKit.Parameters(sender, receiver);
         transport.Apply(parameters with { HeaderExtensions = EveryKind() });
+        transport.CongestionSink = new CountingSink();       // see SendPath_SteadyAudio: the controller's own gates are CongestionAllocationTests
         byte[] payload = new byte[160];
         uint timestamp = 0;
 

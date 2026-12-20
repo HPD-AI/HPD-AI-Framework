@@ -167,9 +167,9 @@ public sealed class SameSsrcResendTests
 
         Assert.Equal(RetransmissionLookup.NotSent, store.TryTakeForResend(9, 1, buffer, 9, RtpHeaderExtensionMap.Empty, out _, out _, out _, out _));
 
-        Assert.True(store.RecordTransmission(9, map, transport));
-        Assert.False(store.RecordTransmission(9, RtpHeaderExtensionMap.Empty, default));      // the first record stands
-        Assert.False(store.RecordTransmission(10, map, transport));                           // nothing stored under 10
+        Assert.True(store.RecordTransmission(9, map, transport, 0));
+        Assert.False(store.RecordTransmission(9, RtpHeaderExtensionMap.Empty, default, 0));      // the first record stands
+        Assert.False(store.RecordTransmission(10, map, transport, 0));                           // nothing stored under 10
 
         Assert.Equal(RetransmissionLookup.Found, store.TryTakeForResend(9, 1, buffer, 9, map, out int length, out _, out RtpHeaderExtensionMap? kept, out RtpTransportValues values));
         Assert.Equal(packet.Length, length);
@@ -186,15 +186,15 @@ public sealed class SameSsrcResendTests
         using var store = new RtpRetransmissionStore(RtpRetransmissionOptions.AudioDefault, TimeSpan.TicksPerSecond);
         byte[] buffer = new byte[256];
         store.Store(1, 1, Wire.Rtp(Wire.LocalSsrc, 1, 1, payloadLength: 10), default, now: 0);
-        Assert.True(store.RecordTransmission(1, RtpHeaderExtensionMap.Empty, default));
+        Assert.True(store.RecordTransmission(1, RtpHeaderExtensionMap.Empty, default, 0));
 
         store.Store(513, 513, Wire.Rtp(Wire.LocalSsrc, 513, 1, payloadLength: 10), default, now: 0);       // 512 slots: the same slot
-        Assert.False(store.RecordTransmission(1, RtpHeaderExtensionMap.Empty, default));                      // the old packet is gone
+        Assert.False(store.RecordTransmission(1, RtpHeaderExtensionMap.Empty, default, 0));                      // the old packet is gone
         Assert.Equal(RetransmissionLookup.NotSent, store.TryTakeForResend(513, 1, buffer, 513, RtpHeaderExtensionMap.Empty, out _, out _, out _, out _));
 
-        Assert.True(store.RecordTransmission(513, RtpHeaderExtensionMap.Empty, default));
+        Assert.True(store.RecordTransmission(513, RtpHeaderExtensionMap.Empty, default, 0));
         store.Clear();
-        Assert.False(store.RecordTransmission(513, RtpHeaderExtensionMap.Empty, default));
+        Assert.False(store.RecordTransmission(513, RtpHeaderExtensionMap.Empty, default, 0));
         Assert.Equal(RetransmissionLookup.NotStored, store.TryTakeForResend(513, 1, buffer, 513, RtpHeaderExtensionMap.Empty, out _, out _, out _, out _));
     }
 }
@@ -218,7 +218,7 @@ internal static class RetransmissionStoreExtensions
         map = null;
         transport = default;
         long minResend = TimeSpan.TicksPerSecond / 10;
-        RetransmissionLookup lookup = store.Probe(sequenceNumber, now, store.ConfiguredMaxAgeTicks, minResend, viaRtx: false, latestExtendedSequenceNumber, currentMap, out length, out _);
+        RetransmissionLookup lookup = store.Probe(sequenceNumber, now, store.ConfiguredMaxAgeTicks, minResend, 0, viaRtx: false, latestExtendedSequenceNumber, currentMap, out length, out _);
         if (lookup != RetransmissionLookup.Found)
         {
             length = 0;

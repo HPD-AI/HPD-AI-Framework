@@ -171,6 +171,12 @@ public sealed record RtpEncodingParameters
     /// <see cref="RtpTransport.AddSender"/> or changed by <see cref="RtpSender.SetParameters"/>.
     /// </summary>
     public uint? RtxSsrc { get; init; }
+
+    /// <summary>
+    /// Gets the encoding's share priority (W3C <c>priority</c>, <c>RTCPriorityType</c>): the bitrate allocator shares what is left after every
+    /// sender's minimum by the weights 0.5, 1, 2 and 4. <see cref="RtpPriority.Low"/> by default.
+    /// </summary>
+    public RtpPriority Priority { get; init; } = RtpPriority.Low;
 }
 
 /// <summary>The RTCP parameters of a sender (W3C WebRTC <c>RTCRtcpParameters</c>).</summary>
@@ -307,6 +313,12 @@ public sealed record RtpSenderInit
 
     /// <summary>Gets the clock that maps wall-clock time to RTP timestamps for sender reports, or null to extrapolate from the last packet sent.</summary>
     public IRtpSenderClock? Clock { get; init; }
+
+    /// <summary>
+    /// Gets what the sender asks of the bitrate allocator, or null for the defaults of its kind (<see cref="RtpAllocationParameters.Default"/>). The
+    /// encoding's <see cref="RtpEncodingParameters.MaxBitrate"/> and <see cref="RtpEncodingParameters.Priority"/> complete it.
+    /// </summary>
+    public RtpAllocationParameters? Allocation { get; init; }
 }
 
 /// <summary>Creates an <see cref="RtpReceiver"/> (<see cref="RtpTransport.AddReceiver"/>).</summary>
@@ -451,6 +463,17 @@ public interface IRtpSenderObserver
     /// </summary>
     /// <param name="request">What was asked.</param>
     void KeyFrameRequested(RtpKeyFrameRequest request)
+    {
+    }
+
+    /// <summary>
+    /// Called when the bitrate allocator gave the sender another share (design section 4.7): the sender's owner follows it, an audio pipeline by
+    /// setting its encoder's bitrate, a video encoder by changing its target or pausing. It is called on a pool thread, outside every lock of
+    /// the transport, never after the sender was removed or the transport disposed; several allocations made before it runs are delivered as the
+    /// latest, and a change of less than 5% is not delivered. The current allocation is delivered when the observer is set. The default does nothing.
+    /// </summary>
+    /// <param name="allocation">What the sender was given.</param>
+    void BitrateAllocated(in RtpSenderAllocation allocation)
     {
     }
 }

@@ -137,6 +137,11 @@ public sealed class RtxSendTests
         await kit.SendAsync(0);
         ushort sequence = Wire.Sequence((await kit.Path.WaitForSentAsync(1))[0]);
 
+        // A request within one measured round trip of the original's send is skipped (libwebrtc rtp_packet_history.cc): the first one comes after it.
+        kit.Process(NackOf(sequence));
+        await FakePath.SettleAsync();
+        Assert.Equal(1, kit.Path.SentCount);
+        kit.Time.Advance(TimeSpan.FromMilliseconds(20));
         kit.Process(NackOf(sequence));
         await kit.Path.WaitForSentAsync(2);
         kit.Time.Advance(TimeSpan.FromMilliseconds(19));
@@ -190,7 +195,7 @@ public sealed class RtxSendTests
     public async Task ResendsAreLimitedToTheTargetRateTimes500Milliseconds_AndTheRestAreCountedSkipped()
     {
         // 8000 bit/s is 1000 bytes/s: 500 bytes in any 500 ms. Each packet is 12 + 20 bytes, so one RTX packet costs 34 bytes: 14 fit.
-        await using TransportKit kit = Create(static o => o with { Pacer = o.Pacer with { InitialRate = 8000 } });
+        await using TransportKit kit = Create(static o => o with { Congestion = new RtpCongestionOptions { FixedRate = 8000 } });
         for (uint i = 0; i < 20; i++)
         {
             await kit.SendAsync(i * 960);

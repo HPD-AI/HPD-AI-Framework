@@ -17,7 +17,7 @@ public sealed class RetransmissionTests
     private static void StoreSent(RtpRetransmissionStore store, ushort seq, ulong extended, byte[] packet, in RtpExtensionValues values, long now)
     {
         store.Store(seq, extended, packet, values, now);
-        Assert.True(store.RecordTransmission(seq, RtpHeaderExtensionMap.Empty, default));
+        Assert.True(store.RecordTransmission(seq, RtpHeaderExtensionMap.Empty, default, 0));
     }
 
     private static RetransmissionLookup Take(RtpRetransmissionStore store, ushort seq, long now, ulong latest, out byte[] packet, out RtpExtensionValues values)

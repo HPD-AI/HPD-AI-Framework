@@ -1,5 +1,5 @@
 {
-  "openapi": "3.1.2",
+  "openapi": "3.1.1",
   "info": {
     "title": "HPD Realtime Media signaling",
     "description": "Offer/answer, candidate trickle, and hang-up for WebRtcCallEndpoint; offers and candidates use the JSON shape of pipecat\u0027s SmallWebRTC.",
@@ -185,7 +185,8 @@
           "authentication_failed",
           "not_acceptable",
           "connection_lost",
-          "media_not_supported"
+          "media_not_supported",
+          "media_congested"
         ],
         "description": "Why a call operation failed. On the wire each reason is a snake_case string, such as \u0060unknown_call\u0060."
       },

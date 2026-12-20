@@ -323,6 +323,19 @@ public sealed class RtpCallSessionTests
     }
 
     [Fact]
+    public async Task SessionAlerts_TheCircuitBreakerStoppingTheTransportFailsTheCallAsMediaCongested()
+    {
+        // RFC 8083 section 4.5 and design section 4.5: the breaker's stop is final for the transport, so the call ends with MediaCongested.
+        await using var call = new TestRtpCall(Pcm8k);
+
+        call.RaiseAlert(RtpTransportAlert.CircuitBreaker);
+
+        Assert.Equal(CallFailure.MediaCongested, call.Failure);
+        Assert.Equal(CallState.Failed, call.State);
+        Assert.Equal("media_congested", CallMetrics.FailureName(CallFailure.MediaCongested));
+    }
+
+    [Fact]
     public async Task Direction_IsWhatTheCallKindPassed()
     {
         await using var call = new TestRtpCall(Pcm8k);

@@ -21,6 +21,18 @@ internal sealed class AsyncSignal : IValueTaskSource, IThreadPoolWorkItem
     private bool signaled;
     private bool waiting;
 
+    /// <summary>Gets a value indicating whether the waiter is parked: it waits and no wake-up is pending, so it has nothing to do until the next <see cref="Set"/>.</summary>
+    public bool IsWaiting
+    {
+        get
+        {
+            lock (gate)
+            {
+                return waiting && !signaled;
+            }
+        }
+    }
+
     /// <summary>Waits for the next <see cref="Set"/>. One waiter at a time.</summary>
     public ValueTask WaitAsync()
     {

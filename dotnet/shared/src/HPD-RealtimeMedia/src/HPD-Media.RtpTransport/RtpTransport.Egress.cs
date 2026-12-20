@@ -33,6 +33,10 @@ public sealed partial class RtpTransport
     private long extensionOmitted;
     private int extensionOmittedLogged;
     private int sendBeforeKeysLogged;
+    private readonly uint[] frameSsrcs = new uint[16];
+    private readonly uint[] frameTimestamps = new uint[16];
+    private int frameCount;
+    private int frameCursor;
 
     /// <summary>An RTCP packet waiting for the egress loop: the leased buffer, and where it came from and what it is.</summary>
     /// <param name="Buffer">The buffer: from <see cref="ArrayPool{T}.Shared"/>, or from the feedback slab when <paramref name="FromSlab"/>.</param>
@@ -64,14 +68,14 @@ public sealed partial class RtpTransport
     /// <summary>Queues a packet in its class of the pacer and wakes the egress loop.</summary>
     internal void Enqueue(in PacerItem item)
     {
-        if (Volatile.Read(ref disposed) != 0)
+        if (Volatile.Read(ref disposed) != 0 || Volatile.Read(ref rtpStopped) != 0)
         {
             RtpPacer.ReturnBuffer(item);
             Interlocked.Increment(ref sendDropped);
             return;
         }
 
-        int dropped = pacer.Enqueue(item, out long droppedBytes, out bool accepted);
+        int dropped = pacer.Enqueue(item, time.GetTimestamp(), out long droppedBytes, out bool accepted);
         if (item.Priority != RtpPacketPriority.Audio)
         {
             long delta = accepted ? item.Length - droppedBytes : 0;
@@ -175,7 +179,8 @@ public sealed partial class RtpTransport
                     continue;
                 }
 
-                PacerOutcome outcome = pacer.TryDequeue(time.GetTimestamp(), out PacerItem item, out long waitTicks);
+                long now = time.GetTimestamp();
+                PacerOutcome outcome = pacer.TryDequeue(now, out PacerItem item, out long waitTicks);
                 if (outcome == PacerOutcome.Released)
                 {
                     if (item.Priority != RtpPacketPriority.Audio)
@@ -184,6 +189,35 @@ public sealed partial class RtpTransport
                     }
 
                     await SendItemAsync(item, scratch, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (outcome is PacerOutcome.Padding or PacerOutcome.Probe)
+                {
+                    // The pacer only asked (design section 5.3): the packet is built here, outside its lock, by a sender that may pad.
+                    int cluster = item.ProbeClusterId;
+                    if (TryBuildPadding(item, now, out PacerItem built))
+                    {
+                        int bytes = built.Length;
+                        await SendItemAsync(built, scratch, cancellationToken).ConfigureAwait(false);
+                        if (outcome == PacerOutcome.Probe)
+                        {
+                            pacer.ProbeSent(cluster, bytes);
+                        }
+                        else
+                        {
+                            pacer.PaddingSent(bytes);
+                        }
+                    }
+                    else if (outcome == PacerOutcome.Probe)
+                    {
+                        pacer.ProbeFailed(cluster);
+                    }
+                    else
+                    {
+                        pacer.PaddingUnavailable(now);
+                    }
+
                     continue;
                 }
 
@@ -270,6 +304,13 @@ public sealed partial class RtpTransport
 
             UseKeys(keys);
 
+            if (Volatile.Read(ref rtpStopped) != 0)
+            {
+                // The circuit breaker stopped RTP (design section 4.5): what was in flight is dropped.
+                Interlocked.Increment(ref sendDropped);
+                return;
+            }
+
             // A resend on the media SSRC is written with the map and values of its original, so its header is the original's: it takes
             // no new number and is no new send to the controller. Everything else is numbered and stamped here, at the moment of sending.
             RtpHeaderExtensionMap map = item.PinnedMap ?? ExtensionMap;
@@ -306,11 +347,26 @@ public sealed partial class RtpTransport
 
             // The packet took its SRTP index: from here a resend must repeat exactly these header bytes.
             ushort rtpSequence = BinaryPrimitives.ReadUInt16BigEndian(item.Buffer.AsSpan(2, 2));
-            item.Recorder?.RecordTransmission(item.Ssrc, rtpSequence, map, item.Transport);
+            item.Recorder?.RecordTransmission(item.Ssrc, rtpSequence, map, item.Transport, sendTicks);
 
             if (await SendOnPathAsync(scratch.AsMemory(0, protectedLength), rtcp: false, cancellationToken).ConfigureAwait(false))
             {
-                if (item.Retransmission)
+                if (item.Generated)
+                {
+                    Interlocked.Increment(ref paddingSent);
+                    Interlocked.Add(ref paddingBytesSent, item.Length);
+                    if (item.ProbeClusterId != 0)
+                    {
+                        Interlocked.Increment(ref probePacketsSent);
+                    }
+
+                    if (item.ProbeClusterId != 0 && item.ProbeClusterId != lastProbeClusterReported)
+                    {
+                        lastProbeClusterReported = item.ProbeClusterId;
+                        Interlocked.Increment(ref probeClustersSent);
+                    }
+                }
+                else if (item.Retransmission)
                 {
                     Interlocked.Increment(ref retransmitted);
                     metrics.Retransmitted.Add(1);
@@ -330,7 +386,9 @@ public sealed partial class RtpTransport
                         RtpSequence = rtpSequence,
                         SendTicks = sendTicks,
                         SizeBytes = protectedLength,
-                        Class = (SentPacketClass)(byte)item.Priority
+                        Class = (SentPacketClass)(byte)item.Priority,
+                        ProbeClusterId = item.ProbeClusterId,
+                        StartsFrame = StartsFrame(item)
                     });
                 }
             }
@@ -344,6 +402,39 @@ public sealed partial class RtpTransport
 
             RtpPacer.ReturnBuffer(item);
         }
+    }
+
+    /// <summary>
+    /// Whether a numbered packet starts a media frame, for the circuit breaker's frame interval (RFC 8083 section 3): an audio packet always does, a video packet
+    /// when its RTP timestamp is not the last one its SSRC sent, and padding and repair never do. Egress loop only.
+    /// </summary>
+    private bool StartsFrame(in PacerItem item)
+    {
+        if (item.Priority == RtpPacketPriority.Audio)
+        {
+            return true;
+        }
+
+        if (item.Priority != RtpPacketPriority.Video)
+        {
+            return false;
+        }
+
+        uint timestamp = BinaryPrimitives.ReadUInt32BigEndian(item.Buffer.AsSpan(4, 4));
+        for (int i = 0; i < frameCount; i++)
+        {
+            if (frameSsrcs[i] == item.Ssrc)
+            {
+                bool starts = frameTimestamps[i] != timestamp;
+                frameTimestamps[i] = timestamp;
+                return starts;
+            }
+        }
+
+        int slot = frameCount < frameSsrcs.Length ? frameCount++ : frameCursor++ % frameSsrcs.Length;
+        frameSsrcs[slot] = item.Ssrc;
+        frameTimestamps[slot] = timestamp;
+        return true;
     }
 
     [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
