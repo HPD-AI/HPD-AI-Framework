@@ -214,7 +214,7 @@ jobs:
           # the sentinel must hear an event posted in the console's own session, or its silence proves nothing; and
           # one posted to the HID tap from the agent's session shows whether the leak the input backend avoids (it
           # posts to the session tap off the console) is real.
-          control() { echo x >> "$STAGE/run/trigger-$1"; sleep 4; }
+          control() { sudo -u "$1" sh -c 'echo x >> "$1"' sh "$STAGE/run/trigger-$1"; sleep 4; }
           control hpdagent
           after_hid=$(sentinel)
           echo "info an HID-tap key press and click from the agent's session: the console's sentinel went $count -> $after_hid ($(tail -1 "$STAGE/run/control-hpdagent.log" 2>/dev/null))"
@@ -225,15 +225,15 @@ jobs:
           sudo launchctl asuser "$(id -u hpdagent)" sudo -u hpdagent /usr/sbin/screencapture -x "$STAGE/run/agent-session.png" || true
           sudo launchctl asuser "$(id -u hpdconsole)" sudo -u hpdconsole /usr/sbin/screencapture -x "$STAGE/run/console.png" || true
           cp "$STAGE"/run/*.log "$STAGE"/run/*.txt "$STAGE"/run/*.png "$RUNNER_TEMP/evidence/" 2>/dev/null || true
-          for f in "$STAGE"/run/*.log "$STAGE"/run/sentinel.txt; do echo "--- $f"; tail -40 "$f"; done
+          for f in "$STAGE"/run/*.log "$STAGE"/run/sentinel.txt; do echo "--- $f"; tail -40 "$f" || true; done
           echo "--- TCC rows for the staged binaries"
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT service, client, client_type, auth_value, auth_reason, length(csreq), last_modified FROM access WHERE client LIKE '/Users/Shared/hpd-spike/%';"
           echo "--- whom tccd charged the agent's and the console's requests to"
           sudo log show --last 30m --style compact --predicate 'subsystem == "com.apple.TCC"' 2>/dev/null \
             | grep -E "AUTHREQ_ATTRIBUTION" | grep -E "auid=50[23]" | sed -E 's/.*responsible=\{TCCDProcess: identifier=([^,]*),.*responsible_path=([^,]*),.*(requesting|accessing)=\{TCCDProcess: identifier=([^,]*),.*auid=(50[23]).*/responsible \1 (\2) for \4, uid \5/' \
-            | cut -c1-300 | sort | uniq -c | sort -rn | head -20
+            | cut -c1-300 | sort | uniq -c | sort -rn | head -20 || true
           sudo log show --last 30m --style compact --predicate 'subsystem == "com.apple.TCC"' 2>/dev/null \
-            | grep -E "AUTHREQ_RESULT" | grep -E "hpd-" | sed -E 's/.*(authValue=[0-9]+).*(Requestor: TCCDProcess: identifier=[^,]*).*/\1 \2/' | sort | uniq -c | head -20
+            | grep -E "AUTHREQ_RESULT" | grep -E "hpd-" | sed -E 's/.*(authValue=[0-9]+).*(Requestor: TCCDProcess: identifier=[^,]*).*/\1 \2/' | sort | uniq -c | head -20 || true
           [ "$fails" = 0 ]
       - uses: actions/upload-artifact@v4
         if: always()
