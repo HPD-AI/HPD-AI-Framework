@@ -58,3 +58,36 @@ public sealed class SandboxDesktopTests
         ]);
     }
 }
+
+public sealed class SandboxHostDesktopTests
+{
+    private static SandboxSessionRequest Request() =>
+        new SandboxSessionRequest { Isolation = ProcessIsolationPolicy.Default }
+            .WithHostDesktop(new LinuxHostDesktopOptions("/opt/tools/hpd-computer-helper", [("editor", "gedit --new-window")], ["/srv/apps"]));
+
+    [Fact]
+    public void The_desktop_and_its_apps_are_one_service_so_their_process_ids_share_a_namespace()
+    {
+        var service = Request().Unit.Services.Should().ContainSingle().Subject;
+        service.Name.Should().Be("desktop");
+        service.Command.Should().Equal("/bin/sh", SandboxDesktop.HostScriptPath, "session", "--app", "editor=gedit --new-window");
+        service.ReadinessCommand.Should().Equal("/bin/sh", SandboxDesktop.HostScriptPath, "ready", "session");
+        File.Exists(SandboxDesktop.HostScriptPath).Should().BeTrue("the script ships next to the assembly");
+    }
+
+    [Fact]
+    public void Sockets_are_allowed_only_with_the_network_blocked_and_the_host_socket_places_hidden()
+    {
+        var isolation = Request().Isolation;
+        isolation.Mode.Should().Be(ProcessIsolationMode.Isolated);
+        isolation.UnixSockets.AllowAll.Should().BeTrue();
+        isolation.Network.Mode.Should().Be(NetworkEgressMode.Blocked);
+        var denied = isolation.Filesystem.Rules.Where(r => r.Kind == PathAccessRuleKind.DenyRead).Select(r => r.Path.Value).ToArray();
+        foreach (var place in new[] { "/run", "/var/run", "/root" }.Where(Directory.Exists))
+            denied.Should().Contain(place);
+        isolation.Filesystem.Rules.Where(r => r.Kind == PathAccessRuleKind.AllowRead).Select(r => r.Path.Value)
+            .Should().Contain(["/opt/tools", "/srv/apps", Path.GetDirectoryName(SandboxDesktop.HostScriptPath)!]);
+        isolation.Environment.InjectedVariables.Should().ContainKeys("DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "HPD_APP_PIDS")
+            .And.Contain("HOME", "/tmp/home");
+    }
+}

@@ -21,6 +21,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The desktop parts, run by a Host Process desktop unit from next to the assembly (containers carry their own copy). -->
+    <None Include="Desktop/hpd-desktop" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="contentFiles/any/any/Desktop/hpd-desktop" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Tests" />
   </ItemGroup>
 

@@ -2,9 +2,15 @@
 # One headless accessible desktop part per call, for sandbox-unit services:
 #   hpd-desktop <part>          run the part in the foreground (a service's command)
 #   hpd-desktop ready <part>    exit 0 once the part answers (its readiness command)
+#   hpd-desktop session [--no-window-manager] [--app NAME=COMMAND]...
+#                               every part in order, each gated on its readiness, then the apps (each writes its
+#                               process id to $HPD_APP_PIDS/NAME.pid); stops them in reverse on TERM. For units whose
+#                               processes do not share a PID namespace (the Host Process sandbox): one process tree
+#                               keeps the ids D-Bus reports and the ids X11 windows carry in the same namespace.
+#   hpd-desktop ready session   exit 0 once the session has started everything
 # Parts: display (Xvfb), session-bus (D-Bus), a11y-bus (AT-SPI bus launcher),
 #        a11y-registry (AT-SPI registry), window-manager (Openbox).
-# The environment (DISPLAY, DBUS_SESSION_BUS_ADDRESS, XDG_RUNTIME_DIR, HOME) comes from the image.
+# The environment (DISPLAY, DBUS_SESSION_BUS_ADDRESS, XDG_RUNTIME_DIR, HOME) comes from the image or the unit.
 set -eu
 
 # Readiness must never start what it checks: both buses activate names on demand, and a probe that called a method
@@ -50,8 +56,50 @@ ready() {
   esac
 }
 
+session() {
+  parts="display session-bus a11y-bus a11y-registry window-manager"
+  apps=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --no-window-manager) parts="display session-bus a11y-bus a11y-registry" ;;
+      --app) apps="$apps
+$2"; shift ;;
+      *) echo "hpd-desktop session: unknown argument '$1'" >&2; exit 2 ;;
+    esac
+    shift
+  done
+  mkdir -p "$HOME" "${HPD_APP_PIDS:?}"
+  rm -f "$HPD_APP_PIDS/.started"
+  pids=""
+  trap 'for p in $pids; do kill -TERM "$p" 2>/dev/null; done; wait; exit 0' TERM INT
+  for part in $parts; do
+    "$0" "$part" &
+    pids="$! $pids"
+    i=0
+    until "$0" ready "$part"; do
+      i=$((i + 1))
+      if [ "$i" -gt 300 ]; then echo "hpd-desktop session: $part not ready" >&2; exit 1; fi
+      sleep 0.1
+    done
+  done
+  printf '%s\n' "$apps" | while IFS= read -r app; do
+    [ -n "$app" ] || continue
+    name=${app%%=*}
+    command=${app#*=}
+    # exec keeps the id written to the pid file: the app's windows carry it as _NET_WM_PID.
+    sh -c 'echo $$ > "$1"; eval "exec $2"' sh "$HPD_APP_PIDS/$name.pid" "$command" &
+  done
+  touch "$HPD_APP_PIDS/.started"
+  # Children of the subshell above are ours too: wait for everything.
+  while :; do sleep 1; done &
+  pids="$! $pids"
+  wait
+}
+
 case "${1:-}" in
-  ready) ready "${2:?part}" ;;
+  ready)
+    if [ "${2:-}" = session ]; then test -f "${HPD_APP_PIDS:?}/.started"; else ready "${2:?part}"; fi ;;
+  session) shift; session "$@" ;;
   "") echo "usage: hpd-desktop <part> | hpd-desktop ready <part>" >&2; exit 2 ;;
   *) run "$1" ;;
 esac

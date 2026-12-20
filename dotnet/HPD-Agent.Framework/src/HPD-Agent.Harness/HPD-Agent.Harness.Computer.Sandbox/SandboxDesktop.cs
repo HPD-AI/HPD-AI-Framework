@@ -82,6 +82,94 @@ public static class SandboxDesktop
         return request with { Image = image, Unit = LinuxUnit(options) };
     }
 
+    /// <summary>The script that starts the desktop's parts, next to this assembly (Host Process units run it from there).</summary>
+    public static string HostScriptPath => Path.Combine(AppContext.BaseDirectory, "Desktop", "hpd-desktop");
+
+    /// <summary>Where a Host Process desktop's app writes its process id, inside the unit's private /tmp.</summary>
+    public static string HostAppPidFile(string app) => $"/tmp/hpd-apps/{app}.pid";
+
+    /// <summary>
+    /// A headless desktop on this machine, in a Host Process unit under its OS sandbox (Linux, with Xvfb, D-Bus,
+    /// AT-SPI and, for the window manager, Openbox installed). The unit's processes do not share a PID namespace there,
+    /// so the whole desktop and its apps are one service (<c>hpd-desktop session</c>): the process ids D-Bus reports and
+    /// the ids X11 windows carry then come from one namespace and match.
+    /// <para>
+    /// X11 and D-Bus are Unix sockets, which the sandbox otherwise forbids creating. They live in the unit's private
+    /// /tmp. So sockets are allowed, the network stays blocked (abstract sockets are per network namespace), and the
+    /// places host sockets live are hidden: home, /run and /var/run, /root, /mnt, /media and /srv. A host socket kept
+    /// anywhere else would still be reachable; that is the limit of this isolation, and a container unit has no such
+    /// limit.
+    /// </para>
+    /// </summary>
+    public static SandboxSessionRequest WithHostDesktop(this SandboxSessionRequest request, LinuxHostDesktopOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(options.HelperPath);
+        if (!File.Exists(HostScriptPath))
+            throw new FileNotFoundException("The desktop script is not next to the assembly.", HostScriptPath);
+
+        IReadOnlyList<string> session =
+        [
+            "/bin/sh", HostScriptPath, "session",
+            .. options.WindowManager ? Array.Empty<string>() : ["--no-window-manager"],
+            .. (options.Apps ?? []).SelectMany(app => new[] { "--app", $"{app.Name}={app.Command}" }),
+        ];
+        var hidden = new[] { "/run", "/var/run", "/root", "/mnt", "/media", "/srv", System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile) }
+            .Where(path => !string.IsNullOrEmpty(path) && Directory.Exists(path))
+            .Distinct(StringComparer.Ordinal);
+        var readable = new[] { Path.GetDirectoryName(Path.GetFullPath(options.HelperPath))!, Path.GetDirectoryName(HostScriptPath)! }
+            .Concat(options.ReadablePaths ?? [])
+            .Select(Path.GetFullPath)
+            .Distinct(StringComparer.Ordinal);
+        var isolation = request.Isolation with
+        {
+            Mode = ProcessIsolationMode.Isolated,
+            Network = request.Isolation.Network with { Mode = NetworkEgressMode.Blocked },
+            UnixSockets = new UnixSocketAccessPolicy { AllowAll = true },
+            Filesystem = request.Isolation.Filesystem with
+            {
+                Rules =
+                [
+                    .. request.Isolation.Filesystem.Rules,
+                    .. hidden.Select(path => new PathAccessRule { Kind = PathAccessRuleKind.DenyRead, Path = new HostPath(path), Reason = "host sockets live here" }),
+                    .. readable.Select(path => new PathAccessRule { Kind = PathAccessRuleKind.AllowRead, Path = new HostPath(path), Reason = "the desktop needs it" }),
+                ],
+            },
+            Environment = request.Isolation.Environment with
+            {
+                InjectedVariables = new Dictionary<string, string>(request.Isolation.Environment.InjectedVariables, StringComparer.Ordinal)
+                {
+                    ["DISPLAY"] = options.Display,
+                    ["HOME"] = "/tmp/home",
+                    ["XDG_RUNTIME_DIR"] = "/tmp/xdg",
+                    ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/tmp/xdg/bus",
+                    ["NO_AT_BRIDGE"] = "0",
+                    ["GTK_MODULES"] = "gail:atk-bridge",
+                    ["HPD_APP_PIDS"] = "/tmp/hpd-apps",
+                },
+            },
+        };
+        return request with
+        {
+            Isolation = isolation,
+            Unit = new SandboxUnitRequest
+            {
+                Services =
+                [
+                    new SandboxServiceRequest
+                    {
+                        Name = "desktop",
+                        Command = session,
+                        ReadinessCommand = ["/bin/sh", HostScriptPath, "ready", "session"],
+                        ReadinessTimeout = TimeSpan.FromSeconds(60),
+                        Restart = SandboxServiceRestart.Never,
+                    },
+                ],
+            },
+        };
+    }
+
     /// <summary>A desktop application run as a service, started once the desktop is ready.</summary>
     /// <param name="pidFile">When set, the service writes its process id there (the unit's PID namespace).</param>
     public static SandboxServiceRequest Application(string name, IReadOnlyList<string> command, string? pidFile = null)
@@ -94,3 +182,19 @@ public static class SandboxDesktop
         return new SandboxServiceRequest { Name = name, Command = run, Restart = SandboxServiceRestart.Never };
     }
 }
+
+/// <summary>Options for a headless Linux desktop in a Host Process unit, on this machine, under its OS sandbox.</summary>
+/// <param name="HelperPath">hpd-computer-helper on this machine.</param>
+/// <param name="Apps">Apps started once the desktop is ready, by name (their process ids go to <see cref="SandboxDesktop.HostAppPidFile"/>).</param>
+/// <param name="ReadablePaths">
+/// Host paths the desktop's processes may read beyond the system: an app's own files, say. The places host sockets
+/// live (home, /run, /root, /mnt, /media, /srv) are hidden from the desktop; see <see cref="SandboxDesktop.WithHostDesktop"/>.
+/// </param>
+/// <param name="Display">The X display number the desktop's server takes; private to the unit, so any free-looking number will do.</param>
+public sealed record LinuxHostDesktopOptions(
+    string HelperPath,
+    IReadOnlyList<(string Name, string Command)>? Apps = null,
+    IReadOnlyList<string>? ReadablePaths = null,
+    bool WindowManager = true,
+    string Display = ":99");
+

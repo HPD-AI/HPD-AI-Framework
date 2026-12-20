@@ -7,6 +7,7 @@ using HPD.Agent.ToolHarness.Computer.LiveSmoke;
 // (HPD-Agent.Harness.Computer.LiveSmoke.Shared). Run it through run-live.sh.
 //   hpd-computer-linux-smoke --fixture <gtk_fixture.py> [--python python3] [--record dump.json]
 //   hpd-computer-linux-smoke --container <image>   (the desktop, fixture and helper all in a sandbox unit)
+//   hpd-computer-linux-smoke --host-desktop <helper> --fixture <gtk_fixture.py>   (the same in a Host Process unit)
 if (args is ["--wayland-globals"])
 {
     using var w = HPD.Agent.ToolHarness.Computer.Linux.Wayland.WaylandClient.Connect();
@@ -19,6 +20,7 @@ var wayland = false;
 string? remote = null;
 string? sandbox = null;
 string? container = null;
+string? hostDesktop = null;
 var windowManager = true;
 for (var i = 0; i < args.Length; i++)
     switch (args[i])
@@ -30,6 +32,7 @@ for (var i = 0; i < args.Length; i++)
         case "--remote": remote = args[++i]; break;
         case "--sandbox": sandbox = args[++i]; break;
         case "--container": container = args[++i]; break;
+        case "--host-desktop": hostDesktop = args[++i]; break;
         case "--no-window-manager": windowManager = false; break;
         default: Console.Error.WriteLine($"unknown argument {args[i]}"); return 2;
     }
@@ -47,6 +50,21 @@ if (container is not null)
     return await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, unit.FixtureProcessId, desktop.Input, desktop.Capture).RunAsync(record);
 }
 if (fixture is null) { Console.Error.WriteLine("--fixture is required"); return 2; }
+if (hostDesktop is not null)
+{
+    // A Host Process unit under its OS sandbox: the desktop and fixture as its service, the helper as a sidecar. The
+    // host needs Xvfb, D-Bus and AT-SPI installed, and nothing on its own display.
+    await using var unit = await HostDesktop.StartAsync(hostDesktop, fixture, python, windowManager);
+    var isolation = await unit.CheckIsolationAsync();
+    foreach (var (ok, what) in isolation) Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {what}");
+    if (isolation.Any(check => !check.Ok)) { Console.WriteLine("LIVE SMOKE FAILED: the host desktop unit can see the host"); return 1; }
+    await using var desktop = await HPD.Agent.ToolHarness.Computer.Sandbox.SandboxComputer.StartAsync(unit.Session.Execution,
+        new HPD.Agent.ToolHarness.Computer.Sandbox.SandboxComputerOptions(hostDesktop, Diagnostics: line => Console.Error.Write(line)),
+        Deadline.After(TimeSpan.FromSeconds(20)));
+    Console.WriteLine($"  (host desktop unit: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}], fixture pid {unit.FixtureProcessId})");
+    if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
+    return await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, unit.FixtureProcessId, desktop.Input, desktop.Capture).RunAsync(record);
+}
 
 using var app = Process.Start(new ProcessStartInfo(python, [fixture]) { UseShellExecute = false })!;
 try

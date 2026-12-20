@@ -2,7 +2,8 @@ name: Computer harness conformance
 
 # The computer harness lower layer, checked on real desktops.
 #   framework-linux    codegen --verify, unit tests, AT-SPI backend live smoke (JIT and Native AOT) on GTK 3,
-#                      in process, through the stdio helper, in a HostProcess unit and in a desktop container
+#                      in process, through the stdio helper, in a HostProcess unit, in a desktop container
+#                      and in a Host Process desktop (the host's OS sandbox, no container engine)
 #   framework-windows  UIA backend live smoke (JIT and Native AOT) on the WinForms fixture
 #   vocabulary, ax-headers, probe-*  copied from ewoofcoding/hpd-agent-tester
 #                      (computer-harness-conformance.yml); they check out that repository
@@ -25,6 +26,7 @@ on:
       - "dotnet/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Computer*/**"
       - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Computer*/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/**"
 
 permissions:
   contents: read
@@ -48,7 +50,9 @@ jobs:
       - name: Install headless accessible desktop
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q xvfb dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0 sway
+          sudo apt-get install -y -q xvfb dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0 sway bubblewrap x11-utils openbox
+          # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; the Host Process sandbox (bubblewrap) needs them.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Generated vocabulary is up to date
         run: dotnet run --project eng/HPD-Agent.ComputerUse.CodeGen -- --output src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/Vocabulary/Generated --verify
       - name: Unit tests
@@ -82,6 +86,13 @@ jobs:
           env -u DISPLAY -u WAYLAND_DISPLAY "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --container hpd/desktop-smoke:ci
           env -u DISPLAY -u WAYLAND_DISPLAY "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --container hpd/desktop-smoke:ci --no-window-manager
           test -z "$(docker ps -aq --filter label=io.hpd.provider=hpd.execution.docker-containers)"
+      - name: In a Host Process desktop (the host's OS sandbox; desktop and fixture as one service, helper as a sidecar)
+        run: |
+          for wm in "" --no-window-manager; do
+            env -u DISPLAY -u WAYLAND_DISPLAY "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" \
+              --host-desktop "$RUNNER_TEMP/helper-aot/hpd-computer-helper" \
+              --fixture "$PWD/test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/fixtures/gtk_fixture.py" --python /usr/bin/python3 $wm
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: atspi-dump, path: "${{ runner.temp }}/atspi-dump.json", if-no-files-found: ignore }
