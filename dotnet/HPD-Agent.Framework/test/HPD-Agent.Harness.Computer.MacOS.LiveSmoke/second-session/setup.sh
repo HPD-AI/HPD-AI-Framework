@@ -4,12 +4,12 @@
 # counts every event reaching the screen. Run as the runner user (passwordless sudo). Creates accounts, turns on
 # Screen Sharing and logs accounts in: never run it on a Mac someone uses.
 #
-#   setup.sh <helper publish dir> <fixture binary> <sentinel binary>
+#   setup.sh <helper publish dir> <fixture binary> <sentinel binary> [<event-posting control binary>]
 #
 # Afterwards: the helper answers on $STAGE/run/helper.sock (connect as $AGENT, e.g. sudo -u $AGENT nc -U ...),
 # the fixture runs in the agent's session, the sentinel in the console's, writing its count to $STAGE/run/sentinel.txt.
 set -uo pipefail
-HELPER_DIR="${1:?helper publish dir}" FIXTURE="${2:?fixture binary}" SENTINEL="${3:?sentinel binary}"
+HELPER_DIR="${1:?helper publish dir}" FIXTURE="${2:?fixture binary}" SENTINEL="${3:?sentinel binary}" CONTROL="${4:-}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STAGE=/Users/Shared/hpd-spike
 AGENT=hpdagent CONSOLE=hpdconsole
@@ -84,8 +84,15 @@ say "stage $STAGE"
 sudo rm -rf "$STAGE"; sudo mkdir -p "$STAGE/helper" "$STAGE/run"
 sudo cp -R "$HELPER_DIR/." "$STAGE/helper/"
 sudo cp "$FIXTURE" "$STAGE/hpd-ax-fixture"; sudo cp "$SENTINEL" "$STAGE/hpd-console-sentinel"
+[ -z "$CONTROL" ] || sudo cp "$CONTROL" "$STAGE/hpd-post-events"
 sudo chmod -R a+rX "$STAGE"; sudo chmod 1777 "$STAGE/run"
-"$HERE/../macos-grant-accessibility.sh" "$STAGE/helper/hpd-computer-helper" | grep -v '^---' || true
+for bin in "$STAGE/helper/hpd-computer-helper" ${CONTROL:+"$STAGE/hpd-post-events"}; do
+  "$HERE/../macos-grant-accessibility.sh" "$bin" | grep -v '^---' || true
+done
+# tccd caches the database: a row written behind its back may or may not be seen (one run had the grant, the next
+# did not). Restart every tccd, the system's and each session's, so the grants are read before anything asks.
+sudo pkill -x tccd || true
+sleep 2
 
 # ---- LaunchAgents: the helper (one process per connection on a Unix socket only $AGENT can open, launchd's
 # inetd mode) and the fixture in the agent's session; the sentinel in the console's
