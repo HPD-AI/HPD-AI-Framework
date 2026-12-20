@@ -24,6 +24,7 @@ public sealed class RemoteDesktop : IAsyncDisposable
 
     private readonly Stream _read, _write;
     private readonly Process? _process;
+    private readonly IAsyncDisposable? _owner;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly ConcurrentDictionary<uint, TaskCompletionSource<(bool Ok, byte[] Body)>> _pending = new();
     private readonly ConcurrentDictionary<uint, ChangeFeed> _feeds = new();
@@ -31,11 +32,12 @@ public sealed class RemoteDesktop : IAsyncDisposable
     private readonly Task _reader;
     private uint _nextId;
 
-    private RemoteDesktop(Stream read, Stream write, Process? process)
+    private RemoteDesktop(Stream read, Stream write, Process? process, IAsyncDisposable? owner = null)
     {
         _read = read;
         _write = write;
         _process = process;
+        _owner = owner;
         _reader = Task.Run(ReadLoopAsync);
     }
 
@@ -46,9 +48,12 @@ public sealed class RemoteDesktop : IAsyncDisposable
     /// <summary>Why the connection ended, when it has.</summary>
     public string? Closed { get; private set; }
 
-    /// <summary>Connects over an existing stream pair (a sandbox process's stdout and stdin) and asks what the helper offers.</summary>
-    public static async Task<RemoteDesktop> ConnectAsync(Stream fromHelper, Stream toHelper, Deadline deadline, CancellationToken ct = default) =>
-        await HelloAsync(new RemoteDesktop(fromHelper, toHelper, null), deadline, ct).ConfigureAwait(false);
+    /// <summary>
+    /// Connects over an existing stream pair (a sandbox process's stdout and stdin) and asks what the helper offers.
+    /// <paramref name="owner"/> (the process handle, say) is disposed with the connection.
+    /// </summary>
+    public static async Task<RemoteDesktop> ConnectAsync(Stream fromHelper, Stream toHelper, Deadline deadline, CancellationToken ct = default, IAsyncDisposable? owner = null) =>
+        await HelloAsync(new RemoteDesktop(fromHelper, toHelper, null, owner), deadline, ct).ConfigureAwait(false);
 
     /// <summary>Starts a helper process (stdin and stdout redirected; stderr inherited) and connects to it.</summary>
     public static async Task<RemoteDesktop> StartAsync(ProcessStartInfo helper, Deadline deadline, CancellationToken ct = default)
@@ -154,6 +159,7 @@ public sealed class RemoteDesktop : IAsyncDisposable
             _process.Dispose();
         }
         try { await _reader.ConfigureAwait(false); } catch (OperationCanceledException) { }
+        if (_owner is not null) await _owner.DisposeAsync().ConfigureAwait(false);
         _stop.Dispose();
     }
 }

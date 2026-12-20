@@ -69,6 +69,10 @@ jobs:
           dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
           test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --remote "$RUNNER_TEMP/helper-aot/hpd-computer-helper"
           test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-wayland.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --remote "$RUNNER_TEMP/helper-aot/hpd-computer-helper"
+      - name: Through HPD Environment (helper as a sidecar in a HostProcess execution unit)
+        run: |
+          test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --sandbox "$RUNNER_TEMP/helper-aot/hpd-computer-helper"
+          test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-wayland.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --sandbox "$RUNNER_TEMP/helper-aot/hpd-computer-helper"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: atspi-dump, path: "${{ runner.temp }}/atspi-dump.json", if-no-files-found: ignore }

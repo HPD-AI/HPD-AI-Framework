@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Runs hpd-computer-helper inside the agent's sandbox unit, through the session's RuntimeProcessExecutionBinding
+    (the way the Coding harness runs language servers), and connects the harness to it as a RemoteDesktop. HPD
+    Environment sees one more sidecar process; it implements no desktop semantics (sandbox-unit proposal, decision 8).
+  -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>HPD.Agent.ToolHarness.Computer.Sandbox</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <PackageId>HPD-Agent.ToolHarness.Computer.Sandbox</PackageId>
+    <Description>Runs the HPD-Agent computer harness helper inside the agent's sandbox unit.</Description>
+    <PackageTags>ai;agent;computer-use;sandbox;toolharness;hpd-agent</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD-Agent.Harness.Computer.Remote/HPD-Agent.Harness.Computer.Remote.csproj" />
+    <ProjectReference Include="../../HPD-Agent/HPD-Agent.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Tests" />
+  </ItemGroup>
+
+</Project>
