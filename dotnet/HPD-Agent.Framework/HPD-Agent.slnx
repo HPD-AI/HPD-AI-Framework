@@ -118,6 +118,8 @@
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Linux/HPD-Agent.Harness.Computer.Linux.csproj" />
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Windows/HPD-Agent.Harness.Computer.Windows.csproj" />
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Windows.GraphicsCapture/HPD-Agent.Harness.Computer.Windows.GraphicsCapture.csproj" />
+    <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Remote/HPD-Agent.Harness.Computer.Remote.csproj" />
+    <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper/HPD-Agent.Harness.Computer.Helper.csproj" />
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.MacOS/HPD-Agent.Harness.Computer.MacOS.csproj" />
   </Folder>
   <Folder Name="/Specialized/">

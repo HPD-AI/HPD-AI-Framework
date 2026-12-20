@@ -17,6 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Linux/HPD-Agent.Harness.Computer.Linux.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Remote/HPD-Agent.Harness.Computer.Remote.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="fixtures/**" CopyToOutputDirectory="PreserveNewest" />

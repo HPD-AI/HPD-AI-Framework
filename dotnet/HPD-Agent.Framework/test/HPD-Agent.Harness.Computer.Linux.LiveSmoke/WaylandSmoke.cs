@@ -11,7 +11,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// virtual keyboard and pointer, and capture through screencopy, checked through AT-SPI. Accessibility actions and
 /// window placement are the X11 smoke's (a Wayland client cannot place its window).
 /// </summary>
-internal sealed class WaylandSmoke(IAccessibilityBackend backend, Process fixture, WaylandInputBackend? input, WaylandCaptureBackend? capture)
+internal sealed class WaylandSmoke(IAccessibilityBackend backend, Process fixture, IInputBackend? input, ICaptureBackend? capture)
 {
     private readonly List<string> _failures = [];
 

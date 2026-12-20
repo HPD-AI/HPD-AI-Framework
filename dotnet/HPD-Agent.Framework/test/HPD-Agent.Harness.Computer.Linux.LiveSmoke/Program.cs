@@ -15,6 +15,7 @@ if (args is ["--wayland-globals"])
 }
 string? fixture = null, record = null, python = "python3";
 var wayland = false;
+string? remote = null;
 for (var i = 0; i < args.Length; i++)
     switch (args[i])
     {
@@ -22,6 +23,7 @@ for (var i = 0; i < args.Length; i++)
         case "--record": record = args[++i]; break;
         case "--python": python = args[++i]; break;
         case "--wayland": wayland = true; break;
+        case "--remote": remote = args[++i]; break;
         default: Console.Error.WriteLine($"unknown argument {args[i]}"); return 2;
     }
 if (fixture is null) { Console.Error.WriteLine("--fixture is required"); return 2; }
@@ -29,6 +31,17 @@ if (fixture is null) { Console.Error.WriteLine("--fixture is required"); return 
 using var app = Process.Start(new ProcessStartInfo(python, [fixture]) { UseShellExecute = false })!;
 try
 {
+    if (remote is not null)
+    {
+        // The same checks through the stdio bridge: the backends run in hpd-computer-helper, a separate process.
+        await using var desktop = await HPD.Agent.ToolHarness.Computer.Remote.RemoteDesktop.StartAsync(
+            new ProcessStartInfo(remote), Deadline.After(TimeSpan.FromSeconds(20)));
+        Console.WriteLine($"  (remote: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}])");
+        if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
+        return wayland
+            ? await new WaylandSmoke(desktop.Accessibility, app, desktop.Input, desktop.Capture).RunAsync()
+            : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app, desktop.Input, desktop.Capture).RunAsync(record);
+    }
     await using var backend = await AtspiBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
     if (wayland)
     {

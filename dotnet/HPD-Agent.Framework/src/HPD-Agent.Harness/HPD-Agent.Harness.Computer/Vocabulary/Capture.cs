@@ -307,6 +307,21 @@ public sealed class CaptureLedger
         }
     }
 
+    /// <summary>
+    /// Records a capture registered elsewhere under its own id (a helper process's ledger, mirrored on the agent side so
+    /// planning helpers such as <see cref="ToImage"/> and pre-checks see the same entries).
+    /// </summary>
+    public void Adopt(string captureId, int width, int height, Rect native, WindowId? window, Rect? windowRect = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(captureId);
+        lock (_gate)
+        {
+            if (!_entries.ContainsKey(captureId)) _order.Enqueue(captureId);
+            _entries[captureId] = new Entry(width, height, native, window, windowRect ?? native);
+            while (_order.Count > Capacity) _entries.Remove(_order.Dequeue());
+        }
+    }
+
     /// <summary>A capture's image size, native bounds and window; false when unknown or expired.</summary>
     public bool TryGet(string captureId, out int width, out int height, out Rect native, out WindowId? window) =>
         TryGet(captureId, out width, out height, out native, out window, out _);

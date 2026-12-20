@@ -1,0 +1,255 @@
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer.Remote;
+
+/// <summary>
+/// Serves backends over a stream pair (a helper's stdin and stdout): each request runs concurrently and its response is
+/// written when it completes; change events from subscriptions are pushed as event frames. Live elements stay here, in a
+/// bounded handle table; the agent side holds handles and identities. Nothing but frames is written to the output
+/// stream, so a helper must log to stderr.
+/// </summary>
+public sealed class RemoteDesktopServer
+{
+    private const int HandleCapacity = 4096;
+
+    private readonly IAccessibilityBackend? _a11y;
+    private readonly IInputBackend? _input;
+    private readonly ICaptureBackend? _capture;
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
+    private readonly object _gate = new();
+    private readonly Dictionary<long, LiveElement> _handles = [];
+    private readonly Queue<long> _handleOrder = new();
+    private readonly Dictionary<uint, IChangeSubscription> _subscriptions = [];
+    private long _nextHandle;
+    private uint _nextSubscription;
+
+    public RemoteDesktopServer(IAccessibilityBackend? accessibility, IInputBackend? input, ICaptureBackend? capture)
+    {
+        _a11y = accessibility;
+        _input = input;
+        _capture = capture;
+    }
+
+    /// <summary>Serves until the input stream ends or <paramref name="ct"/> is cancelled.</summary>
+    public async Task RunAsync(Stream input, Stream output, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(output);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var pump = PumpEventsAsync(output, stop.Token);
+        var running = new List<Task>();
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                var frame = await Frames.ReadAsync(input, stop.Token).ConfigureAwait(false);
+                if (frame is null) break;
+                var (kind, id, op, payload) = frame.Value;
+                if (kind != FrameKind.Request) continue;
+                running.RemoveAll(t => t.IsCompleted);
+                running.Add(Task.Run(() => HandleAsync(output, id, op, payload, stop.Token), stop.Token));
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync().ConfigureAwait(false);
+            try { await Task.WhenAll(running.Append(pump)).ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+            foreach (var s in _subscriptions.Values) await s.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task HandleAsync(Stream output, uint id, Op op, byte[] payload, CancellationToken ct)
+    {
+        byte[] reply;
+        try
+        {
+            var body = await DispatchAsync(op, new WireIn(payload), ct).ConfigureAwait(false);
+            reply = [0, .. body];
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            reply = [1, .. new WireOut().Str($"{e.GetType().Name}: {e.Message}").ToArray()];
+        }
+        await Frames.WriteAsync(output, _writeGate, FrameKind.Response, id, op, reply, ct).ConfigureAwait(false);
+    }
+
+    private async Task<byte[]> DispatchAsync(Op op, WireIn r, CancellationToken ct)
+    {
+        var o = new WireOut();
+        switch (op)
+        {
+            case Op.Hello:
+                o.Int((int)Frames.Version).Bool(_a11y is not null).Bool(_input is not null).Bool(_capture is not null);
+                o.Int(_a11y is null ? -1 : (int)_a11y.Platform);
+                o.List(_a11y?.Capabilities.Actions.ToArray() ?? [], (w, a) => w.Int((int)a));
+                o.List(_a11y?.Capabilities.Notes.ToArray() ?? [], (w, n) => w.Str(n));
+                o.List(_input?.AvailableRoutes.Select(x => x.Id).ToArray() ?? [], (w, x) => w.Str(x));
+                o.List(_capture?.AvailableRoutes.Select(x => x.Id).ToArray() ?? [], (w, x) => w.Str(x));
+                o.Bool(_a11y is IAccessibilityEvents);
+                break;
+            case Op.ListWindows:
+            {
+                var inv = await A11y.ListWindowsAsync(r.Deadline(), ct).ConfigureAwait(false);
+                o.List(inv.Windows, (w, x) => w.Window(x.Id).Int(x.ProcessId).Ev(x.Title, (w2, v) => w2.Str(v)).Ev(x.Bounds, (w2, v) => w2.Rect(v)).Ev(x.Focused, (w2, v) => w2.Bool(v)));
+                o.Bool(inv.Complete).List(inv.Issues, (w, s) => w.Str(s));
+                break;
+            }
+            case Op.ReadTree:
+            {
+                var window = r.Window();
+                var query = new TreeQuery(r.Int(), r.Int(), r.Int(), r.Bool() ? r.List(x => (Property)x.Int()).ToHashSet() : null);
+                var tree = await A11y.ReadTreeAsync(window, query, r.Deadline(), ct).ConfigureAwait(false);
+                o.Window(tree.Window).List(tree.Nodes, (w, n) => w.Node(n)).Bool(tree.Complete).NStr(tree.IncompleteReason);
+                break;
+            }
+            case Op.Resolve:
+            {
+                var identity = r.Identity();
+                var live = await A11y.ResolveAsync(identity, r.Deadline(), ct).ConfigureAwait(false);
+                o.Ev(live, (w, el) => w.Long(Remember(el)).Identity(el.Identity));
+                break;
+            }
+            case Op.Perform:
+            {
+                var el = await ElementAsync(r, ct).ConfigureAwait(false);
+                var request = new AccessibleActionRequest((AccessibleAction)r.Int(), r.NStr());
+                var deadline = r.Deadline();
+                o.Outcome(el.IsKnown ? await A11y.PerformAsync(el.Value!, request, deadline, ct).ConfigureAwait(false) : Stale(el, "perform"));
+                break;
+            }
+            case Op.ReadProperties:
+            {
+                var el = await ElementAsync(r, ct).ConfigureAwait(false);
+                var props = r.List(x => (Property)x.Int());
+                var deadline = r.Deadline();
+                o.Properties(el.IsKnown
+                    ? await A11y.ReadPropertiesAsync(el.Value!, props, deadline, ct).ConfigureAwait(false)
+                    : props.Distinct().ToDictionary(p => p, _ => el.IsAbsent ? Evidence<string>.Absent(el.Reason) : Evidence<string>.Unknown(el.Reason)));
+                break;
+            }
+            case Op.ReadTable:
+            {
+                var el = await ElementAsync(r, ct).ConfigureAwait(false);
+                var operation = (TableOperation)r.Int();
+                var cell = new TableCellAddress(r.Int(), r.Int());
+                var deadline = r.Deadline();
+                var result = el.IsKnown ? await A11y.ReadTableAsync(el.Value!, operation, cell, deadline, ct).ConfigureAwait(false) : Fail<IReadOnlyList<string>>(el);
+                o.Ev(result, (w, l) => w.List(l.ToArray(), (w2, s) => w2.Str(s)));
+                break;
+            }
+            case Op.Text:
+            {
+                var el = await ElementAsync(r, ct).ConfigureAwait(false);
+                var operation = (TextOperation)r.Int();
+                var target = new TextTarget(r.Int(), r.Int(), r.NStr() ?? "", r.Double(), r.Double());
+                var deadline = r.Deadline();
+                var result = el.IsKnown ? await A11y.TextAsync(el.Value!, operation, target, deadline, ct).ConfigureAwait(false) : Fail<TextAnswer>(el);
+                o.Ev(result, (w, a) =>
+                {
+                    w.NStr(a.Text).Int(a.Start).Int(a.Length).NStr(a.Route).Bool(a.Bounds.HasValue);
+                    if (a.Bounds is { } b) w.Rect(b);
+                });
+                break;
+            }
+            case Op.Subscribe:
+            {
+                if (_a11y is not IAccessibilityEvents events) throw new NotSupportedException("the backend offers no change events");
+                var window = r.NWindow();
+                var kinds = r.List(x => (EventKind)x.Int()).ToHashSet();
+                var sub = await events.SubscribeAsync(window, kinds, r.Deadline(), ct).ConfigureAwait(false);
+                uint subId;
+                lock (_gate) { subId = ++_nextSubscription; _subscriptions[subId] = sub; }
+                o.Int((int)subId).List(sub.Listening.ToArray(), (w, k) => w.Int((int)k));
+                break;
+            }
+            case Op.Unsubscribe:
+            {
+                var subId = (uint)r.Int();
+                IChangeSubscription? sub;
+                lock (_gate) { if (_subscriptions.Remove(subId, out sub)) { } }
+                if (sub is not null) await sub.DisposeAsync().ConfigureAwait(false);
+                break;
+            }
+            case Op.SendInput:
+            {
+                if (_input is null) throw new NotSupportedException("no input backend");
+                var request = r.Input();
+                var target = r.NWindow();
+                var allowed = (Effect)r.Int();
+                o.Outcome(await _input.SendAsync(request, target, allowed, r.Deadline(), ct).ConfigureAwait(false));
+                break;
+            }
+            case Op.Capture:
+            {
+                if (_capture is null) throw new NotSupportedException("no capture backend");
+                var target = new CaptureTarget((CaptureTargetKind)r.Int(), r.NWindow(), r.Bool() ? r.Rect() : null, r.NStr());
+                var settle = r.Ms();
+                var shot = await _capture.CaptureAsync(target, settle, r.Deadline(), ct).ConfigureAwait(false);
+                o.Ev(shot, (w, c) =>
+                {
+                    w.Str(c.CaptureId).Str(c.MediaType).Bytes(c.Bytes.Span).Int(c.Width).Int(c.Height).Rect(c.NativeBounds)
+                     .Double(c.ScaleX).Double(c.ScaleY).Bool(c.Quiescent).NStr(c.Route);
+                    // The ledger entry, so the agent side can mirror it (the window rect may differ from the pixels' bounds).
+                    var has = _capture.Ledger.TryGet(c.CaptureId, out _, out _, out _, out var window, out var windowRect);
+                    w.NWindow(has ? window : null).Rect(has ? windowRect : c.NativeBounds);
+                });
+                break;
+            }
+            default:
+                throw new NotSupportedException($"unknown operation {op}");
+        }
+        return o.ToArray();
+    }
+
+    private IAccessibilityBackend A11y => _a11y ?? throw new NotSupportedException("no accessibility backend");
+
+    /// <summary>The element a request names: its handle if still held, else resolved again from its identity.</summary>
+    private async Task<Evidence<LiveElement>> ElementAsync(WireIn r, CancellationToken ct)
+    {
+        var handle = r.Long();
+        var identity = r.Identity();
+        lock (_gate)
+            if (_handles.TryGetValue(handle, out var held)) return Evidence<LiveElement>.Known(held);
+        var again = await A11y.ResolveAsync(identity, Deadline.After(TimeSpan.FromSeconds(5)), ct).ConfigureAwait(false);
+        if (again.IsKnown) Remember(again.Value!, handle);
+        return again;
+    }
+
+    private long Remember(LiveElement el, long? handle = null)
+    {
+        lock (_gate)
+        {
+            var h = handle ?? ++_nextHandle;
+            if (!_handles.ContainsKey(h)) _handleOrder.Enqueue(h);
+            _handles[h] = el;
+            while (_handleOrder.Count > HandleCapacity) _handles.Remove(_handleOrder.Dequeue());
+            return h;
+        }
+    }
+
+    private static Outcome Stale(Evidence<LiveElement> el, string what) =>
+        Outcome.Refused(RefusalCode.StaleElement, $"remote.{what}", el.Reason);
+
+    private static Evidence<T> Fail<T>(Evidence<LiveElement> el) =>
+        el.IsAbsent ? Evidence<T>.Absent(el.Reason) : Evidence<T>.Unknown(el.Reason);
+
+    /// <summary>Pushes every subscription's signals as event frames, every 25 ms.</summary>
+    private async Task PumpEventsAsync(Stream output, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(25, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+            KeyValuePair<uint, IChangeSubscription>[] subs;
+            lock (_gate) subs = [.. _subscriptions];
+            foreach (var (id, sub) in subs)
+            {
+                var signals = sub.Feed.Drain(out var overflowed);
+                if (signals.Count == 0 && !overflowed) continue;
+                var payload = new WireOut().Bool(overflowed).List(signals.ToArray(), (w, s) => w.Int((int)s.Kind).NInt(s.ProcessId).Str(s.Native)).ToArray();
+                await Frames.WriteAsync(output, _writeGate, FrameKind.Event, id, Op.Subscribe, payload, ct).ConfigureAwait(false);
+            }
+        }
+    }
+}

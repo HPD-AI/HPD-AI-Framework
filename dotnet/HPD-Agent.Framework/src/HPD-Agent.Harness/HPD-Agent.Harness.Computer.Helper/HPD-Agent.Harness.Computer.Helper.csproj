@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    hpd-computer-helper: the OS backends of this machine (AT-SPI/X11/Wayland, UI Automation, AX) served over stdin and
+    stdout (HPD-Agent.Harness.Computer.Remote). Run inside a sandbox unit next to the desktop it drives; the agent
+    starts it as a process and talks to it as RemoteDesktop. Publish Native AOT per runtime (-r linux-x64 ...).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks></TargetFrameworks>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>hpd-computer-helper</AssemblyName>
+    <RootNamespace>HPD.Agent.ToolHarness.Computer.Helper</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD-Agent.Harness.Computer.Remote/HPD-Agent.Harness.Computer.Remote.csproj" />
+    <ProjectReference Include="../HPD-Agent.Harness.Computer.Linux/HPD-Agent.Harness.Computer.Linux.csproj" />
+    <ProjectReference Include="../HPD-Agent.Harness.Computer.Windows/HPD-Agent.Harness.Computer.Windows.csproj" />
+    <ProjectReference Include="../HPD-Agent.Harness.Computer.MacOS/HPD-Agent.Harness.Computer.MacOS.csproj" />
+  </ItemGroup>
+
+</Project>
