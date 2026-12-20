@@ -9,7 +9,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 /// <summary>
 /// Physical keyboard and text input on macOS through CGEvent (spec routes <c>mac_cgevent_hid</c>,
 /// <c>mac_cgevent_unicode_pid</c>), chosen from the generated ladders by <see cref="InputPlanner"/>. Keys go to
-/// the HID tap and need the target application frontmost (made so through AXFrontmost only when focus_steal is
+/// the HID tap (the session's own tap when the session is not on the console) and need the target application frontmost (made so through AXFrontmost only when focus_steal is
 /// allowed); text is a Unicode string posted to the target process, which must have a focused element.
 /// Both need the Accessibility permission. Pointer points are mapped through the <see cref="CaptureLedger"/> of the
 /// capture they name, in global points (spec coordinates.spaces.desktop_points).
@@ -168,7 +168,23 @@ public sealed class AxInputBackend : IInputBackend
     private static void Post(nint ev, int? pid)
     {
         if (pid is { } p) CG.CGEventPostToPid(p, ev);
-        else CG.CGEventPost(CG.HidEventTap, ev);
+        else CG.CGEventPost(Tap, ev);
+    }
+
+    /// <summary>
+    /// Where untargeted events go. The HID tap feeds the console session, the screen in front of the user, whichever
+    /// session posts; so a process in a session that is not on the console (a second user logged in behind the
+    /// console user) posts to its own session's stream instead, and its input never reaches the user's screen.
+    /// </summary>
+    private static readonly uint Tap = OnConsole() == false ? CG.SessionEventTap : CG.HidEventTap;
+
+    /// <summary>Whether this process's GUI session is the one on the console (kCGSSessionOnConsoleKey); null when unknown.</summary>
+    public static bool? OnConsole()
+    {
+        using var session = CFRef.Own(CG.CGSessionCopyCurrentDictionary());
+        if (session.IsInvalid) return null;
+        var value = CF.CFDictionaryGetValue(session.Ptr, CF.Str("kCGSSessionOnConsoleKey"));
+        return value == 0 || CF.CFGetTypeID(value) != CF.CFBooleanGetTypeID() ? null : CF.CFBooleanGetValue(value) != 0;
     }
 
     /// <summary>The AX window's frame now (for the layout check against the capture).</summary>

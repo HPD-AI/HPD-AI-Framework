@@ -43,6 +43,8 @@ try
         a11y = AxBackend.Connect();
         capture = new AxCaptureBackend();
         keys = new AxInputBackend(capture.Ledger);
+        var onConsole = AxInputBackend.OnConsole();
+        Console.Error.WriteLine($"hpd-computer-helper: session on console: {(onConsole is null ? "unknown" : onConsole.Value ? "yes" : "no")}");
     }
     Console.Error.WriteLine($"hpd-computer-helper: accessibility {a11y?.Platform.ToString() ?? "none"}, input [{string.Join(", ", keys?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", capture?.AvailableRoutes.Select(r => r.Id) ?? [])}]");
     await new RemoteDesktopServer(a11y, keys, capture).RunAsync(input, output);

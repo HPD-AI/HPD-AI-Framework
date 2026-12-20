@@ -200,6 +200,7 @@ internal static unsafe partial class CG
 
     // CGEvent.h, CGEventTypes.h
     internal const uint HidEventTap = 0;            // kCGHIDEventTap
+    internal const uint SessionEventTap = 1;        // kCGSessionEventTap
     internal const ulong FlagShift = 0x20000;       // kCGEventFlagMaskShift
     internal const ulong FlagControl = 0x40000;     // kCGEventFlagMaskControl
     internal const ulong FlagAlternate = 0x80000;   // kCGEventFlagMaskAlternate
@@ -218,6 +219,7 @@ internal static unsafe partial class CG
     internal const uint ScrollUnitLine = 1;       // kCGScrollEventUnitLine
     [LibraryImport(Lib)] internal static partial void CGEventPost(uint tap, nint ev);
     [LibraryImport(Lib)] internal static partial void CGEventPostToPid(int pid, nint ev);
+    [LibraryImport(Lib)] internal static partial nint CGSessionCopyCurrentDictionary();
     [LibraryImport(Lib)] internal static partial void CGEventKeyboardSetUnicodeString(nint ev, nuint length, char* unicodeString);
 }
 

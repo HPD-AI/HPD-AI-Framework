@@ -16,9 +16,11 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.MacOS/HPD-Agent.Harness.Computer.MacOS.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Remote/HPD-Agent.Harness.Computer.Remote.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="fixtures/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="second-session/**" CopyToOutputDirectory="Never" />
   </ItemGroup>
   <ItemGroup>
     <!-- The shared runner and the one expectation table for all three OSes. -->

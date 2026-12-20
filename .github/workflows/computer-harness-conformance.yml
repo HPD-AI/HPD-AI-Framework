@@ -11,6 +11,9 @@ name: Computer harness conformance
 #   framework-macos    AX backend live smoke (JIT and Native AOT) on the AppKit fixture
 #                      A push whose commit message contains [macos] also runs framework-macos, with
 #                      Linux and Windows, so one commit is checked on all three.
+#   framework-macos-second-session  spike: an agent account logged in behind the console (Screen Sharing login),
+#                      the helper serving its session over a Unix socket, the live smoke through it, and a sentinel
+#                      on the console counting any event that leaks. Only by hand or with [macos-session].
 #
 # Runs by hand (workflow_dispatch). The push trigger is limited to the computer harness
 # development branch, because workflow_dispatch cannot start a workflow until its file is
@@ -163,6 +166,61 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: ax-dump, path: "${{ runner.temp }}/ax-dump.json", if-no-files-found: ignore }
+
+  framework-macos-second-session:
+    name: Spike (macOS, a second user's GUI session behind the console)
+    # Only by hand or for a push whose commit message contains [macos-session]: it creates accounts and logs them
+    # in through Screen Sharing, so it runs on its own, never with every [macos] push.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos-session]')
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
+    env:
+      SMOKE: test/HPD-Agent.Harness.Computer.MacOS.LiveSmoke
+      STAGE: /Users/Shared/hpd-spike
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build the fixture, the console sentinel, the helper (Native AOT) and the smoke
+        run: |
+          swiftc "$SMOKE/fixtures/ax_fixture.swift" -o "$RUNNER_TEMP/hpd-ax-fixture"
+          swiftc -swift-version 5 "$SMOKE/second-session/console_sentinel.swift" -o "$RUNNER_TEMP/hpd-console-sentinel"
+          dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
+          dotnet build "$SMOKE" -c Release
+      - name: Log an agent account in behind the console
+        run: bash "$SMOKE/second-session/setup.sh" "$RUNNER_TEMP/helper-aot" "$RUNNER_TEMP/hpd-ax-fixture" "$RUNNER_TEMP/hpd-console-sentinel"
+      - name: Live smoke through the helper in the agent's session
+        run: |
+          "$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --record "$RUNNER_TEMP/ax-dump-second-session.json" \
+            --remote /usr/bin/sudo -n -u hpdagent /usr/bin/nc -U "$STAGE/run/helper.sock"
+      - name: Isolation checks and evidence
+        if: always()
+        run: |
+          fails=0
+          check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
+          owner=$(stat -f %Su /dev/console)
+          check "the console still belongs to hpdconsole [$owner]" '[ "$owner" = hpdconsole ]'
+          check "the helper reported a session that is not on the console" 'grep -q "session on console: no" "$STAGE/run/helper.log"'
+          count=$(head -1 "$STAGE/run/sentinel.txt" 2>/dev/null || echo missing)
+          check "no event reached the console's sentinel [$count]" '[ "$count" = 0 ]'
+          mkdir -p "$RUNNER_TEMP/evidence"
+          sudo launchctl asuser "$(id -u hpdagent)" sudo -u hpdagent /usr/sbin/screencapture -x "$STAGE/run/agent-session.png" || true
+          sudo launchctl asuser "$(id -u hpdconsole)" sudo -u hpdconsole /usr/sbin/screencapture -x "$STAGE/run/console.png" || true
+          cp "$STAGE"/run/*.log "$STAGE"/run/*.txt "$STAGE"/run/*.png "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          for f in "$STAGE"/run/*.log "$STAGE"/run/sentinel.txt; do echo "--- $f"; tail -40 "$f"; done
+          [ "$fails" = 0 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-second-session
+          path: |
+            ${{ runner.temp }}/evidence
+            ${{ runner.temp }}/ax-dump-second-session.json
+          if-no-files-found: ignore
 
   vocabulary:
     name: Vocabulary (validate + regenerate OS constants)
