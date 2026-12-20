@@ -90,7 +90,13 @@ public sealed class Win32CaptureBackend : ICaptureBackend
         IWindowsCaptureRung? chosen = null;
         foreach (var rung in _rungs)
         {
-            var probe = rung.Grab(h, b);
+            // A rung that throws is a rung that does not apply: the ladder goes on to the next (GDI last).
+            Evidence<(RawFrame Frame, Rect Bounds)> probe;
+            try { probe = rung.Grab(h, b); }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                probe = Evidence<(RawFrame, Rect)>.Unknown($"{e.GetType().Name}: {e.Message}");
+            }
             if (probe.IsKnown) { chosen = rung; route = rung.RouteId; pixels = probe.Value.Bounds; break; }
             reasons.Add($"{rung.RouteId}: {probe.Reason}");
         }

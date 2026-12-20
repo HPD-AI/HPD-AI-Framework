@@ -81,6 +81,12 @@ public sealed class GraphicsCaptureRung : IWindowsCaptureRung
             {
                 return Evidence<(RawFrame, Rect)>.Unknown($"win_wgc: HRESULT 0x{e.HResult:X8}");
             }
+            catch (ArgumentException e)
+            {
+                // E_INVALIDARG from CreateForWindow: the window is not one WGC can capture, such as one on a desktop
+                // that is never shown. The next rung (PrintWindow) may still read it.
+                return Evidence<(RawFrame, Rect)>.Unknown($"win_wgc: the window cannot be captured here (HRESULT 0x{e.HResult:X8})");
+            }
         }
     }
 
