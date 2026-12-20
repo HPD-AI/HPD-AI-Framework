@@ -4,14 +4,16 @@
 # counts every event reaching the screen. Run as the runner user (passwordless sudo). Creates accounts, turns on
 # Screen Sharing and logs accounts in: never run it on a Mac someone uses.
 #
-#   setup.sh <helper publish dir> <fixture binary> <sentinel binary> [<event-posting control binary>]
+#   setup.sh <helper publish dir> <fixture binary> <sentinel binary> [<event-posting control binary> [<app profile>]]
+#
+# With an app profile (a Seatbelt profile, from the smoke's --desktop-app-profile) the fixture runs confined by it.
 #
 # Afterwards: the helper answers on $STAGE/run/helper.sock (connect as $AGENT, e.g. sudo -u $AGENT nc -U ...),
 # the fixture runs in the agent's session, the sentinel in the console's, writing its count to $STAGE/run/sentinel.txt.
 # With a control binary, touching $STAGE/run/trigger-<account> posts a key press and a click from that account's
 # session (to the HID tap from the agent's, to the session tap from the console's).
 set -uo pipefail
-HELPER_DIR="${1:?helper publish dir}" FIXTURE="${2:?fixture binary}" SENTINEL="${3:?sentinel binary}" CONTROL="${4:-}"
+HELPER_DIR="${1:?helper publish dir}" FIXTURE="${2:?fixture binary}" SENTINEL="${3:?sentinel binary}" CONTROL="${4:-}" PROFILE="${5:-}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STAGE=/Users/Shared/hpd-spike
 AGENT=hpdagent CONSOLE=hpdconsole
@@ -54,6 +56,10 @@ for u in "$AGENT" "$CONSOLE"; do
   done
 done
 
+# ---- a file of the console account's that any local account may read (mode 644 in its home), for the
+# confinement check: the account boundary alone does not keep the agent out of it, the app profile must
+sudo -u "$CONSOLE" sh -c 'echo "hpd probe: readable by any local account" > "$1"; chmod 644 "$1"' sh "/Users/$CONSOLE/hpd-probe.txt"
+
 # ---- Screen Sharing on 127.0.0.1:5900, open to the two accounts
 say "Screen Sharing"
 sudo dseditgroup -o read com.apple.access_screensharing >/dev/null 2>&1 || sudo dseditgroup -o create -q com.apple.access_screensharing
@@ -75,6 +81,7 @@ sudo rm -rf "$STAGE"; sudo mkdir -p "$STAGE/helper" "$STAGE/run"
 sudo cp -R "$HELPER_DIR/." "$STAGE/helper/"
 sudo cp "$FIXTURE" "$STAGE/hpd-ax-fixture"; sudo cp "$SENTINEL" "$STAGE/hpd-console-sentinel"
 [ -z "$CONTROL" ] || sudo cp "$CONTROL" "$STAGE/hpd-post-events"
+[ -z "$PROFILE" ] || sudo cp "$PROFILE" "$STAGE/desktop-app.sb"
 sudo chmod -R a+rX "$STAGE"; sudo chmod 1777 "$STAGE/run"
 for bin in "$STAGE/helper/hpd-computer-helper" ${CONTROL:+"$STAGE/hpd-post-events"}; do
   "$HERE/../macos-grant-accessibility.sh" "$bin" | grep -v '^---' || true
@@ -114,8 +121,10 @@ install_agent "$AGENT" dev.hpd.computer-helper "
 <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>exec \"\$0\" 2>>$STAGE/run/helper.log</string><string>$STAGE/helper/hpd-computer-helper</string></array>
 <key>Sockets</key><dict><key>Listener</key><dict><key>SockPathName</key><string>$STAGE/run/helper.sock</string><key>SockPathMode</key><integer>384</integer></dict></dict>
 <key>inetdCompatibility</key><dict><key>Wait</key><false/></dict>"
+if [ -n "$PROFILE" ]; then fixture_args="<string>/usr/bin/sandbox-exec</string><string>-f</string><string>$STAGE/desktop-app.sb</string><string>$STAGE/hpd-ax-fixture</string>"
+else fixture_args="<string>$STAGE/hpd-ax-fixture</string>"; fi
 install_agent "$AGENT" dev.hpd.fixture "
-<key>ProgramArguments</key><array><string>$STAGE/hpd-ax-fixture</string></array><key>RunAtLoad</key><true/>
+<key>ProgramArguments</key><array>$fixture_args</array><key>RunAtLoad</key><true/>
 <key>StandardOutPath</key><string>$STAGE/run/fixture.log</string><key>StandardErrorPath</key><string>$STAGE/run/fixture.log</string>"
 install_agent "$CONSOLE" dev.hpd.sentinel "
 <key>ProgramArguments</key><array><string>$STAGE/hpd-console-sentinel</string><string>$STAGE/run/sentinel.txt</string></array><key>RunAtLoad</key><true/>

@@ -192,8 +192,11 @@ jobs:
           swiftc "$SMOKE/second-session/post_events.swift" -o "$RUNNER_TEMP/hpd-post-events"
           dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
           dotnet build "$SMOKE" -c Release
+          # The Seatbelt profile the fixture runs under, from the product's profile builder.
+          "$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --desktop-app-profile /Users/hpdagent "$STAGE" > "$RUNNER_TEMP/desktop-app.sb"
+          grep -c . "$RUNNER_TEMP/desktop-app.sb"
       - name: Log an agent account in behind the console
-        run: bash "$SMOKE/second-session/setup.sh" "$RUNNER_TEMP/helper-aot" "$RUNNER_TEMP/hpd-ax-fixture" "$RUNNER_TEMP/hpd-console-sentinel" "$RUNNER_TEMP/hpd-post-events"
+        run: bash "$SMOKE/second-session/setup.sh" "$RUNNER_TEMP/helper-aot" "$RUNNER_TEMP/hpd-ax-fixture" "$RUNNER_TEMP/hpd-console-sentinel" "$RUNNER_TEMP/hpd-post-events" "$RUNNER_TEMP/desktop-app.sb"
       - name: Live smoke through the helper in the agent's session
         run: |
           "$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --record "$RUNNER_TEMP/ax-dump-second-session.json" \
@@ -210,6 +213,16 @@ jobs:
           baseline=$(cat "$STAGE/run/sentinel-baseline.txt" 2>/dev/null || echo missing)
           count=$(sentinel)
           check "no event reached the console's sentinel during the smoke [$baseline -> $count]" '[ "$count" = "$baseline" ]'
+          # Seatbelt: the fixture runs confined, and the profile keeps the agent's apps out of what the account
+          # boundary alone does not (a file of the console account's that any local account may read).
+          probe=/Users/hpdconsole/hpd-probe.txt
+          fixture_pid=$(pgrep -u hpdagent -f hpd-ax-fixture | head -1)
+          confined=$(sudo python3 -c 'import ctypes,sys; print(ctypes.CDLL("/usr/lib/libSystem.B.dylib").sandbox_check(int(sys.argv[1]), None, 0))' "$fixture_pid" 2>&1)
+          check "the fixture runs under Seatbelt [sandbox_check($fixture_pid) = $confined]" '[ "$confined" = 1 ]'
+          if sudo -u hpdagent cat "$probe" >/dev/null 2>&1; then open_read=readable; else open_read=unreadable; fi
+          echo "info the console account's world-readable file, from an unconfined process of the agent account: $open_read (home $(stat -f '%Sp %Su:%Sg' /Users/hpdconsole))"
+          check "an app under the profile cannot read it" '! sudo -u hpdagent /usr/bin/sandbox-exec -f "$STAGE/desktop-app.sb" /bin/cat "$probe" >/dev/null 2>&1'
+          check "an app under the profile reads its staged files (control)" 'sudo -u hpdagent /usr/bin/sandbox-exec -f "$STAGE/desktop-app.sb" /bin/cat "$STAGE/desktop-app.sb" >/dev/null'
           # Controls, after the checks above (login-loaded LaunchAgents, started by touching their trigger file):
           # the sentinel must hear an event posted in the console's own session, or its silence proves nothing; and
           # one posted to the HID tap from the agent's session shows whether the leak the input backend avoids (it
@@ -226,6 +239,8 @@ jobs:
           sudo launchctl asuser "$(id -u hpdconsole)" sudo -u hpdconsole /usr/sbin/screencapture -x "$STAGE/run/console.png" || true
           cp "$STAGE"/run/*.log "$STAGE"/run/*.txt "$STAGE"/run/*.png "$RUNNER_TEMP/evidence/" 2>/dev/null || true
           for f in "$STAGE"/run/*.log "$STAGE"/run/sentinel.txt; do echo "--- $f"; tail -40 "$f" || true; done
+          echo "--- Seatbelt denials for the fixture"
+          sudo log show --last 30m --style compact --predicate 'sender == "Sandbox"' 2>/dev/null | grep -E "hpd-ax-fixture" | sed -E 's/.*(deny\([0-9]+\) [^ ]+ .*)/\1/' | sort | uniq -c | sort -rn | head -25 || true
           echo "--- TCC rows for the staged binaries"
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT service, client, client_type, auth_value, auth_reason, length(csreq), last_modified FROM access WHERE client LIKE '/Users/Shared/hpd-spike/%';"
           echo "--- whom tccd charged the agent's and the console's requests to"

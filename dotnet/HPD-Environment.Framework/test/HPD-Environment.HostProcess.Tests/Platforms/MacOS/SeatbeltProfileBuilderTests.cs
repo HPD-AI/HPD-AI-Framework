@@ -24,6 +24,25 @@ public class SeatbeltProfileBuilderTests
     }
 
     [Fact]
+    public void AllowGuiSession_OpensIpcButNotFilesOrAppleEvents()
+    {
+        var plain = new SeatbeltProfileBuilder("t").DenyRead("/Users").Build();
+        Assert.DoesNotContain("(allow mach-lookup)", plain);
+        Assert.DoesNotContain("(allow iokit-open)", plain);
+
+        var gui = new SeatbeltProfileBuilder("t").DenyRead("/Users").AllowGuiSession().Build();
+        Assert.Contains("(allow mach-lookup)", gui);
+        Assert.Contains("(allow iokit-open)", gui);
+        Assert.Contains("(deny appleevent-send)", gui);
+        // The file rules are the same profile's: the read deny is still there, and comes before the GUI block,
+        // which grants no file access.
+        Assert.Contains("(deny file-read*", gui);
+        var block = gui[gui.IndexOf("; GUI session", StringComparison.Ordinal)..];
+        Assert.DoesNotContain("file-read", block);
+        Assert.DoesNotContain("file-write", block);
+    }
+
+    [Fact]
     public void Build_IncludesLogTag()
     {
         var builder = new SeatbeltProfileBuilder("my-log-tag-123");

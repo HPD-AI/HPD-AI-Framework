@@ -113,6 +113,7 @@ public sealed class SeatbeltProfileBuilder
     private bool _allowAllUnixSockets;
     private bool _allowTrustdLookup;
     private bool _privateTemp;
+    private bool _allowGuiSession;
 
     /// <summary>
     /// Creates a new profile builder with the specified log tag.
@@ -282,6 +283,19 @@ public sealed class SeatbeltProfileBuilder
     }
 
     /// <summary>
+    /// Lets a GUI (AppKit) application run: it reaches the window server and the system services AppKit looks up
+    /// (any Mach service), opens the GPU and other IOKit devices, registers its own ports, writes its preferences
+    /// and posts distributed notifications. This opens IPC, not files: the file and network rules of the profile
+    /// still hold for the process itself. A service it reaches runs outside the sandbox, with that service's own
+    /// rights, which is why Apple Events (asking another app to act) stay denied.
+    /// </summary>
+    public SeatbeltProfileBuilder AllowGuiSession()
+    {
+        _allowGuiSession = true;
+        return this;
+    }
+
+    /// <summary>
     /// Allows all Unix socket operations.
     /// </summary>
     /// <remarks>
@@ -369,6 +383,9 @@ public sealed class SeatbeltProfileBuilder
 
         // Additional Mach lookup rules
         AddConfiguredMachLookupRules();
+
+        if (_allowGuiSession)
+            AddGuiSessionRules();
 
         return _profile.ToString();
     }
@@ -663,6 +680,21 @@ public sealed class SeatbeltProfileBuilder
                 _profile.AppendLine($"(allow network-outbound (remote unix-socket \"{normalized}\"))");
             }
         }
+    }
+
+    private void AddGuiSessionRules()
+    {
+        _profile.AppendLine();
+        _profile.AppendLine("; GUI session (AppKit): window server, system services, GPU; files stay confined above");
+        _profile.AppendLine("(allow mach-lookup)");
+        _profile.AppendLine("(allow mach-register)");
+        _profile.AppendLine("(allow iokit-open)");
+        _profile.AppendLine("(allow file-ioctl)");
+        _profile.AppendLine("(allow user-preference-write)");
+        _profile.AppendLine("(allow distributed-notification-post)");
+        _profile.AppendLine("(allow process-info*)");
+        _profile.AppendLine("(allow sysctl-read)");
+        _profile.AppendLine("(deny appleevent-send)");
     }
 
     private void AddConfiguredMachLookupRules()
