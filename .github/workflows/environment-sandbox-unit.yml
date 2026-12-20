@@ -81,6 +81,7 @@ jobs:
       - name: Host Process provider, its AppContainer sandbox and the service supervisor
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
       - name: Services on Host Process through the Agent sandbox middleware
+        if: always()
         run: dotnet test HPD-Agent.Framework/test/HPD-Agent.Sandbox.HostProcess.Tests -f net11.0
 
   macos-host-process:
