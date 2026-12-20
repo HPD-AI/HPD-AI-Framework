@@ -111,7 +111,7 @@ public sealed class RtcpTwccPacketTests
     }
 
     [Fact]
-    public void TryWrite_WritesRunLengthChunksThatParseBack()
+    public void TryWrite_WritesAStatusVectorThatParsesBack()
     {
         RtcpTwccPacketStatus[] statuses =
         [
@@ -139,7 +139,12 @@ public sealed class RtcpTwccPacketTests
             out RtcpTwccFeedbackPacket parsed);
 
         Assert.Equal(RtcpPacketStatus.Success, writeStatus);
-        Assert.Equal(32, bytesWritten);
+
+        // Four statuses (received small, received small, not received, received large): one two-bit vector chunk. Its bits:
+        // T=1 S=1, then 01 01 00 10 and three 00 padding symbols = 1101 0100 1000 0000 = 0xD480. Deltas: 04, 08, then -12 as 0xFFF4.
+        // 20 header + 2 chunk + 4 delta bytes = 26, padded to 28.
+        Assert.Equal(28, bytesWritten);
+        Assert.Equal([0xD4, 0x80, 0x04, 0x08, 0xFF, 0xF4, 0x00, 0x00], destination.Slice(20, 8).ToArray());
         Assert.Equal(RtcpPacketStatus.Success, parseStatus);
         Assert.Equal(feedback.SenderSsrc, parsed.SenderSsrc);
         Assert.Equal(feedback.MediaSsrc, parsed.MediaSsrc);

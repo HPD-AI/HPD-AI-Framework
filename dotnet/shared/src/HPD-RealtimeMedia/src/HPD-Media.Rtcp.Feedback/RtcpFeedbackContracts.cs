@@ -159,6 +159,43 @@ public readonly struct RtcpFeedbackPacket
     public ReadOnlyMemory<byte> FeedbackControlInformation { get; init; }
 }
 
+/// <summary>Iterates the entries of a Generic NACK packet's feedback control information (RFC 4585 section 6.2.1).</summary>
+public ref struct RtcpNackEntryEnumerator
+{
+    private ReadOnlySpan<byte> remaining;
+
+    internal RtcpNackEntryEnumerator(ReadOnlySpan<byte> feedbackControlInformation)
+    {
+        remaining = feedbackControlInformation;
+        Count = feedbackControlInformation.Length / 4;
+        Current = default;
+    }
+
+    /// <summary>Gets the number of entries in the packet.</summary>
+    public int Count { get; }
+
+    /// <summary>Gets the current entry.</summary>
+    public RtcpNackEntry Current { get; private set; }
+
+    /// <summary>Advances to the next entry.</summary>
+    public bool MoveNext()
+    {
+        if (remaining.Length < 4)
+        {
+            Current = default;
+            return false;
+        }
+
+        Current = new RtcpNackEntry
+        {
+            PacketId = BinaryPrimitives.ReadUInt16BigEndian(remaining[..2]),
+            LostPacketBitmask = BinaryPrimitives.ReadUInt16BigEndian(remaining.Slice(2, 2))
+        };
+        remaining = remaining[4..];
+        return true;
+    }
+}
+
 /// <summary>
 /// Parses RTCP feedback packets from caller-owned spans.
 /// </summary>
@@ -203,6 +240,43 @@ public static class RtcpFeedbackPacketReader
     }
 
     /// <summary>
+    /// Attempts to read the entries of an RTCP Generic NACK packet (RFC 4585 section 6.2.1) one by one, without a destination
+    /// buffer: the packet size, not a buffer size, bounds how many entries it holds.
+    /// </summary>
+    /// <param name="packet">The whole RTCP packet.</param>
+    /// <param name="senderSsrc">The SSRC of the packet sender.</param>
+    /// <param name="mediaSsrc">The SSRC of the media source the loss is about.</param>
+    /// <param name="entries">An enumerator over the entries of the feedback control information.</param>
+    public static RtcpPacketStatus TryReadGenericNack(
+        ReadOnlySpan<byte> packet,
+        out uint senderSsrc,
+        out uint mediaSsrc,
+        out RtcpNackEntryEnumerator entries)
+    {
+        entries = default;
+        if (!TryReadFeedbackHeader(
+            packet,
+            RtcpPacketType.TransportFeedback,
+            GenericNackFormat,
+            out _,
+            out _,
+            out senderSsrc,
+            out mediaSsrc))
+        {
+            return RtcpPacketStatus.InvalidPacket;
+        }
+
+        int fciLength = packet.Length - FeedbackFixedLength;
+        if (fciLength == 0 || fciLength % NackEntryLength != 0)
+        {
+            return RtcpPacketStatus.InvalidPacket;
+        }
+
+        entries = new RtcpNackEntryEnumerator(packet[FeedbackFixedLength..]);
+        return RtcpPacketStatus.Success;
+    }
+
+    /// <summary>
     /// Attempts to parse an RTCP Generic NACK packet.
     /// </summary>
     public static RtcpPacketStatus TryParseGenericNack(
@@ -211,38 +285,23 @@ public static class RtcpFeedbackPacketReader
         out RtcpNackPacket nack)
     {
         nack = default;
-        if (!TryReadFeedbackHeader(
-            packet,
-            RtcpPacketType.TransportFeedback,
-            GenericNackFormat,
-            out _,
-            out _,
-            out uint senderSsrc,
-            out uint mediaSsrc))
+        RtcpPacketStatus status = TryReadGenericNack(packet, out uint senderSsrc, out uint mediaSsrc, out RtcpNackEntryEnumerator entries);
+        if (status != RtcpPacketStatus.Success)
         {
-            return RtcpPacketStatus.InvalidPacket;
+            return status;
         }
 
-        int entryCount = (packet.Length - FeedbackFixedLength) / NackEntryLength;
-        if (entryCount == 0 || (packet.Length - FeedbackFixedLength) % NackEntryLength != 0)
-        {
-            return RtcpPacketStatus.InvalidPacket;
-        }
-
+        int entryCount = entries.Count;
         if (entryBuffer.Length < entryCount)
         {
             return RtcpPacketStatus.DestinationTooSmall;
         }
 
-        Span<RtcpNackEntry> entries = entryBuffer.Span;
-        for (int i = 0; i < entryCount; i++)
+        Span<RtcpNackEntry> destination = entryBuffer.Span;
+        int index = 0;
+        while (entries.MoveNext())
         {
-            int cursor = FeedbackFixedLength + (i * NackEntryLength);
-            entries[i] = new RtcpNackEntry
-            {
-                PacketId = BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(cursor, 2)),
-                LostPacketBitmask = BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(cursor + 2, 2))
-            };
+            destination[index++] = entries.Current;
         }
 
         nack = new RtcpNackPacket
@@ -365,8 +424,12 @@ public static class RtcpFeedbackPacketReader
             return RtcpPacketStatus.InvalidPacket;
         }
 
+        // draft-alvestrand-rmcat-remb-03 section 2.2: the media source SSRC is always 0, the identifier is 'REMB', and the SSRC list
+        // is exactly as long as Num SSRC says. A packet that breaks a rule is not a REMB (its PSFB FMT 15 may be another application
+        // layer message), so it is rejected whole.
         ReadOnlySpan<byte> fci = packet[FeedbackFixedLength..];
-        if (fci.Length < RembFixedFciLength ||
+        if (mediaSsrc != 0 ||
+            fci.Length < RembFixedFciLength ||
             BinaryPrimitives.ReadUInt32BigEndian(fci[..4]) != RembUniqueIdentifier)
         {
             return RtcpPacketStatus.InvalidPacket;
@@ -846,7 +909,8 @@ public static class RtcpFeedbackPacketWriter
         requiredLength = 0;
         exponent = 0;
         mantissa = 0;
-        if (receiverEstimatedMaximumBitrate.Ssrcs.Length == 0 ||
+        if (receiverEstimatedMaximumBitrate.MediaSsrc != 0 ||
+            receiverEstimatedMaximumBitrate.Ssrcs.Length == 0 ||
             receiverEstimatedMaximumBitrate.Ssrcs.Length > byte.MaxValue ||
             !TryEncodeBitrate(receiverEstimatedMaximumBitrate.BitrateBitsPerSecond, out exponent, out mantissa))
         {

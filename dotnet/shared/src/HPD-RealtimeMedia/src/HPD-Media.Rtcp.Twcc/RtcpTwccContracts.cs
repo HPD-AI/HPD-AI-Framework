@@ -178,15 +178,14 @@ public static class RtcpTwccPacketReader
     private const byte TwccFeedbackMessageType = 15;
 
     /// <summary>
-    /// Attempts to parse one TWCC feedback packet.
+    /// Attempts to read one TWCC feedback packet without a status buffer: the structure is validated up front and the statuses are
+    /// read one at a time from the view, so a packet of any status count (up to the 65535 its field holds) is read in place.
     /// </summary>
-    public static RtcpPacketStatus TryParse(
-        ReadOnlySpan<byte> packet,
-        Memory<RtcpTwccPacketStatus> statusBuffer,
-        out RtcpTwccFeedbackPacket feedback)
+    /// <param name="packet">The whole RTCP packet.</param>
+    /// <param name="view">The packet's fields and statuses, viewing <paramref name="packet"/>.</param>
+    public static RtcpPacketStatus TryRead(ReadOnlySpan<byte> packet, out RtcpTwccFeedbackView view)
     {
-        feedback = default;
-        Span<RtcpTwccPacketStatus> statuses = statusBuffer.Span;
+        view = default;
         if (packet.Length < FeedbackHeaderLength || (packet[0] >> 6) != RtcpVersion)
         {
             return RtcpPacketStatus.InvalidPacket;
@@ -208,19 +207,17 @@ public static class RtcpTwccPacketReader
             return RtcpPacketStatus.InvalidPacket;
         }
 
-        ushort packetStatusCount = BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(14, 2));
+        int packetStatusCount = BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(14, 2));
         if (packetStatusCount == 0)
         {
             return RtcpPacketStatus.InvalidPacket;
         }
 
-        if (statuses.Length < packetStatusCount)
-        {
-            return RtcpPacketStatus.DestinationTooSmall;
-        }
-
+        // First pass over the chunks: they must cover exactly the status count, and say how many delta bytes follow. Symbols of
+        // a vector chunk past the count are padding and must be "not received" (section 3.1.2); symbol 11 is reserved (3.1.1).
         int cursor = FeedbackHeaderLength;
         int statusCount = 0;
+        int deltaBytes = 0;
         while (statusCount < packetStatusCount)
         {
             if (cursor + 2 > packet.Length)
@@ -239,10 +236,8 @@ public static class RtcpTwccPacketReader
                     return RtcpPacketStatus.InvalidPacket;
                 }
 
-                for (int i = 0; i < runLength; i++)
-                {
-                    statuses[statusCount++] = new RtcpTwccPacketStatus { Symbol = symbol };
-                }
+                statusCount += runLength;
+                deltaBytes += runLength * DeltaLength(symbol);
             }
             else
             {
@@ -254,7 +249,6 @@ public static class RtcpTwccPacketReader
                     var symbol = twoBit
                         ? (RtcpTwccPacketStatusSymbol)((chunk >> shift) & 0x03)
                         : ((chunk & (1 << shift)) == 0 ? RtcpTwccPacketStatusSymbol.NotReceived : RtcpTwccPacketStatusSymbol.SmallDelta);
-
                     if (!IsKnownSymbol(symbol))
                     {
                         return RtcpPacketStatus.InvalidPacket;
@@ -270,71 +264,83 @@ public static class RtcpTwccPacketReader
                         continue;
                     }
 
-                    statuses[statusCount++] = new RtcpTwccPacketStatus { Symbol = symbol };
+                    statusCount++;
+                    deltaBytes += DeltaLength(symbol);
                 }
             }
         }
 
-        for (int i = 0; i < packetStatusCount; i++)
-        {
-            RtcpTwccPacketStatus status = statuses[i];
-            switch (status.Symbol)
-            {
-                case RtcpTwccPacketStatusSymbol.NotReceived:
-                    continue;
-                case RtcpTwccPacketStatusSymbol.SmallDelta:
-                    if (cursor + 1 > packet.Length)
-                    {
-                        return RtcpPacketStatus.InvalidPacket;
-                    }
-
-                    statuses[i] = new RtcpTwccPacketStatus
-                    {
-                        Symbol = status.Symbol,
-                        Delta250Microseconds = packet[cursor++]
-                    };
-                    break;
-                case RtcpTwccPacketStatusSymbol.LargeOrNegativeDelta:
-                    if (cursor + 2 > packet.Length)
-                    {
-                        return RtcpPacketStatus.InvalidPacket;
-                    }
-
-                    statuses[i] = new RtcpTwccPacketStatus
-                    {
-                        Symbol = status.Symbol,
-                        Delta250Microseconds = BinaryPrimitives.ReadInt16BigEndian(packet.Slice(cursor, 2))
-                    };
-                    cursor += 2;
-                    break;
-            }
-        }
-
-        if (packet.Length - cursor > 3)
+        int chunksEnd = cursor;
+        if (chunksEnd + deltaBytes > packet.Length || packet.Length - (chunksEnd + deltaBytes) > 3)
         {
             return RtcpPacketStatus.InvalidPacket;
         }
 
-        while (cursor < packet.Length)
+        for (int i = chunksEnd + deltaBytes; i < packet.Length; i++)
         {
-            if (packet[cursor++] != 0)
+            if (packet[i] != 0)
             {
                 return RtcpPacketStatus.InvalidPacket;
             }
         }
 
-        uint referenceTime = (uint)((packet[16] << 16) | (packet[17] << 8) | packet[18]);
+        view = new RtcpTwccFeedbackView(
+            BinaryPrimitives.ReadUInt32BigEndian(packet.Slice(4, 4)),
+            BinaryPrimitives.ReadUInt32BigEndian(packet.Slice(8, 4)),
+            BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(12, 2)),
+            packetStatusCount,
+            (uint)((packet[16] << 16) | (packet[17] << 8) | packet[18]),
+            packet[19],
+            packet[FeedbackHeaderLength..chunksEnd],
+            packet.Slice(chunksEnd, deltaBytes));
+        return RtcpPacketStatus.Success;
+    }
+
+    /// <summary>
+    /// Attempts to parse one TWCC feedback packet into caller-owned status memory.
+    /// </summary>
+    public static RtcpPacketStatus TryParse(
+        ReadOnlySpan<byte> packet,
+        Memory<RtcpTwccPacketStatus> statusBuffer,
+        out RtcpTwccFeedbackPacket feedback)
+    {
+        feedback = default;
+        RtcpPacketStatus status = TryRead(packet, out RtcpTwccFeedbackView view);
+        if (status != RtcpPacketStatus.Success)
+        {
+            return status;
+        }
+
+        if (statusBuffer.Length < view.PacketStatusCount)
+        {
+            return RtcpPacketStatus.DestinationTooSmall;
+        }
+
+        Span<RtcpTwccPacketStatus> statuses = statusBuffer.Span;
+        int index = 0;
+        foreach (RtcpTwccPacketStatus one in view)
+        {
+            statuses[index++] = one;
+        }
+
         feedback = new RtcpTwccFeedbackPacket
         {
-            SenderSsrc = BinaryPrimitives.ReadUInt32BigEndian(packet.Slice(4, 4)),
-            MediaSsrc = BinaryPrimitives.ReadUInt32BigEndian(packet.Slice(8, 4)),
-            BaseSequenceNumber = BinaryPrimitives.ReadUInt16BigEndian(packet.Slice(12, 2)),
-            ReferenceTime64Milliseconds = referenceTime,
-            FeedbackPacketCount = packet[19],
-            PacketStatuses = statusBuffer[..packetStatusCount]
+            SenderSsrc = view.SenderSsrc,
+            MediaSsrc = view.MediaSsrc,
+            BaseSequenceNumber = view.BaseSequenceNumber,
+            ReferenceTime64Milliseconds = view.ReferenceTime64Milliseconds,
+            FeedbackPacketCount = view.FeedbackPacketCount,
+            PacketStatuses = statusBuffer[..view.PacketStatusCount]
         };
         return RtcpPacketStatus.Success;
     }
+
+    private static int DeltaLength(RtcpTwccPacketStatusSymbol symbol) => symbol switch
+    {
+        RtcpTwccPacketStatusSymbol.SmallDelta => 1,
+        RtcpTwccPacketStatusSymbol.LargeOrNegativeDelta => 2,
+        _ => 0
+    };
 
     private static bool IsKnownSymbol(RtcpTwccPacketStatusSymbol symbol)
     {
@@ -355,7 +361,9 @@ public static class RtcpTwccPacketWriter
     private const byte TwccFeedbackMessageType = 15;
 
     /// <summary>
-    /// Attempts to write one TWCC feedback packet using run-length status chunks.
+    /// Attempts to write one TWCC feedback packet from complete statuses, with the chunk kinds <see cref="RtcpTwccFeedbackWriter"/>
+    /// chooses (run-length and status vectors). A caller that must split a packet at a size or a delta overflow drives the
+    /// writer itself.
     /// </summary>
     public static RtcpPacketStatus TryWrite(
         in RtcpTwccFeedbackPacket feedback,
@@ -363,70 +371,45 @@ public static class RtcpTwccPacketWriter
         out int bytesWritten)
     {
         bytesWritten = 0;
-        RtcpPacketStatus validationStatus = ValidateFeedback(feedback, out int paddedLength);
+        RtcpPacketStatus validationStatus = ValidateFeedback(feedback, out int paddedLength, out int deltaLength);
         if (validationStatus != RtcpPacketStatus.Success)
         {
             return validationStatus;
         }
 
+        // paddedLength is what run-length chunks alone would need, the most any chunking needs, so the deltas can wait in the tail
+        // of the destination until the chunks end: no scratch storage and no allocation.
         if (destination.Length < paddedLength)
         {
             return RtcpPacketStatus.DestinationTooSmall;
         }
 
-        destination[..paddedLength].Clear();
-        destination[0] = (byte)((RtcpVersion << 6) | TwccFeedbackMessageType);
-        destination[1] = (byte)RtcpPacketType.TransportFeedback;
-        BinaryPrimitives.WriteUInt16BigEndian(destination.Slice(2, 2), checked((ushort)((paddedLength / 4) - 1)));
-        BinaryPrimitives.WriteUInt32BigEndian(destination.Slice(4, 4), feedback.SenderSsrc);
-        BinaryPrimitives.WriteUInt32BigEndian(destination.Slice(8, 4), feedback.MediaSsrc);
-        BinaryPrimitives.WriteUInt16BigEndian(destination.Slice(12, 2), feedback.BaseSequenceNumber);
-        BinaryPrimitives.WriteUInt16BigEndian(destination.Slice(14, 2), checked((ushort)feedback.PacketStatuses.Length));
-        destination[16] = (byte)((feedback.ReferenceTime64Milliseconds >> 16) & 0xFF);
-        destination[17] = (byte)((feedback.ReferenceTime64Milliseconds >> 8) & 0xFF);
-        destination[18] = (byte)(feedback.ReferenceTime64Milliseconds & 0xFF);
-        destination[19] = feedback.FeedbackPacketCount;
-
-        int cursor = FeedbackHeaderLength;
-        ReadOnlySpan<RtcpTwccPacketStatus> statuses = feedback.PacketStatuses.Span;
-        for (int i = 0; i < statuses.Length;)
+        RtcpPacketStatus begin = RtcpTwccFeedbackWriter.TryBeginWithTailScratch(
+            destination,
+            deltaLength,
+            feedback.SenderSsrc,
+            feedback.MediaSsrc,
+            feedback.BaseSequenceNumber,
+            feedback.ReferenceTime64Milliseconds,
+            feedback.FeedbackPacketCount,
+            out RtcpTwccFeedbackWriter writer);
+        if (begin != RtcpPacketStatus.Success)
         {
-            RtcpTwccPacketStatusSymbol symbol = statuses[i].Symbol;
-            int runLength = 1;
-            while (i + runLength < statuses.Length && statuses[i + runLength].Symbol == symbol && runLength < MaximumRunLength)
-            {
-                runLength++;
-            }
-
-            ushort chunk = (ushort)(((int)symbol << 13) | runLength);
-            BinaryPrimitives.WriteUInt16BigEndian(destination.Slice(cursor, 2), chunk);
-            cursor += 2;
-            i += runLength;
+            return begin;
         }
 
-        foreach (RtcpTwccPacketStatus status in statuses)
+        foreach (RtcpTwccPacketStatus status in feedback.PacketStatuses.Span)
         {
-            switch (status.Symbol)
+            RtcpTwccAddResult added = status.Symbol == RtcpTwccPacketStatusSymbol.NotReceived
+                ? writer.TryAddNotReceived()
+                : writer.TryAddReceived(status.Delta250Microseconds);
+            if (added != RtcpTwccAddResult.Added)
             {
-                case RtcpTwccPacketStatusSymbol.NotReceived:
-                    break;
-                case RtcpTwccPacketStatusSymbol.SmallDelta:
-                    if (status.Delta250Microseconds is < 0 or > byte.MaxValue)
-                    {
-                        return RtcpPacketStatus.InvalidPacket;
-                    }
-
-                    destination[cursor++] = (byte)status.Delta250Microseconds;
-                    break;
-                case RtcpTwccPacketStatusSymbol.LargeOrNegativeDelta:
-                    BinaryPrimitives.WriteInt16BigEndian(destination.Slice(cursor, 2), status.Delta250Microseconds);
-                    cursor += 2;
-                    break;
+                return RtcpPacketStatus.InvalidPacket;
             }
         }
 
-        bytesWritten = paddedLength;
-        return RtcpPacketStatus.Success;
+        return writer.TryFinish(out bytesWritten);
     }
 
     /// <summary>
@@ -436,7 +419,7 @@ public static class RtcpTwccPacketWriter
     {
         ArgumentNullException.ThrowIfNull(destination);
 
-        RtcpPacketStatus validationStatus = ValidateFeedback(feedback, out int paddedLength);
+        RtcpPacketStatus validationStatus = ValidateFeedback(feedback, out int paddedLength, out _);
         if (validationStatus != RtcpPacketStatus.Success)
         {
             throw new InvalidOperationException($"RTCP TWCC write failed with status {validationStatus}.");
@@ -452,9 +435,10 @@ public static class RtcpTwccPacketWriter
         destination.Advance(bytesWritten);
     }
 
-    private static RtcpPacketStatus ValidateFeedback(in RtcpTwccFeedbackPacket feedback, out int paddedLength)
+    private static RtcpPacketStatus ValidateFeedback(in RtcpTwccFeedbackPacket feedback, out int paddedLength, out int deltaLength)
     {
         paddedLength = 0;
+        deltaLength = 0;
         if (feedback.PacketStatuses.IsEmpty ||
             feedback.PacketStatuses.Length > ushort.MaxValue ||
             feedback.ReferenceTime64Milliseconds > 0x00FF_FFFF)
@@ -462,7 +446,7 @@ public static class RtcpTwccPacketWriter
             return RtcpPacketStatus.InvalidPacket;
         }
 
-        if (!TryMeasure(feedback.PacketStatuses.Span, out int chunkCount, out int deltaLength))
+        if (!TryMeasure(feedback.PacketStatuses.Span, out int chunkCount, out deltaLength))
         {
             return RtcpPacketStatus.InvalidPacket;
         }

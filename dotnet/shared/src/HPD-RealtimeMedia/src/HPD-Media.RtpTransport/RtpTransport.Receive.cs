@@ -13,12 +13,13 @@ namespace HPD.Media.RtpTransport;
 public sealed partial class RtpTransport
 {
     private readonly object receiveGate = new();
-    private readonly Queue<(byte[] Datagram, IPEndPoint? Source)> early = new();
+    private readonly Queue<(byte[] Datagram, IPEndPoint? Source, long Arrival)> early = new();
     private readonly Dictionary<uint, InboundContext> inboundRtp = [];
     private readonly Dictionary<uint, InboundContext> inboundRtcp = [];
     private readonly byte[] graceScratch = new byte[ReceiveBufferBytes];
     private readonly RtcpReceptionReportBlock[] rtcpBlocks = new RtcpReceptionReportBlock[RtpTransportLimits.MaxReportBlocksPerReport];
     private readonly RtcpNackEntry[] nackEntries = new RtcpNackEntry[64];
+    private readonly RtcpDlrrSubBlock[] xrSubBlocks = new RtcpDlrrSubBlock[8];
     private readonly RtcpFullIntraRequestEntry[] firEntries = new RtcpFullIntraRequestEntry[32];
     private readonly uint[] rembSsrcs = new uint[64];
     private readonly RtpLatch latch;
@@ -85,6 +86,8 @@ public sealed partial class RtpTransport
                 return;
             }
 
+            // The arrival time of the datagram is taken here, at the receive call, before any lock wait (design section 3.9).
+            long arrival = time.GetTimestamp();
             if (isRtcpPath)
             {
                 ProcessRtcpPathDatagram(buffer, result.BytesWritten, result.RemoteEndPoint, source);
@@ -92,7 +95,7 @@ public sealed partial class RtpTransport
             else if (result.Hint == DatagramProtocolHint.SrtpOrSrtcp)
             {
                 // DTLS and STUN datagrams are not the transport's: the path's owner handles them.
-                ProcessDatagram(buffer, result.BytesWritten, result.RemoteEndPoint);
+                ProcessDatagramAt(buffer, result.BytesWritten, result.RemoteEndPoint, arrival);
             }
         }
     }
@@ -114,7 +117,7 @@ public sealed partial class RtpTransport
         receiveLoop = ReceiveLoopAsync(next, receiveLoopStop.Token, isRtcpPath: false);
     }
 
-    private void HandleDatagramLocked(Span<byte> datagram, int length, IPEndPoint? source)
+    private void HandleDatagramLocked(Span<byte> datagram, int length, IPEndPoint? source, long arrival)
     {
         if (length < 8)
         {
@@ -127,7 +130,7 @@ public sealed partial class RtpTransport
             // Media that beat the DTLS handshake (the peer finished first) is replayed once keyed.
             if (early.Count < options.EarlyMediaCapacity)
             {
-                early.Enqueue((datagram[..length].ToArray(), source));
+                early.Enqueue((datagram[..length].ToArray(), source, arrival));
             }
             else
             {
@@ -144,11 +147,11 @@ public sealed partial class RtpTransport
         }
         else
         {
-            HandleRtpLocked(datagram, length, source);
+            HandleRtpLocked(datagram, length, source, arrival);
         }
     }
 
-    private void HandleRtpLocked(Span<byte> datagram, int length, IPEndPoint? source)
+    private void HandleRtpLocked(Span<byte> datagram, int length, IPEndPoint? source, long arrival)
     {
         if (length < RtpWire.FixedHeaderLength || (datagram[0] >> 6) != 2)
         {
@@ -219,8 +222,9 @@ public sealed partial class RtpTransport
 
         scheduler.OnRtpReceived(ssrc, view.SequenceNumber, view.Timestamp, payloadKnown ? info.ClockRate : 0, payloadKnown && info.CountsForJitter);
 
-        // One pass over the extension block serves the router and the receiver.
+        // One pass over the extension block serves the arrival record, the router and the receiver.
         RtpReceivedExtensions extensions = RtpHeaderExtensionReader.Read(ExtensionMap, datagram[..clearLength], view);
+        receiveFeedback.OnRtp(ssrc, view.SequenceNumber, extensions, arrival, length);
         RtpRouteOutcome outcome = demultiplexer.RouteRtp(datagram[..clearLength], view, extensions, time.GetUtcNow());
         if (outcome is RtpRouteOutcome.DiscardedNotForDecoding or RtpRouteOutcome.DiscardedNotReceiving)
         {
@@ -381,9 +385,9 @@ public sealed partial class RtpTransport
             }
 
             // Holding the receive lock while keys appear and early media replays keeps packet order.
-            while (early.TryDequeue(out (byte[] Datagram, IPEndPoint? Source) held))
+            while (early.TryDequeue(out (byte[] Datagram, IPEndPoint? Source, long Arrival) held))
             {
-                HandleDatagramLocked(held.Datagram, held.Datagram.Length, held.Source);
+                HandleDatagramLocked(held.Datagram, held.Datagram.Length, held.Source, held.Arrival);
             }
         }
 
@@ -473,6 +477,7 @@ public sealed partial class RtpTransport
 
         scheduler.OnRtcpReceived(compound.Length);
         long now = time.GetTimestamp();
+        CongestionSink?.OnRtcpReceived(now, compound.Length);
         while (packets.MoveNext())
         {
             RtcpPacketView view = packets.Current;
@@ -485,7 +490,7 @@ public sealed partial class RtpTransport
                         scheduler.OnSenderReport(sr);
                         demultiplexer.FindRemote(sr.SenderSsrc)?.OnSenderReport(new RtpRemoteSenderReport(
                             sr.SenderSsrc, sr.NtpTimestamp, sr.RtpTimestamp, sr.SenderPacketCount, sr.SenderOctetCount, time.GetUtcNow()));
-                        ApplyReportBlocks(sr.Reports.Span);
+                        ApplyReportBlocks(sr.Reports.Span, now, fromSenderReport: true);
                     }
 
                     break;
@@ -493,7 +498,7 @@ public sealed partial class RtpTransport
                     if (RtcpPacketReader.TryParseReceiverReport(packet, rtcpBlocks, out RtcpReceiverReport rr) == RtcpPacketStatus.Success)
                     {
                         scheduler.OnRemoteHeard(rr.ReporterSsrc);
-                        ApplyReportBlocks(rr.Reports.Span);
+                        ApplyReportBlocks(rr.Reports.Span, now, fromSenderReport: false);
                     }
 
                     break;
@@ -507,22 +512,14 @@ public sealed partial class RtpTransport
                     ApplyTransportFeedback(packet, now);
                     break;
                 case 206:
-                    ApplyPayloadFeedback(packet);
+                    ApplyPayloadFeedback(packet, now);
+                    break;
+                case 207:
+                    ApplyExtendedReport(packet, now);
                     break;
                 default:
                     Interlocked.Increment(ref unknownRtcp);
                     break;
-            }
-        }
-    }
-
-    private void ApplyReportBlocks(ReadOnlySpan<RtcpReceptionReportBlock> reports)
-    {
-        foreach (RtcpReceptionReportBlock block in reports)
-        {
-            if (FindSender(block.Ssrc) is { } sender)
-            {
-                sender.OnReportBlock(block, scheduler.RoundTripTime(block));
             }
         }
     }
@@ -559,18 +556,22 @@ public sealed partial class RtpTransport
 
     private void ApplyTransportFeedback(ReadOnlySpan<byte> packet, long now)
     {
-        if ((packet[0] & 0x1F) == 1 &&
-            RtcpFeedbackPacketReader.TryParseGenericNack(packet, nackEntries, out RtcpNackPacket nack) == RtcpPacketStatus.Success)
+        RtpFeedbackSet feedback = Feedback;
+        bool applied = (packet[0] & 0x1F) switch
         {
-            FindSender(nack.MediaSsrc)?.OnNack(nack, now);
-            return;
+            1 => ApplyNack(packet, now),
+            15 => feedback is { ConsumeCongestionFeedback: true, Mechanism: RtpCongestionMechanism.TransportCc } && ApplyTransportCcFeedback(packet, now),
+            11 => feedback is { ConsumeCongestionFeedback: true, Mechanism: RtpCongestionMechanism.CongestionControlFeedback } && ApplyCongestionControlFeedback(packet, now),
+            _ => false
+        };
+        if (!applied)
+        {
+            // Other formats, and congestion feedback of a mechanism that was not negotiated, have no consumer (RFC 4585 section 4.2).
+            Interlocked.Increment(ref unknownRtcp);
         }
-
-        // Transport-wide congestion feedback and other formats have no consumer yet.
-        Interlocked.Increment(ref unknownRtcp);
     }
 
-    private void ApplyPayloadFeedback(ReadOnlySpan<byte> packet)
+    private void ApplyPayloadFeedback(ReadOnlySpan<byte> packet, long now)
     {
         switch (packet[0] & 0x1F)
         {
@@ -595,13 +596,8 @@ public sealed partial class RtpTransport
 
                 break;
             case 15:
-                if (RtcpFeedbackPacketReader.TryParseReceiverEstimatedMaximumBitrate(packet, rembSsrcs, out RtcpReceiverEstimatedMaximumBitrate remb) == RtcpPacketStatus.Success)
+                if (ApplyRemb(packet, now))
                 {
-                    foreach (uint ssrc in remb.Ssrcs.Span)
-                    {
-                        FindSender(ssrc)?.OnRemb();
-                    }
-
                     return;
                 }
 

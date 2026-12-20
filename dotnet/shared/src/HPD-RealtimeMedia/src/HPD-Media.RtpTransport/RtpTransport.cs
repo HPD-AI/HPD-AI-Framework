@@ -41,6 +41,9 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
     /// <summary>The bytes a datagram read from the path may take.</summary>
     internal const int ReceiveBufferBytes = 2048;
 
+    /// <summary>The most feedback packets that wait in the control queue at once.</summary>
+    private const int FeedbackSlabBuffers = 32;
+
     /// <summary>The SRTP expansion assumed while keys are pending: the largest authentication tag of the supported profiles (AEAD, 16 bytes).</summary>
     internal const int PendingRtpExpansionBytes = 16;
 
@@ -93,6 +96,8 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
             metrics.UnknownSsrcDropped,
             this);
         scheduler = new RtpRtcpScheduler(this, options.Rtcp, time, random, canonicalName, options.Telemetry);
+        feedbackSlab = new RtpBufferSlab(options.MaxPacketSize + 64, FeedbackSlabBuffers);
+        receiveFeedback = new RtpReceiveFeedback(this, time, scheduler.Account, feedbackSlab, Encoding.UTF8.GetBytes(canonicalName));
         keyedLatching = options.Keying is null || options.Keying.Protects;
         IPEndPoint? rtpRemote = path is ILatchingDatagramPath latchingPath ? latchingPath.CurrentRemoteEndPoint : path.RemoteEndPoint;
         IPEndPoint? rtcpRemote = rtcpPath is null
@@ -170,7 +175,12 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                     UnknownRtcpPackets = Interlocked.Read(ref unknownRtcp),
                     RemoteSwitches = latch.RemoteSwitches,
                     PacketsFromUnexpectedSource = latch.PacketsFromUnexpectedSource,
-                    EarlyMediaDropped = Interlocked.Read(ref earlyDropped)
+                    EarlyMediaDropped = Interlocked.Read(ref earlyDropped),
+                    FeedbackPacketsSent = Interlocked.Read(ref feedbackSent),
+                    FeedbackPacketsReceived = Interlocked.Read(ref feedbackReceived),
+                    TransportFeedbackLate = Interlocked.Read(ref feedbackLate),
+                    ReducedSizeFallback = scheduler.Account.ReducedSizeFallback,
+                    FeedbackPacketsDropped = receiveFeedback.Dropped
                 };
             }
         }
@@ -454,7 +464,9 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                 }
             }
 
-            Volatile.Write(ref feedbackSet, DeriveFeedbackLocked(map));
+            RtpFeedbackSet derived = DeriveFeedbackLocked(map);
+            Volatile.Write(ref feedbackSet, derived);
+            receiveFeedback.Configure(derived, map.TransportSequenceKind, parameters.ReducedSizeRtcp);
             demultiplexer.SetExtensionMap(map);
             demultiplexer.SetDescriptionSsrcs(named);
             RtpTransportLog.ParametersApplied(logger, map.Entries.Count, parameters.Senders.Count, parameters.Receivers.Count);
@@ -625,6 +637,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
             }
 
             scheduler.ResetReception();
+            receiveFeedback.Reset();
             RestartInactivityLocked();
             if (!SameRemote(oldRtp, latch.RtpRemote))
             {
@@ -692,6 +705,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         wakeTimer?.Dispose();
         sweepTimer?.Dispose();
         inactivityTimer?.Dispose();
+        receiveFeedback.Dispose();
         scheduler.Dispose();
         demultiplexer.Dispose();
         lock (gate)
@@ -736,6 +750,12 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
             throw new ArgumentOutOfRangeException(nameof(length));
         }
 
+        ProcessDatagramAt(datagram, length, source, time.GetTimestamp());
+    }
+
+    /// <summary>Feeds one datagram that arrived at <paramref name="arrival"/>, a <see cref="TimeProvider.GetTimestamp"/> value taken at the receive call.</summary>
+    private void ProcessDatagramAt(Span<byte> datagram, int length, IPEndPoint? source, long arrival)
+    {
         lock (receiveGate)
         {
             if (Volatile.Read(ref disposed) != 0)
@@ -743,7 +763,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                 return;
             }
 
-            HandleDatagramLocked(datagram, length, source);
+            HandleDatagramLocked(datagram, length, source, arrival);
         }
     }
 

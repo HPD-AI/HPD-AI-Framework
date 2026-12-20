@@ -16,7 +16,10 @@ public enum RtcpPacketType
     ReceiverReport = 201,
     SourceDescription = 202,
     TransportFeedback = 205,
-    PayloadFeedback = 206
+    PayloadFeedback = 206,
+
+    /// <summary>An extended report (RFC 3611 section 2).</summary>
+    ExtendedReport = 207
 }
 
 /// <summary>

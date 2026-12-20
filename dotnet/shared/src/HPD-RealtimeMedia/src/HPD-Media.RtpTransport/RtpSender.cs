@@ -534,11 +534,15 @@ public sealed class RtpSender
         }
     }
 
-    internal void OnNack(in RtcpNackPacket nack, long now)
+    internal void OnNack(in RtcpNackPacket nack, long now, bool countsPacket = true)
     {
         lock (gate)
         {
-            nacks++;
+            if (countsPacket)
+            {
+                nacks++;
+            }
+
             if (removed || store is null || !canSend)
             {
                 return;

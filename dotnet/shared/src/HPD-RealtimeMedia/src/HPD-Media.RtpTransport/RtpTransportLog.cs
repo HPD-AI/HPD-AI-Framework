@@ -119,6 +119,10 @@ internal static partial class RtpTransportLog
         Message = "RTP transport: a header extension element needs the two-byte form, which extmap-allow-mixed did not negotiate; it is left out (RFC 8285 section 6).")]
     public static partial void ExtensionElementOmitted(ILogger logger);
 
+    [LoggerMessage(EventId = 5852, EventName = "RtcpReducedSizeFallback", Level = LogLevel.Warning,
+        Message = "Reduced-size RTCP ended for this session: three NACK rounds got no retransmission while the peer showed it hears our RTCP (RFC 5506 section 4.2.1); early feedback goes out as compound packets.")]
+    public static partial void ReducedSizeFallback(ILogger logger);
+
     [LoggerMessage(EventId = 5851, EventName = "RtpPacerDropped", Level = LogLevel.Warning,
         Message = "RTP transport: the pacer's {Priority} queue was full; {Count} packets were dropped.")]
     public static partial void PacerDropped(ILogger logger, RtpPacketPriority priority, long count);

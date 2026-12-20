@@ -11,8 +11,8 @@ namespace HPD.Media.RtpTransport;
 public sealed partial class RtpTransport
 {
     private readonly AsyncSignal signal = new();
-    private readonly Queue<(byte[] Buffer, int Length)> control = new();
-    private readonly Queue<(byte[] Buffer, int Length)> finalControl = new();
+    private readonly Queue<ControlItem> control = new();
+    private readonly Queue<ControlItem> finalControl = new();
     private readonly object controlGate = new();
     private readonly Dictionary<uint, IPacketProtector> outboundRtp = [];
     private readonly Dictionary<uint, IPacketProtector> outboundRtcp = [];
@@ -33,6 +33,12 @@ public sealed partial class RtpTransport
     private long extensionOmitted;
     private int extensionOmittedLogged;
     private int sendBeforeKeysLogged;
+
+    /// <summary>An RTCP packet waiting for the egress loop: the leased buffer, and where it came from and what it is.</summary>
+    /// <param name="Buffer">The buffer: from <see cref="ArrayPool{T}.Shared"/>, or from the feedback slab when <paramref name="FromSlab"/>.</param>
+    /// <param name="Length">The packet's length.</param>
+    /// <param name="FromSlab">Whether the buffer goes back to the transport's slab.</param>
+    private readonly record struct ControlItem(byte[] Buffer, int Length, bool FromSlab);
 
     /// <summary>The SRTP state one keying produced, with the previous keying's for the inbound grace period.</summary>
     internal sealed class KeyState(RtpKeying keying, int generation, KeyState? previous, long previousDeadline, int rtpExpansion, int rtcpExpansion)
@@ -84,26 +90,39 @@ public sealed partial class RtpTransport
         signal.Set();
     }
 
-    /// <summary>Queues a plaintext RTCP compound in a leased buffer for the egress loop to protect and send.</summary>
-    /// <param name="leased">The buffer, from the shared array pool; the egress loop returns it.</param>
-    /// <param name="length">The compound's length.</param>
+    /// <summary>Queues a plaintext RTCP packet in a leased buffer for the egress loop to protect and send.</summary>
+    /// <param name="leased">The buffer; the egress loop returns it to where it came from.</param>
+    /// <param name="length">The packet's length.</param>
     /// <param name="final">True for the closing compound: it goes out after the audio still queued, when the transport ends.</param>
-    internal void EnqueueRtcp(byte[] leased, int length, bool final = false)
+    /// <param name="fromSlab">True when the buffer is from the transport's feedback slab, false when it is from the shared array pool.</param>
+    internal void EnqueueRtcp(byte[] leased, int length, bool final = false, bool fromSlab = false)
     {
         lock (controlGate)
         {
             if (!egressDone)
             {
-                (final ? finalControl : control).Enqueue((leased, length));
+                (final ? finalControl : control).Enqueue(new ControlItem(leased, length, fromSlab));
                 signal.Set();
                 return;
             }
         }
 
-        ArrayPool<byte>.Shared.Return(leased);
+        ReturnControlBuffer(leased, fromSlab);
     }
 
-    private bool TryDequeueControl(out (byte[] Buffer, int Length) item)
+    private void ReturnControlBuffer(byte[] buffer, bool fromSlab)
+    {
+        if (fromSlab)
+        {
+            feedbackSlab.Return(buffer);
+        }
+        else
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private bool TryDequeueControl(out ControlItem item)
     {
         lock (controlGate)
         {
@@ -111,7 +130,7 @@ public sealed partial class RtpTransport
         }
     }
 
-    private bool TryDequeueFinalControl(out (byte[] Buffer, int Length) item)
+    private bool TryDequeueFinalControl(out ControlItem item)
     {
         lock (controlGate)
         {
@@ -141,18 +160,18 @@ public sealed partial class RtpTransport
                         continue;
                     }
 
-                    if (TryDequeueControl(out (byte[] Buffer, int Length) pending) || TryDequeueFinalControl(out pending))
+                    if (TryDequeueControl(out ControlItem pending) || TryDequeueFinalControl(out pending))
                     {
-                        await SendRtcpAsync(pending.Buffer, pending.Length, scratch, cancellationToken).ConfigureAwait(false);
+                        await SendRtcpAsync(pending, scratch, cancellationToken).ConfigureAwait(false);
                         continue;
                     }
 
                     break;
                 }
 
-                if (TryDequeueControl(out (byte[] Buffer, int Length) report))
+                if (TryDequeueControl(out ControlItem report))
                 {
-                    await SendRtcpAsync(report.Buffer, report.Length, scratch, cancellationToken).ConfigureAwait(false);
+                    await SendRtcpAsync(report, scratch, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
@@ -185,14 +204,14 @@ public sealed partial class RtpTransport
             lock (controlGate)
             {
                 egressDone = true;
-                while (control.TryDequeue(out (byte[] Buffer, int Length) left))
+                while (control.TryDequeue(out ControlItem left))
                 {
-                    ArrayPool<byte>.Shared.Return(left.Buffer);
+                    ReturnControlBuffer(left.Buffer, left.FromSlab);
                 }
 
-                while (finalControl.TryDequeue(out (byte[] Buffer, int Length) left))
+                while (finalControl.TryDequeue(out ControlItem left))
                 {
-                    ArrayPool<byte>.Shared.Return(left.Buffer);
+                    ReturnControlBuffer(left.Buffer, left.FromSlab);
                 }
             }
         }
@@ -218,22 +237,28 @@ public sealed partial class RtpTransport
         pacer.Clear();
         lock (controlGate)
         {
-            while (control.TryDequeue(out (byte[] Buffer, int Length) left))
+            while (control.TryDequeue(out ControlItem left))
             {
-                ArrayPool<byte>.Shared.Return(left.Buffer);
+                ReturnControlBuffer(left.Buffer, left.FromSlab);
             }
 
-            while (finalControl.TryDequeue(out (byte[] Buffer, int Length) left))
+            while (finalControl.TryDequeue(out ControlItem left))
             {
-                ArrayPool<byte>.Shared.Return(left.Buffer);
+                ReturnControlBuffer(left.Buffer, left.FromSlab);
             }
         }
     }
 
-    /// <summary>The egress step for one packet: header extensions, SRTP protection, then the path.</summary>
+    /// <summary>
+    /// The egress step for one packet: the sequencer, header extensions, SRTP protection, then the path. Every packet except a same-SSRC
+    /// resend takes the next transport-wide number (design section 3.3) and, once the path accepted it, is reported to the congestion sink;
+    /// one that took a number and did not leave is reported as not sent, so the peer's gap for it is not counted as loss.
+    /// </summary>
     [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
     private async ValueTask SendItemAsync(PacerItem item, byte[] scratch, CancellationToken cancellationToken)
     {
+        long sequence = -1;
+        bool reported = false;
         try
         {
             KeyState? keys = Volatile.Read(ref keyState);
@@ -245,8 +270,16 @@ public sealed partial class RtpTransport
 
             UseKeys(keys);
 
-            // A resend on the media SSRC is written with the map and values of its original, so its header is the original's.
+            // A resend on the media SSRC is written with the map and values of its original, so its header is the original's: it takes
+            // no new number and is no new send to the controller. Everything else is numbered and stamped here, at the moment of sending.
             RtpHeaderExtensionMap map = item.PinnedMap ?? ExtensionMap;
+            long sendTicks = time.GetTimestamp();
+            if (item.PinnedMap is null)
+            {
+                sequence = sequencer.Next();
+                item.Transport = StampTransportValues(item.Transport, map, sequence, sendTicks);
+            }
+
             if (!TryGetOutbound(outboundRtp, PacketProtectionPurpose.Rtp, item.Ssrc, keys, out IPacketProtector? protector) ||
                 !RtpHeaderExtensionWriter.TryWrite(map, item.Buffer.AsSpan(0, item.Length), item.Values, item.Transport, scratch, out int plain, out int omitted))
             {
@@ -272,7 +305,8 @@ public sealed partial class RtpTransport
             }
 
             // The packet took its SRTP index: from here a resend must repeat exactly these header bytes.
-            item.Recorder?.RecordTransmission(item.Ssrc, BinaryPrimitives.ReadUInt16BigEndian(item.Buffer.AsSpan(2, 2)), map, item.Transport);
+            ushort rtpSequence = BinaryPrimitives.ReadUInt16BigEndian(item.Buffer.AsSpan(2, 2));
+            item.Recorder?.RecordTransmission(item.Ssrc, rtpSequence, map, item.Transport);
 
             if (await SendOnPathAsync(scratch.AsMemory(0, protectedLength), rtcp: false, cancellationToken).ConfigureAwait(false))
             {
@@ -285,17 +319,38 @@ public sealed partial class RtpTransport
                 {
                     Interlocked.Increment(ref sentRtp);
                 }
+
+                if (sequence >= 0)
+                {
+                    reported = true;
+                    Volatile.Read(ref congestionSink)?.OnPacketSent(new SentPacket
+                    {
+                        TransportSequence = sequence,
+                        Ssrc = item.Ssrc,
+                        RtpSequence = rtpSequence,
+                        SendTicks = sendTicks,
+                        SizeBytes = protectedLength,
+                        Class = (SentPacketClass)(byte)item.Priority
+                    });
+                }
             }
         }
         finally
         {
+            if (sequence >= 0 && !reported)
+            {
+                Volatile.Read(ref congestionSink)?.OnPacketNotSent(sequence);
+            }
+
             RtpPacer.ReturnBuffer(item);
         }
     }
 
     [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
-    private async ValueTask SendRtcpAsync(byte[] leased, int length, byte[] scratch, CancellationToken cancellationToken)
+    private async ValueTask SendRtcpAsync(ControlItem item, byte[] scratch, CancellationToken cancellationToken)
     {
+        byte[] leased = item.Buffer;
+        int length = item.Length;
         try
         {
             KeyState? keys = Volatile.Read(ref keyState);
@@ -333,7 +388,7 @@ public sealed partial class RtpTransport
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(leased);
+            ReturnControlBuffer(leased, item.FromSlab);
         }
     }
 

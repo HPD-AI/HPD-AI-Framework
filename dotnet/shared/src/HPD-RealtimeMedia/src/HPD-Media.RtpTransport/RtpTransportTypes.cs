@@ -280,6 +280,27 @@ public readonly record struct RtpTransportStatistics
 
     /// <summary>Gets the datagrams that arrived before keys existed and were dropped because the early-media queue was full.</summary>
     public long EarlyMediaDropped { get; init; }
+
+    /// <summary>Gets the congestion feedback packets sent: transport-cc or RFC 8888 reports.</summary>
+    public long FeedbackPacketsSent { get; init; }
+
+    /// <summary>Gets the congestion feedback packets received and applied to the sender.</summary>
+    public long FeedbackPacketsReceived { get; init; }
+
+    /// <summary>Gets the transport-cc feedback packets that arrived late: their feedback packet count was not above the newest (draft-holmer-rmcat-transport-wide-cc-extensions-01 section 3.1).</summary>
+    public long TransportFeedbackLate { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the transport stopped sending reduced-size RTCP (RFC 5506) for the rest of the session, because
+    /// three consecutive NACK rounds got no retransmission while the peer showed it hears our RTCP (RFC 5506 section 4.2.1).
+    /// </summary>
+    public bool ReducedSizeFallback { get; init; }
+
+    /// <summary>
+    /// Gets the feedback packets (congestion feedback and repair requests) the transport dropped because its buffer slab or its request
+    /// queue was full. Zero in normal operation; a count means feedback is lost between the transport and the path.
+    /// </summary>
+    public long FeedbackPacketsDropped { get; init; }
 }
 
 /// <summary>An RTP payload type and what the transport needs to know about it to route and report on it.</summary>

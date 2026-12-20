@@ -21,6 +21,7 @@
     <ProjectReference Include="..\HPD-Media.Diagnostics\HPD-Media.Diagnostics.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtcp\HPD-Media.Rtcp.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtcp.Feedback\HPD-Media.Rtcp.Feedback.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtcp.Twcc\HPD-Media.Rtcp.Twcc.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtp\HPD-Media.Rtp.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtp.Repair\HPD-Media.Rtp.Repair.csproj" />
     <ProjectReference Include="..\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />

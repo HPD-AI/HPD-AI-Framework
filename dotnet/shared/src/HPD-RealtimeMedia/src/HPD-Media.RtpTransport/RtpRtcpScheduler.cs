@@ -45,7 +45,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
     private readonly TimeProvider time;
     private readonly DateTimeOffset anchor;
     private readonly long started;
-    private readonly RtpRtcpTiming timing;
+    private readonly RtpRtcpAccount account;
     private readonly byte[] cname;
     private readonly RealtimeMediaTelemetryEmitters? telemetry;
     private readonly Dictionary<uint, RemoteSource> remotes = [];
@@ -82,7 +82,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
         started = time.GetTimestamp();
         cname = Encoding.UTF8.GetBytes(canonicalName);
         sdesItems = [new RtcpSdesItem { Type = CnameItem, Utf8Value = cname }];
-        timing = new RtpRtcpTiming(options, time.TimestampFrequency, random, 100 + LowerLayerOverheadBytes);
+        account = new RtpRtcpAccount(new RtpRtcpTiming(options, time.TimestampFrequency, random, 100 + LowerLayerOverheadBytes));
     }
 
     /// <summary>Gets the number of remote sources tracked.</summary>
@@ -106,20 +106,15 @@ internal sealed class RtpRtcpScheduler : IDisposable
     /// <summary>Gets the wall-clock time, anchored to the <see cref="TimeProvider"/> at construction.</summary>
     public DateTimeOffset Now => anchor + time.GetElapsedTime(started);
 
-    /// <summary>Gets the next time a report is due, for tests.</summary>
-    internal long NextDue
-    {
-        get
-        {
-            lock (gate)
-            {
-                return timing.NextDue;
-            }
-        }
-    }
+    /// <summary>Gets the wall-clock time of a <see cref="TimeProvider.GetTimestamp"/> value, on the same anchor.</summary>
+    /// <param name="timestamp">The timestamp.</param>
+    public DateTimeOffset WallClockAt(long timestamp) => anchor + time.GetElapsedTime(started, timestamp);
 
-    /// <summary>Gets the timing state, for tests.</summary>
-    internal RtpRtcpTiming Timing => timing;
+    /// <summary>Gets the next time a report is due, for tests.</summary>
+    internal long NextDue => account.NextDue;
+
+    /// <summary>Gets the one RTCP account the scheduler and the receive-feedback component charge.</summary>
+    internal RtpRtcpAccount Account => account;
 
     /// <summary>Starts the report timer (RFC 3550 section 6.3.2).</summary>
     public void Start()
@@ -127,7 +122,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
         lock (gate)
         {
             long now = time.GetTimestamp();
-            timing.Start(now);
+            account.Start(now);
             timer = time.CreateTimer(static state => ((RtpRtcpScheduler)state!).OnTimer(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             ArmLocked(now);
         }
@@ -174,13 +169,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
     }
 
     /// <summary>Observes an authenticated inbound compound RTCP packet of <paramref name="size"/> bytes (RFC 3550 section 6.3.3).</summary>
-    public void OnRtcpReceived(int size)
-    {
-        lock (gate)
-        {
-            timing.OnReceived(size + LowerLayerOverheadBytes);
-        }
-    }
+    public void OnRtcpReceived(int size) => account.OnReceived(size + LowerLayerOverheadBytes);
 
     /// <summary>Notes that a remote SSRC sent RTCP, which keeps its member entry alive.</summary>
     public void OnRemoteHeard(uint ssrc)
@@ -347,9 +336,9 @@ internal sealed class RtpRtcpScheduler : IDisposable
 
             long now = time.GetTimestamp();
             RecountLocked(now);
-            if (timing.OnTimerExpired(now))
+            if (account.OnTimerExpired(now))
             {
-                timing.OnSent(BuildAndQueueLocked(bye: false, transport.SenderSnapshot(), transport.ReporterSsrc) + LowerLayerOverheadBytes);
+                account.OnSent(BuildAndQueueLocked(bye: false, transport.SenderSnapshot(), transport.ReporterSsrc) + LowerLayerOverheadBytes);
                 secondPreviousReport = previousReport;
                 previousReport = now;
             }
@@ -365,7 +354,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
             return;
         }
 
-        long wait = Math.Max(0, timing.NextDue - now);
+        long wait = Math.Max(0, account.NextDue - now);
         timer.Change(TimeSpan.FromSeconds(wait / (double)time.TimestampFrequency), Timeout.InfiniteTimeSpan);
     }
 
@@ -382,7 +371,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
     /// <summary>Recounts the group (RFC 3550 sections 6.3.3 and 6.3.5): times out silent members and senders, then updates the timing.</summary>
     private void RecountLocked(long now)
     {
-        TimeSpan basis = timing.TimeoutBasis();
+        TimeSpan basis = account.TimeoutBasis();
         long timeout = (long)(RtpRtcpTiming.TimeoutMultiplier * basis.TotalSeconds * time.TimestampFrequency);
         long senderTimeout = (long)(2 * basis.TotalSeconds * time.TimestampFrequency);
         List<uint>? stale = null;
@@ -419,7 +408,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
 
         long weSentSince = secondPreviousReport == 0 && previousReport == 0 ? long.MinValue : secondPreviousReport;
         bool weSent = transport.AnySenderSentSince(weSentSince);
-        timing.SetGroup(1 + remotes.Count, remoteSenders + (weSent ? 1 : 0), weSent, now);
+        account.SetGroup(1 + remotes.Count, remoteSenders + (weSent ? 1 : 0), weSent, now);
     }
 
     /// <summary>
@@ -490,8 +479,10 @@ internal sealed class RtpRtcpScheduler : IDisposable
 
         // Reception report blocks of every valid remote source (RFC 3550 appendix A.3).
         int blockCount = 0;
+        bool remoteSends = false;
         foreach ((uint ssrc, RemoteSource source) in remotes)
         {
+            remoteSends |= source.HasSent;
             if (source.Reporter.TryCreateReceiverReport(reporterSsrc, ssrc, wall, scratch, out RtcpReceiverReport _))
             {
                 blocks[blockCount++] = scratch[0];
@@ -509,6 +500,10 @@ internal sealed class RtpRtcpScheduler : IDisposable
             }
         }
 
+        // RFC 3611 (design section 3.8): a receive-only leg sends an RRTR block, so the peer's DLRR gives it the round trip, and answers a
+        // peer's RRTR with a DLRR block. A leg that sends reports gets its round trip from the peer's reception reports instead.
+        bool receiverReferenceTime = !bye && senderReports.Count == 0 && remoteSends && transport.ReceivingMedia;
+        int extendedReportBytes = bye ? 0 : transport.ReceiveFeedback.ExtendedReportLength(receiverReferenceTime);
         int total = 0;
         int nextBlock = 0;
         int senderIndex = 0;
@@ -528,7 +523,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
             while (senderIndex < senderReports.Count)
             {
                 (RtpSender sender, RtpSender.SenderReportInfo info) = senderReports[senderIndex];
-                int room = ReportBlockRoom(span.Length - written - 28 - SdesReserve(senders.Length));
+                int room = ReportBlockRoom(span.Length - written - 28 - SdesReserve(senders.Length) - extendedReportBytes);
                 if (wroteReport && room < 0)
                 {
                     break;
@@ -560,7 +555,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
             // Receiver reports for the blocks left, or one empty one when nothing else leads the compound.
             while (!wroteReport || nextBlock < blockCount)
             {
-                int room = ReportBlockRoom(span.Length - written - 8 - SdesReserve(senders.Length));
+                int room = ReportBlockRoom(span.Length - written - 8 - SdesReserve(senders.Length) - extendedReportBytes);
                 int take = Math.Max(0, Math.Min(Math.Min(RtpTransportLimits.MaxReportBlocksPerReport, blockCount - nextBlock), room));
                 if (take == 0 && nextBlock < blockCount)
                 {
@@ -600,6 +595,11 @@ internal sealed class RtpRtcpScheduler : IDisposable
                 written += WriteSdes(span[written..], firstCompound ? senders : [], reporterSsrc);
             }
 
+            if (!bye && firstCompound && extendedReportBytes > 0)
+            {
+                written += transport.ReceiveFeedback.TryWriteExtendedReport(span[written..], reporterSsrc, ToNtp(wall), nowTicks, receiverReferenceTime);
+            }
+
             if (bye && lastCompound)
             {
                 written += WriteBye(span[written..], senders, reporterSsrc, byeSsrcs, includeAllLocalInBye);
@@ -607,6 +607,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
 
             total += written;
             transport.EnqueueRtcp(buffer, written, final && bye);
+            account.OnCompoundQueued();
             Volatile.Write(ref everSentRtcp, true);
             Interlocked.Increment(ref reportsSent);
             firstCompound = false;
