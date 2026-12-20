@@ -355,6 +355,7 @@ public sealed partial class RtpTransport
                 {
                     Interlocked.Increment(ref paddingSent);
                     Interlocked.Add(ref paddingBytesSent, item.Length);
+                    metrics.PaddingBytes.Add(item.Length);
                     if (item.ProbeClusterId != 0)
                     {
                         Interlocked.Increment(ref probePacketsSent);
@@ -364,12 +365,17 @@ public sealed partial class RtpTransport
                     {
                         lastProbeClusterReported = item.ProbeClusterId;
                         Interlocked.Increment(ref probeClustersSent);
+                        metrics.ProbeClusters.Add(1);
                     }
                 }
                 else if (item.Retransmission)
                 {
                     Interlocked.Increment(ref retransmitted);
                     metrics.Retransmitted.Add(1);
+                    if (item.Rtx)
+                    {
+                        metrics.RtxSent.Add(1);
+                    }
                 }
                 else
                 {

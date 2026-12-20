@@ -1,4 +1,5 @@
 using HPD.Media.LiveKit.Protocol;
+using HPD.Media.RtpTransport;
 using HPD.Media.WebRTC;
 
 namespace HPD.Media.LiveKit;
@@ -87,6 +88,17 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
 
     /// <summary>Gets the state of the current peer connection (a full rejoin replaces it).</summary>
     public WebRtcPeerConnectionState MediaState => engine.MediaState;
+
+    /// <summary>
+    /// Gets the bandwidth estimate of the room's peer connection (<see cref="RtpTransport.Bandwidth"/>), or null while the room has no usable peer: the
+    /// peer connection is still connecting, failed or closed, which is also the case between the two peers of a full rejoin.
+    /// </summary>
+    /// <remarks>
+    /// The estimate belongs to the room's one peer connection, and every call in the room shares it: it is not the call's own. LiveKit negotiates
+    /// transport-wide congestion control for video only (livekit-server v1.14.1), so on a room that carries audio alone the estimate stays in
+    /// <see cref="HPD.Media.Congestion.BandwidthState.NoFeedback"/>: its target is the start rate and measures nothing.
+    /// </remarks>
+    public RtpBandwidthEstimate? Bandwidth => engine.Bandwidth;
 
     /// <summary>Gets the signal connection's latest round-trip time, or null before the first keepalive pong.</summary>
     public TimeSpan? SignalRoundTripTime => engine.Signal.RoundTripTime;

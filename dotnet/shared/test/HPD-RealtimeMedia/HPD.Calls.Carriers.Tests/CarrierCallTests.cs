@@ -68,6 +68,8 @@ public sealed class CarrierCallTests(ITestOutputHelper output)
         Assert.True(snr >= 30, $"SNR {snr:F1} dB.");
         Assert.Equal(50, harness.Call.Audio.Statistics.ReceivedPackets);
         Assert.Equal(0, harness.Call.Audio.Statistics.LostPackets);
+        Assert.Null(harness.Call.Audio.Statistics.AvailableBitrate);   // a carrier has no RTP transport: no bandwidth estimate
+        Assert.Null(harness.Call.Audio.Statistics.TargetBitrate);
         Assert.Null(harness.Call.Statistics.RoundTripTime);
         Assert.Equal(CallMediaKinds.Audio, harness.Call.Media);
         Assert.All(harness.Inbound.FrameList(), frame => Assert.Equal(AudioRecoveryKind.None, frame.Recovery));

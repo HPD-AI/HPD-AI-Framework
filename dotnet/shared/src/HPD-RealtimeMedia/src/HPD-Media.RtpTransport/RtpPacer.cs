@@ -27,6 +27,9 @@ internal struct PacerItem
 
     public bool Retransmission;
 
+    /// <summary>Whether the packet is a resend on the RTX stream (RFC 4588), for the <c>hpd.rtp.rtx.sent</c> metric: a resend on the media SSRC is not.</summary>
+    public bool Rtx;
+
     /// <summary>The kind of media the packet belongs to: audio retransmissions are served before video ones (design section 5.2).</summary>
     public RtpMediaKind Kind;
 

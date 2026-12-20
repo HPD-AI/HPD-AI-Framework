@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Buffers.Binary;
+using System.Diagnostics.Metrics;
 using HPD.Media.Rtcp;
 using HPD.Media.Rtcp.Feedback;
 using HPD.Media.Rtcp.Twcc;
@@ -195,7 +196,8 @@ internal sealed class FeedbackKit : IAsyncDisposable
         bool attachSink = true,
         int sessionBandwidth = 1_000_000,
         TimeSpan? rtcpInterval = null,
-        Func<double>? random = null)
+        Func<double>? random = null,
+        IMeterFactory? meterFactory = null)
     {
         time ??= new ManualTimeProvider(new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero));
         path ??= new FakePath();
@@ -207,7 +209,8 @@ internal sealed class FeedbackKit : IAsyncDisposable
             TimeProvider = time,
             CanonicalName = "hpd-feedback",
             Rtcp = new RtpRtcpOptions { Interval = rtcpInterval ?? TimeSpan.FromSeconds(5), SessionBandwidth = sessionBandwidth },
-            RandomSource = random ?? (static () => 0.5)
+            RandomSource = random ?? (static () => 0.5),
+            MeterFactory = meterFactory
         });
         var sink = new RecordingSink();
         if (attachSink)

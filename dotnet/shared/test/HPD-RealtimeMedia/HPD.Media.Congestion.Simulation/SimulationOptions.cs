@@ -149,4 +149,10 @@ public sealed record SimulationOptions
     /// <summary>Gets a value indicating whether the circuit breaker of the sending transport is on.</summary>
     public bool CircuitBreaker { get; init; } = true;
 
+    /// <summary>Gets the meter factory of both transports, so a test reads the instruments the run recorded, or null for the process-wide meter.</summary>
+    public System.Diagnostics.Metrics.IMeterFactory? MeterFactory { get; init; }
+
+    /// <summary>Gets the logger factory of both transports, so a test reads what the run logged, or null for no logging.</summary>
+    public Microsoft.Extensions.Logging.ILoggerFactory? LoggerFactory { get; init; }
+
 }

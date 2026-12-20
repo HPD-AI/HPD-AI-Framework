@@ -92,7 +92,15 @@ public sealed partial class RtpTransport
     /// <summary>Gets the feedback buffers waiting for the egress loop now, for tests that wait for it.</summary>
     internal int FeedbackBuffersOutstanding => feedbackSlab.Outstanding;
 
-    internal void CountFeedbackSent() => Interlocked.Increment(ref feedbackSent);
+    /// <summary>Gets the instruments of the transport's meter.</summary>
+    internal RtpTransportMetrics Metrics => metrics;
+
+    /// <summary>Counts one congestion feedback packet the receive-feedback component built, and records it on <c>hpd.rtp.feedback.sent</c> under its mechanism.</summary>
+    internal void CountFeedbackSent(RtpFeedbackMechanism mechanism)
+    {
+        Interlocked.Increment(ref feedbackSent);
+        metrics.FeedbackSent.Add(1, RtpTransportMetrics.FeedbackTag(mechanism));
+    }
 
     /// <summary>
     /// Raises the session bandwidth the RTCP account scales with to the controller's target rate (design section 3.8: the larger of the
@@ -134,6 +142,7 @@ public sealed partial class RtpTransport
 
         Interlocked.Exchange(ref sampleIce, roundTrip.Ticks);
         Interlocked.Exchange(ref sampleIceAt, time.GetTimestamp());
+        NoteRoundTrip();
         CongestionSink?.OnRoundTripTime(roundTrip);
     }
 
@@ -142,21 +151,59 @@ public sealed partial class RtpTransport
     /// selected pair, else RFC 3611 RRTR and DLRR on a receive-only leg, else 100 ms (design section 3.8). A source counts for 10 s after its
     /// last sample.
     /// </summary>
-    internal TimeSpan RoundTrip
+    internal TimeSpan RoundTrip => RankedRoundTrip(time.GetTimestamp(), out _);
+
+    /// <summary>The ranked round trip at <paramref name="now"/> and its source: 0 for SR/RR, 1 for ICE, 2 for XR, 3 for the default.</summary>
+    private TimeSpan RankedRoundTrip(long now, out int source)
     {
-        get
+        TimeSpan value;
+        if (Fresh(Volatile.Read(ref sampleSr), Volatile.Read(ref sampleSrAt), now, out value))
         {
-            long now = time.GetTimestamp();
-            if (Fresh(Volatile.Read(ref sampleSr), Volatile.Read(ref sampleSrAt), now, out TimeSpan value) ||
-                Fresh(Volatile.Read(ref sampleIce), Volatile.Read(ref sampleIceAt), now, out value) ||
-                Fresh(Volatile.Read(ref sampleXr), Volatile.Read(ref sampleXrAt), now, out value))
+            source = 0;
+        }
+        else if (Fresh(Volatile.Read(ref sampleIce), Volatile.Read(ref sampleIceAt), now, out value))
+        {
+            source = 1;
+        }
+        else if (Fresh(Volatile.Read(ref sampleXr), Volatile.Read(ref sampleXrAt), now, out value))
+        {
+            source = 2;
+        }
+        else
+        {
+            source = 3;
+            value = DefaultRoundTrip;
+        }
+
+        return value;
+    }
+
+    /// <summary>
+    /// Records <c>hpd.rtp.rtt</c> when the ranked round trip, or its source, differs from the last one recorded (design section 10). Called after a sample
+    /// is stored and from the process timer, which sees a source's 10 s freshness run out. It takes a leaf lock for the comparison and records outside it.
+    /// </summary>
+    private void NoteRoundTrip()
+    {
+        TimeSpan value = RankedRoundTrip(time.GetTimestamp(), out int source);
+        lock (roundTripGate)
+        {
+            if (haveRecordedRoundTrip && recordedRoundTripTicks == value.Ticks && recordedRoundTripSource == source)
             {
-                return value;
+                return;
             }
 
-            return DefaultRoundTrip;
+            haveRecordedRoundTrip = true;
+            recordedRoundTripTicks = value.Ticks;
+            recordedRoundTripSource = source;
         }
+
+        metrics.RoundTrip.Record(value.TotalMilliseconds, RtpTransportMetrics.RttSourceTag(source));
     }
+
+    private readonly object roundTripGate = new();
+    private bool haveRecordedRoundTrip;
+    private long recordedRoundTripTicks;
+    private int recordedRoundTripSource;
 
     /// <summary>
     /// Gets the round trip time of the freshest measurement (SR/RR, the ICE check, or RFC 3611), or zero when nothing was measured for 10 s: the circuit
@@ -210,6 +257,7 @@ public sealed partial class RtpTransport
             {
                 Interlocked.Exchange(ref sampleSr, measured.Ticks);
                 Interlocked.Exchange(ref sampleSrAt, now);
+                NoteRoundTrip();
             }
 
             if (sink is null)
@@ -295,6 +343,11 @@ public sealed partial class RtpTransport
 
         // RFC 4588 section 6.3: a NACK is for the original stream only; one that names an RTX SSRC is no request.
         RtpSender? sender = FindMediaSender(mediaSsrc);
+        if (sender is not null)
+        {
+            metrics.NackReceived.Add(1);
+        }
+
         bool firstBatch = true;
         int filled = 0;
         while (entries.MoveNext())
@@ -534,6 +587,7 @@ public sealed partial class RtpTransport
         {
             Interlocked.Exchange(ref sampleXr, roundTrip.Ticks);
             Interlocked.Exchange(ref sampleXrAt, now);
+            NoteRoundTrip();
             CongestionSink?.OnRoundTripTime(roundTrip);
         }
     }

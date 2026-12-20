@@ -80,7 +80,7 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
         }
     }
 
-    private static (RtpTransport Transport, RtpSender Sender, ManualTimeProvider Time, CountingPath Path) AudioTransport(bool breaker = false)
+    private static (RtpTransport Transport, RtpSender Sender, ManualTimeProvider Time, CountingPath Path) AudioTransport(MetricRecorder meters, bool breaker = false)
     {
         (RtpKeying left, _) = Keys.Pair();
         var path = new CountingPath();
@@ -90,6 +90,7 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
             Path = path,
             ReadPath = false,
             Keying = left,
+            MeterFactory = meters,
             TimeProvider = time,
             CanonicalName = "alloc",
             Rtcp = new RtpRtcpOptions { Interval = TimeSpan.FromMinutes(5) },
@@ -104,7 +105,8 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
     [ReleaseOnlyFact]
     public async Task SendPath_WithTheControllerRunning_AllocatesNothingPerPacket()
     {
-        (RtpTransport transport, RtpSender sender, ManualTimeProvider time, CountingPath path) = AudioTransport(breaker: true);
+        using var meters = new MetricRecorder(countOnly: true);
+        (RtpTransport transport, RtpSender sender, ManualTimeProvider time, CountingPath path) = AudioTransport(meters, breaker: true);
         await using RtpTransport owned = transport;
         ICongestionFeedbackSink sink = transport.CongestionSink!;
         byte[] payload = new byte[160];
@@ -120,6 +122,9 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
                 {
                     // The peer's RTCP, every 100 ms: the breaker's timeout does not run out in the minute of fake time the test takes.
                     sink.OnRtcpReceived(time.GetTimestamp(), 100);
+
+                    // A changing ICE round trip makes the ranked round trip change, so hpd.rtp.rtt is recorded with its source tag.
+                    transport.ReportIceRoundTrip(TimeSpan.FromMilliseconds(20 + (i % 7)));
                 }
 
                 // 20 ms of fake time per packet: the process timer (25 ms) runs about four times in five packets, with the pacer, the allocator and the breaker.
@@ -131,18 +136,22 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
         await SendBurstAsync(Warmup);
         await Task.Delay(HostResultBatchSettle);
         GC.Collect();
+        long recordedBefore = meters.Measurements;
         long before = GC.GetTotalAllocatedBytes(precise: true);
         await SendBurstAsync(Measured);
         long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        long recorded = meters.Measurements - recordedBefore;
 
-        output.WriteLine($"{allocated} bytes over {Measured} packets sent with the controller, the allocator, the breaker and the pacer running.");
-        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
+        output.WriteLine($"{recorded} measurements reached the listener. {allocated} bytes over {Measured} packets sent with the controller, the allocator, the breaker and the pacer running.");
+        Assert.True(recorded >= Measured / 5 * 0.9, $"{recorded} measurements reached the listener: the metric path was not exercised.");
+        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets, with a listener on every instrument.");
     }
 
     [ReleaseOnlyFact]
     public async Task ProcessWithFeedback_AllocatesNothingPerReport()
     {
-        (RtpTransport transport, RtpSender sender, ManualTimeProvider time, CountingPath path) = AudioTransport(breaker: true);
+        using var meters = new MetricRecorder(countOnly: true);
+        (RtpTransport transport, RtpSender sender, ManualTimeProvider time, CountingPath path) = AudioTransport(meters, breaker: true);
         await using RtpTransport owned = transport;
         ICongestionFeedbackSink sink = transport.CongestionSink!;
         byte[] payload = new byte[160];
@@ -163,6 +172,7 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
                 if (i % 5 == 4)
                 {
                     sink.OnRtcpReceived(time.GetTimestamp(), 100);
+                    transport.ReportIceRoundTrip(TimeSpan.FromMilliseconds(20 + (i % 7)));
 
                     // A feedback report for the last five packets, as the peer would send it every 100 ms; the process timer then decides with it.
                     sink.OnCongestionFeedback(observations, ObservationMatching.TransportSequence, time.GetTimestamp());
@@ -173,19 +183,23 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
         await BurstAsync(Warmup);
         await Task.Delay(HostResultBatchSettle);
         GC.Collect();
+        long recordedBefore = meters.Measurements;
         long before = GC.GetTotalAllocatedBytes(precise: true);
         await BurstAsync(Measured);
         long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        long recorded = meters.Measurements - recordedBefore;
 
         output.WriteLine($"{allocated} bytes over {Measured} packets and {Measured / 5} feedback reports; the controller matched {transport.Controller!.State.FeedbackReports} reports in all.");
         Assert.True(transport.Controller.State.FeedbackReports >= Measured / 5);
-        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
+        Assert.True(recorded >= Measured / 5 * 0.9, $"{recorded} measurements reached the listener: the metric path was not exercised.");
+        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets, with a listener on every instrument.");
     }
 
     [ReleaseOnlyFact]
     public async Task Reallocation_AndItsDelivery_AllocateNothing()
     {
-        (RtpTransport transport, RtpSender sender, ManualTimeProvider time, CountingPath path) = AudioTransport();
+        using var meters = new MetricRecorder(countOnly: true);
+        (RtpTransport transport, RtpSender sender, ManualTimeProvider time, CountingPath path) = AudioTransport(meters);
         await using RtpTransport owned = transport;
         var observer = new CountingObserver();
         sender.SetObserver(observer);
@@ -225,14 +239,17 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
         await BurstAsync(Warmup);
         await Task.Delay(HostResultBatchSettle);
         GC.Collect();
+        long recordedBefore = meters.Measurements;
         long before = GC.GetTotalAllocatedBytes(precise: true);
         long callbacksBefore = observer.Allocations;
         await BurstAsync(Measured);
         long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        long recorded = meters.Measurements - recordedBefore;
 
-        output.WriteLine($"{allocated} bytes over {Measured} allocations; {observer.Allocations - callbacksBefore} callbacks delivered ({observer.Allocations} in all); the allocation is {sender.Allocation?.Bitrate}, the target {transport.Bandwidth.TargetBitrate}.");
+        output.WriteLine($"{recorded} measurements; {allocated} bytes over {Measured} allocations; {observer.Allocations - callbacksBefore} callbacks delivered ({observer.Allocations} in all); the allocation is {sender.Allocation?.Bitrate}, the target {transport.Bandwidth.TargetBitrate}.");
         Assert.True(observer.Allocations - callbacksBefore >= 50, $"{observer.Allocations - callbacksBefore} callbacks");
-        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
+        Assert.True(recorded >= Measured / 10, $"{recorded} measurements reached the listener: the metric path was not exercised.");
+        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets, with a listener on every instrument.");
     }
 
     [ReleaseOnlyFact]
@@ -241,11 +258,13 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
         (RtpKeying left, _) = Keys.Pair();
         var path = new CountingPath();
         var time = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        using var meters = new MetricRecorder(countOnly: true);
         await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
         {
             Path = path,
             ReadPath = false,
             Keying = left,
+            MeterFactory = meters,
             TimeProvider = time,
             CanonicalName = "alloc",
             Rtcp = new RtpRtcpOptions { Interval = TimeSpan.FromMinutes(5) },
@@ -311,14 +330,17 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
         await BurstAsync(PaddingWarmup);
         await Task.Delay(HostResultBatchSettle);
         GC.Collect();
+        long recordedBefore = meters.Measurements;
         long before = GC.GetTotalAllocatedBytes(precise: true);
         await BurstAsync(Measured);
         long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        long recorded = meters.Measurements - recordedBefore;
 
         RtpTransportStatistics statistics = transport.Statistics;
-        output.WriteLine($"{allocated} bytes over {Measured} packets; {statistics.PaddingPacketsSent} padding packets in all, {statistics.ProbeClustersSent} probe clusters.");
+        output.WriteLine($"{recorded} measurements, {allocated} bytes over {Measured} packets; {statistics.PaddingPacketsSent} padding packets in all, {statistics.ProbeClustersSent} probe clusters.");
         Assert.True(statistics.ProbeClustersSent > 0);
         Assert.True(statistics.PaddingPacketsSent >= Measured);
-        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
+        Assert.True(recorded >= Measured, $"{recorded} measurements reached the listener: the metric path was not exercised.");
+        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets, with a listener on every instrument.");
     }
 }
