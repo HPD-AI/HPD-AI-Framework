@@ -120,6 +120,14 @@ jobs:
         run: |
           dotnet publish test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release -r win-x64 -p:PublishAot=true -o "$RUNNER_TEMP/smoke-aot"
           "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --fixture "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe"
+      - name: On a private desktop (experiment; what works on a desktop that is never shown)
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          ./test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/run-on-private-desktop.ps1 `
+            -Smoke "$env:RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" `
+            -Fixture "$env:RUNNER_TEMP/fixture/hpd-uia-fixture.exe"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: uia-dump, path: "${{ runner.temp }}/uia-dump.json", if-no-files-found: ignore }
