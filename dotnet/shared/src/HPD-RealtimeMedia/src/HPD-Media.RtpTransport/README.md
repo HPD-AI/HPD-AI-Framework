@@ -14,14 +14,27 @@ and nothing that belongs to one codec or one signaling protocol:
   and direction of each: the audio level (RFC 6464), the media identifier (RFC 9143 section 15), the transport-wide sequence
   number (draft-01, or `transport-wide-cc-02` when it is the only one), the absolute send time, and the RTP stream identifiers
   (RFC 8852). An unknown URI is held and never written or read.
-- **The pacer.** Audio is released at once, ahead of everything else. Retransmissions, video, and padding go through a
-  leaky bucket, in that order, each queue bounded by bytes.
-- **Retransmission.** A generic NACK (RFC 4585) is answered from a store of plaintext packets, sized by time and count,
-  which are written and protected again on the way out, at most once per 100 ms each.
+- **Congestion control** (`HPD-Media.Congestion`). With transport-wide feedback or RFC 8888 negotiated, the transport numbers
+  every packet it sends, sends and reads feedback every 50 to 100 ms, and keeps a bandwidth estimate (`Bandwidth`,
+  `BandwidthChanged`): a delay and loss based send-side controller with probing, a bitrate allocator that gives each sender
+  (`RtpSenderInit.Allocation`) a share, and the RFC 8083 circuit breaker, which stops the transport's RTP
+  (`RtpTransportAlert.CircuitBreaker`, `CircuitBreakerTrip`). `RtpTransportOptions.Congestion` sets the start, minimum, and
+  maximum bitrate and when the breaker arms.
+- **The pacer.** Audio is released at once, ahead of everything else, and its bytes count against the budget.
+  Retransmissions, video, and padding go through a leaky bucket at the estimate's rate, in that order, round-robin by SSRC,
+  each queue bounded by bytes; `MaxQueueTime` bounds how long the queue may take to drain. A transport with audio senders only
+  sends no padding or probes.
+- **Retransmission and repair.** A generic NACK (RFC 4585) is answered from a store of plaintext packets, sized by time and
+  count, written and protected again on the way out, at most once per round trip each and within a budget of the target rate
+  times 500 ms; with RTX negotiated the resend is an RTX packet (RFC 4588). A receiver whose codec negotiated `nack` asks for
+  what it misses (`RepairHorizon`), and PLI and FIR key frame requests have their sending and serving rules
+  (`RequestKeyFrame`, `RequestDecoderRefresh`, `KeyFrameNeeded`).
 - **Demultiplexing** (RFC 9143 section 9.2): the media identifier, the SSRC table, the payload type, and a bounded hold for
   packets nothing names yet.
 - **RTCP** (RFC 3550 sections 6.2 and 6.3): randomized, reconsidered intervals; one compound for every sender and receiver
-  of the transport with one CNAME; reduced-size RTCP; BYE for every SSRC when the transport ends. A sender's report takes
+  of the transport with one CNAME, one rate account shared by reports and early feedback (RFC 4585 section 3.5.2), reduced-size
+  early feedback (RFC 5506) with a fall back to compound packets, RFC 3611 RRTR and DLRR on receive-only legs; BYE for every
+  SSRC when the transport ends. A sender's report takes
   its RTP timestamp from the clock its owner gives it (`RtpSender.SetClock`, `IRtpSenderClock`), which the transport asks
   outside every lock of the sender. A receiver's `Statistics.PacketsLost` counts the losses of the sources it received, and
   keeps counting what it had when its sources go (BYE, removal, disposal).

@@ -1,9 +1,11 @@
 # HPD-Audio.Rtp
 
 The audio pipeline of HPD realtime media. `AudioPipeline` runs one RTP audio stream on the `RtpSender` and the `RtpReceiver`s
-of an `RtpTransport` (`HPD-Media.RtpTransport`): the transport owns the path, keying, SSRCs, sequence numbers, RTCP, NACK
-and scheduling; the pipeline owns what is audio: decoders, the jitter buffer, concealment, comfort noise, DTMF, idle fill, packet-time
-regrouping, and the send schedule. `RtpAudioMediaMap` is the audio view of a negotiation.
+of an `RtpTransport` (`HPD-Media.RtpTransport`): the transport owns the path, keying, SSRCs, sequence numbers, RTCP, NACK,
+congestion control and scheduling; the pipeline owns what is audio: decoders, the jitter buffer, concealment, comfort noise, DTMF, idle fill, packet-time
+regrouping, and the send schedule; it registers its sender with the bitrate allocator, and an encoder with
+`IAudioEncoderRateControl` (Opus) follows the allocation, within its own range, less the per-packet overhead.
+`RtpAudioMediaMap` is the audio view of a negotiation.
 
 ```csharp
 RtpTransport transport = RtpTransport.Create(new RtpTransportOptions { Path = path, Keying = RtpKeying.None });

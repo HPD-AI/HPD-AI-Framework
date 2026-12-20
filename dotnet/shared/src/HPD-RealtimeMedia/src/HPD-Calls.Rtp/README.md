@@ -14,10 +14,14 @@ never changes during a call. `DetachPipeline` leaves the endpoints with no pipel
 (`Scheduling`), jitter buffer, packet time, idle fill, DTMF, and the resampler quality.
 
 `RtpCall` handles the transport's alerts (`TransportAlertHandler`): a media timeout fails the call with
-`CallFailure.MediaTimeout`; a key expiry is left to the call kind that negotiates keys, which overrides `OnTransportAlert`.
+`CallFailure.MediaTimeout`; the circuit breaker's stop (`RtpTransportAlert.CircuitBreaker`) fails it with `CallFailure.MediaCongested`;
+a key expiry is left to the call kind that negotiates keys, which overrides `OnTransportAlert`. The alert reaches the call
+only when the call passes `TransportAlertHandler` as the `Alert` of a transport it creates, as a SIP call does; a call on a peer
+connection's transport (WebRTC, LiveKit) gets none.
 `CallDtmf.SendAsync` goes to `AudioPipeline.SendDtmfAsync`, received RFC 4733 digits are published once each, and
 `CallOptions.Audio.DetectInBandDtmf` adds an in-band detector on the inbound audio. Audio statistics add the transport's drops
-(failed authentication, unexpected sources, unknown SSRCs) to the pipeline's.
+(failed authentication, unexpected sources, unknown SSRCs) to the pipeline's, and report the transport's target bitrate and,
+once congestion feedback has arrived, its available bitrate.
 
 ## Install
 

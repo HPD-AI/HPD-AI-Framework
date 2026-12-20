@@ -162,7 +162,7 @@ channels and forwarding DTMF, and hangs up both when either leaves.
 
 ## Signaling
 
-`MapCalls` serves signaling contract 3.0.0 for each WebRTC route. Offers and candidates use
+`MapCalls` serves signaling contract 3.1.0 for each WebRTC route. Offers and candidates use
 pipecat's SmallWebRTC JSON, so its clients also work unchanged:
 
 - `POST /offer` with `{sdp, type, pc_id, restart_pc}` answers a new call, or renegotiates the
@@ -289,7 +289,8 @@ dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.Audio.Bridging            AudioBridge
   HPD.Audio.Rtp                 AudioPipeline, RtpAudioMediaMap, the RTP audio decoders, jitter buffer and DTMF
   HPD.Calls.Rtp                 RtpCall, RtpAudioCodec, the base of calls whose audio runs on an AudioPipeline
-  HPD.Media.RtpTransport        RtpTransport, RtpSender, RtpReceiver: SSRCs, keying, RTCP, NACK, scheduling and demultiplexing over one path
+  HPD.Media.RtpTransport        RtpTransport, RtpSender, RtpReceiver: SSRCs, keying, RTCP, NACK and RTX, congestion feedback, pacing and demultiplexing over one path
+  HPD.Media.Congestion          CongestionController, BitrateAllocator, RtcpCircuitBreaker: the bandwidth estimate, its allocation, and RFC 8083
   HPD.Audio.Primitives          frames, sources and sinks, AudioSources, WavAudioSource
   HPD.Audio.Resampling          AudioResampler and the resampling sink, source, and view sink
   HPD.Audio.VoiceActivity       IVoiceActivityDetector, the energy detector, VoiceActivityEndpointer, VoiceActivityMonitor

@@ -11,7 +11,9 @@ version carries `Audio`, and a dial request for a kind the route does not carry 
 its DTMF (`Dtmf.ReadAsync`, `Dtmf.SendAsync` when `Dtmf.CanSend`, with `DtmfDigit`, `DtmfEvent`, and
 `DtmfDigits`). A call can drop outbound audio written but not yet played (`Audio.ClearAsync`,
 which returns where the cut fell), and `Audio.Statistics` (`AudioStatistics`) counts the packets it
-received, dropped, and lost.
+received, dropped, and lost, and reports the call's transport's `AvailableBitrate` (null until congestion
+feedback has arrived, and on routes that negotiate none) and `TargetBitrate` (null without an RTP transport;
+a LiveKit call reports its room's one peer connection).
 
 `Audio.Inbound` and `Audio.Outbound` exist before the call is admitted and stay the same for the whole
 call; outbound frames are dropped until the call kind opens its outbound path (on connect, or for

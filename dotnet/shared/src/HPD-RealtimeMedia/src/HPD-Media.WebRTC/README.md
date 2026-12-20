@@ -6,8 +6,9 @@ WebRTC for HPD realtime media: the bundled peer connection, signaling, and ICE w
 `RtpTransport` (`HPD-Media.RtpTransport`; BUNDLE, rtcp-mux, Unified Plan). Each transceiver has an `RtpSender` and an
 `RtpReceiver` of that transport (`WebRtcTransceiver.Sender`, `Receiver`; `PeerConnection.Transport` is the transport), and the
 transport owns what the media needs: SSRCs and sequence numbers, the RFC 6464 audio level and MID extensions, SRTP per SSRC with
-the replay window of the kind (audio 64), the NACK resend from a plaintext store protected again at resend, one RTCP compound
-per transport, the demultiplexer (RFC 9143 section 9.2: the `sdes:mid` extension, the SSRC table, a payload type only one
+the replay window of the kind (audio 64), the NACK resend from a plaintext store protected again at resend, the NACKs it asks
+for, RTX, transport-wide congestion control feedback and the bandwidth estimate it feeds (`WebRtcTransportOptions.Congestion`
+and `FeedbackMechanism`; `AvailableOutgoingBitrate`), one RTCP compound per transport, the demultiplexer (RFC 9143 section 9.2: the `sdes:mid` extension, the SSRC table, a payload type only one
 receiver takes, unknown SSRCs held for a second and replayed or dropped) and the pacer. The connection reads its ICE path and
 gives the transport the SRTP and SRTCP datagrams (`RtpTransport.ProcessDatagram`); keys arrive when DTLS completes.
 
