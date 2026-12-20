@@ -150,9 +150,10 @@ public sealed class SandboxBindingTests
         public void Seal() { }
     }
 
-    private sealed class FakeSession(ProcessIsolationPolicy isolation, IProcessProvider? processes = null) : ISandboxSession
+    internal sealed class FakeSession(ProcessIsolationPolicy isolation, IProcessProvider? processes = null,
+        SandboxEnforcementLocation location = SandboxEnforcementLocation.Host) : ISandboxSession
     {
-        public SandboxEnforcementLocation EnforcementLocation => SandboxEnforcementLocation.Host;
+        public SandboxEnforcementLocation EnforcementLocation => location;
         public RuntimeProcessExecutionBinding Execution { get; } = new()
         {
             EnvironmentId = "test",

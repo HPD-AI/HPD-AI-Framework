@@ -39,8 +39,8 @@ internal sealed class HostDesktop : IAsyncDisposable
             },
         }.WithHostDesktop(new HostDesktopOptions(
             Apps: [new HostDesktopApp("fixture", [python, fixture])],
-            // The fixture's files, and the helper's: a desktop client reads its own program inside the unit.
-            ReadablePaths: [Path.GetDirectoryName(Path.GetFullPath(fixture))!, Path.GetDirectoryName(Path.GetFullPath(helper))!],
+            // The fixture's files only: the helper's own directory is readable by the helper alone (HelperLocator).
+            ReadablePaths: [Path.GetDirectoryName(Path.GetFullPath(fixture))!],
             WindowManager: windowManager));
         var middleware = new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), request,
             serviceDiagnostics: line => Console.Error.WriteLine($"  | {line}"));

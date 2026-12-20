@@ -6,12 +6,14 @@ using HPD.Agent.ToolHarness.Computer.Remote;
 namespace HPD.Agent.ToolHarness.Computer.Sandbox;
 
 /// <summary>How <see cref="SandboxComputerMiddleware"/> reaches a sandbox desktop's apps.</summary>
-/// <param name="HelperPath">hpd-computer-helper as the sandbox's processes see it.</param>
+/// <param name="HelperPath">hpd-computer-helper as the sandbox's processes see it; null to find it
+/// (<see cref="HelperLocator"/>: the image's copy in a container, the installed one for a macOS agent account, or
+/// next to the app, the package's, <c>HPD_COMPUTER_HELPER</c> or the PATH on the host).</param>
 /// <param name="StartTimeout">How long the helper may take to answer (default 30 s).</param>
 /// <param name="Diagnostics">The helper's diagnostics (its stderr), line by line.</param>
 /// <param name="Environment">Variables for the helper, on top of the sandbox's.</param>
 public sealed record ComputerBindingOptions(
-    string HelperPath,
+    string? HelperPath = null,
     TimeSpan? StartTimeout = null,
     Action<string>? Diagnostics = null,
     IReadOnlyDictionary<string, string?>? Environment = null);
@@ -71,7 +73,7 @@ public sealed class SandboxComputerMiddleware : IAgentOwnedMiddleware
     public SandboxComputerMiddleware(ComputerBindingOptions options, Func<ISandboxSession, CancellationToken, Task<RemoteDesktop>>? start = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentException.ThrowIfNullOrWhiteSpace(options.HelperPath);
+        if (options.HelperPath is { } path) ArgumentException.ThrowIfNullOrWhiteSpace(path);
         _options = options;
         _start = start ?? StartHelperAsync;
     }
@@ -153,10 +155,14 @@ public sealed class SandboxComputerMiddleware : IAgentOwnedMiddleware
         }
     }
 
-    private Task<RemoteDesktop> StartHelperAsync(ISandboxSession session, CancellationToken cancellationToken) =>
-        SandboxComputer.StartAsync(session.Execution,
-            new SandboxComputerOptions(_options.HelperPath, _options.Environment, _options.Diagnostics, SandboxDesktop.ClientIsolation(session)),
+    private Task<RemoteDesktop> StartHelperAsync(ISandboxSession session, CancellationToken cancellationToken)
+    {
+        // Found when first used: where the helper is depends on the session (a container, an account, the host).
+        var helper = _options.HelperPath ?? HelperLocator.Find(session);
+        return SandboxComputer.StartAsync(session.Execution,
+            new SandboxComputerOptions(helper, _options.Environment, _options.Diagnostics, HelperLocator.IsolationFor(session, helper)),
             Deadline.After(_options.StartTimeout ?? TimeSpan.FromSeconds(30)), cancellationToken);
+    }
 }
 
 /// <summary>Adds the computer harness's view of the sandbox desktop to every agent of a runtime.</summary>
@@ -173,7 +179,10 @@ public static class AgentRuntimeBuilderSandboxComputerExtensions
         return builder.WithSandboxDesktop().ReplaceMiddleware<SandboxComputerMiddleware>(new SandboxComputerMiddleware(options));
     }
 
-    /// <inheritdoc cref="WithSandboxComputer(AgentRuntimeBuilder, ComputerBindingOptions)"/>
-    public static AgentRuntimeBuilder WithSandboxComputer(this AgentRuntimeBuilder builder, string helperPath) =>
+    /// <summary>
+    /// Publishes <see cref="RuntimeComputerBinding"/> for every agent, with the helper found where the sandbox can
+    /// reach it (<see cref="HelperLocator"/>), or at <paramref name="helperPath"/> when given.
+    /// </summary>
+    public static AgentRuntimeBuilder WithSandboxComputer(this AgentRuntimeBuilder builder, string? helperPath = null) =>
         builder.WithSandboxComputer(new ComputerBindingOptions(helperPath));
 }
