@@ -67,7 +67,8 @@ public sealed class EnvironmentSandboxBackendFactory
 
     public static EnvironmentSandboxBackendFactory Compose(
         ISandboxProvisioningProvider provider,
-        SandboxProvisioningPlan plan) =>
+        SandboxProvisioningPlan plan,
+        Action<string>? serviceDiagnostics = null) =>
         new(new EnvironmentSandboxBackendDefinition
         {
             Module = provider,
@@ -76,6 +77,7 @@ public sealed class EnvironmentSandboxBackendFactory
             UnitSpecFactory = (_, host) => plan.CreateUnit?.Invoke(host) ?? new ExecutionUnitSpec { PreferredHost = host },
             ActivationSpecFactory = plan.Activation is { } activation ? _ => activation : null,
             RefineCapabilities = (_, report) => plan.RefineCapabilities?.Invoke(report) ?? report,
+            ServiceDiagnostics = serviceDiagnostics,
         });
 
     /// <inheritdoc />

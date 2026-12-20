@@ -41,7 +41,8 @@ internal sealed class HostDesktop : IAsyncDisposable
             Apps: [("fixture", $"{python} {fixture}")],
             ReadablePaths: [Path.GetDirectoryName(Path.GetFullPath(fixture))!],
             WindowManager: windowManager));
-        var middleware = new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), request);
+        var middleware = new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), request,
+            serviceDiagnostics: line => Console.Error.WriteLine($"  | {line}"));
         try
         {
             await middleware.InitializeAsync();

@@ -80,9 +80,10 @@ $2"; shift ;;
     i=0
     until "$0" ready "$part"; do
       i=$((i + 1))
-      if [ "$i" -gt 300 ]; then echo "hpd-desktop session: $part not ready" >&2; exit 1; fi
+      if [ "$i" -gt 300 ]; then echo "hpd-desktop session: $part not ready after 30 s" >&2; exit 1; fi
       sleep 0.1
     done
+    echo "hpd-desktop session: $part ready" >&2
   done
   printf '%s\n' "$apps" | while IFS= read -r app; do
     [ -n "$app" ] || continue

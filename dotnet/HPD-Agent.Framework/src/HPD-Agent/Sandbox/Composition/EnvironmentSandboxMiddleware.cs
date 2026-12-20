@@ -8,7 +8,8 @@ using HPD.Environment.Runtime;
 public sealed class EnvironmentSandboxMiddleware(
     ISandboxProvisioningProvider provider,
     SandboxSessionRequest? request,
-    Func<AgentWorkspaceReference, CancellationToken, ValueTask<SandboxSessionRequest>>? resolveWorkspace = null)
+    Func<AgentWorkspaceReference, CancellationToken, ValueTask<SandboxSessionRequest>>? resolveWorkspace = null,
+    Action<string>? serviceDiagnostics = null)
     : IAgentOwnedMiddleware
 {
     private readonly ISandboxProvisioningProvider _provider = provider ?? throw new ArgumentNullException(nameof(provider));
@@ -98,7 +99,7 @@ public sealed class EnvironmentSandboxMiddleware(
                 Image = selected.Image,
                 Unit = selected.Unit,
             }, cancellationToken);
-            factory = EnvironmentSandboxBackendFactory.Compose(module, plan);
+            factory = EnvironmentSandboxBackendFactory.Compose(module, plan, serviceDiagnostics);
             session = await factory.CreateSessionAsync(
                 selected with
                 {
