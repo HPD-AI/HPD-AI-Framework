@@ -12,7 +12,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// <summary>
 /// A Windows desktop unit: a Host Process unit whose processes share a desktop of their own that is never shown.
 /// The fixture runs in the AppContainer sandbox on it; the helper, unconfined, on the same desktop
-/// (<see cref="SandboxDesktop.HostHelperIsolation"/>). Nothing appears on the user's desktop.
+/// (<see cref="SandboxDesktop.HostHelperIsolation(HPD.Agent.Sandbox.ISandboxSession)"/>). Nothing appears on the user's desktop.
 /// </summary>
 [SupportedOSPlatform("windows10.0")]
 internal static partial class HostDesktop
