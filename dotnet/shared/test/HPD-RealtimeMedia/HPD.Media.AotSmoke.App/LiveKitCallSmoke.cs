@@ -3,12 +3,14 @@
 using System.Net;
 using System.Text.Json;
 using System.Threading.Channels;
-using HPD.Audio.Calls;
-using HPD.Audio.LiveKit;
+using HPD.Media.RtpTransport;
+using HPD.Calls;
+using HPD.Calls.LiveKit;
 using HPD.Media.Dtls.BouncyCastle;
 using HPD.Media.LiveKit;
 using HPD.Media.LiveKit.Protocol;
 using HPD.Media.LiveKit.Tests.Fakes;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
 using HPD.Media.Transport;
@@ -43,7 +45,7 @@ internal static class LiveKitCallSmoke
             ["LiveKit:Audio:Bitrate"] = "24000",
             ["LiveKit:Network:BindAddress"] = "127.0.0.1"
         });
-        builder.Services.AddAudioCalls((call, ct) => call.WaitForEndAsync(CancellationToken.None))
+        builder.Services.AddCalls((call, ct) => call.WaitForEndAsync(CancellationToken.None))
             .AddLiveKit(builder.Configuration.GetSection("LiveKit"));
         using IHost host = builder.Build();
         LiveKitRooms rooms = host.Services.GetRequiredService<LiveKitRooms>();
@@ -56,19 +58,19 @@ internal static class LiveKitCallSmoke
         await session.SendAsync(FakeRoom.JoinMessage(0, 0, FakeRoom.Participant("PA_b", "bob", name: "Bob")));
         LiveKitRoom room = await joining.AsTask().WaitAsync(token);
 
-        AudioCallHost calls = host.Services.GetRequiredService<AudioCallHost>();
-        AudioCall? call;
+        CallHost calls = host.Services.GetRequiredService<CallHost>();
+        Call? call;
         while (!calls.TryGetCall($"lk:{FakeRoom.RoomName}:bob", out call))
         {
             await Task.Delay(20, token);
         }
 
         await call.WaitForConnectedAsync(token);
-        Require(call is LiveKitAudioCall { Participant.Name: "Bob" } && call.Route == "livekit" && call.From?.UserId == "bob", "The LiveKit call has the wrong identity.");
+        Require(call is LiveKitCall { Participant.Name: "Bob" } && call.Route == "livekit" && call.From?.UserId == "bob", "The LiveKit call has the wrong identity.");
         Require(room.Calls.Count == 1, "The room does not list its call.");
 
         await host.StopAsync(token);
-        Require(call.End == AudioCallEnd.HostStopped, $"The LiveKit call ended with {call.End}, not HostStopped.");
+        Require(call.End == CallEnd.HostStopped, $"The LiveKit call ended with {call.End}, not HostStopped.");
         Require(room.State == LiveKitRoomState.Left, "The room was not left.");
         Console.WriteLine("LiveKit calls smoke passed: AddLiveKit from configuration, a participant's call published and connected, host stop.");
     }
@@ -98,11 +100,10 @@ internal static class LiveKitCallSmoke
             {
                 Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
                 Srtp = new SmokeSrtp(),
-                Audio = new SdpAudioOfferOptions
+                FormatRules = AudioSdpFormatRules.Default,
+                Codecs = new RtpCodecCapabilities
                 {
-                    PayloadTypes = new byte[] { 111 },
-                    RtpMaps = new[] { new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 } },
-                    Fmtps = new[] { new SdpFmtp { PayloadType = 111, Parameters = "minptime=10;useinbandfec=1" } }
+                    Audio = [new RtpCodecCapability { Kind = RtpMediaKind.Audio, MimeType = "audio/opus", ClockRate = 48000, Channels = 2, PayloadType = 111, SdpFmtpLine = "minptime=10;useinbandfec=1" }]
                 },
                 BindAddress = IPAddress.Loopback,
 
@@ -213,7 +214,7 @@ internal static class LiveKitCallSmoke
 
     private sealed class SmokeSrtp : IWebRtcPacketProtectorFactoryProvider
     {
-        public IPacketProtectorFactory Create(SrtpProtectionMaterial material) =>
+        public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize) =>
             new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
     }
 }

@@ -214,6 +214,40 @@ public sealed class IceTcpFramingTests
         Assert.False(pair.Client.IsLost);
     }
 
+    [Theory]
+    [InlineData(1000)]
+    [InlineData(100)]
+    public async Task TheSendQueue_IsBoundedInBytes_WhateverTheSizeOfThePackets(int payloadLength)
+    {
+        await using var pair = await ConnectedPair.CreateAsync(shrinkBuffers: true);
+
+        // The first packet the queue refuses: a packet is refused only when the bytes queued with it would pass the bound, so the
+        // packets taken before it hold at least the bound less one frame, whatever their size, however fast the writer drained.
+        int frameBytes = IceTcpFraming.HeaderLength + 12 + payloadLength;
+        int taken = -1;
+        for (int i = 0; i < 100_000; i++)
+        {
+            if (!pair.Client.TrySend(Rtp((ushort)i, payloadLength)))
+            {
+                taken = i;
+                break;
+            }
+        }
+
+        Assert.True(taken >= 0, "No packet was refused.");
+        Assert.True(pair.Client.DroppedFrames >= 1);
+        Assert.True((long)taken * frameBytes >= IceTcpConnection.SendQueueBytes - frameBytes, $"Only {taken} packets of {frameBytes} bytes were taken.");
+        if (payloadLength == 100)
+        {
+            // A bound of 128 frames, as the queue had before, would have refused these long before.
+            Assert.True(taken > 128, $"Only {taken} small frames were taken.");
+        }
+
+        // STUN and DTLS still fit in the headroom beyond the bound.
+        Assert.True(pair.Client.TrySend(StunFrame().AsSpan(2)));
+        Assert.True(pair.Client.QueuedBytes <= IceTcpConnection.SendQueueBytes + IceTcpConnection.ControlHeadroomBytes);
+    }
+
     [Fact]
     public async Task ClosingLocally_IsNotALoss_AndSendsAfterwardAreRefused()
     {
@@ -304,9 +338,21 @@ public sealed class IceTcpFramingTests
 
         public EventIdLoggerFactory Logs { get; }
 
+        private const int PeerReceiveBufferBytes = 128 * 1024;
+
         public static async Task<ConnectedPair> CreateAsync(bool shrinkBuffers = false)
         {
             var listener = new TcpListener(IPAddress.Loopback, 0);
+
+            // The peer's receive buffer is fixed before it accepts, so the connection negotiates its window with it from the first
+            // segment. Linux advertises a window below one segment of the loopback MTU (about 64 KiB) in steps of a few KiB per
+            // round of delayed ACKs, which drained this test at 24 KB/s; a window above the segment size drains at memory speed. The
+            // buffer is still far smaller than what the test sends, so the queue backs up as the test needs.
+            if (shrinkBuffers)
+            {
+                listener.Server.ReceiveBufferSize = PeerReceiveBufferBytes;
+            }
+
             listener.Start();
             try
             {
@@ -316,11 +362,6 @@ public sealed class IceTcpFramingTests
                 Task<Socket> accepting = listener.AcceptSocketAsync();
                 IceTcpConnection client = await IceTcpConnection.ConnectAsync((IPEndPoint)listener.LocalEndpoint, context, CancellationToken.None);
                 Socket server = await accepting.WaitAsync(Timeout);
-                if (shrinkBuffers)
-                {
-                    server.ReceiveBufferSize = 4096;
-                }
-
                 return new ConnectedPair(client, server, context, logs);
             }
             finally

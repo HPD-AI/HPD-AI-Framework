@@ -8,15 +8,15 @@ code for, and golden vectors that check the generated codec against LiveKit's ow
 | `livekit_rtc.proto`, `livekit_models.proto`, `livekit_room.proto`, `livekit_sip.proto`, `livekit_agent_dispatch.proto` | The protocol definitions, copied unchanged |
 | `messages.txt` | The root messages the client uses; the generator emits them and their transitive closure |
 | `vectors/*.json` | Golden vectors written by the JavaScript SDK's codec |
-| `vectors/schema-1.54.2.json` | The fields and enum values `@livekit/protocol` 1.54.2 knows, for the closure of `messages.txt` |
+| `vectors/schema-1.56.0.json` | The fields and enum values `@livekit/protocol` 1.56.0 knows, for the closure of `messages.txt` |
 | `LICENSE` | The Apache License 2.0 the definitions are distributed under |
 
 ## Source And License
 
 The `.proto` files come from [livekit/protocol](https://github.com/livekit/protocol), directory
-`protobufs/`, at commit `36e1b27375d9`. They are copied byte for byte, including their copyright
+`protobufs/`, at commit `74479d5d92ba`. They are copied byte for byte (each file is identical to `git show 74479d5d92ba:protobufs/<file>`), including their copyright
 and license headers ("Copyright 2023 LiveKit, Inc.", Apache License 2.0). `LICENSE` is the
-license text distributed with the protocol. LiveKit server 1.13.11 speaks this protocol.
+license text distributed with the protocol. LiveKit server 1.14.1 speaks this protocol.
 
 Only the files the client needs are copied. Their remaining imports are not part of the subset:
 
@@ -25,7 +25,7 @@ Only the files the client needs are copied. Their remaining imports are not part
 | `logger/options.proto` | Custom field options such as `(logger.name)`; the generator ignores options |
 | `livekit_metrics.proto` | `MetricsBatch`, reached only through `DataPacket.metrics` (skipped) |
 | `livekit_egress.proto` | Egress requests, reached only through `RoomEgress` (skipped) |
-| `livekit_agent.proto` | Imported by `livekit_agent_dispatch.proto`; nothing in the closure uses it |
+| `livekit_agent.proto` | Imported by `livekit_agent_dispatch.proto`; only `ThreadSessionChannel` is used from it, reached through a skipped field |
 | `google/protobuf/duration.proto`, `timestamp.proto`, `empty.proto` | Built into the generator |
 | `google/protobuf/any.proto` | Reached only from SIP messages outside the closure |
 
@@ -34,9 +34,10 @@ Only the files the client needs are copied. Their remaining imports are not part
 `tools/HPD-RealtimeMedia.ProtobufGenerator` parses the `.proto` files, takes the transitive closure
 of the messages in `messages.txt`, and writes `src/HPD-Media.LiveKit/Protocol/Generated/*.g.cs`
 (plus a JSON writer for the tests). `skip` lines in `messages.txt` leave a type out: fields of that
-type are not generated, and a reader skips them and counts them as unknown fields. Two types are
-skipped, `livekit.RoomEgress` (`CreateRoomRequest.egress`) and `livekit.MetricsBatch`
-(`DataPacket.metrics`). Every skip must be reached, and every other type the closure reaches
+type are not generated, and a reader skips them and counts them as unknown fields. Three types are
+skipped: `livekit.RoomEgress` (`CreateRoomRequest.egress`), `livekit.MetricsBatch`
+(`DataPacket.metrics`) and `livekit.ThreadSessionChannel` (`RoomAgentDispatch.thread_session_channel`,
+defined in `livekit_agent.proto`). Every skip must be reached, and every other type the closure reaches
 must be defined, or the generator fails.
 
 After changing a `.proto` file or `messages.txt`, regenerate from `dotnet/shared/src/HPD-RealtimeMedia`:
@@ -54,7 +55,7 @@ dotnet run --project tools/HPD-RealtimeMedia.ProtobufGenerator -- \
 ## Golden Vectors
 
 `tools/livekit-vectors` builds representative instances of every message the client uses with
-`@livekit/protocol` 1.54.2 (the JavaScript SDK's generated protobuf-es classes) on
+`@livekit/protocol` 1.56.0 (the JavaScript SDK's generated protobuf-es classes) on
 `@bufbuild/protobuf` 1.10.1, the protobuf-es version that package depends on. Each vector holds the
 binary encoding (`hex`) and the protobuf-es JSON form (`json`). The tests decode every vector with
 the generated C# code, compare the result with the JSON, and encode it back to the same bytes.
@@ -72,12 +73,15 @@ npm run vectors -- --coverage   # also prints the fields no vector sets
 
 ## Fields Not Covered By The Vectors
 
-`@livekit/protocol` 1.54.2 is built from a protocol commit slightly older than `36e1b27375d9`.
+`@livekit/protocol` 1.56.0 is built from a protocol commit slightly older than `74479d5d92ba`.
 What the pinned files add on top of it cannot appear in a vector; interop with LiveKit server
-1.13.11 covers it instead. `ProtocolVersionCoverageTests` keeps this list exact:
+1.14.1 covers it instead. `ProtocolVersionCoverageTests` keeps this list exact:
 
 <!-- not-in-vectors:start -->
-- `livekit.ConnectionSettings.candidate_protocol` = 6
+- `livekit.DataPacket.data_stream_actual_sender_identity` = 21
+- `livekit.DataPacket.data_stream_on_behalf_of_identity` = 20
 <!-- not-in-vectors:end -->
+
+`RoomAgentDispatch.thread_session_channel` = 7 is not listed because its type is skipped (see Generated Code), so no code or vector exists for it; `@livekit/protocol` 1.56.0 does not have it either.
 
 Every field and enum value the package knows is in the pinned files, under the same name.

@@ -77,7 +77,7 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
 
     /// <param name="evidence">Voice activity and end-of-turn evidence from the caller's audio; without it no turn is sent.</param>
     /// <param name="reducer">Decides when the caller's turn ended; without it no turn is sent.</param>
-    /// <param name="player">Plays the model's speech; null plays it on the call through <c>AudioCall.PlayAsync</c>.</param>
+    /// <param name="player">Plays the model's speech; null plays it on the call through <c>Call.Audio.PlayAsync</c>.</param>
     /// <param name="logger">Logs.</param>
     /// <param name="sampleRate">The rate of the realtime session's audio in and out.</param>
     /// <param name="ownsEvidence">Whether disposing the leg disposes <paramref name="evidence"/>.</param>
@@ -88,7 +88,7 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
     /// </param>
     /// <param name="playbackClock">
     /// How much audio the call has played in all, for the live transcript of the agent's speech; the call's
-    /// (<c>AudioCall.Playback.Played</c>) by default.
+    /// (<c>Call.Audio.Playback.Played</c>) by default.
     /// </param>
     /// <param name="answerWait">
     /// How long a caller's answer to a permission request waits for its transcript; <see cref="DefaultAnswerWait"/> by
@@ -166,7 +166,7 @@ internal sealed class RealtimeCallLeg : IRealtimeCallLeg
                 call.Interrupted?.Invoke();
             },
             _textSpeech,
-            _playbackClock ?? (() => call.Call.Playback.Played));
+            _playbackClock ?? (() => call.Call.Audio.Playback.Played));
         if (output.SpeaksText)
             call.AnnouncerReady?.Invoke(output);
 

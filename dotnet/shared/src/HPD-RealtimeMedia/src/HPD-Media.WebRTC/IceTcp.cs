@@ -201,18 +201,23 @@ internal sealed class IceTcpContext
 /// One ICE-TCP connection from an active candidate to a remote passive candidate (RFC 6544 section 7.1): RFC 4571 framing in
 /// both directions. One read loop splits the stream into frames and queues them for one reader at a time (the ICE agent
 /// while it checks, then the selected path), as <see cref="StreamFrameQueue"/> does for TURN over TCP. Sends never block:
-/// frames go to a bounded queue a writer drains, and when the connection does not drain, audio is dropped (and counted)
-/// instead of growing a queue; STUN and DTLS get a little headroom beyond it. The connection is lost when the peer closes
+/// frames go to a queue a writer drains, bounded in bytes (<see cref="SendQueueBytes"/>), and when the connection does not
+/// drain, RTP and RTCP packets are dropped (and counted) instead of growing the queue; STUN and DTLS get some headroom beyond
+/// it (<see cref="ControlHeadroomBytes"/>). The connection is lost when the peer closes
 /// it, a read or write fails, or the stream goes out of sync (a frame that is not STUN, DTLS, RTP, or RTCP; or, before any
 /// STUN arrived, anything but STUN, RFC 6544 section 7.1).
 /// </summary>
 internal sealed class IceTcpConnection : IAsyncDisposable
 {
-    /// <summary>The outbound frames waiting for the writer beyond which audio is dropped (about 2.5 s of one 20 ms stream).</summary>
-    internal const int SendQueueCapacity = 128;
+    /// <summary>
+    /// The bytes of outbound frames (headers included) waiting for the writer, beyond which RTP and RTCP packets are dropped:
+    /// 256 KiB. A byte bound holds the same time of media whatever its packet size, which a count of frames did not (128
+    /// frames were 2.5 s of one 20 ms audio stream, and a fraction of a second of video).
+    /// </summary>
+    internal const int SendQueueBytes = 256 * 1024;
 
-    /// <summary>Extra room for STUN and DTLS beyond <see cref="SendQueueCapacity"/>, so consent and the handshake are not starved by audio.</summary>
-    internal const int ControlHeadroom = 32;
+    /// <summary>Extra room for STUN and DTLS beyond <see cref="SendQueueBytes"/>: 32 KiB, so consent and the handshake are not starved by media.</summary>
+    internal const int ControlHeadroomBytes = 32 * 1024;
 
     private const int ReceiveQueueCapacity = 512;
     private readonly Socket socket;
@@ -225,7 +230,7 @@ internal sealed class IceTcpConnection : IAsyncDisposable
     private readonly TaskCompletionSource lost = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Task reading;
     private readonly Task writing;
-    private int queued;
+    private long queuedBytes;
     private long sent;
     private long dropped;
     private long episodeDropped;
@@ -268,6 +273,9 @@ internal sealed class IceTcpConnection : IAsyncDisposable
     /// <summary>Gets the outbound packets dropped because the connection did not drain.</summary>
     public long DroppedFrames => Interlocked.Read(ref dropped);
 
+    /// <summary>Gets the bytes of outbound frames, headers included, queued for the writer now.</summary>
+    internal long QueuedBytes => Interlocked.Read(ref queuedBytes);
+
     /// <summary>Opens a connection to <paramref name="remote"/> from <see cref="IceTcpContext.BindAddress"/>.</summary>
     /// <exception cref="SocketException">The connection was refused or failed.</exception>
     public static async ValueTask<IceTcpConnection> ConnectAsync(IPEndPoint remote, IceTcpContext context, CancellationToken cancellationToken)
@@ -280,8 +288,8 @@ internal sealed class IceTcpConnection : IAsyncDisposable
     public IDatagramPath CreatePath() => new IceTcpPath(this);
 
     /// <summary>
-    /// Queues one packet to send as a frame. Never blocks: when the connection does not drain, an RTP or RTCP packet beyond
-    /// <see cref="SendQueueCapacity"/> queued frames is dropped and counted (STUN and DTLS beyond the headroom too).
+    /// Queues one packet to send as a frame. Never blocks: when the connection does not drain, an RTP or RTCP packet that would
+    /// take the queue beyond <see cref="SendQueueBytes"/> is dropped and counted (STUN and DTLS beyond the headroom too).
     /// </summary>
     /// <returns>False when the packet was dropped, or the connection is lost.</returns>
     public bool TrySend(ReadOnlySpan<byte> payload)
@@ -292,10 +300,11 @@ internal sealed class IceTcpConnection : IAsyncDisposable
         }
 
         bool media = !payload.IsEmpty && payload[0] is >= 128 and <= 191;
-        int limit = media ? SendQueueCapacity : SendQueueCapacity + ControlHeadroom;
-        if (Interlocked.Increment(ref queued) > limit)
+        int length = IceTcpFraming.HeaderLength + payload.Length;
+        long limit = media ? SendQueueBytes : SendQueueBytes + ControlHeadroomBytes;
+        if (Interlocked.Add(ref queuedBytes, length) > limit)
         {
-            Interlocked.Decrement(ref queued);
+            Interlocked.Add(ref queuedBytes, -length);
             Interlocked.Increment(ref dropped);
             Interlocked.Increment(ref episodeDropped);
             context.CountDrop();
@@ -307,13 +316,12 @@ internal sealed class IceTcpConnection : IAsyncDisposable
             return false;
         }
 
-        int length = IceTcpFraming.HeaderLength + payload.Length;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
         _ = IceTcpFraming.TryWriteFrame(payload, buffer, out _);
         if (!outbound.Writer.TryWrite(new StreamFrameQueue.Frame(buffer, length)))
         {
             ArrayPool<byte>.Shared.Return(buffer);
-            Interlocked.Decrement(ref queued);
+            Interlocked.Add(ref queuedBytes, -length);
             return false;
         }
 
@@ -511,11 +519,11 @@ internal sealed class IceTcpConnection : IAsyncDisposable
                     finally
                     {
                         ArrayPool<byte>.Shared.Return(frame.Buffer);
-                        Interlocked.Decrement(ref queued);
+                        Interlocked.Add(ref queuedBytes, -frame.Length);
                     }
                 }
 
-                if (Volatile.Read(ref queued) == 0 && Interlocked.Exchange(ref backpressured, 0) == 1)
+                if (Volatile.Read(ref queuedBytes) == 0 && Interlocked.Exchange(ref backpressured, 0) == 1)
                 {
                     IceTcpLog.BackpressureRelieved(context.Logger, RemoteEndPoint, Interlocked.Exchange(ref episodeDropped, 0));
                 }
@@ -559,7 +567,7 @@ internal sealed class IceTcpConnection : IAsyncDisposable
         while (outbound.Reader.TryRead(out StreamFrameQueue.Frame frame))
         {
             ArrayPool<byte>.Shared.Return(frame.Buffer);
-            Interlocked.Decrement(ref queued);
+            Interlocked.Add(ref queuedBytes, -frame.Length);
         }
     }
 }
@@ -706,7 +714,7 @@ internal static partial class IceTcpLog
     public static partial void OutOfSync(ILogger logger, IPEndPoint remoteEndPoint);
 
     [LoggerMessage(EventId = 5745, EventName = "IceTcpBackpressure", Level = LogLevel.Warning,
-        Message = "ICE-TCP: the connection to {RemoteEndPoint} is not draining; outbound audio is dropped until it does.")]
+        Message = "ICE-TCP: the connection to {RemoteEndPoint} is not draining; outbound RTP and RTCP packets are dropped until it does.")]
     public static partial void Backpressure(ILogger logger, IPEndPoint remoteEndPoint);
 
     [LoggerMessage(EventId = 5746, EventName = "IceTcpBackpressureRelieved", Level = LogLevel.Information,

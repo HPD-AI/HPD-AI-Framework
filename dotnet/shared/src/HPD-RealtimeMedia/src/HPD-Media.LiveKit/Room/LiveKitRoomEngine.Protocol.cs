@@ -1,6 +1,7 @@
 using System.Text.Json;
 using HPD.Media.LiveKit.Protocol;
 using HPD.Media.LiveKit.Signal;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 using HPD.Media.WebRTC;
 
@@ -50,7 +51,7 @@ internal sealed partial class LiveKitRoomEngine
         }
         else
         {
-            peer.AddTransceiver(new WebRtcTransceiverInit { Direction = SdpMediaDirection.RecvOnly });
+            peer.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.RecvOnly });
         }
 
         StartLoop();
@@ -231,7 +232,7 @@ internal sealed partial class LiveKitRoomEngine
         // offer when it is answered. A requirement of 0/0 asks for a re-offer as it is.
         for (uint i = 0; i < requirement.NumAudios; i++)
         {
-            peer.AddTransceiver(new WebRtcTransceiverInit { Direction = SdpMediaDirection.RecvOnly });
+            peer.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.RecvOnly });
         }
 
         if (requirement.NumAudios == 0)
@@ -509,7 +510,7 @@ internal sealed partial class LiveKitRoomEngine
         if (track.Mapped is { } mapped)
         {
             LiveKitLog.RemoteTrackUnmapped(logger, trackSid, track.Identity, mapped.Mid, reason);
-            Emit(new LiveKitRemoteAudioTrackUnsubscribedEvent(mapped, reason));
+            Emit(new LiveKitRemoteTrackUnsubscribedEvent(mapped, reason));
             track.Mapped = null;
             PublishRemoteTracks();
         }

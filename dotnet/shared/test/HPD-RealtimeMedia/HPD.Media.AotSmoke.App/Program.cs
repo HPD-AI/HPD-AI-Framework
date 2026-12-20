@@ -7,22 +7,25 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using HPD.Audio.Bridging;
-using HPD.Audio.Calls;
-using HPD.Audio.Carriers;
-using HPD.Audio.Carriers.Twilio;
+using HPD.Calls;
+using HPD.Calls.Carriers;
+using HPD.Calls.Carriers.Twilio;
 using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
 using HPD.Audio.Resampling;
 using HPD.Audio.Rtp;
-using HPD.Audio.Sip;
-using HPD.Audio.WebRTC;
+using HPD.Calls.Rtp;
+using HPD.Calls.Sip;
+using HPD.Calls.WebRTC;
 using HPD.Media.Dtls.BouncyCastle;
 using HPD.Media.Rtcp;
 using HPD.Media.Rtcp.Feedback;
 using HPD.Media.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Rtp.Audio.Sdp;
+using HPD.Media.RtpTransport;
+using HPD.Media.TestSupport;
 using HPD.Media.Sdes;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
@@ -59,7 +62,7 @@ a=msid:stream track
 
 SmokeWebRtcSignalingJson();
 SmokeSdpNegotiationAndRtpAudioMap();
-SmokeWebRtcSessionDescriptionBuilder();
+SmokeWebRtcPeerConnectionDescriptions();
 SmokeWebRtcSessionStateAndAudioMediaMap();
 SmokeStunBinding();
 SmokeIceStunAndConnectivityAgent();
@@ -71,14 +74,13 @@ SmokeSrtpAndKeySchedule();
 SmokeSrtpMatchesLibsrtp();
 SmokeDtlsSrtpHandshake();
 SmokeLibOpus();
-SmokeRtpAudioPumps();
 SmokeBundledPeerConnection();
 SmokeTurnStreamRelays();
-SmokePlainRtpAudioSessions();
-SmokeL16RtpAudioSessions();
-SmokeJitterBufferAndPacingRtpAudioSessions();
-SmokeSdesRtpAudioSessions();
-SmokeLatchingRtpAudioSession();
+SmokePlainMediaSessions();
+SmokeL16MediaSessions();
+SmokeJitterBufferAndSchedulingMediaSessions();
+SmokeSdesMediaSessions();
+SmokeLatchingMediaSession();
 SmokeSipOfferAnswerAndHold();
 SipSignalingSmoke.Run();
 SipCallSmoke.Run();
@@ -86,7 +88,7 @@ SmokeDtmfTones();
 SmokeComfortNoise();
 SmokeResampler();
 DetectorSmoke.Run();
-SmokeWebRtcAudioCall();
+SmokeWebRtcCall();
 SmokeRfc4733Calls();
 SmokeCarrierCall();
 HostingSmoke.Run();
@@ -165,10 +167,11 @@ static void SmokeSdpNegotiationAndRtpAudioMap()
     var sdpText = new ArrayBufferWriter<char>();
     Require(writer.TryWrite(negotiation.Sdp, sdpText) == SdpStatus.Success, "SDP writer failed.");
 
+    RtpAudioMediaMapSide audioSide = RtpAudioMediaMapSide.FromSdp(media.SdpMedia);
     Require(
-        SdpRtpAudioFormatMapBuilder.TryBuild(media.SdpMedia, version: 1, out RtpAudioFormatMap formatMap),
+        RtpAudioMediaMap.TryCreate(audioSide, audioSide, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, media.Mid, 1, null, out RtpAudioMediaMap? audioMap) == RtpAudioMediaMapStatus.Success,
         "SDP RTP-audio format map build failed.");
-    Require(formatMap.TryGetFormat(111, out RtpAudioFormatBinding binding), "Opus payload type was not mapped.");
+    Require(audioMap!.ReceiveFormats.TryGetFormat(111, out RtpAudioFormatBinding binding), "Opus payload type was not mapped.");
     Require(binding.EncodedFormat.Encoding == AudioEncoding.Opus, "Opus payload type mapped to the wrong encoding.");
     Require(
         binding.EncodedFormat.Parameters is not null &&
@@ -177,49 +180,45 @@ static void SmokeSdpNegotiationAndRtpAudioMap()
         "Opus FEC fmtp parameter was not mapped.");
 }
 
-static void SmokeWebRtcSessionDescriptionBuilder()
+static void SmokeWebRtcPeerConnectionDescriptions()
 {
+    // The peer connection writes the offer and the answer: an offer with one audio section, and the answer to a browser's offer.
     var parser = new SdpParser();
-    var writer = new SdpWriter();
-    var remoteDescription = new WebRtcSessionDescription
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    WebRtcPeerConnection offering = WebRtcPeerConnection.Create(SmokeDescriptionPeerOptions());
+    WebRtcPeerConnection answering = WebRtcPeerConnection.Create(SmokeDescriptionPeerOptions());
+    try
     {
-        Type = WebRtcSessionDescriptionType.Offer,
-        Sdp = BrowserAudioOffer
-    };
-    Require(
-        WebRtcSdpNegotiation.TryParse(remoteDescription, parser, out WebRtcParsedSessionDescription remoteOffer, out SdpStatus parseStatus),
-        $"WebRTC remote offer parse failed before local answer generation: {parseStatus}.");
+        offering.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio });
+        WebRtcLocalOffer localOffer = offering.CreateOfferAsync(cancellationToken: timeout.Token).GetAwaiter().GetResult();
+        Require(localOffer.Description.Type == WebRtcSessionDescriptionType.Offer, "WebRTC local offer had the wrong description type.");
+        Require(parser.TryParse(localOffer.Description.Sdp, out SdpSessionDescription parsedLocalOffer) == SdpStatus.Success, "WebRTC local offer SDP did not parse.");
+        Require(parsedLocalOffer.MediaSections.Length == 1, "WebRTC local offer did not contain one media section.");
 
-    WebRtcDescriptionOptions localOptions = CreateSmokeAudioDescriptionOptions();
-    Require(
-        WebRtcSessionDescriptionBuilder.TryCreateOffer(
-            localOptions,
-            writer,
-            out WebRtcSessionDescription localOffer,
-            out SdpStatus offerStatus),
-        $"WebRTC local offer generation failed: {offerStatus}.");
-    Require(localOffer.Type == WebRtcSessionDescriptionType.Offer, "WebRTC local offer had the wrong description type.");
-    Require(parser.TryParse(localOffer.Sdp, out SdpSessionDescription parsedLocalOffer) == SdpStatus.Success, "WebRTC local offer SDP did not parse.");
-    Require(parsedLocalOffer.MediaSections.Length == 1, "WebRTC local offer did not contain one media section.");
+        WebRtcRemoteOfferResult remote = answering.SetRemoteOfferAsync(BrowserAudioOffer, timeout.Token).GetAwaiter().GetResult();
+        Require(remote.Status == WebRtcSessionStatus.Success, "WebRTC remote offer was refused.");
+        foreach (WebRtcTransceiver added in remote.Added)
+        {
+            added.Direction = SdpMediaDirection.SendRecv;
+        }
 
-    Require(
-        WebRtcSessionDescriptionBuilder.TryCreateAnswer(
-            remoteOffer,
-            localOptions,
-            writer,
-            out WebRtcSessionDescription localAnswer,
-            out SdpStatus answerStatus),
-        $"WebRTC local answer generation failed: {answerStatus}.");
-    Require(localAnswer.Type == WebRtcSessionDescriptionType.Answer, "WebRTC local answer had the wrong description type.");
-    Require(parser.TryParse(localAnswer.Sdp, out SdpSessionDescription parsedLocalAnswer) == SdpStatus.Success, "WebRTC local answer SDP did not parse.");
-    SdpMediaSection answerAudio = parsedLocalAnswer.MediaSections.Span[0];
-    Require(answerAudio.Mid == "0", "WebRTC local answer did not preserve the remote MID.");
-    Require(answerAudio.Setup == "active", "WebRTC local answer did not resolve actpass to active.");
-    Require(
-        answerAudio.PayloadTypes.Length == 2 &&
-        answerAudio.PayloadTypes.Span[0] == 111 &&
-        answerAudio.PayloadTypes.Span[1] == 0,
-        "WebRTC local answer did not select Opus first and the static PCMU payload offered without an rtpmap.");
+        WebRtcSessionDescription localAnswer = answering.CreateAnswerAsync(timeout.Token).GetAwaiter().GetResult();
+        Require(localAnswer.Type == WebRtcSessionDescriptionType.Answer, "WebRTC local answer had the wrong description type.");
+        Require(parser.TryParse(localAnswer.Sdp, out SdpSessionDescription parsedLocalAnswer) == SdpStatus.Success, "WebRTC local answer SDP did not parse.");
+        SdpMediaSection answerAudio = parsedLocalAnswer.MediaSections.Span[0];
+        Require(answerAudio.Mid == "0", "WebRTC local answer did not preserve the remote MID.");
+        Require(answerAudio.Setup == "active", "WebRTC local answer did not resolve actpass to active.");
+        Require(
+            answerAudio.PayloadTypes.Length == 2 &&
+            answerAudio.PayloadTypes.Span[0] == 111 &&
+            answerAudio.PayloadTypes.Span[1] == 0,
+            "WebRTC local answer did not select Opus first and the static PCMU payload offered without an rtpmap.");
+    }
+    finally
+    {
+        offering.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        answering.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
 }
 
 static void SmokeWebRtcSessionStateAndAudioMediaMap()
@@ -245,14 +244,7 @@ static void SmokeWebRtcSessionStateAndAudioMediaMap()
         state.TryTakePendingRemoteCandidate(out IceCandidate drained) && drained.EndPoint!.Port == 54401,
         "Session state did not release the queued candidate after the remote description.");
 
-    Require(
-        WebRtcSessionDescriptionBuilder.TryCreateAnswer(
-            parsedOffer,
-            CreateSmokeAudioDescriptionOptions(),
-            new SdpWriter(),
-            out WebRtcSessionDescription answer,
-            out _),
-        "Answer generation failed for the session-state smoke.");
+    WebRtcSessionDescription answer = SmokeAnswerTo(BrowserAudioOffer);
     Require(
         state.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? generation) == WebRtcSessionStatus.Success &&
         generation is { Generation: 1, NegotiationId: "smoke-1", IceRestart: false },
@@ -261,7 +253,7 @@ static void SmokeWebRtcSessionStateAndAudioMediaMap()
     SdpMediaSection negotiated = generation!.Answer.MediaDescriptions.Span[0].SdpMedia;
     SdpMediaSection offered = generation.Offer.MediaDescriptions.Span[0].SdpMedia;
     Require(
-        RtpAudioMediaMap.TryCreate(negotiated, offered, RtpAudioNegotiationRole.Answerer, negotiated.Direction, negotiated.Mid, generation.Generation, previous: null, out RtpAudioMediaMap? map) == RtpAudioMediaMapStatus.Success &&
+        RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(negotiated), RtpAudioMediaMapSide.FromSdp(offered), RtpAudioNegotiationRole.Answerer, negotiated.Direction, negotiated.Mid, generation.Generation, previous: null, out RtpAudioMediaMap? map) == RtpAudioMediaMapStatus.Success &&
         map is { Mid: "0", Version: 1 } &&
         map.ReceiveFormats.TryGetFormat(111, out _) &&
         map.SendFormats.TryGetFormat(111, out _),
@@ -854,81 +846,6 @@ static void SmokeSrtpAndKeySchedule()
     Require(derived.OutboundMasterSalt.Length == 14, "DTLS-SRTP key schedule returned the wrong salt length.");
 }
 
-static void SmokeRtpAudioPumps()
-{
-    var encodedFormat = new EncodedAudioFormat
-    {
-        Encoding = AudioEncoding.Pcmu,
-        SampleRate = 8000,
-        ChannelCount = 1,
-        RtpClockRate = 8000
-    };
-    var formatMap = new RtpAudioFormatMap(
-        1,
-        [
-            new RtpAudioFormatBinding
-            {
-                PayloadType = 0,
-                EncodedFormat = encodedFormat,
-                DefaultPacketTime = TimeSpan.FromMilliseconds(20)
-            }
-        ]);
-    var pcmFormat = new AudioFormat
-    {
-        SampleRate = 8000,
-        ChannelCount = 1,
-        SampleFormat = AudioSampleFormat.Pcm16
-    };
-    var decoder = new SmokeRealtimeDecoder(pcmFormat);
-    var sink = new SmokeFrameSink();
-    var pump = new RtpAudioInboundPump(new SmokeNoOpPacketProtector(), formatMap, decoder, sink);
-
-    Span<byte> packet = stackalloc byte[64];
-    var rtpPacket = new RtpPacket
-    {
-        Header = new RtpHeader
-        {
-            PayloadType = 0,
-            SequenceNumber = 7,
-            Timestamp = 160,
-            Ssrc = 0x01020304
-        },
-        Payload = new byte[] { 0x7F, 0x80, 0x81 },
-        ArrivalTime = DateTimeOffset.UtcNow
-    };
-    Require(RtpPacketWriter.TryWrite(rtpPacket, packet, out int packetBytes) == RtpPacketStatus.Success, "RTP audio packet write failed.");
-    Require(
-        pump.ProcessPacket(packet, packetBytes) == RtpAudioInboundStatus.Success,
-        "RTP audio inbound pump failed.");
-    Require(decoder.DecodeCount == 1, "RTP audio inbound pump did not decode one access unit.");
-    Require(sink.FrameCount == 1, "RTP audio inbound pump did not emit one PCM frame.");
-
-    var encoder = new SmokeRealtimeEncoder(pcmFormat, encodedFormat);
-    var protectedSink = new SmokeProtectedPacketSink();
-    var outbound = new RtpAudioOutboundPump(
-        encoder,
-        formatMap,
-        new SmokeNoOpPacketProtector(),
-        protectedSink,
-        ssrc: 0x01020304,
-        payloadType: 0,
-        initialSequenceNumber: 8,
-        initialTimestamp: 320);
-    byte[] pcm = new byte[320];
-    byte[] outboundScratch = new byte[64];
-    Require(
-        outbound.ProcessFrame(new AudioFrameView(pcm, pcmFormat, 160), outboundScratch) == RtpAudioOutboundStatus.Success,
-        "RTP audio outbound pump failed.");
-    Require(encoder.EncodeCount == 1, "RTP audio outbound pump did not encode one PCM frame.");
-    Require(protectedSink.PacketCount == 1, "RTP audio outbound pump did not write one protected packet.");
-    Require(
-        RtpPacketReader.TryParse(protectedSink.LastPacket, out RtpPacketView outboundView) == RtpPacketStatus.Success &&
-        outboundView.Header.PayloadType == 0 &&
-        outboundView.Header.SequenceNumber == 8 &&
-        outboundView.Header.Timestamp == 320,
-        "RTP audio outbound pump did not write the expected RTP packet.");
-}
-
 static void SmokeBundledPeerConnection()
 {
     // Two bundled peer connections on loopback: two audio transceivers through one ICE path, one DTLS association and
@@ -936,11 +853,11 @@ static void SmokeBundledPeerConnection()
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(SmokePeerConnectionOptions());
     WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(SmokePeerConnectionOptions());
-    var sessions = new List<RtpAudioSession>();
+    var sessions = new List<AudioPipeline>();
     try
     {
-        offerer.AddTransceiver();
-        offerer.AddTransceiver(new WebRtcTransceiverInit { StreamId = "smoke", TrackId = "smoke-track" });
+        offerer.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio });
+        offerer.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, StreamIds = ["smoke"], TrackId = "smoke-track" });
         SmokeNegotiate(offerer, answerer, timeout.Token);
         Require(offerer.LocalDtlsRole == DtlsRole.Server && answerer.LocalDtlsRole == DtlsRole.Client, "The peer connections did not take the DTLS roles of actpass and active.");
         Task.WhenAll(offerer.WaitForConnectedAsync(timeout.Token), answerer.WaitForConnectedAsync(timeout.Token)).GetAwaiter().GetResult();
@@ -949,20 +866,25 @@ static void SmokeBundledPeerConnection()
         Require(local.Length == 2 && remote.Length == 2, "The peer connections did not negotiate two transceivers.");
         for (int i = 0; i < 2; i++)
         {
-            Require(local[i].Negotiation is { AudioLevelExtensionId: > 0, MidExtensionId: > 0, Nack: true }, "The audio level, MID and NACK were not negotiated.");
-            RtpAudioSession left = StartSmokeStreamSession(local[i], timeout.Token);
+            Require(
+                local[i].Negotiation is { Codec: { } codec } negotiation &&
+                negotiation.Extensions.Any(extension => extension.Uri == RtpHeaderExtension.AudioLevelUri) &&
+                negotiation.Extensions.Any(extension => extension.Uri == RtpHeaderExtension.MidUri) &&
+                codec.RtcpFeedback.Contains(RtpRtcpFeedback.Nack),
+                "The audio level, MID and NACK were not negotiated.");
+            AudioPipeline left = StartSmokeStreamSession(local[i]);
             sessions.Add(left);
-            RtpAudioSession right = StartSmokeStreamSession(remote[i], timeout.Token);
+            AudioPipeline right = StartSmokeStreamSession(remote[i]);
             sessions.Add(right);
             Require(CarriesAudio(left.OutboundAudio!, right.InboundAudio!, timeout.Token), $"m-line {i} did not carry audio from the offerer.");
             Require(CarriesAudio(right.OutboundAudio!, left.InboundAudio!, timeout.Token), $"m-line {i} did not carry audio from the answerer.");
         }
 
-        Require(offerer.RejectedSrtpPackets == 0 && answerer.RejectedSrtpPackets == 0, "SRTP rejected packets of the bundle.");
+        Require(offerer.Transport.Statistics.RejectedSrtpPackets == 0 && answerer.Transport.Statistics.RejectedSrtpPackets == 0, "SRTP rejected packets of the bundle.");
     }
     finally
     {
-        foreach (RtpAudioSession session in sessions)
+        foreach (AudioPipeline session in sessions)
         {
             session.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
@@ -977,8 +899,8 @@ static void SmokeBundledPeerConnection()
     WebRtcPeerConnection stranger = WebRtcPeerConnection.Create(SmokePeerConnectionOptions());
     try
     {
-        client.AddTransceiver();
-        stranger.AddTransceiver();
+        client.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio });
+        stranger.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio });
         Task.WhenAll(client.WaitForGatheringCompleteAsync(timeout.Token), server.WaitForGatheringCompleteAsync(timeout.Token)).GetAwaiter().GetResult();
         WebRtcLocalOffer offer = client.CreateOfferAsync(cancellationToken: timeout.Token).GetAwaiter().GetResult();
         string otherFingerprint = SmokeFingerprintLine(stranger.CreateOfferAsync(cancellationToken: timeout.Token).GetAwaiter().GetResult().Description.Sdp);
@@ -1017,23 +939,21 @@ static void SmokeTurnStreamRelays()
             WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(relayOnly);
             try
             {
-                WebRtcTransceiver local = offerer.AddTransceiver();
+                WebRtcTransceiver local = offerer.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio });
                 (string offer, string answer) = SmokeNegotiate(offerer, answerer, timeout.Token);
                 Require(!offer.Contains("typ host", StringComparison.Ordinal) && offer.Contains("typ relay", StringComparison.Ordinal), $"The TURN over {label} offer did not carry only the relay.");
                 Require(!answer.Contains("typ host", StringComparison.Ordinal), $"The TURN over {label} answer revealed a host.");
                 Task.WhenAll(offerer.WaitForConnectedAsync(timeout.Token), answerer.WaitForConnectedAsync(timeout.Token)).GetAwaiter().GetResult();
                 WebRtcTransceiver remote = answerer.Transceivers[0];
-                byte[] packet = new byte[12 + 160];
-                Require(RtpPacketWriter.TryWrite(new RtpHeader { PayloadType = 0, SequenceNumber = 1, Timestamp = 160, Ssrc = local.LocalSsrc }, ReadOnlySpan<uint>.Empty, new byte[160], ReadOnlySpan<byte>.Empty, packet, out _) == RtpPacketStatus.Success, "The smoke RTP packet was not written.");
-                byte[] received = new byte[2048];
-                ValueTask<DatagramReceiveResult> read = remote.Stream.ReceiveAsync(received, timeout.Token);
+                ValueTask<RtpIncomingPacket?> read = remote.Receiver.ReadAsync(timeout.Token);
                 for (int attempt = 0; attempt < 50 && !read.IsCompleted; attempt++)
                 {
-                    local.Stream.SendRtpAsync(packet, RtpAudioLevel.Silence, timeout.Token).AsTask().GetAwaiter().GetResult();
+                    local.Sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[160], Timestamp = 160, Extensions = new RtpExtensionValues { AudioLevel = RtpAudioLevel.Silence } }, timeout.Token).AsTask().GetAwaiter().GetResult();
                     Thread.Sleep(20);
                 }
 
-                Require(read.AsTask().GetAwaiter().GetResult().HasDatagram, $"RTP did not cross the TURN over {label} relay.");
+                using RtpIncomingPacket? relayed = read.AsTask().GetAwaiter().GetResult();
+                Require(relayed is not null, $"RTP did not cross the TURN over {label} relay.");
                 Require(turn.PeerSources.All(source => turn.RelayedEndPoints.Contains(source)), $"Media bypassed the TURN over {label} relay.");
             }
             finally
@@ -1055,10 +975,10 @@ static WebRtcPeerConnectionOptions SmokePeerConnectionOptions() => new()
 {
     Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
     Srtp = new SmokeSrtpProvider(),
-    Audio = new SdpAudioOfferOptions
+    FormatRules = AudioSdpFormatRules.Default,
+    Codecs = new RtpCodecCapabilities
     {
-        PayloadTypes = new byte[] { 0 },
-        RtpMaps = new[] { new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
+        Audio = [new RtpCodecCapability { Kind = RtpMediaKind.Audio, MimeType = "audio/PCMU", ClockRate = 8000, PayloadType = 0, RtcpFeedback = [RtpRtcpFeedback.Nack] }]
     },
     BindAddress = IPAddress.Loopback
 };
@@ -1079,33 +999,31 @@ static (string Offer, string Answer) SmokeNegotiate(WebRtcPeerConnection offerer
     return (offer.Description.Sdp, answer);
 }
 
-static RtpAudioSession StartSmokeStreamSession(WebRtcTransceiver transceiver, CancellationToken cancellationToken)
+static AudioPipeline StartSmokeStreamSession(WebRtcTransceiver transceiver)
 {
     WebRtcTransceiverNegotiation negotiated = transceiver.Negotiation!;
     Require(RtpAudioMediaMap.TryCreate(
-        negotiated.LocalSection,
-        negotiated.RemoteSection,
+        RtpAudioMediaMapSide.FromSdp(negotiated.LocalSection),
+        RtpAudioMediaMapSide.FromSdp(negotiated.RemoteSection),
         negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
         negotiated.Direction,
         transceiver.Mid,
         negotiated.Generation,
         null,
         out RtpAudioMediaMap? map) == RtpAudioMediaMapStatus.Success, "The transceiver's media map was not built.");
-    return RtpAudioSession.StartAsync(new RtpAudioSessionOptions
+    return AudioPipeline.Start(new AudioPipelineOptions
     {
-        Path = transceiver.Stream,
-        Keying = RtpKeying.ProtectedByPath,
-        LocalSsrc = transceiver.LocalSsrc,
+        Sender = transceiver.Sender,
+        Receivers = [transceiver.Receiver],
         MediaMap = map!,
-        Codecs = RtpAudioCodec.Combine([RtpAudioCodec.Pcmu()]),
-        RtcpInterval = TimeSpan.FromMilliseconds(200)
-    }, cancellationToken).AsTask().GetAwaiter().GetResult();
+        Codecs = RtpAudioCodec.Combine([RtpAudioCodec.Pcmu()])
+    });
 }
 
 static string SmokeFingerprintLine(string sdp) =>
     sdp.Split("\r\n").First(line => line.StartsWith("a=fingerprint:", StringComparison.Ordinal));
 
-static void SmokePlainRtpAudioSessions()
+static void SmokePlainMediaSessions()
 {
     // Two plain-RTP sessions over real loopback UDP sockets, audio both ways.
     using var leftSocket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
@@ -1116,7 +1034,7 @@ static void SmokePlainRtpAudioSessions()
     var rightPath = new UdpDatagramPath(rightSocket, (IPEndPoint)leftSocket.LocalEndPoint!, new UdpDatagramPathOptions(), ownsSocket: false);
     try
     {
-        RunRtpAudioSessionPair(leftPath, RtpKeying.None, rightPath, RtpKeying.None, "Plain RTP");
+        RunMediaSessionPair(leftPath, RtpKeying.None, rightPath, RtpKeying.None, "Plain RTP");
     }
     finally
     {
@@ -1125,25 +1043,25 @@ static void SmokePlainRtpAudioSessions()
     }
 }
 
-static void SmokeL16RtpAudioSessions()
+static void SmokeL16MediaSessions()
 {
     // L16 over plain RTP: 16 kHz mono on payload type 96, and 48 kHz stereo split into four packets per frame.
     foreach (RtpAudioCodec codec in new[] { RtpAudioCodec.L16(16000), RtpAudioCodec.L16(48000, 2) })
     {
         (IDatagramPath left, IDatagramPath right) = SmokeInMemoryDatagramPath.CreatePair();
-        RunRtpAudioSessionPair(left, RtpKeying.None, right, RtpKeying.None, $"L16/{codec.RtpMap.ClockRate}", codec);
+        RunMediaSessionPair(left, RtpKeying.None, right, RtpKeying.None, $"L16/{codec.RtpMap.ClockRate}", codec);
     }
 }
 
-static void SmokeJitterBufferAndPacingRtpAudioSessions()
+static void SmokeJitterBufferAndSchedulingMediaSessions()
 {
-    // A plain-RTP pair with the jitter buffer and pacing on: a 200 ms burst is paced out, played
+    // A plain-RTP pair with the jitter buffer and scheduling on: a 200 ms burst is paced out, played
     // through the jitter buffer, and a cleared queue stops sending.
     (IDatagramPath leftPath, IDatagramPath rightPath) = SmokeInMemoryDatagramPath.CreatePair();
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
     RtpAudioCodec codec = RtpAudioCodec.Pcmu();
     RtpAudioMediaMap map = CreateSmokeMediaMap(codec);
-    RtpAudioSessionOptions Options(IDatagramPath path) => new()
+    MediaSessionOptions Options(IDatagramPath path) => new()
     {
         Path = path,
         Keying = RtpKeying.None,
@@ -1151,12 +1069,12 @@ static void SmokeJitterBufferAndPacingRtpAudioSessions()
         Codecs = RtpAudioCodec.Combine([codec]),
         RtcpInterval = TimeSpan.FromMilliseconds(200),
         JitterBuffer = new RtpJitterBufferOptions(),
-        Pacing = new RtpPacingOptions()
+        Scheduling = new AudioSendScheduling()
     };
 
-    Task<RtpAudioSession> leftStart = RtpAudioSession.StartAsync(Options(leftPath), timeout.Token).AsTask();
-    Task<RtpAudioSession> rightStart = RtpAudioSession.StartAsync(Options(rightPath), timeout.Token).AsTask();
-    RtpAudioSession[] sessions = Task.WhenAll(leftStart, rightStart).GetAwaiter().GetResult();
+    Task<MediaSession> leftStart = MediaSession.StartAsync(Options(leftPath), timeout.Token).AsTask();
+    Task<MediaSession> rightStart = MediaSession.StartAsync(Options(rightPath), timeout.Token).AsTask();
+    MediaSession[] sessions = Task.WhenAll(leftStart, rightStart).GetAwaiter().GetResult();
     try
     {
         IClearableAudioSink outbound = sessions[0].OutboundAudio!;
@@ -1196,7 +1114,7 @@ static void SmokeJitterBufferAndPacingRtpAudioSessions()
     }
 }
 
-static void SmokeSdesRtpAudioSessions()
+static void SmokeSdesMediaSessions()
 {
     // Every SDES suite: a=crypto lines formatted and parsed back, SRTP material derived for each side (an MKI on
     // the offerer's key only, as SIP peers send), and two sessions keyed with it exchanging audio over loopback UDP.
@@ -1224,7 +1142,7 @@ static void SmokeSdesRtpAudioSessions()
         (UdpDatagramPath left, UdpDatagramPath right) = SmokeUdpPathPair();
         try
         {
-            RunRtpAudioSessionPair(left, RtpKeying.Sdes(offerer), right, RtpKeying.Sdes(answerer), $"SDES {name}");
+            RunMediaSessionPair(left, RtpKeying.Sdes(offerer), right, RtpKeying.Sdes(answerer), $"SDES {name}");
         }
         finally
         {
@@ -1241,20 +1159,20 @@ static void SmokeSdesRtpAudioSessions()
 static void SmokeRfc4733Calls()
 {
     // Two calls with telephone-event negotiated: digits sent on one arrive on the other as RFC 4733 DtmfEvents.
-    WebRtcAudioCallOptions options = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback, RtcpInterval = TimeSpan.FromMilliseconds(200) };
+    WebRtcCallOptions options = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback, RtcpInterval = TimeSpan.FromMilliseconds(200) };
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-    WebRtcAudioCall offerer = WebRtcAudioCall.OfferAsync(options, null, cancellationToken: timeout.Token).GetAwaiter().GetResult();
-    WebRtcAudioCall? answerer = null;
+    WebRtcCall offerer = WebRtcCall.OfferAsync(options, null, cancellationToken: timeout.Token).GetAwaiter().GetResult();
+    WebRtcCall? answerer = null;
     try
     {
         Require(offerer.LocalDescription.Contains("telephone-event/48000", StringComparison.Ordinal), "The WebRTC offer did not carry telephone-event/48000.");
-        answerer = WebRtcAudioCall.AnswerAsync(offerer.LocalDescription, options, null, cancellationToken: timeout.Token).GetAwaiter().GetResult();
+        answerer = WebRtcCall.AnswerAsync(offerer.LocalDescription, options, null, cancellationToken: timeout.Token).GetAwaiter().GetResult();
         offerer.AcceptAnswerAsync(answerer.LocalDescription, timeout.Token).GetAwaiter().GetResult();
         Task.WhenAll(offerer.WaitForConnectedAsync(timeout.Token), answerer.WaitForConnectedAsync(timeout.Token)).GetAwaiter().GetResult();
-        Require(offerer.CanSendDtmf, "The call cannot send DTMF with telephone-event negotiated.");
+        Require(offerer.Dtmf.CanSend, "The call cannot send DTMF with telephone-event negotiated.");
 
         Task<List<DtmfEvent>> received = SmokeReadDigitsAsync(answerer, 4, timeout.Token);
-        offerer.SendDtmfAsync("12#9", null, timeout.Token).AsTask().GetAwaiter().GetResult();
+        offerer.Dtmf.SendAsync("12#9", null, timeout.Token).AsTask().GetAwaiter().GetResult();
         List<DtmfEvent> digits = received.WaitAsync(timeout.Token).GetAwaiter().GetResult();
         Require(string.Concat(digits.Select(dtmf => DtmfDigits.ToChar(dtmf.Digit))) == "12#9", "The RFC 4733 digits did not arrive in order.");
         Require(
@@ -1269,10 +1187,10 @@ static void SmokeRfc4733Calls()
     }
 }
 
-static async Task<List<DtmfEvent>> SmokeReadDigitsAsync(AudioCall call, int count, CancellationToken cancellationToken)
+static async Task<List<DtmfEvent>> SmokeReadDigitsAsync(Call call, int count, CancellationToken cancellationToken)
 {
     var digits = new List<DtmfEvent>();
-    await foreach (DtmfEvent dtmf in call.ReadDtmfAsync(cancellationToken))
+    await foreach (DtmfEvent dtmf in call.Dtmf.ReadAsync(cancellationToken))
     {
         digits.Add(dtmf);
         if (digits.Count == count)
@@ -1284,7 +1202,7 @@ static async Task<List<DtmfEvent>> SmokeReadDigitsAsync(AudioCall call, int coun
     return digits;
 }
 
-static void SmokeLatchingRtpAudioSession()
+static void SmokeLatchingMediaSession()
 {
     // The peer is behind a NAT-like relay that changes its source port: it signals its own address, its packets
     // arrive from the relay, and it accepts packets only from the relay. Audio reaches it only once the session
@@ -1307,7 +1225,7 @@ static void SmokeLatchingRtpAudioSession()
     var sessionPath = new UdpDatagramPath(sessionSocket, peerEnd, new UdpDatagramPathOptions { AcceptAnySource = true }, ownsSocket: false);
     var peerPath = new UdpDatagramPath(peerSocket, relayEnd, new UdpDatagramPathOptions(), ownsSocket: false);
     var heardAtPeer = new SmokeLevelSink();
-    RtpAudioSession session = RtpAudioSession.StartAsync(new RtpAudioSessionOptions
+    MediaSession session = MediaSession.StartAsync(new MediaSessionOptions
     {
         Path = sessionPath,
         Keying = RtpKeying.None,
@@ -1323,7 +1241,7 @@ static void SmokeLatchingRtpAudioSession()
             }
         }
     }, timeout.Token).AsTask().GetAwaiter().GetResult();
-    RtpAudioSession peer = RtpAudioSession.StartAsync(new RtpAudioSessionOptions
+    MediaSession peer = MediaSession.StartAsync(new MediaSessionOptions
     {
         Path = peerPath,
         Keying = RtpKeying.None,
@@ -1417,8 +1335,8 @@ static void SmokeSipOfferAnswerAndHold()
                 }
             }
         };
-        RtpAudioSession calleeSession = callee.StartAsync(calleeMedia, heardByCallee, handlers, timeout.Token).AsTask().GetAwaiter().GetResult();
-        RtpAudioSession callerSession = caller.StartAsync(callerMedia, heardByCaller, null, timeout.Token).AsTask().GetAwaiter().GetResult();
+        AudioPipeline calleeSession = callee.StartAsync(calleeMedia, heardByCallee, handlers, timeout.Token).AsTask().GetAwaiter().GetResult();
+        AudioPipeline callerSession = caller.StartAsync(callerMedia, heardByCaller, null, timeout.Token).AsTask().GetAwaiter().GetResult();
         SmokeSipAudioBothWays(callerSession, calleeSession, heardByCaller, heardByCallee, timeout.Token, "established");
 
         Require(callerSession.CanSendDtmf, "The SIP session cannot send DTMF with telephone-event negotiated.");
@@ -1461,7 +1379,7 @@ static void SmokeSipOfferAnswerAndHold()
     }
 }
 
-static void SmokeSipAudioBothWays(RtpAudioSession caller, RtpAudioSession callee, SmokeLevelSink heardByCaller, SmokeLevelSink heardByCallee, CancellationToken cancellationToken, string label)
+static void SmokeSipAudioBothWays(AudioPipeline caller, AudioPipeline callee, SmokeLevelSink heardByCaller, SmokeLevelSink heardByCallee, CancellationToken cancellationToken, string label)
 {
     heardByCaller.Reset();
     heardByCallee.Reset();
@@ -1616,14 +1534,14 @@ static double SmokeRms(ReadOnlySpan<short> samples)
     return Math.Sqrt(sum / samples.Length);
 }
 
-static void RunRtpAudioSessionPair(IDatagramPath leftPath, IRtpKeying leftKeying, IDatagramPath rightPath, IRtpKeying rightKeying, string label, RtpAudioCodec? codec = null)
+static void RunMediaSessionPair(IDatagramPath leftPath, RtpKeying leftKeying, IDatagramPath rightPath, RtpKeying rightKeying, string label, RtpAudioCodec? codec = null)
 {
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
     RtpAudioCodec resolved = codec ?? RtpAudioCodec.Pcmu();
     RtpAudioMediaMap map = CreateSmokeMediaMap(resolved);
-    Task<RtpAudioSession> leftStart = RtpAudioSession.StartAsync(SmokeSessionOptions(leftPath, leftKeying, map, resolved), timeout.Token).AsTask();
-    Task<RtpAudioSession> rightStart = RtpAudioSession.StartAsync(SmokeSessionOptions(rightPath, rightKeying, map, resolved), timeout.Token).AsTask();
-    RtpAudioSession[] sessions = Task.WhenAll(leftStart, rightStart).GetAwaiter().GetResult();
+    Task<MediaSession> leftStart = MediaSession.StartAsync(SmokeSessionOptions(leftPath, leftKeying, map, resolved), timeout.Token).AsTask();
+    Task<MediaSession> rightStart = MediaSession.StartAsync(SmokeSessionOptions(rightPath, rightKeying, map, resolved), timeout.Token).AsTask();
+    MediaSession[] sessions = Task.WhenAll(leftStart, rightStart).GetAwaiter().GetResult();
     try
     {
         Require(CarriesAudio(sessions[0].OutboundAudio!, sessions[1].InboundAudio!, timeout.Token), $"{label} session did not carry audio left to right.");
@@ -1657,7 +1575,7 @@ static bool CarriesAudio(IAudioSink outbound, IAudioSource inbound, Cancellation
     return received.HasFrame && received.Frame.Format.SampleRate == format.SampleRate;
 }
 
-static RtpAudioSessionOptions SmokeSessionOptions(IDatagramPath path, IRtpKeying keying, RtpAudioMediaMap map, RtpAudioCodec? codec = null) => new()
+static MediaSessionOptions SmokeSessionOptions(IDatagramPath path, RtpKeying keying, RtpAudioMediaMap map, RtpAudioCodec? codec = null) => new()
 {
     Path = path,
     Keying = keying,
@@ -1668,36 +1586,36 @@ static RtpAudioSessionOptions SmokeSessionOptions(IDatagramPath path, IRtpKeying
 
 static RtpAudioMediaMap CreateSmokeMediaMap(RtpAudioCodec codec)
 {
-    var local = new SdpAudioOfferOptions
+    var local = new SdpMediaOfferOptions
     {
-        PayloadTypes = new byte[] { codec.RtpMap.PayloadType },
-        RtpMaps = new[] { codec.RtpMap }
+        Kind = SdpMediaKind.Audio,
+        Formats = new[] { new SdpMediaFormat { RtpMap = codec.RtpMap } }
     };
-    SdpMediaSection offer = SdpAudioNegotiation.CreateOffer(local, "RTP/AVP");
-    Require(SdpAudioNegotiation.TryAnswer(offer, local, "RTP/AVP", out SdpMediaSection answer), $"The {codec.RtpMap.EncodingName} audio offer was not answered.");
+    SdpMediaSection offer = SdpMediaNegotiator.CreateOffer(local, "RTP/AVP");
+    Require(SdpMediaNegotiator.TryAnswer(offer, local, "RTP/AVP", SdpAnswerPolicy.Default, AudioSdpFormatRules.Default, out SdpMediaSection answer), $"The {codec.RtpMap.EncodingName} audio offer was not answered.");
     Require(
-        RtpAudioMediaMap.TryCreate(answer, offer, RtpAudioNegotiationRole.Answerer, answer.Direction, answer.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map) == RtpAudioMediaMapStatus.Success,
+        RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(answer), RtpAudioMediaMapSide.FromSdp(offer), RtpAudioNegotiationRole.Answerer, answer.Direction, answer.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map) == RtpAudioMediaMapStatus.Success,
         $"The {codec.RtpMap.EncodingName} audio media map was not created.");
     return map!;
 }
 
 
-static void SmokeWebRtcAudioCall()
+static void SmokeWebRtcCall()
 {
-    WebRtcAudioCallOptions options = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback };
+    WebRtcCallOptions options = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback };
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 
     // The answering side: a host whose handler echoes every frame, admitted through the endpoint.
-    var handled = new TaskCompletionSource<AudioCallEnd?>(TaskCreationOptions.RunContinuationsAsynchronously);
-    var host = new AudioCallHost(async (call, ct) =>
+    var handled = new TaskCompletionSource<CallEnd?>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var host = new CallHost(async (call, ct) =>
     {
         try
         {
             await call.WaitForConnectedAsync(ct);
             while (true)
             {
-                AudioReadResult frame = await call.InboundAudio!.ReadAsync(ct);
-                if (!frame.HasFrame || !call.OutboundAudio!.TryWrite(frame.Frame))
+                AudioReadResult frame = await call.Audio.Inbound!.ReadAsync(ct);
+                if (!frame.HasFrame || !call.Audio.Outbound!.TryWrite(frame.Frame))
                 {
                     return;
                 }
@@ -1707,9 +1625,9 @@ static void SmokeWebRtcAudioCall()
         {
             _ = call.WaitForEndAsync().ContinueWith(_ => handled.TrySetResult(call.End), TaskScheduler.Default);
         }
-    }, new AudioCallHostOptions { MaxCalls = 1 });
-    var endpoint = new WebRtcAudioCallEndpoint(host, options);
-    WebRtcAudioCall offerer = WebRtcAudioCall.OfferAsync(options, "pc_smoke_offerer", cancellationToken: timeout.Token).GetAwaiter().GetResult();
+    }, new CallHostOptions { MaxCalls = 1 });
+    var endpoint = new WebRtcCallEndpoint(host, options);
+    WebRtcCall offerer = WebRtcCall.OfferAsync(options, "pc_smoke_offerer", cancellationToken: timeout.Token).GetAwaiter().GetResult();
     try
     {
         Require(offerer.Id == "pc_smoke_offerer", "The offering call did not keep its id.");
@@ -1720,23 +1638,23 @@ static void SmokeWebRtcAudioCall()
             endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = offerer.LocalDescription }, caller: null, timeout.Token).GetAwaiter().GetResult();
             throw new InvalidOperationException("The host admitted a second call beyond MaxCalls = 1.");
         }
-        catch (AudioCallException ex) when (ex.Reason == AudioCallFailure.Busy)
+        catch (CallException ex) when (ex.Reason == CallFailure.Busy)
         {
         }
 
         offerer.AcceptAnswerAsync(answer.Sdp, timeout.Token).GetAwaiter().GetResult();
         offerer.WaitForConnectedAsync(timeout.Token).GetAwaiter().GetResult();
-        if (!host.TryGetCall(answer.PcId, out AudioCall? answerer) || answerer is not WebRtcAudioCall)
+        if (!host.TryGetCall(answer.PcId, out Call? answerer) || answerer is not WebRtcCall)
         {
             throw new InvalidOperationException("The host does not hold the answered call.");
         }
 
-        Require(CarriesAudio(offerer.OutboundAudio!, offerer.InboundAudio!, timeout.Token), "The call did not carry audio there and back.");
-        Require(offerer.Statistics.ReceivedPackets > 0 && answerer.Statistics.ReceivedPackets > 0, "The call statistics did not count received packets.");
+        Require(CarriesAudio(offerer.Audio.Outbound!, offerer.Audio.Inbound!, timeout.Token), "The call did not carry audio there and back.");
+        Require(offerer.Audio.Statistics.ReceivedPackets > 0 && answerer.Audio.Statistics.ReceivedPackets > 0, "The call statistics did not count received packets.");
 
         endpoint.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        Require(host.ActiveCalls == 0 && answerer.State == AudioCallState.Closed, "Disposing the endpoint did not end its call.");
-        Require(handled.Task.WaitAsync(timeout.Token).GetAwaiter().GetResult() == AudioCallEnd.HostStopped, "The ended call did not report HostStopped.");
+        Require(host.ActiveCalls == 0 && answerer.State == CallState.Closed, "Disposing the endpoint did not end its call.");
+        Require(handled.Task.WaitAsync(timeout.Token).GetAwaiter().GetResult() == CallEnd.HostStopped, "The ended call did not report HostStopped.");
     }
     finally
     {
@@ -1747,11 +1665,11 @@ static void SmokeWebRtcAudioCall()
 
     string json = System.Text.Json.JsonSerializer.Serialize(
         new WebRtcOfferResponse { Sdp = "v=0", PcId = "pc_1" },
-        WebRtcAudioCallJsonContext.Default.WebRtcOfferResponse);
+        WebRtcCallJsonContext.Default.WebRtcOfferResponse);
     Require(json.Contains("\"pc_id\":\"pc_1\"", StringComparison.Ordinal), "The endpoint JSON lost its pipecat names.");
     WebRtcCandidateRequest? candidates = System.Text.Json.JsonSerializer.Deserialize(
         """{"pc_id":"pc_1","candidates":[{"candidate":"candidate:1 1 udp 1 192.0.2.1 9 typ host","sdp_mid":"0","sdp_mline_index":0}]}""",
-        WebRtcAudioCallJsonContext.Default.WebRtcCandidateRequest);
+        WebRtcCallJsonContext.Default.WebRtcCandidateRequest);
     Require(candidates is { PcId: "pc_1" } && candidates.Candidates[0].SdpMLineIndex == 0, "The endpoint candidate JSON did not parse.");
 }
 
@@ -1791,10 +1709,10 @@ static void SmokeCarrierCall()
 
     // A call through the endpoint: a signed webhook mints a token, the signed upgrade spends it,
     // and the media socket (a loopback WebSocket pair) admits a carrier call into the host.
-    var admitted = new TaskCompletionSource<CarrierAudioCall>(TaskCreationOptions.RunContinuationsAsynchronously);
-    var host = new AudioCallHost(async (call, ct) =>
+    var admitted = new TaskCompletionSource<CarrierCall>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var host = new CallHost(async (call, ct) =>
     {
-        admitted.TrySetResult((CarrierAudioCall)call);
+        admitted.TrySetResult((CarrierCall)call);
         await call.WaitForEndAsync();
     });
     var endpoint = new CarrierCallEndpoint(host, new CarrierCallEndpointOptions { Carriers = [carrier] });
@@ -1839,8 +1757,8 @@ static void SmokeCarrierCall()
         using var twilio = new SmokeTwilioPeer(client);
         twilio.Send("""{"event":"connected","protocol":"Call","version":"1.0.0"}""");
         twilio.Send($$$"""{"event":"start","sequenceNumber":"1","start":{"accountSid":"{{{accountSid}}}","streamSid":"{{{SmokeTwilioPeer.StreamSid}}}","callSid":"{{{callSid}}}","tracks":["inbound"],"mediaFormat":{"encoding":"audio/x-mulaw","sampleRate":8000,"channels":1},"customParameters":{"hpd_from":"+14158675309","hpd_to":"+18005551212","hpd_direction":"inbound"}},"streamSid":"{{{SmokeTwilioPeer.StreamSid}}}"}""");
-        CarrierAudioCall call = admitted.Task.WaitAsync(timeout.Token).GetAwaiter().GetResult();
-        Require(call.Id == callSid && call.Info.From == "+14158675309" && call.Info.MediaFormat.SampleRate == 8000 && call.State == AudioCallState.Connected, "The admitted carrier call does not describe the stream's start.");
+        CarrierCall call = admitted.Task.WaitAsync(timeout.Token).GetAwaiter().GetResult();
+        Require(call.Id == callSid && call.Info.From == "+14158675309" && call.Info.MediaFormat.SampleRate == 8000 && call.State == CallState.Connected, "The admitted carrier call does not describe the stream's start.");
 
         // Inbound: five 20 ms mu-law messages of a 1 kHz tone arrive as 8 kHz frames.
         byte[] mulaw = new byte[160];
@@ -1857,12 +1775,12 @@ static void SmokeCarrierCall()
 
         for (int i = 0; i < 5; i++)
         {
-            AudioReadResult read = call.InboundAudio!.ReadAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+            AudioReadResult read = call.Audio.Inbound!.ReadAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
             Require(read.HasFrame && read.Frame.Format.SampleRate == 8000 && read.Frame.Format.ChannelCount == 1 && read.Frame.SamplesPerChannel == 160, "A Twilio media message did not arrive as a 20 ms 8 kHz frame.");
         }
 
         // DTMF from the caller. The reader subscribes on its first MoveNextAsync, before the digit.
-        IAsyncEnumerator<DtmfEvent> digits = call.ReadDtmfAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        IAsyncEnumerator<DtmfEvent> digits = call.Dtmf.ReadAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
         Task<bool> next = digits.MoveNextAsync().AsTask();
         twilio.Send($$$"""{"event":"dtmf","streamSid":"{{{SmokeTwilioPeer.StreamSid}}}","sequenceNumber":"7","dtmf":{"track":"inbound_track","digit":"5"}}""");
         Require(next.GetAwaiter().GetResult() && digits.Current.Digit == DtmfDigit.Five && digits.Current.Source == DtmfSource.Carrier, "The Twilio DTMF digit did not arrive as a carrier digit.");
@@ -1870,22 +1788,22 @@ static void SmokeCarrierCall()
 
         // Outbound: frames go out as 160-byte media messages, a flush completes on the mark echo,
         // and a clear reaches Twilio.
-        var frame = new AudioFrame { Data = new byte[320], Format = call.OutboundAudio!.PreferredFormat!.Value, SamplesPerChannel = 160 };
+        var frame = new AudioFrame { Data = new byte[320], Format = call.Audio.Outbound!.PreferredFormat!.Value, SamplesPerChannel = 160 };
         for (int i = 0; i < 5; i++)
         {
-            call.OutboundAudio.WriteAsync(frame, timeout.Token).AsTask().GetAwaiter().GetResult();
+            call.Audio.Outbound.WriteAsync(frame, timeout.Token).AsTask().GetAwaiter().GetResult();
         }
 
-        call.OutboundAudio.FlushAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+        call.Audio.Outbound.FlushAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
         Require(twilio.MediaMessages == 5 && twilio.PayloadBytes == 800 && twilio.MarksEchoed >= 1 && call.CarrierStatistics.MarksAcknowledged >= 1, "The outbound frames or the flush mark did not reach Twilio.");
-        call.ClearOutboundAudioAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+        call.Audio.ClearAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
         SmokeWaitUntil(() => twilio.Clears == 1, timeout.Token, "The clear did not reach Twilio.");
 
         // DTMF to the caller: Twilio's media stream has no digit message, so the digits go out as dual tones in
         // the outbound audio, which a detector reads back from the mu-law Twilio received.
-        Require(call.CanSendDtmf, "The carrier call cannot send DTMF tones.");
+        Require(call.Dtmf.CanSend, "The carrier call cannot send DTMF tones.");
         int mediaBeforeDigits = twilio.MediaMessages;
-        call.SendDtmfAsync("123", null, timeout.Token).AsTask().GetAwaiter().GetResult();
+        call.Dtmf.SendAsync("123", null, timeout.Token).AsTask().GetAwaiter().GetResult();
         SmokeWaitUntil(() => twilio.MediaMessages >= mediaBeforeDigits + 22, timeout.Token, "The DTMF tones did not reach Twilio.");
         short[] toneAudio = twilio.ReceivedAudio()[(mediaBeforeDigits * 160)..];
         List<DtmfEvent> toneDigits = SmokeDetectDtmf(toneAudio, 8000);
@@ -1897,7 +1815,7 @@ static void SmokeCarrierCall()
         twilio.Send($$$"""{"event":"stop","sequenceNumber":"8","streamSid":"{{{SmokeTwilioPeer.StreamSid}}}","stop":{"accountSid":"{{{accountSid}}}","callSid":"{{{callSid}}}"}}""");
         call.WaitForEndAsync().WaitAsync(timeout.Token).GetAwaiter().GetResult();
         media.WaitAsync(timeout.Token).GetAwaiter().GetResult();
-        Require(call.End == AudioCallEnd.RemoteHungUp && host.ActiveCalls == 0 && api.Requests.Count == 0, "Twilio's stop did not end the call as a remote hang-up without REST.");
+        Require(call.End == CallEnd.RemoteHungUp && host.ActiveCalls == 0 && api.Requests.Count == 0, "Twilio's stop did not end the call as a remote hang-up without REST.");
     }
     finally
     {
@@ -1963,9 +1881,9 @@ static void SmokeBridge()
         double toPhoneGain = 20 * Math.Log10(SmokeRms(phone.Sent.Samples().AsSpan(800, 4800)) / sentRms);
         Require(Math.Abs(toBrowserGain) <= 1 && Math.Abs(toPhoneGain) <= 1, $"The bridge changed the level by {toBrowserGain:F2} dB to the browser and {toPhoneGain:F2} dB to the phone.");
 
-        phone.HangUpAsync(AudioCallEnd.RemoteHungUp).AsTask().GetAwaiter().GetResult();
+        phone.HangUpAsync(CallEnd.RemoteHungUp).AsTask().GetAwaiter().GetResult();
         bridge.Completion.WaitAsync(timeout.Token).GetAwaiter().GetResult();
-        Require(ReferenceEquals(bridge.EndedBy, phone) && browser.End == AudioCallEnd.HungUp, "The phone hanging up did not hang up the browser leg.");
+        Require(ReferenceEquals(bridge.EndedBy, phone) && browser.End == CallEnd.HungUp, "The phone hanging up did not hang up the browser leg.");
     }
     finally
     {
@@ -2003,96 +1921,47 @@ static void SmokeWaitUntil(Func<bool> condition, CancellationToken cancellationT
     }
 }
 
-static WebRtcDescriptionOptions CreateSmokeAudioDescriptionOptions()
+static WebRtcPeerConnectionOptions SmokeDescriptionPeerOptions() => SmokePeerConnectionOptions() with
 {
-    return new WebRtcDescriptionOptions
+    Codecs = new RtpCodecCapabilities
     {
-        Audio = new SdpAudioOfferOptions
-        {
-            PayloadTypes = new byte[] { 111, 0 },
-            RtpMaps = new[]
+        Audio =
+        [
+            new RtpCodecCapability
             {
-                new SdpRtpMap
-                {
-                    PayloadType = 111,
-                    EncodingName = "opus",
-                    ClockRate = 48000,
-                    ChannelCount = 2
-                },
-                new SdpRtpMap
-                {
-                    PayloadType = 0,
-                    EncodingName = "PCMU",
-                    ClockRate = 8000
-                }
+                Kind = RtpMediaKind.Audio,
+                MimeType = "audio/opus",
+                ClockRate = 48000,
+                Channels = 2,
+                PayloadType = 111,
+                SdpFmtpLine = "minptime=10;useinbandfec=1",
+                RtcpFeedback = [new RtpRtcpFeedback("transport-cc")]
             },
-            Fmtps = new[]
-            {
-                new SdpFmtp
-                {
-                    PayloadType = 111,
-                    Parameters = "minptime=10;useinbandfec=1"
-                }
-            },
-            RtcpFeedback = new[]
-            {
-                new SdpRtcpFeedback
-                {
-                    PayloadType = 111,
-                    Type = "transport-cc"
-                }
-            },
-            ExtMaps = new[]
-            {
-                new SdpExtMap
-                {
-                    Id = 1,
-                    Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level"
-                }
-            }
-        },
-        LocalIceCredentials = new IceCredentials
-        {
-            UsernameFragment = "localUfrag",
-            Password = "localPassword"
-        },
-        LocalCertificate = CreateSmokeCertificate(),
-        Setup = WebRtcDtlsSetup.Active,
-        LocalCandidates = new[]
-        {
-            new IceCandidate
-            {
-                Foundation = "1",
-                ComponentId = 1,
-                Transport = "UDP",
-                Priority = 2122260223,
-                EndPoint = new IPEndPoint(IPAddress.Parse("192.0.2.10"), 54400),
-                CandidateType = IceCandidateType.Host,
-                ExtensionAttributes = new[]
-                {
-                    new IceCandidateAttribute
-                    {
-                        Name = "generation",
-                        Value = "0"
-                    }
-                }
-            }
-        },
-        EndOfCandidates = true
-    };
-}
+            new RtpCodecCapability { Kind = RtpMediaKind.Audio, MimeType = "audio/PCMU", ClockRate = 8000, PayloadType = 0 }
+        ]
+    }
+};
 
-static LocalCertificate CreateSmokeCertificate()
+/// <summary>The answer a peer connection writes to a remote offer: what a local peer would send back.</summary>
+static WebRtcSessionDescription SmokeAnswerTo(string offerSdp)
 {
-    using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-    var request = new CertificateRequest(
-        "CN=HPD Media AOT Smoke",
-        key,
-        HashAlgorithmName.SHA256);
-    X509Certificate2 certificate = request.CreateSelfSigned(
-        DateTimeOffset.UtcNow.AddMinutes(-1),
-        DateTimeOffset.UtcNow.AddDays(1));
-    return new LocalCertificate { Certificate = certificate };
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    WebRtcPeerConnection answering = WebRtcPeerConnection.Create(SmokeDescriptionPeerOptions());
+    try
+    {
+        WebRtcRemoteOfferResult remote = answering.SetRemoteOfferAsync(offerSdp, timeout.Token).GetAwaiter().GetResult();
+        Require(remote.Status == WebRtcSessionStatus.Success, "The remote offer was refused.");
+        foreach (WebRtcTransceiver added in remote.Added)
+        {
+            added.Direction = SdpMediaDirection.SendRecv;
+        }
+
+        return answering.CreateAnswerAsync(timeout.Token).GetAwaiter().GetResult();
+    }
+    finally
+    {
+        answering.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
 }
 
 static void WriteRtpPacket(Span<byte> packet, ushort sequenceNumber, uint ssrc)
@@ -2239,25 +2108,6 @@ internal sealed class SmokeFrameSink : IAudioFrameViewSink
     {
         FrameCount++;
         return frame.Format.SampleFormat == AudioSampleFormat.Pcm16 && frame.Data.Length > 0;
-    }
-}
-
-internal sealed class SmokeProtectedPacketSink : IProtectedRtpPacketSink
-{
-    private readonly byte[] lastPacket = new byte[64];
-
-    public int PacketCount { get; private set; }
-
-    public ReadOnlySpan<byte> LastPacket => lastPacket.AsSpan(0, LastPacketLength);
-
-    public int LastPacketLength { get; private set; }
-
-    public bool TryWrite(ReadOnlySpan<byte> packet)
-    {
-        PacketCount++;
-        LastPacketLength = packet.Length;
-        packet.CopyTo(lastPacket);
-        return true;
     }
 }
 
@@ -2524,12 +2374,12 @@ internal sealed class SmokeTwilioApi : HttpMessageHandler
 }
 
 /// <summary>A call leg the smoke drives: audio written into its inbound side, and what it sends recorded.</summary>
-internal sealed class SmokeBridgeLeg : AudioCall
+internal sealed class SmokeBridgeLeg : Call
 {
     private readonly AudioFormat format;
 
     public SmokeBridgeLeg(string id, AudioFormat format)
-        : base(id, AudioCallDirection.Inbound, new AudioCallIdentity("smoke"), new SmokeBridgeLegOptions { InboundFrameCapacity = 200 })
+        : base(id, CallDirection.Inbound, new CallIdentity("smoke"), new SmokeBridgeLegOptions { Audio = new CallAudioOptions { InboundFrameCapacity = 200 } })
     {
         this.format = format;
         Sent = new SmokeRecordingSink(format);
@@ -2538,7 +2388,9 @@ internal sealed class SmokeBridgeLeg : AudioCall
 
     public SmokeRecordingSink Sent { get; }
 
-    public override AudioCallStatistics Statistics => default;
+    public override CallStatistics Statistics => default;
+
+    protected override AudioStatistics ReadAudioStatistics() => default;
 
     public void Connect()
     {
@@ -2552,7 +2404,7 @@ internal sealed class SmokeBridgeLeg : AudioCall
 
     protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
 
-    private sealed record SmokeBridgeLegOptions : AudioCallOptions;
+    private sealed record SmokeBridgeLegOptions : CallOptions;
 }
 
 /// <summary>A clearable sink that copies every frame it is given.</summary>
@@ -2622,6 +2474,6 @@ internal sealed class SmokeRecordingSink(AudioFormat format) : IClearableAudioSi
 
 internal sealed class SmokeSrtpProvider : IWebRtcPacketProtectorFactoryProvider
 {
-    public IPacketProtectorFactory Create(SrtpProtectionMaterial material) =>
+    public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize) =>
         new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
 }

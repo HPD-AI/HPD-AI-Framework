@@ -2,6 +2,7 @@
 
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 
@@ -9,8 +10,6 @@ namespace HPD.Media.WebRTC.Tests.AotSmoke;
 
 public sealed class WebRtcSessionStateTests
 {
-    private static readonly LocalCertificate Certificate = CreateCertificate();
-
     [Fact]
     public void AnswererFlow_CompletesGenerationWithRemoteNegotiationId()
     {
@@ -323,28 +322,11 @@ public sealed class WebRtcSessionStateTests
 
     private static WebRtcSessionDescription LocalOffer(
         string usernameFragment = "localUfrag1",
-        string password = "localPassword1")
-    {
-        Assert.True(WebRtcSessionDescriptionBuilder.TryCreateOffer(
-            CreateOptions(usernameFragment, password),
-            new SdpWriter(),
-            out WebRtcSessionDescription offer,
-            out SdpStatus status));
-        Assert.Equal(SdpStatus.Success, status);
-        return offer;
-    }
+        string password = "localPassword1") =>
+        DescriptionKit.LocalOffer(usernameFragment, password);
 
-    private static WebRtcSessionDescription LocalAnswer(in WebRtcParsedSessionDescription remoteOffer)
-    {
-        Assert.True(WebRtcSessionDescriptionBuilder.TryCreateAnswer(
-            remoteOffer,
-            CreateOptions("localUfrag1", "localPassword1"),
-            new SdpWriter(),
-            out WebRtcSessionDescription answer,
-            out SdpStatus status));
-        Assert.Equal(SdpStatus.Success, status);
-        return answer;
-    }
+    private static WebRtcSessionDescription LocalAnswer(in WebRtcParsedSessionDescription remoteOffer) =>
+        DescriptionKit.LocalAnswerTo(remoteOffer.Description, "localUfrag1", "localPassword1");
 
     private static string AudioSdp(string usernameFragment, string password, string setup)
     {
@@ -367,37 +349,5 @@ a=rtpmap:0 PCMU/8000
 a=setup:{setup}
 
 """.ReplaceLineEndings("\r\n");
-    }
-
-    private static WebRtcDescriptionOptions CreateOptions(string usernameFragment, string password)
-    {
-        return new WebRtcDescriptionOptions
-        {
-            LocalIceCredentials = new IceCredentials
-            {
-                UsernameFragment = usernameFragment,
-                Password = password
-            },
-            LocalCertificate = Certificate,
-            Audio = new SdpAudioOfferOptions
-            {
-                PayloadTypes = new byte[] { 111, 0 },
-                RtpMaps = new[]
-                {
-                    new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
-                    new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
-                }
-            }
-        };
-    }
-
-    private static LocalCertificate CreateCertificate()
-    {
-        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var request = new CertificateRequest("CN=HPD WebRTC Session Test", key, HashAlgorithmName.SHA256);
-        return new LocalCertificate
-        {
-            Certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1))
-        };
     }
 }

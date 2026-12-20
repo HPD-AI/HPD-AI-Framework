@@ -3,7 +3,7 @@ using HPD.Agent.Providers;
 using HPD.Agent.Voice.Pipeline;
 using HPD.Agent.Voice.Pipeline.Outbound;
 using HPD.Agent.Voice.Pipeline.Realtime;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using Microsoft.Extensions.AI;
 using static HPD.Agent.Voice.Tests.VoiceTestRuntime;
 
@@ -374,7 +374,7 @@ public class OutboundSpeechTests
             await using var speech = new OutboundSpeech(
                 call.Id, events, new VoiceOutputSettings(),
                 TextToSpeechSynthesizer.Create(client, null, call.Id),
-                player, () => call.Playback.Played);
+                player, () => call.Audio.Playback.Played);
 
             // Paused between messages: the next one is queued, and its playback waits.
             await Outputs.SayAsync(speech, "first", "Hi.");
@@ -400,7 +400,7 @@ public class OutboundSpeechTests
         }
         finally
         {
-            await call.HangUpAsync(AudioCallEnd.HungUp, CancellationToken.None);
+            await call.HangUpAsync(CallEnd.HungUp, CancellationToken.None);
         }
 
         static async IAsyncEnumerable<HPD.Audio.Primitives.AudioFrame> Frames()
@@ -626,7 +626,7 @@ public class OutboundSpeechTests
             await using var speech = new OutboundSpeech(
                 call.Id, events, new VoiceOutputSettings(),
                 TextToSpeechSynthesizer.Create(client, null, call.Id),
-                new CallAudioPlayer(call), () => call.Playback.Played);
+                new CallAudioPlayer(call), () => call.Audio.Playback.Played);
 
             await Outputs.SayAsync(speech, "short", "Hello caller, this is a short test.");
             await WaitForAsync(events, "short", "Completed");
@@ -653,7 +653,7 @@ public class OutboundSpeechTests
         }
         finally
         {
-            await call.HangUpAsync(AudioCallEnd.HungUp, CancellationToken.None);
+            await call.HangUpAsync(CallEnd.HungUp, CancellationToken.None);
         }
     }
 

@@ -2,8 +2,10 @@
 
 using System.Net;
 using System.Text;
+using HPD.Media.RtpTransport;
 using HPD.Media.Dtls.BouncyCastle;
 using HPD.Media.Sctp;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.WebRTC;
 
@@ -25,7 +27,7 @@ internal static class SctpSmoke
         WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options());
         try
         {
-            offerer.AddTransceiver();
+            offerer.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio });
             var reliable = new DataChannelOptions { Id = 100, Label = "_reliable" };
             var lossy = new DataChannelOptions { Id = 101, Label = "_lossy", Ordered = false, MaxRetransmits = 0 };
             Task<DataChannel>[] opening =
@@ -91,10 +93,10 @@ internal static class SctpSmoke
     {
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Srtp = new SmokeSrtpProvider(),
-        Audio = new SdpAudioOfferOptions
+        FormatRules = AudioSdpFormatRules.Default,
+        Codecs = new RtpCodecCapabilities
         {
-            PayloadTypes = new byte[] { 0 },
-            RtpMaps = new[] { new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
+            Audio = [new RtpCodecCapability { Kind = RtpMediaKind.Audio, MimeType = "audio/PCMU", ClockRate = 8000, PayloadType = 0 }]
         },
         BindAddress = IPAddress.Loopback,
         EnableDataChannelSection = true

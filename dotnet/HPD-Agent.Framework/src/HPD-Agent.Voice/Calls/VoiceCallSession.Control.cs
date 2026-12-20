@@ -3,8 +3,8 @@ using HPD.Agent.Voice.Pipeline;
 using HPD.Agent.Voice.Pipeline.Realtime;
 using HPD.Agent.Voice.Pipeline.Recording;
 using HPD.Audio.Bridging;
-using HPD.Audio.Calls;
-using HPD.Audio.Sip;
+using HPD.Calls;
+using HPD.Calls.Sip;
 using Microsoft.Extensions.Logging;
 
 namespace HPD.Agent.Voice;
@@ -15,9 +15,9 @@ namespace HPD.Agent.Voice;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Transfer.</b> A blind SIP transfer (REFER) through <see cref="SipAudioCall.TransferAsync(string, SipTransferOptions?, CancellationToken)"/>.
+/// <b>Transfer.</b> A blind SIP transfer (REFER) through <see cref="SipCall.TransferAsync(string, SipTransferOptions?, CancellationToken)"/>.
 /// Other call kinds cannot: WebRTC has no transfer, and the carrier routes have none in RealtimeMedia. On success the SIP
-/// call ends with <see cref="AudioCallEnd.Transferred"/>, and the session ends the call as for any hang-up (heard text
+/// call ends with <see cref="CallEnd.Transferred"/>, and the session ends the call as for any hang-up (heard text
 /// kept, channel closed, <see cref="CallTransferredEvent"/> then <see cref="CallEndedEvent"/>, ended hooks).
 /// </para>
 /// <para>
@@ -42,16 +42,16 @@ internal sealed partial class VoiceCallSession
 
     private static readonly TimeSpan OutcomeWait = TimeSpan.FromSeconds(5);
 
-    public bool CanTransfer => _call is SipAudioCall && _call.State == AudioCallState.Connected;
+    public bool CanTransfer => _call is SipCall && _call.State == CallState.Connected;
 
     public bool CanBridge =>
-        _call.State == AudioCallState.Connected && _call.CanReceiveAudio && _call.CanSendAudio && _feature.CanDial;
+        _call.State == CallState.Connected && _call.Audio.CanReceive && _call.Audio.CanSend && _feature.CanDial;
 
     public bool IsBridged => Volatile.Read(ref _bridge) is not null;
 
     public async ValueTask TransferAsync(string target, CancellationToken cancellationToken)
     {
-        if (_call is not SipAudioCall sip)
+        if (_call is not SipCall sip)
             throw new NotSupportedException(
                 $"Calls on route '{_call.Route}' cannot be transferred: only SIP calls can (a blind SIP transfer). Check " +
                 "ICallControl.CanTransfer first, or bridge the caller to the target with BridgeAsync.");
@@ -63,7 +63,7 @@ internal sealed partial class VoiceCallSession
         {
             outcome = await sip.TransferAsync(target, options: null, cancellationToken).ConfigureAwait(false);
         }
-        catch (AudioCallException exception)
+        catch (CallException exception)
         {
             Volatile.Write(ref _transferTarget, null);
             throw new CallTransferException(target, "NotConnected", null, $"The call could not be transferred: {exception.Message}", exception);
@@ -92,12 +92,12 @@ internal sealed partial class VoiceCallSession
             throw new NotSupportedException(
                 "The runtime cannot place calls, so it cannot bridge: add a SIP route with AddSipCalls, set " +
                 "VoiceOptions.Dialer, or host the calls in ASP.NET with AddVoiceCalls and a route that dials.");
-        if (!_call.CanReceiveAudio || !_call.CanSendAudio)
+        if (!_call.Audio.CanReceive || !_call.Audio.CanSend)
             throw new NotSupportedException($"Call {_call.Id} does not carry audio both ways, so it cannot be bridged.");
         if (Interlocked.CompareExchange(ref _bridging, 1, 0) != 0)
             throw new InvalidOperationException($"Call {_call.Id} is bridged already.");
 
-        AudioCall? other = null;
+        Call? other = null;
         AudioBridge bridge;
         try
         {
@@ -107,11 +107,11 @@ internal sealed partial class VoiceCallSession
                 other = await _feature.DialBridgeLegAsync(to, cancellationToken).ConfigureAwait(false);
                 await other.WaitForConnectedAsync(cancellationToken).ConfigureAwait(false);
             }
-            catch (AudioCallException exception)
+            catch (CallException exception)
             {
                 throw new CallBridgeException(to, $"{to} could not be reached: {exception.Message}", exception);
             }
-            if (_call.State != AudioCallState.Connected)
+            if (_call.State != CallState.Connected)
                 throw new CallBridgeException(to, "The caller hung up before the bridge started.");
             bridge = AudioBridge.Start(_call, other, new AudioBridgeOptions { HangUpTogether = false });
         }
@@ -168,9 +168,9 @@ internal sealed partial class VoiceCallSession
             _logger.LogWarning(exception, "Call {CallId}: the bridge to {To} failed.", _call.Id, active.To);
         }
 
-        var otherLeft = ReferenceEquals(active.Bridge.EndedBy, active.Other) && _call.State == AudioCallState.Connected;
+        var otherLeft = ReferenceEquals(active.Bridge.EndedBy, active.Other) && _call.State == CallState.Connected;
         var endedBy = otherLeft ? "bridged-party"
-            : ReferenceEquals(active.Bridge.EndedBy, _call) && _call.End is AudioCallEnd.RemoteHungUp ? "caller"
+            : ReferenceEquals(active.Bridge.EndedBy, _call) && _call.End is CallEnd.RemoteHungUp ? "caller"
             : "call-ended";
         if (!otherLeft)
             await HangUpQuietlyAsync(active.Other).ConfigureAwait(false);
@@ -209,7 +209,7 @@ internal sealed partial class VoiceCallSession
         CallRecorder? recorder,
         AgentChannel? channel)
     {
-        if (Volatile.Read(ref _transferTarget) is { } target && _call.End == AudioCallEnd.Transferred)
+        if (Volatile.Read(ref _transferTarget) is { } target && _call.End == CallEnd.Transferred)
             await PublishQuietlyAsync(events, new CallTransferredEvent(_call.Id, target)).ConfigureAwait(false);
         if (replies is not null)
             await replies.DrainAsync(OutcomeWait).ConfigureAwait(false);
@@ -270,11 +270,11 @@ internal sealed partial class VoiceCallSession
         }
     }
 
-    private async Task HangUpQuietlyAsync(AudioCall call)
+    private async Task HangUpQuietlyAsync(Call call)
     {
         try
         {
-            await call.HangUpAsync(AudioCallEnd.HungUp, CancellationToken.None).ConfigureAwait(false);
+            await call.HangUpAsync(CallEnd.HungUp, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -288,11 +288,11 @@ internal sealed partial class VoiceCallSession
             await context.PublishAsync(thread, evt, cancellationToken).ConfigureAwait(false);
     }
 
-    private sealed class ActiveBridge(AudioBridge bridge, AudioCall other, string to, long startedAt)
+    private sealed class ActiveBridge(AudioBridge bridge, Call other, string to, long startedAt)
     {
         public AudioBridge Bridge { get; } = bridge;
 
-        public AudioCall Other { get; } = other;
+        public Call Other { get; } = other;
 
         public string To { get; } = to;
 

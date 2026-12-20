@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Calls.WebRTC</RootNamespace>
+    <AssemblyName>HPD.Calls.WebRTC</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Calls.WebRTC</PackageId>
+    <Description>WebRTC audio calls for HPD realtime media: WebRtcCall, DTLS-SRTP keying, and the HTTP signaling front end.</Description>
+    <PackageTags>hpd;audio;webrtc;rtp;srtp;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Calls\HPD-Calls.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Primitives\HPD-Audio.Primitives.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Rtp\HPD-Audio.Rtp.csproj" />
+    <ProjectReference Include="..\HPD-Calls.Rtp\HPD-Calls.Rtp.csproj" />
+    <ProjectReference Include="..\HPD-Media.RtpTransport\HPD-Media.RtpTransport.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp.Audio\HPD-Media.Rtp.Audio.csproj" />
+    <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />
+    <ProjectReference Include="..\HPD-Media.WebRTC\HPD-Media.WebRTC.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+  </ItemGroup>
+
+</Project>

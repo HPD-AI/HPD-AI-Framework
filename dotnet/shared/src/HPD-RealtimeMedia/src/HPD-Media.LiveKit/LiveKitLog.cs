@@ -136,7 +136,7 @@ internal static partial class LiveKitLog
     public static partial void MediaSectionsRequired(ILogger logger, uint audios, uint videos);
 
     [LoggerMessage(EventId = 5445, EventName = "LiveKitVideoSectionsIgnored", Level = LogLevel.Warning,
-        Message = "LiveKit: the server asks for {Videos} video receive sections; this audio client adds none (it never subscribes to video).")]
+        Message = "LiveKit: the server asks for {Videos} video receive sections; video subscription is not enabled, so none are added.")]
     public static partial void VideoSectionsIgnored(ILogger logger, uint videos);
 
     [LoggerMessage(EventId = 5446, EventName = "LiveKitRemoteOfferAnswered", Level = LogLevel.Debug,

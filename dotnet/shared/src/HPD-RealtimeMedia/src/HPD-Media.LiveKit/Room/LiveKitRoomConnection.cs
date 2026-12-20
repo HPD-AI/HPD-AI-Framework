@@ -24,12 +24,12 @@ namespace HPD.Media.LiveKit;
 /// <b>Audio in.</b> The connection subscribes to the audio tracks of participants <see cref="LiveKitRoomOptions.SubscribeAudio"/>
 /// selects (never to end-to-end encrypted tracks, which are reported as <see cref="LiveKitTrackRefusedEvent"/>). When the
 /// server needs receive m-lines it asks for them and the connection adds and offers them; each answer says which track
-/// arrives on which m-line, reported as <see cref="LiveKitRemoteAudioTrackSubscribedEvent"/> with the m-line's
-/// <see cref="WebRtcMediaStream"/>.
+/// arrives on which m-line, reported as <see cref="LiveKitRemoteTrackSubscribedEvent"/> with the m-line's
+/// <see cref="WebRtcTransceiver.Receiver"/>.
 /// </para>
 /// <para>
 /// <b>Audio out.</b> <see cref="PublishAudioTrackAsync"/> adds a send-only m-line and returns once the server published the
-/// track; an RTP session sends on its <see cref="LiveKitLocalAudioTrack.Stream"/>.
+/// track; an audio pipeline sends on its <see cref="LiveKitLocalTrack.Sender"/>.
 /// </para>
 /// <para>
 /// <b>Reconnection.</b> A lost signal connection, media disconnected longer than <see cref="LiveKitRoomOptions.ResumeAfter"/>,
@@ -80,10 +80,10 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
     public IReadOnlyList<LiveKitParticipantInfo> Participants => engine.Participants;
 
     /// <summary>Gets this side's audio tracks: published ones and ones waiting for the server.</summary>
-    public IReadOnlyList<LiveKitLocalAudioTrack> PublishedTracks => engine.PublishedTracks;
+    public IReadOnlyList<LiveKitLocalTrack> PublishedTracks => engine.PublishedTracks;
 
     /// <summary>Gets the remote audio tracks arriving now, with their streams.</summary>
-    public IReadOnlyList<LiveKitRemoteAudioTrack> RemoteAudioTracks => engine.RemoteAudioTracks;
+    public IReadOnlyList<LiveKitRemoteTrack> RemoteTracks => engine.RemoteTracks;
 
     /// <summary>Gets the state of the current peer connection (a full rejoin replaces it).</summary>
     public WebRtcPeerConnectionState MediaState => engine.MediaState;
@@ -234,25 +234,25 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
     /// Publishes an audio track: sends <c>AddTrackRequest</c> (RED off, encryption none, <c>TF_NO_DTX</c> and
     /// <c>TF_STEREO</c> as the options say), adds a send-only transceiver whose <c>a=msid</c> track id is the cid, and
     /// re-offers. Returns once the server published the track and its m-line is negotiated (an answer covering it was
-    /// applied), so an RTP session can start on <see cref="LiveKitLocalAudioTrack.Stream"/> at once.
+    /// applied), so an audio pipeline can start on <see cref="LiveKitLocalTrack.Sender"/> at once.
     /// </summary>
     /// <exception cref="ArgumentException">An option is invalid, or the cid is in use.</exception>
     /// <exception cref="LiveKitRequestException">The server refused the track.</exception>
     /// <exception cref="TimeoutException">The track was not published and negotiated within <see cref="LiveKitRoomOptions.PublishTimeout"/>.</exception>
     /// <remarks>While the session is being recovered the request waits until it is recovered.</remarks>
     /// <exception cref="ObjectDisposedException">The membership ended.</exception>
-    public Task<LiveKitLocalAudioTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken = default) =>
+    public Task<LiveKitLocalTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken = default) =>
         engine.PublishAsync(options, cancellationToken);
 
     /// <summary>Unpublishes a track: its transceiver stops and the next offer rejects its m-line. Unpublishing twice does nothing.</summary>
     /// <exception cref="ObjectDisposedException">The membership ended.</exception>
-    public Task UnpublishTrackAsync(LiveKitLocalAudioTrack track, CancellationToken cancellationToken = default) =>
+    public Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken = default) =>
         engine.UnpublishAsync(track, cancellationToken);
 
     /// <summary>Mutes or unmutes a published track for every subscriber.</summary>
     /// <exception cref="InvalidOperationException">The track is not published.</exception>
     /// <exception cref="ObjectDisposedException">The membership ended.</exception>
-    public Task SetTrackMutedAsync(LiveKitLocalAudioTrack track, bool muted, CancellationToken cancellationToken = default) =>
+    public Task SetTrackMutedAsync(LiveKitLocalTrack track, bool muted, CancellationToken cancellationToken = default) =>
         engine.SetMutedAsync(track, muted, cancellationToken);
 
     /// <summary>

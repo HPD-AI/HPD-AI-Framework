@@ -1,0 +1,268 @@
+#nullable enable
+
+namespace HPD.Media.RtpTransport.Tests;
+
+/// <summary>
+/// W3C WebRTC <c>addTransceiver</c> sendEncodings validation and <c>setParameters</c> (design section 3.2), and the V-S1
+/// refusals of design section 13.
+/// </summary>
+public sealed class EncodingParametersTests
+{
+    private static RtpTransport NewTransport() => RtpTransport.Create(new RtpTransportOptions
+    {
+        Path = new FakePath(),
+        ReadPath = false,
+        Keying = RtpKeying.None,
+        TimeProvider = new ManualTimeProvider(DateTimeOffset.UnixEpoch)
+    });
+
+    private static RtpSender AddAudio(RtpTransport transport, params RtpEncodingParameters[] encodings) =>
+        transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Encodings = encodings });
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a b")]
+    [InlineData("a.b")]
+    [InlineData("a;b")]
+    [InlineData("ä")]
+    public async Task Rid_NotMatchingTheRfc8851Grammar_IsRejected(string rid)
+    {
+        await using RtpTransport transport = NewTransport();
+
+        Assert.Throws<ArgumentException>(() => AddAudio(transport, new RtpEncodingParameters { Rid = rid }));
+    }
+
+    [Theory]
+    [InlineData("q")]
+    [InlineData("hi-res_1")]
+    [InlineData("A")]
+    public void Rid_Grammar_AcceptsAlphaNumericDashAndUnderscore(string rid) => Assert.True(RtpEncodingValidation.IsValidRid(rid));
+
+    [Fact]
+    public async Task SomeButNotAllEncodingsWithARid_IsRejected()
+    {
+        await using RtpTransport transport = NewTransport();
+
+        Assert.Throws<ArgumentException>(() => AddAudio(transport, new RtpEncodingParameters { Rid = "a" }, new RtpEncodingParameters()));
+    }
+
+    [Fact]
+    public async Task RepeatedRids_AreRejected()
+    {
+        await using RtpTransport transport = NewTransport();
+
+        Assert.Throws<ArgumentException>(() => AddAudio(transport, new RtpEncodingParameters { Rid = "a" }, new RtpEncodingParameters { Rid = "a" }));
+    }
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(0.0)]
+    [InlineData(-1.0)]
+    [InlineData(double.NaN)]
+    public async Task ScaleResolutionDownBy_BelowOne_IsOutOfRange(double scale)
+    {
+        await using RtpTransport transport = NewTransport();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => AddAudio(transport, new RtpEncodingParameters { ScaleResolutionDownBy = scale }));
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(-5.0)]
+    public async Task MaxFramerate_ZeroOrLess_IsOutOfRange(double rate)
+    {
+        await using RtpTransport transport = NewTransport();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => AddAudio(transport, new RtpEncodingParameters { MaxFramerate = rate }));
+    }
+
+    [Fact]
+    public async Task AudioSender_StripsTheVideoOnlyMembers()
+    {
+        await using RtpTransport transport = NewTransport();
+
+        RtpSender sender = AddAudio(transport, new RtpEncodingParameters { ScaleResolutionDownBy = 2.0, MaxFramerate = 30.0, MaxBitrate = 32000 });
+        RtpEncodingParameters encoding = Assert.Single(sender.GetParameters().Encodings);
+
+        Assert.Null(encoding.ScaleResolutionDownBy);
+        Assert.Null(encoding.MaxFramerate);
+        Assert.Equal(32000, encoding.MaxBitrate);
+        Assert.True(encoding.Active);
+    }
+
+    [Fact]
+    public async Task ALoneEncoding_LosesItsRid()
+    {
+        await using RtpTransport transport = NewTransport();
+
+        RtpSender sender = AddAudio(transport, new RtpEncodingParameters { Rid = "only" });
+
+        Assert.Null(sender.GetParameters().Encodings[0].Rid);
+    }
+
+    [Fact]
+    public async Task NoEncodings_GiveOneDefaultEncoding()
+    {
+        await using RtpTransport transport = NewTransport();
+
+        RtpEncodingParameters encoding = Assert.Single(transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio }).GetParameters().Encodings);
+
+        Assert.True(encoding.Active);
+        Assert.Null(encoding.Rid);
+    }
+
+    [Fact]
+    public async Task Refusal_Video_SenderAndReceiver_NotSupported()
+    {
+        await using RtpTransport transport = NewTransport();
+
+        NotSupportedException sender = Assert.Throws<NotSupportedException>(() => transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video }));
+        NotSupportedException receiver = Assert.Throws<NotSupportedException>(() => transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video }));
+
+        Assert.Equal("video media is not supported", sender.Message);
+        Assert.Equal("video media is not supported", receiver.Message);
+        Assert.Empty(transport.Senders);
+        Assert.Empty(transport.Receivers);
+    }
+
+    [Fact]
+    public async Task Refusal_MoreThanOneEncoding_IsSimulcast()
+    {
+        await using RtpTransport transport = NewTransport();
+
+        NotSupportedException error = Assert.Throws<NotSupportedException>(() =>
+            AddAudio(transport, new RtpEncodingParameters { Rid = "q" }, new RtpEncodingParameters { Rid = "h" }));
+
+        Assert.Equal("simulcast is not supported", error.Message);
+    }
+
+    [Fact]
+    public async Task Refusal_ScalabilityMode_IsNotSupported_OnAnyEncoding()
+    {
+        await using RtpTransport transport = NewTransport();
+
+        NotSupportedException error = Assert.Throws<NotSupportedException>(() => AddAudio(transport, new RtpEncodingParameters { ScalabilityMode = "L1T2" }));
+
+        Assert.Equal("scalability modes are not supported", error.Message);
+    }
+
+    [Fact]
+    public async Task SetParameters_ChangesActiveAndMaxBitrate_WithinTheNegotiatedEnvelope()
+    {
+        await using RtpTransport transport = NewTransport();
+        RtpSender sender = AddAudio(transport);
+
+        RtpSendParameters parameters = sender.GetParameters();
+        sender.SetParameters(parameters with { Encodings = [parameters.Encodings[0] with { Active = false, MaxBitrate = 24000 }] });
+
+        RtpEncodingParameters encoding = sender.GetParameters().Encodings[0];
+        Assert.False(encoding.Active);
+        Assert.Equal(24000, encoding.MaxBitrate);
+    }
+
+    [Fact]
+    public async Task SetParameters_WithAStaleTransactionId_Throws_AndTheTransactionIsSingleUse()
+    {
+        await using RtpTransport transport = NewTransport();
+        RtpSender sender = AddAudio(transport);
+
+        RtpSendParameters first = sender.GetParameters();
+        RtpSendParameters second = sender.GetParameters();
+
+        Assert.Throws<InvalidOperationException>(() => sender.SetParameters(first));
+        sender.SetParameters(second);
+        Assert.Throws<InvalidOperationException>(() => sender.SetParameters(second));
+    }
+
+    [Fact]
+    public async Task SetParameters_WithAChangedNumberOfEncodings_Throws()
+    {
+        await using RtpTransport transport = NewTransport();
+        RtpSender sender = AddAudio(transport);
+
+        RtpSendParameters parameters = sender.GetParameters();
+
+        Assert.Throws<InvalidOperationException>(() => sender.SetParameters(parameters with { Encodings = [] }));
+    }
+
+    [Fact]
+    public async Task SetParameters_WithMoreThanOneEncoding_IsRefusedAsSimulcast()
+    {
+        await using RtpTransport transport = NewTransport();
+        RtpSender sender = AddAudio(transport);
+
+        RtpSendParameters parameters = sender.GetParameters();
+        NotSupportedException error = Assert.Throws<NotSupportedException>(() =>
+            sender.SetParameters(parameters with { Encodings = [parameters.Encodings[0], parameters.Encodings[0]] }));
+
+        Assert.Equal("simulcast is not supported", error.Message);
+    }
+
+    [Fact]
+    public async Task SetParameters_WithAChangedRid_Throws_AsAReorderingOrRename()
+    {
+        await using RtpTransport transport = NewTransport();
+        RtpSender sender = AddAudio(transport);
+
+        RtpSendParameters parameters = sender.GetParameters();
+
+        Assert.Throws<InvalidOperationException>(() => sender.SetParameters(parameters with { Encodings = [parameters.Encodings[0] with { Rid = "x" }] }));
+    }
+
+    [Fact]
+    public async Task SetParameters_WithAScalabilityMode_IsRefused()
+    {
+        await using RtpTransport transport = NewTransport();
+        RtpSender sender = AddAudio(transport);
+
+        RtpSendParameters parameters = sender.GetParameters();
+        NotSupportedException error = Assert.Throws<NotSupportedException>(() =>
+            sender.SetParameters(parameters with { Encodings = [parameters.Encodings[0] with { ScalabilityMode = "L1T3" }] }));
+
+        Assert.Equal("scalability modes are not supported", error.Message);
+    }
+
+    [Fact]
+    public async Task SetParameters_WithACodecThatIsNotNegotiated_Throws()
+    {
+        await using RtpTransport transport = NewTransport();
+        RtpSender sender = AddAudio(transport);
+
+        RtpSendParameters unnegotiated = sender.GetParameters();
+        Assert.Throws<InvalidOperationException>(() => sender.SetParameters(unnegotiated with { Encodings = [unnegotiated.Encodings[0] with { Codec = Codecs.Opus() }] }));
+
+        transport.Apply(new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = sender, Codec = Codecs.Opus() }] });
+        RtpSendParameters negotiated = sender.GetParameters();
+        sender.SetParameters(negotiated with { Encodings = [negotiated.Encodings[0] with { Codec = Codecs.Opus() }] });
+
+        negotiated = sender.GetParameters();
+        Assert.Throws<InvalidOperationException>(() => sender.SetParameters(negotiated with { Encodings = [negotiated.Encodings[0] with { Codec = Codecs.Pcmu() }] }));
+        negotiated = sender.GetParameters();
+        Assert.Throws<InvalidOperationException>(() => sender.SetParameters(negotiated with { Codec = Codecs.Pcmu() }));
+    }
+
+    [Fact]
+    public async Task GetParameters_ReportsTheNegotiatedCodecExtensionsAndRtcpParameters()
+    {
+        await using TransportKit kit = TransportKit.Create();
+
+        RtpSendParameters parameters = kit.Sender.GetParameters();
+
+        Assert.Equal(111, parameters.Codec!.PayloadType);
+        Assert.Equal([1, 4], parameters.HeaderExtensions.Select(static e => e.Id).Order());
+        Assert.Equal("hpd-test", parameters.Rtcp.CanonicalName);
+        Assert.False(parameters.Rtcp.ReducedSize);
+        Assert.NotEqual(kit.Sender.GetParameters().TransactionId, parameters.TransactionId);
+    }
+
+    [Fact]
+    public async Task ReceiverAndSenderOfOtherTransports_AreRefusedByApply()
+    {
+        await using TransportKit kit = TransportKit.Create();
+        await using TransportKit other = TransportKit.Create();
+
+        Assert.Throws<ArgumentException>(() => kit.Transport.Apply(new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = other.Sender }] }));
+        Assert.Throws<ArgumentException>(() => kit.Transport.Apply(new RtpTransportParameters { Receivers = [new RtpReceiverParameters { Receiver = other.Receiver }] }));
+        Assert.Throws<ArgumentException>(() => kit.Transport.Apply(new RtpTransportParameters { RtcpMux = false }));
+    }
+}

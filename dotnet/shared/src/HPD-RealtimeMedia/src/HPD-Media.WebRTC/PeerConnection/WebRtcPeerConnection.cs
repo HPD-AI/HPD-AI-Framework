@@ -5,6 +5,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading.Channels;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sctp;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
@@ -13,18 +14,22 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Media.WebRTC;
 
+// The type and its namespace share a name; inside HPD.Media the namespace would win.
+using RtpTransport = HPD.Media.RtpTransport.RtpTransport;
+
 /// <summary>
-/// A bundled WebRTC peer connection for audio: one ICE path, one DTLS association, SRTP per SSRC, and any number of
-/// audio transceivers, each with a plaintext <see cref="WebRtcMediaStream"/> an RTP session runs on (RFC 8829 JSEP,
-/// RFC 8843 BUNDLE, RFC 5764 DTLS-SRTP).
+/// A bundled WebRTC peer connection for audio: one ICE path, one DTLS association, one <see cref="RtpTransport"/> that
+/// protects and sends the RTP of every transceiver with SRTP, and any number of audio transceivers, each with the
+/// <see cref="RtpSender"/> and <see cref="RtpReceiver"/> an audio pipeline runs on (RFC 8829 JSEP, RFC 8843 BUNDLE,
+/// RFC 5764 DTLS-SRTP).
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Negotiation.</b> Add transceivers with <see cref="AddTransceiver"/> and offer with <see cref="CreateOfferAsync"/>, then
 /// apply the answer with <see cref="SetRemoteAnswerAsync"/>; or apply a peer's offer with <see cref="SetRemoteOfferAsync"/>
 /// and answer with <see cref="CreateAnswerAsync"/>. Descriptions are Unified Plan with BUNDLE, rtcp-mux, trickle ICE,
-/// <c>a=msid</c>, <c>a=ssrc</c> with a CNAME for sending transceivers, the audio level and MID header extensions, and,
-/// with <see cref="WebRtcPeerConnectionOptions.EnableDataChannelSection"/>, a data channel section. One negotiation runs at
+/// <c>a=msid</c>, <c>a=ssrc</c> with a CNAME for sending transceivers, the header extensions of
+/// <see cref="WebRtcPeerConnectionOptions.HeaderExtensions"/>, <c>a=extmap-allow-mixed</c>, and, with <see cref="WebRtcPeerConnectionOptions.EnableDataChannelSection"/>, a data channel section. One negotiation runs at
 /// a time; changes made meanwhile raise one <see cref="WebRtcPeerConnectionEventKind.NegotiationNeeded"/> when it ends.
 /// Offers are numbered; an answer to an older offer is ignored. Glare follows <see cref="WebRtcPeerConnectionOptions.Polite"/>.
 /// </para>
@@ -51,9 +56,10 @@ namespace HPD.Media.WebRTC;
 public sealed partial class WebRtcPeerConnection : IAsyncDisposable
 {
     private const int ReceiveBufferBytes = 2048;
-    private const int MaxEarlyPackets = 64;
-    private const int MaxInboundContexts = 256;
     private const int EventCapacity = 256;
+
+    /// <summary>The SRTP anti-replay window of audio, in packets (RFC 3711 section 3.3.2 sets 64 as the minimum).</summary>
+    internal const int AudioReplayWindowSize = 64;
     private const int DtlsViewCapacity = 64;
 
     // SCTP bursts a congestion window of records; the view holds them while the DTLS reader catches up.
@@ -71,12 +77,10 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     private readonly CancellationToken closing;
     private readonly Channel<WebRtcPeerConnectionEvent> events = Channel.CreateBounded<WebRtcPeerConnectionEvent>(
         new BoundedChannelOptions(EventCapacity) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
-    private readonly WebRtcRtpDemultiplexer demux;
+    private readonly RtpTransport transport;
+    private readonly WebRtcExtensionRegistry extensionRegistry;
+    private readonly WebRtcCodecTable codecTable;
     private readonly DtlsView dtlsView;
-    private readonly object processGate = new();
-    private readonly Queue<byte[]> early = new();
-    private readonly Dictionary<uint, IPacketProtector> inboundRtp = [];
-    private readonly Dictionary<uint, IPacketProtector> inboundRtcp = [];
     private readonly TaskCompletionSource connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object candidateGate = new();
     private readonly List<IceCandidate> localCandidates = [];
@@ -91,12 +95,10 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     private Task connectTask = Task.CompletedTask;
     private CancellationTokenSource? connectStop;
     private Task restartTask = Task.CompletedTask;
-    private IPacketProtectorFactory? protectors;
     private HandshakeBox? handshake;
     private volatile WebRtcPeerConnectionState state;
     private volatile WebRtcPeerConnectionFailure failure;
-    private volatile PathState pathState = Transport.PathState.Created;
-    private long rejectedSrtp;
+    private volatile PathState pathState = PathState.Created;
     private TaskCompletionSource gatheringComplete = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private CancellationTokenSource? gatheringBackstop;
     private int gatheringGeneration = 1;
@@ -116,8 +118,33 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         logger = (options.LoggerFactory ?? NullLoggerFactory.Instance).CreateLogger(WebRtcPeerConnectionLog.Category);
         closing = lifetime.Token;
         cname = options.CanonicalName ?? Convert.ToBase64String(RandomNumberGenerator.GetBytes(12));
-        sessionState = new WebRtcSessionState(new WebRtcSessionStateOptions { SdpParser = new SdpParser(), Polite = options.Polite });
-        demux = new WebRtcRtpDemultiplexer(options.UnknownSsrc, options.TimeProvider, logger, WebRtcPeerConnectionMetrics.Get(options.MeterFactory).UnknownSsrcDropped);
+        sessionState = new WebRtcSessionState(new WebRtcSessionStateOptions
+        {
+            SdpParser = new SdpParser(),
+            Polite = options.Polite,
+            RemoteOfferValidator = offer => Accepts(WebRtcDescriptionValidator.ValidateOffer(offer, options.FormatRules)),
+            RemoteAnswerValidator = (offered, answer) => Accepts(WebRtcDescriptionValidator.ValidateAnswer(offered, answer))
+        });
+        extensionRegistry = new WebRtcExtensionRegistry(options.HeaderExtensions);
+        codecTable = new WebRtcCodecTable(options.Codecs.Audio);
+
+        // The transport sends on whatever path ICE selected: until ICE selects one it holds a path that refuses to send, and keys
+        // arrive with DTLS (RtpKeying.Srtp), so what is sent before then is dropped and counted, as before.
+        transport = RtpTransport.Create(new RtpTransportOptions
+        {
+            Path = UnselectedPath.Instance,
+            ReadPath = false,
+            Keying = null,
+            CanonicalName = cname,
+            MaxPacketSize = options.Transport.MaxPacketSize,
+            Rtcp = options.Transport.Rtcp,
+            Pacer = options.Transport.Pacer,
+            UnknownSsrc = options.Transport.UnknownSsrc,
+            ReceiveCapacity = options.Transport.ReceiveCapacity,
+            TimeProvider = options.TimeProvider,
+            LoggerFactory = options.LoggerFactory,
+            MeterFactory = options.MeterFactory
+        });
         dtlsView = new DtlsView(this, sctp is null ? DtlsViewCapacity : DtlsViewDataCapacity);
         ArmGatheringBackstop(gatheringGeneration);
         candidatePump = PumpCandidatesAsync();
@@ -128,8 +155,8 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
 
     /// <summary>
     /// Gets the CNAME of every source this connection sends (RFC 3550 section 6.5.1): <see cref="WebRtcPeerConnectionOptions.CanonicalName"/>,
-    /// or a random one per connection (RFC 7022). Descriptions carry it in <c>a=ssrc:&lt;ssrc&gt; cname:</c>, and every
-    /// transceiver's <see cref="WebRtcMediaStream.CanonicalName"/> hands it to the RTP session, whose RTCP SDES carries it too.
+    /// or a random one per connection (RFC 7022). Descriptions carry it in <c>a=ssrc:&lt;ssrc&gt; cname:</c>, and the
+    /// <see cref="Transport"/>'s RTCP SDES carries it too (<see cref="RtpTransport.CanonicalName"/>).
     /// </summary>
     public string CanonicalName => cname;
 
@@ -167,7 +194,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     public IceCandidatePairTransport? SelectedPairTransport => CurrentPath is null ? null : ice.SelectedPairTransport;
 
     /// <summary>
-    /// Gets the outbound packets dropped because an ICE-TCP connection did not drain (audio is dropped rather than queued
+    /// Gets the outbound packets dropped because an ICE-TCP connection did not drain (RTP and RTCP packets are dropped rather than queued
     /// behind a stalled connection; see <see cref="WebRtcPeerConnectionOptions.IceTcp"/>).
     /// </summary>
     public long IceTcpDroppedPackets => ice.IceTcpDroppedPackets;
@@ -175,11 +202,13 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     /// <summary>Gets a value indicating whether remote <c>tcp passive</c> candidates are used: ICE-TCP is on and relay-only is not.</summary>
     private bool UsesIceTcp => options.IceTcp == IceTcpPolicy.Enabled && options.IcePolicy != IceGatheringPolicy.RelayOnly;
 
-    /// <summary>Gets the RTP packets of SSRCs nothing named in time, dropped.</summary>
-    public long DroppedUnknownSsrcPackets => demux.DroppedUnknownPackets;
-
-    /// <summary>Gets the RTP packets of unknown SSRCs held now.</summary>
-    public int HeldUnknownSsrcPackets => demux.HeldPackets;
+    /// <summary>
+    /// Gets the connection's RTP transport: the senders and receivers of the transceivers, SRTP, RTCP, retransmission, and
+    /// demultiplexing. Its <see cref="RtpTransport.Statistics"/> count the packets of unknown SSRCs dropped and held
+    /// (<see cref="RtpTransportStatistics.DroppedUnknownSsrcPackets"/>, <see cref="RtpTransportStatistics.HeldUnknownSsrcPackets"/>)
+    /// and the SRTP and SRTCP packets that failed authentication or replay checks (<see cref="RtpTransportStatistics.RejectedSrtpPackets"/>).
+    /// </summary>
+    public RtpTransport Transport => transport;
 
     /// <summary>
     /// Gets the SCTP association that carries data channels, or null without
@@ -203,9 +232,6 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
             : sctp.OpenNegotiatedAsync(channel, cancellationToken);
     }
 
-    /// <summary>Gets the SRTP and SRTCP packets that failed authentication or replay checks.</summary>
-    public long RejectedSrtpPackets => Interlocked.Read(ref rejectedSrtp);
-
     internal IDatagramPath? CurrentPath => Volatile.Read(ref path);
 
     /// <summary>
@@ -213,8 +239,6 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     /// ICE restart replaces it). Set it before the connection selects its first path.
     /// </summary>
     internal Func<IDatagramPath, IDatagramPath>? SelectedPathWrapperForTesting { get; set; }
-
-    internal IPacketProtectorFactory? Protectors => Volatile.Read(ref protectors);
 
     internal TimeProvider Time => options.TimeProvider;
 
@@ -382,7 +406,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     }
 
     /// <summary>
-    /// Routes a remote SSRC to a transceiver as signaling says, for an SFU whose downstream RTP carries no MID and whose
+    /// Routes a remote SSRC to a transceiver's receiver as signaling says, for an SFU whose downstream RTP carries no MID and whose
     /// answer may name the SSRC late (LiveKit resolves <c>mid_to_track_id</c> to a mid and the track's SSRC). Packets of the
     /// SSRC held so far are replayed in order.
     /// </summary>
@@ -391,14 +415,13 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(mid);
         WebRtcTransceiver? transceiver = FindTransceiver(mid);
-        if (transceiver is null || transceiver.IsStopped)
+        if (transceiver is null || transceiver.IsStopping || transceiver.IsStopped || transceiver.ReceiverOrNull is not { } receiver)
         {
             return false;
         }
 
         WebRtcPeerConnectionLog.RemoteSsrcMapped(logger, ssrc, mid);
-        demux.MapSsrc(ssrc, transceiver.Stream);
-        return true;
+        return transport.MapRemoteSsrc(ssrc, receiver);
     }
 
     /// <summary>
@@ -435,11 +458,10 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         pathStop?.Cancel();
         await IgnoreFailureAsync(receiveLoop).ConfigureAwait(false);
         dtlsView.Complete();
-        foreach (WebRtcTransceiver transceiver in Transceivers)
-        {
-            transceiver.Stream.Complete();
-        }
 
+        // The closing RTCP BYE goes out on the path that is still current; then every receiver completes.
+        RtpTransportStatistics transportStatistics = transport.Statistics;
+        await transport.DisposeAsync().ConfigureAwait(false);
         if (Interlocked.Exchange(ref path, null) is { } last)
         {
             await last.DisposeAsync().ConfigureAwait(false);
@@ -447,7 +469,6 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
 
         await ice.DisposeAsync().ConfigureAwait(false);
         await IgnoreFailureAsync(candidatePump).ConfigureAwait(false);
-        demux.Dispose();
         connected.TrySetException(new WebRtcPeerConnectionException(WebRtcPeerConnectionFailure.None, "The peer connection closed."));
         _ = connected.Task.Exception;
         Volatile.Read(ref gatheringComplete).TrySetResult();
@@ -458,7 +479,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         }
 
         state = WebRtcPeerConnectionState.Closed;
-        WebRtcPeerConnectionLog.Closed(logger, Transceivers.Count, demux.DroppedUnknownPackets, Transceivers.Sum(t => t.Stream.RetransmittedPackets));
+        WebRtcPeerConnectionLog.Closed(logger, Transceivers.Count, transportStatistics.DroppedUnknownSsrcPackets, transport.Statistics.RetransmittedPackets);
         Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.Closed });
         events.Writer.TryComplete();
         if (ownsCertificate)
@@ -468,6 +489,18 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
 
         negotiation.Dispose();
         lifetime.Dispose();
+    }
+
+    /// <summary>Whether a description passed its checks; a refusal is logged with its reason.</summary>
+    private bool Accepts(string? refusal)
+    {
+        if (refusal is null)
+        {
+            return true;
+        }
+
+        WebRtcPeerConnectionLog.DescriptionRejected(logger, refusal);
+        return false;
     }
 
     private static X509Certificate2 CreateCertificate()
@@ -715,7 +748,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         }
 
         iceSettled?.TrySetResult();
-        InstallPath(selected);
+        await InstallPathAsync(selected).ConfigureAwait(false);
         if (logger.IsEnabled(LogLevel.Debug))
         {
             WebRtcPeerConnectionLog.IceConnected(logger, selected.LocalEndPoint, selected.RemoteEndPoint, iceRole ?? IceRole.Controlled);
@@ -785,7 +818,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         IPacketProtectorFactory factory;
         try
         {
-            factory = options.Srtp.Create(new WebRtcSrtpKeySchedule().Derive(result));
+            factory = options.Srtp.Create(new WebRtcSrtpKeySchedule().Derive(result), AudioReplayWindowSize);
         }
         catch (Exception ex)
         {
@@ -794,13 +827,15 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         }
 
         Volatile.Write(ref handshake, new HandshakeBox(result));
-        lock (processGate)
+        try
         {
-            Volatile.Write(ref protectors, factory);
-            while (early.TryDequeue(out byte[]? datagram))
-            {
-                ProcessProtectedLocked(factory, datagram, datagram.Length);
-            }
+            // Media that beat the handshake is held by the transport and replayed in order once it is keyed; a later handshake
+            // (an ICE restart before the first pair) rekeys with the grace period of RFC 4568 section 7.1.4.
+            await transport.UpdateKeyingAsync(RtpKeying.Srtp(factory), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException)
+        {
+            return;
         }
 
         WebRtcPeerConnectionLog.DtlsConnected(logger, result.LocalRole, result.NegotiatedSrtpProfile);
@@ -860,26 +895,20 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
 
     private void SetState(WebRtcPeerConnectionState next) => state = next;
 
-    /// <summary>Makes a newly selected path current: its receive loop and consent watch start, the previous path's stop.</summary>
-    private void InstallPath(IDatagramPath selected)
+    /// <summary>
+    /// Makes a newly selected path current: its receive loop and consent watch start, the previous path's stop, and the
+    /// transport moves to it (<see cref="RtpTransport.ReplacePathAsync"/>), which also disposes the previous one.
+    /// </summary>
+    private async ValueTask InstallPathAsync(IDatagramPath selected)
     {
         selected = SelectedPathWrapperForTesting?.Invoke(selected) ?? selected;
         var stop = CancellationTokenSource.CreateLinkedTokenSource(closing);
         Volatile.Write(ref path, selected);
         pathStop = stop;
-        pathState = Transport.PathState.Ready;
+        pathState = PathState.Ready;
         receiveLoop = ReceiveLoopAsync(selected, stop.Token);
         _ = WatchPathAsync(selected, stop.Token);
-        ReportStreamState(Transport.PathState.Ready, "ICE path selected.");
-    }
-
-    private void ReportStreamState(PathState next, string reason)
-    {
-        pathState = next;
-        foreach (WebRtcTransceiver transceiver in Transceivers)
-        {
-            transceiver.Stream.ReportState(next, reason);
-        }
+        _ = await transport.ReplacePathAsync(_ => ValueTask.FromResult(selected)).ConfigureAwait(false);
     }
 
     /// <summary>The one receive loop: RFC 7983 demultiplexing of DTLS, SRTP and SRTCP on the selected path.</summary>
@@ -909,72 +938,10 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
                     dtlsView.Deliver(buffer.AsSpan(0, result.BytesWritten));
                     break;
                 case DatagramProtocolHint.SrtpOrSrtcp:
-                    lock (processGate)
-                    {
-                        if (Volatile.Read(ref protectors) is { } factory)
-                        {
-                            ProcessProtectedLocked(factory, buffer, result.BytesWritten);
-                        }
-                        else if (early.Count < MaxEarlyPackets)
-                        {
-                            // Media that beat the DTLS handshake (the peer finished first) is replayed once keyed.
-                            early.Enqueue(buffer.AsSpan(0, result.BytesWritten).ToArray());
-                        }
-                    }
-
+                    // The transport unprotects with the SSRC's context and routes it; media that beat the handshake is held there.
+                    transport.ProcessDatagram(buffer, result.BytesWritten, result.RemoteEndPoint);
                     break;
             }
-        }
-    }
-
-    /// <summary>Unprotects one SRTP or SRTCP packet with its sender SSRC's context and routes it.</summary>
-    private void ProcessProtectedLocked(IPacketProtectorFactory factory, byte[] buffer, int length)
-    {
-        if (length < 8)
-        {
-            return;
-        }
-
-        // RFC 5761 section 4: payload types 64-95 in the second byte are RTCP.
-        bool rtcp = (buffer[1] & 0x7F) is >= 64 and <= 95;
-        if (!rtcp && length < 12)
-        {
-            return;
-        }
-
-        uint ssrc = BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(rtcp ? 4 : 8, 4));
-        Dictionary<uint, IPacketProtector> contexts = rtcp ? inboundRtcp : inboundRtp;
-        bool known = contexts.TryGetValue(ssrc, out IPacketProtector? protector);
-        if (!known)
-        {
-            if (contexts.Count >= MaxInboundContexts)
-            {
-                Interlocked.Increment(ref rejectedSrtp);
-                return;
-            }
-
-            protector = factory.Create(rtcp ? PacketProtectionPurpose.Rtcp : PacketProtectionPurpose.Rtp, PacketDirection.Inbound, ssrc);
-        }
-
-        if (protector!.Unprotect(buffer, length, out int clear) != PacketProtectionStatus.Success)
-        {
-            Interlocked.Increment(ref rejectedSrtp);
-            return;
-        }
-
-        if (!known)
-        {
-            // A context is kept only once a packet of its SSRC authenticates, so forged SSRCs never take a slot.
-            contexts[ssrc] = protector;
-        }
-
-        if (rtcp)
-        {
-            demux.RouteRtcp(buffer.AsSpan(0, clear));
-        }
-        else
-        {
-            demux.RouteRtp(buffer.AsSpan(0, clear));
         }
     }
 
@@ -993,8 +960,8 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
 
                 switch (next.State)
                 {
-                    case Transport.PathState.Degraded:
-                        ReportStreamState(Transport.PathState.Degraded, next.Reason ?? "ICE consent checks are failing.");
+                    case PathState.Degraded:
+                        pathState = PathState.Degraded;
                         if (State == WebRtcPeerConnectionState.Connected)
                         {
                             WebRtcPeerConnectionLog.ConsentDegraded(logger);
@@ -1003,8 +970,8 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
                         }
 
                         break;
-                    case Transport.PathState.Ready:
-                        ReportStreamState(Transport.PathState.Ready, next.Reason ?? "ICE consent recovered.");
+                    case PathState.Ready:
+                        pathState = PathState.Ready;
                         if (State == WebRtcPeerConnectionState.Disconnected)
                         {
                             WebRtcPeerConnectionLog.ConsentRecovered(logger);
@@ -1013,12 +980,12 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
                         }
 
                         break;
-                    case Transport.PathState.Failed:
-                        ReportStreamState(Transport.PathState.Failed, next.Reason ?? "ICE consent expired.");
+                    case PathState.Failed:
+                        pathState = PathState.Failed;
                         WebRtcPeerConnectionLog.ConsentExpired(logger);
                         Fail(WebRtcPeerConnectionFailure.ConsentExpired, "ICE consent expired.", null);
                         return;
-                    case Transport.PathState.Closed:
+                    case PathState.Closed:
                         return;
                 }
             }
@@ -1065,11 +1032,10 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         try
         {
             IDatagramPath next = await pending.ConfigureAwait(false);
-            IDatagramPath? old = CurrentPath;
             CancellationTokenSource? oldStop = pathStop;
             oldStop?.Cancel();
             await IgnoreFailureAsync(receiveLoop).ConfigureAwait(false);
-            InstallPath(next);
+            await InstallPathAsync(next).ConfigureAwait(false);
 
             // The association carries on over the new path; its congestion state starts over (RFC 8261 section 6.1).
             sctp?.OnPathChanged();
@@ -1082,12 +1048,8 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
                 Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.Reconnected });
             }
             oldStop?.Dispose();
-            if (old is not null && !ReferenceEquals(old, next))
-            {
-                // The old path shares the socket and does not own it; disposing it stops its consent checks.
-                await old.DisposeAsync().ConfigureAwait(false);
-            }
 
+            // The transport disposed the old path when it moved: it shares the socket and does not own it, and disposing it stops its consent checks.
             WebRtcPeerConnectionLog.IceRestartCompleted(logger, next.RemoteEndPoint);
             Raise(new WebRtcPeerConnectionEvent
             {
@@ -1234,3 +1196,32 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }
+
+/// <summary>
+/// The path the connection's <see cref="RtpTransport"/> holds until ICE selects one: it takes no datagram and refuses every send,
+/// which the transport counts as dropped.
+/// </summary>
+internal sealed class UnselectedPath : IDatagramPath
+{
+    private static readonly IPEndPoint Unbound = new(IPAddress.Any, 0);
+
+    public static readonly UnselectedPath Instance = new();
+
+    public IPEndPoint LocalEndPoint => Unbound;
+
+    public IPEndPoint RemoteEndPoint => Unbound;
+
+    public PathState State => PathState.Created;
+
+    public ValueTask<PathStateChange?> ReadStateChangeAsync(CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<PathStateChange?>(null);
+
+    public ValueTask<DatagramReceiveResult> ReceiveAsync(Memory<byte> destination, CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(new DatagramReceiveResult { HasDatagram = false });
+
+    public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default) =>
+        throw new InvalidOperationException("ICE has not selected a path yet.");
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+

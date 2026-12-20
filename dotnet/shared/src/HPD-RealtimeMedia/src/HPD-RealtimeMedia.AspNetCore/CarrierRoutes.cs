@@ -4,8 +4,8 @@ using System.Buffers;
 using System.IO.Pipelines;
 using System.Net.WebSockets;
 using System.Text;
-using HPD.Audio.Calls;
-using HPD.Audio.Carriers;
+using HPD.Calls;
+using HPD.Calls.Carriers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -21,7 +21,7 @@ namespace HPD.RealtimeMedia.AspNetCore;
 /// {pattern}/{carrier}/media/{token}</c> (the media WebSocket, run for the call's lifetime), and <c>POST
 /// {pattern}/{carrier}/{path}</c> for each of the carrier's <see cref="Carrier.ExtraWebhookPaths"/>. A webhook that is not an
 /// <c>application/x-www-form-urlencoded</c> form of at most 64 KB, and a media request that is not a WebSocket upgrade, get a
-/// 400 <see cref="AudioCallProblem"/>; signature and token failures get 403 with an empty body.
+/// 400 <see cref="CallProblem"/>; signature and token failures get 403 with an empty body.
 /// </summary>
 /// <remarks>
 /// Carriers sign the public URL they call. Without <see cref="CarrierCallEndpointOptions.PublicBaseUrl"/> the URL is rebuilt from
@@ -34,7 +34,7 @@ internal static partial class CarrierRoutes
 
     public static RouteGroupBuilder Map(IEndpointRouteBuilder endpoints, string pattern, CarrierFrontEnd frontEnd, ILogger logger)
     {
-        RouteGroupBuilder group = endpoints.MapGroup(pattern).WithTags(AudioCallRoutes.CarrierTag).ExcludeFromDescription().AllowAnonymous();
+        RouteGroupBuilder group = endpoints.MapGroup(pattern).WithTags(CallRoutes.CarrierTag).ExcludeFromDescription().AllowAnonymous();
         foreach (Carrier carrier in frontEnd.Endpoint.Carriers)
         {
             string name = carrier.Name;
@@ -55,14 +55,14 @@ internal static partial class CarrierRoutes
         HttpRequest request = context.Request;
         if (!IsForm(request.ContentType))
         {
-            await AudioCallProblemWriter.WriteInvalidRequestAsync(context, $"A carrier webhook must be an {FormContentType} body.").ConfigureAwait(false);
+            await CallProblemWriter.WriteInvalidRequestAsync(context, $"A carrier webhook must be an {FormContentType} body.").ConfigureAwait(false);
             return;
         }
 
         byte[]? body = await ReadBodyAsync(request, context.RequestAborted).ConfigureAwait(false);
         if (body is null)
         {
-            await AudioCallProblemWriter.WriteInvalidRequestAsync(context, $"A carrier webhook body must be at most {AudioCallRoutes.MaxWebhookBodyBytes} bytes.").ConfigureAwait(false);
+            await CallProblemWriter.WriteInvalidRequestAsync(context, $"A carrier webhook body must be at most {CallRoutes.MaxWebhookBodyBytes} bytes.").ConfigureAwait(false);
             return;
         }
 
@@ -72,7 +72,7 @@ internal static partial class CarrierRoutes
             : await carriers.HandleExtraWebhookAsync(carrier, extraPath, webhook, context.RequestAborted).ConfigureAwait(false);
         if (response.Status == StatusCodes.Status400BadRequest && response.Body is null)
         {
-            await AudioCallProblemWriter.WriteInvalidRequestAsync(context, $"The webhook is not a valid form for the carrier '{carrier}'.").ConfigureAwait(false);
+            await CallProblemWriter.WriteInvalidRequestAsync(context, $"The webhook is not a valid form for the carrier '{carrier}'.").ConfigureAwait(false);
             return;
         }
 
@@ -93,13 +93,13 @@ internal static partial class CarrierRoutes
                     Log.WebSocketMiddlewareMissing(logger, carrier);
                 }
 
-                await AudioCallProblemWriter.WriteInvalidRequestAsync(
+                await CallProblemWriter.WriteInvalidRequestAsync(
                     context,
-                    "The server cannot accept carrier media sockets: the WebSocket middleware is missing. Call app.UseWebSockets() before app.MapAudioCalls().").ConfigureAwait(false);
+                    "The server cannot accept carrier media sockets: the WebSocket middleware is missing. Call app.UseWebSockets() before app.MapCalls().").ConfigureAwait(false);
                 return;
             }
 
-            await AudioCallProblemWriter.WriteInvalidRequestAsync(context, "WebSocket upgrade required; call app.UseWebSockets().").ConfigureAwait(false);
+            await CallProblemWriter.WriteInvalidRequestAsync(context, "WebSocket upgrade required; call app.UseWebSockets().").ConfigureAwait(false);
             return;
         }
 
@@ -122,10 +122,10 @@ internal static partial class CarrierRoutes
         MediaTypeHeaderValue.TryParse(contentType, out MediaTypeHeaderValue? parsed) &&
         parsed.MediaType.Equals(FormContentType, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Reads the whole body, or returns null when it exceeds <see cref="AudioCallRoutes.MaxWebhookBodyBytes"/> or cannot be read.</summary>
+    /// <summary>Reads the whole body, or returns null when it exceeds <see cref="CallRoutes.MaxWebhookBodyBytes"/> or cannot be read.</summary>
     private static async Task<byte[]?> ReadBodyAsync(HttpRequest request, CancellationToken cancellationToken)
     {
-        if (request.ContentLength is > AudioCallRoutes.MaxWebhookBodyBytes)
+        if (request.ContentLength is > CallRoutes.MaxWebhookBodyBytes)
         {
             return null;
         }
@@ -137,7 +137,7 @@ internal static partial class CarrierRoutes
             {
                 ReadResult result = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
                 ReadOnlySequence<byte> buffer = result.Buffer;
-                if (buffer.Length > AudioCallRoutes.MaxWebhookBodyBytes)
+                if (buffer.Length > CallRoutes.MaxWebhookBodyBytes)
                 {
                     reader.AdvanceTo(buffer.Start, buffer.End);
                     return null;
@@ -203,7 +203,7 @@ internal static partial class CarrierRoutes
     // Event ids: HPD.RealtimeMedia.AspNetCore owns 6100-6199.
     private static partial class Log
     {
-        [LoggerMessage(EventId = 6100, Level = LogLevel.Error, Message = "A media socket for the carrier '{Carrier}' was refused: the WebSocket middleware is missing. Call app.UseWebSockets() before app.MapAudioCalls(); carrier calls cannot carry audio until then.")]
+        [LoggerMessage(EventId = 6100, Level = LogLevel.Error, Message = "A media socket for the carrier '{Carrier}' was refused: the WebSocket middleware is missing. Call app.UseWebSockets() before app.MapCalls(); carrier calls cannot carry audio until then.")]
         public static partial void WebSocketMiddlewareMissing(ILogger logger, string carrier);
     }
 }

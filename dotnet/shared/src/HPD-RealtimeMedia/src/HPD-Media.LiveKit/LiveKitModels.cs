@@ -199,6 +199,10 @@ public sealed record LiveKitRoomInfo(
 /// <param name="DtxDisabled">Whether Opus DTX is off.</param>
 /// <param name="RedDisabled">Whether RED is off.</param>
 /// <param name="Stream">The publisher's stream name, when given.</param>
+/// <param name="Width">The video width in pixels the room reports, or 0 for audio and when not stated.</param>
+/// <param name="Height">The video height in pixels the room reports, or 0 for audio and when not stated.</param>
+/// <param name="Layers">The video layers the room reports (quality, size, bitrate); empty for audio.</param>
+/// <param name="Codecs">The codecs the publisher offers the track in (MIME type and client track id); empty when not stated.</param>
 public sealed record LiveKitTrackInfo(
     string Sid,
     string Name,
@@ -211,7 +215,39 @@ public sealed record LiveKitTrackInfo(
     bool Stereo,
     bool DtxDisabled,
     bool RedDisabled,
-    string Stream);
+    string Stream,
+    int Width,
+    int Height,
+    IReadOnlyList<LiveKitVideoLayer> Layers,
+    IReadOnlyList<LiveKitTrackCodec> Codecs);
+
+/// <summary>A video quality tier of a track.</summary>
+public enum LiveKitVideoQuality
+{
+    /// <summary>The lowest tier.</summary>
+    Low = 0,
+
+    /// <summary>The middle tier.</summary>
+    Medium = 1,
+
+    /// <summary>The highest tier.</summary>
+    High = 2,
+
+    /// <summary>The layer is off.</summary>
+    Off = 3
+}
+
+/// <summary>One video layer of a remote track, as the room reports it.</summary>
+/// <param name="Quality">The quality tier.</param>
+/// <param name="Width">The width in pixels.</param>
+/// <param name="Height">The height in pixels.</param>
+/// <param name="Bitrate">The bitrate in bits per second.</param>
+public sealed record LiveKitVideoLayer(LiveKitVideoQuality Quality, int Width, int Height, int Bitrate);
+
+/// <summary>One codec a track is published in, as the room reports it.</summary>
+/// <param name="MimeType">The codec MIME type, such as <c>video/vp8</c>.</param>
+/// <param name="Cid">The client track id of that codec's stream.</param>
+public sealed record LiveKitTrackCodec(string MimeType, string Cid);
 
 /// <summary>What a participant may do in the room.</summary>
 /// <param name="CanSubscribe">Whether it may subscribe.</param>
@@ -355,7 +391,46 @@ internal static class LiveKitModelMapping
         track.Stereo,
         track.DisableDtx,
         track.DisableRed,
-        track.Stream);
+        track.Stream,
+        ClampToInt(track.Width),
+        ClampToInt(track.Height),
+        ToLayers(track.Layers),
+        ToCodecs(track.Codecs));
+
+    private static int ClampToInt(uint value) => value > int.MaxValue ? int.MaxValue : (int)value;
+
+    private static LiveKitVideoLayer[] ToLayers(List<VideoLayer> layers)
+    {
+        if (layers.Count == 0)
+        {
+            return [];
+        }
+
+        var result = new LiveKitVideoLayer[layers.Count];
+        for (int i = 0; i < result.Length; i++)
+        {
+            VideoLayer layer = layers[i];
+            result[i] = new LiveKitVideoLayer((LiveKitVideoQuality)layer.Quality, ClampToInt(layer.Width), ClampToInt(layer.Height), ClampToInt(layer.Bitrate));
+        }
+
+        return result;
+    }
+
+    private static LiveKitTrackCodec[] ToCodecs(List<SimulcastCodecInfo> codecs)
+    {
+        if (codecs.Count == 0)
+        {
+            return [];
+        }
+
+        var result = new LiveKitTrackCodec[codecs.Count];
+        for (int i = 0; i < result.Length; i++)
+        {
+            result[i] = new LiveKitTrackCodec(codecs[i].MimeType, codecs[i].Cid);
+        }
+
+        return result;
+    }
 
     public static LiveKitParticipantKind ToKind(ParticipantInfo.Types.Kind kind) => kind switch
     {

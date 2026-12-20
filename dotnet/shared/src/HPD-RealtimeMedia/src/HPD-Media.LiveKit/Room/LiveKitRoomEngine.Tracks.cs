@@ -1,4 +1,5 @@
 using HPD.Media.LiveKit.Protocol;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 using HPD.Media.WebRTC;
 
@@ -105,7 +106,7 @@ internal sealed partial class LiveKitRoomEngine
             if (!wanted && track.Mapped is { } mapped)
             {
                 LiveKitLog.RemoteTrackUnmapped(logger, track.Info.Sid, track.Identity, mapped.Mid, LiveKitTrackEndReason.Unsubscribed);
-                Emit(new LiveKitRemoteAudioTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Unsubscribed));
+                Emit(new LiveKitRemoteTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Unsubscribed));
                 track.Mapped = null;
             }
         }
@@ -207,7 +208,7 @@ internal sealed partial class LiveKitRoomEngine
             {
                 LiveKitTrackEndReason reason = carried is null ? LiveKitTrackEndReason.Unsubscribed : LiveKitTrackEndReason.Replaced;
                 LiveKitLog.RemoteTrackUnmapped(logger, track.Info.Sid, track.Identity, mapped.Mid, reason);
-                Emit(new LiveKitRemoteAudioTrackUnsubscribedEvent(mapped, reason));
+                Emit(new LiveKitRemoteTrackUnsubscribedEvent(mapped, reason));
                 track.Mapped = null;
             }
         }
@@ -224,9 +225,9 @@ internal sealed partial class LiveKitRoomEngine
                 {
                     // The server sends the track with a new SSRC on the same m-line (it restarts its forwarding after a
                     // resume): a receiver bound to the old SSRC would drop the new one, so the track is subscribed again.
-                    LiveKitRemoteAudioTrack restarted = track.Mapped;
+                    LiveKitRemoteTrack restarted = track.Mapped;
                     LiveKitLog.RemoteTrackUnmapped(logger, track.Info.Sid, track.Identity, restarted.Mid, LiveKitTrackEndReason.Restarted);
-                    Emit(new LiveKitRemoteAudioTrackUnsubscribedEvent(restarted, LiveKitTrackEndReason.Restarted));
+                    Emit(new LiveKitRemoteTrackUnsubscribedEvent(restarted, LiveKitTrackEndReason.Restarted));
                     track.Mapped = null;
                     MapTrack(track, mid);
                 }
@@ -255,9 +256,9 @@ internal sealed partial class LiveKitRoomEngine
 
         RouteSsrcs(transceiver);
         track.Ssrcs = transceiver.Negotiation?.RemoteSsrcs.ToArray() ?? [];
-        track.Mapped = new LiveKitRemoteAudioTrack(track.Identity, track.ParticipantSid, track.Info, transceiver);
+        track.Mapped = new LiveKitRemoteTrack(track.Identity, track.ParticipantSid, track.Info, transceiver);
         LiveKitLog.RemoteTrackMapped(logger, track.Info.Sid, track.Identity, mid);
-        Emit(new LiveKitRemoteAudioTrackSubscribedEvent(track.Mapped));
+        Emit(new LiveKitRemoteTrackSubscribedEvent(track.Mapped));
     }
 
     /// <summary>Whether the m-line's latest negotiation names the SSRCs the track was mapped with (an empty list names none to compare).</summary>
@@ -305,7 +306,7 @@ internal sealed partial class LiveKitRoomEngine
 
     private void PublishRemoteTracks()
     {
-        var snapshot = new List<LiveKitRemoteAudioTrack>();
+        var snapshot = new List<LiveKitRemoteTrack>();
         foreach (RemoteTrackState track in remoteTracks.Values)
         {
             if (track.Mapped is { } mapped)
@@ -323,11 +324,11 @@ internal sealed partial class LiveKitRoomEngine
     /// Publishes an audio track: <c>AddTrackRequest</c> and a send-only transceiver whose <c>a=msid</c> track id is the
     /// cid, then a re-offer; completes on the server's <c>TrackPublishedResponse</c>.
     /// </summary>
-    public async Task<LiveKitLocalAudioTrack> PublishAsync(LiveKitAudioTrackOptions trackOptions, CancellationToken cancellationToken)
+    public async Task<LiveKitLocalTrack> PublishAsync(LiveKitAudioTrackOptions trackOptions, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(trackOptions);
         trackOptions.Validate();
-        Task<LiveKitLocalAudioTrack> published = await InvokeAsync(async () =>
+        Task<LiveKitLocalTrack> published = await InvokeAsync(async () =>
         {
             string cid = trackOptions.Cid ?? "hpd-" + Guid.NewGuid().ToString("N");
             if (localTracks.ContainsKey(cid))
@@ -359,14 +360,19 @@ internal sealed partial class LiveKitRoomEngine
 
             var init = new WebRtcTransceiverInit
             {
+                Kind = RtpMediaKind.Audio,
                 Direction = SdpMediaDirection.SendOnly,
                 TrackId = cid,
-                StreamId = trackOptions.StreamId ?? cid,
-                Audio = trackOptions.Audio
+                StreamIds = [trackOptions.StreamId ?? cid]
             };
             WebRtcTransceiver transceiver = peer.AddTransceiver(init);
-            var track = new LiveKitLocalAudioTrack(cid, trackOptions.Name, trackOptions.Source, transceiver) { Muted = trackOptions.Muted };
-            var pending = new LocalTrackState(track, request, init) { Pending = new TaskCompletionSource<LiveKitLocalAudioTrack>(TaskCreationOptions.RunContinuationsAsynchronously) };
+            if (trackOptions.Codecs is { } codecs)
+            {
+                transceiver.SetCodecPreferences(codecs);
+            }
+
+            var track = new LiveKitLocalTrack(cid, trackOptions.Name, LiveKitTrackType.Audio, trackOptions.Source, transceiver) { Muted = trackOptions.Muted };
+            var pending = new LocalTrackState(track, request, init, trackOptions.Codecs) { Pending = new TaskCompletionSource<LiveKitLocalTrack>(TaskCreationOptions.RunContinuationsAsynchronously) };
             localTracks[cid] = pending;
             pending.Timer = options.TimeProvider.CreateTimer(static state =>
             {
@@ -385,7 +391,7 @@ internal sealed partial class LiveKitRoomEngine
     }
 
     /// <summary>Unpublishes a track: its transceiver stops and the next offer rejects its m-line.</summary>
-    public Task UnpublishAsync(LiveKitLocalAudioTrack track, CancellationToken cancellationToken)
+    public Task UnpublishAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(track);
         return InvokeAsync(async () =>
@@ -401,7 +407,7 @@ internal sealed partial class LiveKitRoomEngine
     }
 
     /// <summary>Mutes or unmutes a published track (<c>MuteTrackRequest</c>).</summary>
-    public Task SetMutedAsync(LiveKitLocalAudioTrack track, bool muted, CancellationToken cancellationToken)
+    public Task SetMutedAsync(LiveKitLocalTrack track, bool muted, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(track);
         return InvokeAsync(async () =>
@@ -468,7 +474,7 @@ internal sealed partial class LiveKitRoomEngine
             return;
         }
 
-        LiveKitLocalAudioTrack track = state.Track;
+        LiveKitLocalTrack track = state.Track;
         track.Info = LiveKitModelMapping.ToTrackInfo(response.Track);
         state.Published = response.Track;
         LiveKitLog.Published(logger, track.Cid, track.Sid, track.Mid);
@@ -480,7 +486,7 @@ internal sealed partial class LiveKitRoomEngine
 
     /// <summary>
     /// Completes a pending publish once the server published the track and an answer covering its m-line was applied, so an
-    /// RTP session can start on its stream at once. The server answers <c>AddTrackRequest</c> before it answers the offer
+    /// audio pipeline can start on its sender at once. The server answers <c>AddTrackRequest</c> before it answers the offer
     /// that carries the m-line, so either can come last.
     /// </summary>
     private void CompletePublishWhenReady(LocalTrackState state)
@@ -613,7 +619,7 @@ internal sealed partial class LiveKitRoomEngine
 
     private void PublishTracks()
     {
-        var snapshot = new LiveKitLocalAudioTrack[localTracks.Count];
+        var snapshot = new LiveKitLocalTrack[localTracks.Count];
         int i = 0;
         foreach (LocalTrackState state in localTracks.Values)
         {

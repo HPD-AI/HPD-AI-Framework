@@ -3,12 +3,16 @@
 using System.Diagnostics.Metrics;
 using System.Net;
 using System.Security.Cryptography.X509Certificates;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sctp;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 using Microsoft.Extensions.Logging;
 
 namespace HPD.Media.WebRTC;
+
+// The type and its namespace share a name; inside HPD.Media the namespace would win.
+using RtpTransport = HPD.Media.RtpTransport.RtpTransport;
 
 /// <summary>
 /// Configures a <see cref="WebRtcPeerConnection"/>. A record, so ready-made settings can be adjusted with
@@ -26,12 +30,31 @@ public sealed record WebRtcPeerConnectionOptions
     public required IWebRtcPacketProtectorFactoryProvider Srtp { get; init; }
 
     /// <summary>
-    /// Gets the local audio formats every audio transceiver offers and accepts: payload types, rtpmaps, fmtps, and RTCP
-    /// feedback, in preference order. The media identifier, direction, header extensions and SSRCs come from each
-    /// transceiver; those members of this value are ignored. <see cref="WebRtcTransceiverInit.Audio"/> overrides it per
-    /// transceiver.
+    /// Gets the codecs every transceiver offers and accepts, per media kind and in preference order (W3C WebRTC
+    /// <c>RTCRtpCodecCapability</c>): payload types come from the capabilities (<see cref="RtpCodecCapability.PayloadType"/>), the
+    /// media identifier, direction, header extensions and SSRCs from each transceiver. Generic NACK is offered for a codec
+    /// that lists <see cref="RtpRtcpFeedback.Nack"/>. A transceiver narrows the list with
+    /// <see cref="WebRtcTransceiver.SetCodecPreferences"/>. Video codecs are refused: video is not supported in this release.
     /// </summary>
-    public required SdpAudioOfferOptions Audio { get; init; }
+    public required RtpCodecCapabilities Codecs { get; init; }
+
+    /// <summary>
+    /// Gets the header extensions the connection offers and accepts. The identifiers are allocated per connection (RFC 9143
+    /// section 12) and cannot be chosen: the audio level and the media identifier keep the identifiers browsers use, 1 and 4,
+    /// the extensions after them take the lowest free one from 1 to 14, and identifiers a peer used stay stable. A URI listed
+    /// twice is refused. <see cref="RtpHeaderExtensionCapability.Standard"/> by default.
+    /// </summary>
+    public IReadOnlyList<RtpHeaderExtensionCapability> HeaderExtensions { get; init; } = RtpHeaderExtensionCapability.Standard;
+
+    /// <summary>Gets how the RTP transport sends and receives: the packet size, the pacer, RTCP, the unknown-SSRC hold, and the receive queues.</summary>
+    public WebRtcTransportOptions Transport { get; init; } = new();
+
+    /// <summary>
+    /// Gets the rules of the offered and accepted formats: how a remote offer's formats match the local ones, and how
+    /// telephone-event, comfort noise and the like are answered (<see cref="SdpMediaNegotiator.TryAnswer"/>). The audio rules
+    /// are <c>AudioSdpFormatRules.Default</c> of <c>HPD-Media.Rtp.Audio.Sdp</c>; this package carries no codec rules.
+    /// </summary>
+    public required SdpFormatRules FormatRules { get; init; }
 
     /// <summary>Gets the DTLS certificate, or null for a fresh self-signed ECDSA P-256 certificate the connection owns.</summary>
     public X509Certificate2? Certificate { get; init; }
@@ -84,12 +107,6 @@ public sealed record WebRtcPeerConnectionOptions
     public bool Polite { get; init; } = true;
 
     /// <summary>
-    /// Gets a value indicating whether generic NACK (<c>a=rtcp-fb:&lt;pt&gt; nack</c>) is offered and accepted for every
-    /// codec, so the peer can ask for lost packets of the sent audio, which are resent from the last 512. True by default.
-    /// </summary>
-    public bool EnableNack { get; init; } = true;
-
-    /// <summary>
     /// Gets a value indicating whether the connection carries data channels: local offers have an
     /// <c>m=application … UDP/DTLS/SCTP webrtc-datachannel</c> section with <c>a=sctp-port</c> and <c>a=max-message-size</c>,
     /// a remote offer's data channel section is accepted, and once the section is negotiated and DTLS is up an SCTP
@@ -111,39 +128,39 @@ public sealed record WebRtcPeerConnectionOptions
     /// <summary>Gets the largest data channel message this side accepts (RFC 8841 <c>a=max-message-size</c>). 256 KiB by default.</summary>
     public long MaxMessageSize { get; init; } = 262144;
 
-    /// <summary>Gets how RTP of SSRCs nothing names yet is held and dropped.</summary>
-    public WebRtcUnknownSsrcOptions UnknownSsrc { get; init; } = new();
-
-    /// <summary>Gets how many received packets each stream buffers for its reader before dropping the oldest. 256 by default.</summary>
-    public int StreamReceiveCapacity { get; init; } = 256;
-
     /// <summary>
-    /// Gets the CNAME written in <c>a=ssrc</c> lines and carried in the RTCP SDES of every stream's RTP session, or null for
+    /// Gets the CNAME written in <c>a=ssrc</c> lines and carried in the RTCP SDES of the connection's RTP transport, or null for
     /// a random one per connection (RFC 7022). 1-255 visible ASCII characters.
     /// </summary>
     public string? CanonicalName { get; init; }
 
-    /// <summary>Gets the clock behind held-packet expiry and retransmission limits. <see cref="TimeProvider.System"/> by default.</summary>
+    /// <summary>Gets the clock behind the RTP transport's held-packet expiry, retransmission limits, RTCP timing, and pacer. <see cref="TimeProvider.System"/> by default.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
     /// <summary>
     /// Gets the logger factory (category <c>HPD.Media.WebRTC.WebRtcPeerConnection</c>, events 5710-5737; candidate
     /// gathering, TURN over TCP and TLS (5700-5709) and ICE-TCP (5738-5749) log under
-    /// <c>HPD.Media.WebRTC.FullIceDatagramPathFactory</c>), or null for none.
+    /// <c>HPD.Media.WebRTC.FullIceDatagramPathFactory</c>; the RTP transport logs under <c>HPD.Media.RtpTransport.*</c>,
+    /// events 5800-5899), or null for none.
     /// </summary>
     public ILoggerFactory? LoggerFactory { get; init; }
 
-    /// <summary>Gets the meter factory for <c>hpd.webrtc.unknown_ssrc.dropped</c> and <c>hpd.webrtc.ice_tcp.pairs</c>, or null for the process-wide meter.</summary>
+    /// <summary>Gets the meter factory for <c>hpd.webrtc.ice_tcp.pairs</c> and the RTP transport's <c>hpd.rtp.*</c> and <c>hpd.webrtc.unknown_ssrc.dropped</c> instruments, or null for the process-wide meter.</summary>
     public IMeterFactory? MeterFactory { get; init; }
+
+    /// <summary>The reason video is refused, in the exception message of every video refusal (design V-S1 section 13).</summary>
+    internal const string VideoNotSupported = "video media is not supported";
 
     internal void Validate()
     {
         ArgumentNullException.ThrowIfNull(Dtls, "options.Dtls");
         ArgumentNullException.ThrowIfNull(Srtp, "options.Srtp");
-        ArgumentNullException.ThrowIfNull(Audio, "options.Audio");
+        ArgumentNullException.ThrowIfNull(Codecs, "options.Codecs");
+        ArgumentNullException.ThrowIfNull(HeaderExtensions, "options.HeaderExtensions");
+        ArgumentNullException.ThrowIfNull(Transport, "options.Transport");
+        ArgumentNullException.ThrowIfNull(FormatRules, "options.FormatRules");
         ArgumentNullException.ThrowIfNull(SrtpProfiles, "options.SrtpProfiles");
         ArgumentNullException.ThrowIfNull(BindAddress, "options.BindAddress");
-        ArgumentNullException.ThrowIfNull(UnknownSsrc, "options.UnknownSsrc");
         ArgumentNullException.ThrowIfNull(TimeProvider, "options.TimeProvider");
         if (!Enum.IsDefined(IceTcp))
         {
@@ -155,9 +172,17 @@ public sealed record WebRtcPeerConnectionOptions
             throw new ArgumentException("At least one SRTP profile is required.", "options.SrtpProfiles");
         }
 
-        if (Audio.PayloadTypes.IsEmpty)
+        Codecs.Validate();
+        Transport.Validate();
+        var uris = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < HeaderExtensions.Count; i++)
         {
-            throw new ArgumentException("At least one audio payload type is required.", "options.Audio");
+            RtpHeaderExtensionCapability extension = HeaderExtensions[i] ?? throw new ArgumentNullException($"options.HeaderExtensions[{i}]");
+            extension.Validate($"options.HeaderExtensions[{i}]");
+            if (!uris.Add(extension.Uri))
+            {
+                throw new ArgumentException($"The header extension {extension.Uri} is listed twice.", $"options.HeaderExtensions[{i}]");
+            }
         }
 
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(GatheringTimeout, TimeSpan.Zero, "options.GatheringTimeout");
@@ -165,14 +190,11 @@ public sealed record WebRtcPeerConnectionOptions
         ArgumentOutOfRangeException.ThrowIfGreaterThan(SctpPort, 65535, "options.SctpPort");
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxMessageSize, 1, "options.MaxMessageSize");
         ArgumentNullException.ThrowIfNull(Sctp, "options.Sctp");
-        ArgumentOutOfRangeException.ThrowIfLessThan(StreamReceiveCapacity, 1, "options.StreamReceiveCapacity");
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(StreamReceiveCapacity, 65536, "options.StreamReceiveCapacity");
         if (CanonicalName is { } cname && (cname.Length is 0 or > 255 || cname.Any(c => c <= ' ' || c > '~')))
         {
             throw new ArgumentException("The CNAME must be 1-255 visible ASCII characters.", "options.CanonicalName");
         }
 
-        UnknownSsrc.Validate();
     }
 
     /// <summary>The association's options: <see cref="Sctp"/> with the connection's ports, sizes, clock, logger and meters.</summary>
@@ -187,39 +209,70 @@ public sealed record WebRtcPeerConnectionOptions
     };
 }
 
-/// <summary>The media a <see cref="WebRtcTransceiver"/> carries.</summary>
-public enum WebRtcMediaKind
+/// <summary>How the connection's <see cref="RtpTransport"/> sends and receives: the subset of <see cref="RtpTransportOptions"/> a peer connection does not own.</summary>
+public sealed record WebRtcTransportOptions
 {
-    /// <summary>Audio.</summary>
-    Audio = 0
+    /// <summary>Gets the largest RTP packet sent, SRTP protection included. 1200 by default, which leaves room for IPv6, UDP, and TURN headers.</summary>
+    public int MaxPacketSize { get; init; } = RtpTransportOptions.DefaultMaxPacketSize;
+
+    /// <summary>Gets the pacer: the budget and queues of the traffic that is not audio.</summary>
+    public RtpPacerOptions Pacer { get; init; } = new();
+
+    /// <summary>Gets RTCP: the report interval and the session bandwidth.</summary>
+    public RtpRtcpOptions Rtcp { get; init; } = new();
+
+    /// <summary>Gets how RTP of SSRCs nothing names yet is held and dropped.</summary>
+    public RtpUnknownSsrcOptions UnknownSsrc { get; init; } = new();
+
+    /// <summary>Gets how many received packets each receiver buffers for its reader before dropping the oldest. 256 by default.</summary>
+    public int ReceiveCapacity { get; init; } = 256;
+
+    internal void Validate()
+    {
+        ArgumentNullException.ThrowIfNull(Pacer, "options.Transport.Pacer");
+        ArgumentNullException.ThrowIfNull(Rtcp, "options.Transport.Rtcp");
+        ArgumentNullException.ThrowIfNull(UnknownSsrc, "options.Transport.UnknownSsrc");
+        ArgumentOutOfRangeException.ThrowIfLessThan(MaxPacketSize, 256, "options.Transport.MaxPacketSize");
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(MaxPacketSize, 9000, "options.Transport.MaxPacketSize");
+        ArgumentOutOfRangeException.ThrowIfLessThan(ReceiveCapacity, 1, "options.Transport.ReceiveCapacity");
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(ReceiveCapacity, 65536, "options.Transport.ReceiveCapacity");
+    }
 }
 
-/// <summary>Describes a transceiver to add with <see cref="WebRtcPeerConnection.AddTransceiver"/>.</summary>
+/// <summary>Describes a transceiver to add with <see cref="WebRtcPeerConnection.AddTransceiver"/> (W3C WebRTC <c>RTCRtpTransceiverInit</c>, with the kind).</summary>
 public sealed record WebRtcTransceiverInit
 {
+    /// <summary>Gets the media kind. Only <see cref="RtpMediaKind.Audio"/> is supported in this release; video is refused.</summary>
+    public required RtpMediaKind Kind { get; init; }
+
     /// <summary>Gets the direction this side wants. <see cref="SdpMediaDirection.SendRecv"/> by default.</summary>
     public SdpMediaDirection Direction { get; init; } = SdpMediaDirection.SendRecv;
 
     /// <summary>
-    /// Gets the media stream id of <c>a=msid</c> (RFC 8830), or null for <c>-</c> (no stream). Written only with a track id.
+    /// Gets the media stream ids of <c>a=msid</c> (RFC 8830): one line per id, or none for <c>-</c> (no stream). Written only
+    /// with a <see cref="TrackId"/>.
     /// </summary>
-    public string? StreamId { get; init; }
+    public IReadOnlyList<string> StreamIds { get; init; } = [];
 
     /// <summary>
-    /// Gets the track id of <c>a=msid</c>, or null for none; LiveKit matches a published track by it (the track's cid).
+    /// Gets the track id of <c>a=msid</c>, or null for none; LiveKit matches a published track by it (the track's cid). The
+    /// id names the track the sender sends, which this library has no object for.
     /// </summary>
     public string? TrackId { get; init; }
 
+    /// <summary>
+    /// Gets the sender's encodings (W3C <c>sendEncodings</c>): one by default. More than one is simulcast, and is refused in
+    /// this release. The checks are those of <see cref="RtpTransport.AddSender"/>.
+    /// </summary>
+    public IReadOnlyList<RtpEncodingParameters>? SendEncodings { get; init; }
+
     /// <summary>Gets the SSRC to send with, or null for a random one unique in the connection.</summary>
     public uint? LocalSsrc { get; init; }
-
-    /// <summary>Gets the audio formats of this transceiver, or null for <see cref="WebRtcPeerConnectionOptions.Audio"/>.</summary>
-    public SdpAudioOfferOptions? Audio { get; init; }
 }
 
 /// <summary>
 /// The result of the latest completed offer/answer exchange for one transceiver: the local and remote m-lines, the
-/// direction this side ended up with, and the header extensions and feedback both sides agreed on.
+/// direction this side ended up with, and the header extensions, codec and feedback both sides agreed on.
 /// </summary>
 public sealed class WebRtcTransceiverNegotiation
 {
@@ -229,9 +282,10 @@ public sealed class WebRtcTransceiverNegotiation
         SdpMediaSection localSection,
         SdpMediaSection remoteSection,
         SdpMediaDirection direction,
-        int audioLevelExtensionId,
-        int midExtensionId,
-        bool nack,
+        IReadOnlyList<RtpHeaderExtension> extensions,
+        RtpCodecParameters? codec,
+        RtpCodecParameters[] sendAuxiliaryCodecs,
+        RtpCodecParameters[] receiveCodecs,
         uint[] remoteSsrcs)
     {
         Generation = generation;
@@ -239,9 +293,10 @@ public sealed class WebRtcTransceiverNegotiation
         LocalSection = localSection;
         RemoteSection = remoteSection;
         Direction = direction;
-        AudioLevelExtensionId = audioLevelExtensionId;
-        MidExtensionId = midExtensionId;
-        Nack = nack;
+        Extensions = extensions;
+        Codec = codec;
+        SendAuxiliaryCodecs = sendAuxiliaryCodecs;
+        ReceiveCodecs = receiveCodecs;
         RemoteSsrcs = remoteSsrcs;
     }
 
@@ -260,23 +315,42 @@ public sealed class WebRtcTransceiverNegotiation
     /// <summary>Gets the direction from this side's point of view.</summary>
     public SdpMediaDirection Direction { get; }
 
-    /// <summary>Gets the agreed <c>ssrc-audio-level</c> identifier, or 0 when it was not negotiated.</summary>
-    public int AudioLevelExtensionId { get; }
+    /// <summary>
+    /// Gets the header extensions both sides agreed on (the answer's), each with the direction from this side's point of view.
+    /// The identifiers are the connection's: one identifier space covers the bundle (RFC 9143 section 12).
+    /// </summary>
+    public IReadOnlyList<RtpHeaderExtension> Extensions { get; }
 
-    /// <summary>Gets the agreed <c>sdes:mid</c> identifier, or 0 when it was not negotiated.</summary>
-    public int MidExtensionId { get; }
-
-    /// <summary>Gets a value indicating whether generic NACK was agreed for the sent audio.</summary>
-    public bool Nack { get; }
+    /// <summary>
+    /// Gets the codec this side sends: the first format of the answer that is not telephone-event, comfort noise, RED, FEC, or
+    /// RTX, with the RTCP feedback the answer carries for it (generic NACK among it), or null when the answer has none.
+    /// </summary>
+    public RtpCodecParameters? Codec { get; }
 
     /// <summary>Gets the SSRCs the peer's m-line names (<c>a=ssrc</c>).</summary>
     public ReadOnlyMemory<uint> RemoteSsrcs { get; }
+
+    /// <summary>Gets the telephone-event and comfort-noise formats of the answer: the payload types the sender may send beside <see cref="Codec"/>.</summary>
+    internal RtpCodecParameters[] SendAuxiliaryCodecs { get; }
+
+    /// <summary>Gets every format of this side's section: the payload types the receiver accepts.</summary>
+    internal RtpCodecParameters[] ReceiveCodecs { get; }
 
     /// <summary>Gets a value indicating whether this side receives.</summary>
     public bool CanReceive => Direction is SdpMediaDirection.SendRecv or SdpMediaDirection.RecvOnly;
 
     /// <summary>Gets a value indicating whether this side sends.</summary>
     public bool CanSend => Direction is SdpMediaDirection.SendRecv or SdpMediaDirection.SendOnly;
+}
+
+/// <summary>Why a transceiver's m-line was rejected.</summary>
+public enum WebRtcRejectionReason
+{
+    /// <summary>The transceiver is not rejected for a reason of its own: it is live, or it was stopped by this side or by the peer's rejection.</summary>
+    None = 0,
+
+    /// <summary>The peer's section offers no codec this connection supports, such as a video section while video is not supported (RFC 9429 section 5.3.1).</summary>
+    NoCommonCodec = 1
 }
 
 /// <summary>What became of the data channel section (<c>m=application … webrtc-datachannel</c>) in the latest exchange.</summary>
@@ -426,45 +500,55 @@ public readonly struct WebRtcPeerConnectionEvent
 }
 
 /// <summary>
-/// One m-line of a <see cref="WebRtcPeerConnection"/>: its media identifier, the direction this side wants and the one
-/// negotiated, the SSRC it sends with, and the <see cref="WebRtcMediaStream"/> that carries its packets.
+/// One m-line of a <see cref="WebRtcPeerConnection"/> (W3C WebRTC <c>RTCRtpTransceiver</c>): its media identifier, the direction
+/// this side wants and the one negotiated, and the <see cref="RtpSender"/> and <see cref="RtpReceiver"/> of the connection's
+/// <see cref="WebRtcPeerConnection.Transport"/> that carry its packets.
 /// </summary>
 public sealed class WebRtcTransceiver
 {
     private readonly WebRtcPeerConnection owner;
+    private readonly RtpSender? sender;
+    private readonly RtpReceiver? receiver;
     private SdpMediaDirection direction;
+    private IReadOnlyList<RtpCodecCapability> preferences = [];
 
     internal WebRtcTransceiver(
         WebRtcPeerConnection owner,
         string mid,
+        RtpMediaKind kind,
         SdpMediaDirection direction,
-        uint localSsrc,
-        SdpMsid? msid,
-        SdpAudioOfferOptions audio,
+        SdpMsid[] msids,
         bool remoteOffered,
-        WebRtcMediaStream stream)
+        RtpSender? sender,
+        RtpReceiver? receiver)
     {
         this.owner = owner;
         Mid = mid;
+        Kind = kind;
         this.direction = direction;
-        LocalSsrc = localSsrc;
-        Msid = msid;
-        Audio = audio;
+        Msids = msids;
         IsRemoteOffered = remoteOffered;
-        Stream = stream;
+        this.sender = sender;
+        this.receiver = receiver;
     }
 
-    /// <summary>Gets the media identifier (<c>a=mid</c>). Mids this side allocates are never reused.</summary>
-    public string Mid { get; }
+    /// <summary>
+    /// Gets the media identifier (<c>a=mid</c>). Mids this side allocates are never reused within a connection. A transceiver the
+    /// application added takes the media identifier of the remote section that is associated with it (RFC 9429 section 5.10).
+    /// </summary>
+    public string Mid { get; internal set; }
 
     /// <summary>Gets the media kind.</summary>
-    public WebRtcMediaKind Kind => WebRtcMediaKind.Audio;
+    public RtpMediaKind Kind { get; }
 
     /// <summary>
     /// Gets or sets the direction this side wants. Setting it on a negotiated transceiver asks for a new negotiation
     /// (<see cref="WebRtcPeerConnectionEventKind.NegotiationNeeded"/>); on a transceiver a pending remote offer added, it
-    /// decides how <see cref="WebRtcPeerConnection.CreateAnswerAsync"/> answers it.
+    /// decides how <see cref="WebRtcPeerConnection.CreateAnswerAsync"/> answers it. Stopping is <see cref="Stop"/>: a
+    /// direction that is not one of the four SDP directions, or a stopping or stopped transceiver, is refused.
     /// </summary>
+    /// <exception cref="ArgumentException">The direction is not defined.</exception>
+    /// <exception cref="InvalidOperationException">The transceiver is stopping or stopped.</exception>
     public SdpMediaDirection Direction
     {
         get => direction;
@@ -474,35 +558,88 @@ public sealed class WebRtcTransceiver
     /// <summary>Gets the negotiated direction from this side's point of view, or null before an exchange covered the transceiver.</summary>
     public SdpMediaDirection? CurrentDirection => Negotiation?.Direction;
 
-    /// <summary>Gets the SSRC this side sends and reports with.</summary>
-    public uint LocalSsrc { get; }
+    /// <summary>
+    /// Gets the sender: it owns the SSRC and the sequence numbers of what this side sends on the m-line, and its codec,
+    /// header extensions, and encodings are those the negotiation applied.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The transceiver was rejected because the connection does not support its kind (see <see cref="RejectionReason"/>); it has no sender.</exception>
+    public RtpSender Sender => sender ?? throw Unsupported();
 
-    /// <summary>Gets the <c>a=msid</c> stream and track, or null.</summary>
-    public SdpMsid? Msid { get; }
+    /// <summary>Gets the receiver of what the peer sends on the m-line.</summary>
+    /// <exception cref="InvalidOperationException">The transceiver was rejected because the connection does not support its kind (see <see cref="RejectionReason"/>); it has no receiver.</exception>
+    public RtpReceiver Receiver => receiver ?? throw Unsupported();
 
-    /// <summary>Gets the local audio formats.</summary>
-    public SdpAudioOfferOptions Audio { get; }
+    /// <summary>Gets the <c>a=msid</c> declarations (one per stream id, each with the track id), or empty.</summary>
+    internal SdpMsid[] Msids { get; }
+
+    /// <summary>Gets the first <c>a=msid</c> stream and track, or null.</summary>
+    public SdpMsid? Msid => Msids.Length == 0 ? null : Msids[0];
 
     /// <summary>Gets a value indicating whether a remote offer created the transceiver.</summary>
     public bool IsRemoteOffered { get; }
 
+    /// <summary>Gets a value indicating whether a description named the transceiver's m-section: one this side offered, or the peer's section it is bound to (RFC 9429 section 5.2.2).</summary>
+    internal bool Associated { get; set; }
+
+    /// <summary>Gets the RTP clock rate of the codec the sender last sent with, to tell a change that needs a new SSRC.</summary>
+    internal int? SentClockRate { get; set; }
+
     /// <summary>
     /// Gets a value indicating whether the pending remote offer's m-line for this transceiver can be accepted: its DTLS
-    /// setup is usable and it shares a codec with <see cref="Audio"/>.
+    /// setup is usable and it shares a codec with the connection's codecs.
     /// </summary>
     public bool CanAccept { get; internal set; }
 
-    /// <summary>Gets a value indicating whether the transceiver is stopped, by this side or the peer (a rejected m-line).</summary>
+    /// <summary>
+    /// Gets a value indicating whether <see cref="Stop"/> was called or the peer rejected the m-line, and the transceiver
+    /// sends and receives nothing more. The m-line is rejected (port 0) in the next description; the transceiver is stopped
+    /// once the exchange that carries the rejection is applied (<see cref="IsStopped"/>), or at once when it was never in a
+    /// description.
+    /// </summary>
+    public bool IsStopping { get; internal set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the transceiver is stopped: its m-line was rejected in an applied exchange, by this side
+    /// (<see cref="Stop"/>) or by the peer, or it was stopped before any description named it (RFC 9429 section 5.2.2).
+    /// </summary>
     public bool IsStopped { get; internal set; }
+
+    /// <summary>Gets why the m-line was rejected, when the reason is the transceiver's own, such as a section of a kind that is not supported.</summary>
+    public WebRtcRejectionReason RejectionReason { get; internal set; }
 
     /// <summary>Gets the latest negotiation, or null before an exchange covered the transceiver or after it was rejected.</summary>
     public WebRtcTransceiverNegotiation? Negotiation { get; internal set; }
 
-    /// <summary>Gets the plaintext RTP/RTCP path of the transceiver.</summary>
-    public WebRtcMediaStream Stream { get; }
+    /// <summary>Gets the codecs the transceiver offers and accepts, in preference order: the preferences set with <see cref="SetCodecPreferences"/>, else the connection's.</summary>
+    internal IReadOnlyList<RtpCodecCapability> CodecPreferences => preferences;
 
-    /// <summary>Stops the transceiver: its stream ends and its m-line is rejected from the next description on.</summary>
+    /// <summary>
+    /// Narrows and orders the codecs this transceiver offers and accepts from the next description on (W3C
+    /// <c>setCodecPreferences</c>, RFC 9429 section 4.2.6). Duplicates are removed. An empty list resets the default.
+    /// </summary>
+    /// <param name="codecs">The codecs, a subset of <see cref="WebRtcPeerConnectionOptions.Codecs"/>.</param>
+    /// <exception cref="ArgumentException">A codec is not one the connection's capabilities list, or the list holds only telephone-event, comfort noise, RED, FEC, or RTX.</exception>
+    /// <exception cref="InvalidOperationException">The transceiver is stopping or stopped.</exception>
+    public void SetCodecPreferences(IReadOnlyList<RtpCodecCapability> codecs)
+    {
+        ArgumentNullException.ThrowIfNull(codecs);
+        preferences = owner.ValidateCodecPreferences(this, codecs);
+        owner.OnCodecPreferencesChanged(this);
+    }
+
+    /// <summary>
+    /// Stops the transceiver (W3C <c>stop()</c>): the sender sends an RTCP BYE and nothing more, RTP and RTCP stop, and its
+    /// m-line is rejected (port 0) from the next description on. It is stopped once the rejection is applied, or at once when
+    /// no description ever named it.
+    /// </summary>
     public void Stop() => owner.StopTransceiver(this);
 
     internal void SetDirectionCore(SdpMediaDirection value) => direction = value;
+
+    internal RtpSender? SenderOrNull => sender;
+
+    internal RtpReceiver? ReceiverOrNull => receiver;
+
+    private InvalidOperationException Unsupported() =>
+        new($"The {Kind} transceiver was rejected: {WebRtcPeerConnectionOptions.VideoNotSupported}; it has no sender or receiver.");
 }

@@ -1,5 +1,8 @@
 #nullable enable
 
+using HPD.Media.TestSupport;
+using HPD.Media.RtpTransport;
+using HPD.Calls.Rtp;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
@@ -23,16 +26,16 @@ internal sealed class PlainRtpPair : IAsyncDisposable
 {
     private readonly IDatagramPath[] paths;
 
-    private PlainRtpPair(RtpAudioSession offerer, RtpAudioSession answerer, IDatagramPath[] paths)
+    private PlainRtpPair(MediaSession offerer, MediaSession answerer, IDatagramPath[] paths)
     {
         Offerer = offerer;
         Answerer = answerer;
         this.paths = paths;
     }
 
-    public RtpAudioSession Offerer { get; }
+    public MediaSession Offerer { get; }
 
-    public RtpAudioSession Answerer { get; }
+    public MediaSession Answerer { get; }
 
     /// <param name="codec">The codec both sides negotiate.</param>
     /// <param name="offerer">Adjusts the offerer's options; it gets the path and media map.</param>
@@ -41,8 +44,8 @@ internal sealed class PlainRtpPair : IAsyncDisposable
     /// <param name="wrapAnswererPath">Wraps the answerer's UDP path, for example to record what it receives.</param>
     public static async Task<PlainRtpPair> StartAsync(
         RtpAudioCodec codec,
-        Func<RtpAudioSessionOptions, RtpAudioSessionOptions>? offerer = null,
-        Func<RtpAudioSessionOptions, RtpAudioSessionOptions>? answerer = null,
+        Func<MediaSessionOptions, MediaSessionOptions>? offerer = null,
+        Func<MediaSessionOptions, MediaSessionOptions>? answerer = null,
         Func<IDatagramPath, IDatagramPath>? wrapOffererPath = null,
         Func<IDatagramPath, IDatagramPath>? wrapAnswererPath = null)
     {
@@ -55,18 +58,17 @@ internal sealed class PlainRtpPair : IAsyncDisposable
         leftPath = wrapOffererPath?.Invoke(leftPath) ?? leftPath;
         rightPath = wrapAnswererPath?.Invoke(rightPath) ?? rightPath;
 
-        var audio = new SdpAudioOfferOptions
+        var audio = new SdpMediaOfferOptions
         {
-            PayloadTypes = new[] { codec.RtpMap.PayloadType },
-            RtpMaps = new[] { codec.RtpMap },
-            Fmtps = codec.FmtpParameters is { } fmtp ? new[] { new SdpFmtp { PayloadType = codec.RtpMap.PayloadType, Parameters = fmtp } } : []
+            Kind = SdpMediaKind.Audio,
+            Formats = new[] { new SdpMediaFormat { RtpMap = codec.RtpMap, Fmtp = codec.FmtpParameters } }
         };
-        SdpMediaSection section = SdpAudioNegotiation.CreateOffer(audio, "RTP/AVP");
+        SdpMediaSection section = SdpMediaNegotiator.CreateOffer(audio, "RTP/AVP");
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
-            RtpAudioMediaMap.TryCreate(section, section, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, section.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
+            RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(section), RtpAudioMediaMapSide.FromSdp(section), RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, section.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
 
-        RtpAudioSessionOptions Options(IDatagramPath path) => new()
+        MediaSessionOptions Options(IDatagramPath path) => new()
         {
             Path = path,
             Keying = RtpKeying.None,
@@ -75,18 +77,18 @@ internal sealed class PlainRtpPair : IAsyncDisposable
             RtcpInterval = TimeSpan.FromMilliseconds(200)
         };
 
-        RtpAudioSessionOptions offererOptions = offerer?.Invoke(Options(leftPath)) ?? Options(leftPath);
-        RtpAudioSessionOptions answererOptions = answerer?.Invoke(Options(rightPath)) ?? Options(rightPath);
-        RtpAudioSession first = await RtpAudioSession.StartAsync(offererOptions).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
-        RtpAudioSession second = await RtpAudioSession.StartAsync(answererOptions).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+        MediaSessionOptions offererOptions = offerer?.Invoke(Options(leftPath)) ?? Options(leftPath);
+        MediaSessionOptions answererOptions = answerer?.Invoke(Options(rightPath)) ?? Options(rightPath);
+        MediaSession first = await MediaSession.StartAsync(offererOptions).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+        MediaSession second = await MediaSession.StartAsync(answererOptions).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
         return new PlainRtpPair(first, second, [leftPath, rightPath]);
     }
 
-    /// <summary>Copies session options, changing what <paramref name="jitterBuffer"/>, <paramref name="pacing"/>, and <paramref name="inboundSink"/> say.</summary>
-    public static RtpAudioSessionOptions With(
-        RtpAudioSessionOptions options,
+    /// <summary>Copies session options, changing what <paramref name="jitterBuffer"/>, <paramref name="scheduling"/>, and <paramref name="inboundSink"/> say.</summary>
+    public static MediaSessionOptions With(
+        MediaSessionOptions options,
         RtpJitterBufferOptions? jitterBuffer = null,
-        RtpPacingOptions? pacing = null,
+        AudioSendScheduling? scheduling = null,
         IAudioFrameViewSink? inboundSink = null,
         TimeSpan? rtcpInterval = null) => new()
     {
@@ -101,7 +103,7 @@ internal sealed class PlainRtpPair : IAsyncDisposable
         EarlyMediaCapacity = options.EarlyMediaCapacity,
         RtcpInterval = rtcpInterval ?? options.RtcpInterval,
         JitterBuffer = jitterBuffer ?? options.JitterBuffer,
-        Pacing = pacing ?? options.Pacing
+        Scheduling = scheduling ?? options.Scheduling
     };
 
     public async ValueTask DisposeAsync()

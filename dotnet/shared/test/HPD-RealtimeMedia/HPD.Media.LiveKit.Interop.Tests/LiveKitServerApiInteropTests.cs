@@ -1,15 +1,15 @@
 #nullable enable
 
 using System.Net;
-using HPD.Audio.Calls;
-using HPD.Audio.LiveKit;
+using HPD.Calls;
+using HPD.Calls.LiveKit;
 using HPD.RealtimeMedia;
 using Xunit.Abstractions;
 
 namespace HPD.Media.LiveKit.Interop.Tests;
 
 /// <summary>
-/// The server API client against a real LiveKit server (<c>livekit-server</c> 1.13.11 <c>--dev</c> in Docker, design T-S9
+/// The server API client against a real LiveKit server (<c>livekit-server</c> 1.14.1 <c>--dev</c> in Docker, design T-S9
 /// sections 6.6 and 12): rooms created, listed, updated and deleted; participants listed, read, updated, muted, subscribed and
 /// removed; data sent; errors as the server reports them. The server runs without Redis, so its SIP service answers
 /// <c>internal</c> ("sip not connected"): the dialer is checked up to that answer (room created, joined, call admitted and
@@ -68,7 +68,7 @@ public sealed class LiveKitServerApiInteropTests(LiveKitServerFixture server, IT
         await using InteropParticipant alice = await InteropParticipant.JoinAsync(server, room, "alice", output);
         await using InteropParticipant bob = await InteropParticipant.JoinAsync(server, room, "bob", output);
         await Task.WhenAll(alice.Room.WaitForMediaConnectedAsync(), bob.Room.WaitForMediaConnectedAsync()).WaitAsync(Timeout);
-        LiveKitLocalAudioTrack track = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
+        LiveKitLocalTrack track = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
 
         IReadOnlyList<LiveKitParticipantInfo> listed = await client.ListParticipantsAsync(room);
         Assert.Equal(["alice", "bob"], listed.Select(p => p.Identity).Order());
@@ -154,7 +154,7 @@ public sealed class LiveKitServerApiInteropTests(LiveKitServerFixture server, IT
     public async Task Dialing_CreatesAndJoinsTheRoom_AdmitsTheCall_FailsItAsLiveKitSays_AndDeletesTheRoom()
     {
         var log = new EventCapture(line => output.WriteLine($"agent {line}"));
-        await using var host = new AudioCallHost(static (call, ct) => call.WaitForEndAsync(CancellationToken.None), new AudioCallHostOptions { LoggerFactory = log });
+        await using var host = new CallHost(static (call, ct) => call.WaitForEndAsync(CancellationToken.None), new CallHostOptions { LoggerFactory = log });
         await using var rooms = new LiveKitRooms(host, new LiveKitOptions
         {
             Url = server.Url,
@@ -165,13 +165,13 @@ public sealed class LiveKitServerApiInteropTests(LiveKitServerFixture server, IT
             LoggerFactory = log
         });
         var dialer = new LiveKitDialer(rooms);
-        AudioCall call = await dialer.DialAsync(new AudioCallDialRequest { To = "+15551234567", Id = "interop-" + Guid.NewGuid().ToString("N")[..8] }).AsTask().WaitAsync(Timeout);
+        Call call = await dialer.DialAsync(new CallDialRequest { To = "+15551234567", Id = "interop-" + Guid.NewGuid().ToString("N")[..8] }).AsTask().WaitAsync(Timeout);
         string room = "hpd-dial-" + call.Id;
-        Assert.Equal(AudioCallDirection.Outbound, call.Direction);
+        Assert.Equal(CallDirection.Outbound, call.Direction);
 
-        AudioCallException failure = await Assert.ThrowsAsync<AudioCallException>(() => call.WaitForConnectedAsync().WaitAsync(Timeout));
+        CallException failure = await Assert.ThrowsAsync<CallException>(() => call.WaitForConnectedAsync().WaitAsync(Timeout));
         output.WriteLine($"dial failed: {failure.Reason} {failure.Message}");
-        Assert.Equal(AudioCallFailure.Unreachable, failure.Reason);
+        Assert.Equal(CallFailure.Unreachable, failure.Reason);
         await dialer.Background.WaitAsync(TimeSpan.FromSeconds(60));
         using LiveKitServerClient client = Client();
         Assert.Empty(await client.ListRoomsAsync([room]));

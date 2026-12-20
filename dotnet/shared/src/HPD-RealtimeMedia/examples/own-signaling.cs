@@ -4,13 +4,13 @@
 #:project ../src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj
 
 // Own signaling: serves the signaling API from System.Net.HttpListener instead of ASP.NET Core,
-// by calling WebRtcAudioCallEndpoint directly, and echoes each caller's audio.
+// by calling WebRtcCallEndpoint directly, and echoes each caller's audio.
 //
 //   dotnet run dotnet/shared/src/HPD-RealtimeMedia/examples/own-signaling.cs
 //
 // Then open http://localhost:5207/ in Chrome and click Call. Wear headphones: you hear your own
 // voice. Press Ctrl+C to stop the server; the host ends every call. The ASP.NET Core project is
-// referenced only for AudioCallProblem, the problem body for refusals.
+// referenced only for CallProblem, the problem body for refusals.
 // In your own app, reference the packages instead of the projects:
 //   dotnet add package HPD-RealtimeMedia
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
@@ -20,15 +20,15 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
-using HPD.Audio.WebRTC;
+using HPD.Calls.WebRTC;
 using HPD.RealtimeMedia;
 using HPD.RealtimeMedia.AspNetCore;
 
 // One host runs the calls; one endpoint serves every request, since a new instance would know no calls.
-await using var calls = new AudioCallHost(EchoAsync);
-await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
+await using var calls = new CallHost(EchoAsync);
+await using var webrtc = new WebRtcCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
 
 using var listener = new HttpListener();
 listener.Prefixes.Add("http://localhost:5207/");
@@ -54,7 +54,7 @@ while (true)
 Console.WriteLine("Stopped; ending calls");
 return; // await using disposes the endpoint and the host, which ends every call.
 
-static async Task HandleAsync(HttpListenerContext context, WebRtcAudioCallEndpoint webrtc)
+static async Task HandleAsync(HttpListenerContext context, WebRtcCallEndpoint webrtc)
 {
     HttpListenerRequest request = context.Request;
     HttpListenerResponse response = context.Response;
@@ -70,13 +70,13 @@ static async Task HandleAsync(HttpListenerContext context, WebRtcAudioCallEndpoi
                 break;
 
             case ("/offer", "POST"):
-                WebRtcOfferRequest offer = await ReadAsync(request, WebRtcAudioCallJsonContext.Default.WebRtcOfferRequest);
+                WebRtcOfferRequest offer = await ReadAsync(request, WebRtcCallJsonContext.Default.WebRtcOfferRequest);
                 WebRtcOfferResponse answer = await webrtc.HandleOfferAsync(offer);
-                await WriteAsync(response, 200, "application/json", answer, WebRtcAudioCallJsonContext.Default.WebRtcOfferResponse);
+                await WriteAsync(response, 200, "application/json", answer, WebRtcCallJsonContext.Default.WebRtcOfferResponse);
                 break;
 
             case ("/offer", "PATCH"):
-                WebRtcCandidateRequest candidates = await ReadAsync(request, WebRtcAudioCallJsonContext.Default.WebRtcCandidateRequest);
+                WebRtcCandidateRequest candidates = await ReadAsync(request, WebRtcCallJsonContext.Default.WebRtcCandidateRequest);
                 await webrtc.HandleCandidatesAsync(candidates);
                 response.StatusCode = 204;
                 break;
@@ -90,12 +90,12 @@ static async Task HandleAsync(HttpListenerContext context, WebRtcAudioCallEndpoi
                 break;
         }
     }
-    catch (AudioCallException exception)
+    catch (CallException exception)
     {
-        // A refusal: the same problem body and status that MapAudioCalls writes.
-        AudioCallProblem problem = AudioCallProblem.From(exception);
+        // A refusal: the same problem body and status that MapCalls writes.
+        CallProblem problem = CallProblem.From(exception);
         Console.WriteLine($"{request.HttpMethod} {request.Url?.AbsolutePath}: {problem.Status} {problem.Title}");
-        await WriteAsync(response, problem.Status, "application/problem+json", problem, AudioCallProblemJsonContext.Default.AudioCallProblem);
+        await WriteAsync(response, problem.Status, "application/problem+json", problem, CallProblemJsonContext.Default.CallProblem);
     }
     catch (Exception exception)
     {
@@ -120,8 +120,8 @@ static async Task<T> ReadAsync<T>(HttpListenerRequest request, JsonTypeInfo<T> t
     }
     catch (JsonException exception)
     {
-        throw new AudioCallException(
-            AudioCallFailure.InvalidRequest,
+        throw new CallException(
+            CallFailure.InvalidRequest,
             "The request body is not valid signaling JSON: " + exception.Message);
     }
 }
@@ -138,14 +138,14 @@ static async Task WriteAsync<T>(HttpListenerResponse response, int status, strin
 
 // The host runs this once each call connects, and hangs up when it returns. This host has no
 // logger factory, so the handler reports its own failures.
-static async Task EchoAsync(AudioCall call, CancellationToken ct)
+static async Task EchoAsync(Call call, CancellationToken ct)
 {
     try
     {
         Console.WriteLine("Call connected");
-        await foreach (AudioFrame frame in call.ReadAudioAsync())
+        await foreach (AudioFrame frame in call.Audio.ReadAsync())
         {
-            call.OutboundAudio.TryWrite(frame);
+            call.Audio.Outbound.TryWrite(frame);
         }
 
         Console.WriteLine(call.Failure is { } reason ? $"Call ended: {reason}" : "Call ended");

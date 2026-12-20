@@ -178,7 +178,7 @@ public sealed class WebRtcSecurityProviderTests
 
     private sealed class StubPacketProtectorFactoryProvider : IWebRtcPacketProtectorFactoryProvider
     {
-        public IPacketProtectorFactory Create(SrtpProtectionMaterial material)
+        public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize)
         {
             throw new NotSupportedException();
         }

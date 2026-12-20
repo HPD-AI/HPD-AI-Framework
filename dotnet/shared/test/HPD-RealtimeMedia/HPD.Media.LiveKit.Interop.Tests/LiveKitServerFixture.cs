@@ -9,7 +9,7 @@ using HPD.Media.LiveKit.Protocol;
 namespace HPD.Media.LiveKit.Interop.Tests;
 
 /// <summary>
-/// Runs <c>livekit/livekit-server:v1.13.11 --dev</c> in Docker for the interop tests (Docker Desktop on macOS has no host
+/// Runs <c>livekit/livekit-server:v1.14.1 --dev</c> in Docker for the interop tests (Docker Desktop on macOS has no host
 /// networking): the signal port is published on loopback, the RTC UDP port range (UDP mux ports, which listen on every
 /// address, so the built-in TURN relays to the SFU on loopback inside the container), the TURN UDP port and its relay
 /// range are published one-to-one, and the server advertises <c>127.0.0.1</c> (<c>node_ip</c>,
@@ -28,7 +28,7 @@ namespace HPD.Media.LiveKit.Interop.Tests;
 /// </remarks>
 public sealed class LiveKitServerFixture : IAsyncLifetime
 {
-    public const string Image = "livekit/livekit-server:v1.13.11";
+    public const string Image = "livekit/livekit-server:v1.14.1";
     public const string ApiKey = "devkey";
     public const string ApiSecret = "secret";
     private const int RtcPorts = 4;

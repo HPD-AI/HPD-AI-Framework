@@ -136,6 +136,7 @@ public sealed class SipStackTests
     {
         await using StackHarness harness = StackHarness.Create(o => o with { Timers = FastTimers });
         int answered = 0;
+        PeerMessage? subscribeReceived = null;
         harness.Peer.Reply = m =>
         {
             if (m.Method != "SUBSCRIBE" || Interlocked.Exchange(ref answered, 1) != 0)
@@ -143,12 +144,9 @@ public sealed class SipStackTests
                 return [];
             }
 
-            // The final goes out once the provisional arrived (loop deliveries on the system clock are independent timers and may overtake).
-            _ = Task.Run(async () =>
-            {
-                await UaWait.UntilAsync(() => harness.Stack.Statistics.GetResponsesReceived(1) >= 1);
-                harness.Peer.Send(m.Source, LoopPeer.Respond(m.Request, 202, "p"));
-            });
+            // Only the provisional goes back now. The statistics count a datagram when it arrives, before the transaction hands it
+            // to the reader, so they cannot say when the provisional was delivered; the final is sent once the reader has it.
+            Volatile.Write(ref subscribeReceived, m);
             return [LoopPeer.Respond(m.Request, 180, "p")];
         };
         SipRequest subscribe = harness.Stack.CreateRequest(SipMethod.Subscribe, SipUri.Parse("sip:bob@192.0.2.10"), SipNameAddress.Parse("<sip:a@example.com>"), SipNameAddress.Parse("<sip:bob@example.com>"));
@@ -158,6 +156,11 @@ public sealed class SipStackTests
         await foreach (SipResponse response in outgoing.ReadResponsesAsync())
         {
             statuses.Add(response.StatusCode);
+            if (response.StatusCode == 180)
+            {
+                PeerMessage received = Volatile.Read(ref subscribeReceived)!;
+                harness.Peer.Send(received.Source, LoopPeer.Respond(received.Request, 202, "p"));
+            }
         }
 
         Assert.Equal([180, 202], statuses);

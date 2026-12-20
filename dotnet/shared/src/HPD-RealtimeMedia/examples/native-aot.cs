@@ -32,12 +32,12 @@ Console.WriteLine($"libopus: {RealtimeMediaDefaults.OpusVersion ?? "not loaded; 
 
 var builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5210");
-IAudioCallsBuilder calls = builder.Services.AddAudioCalls(async (call, ct) =>
+ICallsBuilder calls = builder.Services.AddCalls(async (call, ct) =>
 {
     Console.WriteLine($"Call connected on the {call.Route} route");
-    await foreach (AudioFrame frame in call.ReadAudioAsync())
+    await foreach (AudioFrame frame in call.Audio.ReadAsync())
     {
-        call.OutboundAudio.TryWrite(frame);
+        call.Audio.Outbound.TryWrite(frame);
     }
 
     Console.WriteLine($"Call ended: {call.End} {call.Failure}");
@@ -52,8 +52,8 @@ var app = builder.Build();
 app.UseWebSockets(); // carrier media streams arrive as WebSockets
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapAudioCalls(); // POST, PATCH, and DELETE /offer; with Twilio, POST /phone/twilio, its media socket, and /phone/twilio/status
-app.MapOpenApi();    // /openapi/hpd-realtime-media-v2.json
+app.MapCalls(); // POST, PATCH, and DELETE /offer; with Twilio, POST /phone/twilio, its media socket, and /phone/twilio/status
+app.MapOpenApi();    // /openapi/hpd-realtime-media-v3.json
 app.Run();
 
 partial class Program

@@ -16,13 +16,13 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
-using HPD.Audio.WebRTC;
+using HPD.Calls.WebRTC;
 using HPD.RealtimeMedia;
 
 // Both sockets stay on 127.0.0.1. A short RTCP interval makes round-trip times arrive quickly.
-WebRtcAudioCallOptions options = RealtimeMediaDefaults.WebRtc with
+WebRtcCallOptions options = RealtimeMediaDefaults.WebRtc with
 {
     BindAddress = IPAddress.Loopback,
     RtcpInterval = TimeSpan.FromMilliseconds(200)
@@ -31,8 +31,8 @@ WebRtcAudioCallOptions options = RealtimeMediaDefaults.WebRtc with
 // The offering side writes an offer; the answering side answers it. Here the "signaling" is
 // just passing the two SDP strings across. Each call gets an id of your choosing, or a random
 // pc_ id when you pass null.
-await using WebRtcAudioCall offerer = await WebRtcAudioCall.OfferAsync(options, "offerer");
-await using WebRtcAudioCall answerer = await WebRtcAudioCall.AnswerAsync(offerer.LocalDescription, options, "answerer");
+await using WebRtcCall offerer = await WebRtcCall.OfferAsync(options, "offerer");
+await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, options, "answerer");
 await offerer.AcceptAnswerAsync(answerer.LocalDescription);
 
 await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync())
@@ -40,7 +40,7 @@ await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsy
 Console.WriteLine($"{offerer.Id} {offerer.State}, {answerer.Id} {answerer.State}");
 
 // Two seconds of 440 Hz from the offerer. The answerer sends silence at the same time: a call
-// reports a round-trip time only after it has sent RTP of its own. PlayAsync paces both in real
+// reports a round-trip time only after it has sent RTP of its own. Audio.PlayAsync paces both in real
 // time and converts them to each call's format.
 var mono = new AudioFormat { SampleRate = 48000, ChannelCount = 1, SampleFormat = AudioSampleFormat.Pcm16 };
 TimeSpan length = TimeSpan.FromSeconds(2);
@@ -48,10 +48,10 @@ Task<short[]> heard = ReceiveAsync(answerer, length);
 await using (IAudioSource tone = AudioSources.Tone(440, mono, length))
 await using (IAudioSource silence = AudioSources.Silence(mono, length))
 {
-    await Task.WhenAll(offerer.PlayAsync(tone), answerer.PlayAsync(silence));
+    await Task.WhenAll(offerer.Audio.PlayAsync(tone), answerer.Audio.PlayAsync(silence));
 }
 
-int sampleRate = answerer.InboundAudio.Format.SampleRate;
+int sampleRate = answerer.Audio.Inbound.Format.SampleRate;
 short[] samples = await heard.WaitAsync(TimeSpan.FromSeconds(10));
 if (samples.Length < sampleRate / 2)
 {
@@ -59,7 +59,7 @@ if (samples.Length < sampleRate / 2)
     return 1;
 }
 
-Console.WriteLine($"Answerer received {samples.Length} samples at {sampleRate} Hz, {answerer.InboundAudio.Format.ChannelCount} ch");
+Console.WriteLine($"Answerer received {samples.Length} samples at {sampleRate} Hz, {answerer.Audio.Inbound.Format.ChannelCount} ch");
 
 // Compare the energy at 440 Hz with a frequency nobody sent, skipping the first 100 ms while the
 // decoder settles.
@@ -91,11 +91,11 @@ Console.WriteLine($"Answerer round-trip time {answererRtt.TotalMilliseconds:F1} 
 return 0; // await using hangs up both calls.
 
 // Reads the first channel of the call's audio for about the given length.
-static async Task<short[]> ReceiveAsync(AudioCall call, TimeSpan length)
+static async Task<short[]> ReceiveAsync(Call call, TimeSpan length)
 {
     var samples = new List<short>();
-    int wanted = (int)(call.InboundAudio.Format.SampleRate * length.TotalSeconds);
-    await foreach (AudioFrame frame in call.ReadAudioAsync())
+    int wanted = (int)(call.Audio.Inbound.Format.SampleRate * length.TotalSeconds);
+    await foreach (AudioFrame frame in call.Audio.ReadAsync())
     {
         ReadOnlySpan<byte> data = frame.Data.Span;
         int stride = frame.Format.ChannelCount * 2;

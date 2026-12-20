@@ -1,7 +1,7 @@
 // Hand-written runtime tests against a scripted peer connection and server.
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { RealtimeAudioCall, RealtimeMediaError } from '../dist/index.js';
+import { RealtimeCall, RealtimeMediaError } from '../dist/index.js';
 import { FakePeerConnection, FakeStream, answeringServer, fakeServer, tick } from './fake-webrtc.mjs';
 
 globalThis.MediaStream = FakeStream;
@@ -23,7 +23,7 @@ beforeEach(() => { FakePeerConnection.instances = []; });
 
 test('connect posts the offer as pipecat JSON and applies the answer', async () => {
   const server = answeringServer('pc_1');
-  const call = await RealtimeAudioCall.connect(options(server, { iceServers: [{ urls: 'stun:stun.example' }] }));
+  const call = await RealtimeCall.connect(options(server, { iceServers: [{ urls: 'stun:stun.example' }] }));
 
   assert.equal(server.requests.length, 1);
   const [offer] = server.requests;
@@ -41,7 +41,7 @@ test('connect posts the offer as pipecat JSON and applies the answer', async () 
 
 test('candidates gathered into the offer are not trickled; later ones are, then the end marker', async () => {
   const server = answeringServer();
-  await RealtimeAudioCall.connect(options(server));
+  await RealtimeCall.connect(options(server));
   const pc = pcs()[0];
   pc.candidate('candidate:2 1 udp 1686052607 203.0.113.5 40000 typ srflx raddr 0.0.0.0 rport 0');
   pc.candidate(null);
@@ -65,7 +65,7 @@ test('a candidate found while the offer is in flight is queued and sent after th
     }
     return { status: 204 };
   });
-  await RealtimeAudioCall.connect(options(server));
+  await RealtimeCall.connect(options(server));
   await tick();
 
   assert.equal(server.requests[1].method, 'PATCH');
@@ -81,7 +81,7 @@ test('a refusal rejects connect with the server reason and cleans up', async () 
   }));
   const microphone = new FakeStream();
   await assert.rejects(
-    RealtimeAudioCall.connect(options(server, { microphone: true, getUserMedia: async () => microphone })),
+    RealtimeCall.connect(options(server, { microphone: true, getUserMedia: async () => microphone })),
     error => error instanceof RealtimeMediaError && error.reason === 'busy' && error.status === 409 && error.message === 'A call is already in progress.',
   );
   assert.ok(pcs()[0].closed);
@@ -90,7 +90,7 @@ test('a refusal rejects connect with the server reason and cleans up', async () 
 
 test('a microphone stream passed in is sent but never stopped by the call', async () => {
   const microphone = new FakeStream();
-  const call = await RealtimeAudioCall.connect(options(answeringServer(), { microphone }));
+  const call = await RealtimeCall.connect(options(answeringServer(), { microphone }));
   assert.deepEqual(pcs()[0].tracks, microphone.getTracks());
   await call.close();
   assert.equal(microphone.getTracks()[0].stopped, false);
@@ -98,7 +98,7 @@ test('a microphone stream passed in is sent but never stopped by the call', asyn
 });
 
 test('state follows the peer connection and is emitted once per change', async () => {
-  const call = await RealtimeAudioCall.connect(options(answeringServer()));
+  const call = await RealtimeCall.connect(options(answeringServer()));
   const seen = [];
   call.on('state', state => seen.push(state));
   pcs()[0].setConnectionState('connecting');
@@ -110,7 +110,7 @@ test('state follows the peer connection and is emitted once per change', async (
 
 test('restart restarts ICE and renegotiates the same call id', async () => {
   const server = answeringServer('pc_r');
-  const call = await RealtimeAudioCall.connect(options(server));
+  const call = await RealtimeCall.connect(options(server));
   await call.restart();
 
   assert.equal(pcs().length, 1, 'the same peer connection');
@@ -129,7 +129,7 @@ test('when the server lost the call, restart starts over under the same id with 
     }
     return { body: { sdp: 'v=0\r\n', type: 'answer', pc_id: request.body.pc_id ?? 'pc_lost' } };
   });
-  const call = await RealtimeAudioCall.connect(options(server));
+  const call = await RealtimeCall.connect(options(server));
   await call.restart();
 
   const posts = server.requests.filter(request => request.method === 'POST');
@@ -149,7 +149,7 @@ test('a failed connection restarts automatically, and fails after the attempts r
     }
     return { body: { sdp: 'v=0\r\n', type: 'answer', pc_id: 'pc_auto' } };
   });
-  const call = await RealtimeAudioCall.connect(options(server, { reconnect: { attempts: 2, delayMs: 1 } }));
+  const call = await RealtimeCall.connect(options(server, { reconnect: { attempts: 2, delayMs: 1 } }));
   const errors = [];
   call.on('error', error => errors.push(error.reason));
   const states = [];
@@ -168,7 +168,7 @@ test('a failed connection restarts automatically, and fails after the attempts r
 });
 
 test('a short disconnection recovers on its own without a restart', async () => {
-  const call = await RealtimeAudioCall.connect(options(answeringServer(), { reconnect: { disconnectedGraceMs: 20, delayMs: 1 } }));
+  const call = await RealtimeCall.connect(options(answeringServer(), { reconnect: { disconnectedGraceMs: 20, delayMs: 1 } }));
   pcs()[0].setConnectionState('connected');
   pcs()[0].setConnectionState('disconnected');
   pcs()[0].setConnectionState('connected');
@@ -179,7 +179,7 @@ test('a short disconnection recovers on its own without a restart', async () => 
 });
 
 test('stats reads round-trip time, loss, jitter, counts, and the codec', async () => {
-  const call = await RealtimeAudioCall.connect(options(answeringServer()));
+  const call = await RealtimeCall.connect(options(answeringServer()));
   pcs()[0].stats = new Map([
     ['r', { type: 'remote-inbound-rtp', kind: 'audio', roundTripTime: 0.012 }],
     ['i', { type: 'inbound-rtp', kind: 'audio', packetsLost: 2, jitter: 0.003, packetsReceived: 500, codecId: 'c' }],
@@ -191,7 +191,7 @@ test('stats reads round-trip time, loss, jitter, counts, and the codec', async (
 });
 
 test('the remote track is exposed and announced', async () => {
-  const call = await RealtimeAudioCall.connect(options(answeringServer()));
+  const call = await RealtimeCall.connect(options(answeringServer()));
   const announced = [];
   call.on('track', stream => announced.push(stream));
   const remote = new FakeStream();
@@ -202,14 +202,14 @@ test('the remote track is exposed and announced', async () => {
 
 test('headers are sent with every request, including from a function', async () => {
   const server = answeringServer();
-  await RealtimeAudioCall.connect(options(server, { headers: async () => ({ Authorization: 'Bearer t' }) }));
+  await RealtimeCall.connect(options(server, { headers: async () => ({ Authorization: 'Bearer t' }) }));
   assert.equal(server.requests[0].headers.Authorization, 'Bearer t');
 });
 
 test('a network failure is a typed error', async () => {
   const fetch = async () => { throw new TypeError('connection refused'); };
   await assert.rejects(
-    RealtimeAudioCall.connect(options({ fetch })),
+    RealtimeCall.connect(options({ fetch })),
     error => error instanceof RealtimeMediaError && error.reason === 'network',
   );
 });
@@ -221,7 +221,7 @@ test('close sends DELETE with the call id and keepalive before closing the peer 
     if (request.method === 'DELETE') openAtHangUp = !pcs()[0].closed;
     return { status: 204 };
   });
-  const call = await RealtimeAudioCall.connect(options(server));
+  const call = await RealtimeCall.connect(options(server));
   await call.close();
 
   const deletes = server.requests.filter(request => request.method === 'DELETE');
@@ -239,7 +239,7 @@ test('close survives a call the server no longer has', async () => {
   const server = fakeServer(request => request.method === 'POST'
     ? { body: { sdp: 'v=0\r\n', type: 'answer', pc_id: 'pc_gone' } }
     : { status: 404, contentType: 'application/problem+json', body: { type: 'urn:hpd:realtime-media:unknown_call', title: 'unknown call', status: 404, reason: 'unknown_call' } });
-  const call = await RealtimeAudioCall.connect(options(server));
+  const call = await RealtimeCall.connect(options(server));
   const errors = [];
   call.on('error', error => errors.push(error));
   await call.close();
@@ -256,7 +256,7 @@ test('close survives a network error on the hang-up', async () => {
     return server.fetch(url, init);
   };
   const microphone = new FakeStream();
-  const call = await RealtimeAudioCall.connect(options(server, { fetch, microphone: true, getUserMedia: async () => microphone }));
+  const call = await RealtimeCall.connect(options(server, { fetch, microphone: true, getUserMedia: async () => microphone }));
   const errors = [];
   call.on('error', error => errors.push(error));
   await call.close();
@@ -270,7 +270,7 @@ test('close survives a network error on the hang-up', async () => {
 test('close does not wait for a server that never answers the hang-up', async () => {
   const server = answeringServer('pc_slow');
   const fetch = async (url, init) => init.method === 'DELETE' ? new Promise(() => {}) : server.fetch(url, init);
-  const call = await RealtimeAudioCall.connect(options(server, { fetch }));
+  const call = await RealtimeCall.connect(options(server, { fetch }));
   const started = Date.now();
   await call.close();
 
@@ -286,14 +286,14 @@ test('a call that never got an id closes without a hang-up', async () => {
     contentType: 'application/problem+json',
     body: { type: 'urn:hpd:realtime-media:busy', title: 'busy', status: 409, reason: 'busy' },
   }));
-  await assert.rejects(RealtimeAudioCall.connect(options(server)));
+  await assert.rejects(RealtimeCall.connect(options(server)));
   assert.deepEqual(server.requests.map(request => request.method), ['POST']);
 });
 
 test('sendDtmf plays the tones through the audio sender and resolves when the buffer runs out', async () => {
   const server = answeringServer('pc_dtmf');
   const microphone = new FakeStream();
-  const call = await RealtimeAudioCall.connect(options(server, { microphone }));
+  const call = await RealtimeCall.connect(options(server, { microphone }));
   const dtmf = pcs()[0].senders[0].dtmf;
   const tones = [];
   dtmf.addEventListener('tonechange', event => tones.push(event.tone));
@@ -307,10 +307,10 @@ test('sendDtmf plays the tones through the audio sender and resolves when the bu
 
 test('sendDtmf refuses with dtmf_unavailable when the call only receives, telephone-event is missing, or the call is closed', async () => {
   const server = answeringServer('pc_dtmf');
-  const receiveOnly = await RealtimeAudioCall.connect(options(server));
+  const receiveOnly = await RealtimeCall.connect(options(server));
   assert.throws(() => receiveOnly.sendDtmf('1'), error => error instanceof RealtimeMediaError && error.reason === 'dtmf_unavailable');
 
-  const call = await RealtimeAudioCall.connect(options(server, { microphone: new FakeStream() }));
+  const call = await RealtimeCall.connect(options(server, { microphone: new FakeStream() }));
   const dtmf = pcs()[1].senders[0].dtmf;
   dtmf.canInsertDTMF = false;
   assert.throws(() => call.sendDtmf('1'), error => error instanceof RealtimeMediaError && error.reason === 'dtmf_unavailable');
@@ -323,7 +323,7 @@ test('sendDtmf refuses with dtmf_unavailable when the call only receives, teleph
 
 test('sendDtmf checks the tones and durations before touching the browser', async () => {
   const server = answeringServer('pc_dtmf');
-  const call = await RealtimeAudioCall.connect(options(server, { microphone: new FakeStream() }));
+  const call = await RealtimeCall.connect(options(server, { microphone: new FakeStream() }));
   const dtmf = pcs()[0].senders[0].dtmf;
 
   assert.throws(() => call.sendDtmf('12x'), RangeError);
@@ -339,7 +339,7 @@ test('sendDtmf checks the tones and durations before touching the browser', asyn
 
 test('sendDtmf turns a browser refusal into dtmf_unavailable', async () => {
   const server = answeringServer('pc_dtmf');
-  const call = await RealtimeAudioCall.connect(options(server, { microphone: new FakeStream() }));
+  const call = await RealtimeCall.connect(options(server, { microphone: new FakeStream() }));
   pcs()[0].senders[0].dtmf.insertDTMF = () => { throw new Error('InvalidStateError'); };
 
   await assert.rejects(call.sendDtmf('1'), error => error instanceof RealtimeMediaError && error.reason === 'dtmf_unavailable');

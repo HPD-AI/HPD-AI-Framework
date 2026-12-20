@@ -4,7 +4,7 @@ using HPD.Agent.Middleware;
 using HPD.Agent.Voice.Pipeline;
 using HPD.Agent.Voice.Pipeline.Realtime;
 using HPD.Agent.Voice.Pipeline.Recording;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using Microsoft.Extensions.Logging;
 using Pipe = System.Threading.Channels;
 
@@ -39,7 +39,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
     private const int ConsumerFrames = 100;
 
     private readonly VoiceFeature _feature;
-    private readonly AudioCall _call;
+    private readonly Call _call;
     private readonly ChannelBinding? _binding;
     private readonly ILogger _logger;
     private readonly List<string> _agents = [];
@@ -55,7 +55,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
     // Set for a call that joins a thread an application owns (AnswerCallAsync with a thread): its channel is the call's.
     private readonly CallThread? _target;
 
-    public VoiceCallSession(VoiceFeature feature, AudioCall call, ChannelBinding? binding, CallThread? target = null)
+    public VoiceCallSession(VoiceFeature feature, Call call, ChannelBinding? binding, CallThread? target = null)
     {
         _feature = feature;
         _call = call;
@@ -77,7 +77,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
             _logger.LogWarning(
                 "Call {CallId} hung up: caller {Caller} is already on call {Other}, and a caller has one live call.",
                 _call.Id, caller.Id, key);
-            await _call.HangUpAsync(AudioCallEnd.HungUp, CancellationToken.None).ConfigureAwait(false);
+            await _call.HangUpAsync(CallEnd.HungUp, CancellationToken.None).ConfigureAwait(false);
             return;
         }
 
@@ -109,7 +109,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
                 _logger.LogWarning(
                     "Call {CallId} hung up: voice is turned off for agent {AgentId} (AgentConfig.Voice.Enabled).",
                     _call.Id, agentId);
-                await _call.HangUpAsync(AudioCallEnd.HungUp, CancellationToken.None).ConfigureAwait(false);
+                await _call.HangUpAsync(CallEnd.HungUp, CancellationToken.None).ConfigureAwait(false);
                 reason = CallEndReason.HungUp;
                 return;
             }
@@ -142,7 +142,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
             reason = CallEndReason.Failed;
             if (events is not null)
                 await ReportFailedAsync(events, exception).ConfigureAwait(false);
-            await _call.HangUpAsync(AudioCallEnd.HungUp, CancellationToken.None).ConfigureAwait(false);
+            await _call.HangUpAsync(CallEnd.HungUp, CancellationToken.None).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -211,7 +211,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
 
         await setup.Events.PublishAsync(
             new CallStartedEvent(
-                _call.Id, _call.Route, _call.Direction == AudioCallDirection.Outbound ? "outbound" : "inbound",
+                _call.Id, _call.Route, _call.Direction == CallDirection.Outbound ? "outbound" : "inbound",
                 setup.Caller.Id, setup.Caller.DisplayName, isFirstCall),
             callToken).ConfigureAwait(false);
 
@@ -248,7 +248,7 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
         else
         {
             reason = CallEndReason.Shutdown;
-            await _call.HangUpAsync(AudioCallEnd.HostStopped, CancellationToken.None).ConfigureAwait(false);
+            await _call.HangUpAsync(CallEnd.HostStopped, CancellationToken.None).ConfigureAwait(false);
         }
 
         await stop.CancelAsync().ConfigureAwait(false);
@@ -1099,18 +1099,18 @@ internal sealed partial class VoiceCallSession : ICallSessionControl
     }
 
     /// <summary>The other party: who called in, or who was called. A party with no identity gets a channel per call.</summary>
-    internal static ChannelParticipant CallerOf(AudioCall call)
+    internal static ChannelParticipant CallerOf(Call call)
     {
-        var party = call.Direction == AudioCallDirection.Outbound ? call.To : call.From;
+        var party = call.Direction == CallDirection.Outbound ? call.To : call.From;
         var id = party?.Number ?? party?.Uri ?? party?.UserId;
         return new ChannelParticipant(id ?? "anonymous:" + call.Id, party?.DisplayName);
     }
 
-    internal static CallEndReason ReasonOf(AudioCall call) => call.End switch
+    internal static CallEndReason ReasonOf(Call call) => call.End switch
     {
-        AudioCallEnd.Transferred => CallEndReason.Transferred,
-        AudioCallEnd.HostStopped => CallEndReason.Shutdown,
-        AudioCallEnd.Failed or AudioCallEnd.HandlerFaulted => CallEndReason.Failed,
+        CallEnd.Transferred => CallEndReason.Transferred,
+        CallEnd.HostStopped => CallEndReason.Shutdown,
+        CallEnd.Failed or CallEnd.HandlerFaulted => CallEndReason.Failed,
         _ => CallEndReason.HungUp
     };
 

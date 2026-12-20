@@ -242,7 +242,7 @@ const clientConfiguration = () => make(lk.ClientConfiguration, {
 
 const serverInfo = () => make(lk.ServerInfo, {
   edition: lk.ServerInfo_Edition.Standard,
-  version: "1.13.11",
+  version: "1.14.1",
   protocol: 16,
   region: "local",
   nodeId: "ND_dev",
@@ -292,7 +292,7 @@ const joinResponse = () => make(lk.JoinResponse, {
   room: room(),
   participant: agentParticipant(),
   otherParticipants: [sipParticipant()],
-  serverVersion: "1.13.11",
+  serverVersion: "1.14.1",
   iceServers: iceServers(),
   subscriberPrimary: true,
   clientConfiguration: clientConfiguration(),
@@ -494,6 +494,11 @@ vector(lk.DataPacket, "user payload", make(lk.DataPacket, {
 vector(lk.DataPacket, "user empty payload and topic", make(lk.DataPacket, {
   kind: lk.DataPacket_Kind.LOSSY,
   value: { case: "user", value: make(lk.UserPacket, { payload: new Uint8Array(0), topic: "", startTime: 0n, endTime: 18446744073709551615n }) },
+}));
+vector(lk.DataPacket, "metadata map of bytes", make(lk.DataPacket, {
+  participantIdentity: "agent-3f9a1c2b",
+  value: { case: "user", value: make(lk.UserPacket, { payload: utf8("meta"), topic: "m" }) },
+  metadata: { "trace-id": bytes(0, 1, 254, 255), "empty": new Uint8Array(0), "text": utf8("héllo") },
 }));
 vector(lk.DataPacket, "sip dtmf", make(lk.DataPacket, {
   participantIdentity: "sip_+15550100",

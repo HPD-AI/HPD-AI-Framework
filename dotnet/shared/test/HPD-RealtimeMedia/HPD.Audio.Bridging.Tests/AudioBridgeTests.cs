@@ -1,7 +1,7 @@
 #nullable enable
 
 using System.Diagnostics;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using Xunit.Abstractions;
 
@@ -200,7 +200,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var phone = new FakeCall("phone", Formats.Pcm(8000, 1), canSendDtmf: true);
         var browser = new FakeCall("browser", Formats.Pcm(48000, 2), canSendDtmf: false);
-        var callbacks = new List<(AudioCall Call, DtmfDigit Digit)>();
+        var callbacks = new List<(Call Call, DtmfDigit Digit)>();
         await using AudioBridge bridge = await StartConnectedAsync(phone, browser, new AudioBridgeOptions
         {
             DtmfReceived = (call, e) => { lock (callbacks) { callbacks.Add((call, e.Digit)); } }
@@ -214,7 +214,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
 
         lock (callbacks)
         {
-            Assert.Equal([((AudioCall)phone, DtmfDigit.One), (phone, DtmfDigit.Two)], callbacks);
+            Assert.Equal([((Call)phone, DtmfDigit.One), (phone, DtmfDigit.Two)], callbacks);
         }
 
         Assert.Equal(2, bridge.Statistics.DtmfNotForwarded);
@@ -259,14 +259,14 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         FakeCall ending = firstEnds ? a : b;
         FakeCall other = firstEnds ? b : a;
 
-        await ending.HangUpAsync(AudioCallEnd.RemoteHungUp);
+        await ending.HangUpAsync(CallEnd.RemoteHungUp);
         await bridge.Completion.WaitAsync(Timeout);
 
         Assert.Same(ending, bridge.EndedBy);
-        Assert.Equal(AudioCallEnd.RemoteHungUp, ending.End);
-        Assert.Equal(AudioCallEnd.HungUp, other.End);
+        Assert.Equal(CallEnd.RemoteHungUp, ending.End);
+        Assert.Equal(CallEnd.HungUp, other.End);
         await other.WaitForEndAsync().WaitAsync(Timeout);
-        Assert.Equal(AudioCallState.Closed, other.State);
+        Assert.Equal(CallState.Closed, other.State);
     }
 
     [Fact]
@@ -280,7 +280,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         await bridge.Completion.WaitAsync(Timeout);
 
         Assert.Same(a, bridge.EndedBy);
-        Assert.Equal(AudioCallEnd.HungUp, b.End);
+        Assert.Equal(CallEnd.HungUp, b.End);
     }
 
     [Fact]
@@ -290,12 +290,12 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         var b = new FakeCall("b", Formats.Pcm(8000, 1));
         AudioBridge bridge = await StartConnectedAsync(a, b, new AudioBridgeOptions { HangUpTogether = false });
 
-        await a.HangUpAsync(AudioCallEnd.RemoteHungUp);
+        await a.HangUpAsync(CallEnd.RemoteHungUp);
         await bridge.Completion.WaitAsync(Timeout);
 
         Assert.Same(a, bridge.EndedBy);
         Assert.Null(b.End);
-        Assert.Equal(AudioCallState.Connected, b.State);
+        Assert.Equal(CallState.Connected, b.State);
         await b.HangUpAsync();
     }
 
@@ -314,12 +314,12 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         Assert.Null(bridge.EndedBy);
         Assert.Null(a.End);
         Assert.Null(b.End);
-        Assert.Equal(AudioCallState.Connected, a.State);
-        Assert.Equal(AudioCallState.Connected, b.State);
+        Assert.Equal(CallState.Connected, a.State);
+        Assert.Equal(CallState.Connected, b.State);
 
         // No longer bridged: a's audio stays in a's InboundAudio for the caller.
         a.Receive(new short[160], 160);
-        Assert.True(a.InboundAudio!.TryRead(out AudioFrame frame));
+        Assert.True(a.Audio.Inbound!.TryRead(out AudioFrame frame));
         Assert.Equal(160, frame.SamplesPerChannel);
         Assert.Equal(2, bridge.Statistics.FirstToSecondFrames);
 
@@ -363,9 +363,9 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         await WaitUntilAsync(() => b.Sent.Frames > 0);
         Assert.False(run.IsCompleted);
 
-        await b.HangUpAsync(AudioCallEnd.RemoteHungUp);
+        await b.HangUpAsync(CallEnd.RemoteHungUp);
         await run.WaitAsync(Timeout);
-        Assert.Equal(AudioCallEnd.HungUp, a.End);
+        Assert.Equal(CallEnd.HungUp, a.End);
     }
 
     [Fact]
@@ -380,8 +380,8 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         await bridge.Completion.WaitAsync(Timeout);
 
         Assert.Same(a, bridge.EndedBy);
-        Assert.Equal(AudioCallEnd.Failed, a.End);
-        Assert.Equal(AudioCallEnd.HungUp, b.End);
+        Assert.Equal(CallEnd.Failed, a.End);
+        Assert.Equal(CallEnd.HungUp, b.End);
     }
 
     [Fact]
@@ -416,12 +416,12 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         Task run = AudioBridge.RunAsync(a, b, cancellationToken: cancel.Token);
         await WaitUntilAsync(() => a.Sent.Clears == 1);
 
-        ValueTask hangingUp = a.HangUpAsync(AudioCallEnd.RemoteHungUp);
+        ValueTask hangingUp = a.HangUpAsync(CallEnd.RemoteHungUp);
         await cancel.CancelAsync();
         await hangingUp;
 
         await run.WaitAsync(Timeout);
-        Assert.Equal(AudioCallEnd.HungUp, b.End);
+        Assert.Equal(CallEnd.HungUp, b.End);
     }
 
     [Fact]

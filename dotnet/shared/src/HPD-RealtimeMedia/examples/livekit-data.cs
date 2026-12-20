@@ -24,7 +24,7 @@
 // page shows it too. The page's keypad sends LiveKit SIP DTMF packets from a browser participant,
 // which has no phone keys: the console prints "DTMF 1 from user-... (a room event: not a phone call)".
 // A phone caller that LiveKit SIP puts into the room becomes a call whose keys arrive through
-// ReadDtmfAsync: the console prints "Key 5 from +15551234567 (DataChannel)" and the agent sends
+// Dtmf.ReadAsync: the console prints "Key 5 from +15551234567 (DataChannel)" and the agent sends
 // the same key back to the phone.
 //
 // Settings are configuration, here from environment variables, with defaults for the server in
@@ -40,8 +40,8 @@ using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Serialization;
-using HPD.Audio.Calls;
-using HPD.Audio.LiveKit;
+using HPD.Calls;
+using HPD.Calls.LiveKit;
 using HPD.Audio.Primitives;
 using HPD.Media.LiveKit;
 
@@ -56,11 +56,11 @@ livekit["ApiSecret"] ??= "secret";
 string roomName = livekit["Rooms:0"] ??= "data";
 
 var watched = new ConcurrentDictionary<LiveKitRoom, bool>();
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
-    var person = (LiveKitAudioCall)call;
+    var person = (LiveKitCall)call;
     LiveKitParticipant who = person.Participant;
-    Console.WriteLine($"Call {call.Id}: a {who.Kind} participant; it can send DTMF: {call.CanSendDtmf}");
+    Console.WriteLine($"Call {call.Id}: a {who.Kind} participant; it can send DTMF: {call.Dtmf.CanSend}");
     if (watched.TryAdd(person.Room, true))
     {
         _ = WatchRoomAsync(person.Room, watched);
@@ -107,27 +107,27 @@ app.MapPost("/announce", async (HttpRequest request, LiveKitServerClient server,
 app.Run();
 
 // A phone participant's keys arrive as LiveKit SIP packets (DtmfSource.DataChannel); each is sent
-// back. A browser participant has no phone keys: its call reads none, and CanSendDtmf is false.
-static async Task AnswerKeysAsync(AudioCall call)
+// back. A browser participant has no phone keys: its call reads none, and Dtmf.CanSend is false.
+static async Task AnswerKeysAsync(Call call)
 {
-    await foreach (DtmfEvent key in call.ReadDtmfAsync())
+    await foreach (DtmfEvent key in call.Dtmf.ReadAsync())
     {
         char digit = DtmfDigits.ToChar(key.Digit);
         Console.WriteLine($"Key {digit} from {call.From?.Number ?? call.From?.UserId} ({key.Source})");
-        if (call.CanSendDtmf)
+        if (call.Dtmf.CanSend)
         {
-            await call.SendDtmfAsync(digit.ToString());
+            await call.Dtmf.SendAsync(digit.ToString());
         }
     }
 }
 
 // The participant's microphone level, five times a second, on the lossy channel: a late level is
 // worth nothing, so a lost one is not resent.
-static async Task SendLevelsAsync(LiveKitAudioCall call)
+static async Task SendLevelsAsync(LiveKitCall call)
 {
     double sum = 0;
     int samples = 0;
-    await foreach (AudioFrame frame in call.ReadAudioAsync())
+    await foreach (AudioFrame frame in call.Audio.ReadAsync())
     {
         foreach (short sample in MemoryMarshal.Cast<byte, short>(frame.Data.Span)) // PCM16, little-endian
         {
@@ -142,7 +142,7 @@ static async Task SendLevelsAsync(LiveKitAudioCall call)
             {
                 await call.SendDataAsync(Encoding.UTF8.GetBytes($"{dbfs:F0}"), topic: "level", reliable: false);
             }
-            catch (AudioCallException exception) when (exception.Reason == AudioCallFailure.InvalidState)
+            catch (CallException exception) when (exception.Reason == CallFailure.InvalidState)
             {
                 return; // the call ended after this frame
             }

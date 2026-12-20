@@ -1,10 +1,10 @@
 #nullable enable
 
 using System.Net;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Resampling;
 using HPD.Audio.Rtp;
-using HPD.Audio.Sip;
+using HPD.Calls.Sip;
 using HPD.Media.Sdes;
 using HPD.Media.Sip;
 using Microsoft.Extensions.Configuration;
@@ -80,15 +80,15 @@ public sealed class SipConfigurationTests
         Assert.True(options.LogCallerIdentity);
         Assert.Equal(new SipAuthenticationLimits { MaxFailures = 8, Window = TimeSpan.FromMinutes(1), MaxSources = 100 }, options.AuthenticationLimits);
 
-        SipAudioCallOptions media = options.Calls;
+        SipCallOptions media = options.Calls;
         Assert.Equal((10000, 20000), (media.Ports!.First, media.Ports.Last));
         Assert.Equal(IPAddress.Parse("10.0.0.5"), media.BindAddress);
         Assert.Equal(IPAddress.Parse("198.51.100.7"), media.AdvertisedAddress);
         Assert.Equal(["PCMA", "PCMU", "L16", "opus"], media.Codecs.Select(codec => codec.RtpMap.EncodingName));
         Assert.Equal(TimeSpan.FromSeconds(2), media.RtcpInterval);
         Assert.False(media.TelephoneEvents);
-        Assert.True(media.DetectInBandDtmf);
-        Assert.Equal(25, media.InboundFrameCapacity);
+        Assert.True(media.Audio.DetectInBandDtmf);
+        Assert.Equal(25, media.Audio.InboundFrameCapacity);
         Assert.Equal(AudioResamplerQuality.LowLatency, media.ResamplerQuality);
         Assert.Equal(TimeSpan.FromMilliseconds(40), media.JitterBuffer!.MinDelay);
         Assert.Equal(TimeSpan.FromMilliseconds(300), media.JitterBuffer.MaxDelay);
@@ -274,7 +274,7 @@ public sealed class SipConfigurationTests
         Assert.Equal("198.51.100.7", mapped.Options.PublicAddress);
 
         // The trunk is valid for an endpoint.
-        _ = new SipEndpoint(new AudioCallHost((_, _) => Task.CompletedTask), mapped.Options);
+        _ = new SipEndpoint(new CallHost((_, _) => Task.CompletedTask), mapped.Options);
     }
 
     [Fact]
@@ -428,7 +428,7 @@ public sealed class SipConfigurationTests
             ["Sip:Trunks:0:AllowedSources:0"] = "10.0.0.0/8",
             ["Sip:Trunks:0:AllowedSources:1"] = "10.0.0.300/24"
         });
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddSip(builder.Configuration.GetSection("Sip"));
+        builder.Services.AddCalls((_, _) => Task.CompletedTask).AddSip(builder.Configuration.GetSection("Sip"));
         using IHost host = builder.Build();
 
         OptionsValidationException failure = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
@@ -440,7 +440,7 @@ public sealed class SipConfigurationTests
     {
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Pbx:PublicAddress"] = "198.51.100.7", ["Pbx:Media:AdvertisedAddress"] = "203.0.113.1" });
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddSip(builder.Configuration.GetSection("Pbx"));
+        builder.Services.AddCalls((_, _) => Task.CompletedTask).AddSip(builder.Configuration.GetSection("Pbx"));
         using IHost host = builder.Build();
 
         ArgumentException failure = await Assert.ThrowsAsync<ArgumentException>(() => host.StartAsync());
@@ -453,7 +453,7 @@ public sealed class SipConfigurationTests
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Sip:Name"] = "configured", ["Sip:Listen"] = "127.0.0.1:0", ["Sip:Transports:0"] = "Udp" });
         SipEndpointOptions? received = null;
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddSip(builder.Configuration.GetSection("Sip"), options =>
+        builder.Services.AddCalls((_, _) => Task.CompletedTask).AddSip(builder.Configuration.GetSection("Sip"), options =>
         {
             received = options;
             return options with { Name = "changed", RingingTimeout = TimeSpan.FromSeconds(7) };

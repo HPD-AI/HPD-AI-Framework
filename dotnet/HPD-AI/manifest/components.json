@@ -943,32 +943,7 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Calls/HPD-Audio.Calls.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
-      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Carriers/HPD-Audio.Carriers.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
-      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Carriers.Twilio/HPD-Audio.Carriers.Twilio.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
-      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs/HPD-Audio.Codecs.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
       "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.G711/HPD-Audio.Codecs.G711.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
-      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus/HPD-Audio.Codecs.Opus.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
@@ -978,7 +953,12 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.LiveKit/HPD-Audio.LiveKit.csproj",
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus/HPD-Audio.Codecs.Opus.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs/HPD-Audio.Codecs.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
@@ -998,17 +978,62 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Sip/HPD-Audio.Sip.csproj",
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.TurnDetection.SmartTurn/HPD-Audio.TurnDetection.SmartTurn.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
     {
-      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.WebRTC/HPD-Audio.WebRTC.csproj",
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.TurnDetection/HPD-Audio.TurnDetection.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.VoiceActivity.Silero/HPD-Audio.VoiceActivity.Silero.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.VoiceActivity/HPD-Audio.VoiceActivity.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
     {
       "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Buffers/HPD-Buffers.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Calls.Carriers.Twilio/HPD-Calls.Carriers.Twilio.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Calls.Carriers/HPD-Calls.Carriers.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Calls.LiveKit/HPD-Calls.LiveKit.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Calls.Rtp/HPD-Calls.Rtp.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Calls.Sip/HPD-Calls.Sip.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Calls.WebRTC/HPD-Calls.WebRTC.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Calls/HPD-Calls.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
@@ -1028,11 +1053,6 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtcp/HPD-Media.Rtcp.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
       "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtcp.Feedback/HPD-Media.Rtcp.Feedback.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
@@ -1043,12 +1063,7 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp/HPD-Media.Rtp.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
-      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Audio/HPD-Media.Rtp.Audio.csproj",
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtcp/HPD-Media.Rtcp.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
@@ -1058,7 +1073,22 @@
       "review_status": "unreviewed"
     },
     {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Audio/HPD-Media.Rtp.Audio.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Repair/HPD-Media.Rtp.Repair.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp/HPD-Media.Rtp.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.RtpTransport/HPD-Media.RtpTransport.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
@@ -1103,17 +1133,7 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
       "project": "../shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
-      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia.Hosting/HPD-RealtimeMedia.Hosting.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
@@ -1145,6 +1165,16 @@
     {
       "project": "../shared/tools/extract-pdf-sections-runner/ExtractPdfSections.Runner.csproj",
       "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia.Hosting/HPD-RealtimeMedia.Hosting.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj",
+      "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     }
   ],

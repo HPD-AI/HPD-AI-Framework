@@ -2,8 +2,8 @@
 
 using System.Collections.Concurrent;
 using System.Net;
-using HPD.Audio.Calls;
-using HPD.Audio.LiveKit;
+using HPD.Calls;
+using HPD.Calls.LiveKit;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.RealtimeMedia;
@@ -12,12 +12,12 @@ using Xunit.Abstractions;
 namespace HPD.Media.LiveKit.Interop.Tests;
 
 /// <summary>
-/// Session recovery against a real SFU (<c>livekit-server</c> 1.13.11 in Docker, design T-S9 sections 6.4 and 12; the
+/// Session recovery against a real SFU (<c>livekit-server</c> 1.14.1 in Docker, design T-S9 sections 6.4 and 12; the
 /// clients use the server's TURN only, through the fixture's relay, so a test can cut media alone): an echo
 /// agent's LiveKit call with a user survives (1) a cut signal connection (resume), (2) media dropped long enough for ICE
 /// consent to fail (resume with an ICE restart), and (3) a forced full rejoin (the server's <c>RECONNECT</c> with
 /// <c>STATE_MISMATCH</c>, injected through a test hook), and the user hears their echo at the T-S7 bar (SNR ≥ 30 dB)
-/// afterwards; (4) with the server killed, the call fails with <see cref="AudioCallFailure.ConnectionLost"/> once the
+/// afterwards; (4) with the server killed, the call fails with <see cref="CallFailure.ConnectionLost"/> once the
 /// reconnect timeout passes.
 /// </summary>
 [Collection(LiveKitReconnectServerCollection.Name)]
@@ -43,9 +43,9 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         await WaitForAsync(() => agent.Log.Count(5487) >= 1, "the session to be recovered");
         Assert.Contains(agent.Log.Entries, e => e.Event.Id == 5487 && e.Message.Contains("Resume", StringComparison.Ordinal));
         await alice.Call.WaitForConnectedAsync().WaitAsync(Timeout);
-        await WaitForAsync(() => alice.Call.State == AudioCallState.Connected, "the call to connect again");
+        await WaitForAsync(() => alice.Call.State == CallState.Connected, "the call to connect again");
         Assert.Null(alice.Call.End);
-        Assert.Contains(AudioCallState.Disconnected, states);
+        Assert.Contains(CallState.Disconnected, states);
 
         // Media stayed on the old pair; the ICE restart moves it to the new one.
         await WaitForAsync(() => agent.Log.Count(5725) >= 1, "the ICE restart to select a new pair");
@@ -64,7 +64,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         await using EchoAgent agent = await EchoAgent.StartAsync(server, NewRoom(), output);
         await using EchoUser alice = await EchoUser.StartAsync(server, agent, "alice", output);
         output.WriteLine($"before: {await alice.MeasureEchoAsync():F1} dB");
-        ConcurrentQueue<AudioCallState> states = agent.WatchCallStates(alice.Call);
+        ConcurrentQueue<CallState> states = agent.WatchCallStates(alice.Call);
 
         // ICE consent is degraded after 8 s without responses; the agent resumes 2 s later and restarts ICE.
         server.BlockMedia = true;
@@ -89,9 +89,9 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         Assert.Contains(agent.Log.Entries, e => e.Event.Id == 5487 && e.Message.Contains("Resume", StringComparison.Ordinal));
         Assert.True(agent.Log.Count(5724) >= 1, "The agent's peer connection did not restart ICE.");
         await WaitForAsync(() => agent.Log.Count(5725) >= 1, "the ICE restart to select a new pair");
-        await WaitForAsync(() => alice.Call.State == AudioCallState.Connected, "the call to connect again");
+        await WaitForAsync(() => alice.Call.State == CallState.Connected, "the call to connect again");
         Assert.Null(alice.Call.End);
-        Assert.Contains(AudioCallState.Disconnected, states);
+        Assert.Contains(CallState.Disconnected, states);
 
         // alice's own session was lost too and recovers; then her echo is clear again.
         await WaitForAsync(() => alice.Participant.Room.State == LiveKitRoomConnectionState.Connected, "alice to recover", TimeSpan.FromSeconds(40));
@@ -111,15 +111,15 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         output.WriteLine($"before: {await alice.MeasureEchoAsync():F1} dB");
         string participantSid = agent.Connection.LocalParticipant.Sid;
         string trackSid = alice.Call.PublishedTrack!.Sid;
-        ConcurrentQueue<AudioCallState> states = agent.WatchCallStates(alice.Call);
+        ConcurrentQueue<CallState> states = agent.WatchCallStates(alice.Call);
 
         await agent.Connection.SimulateServerLeaveAsync(LiveKitLeaveAction.Reconnect, LiveKitDisconnectReason.StateMismatch);
         await WaitForAsync(() => agent.Log.Count(5487) >= 1, "the rejoin to complete");
         Assert.Contains(agent.Log.Entries, e => e.Event.Id == 5487 && e.Message.Contains("Rejoin", StringComparison.Ordinal));
-        await WaitForAsync(() => alice.Call.State == AudioCallState.Connected, "the call to connect again");
+        await WaitForAsync(() => alice.Call.State == CallState.Connected, "the call to connect again");
         Assert.Null(alice.Call.End);
         Assert.Same(alice.Call, await agent.CallAsync("alice"));
-        Assert.Contains(AudioCallState.Disconnected, states);
+        Assert.Contains(CallState.Disconnected, states);
         Assert.NotEqual(participantSid, agent.Connection.LocalParticipant.Sid);
         Assert.NotEqual(trackSid, alice.Call.PublishedTrack!.Sid);
         Assert.Equal(1, agent.Log.Count(5529));
@@ -136,14 +136,14 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
     {
         await using EchoAgent agent = await EchoAgent.StartAsync(server, NewRoom(), output, reconnectTimeout: TimeSpan.FromSeconds(8));
         await using EchoUser alice = await EchoUser.StartAsync(server, agent, "alice", output);
-        LiveKitAudioCall call = alice.Call;
+        LiveKitCall call = alice.Call;
         try
         {
             await server.KillAsync();
-            await WaitForAsync(() => call.State == AudioCallState.Disconnected || call.End is not null, "the call to lose its session");
+            await WaitForAsync(() => call.State == CallState.Disconnected || call.End is not null, "the call to lose its session");
             await call.WaitForEndAsync().WaitAsync(Timeout);
-            Assert.Equal(AudioCallEnd.Failed, call.End);
-            Assert.Equal(AudioCallFailure.ConnectionLost, call.Failure);
+            Assert.Equal(CallEnd.Failed, call.End);
+            Assert.Equal(CallFailure.ConnectionLost, call.Failure);
             Assert.True(agent.Log.Count(5486) >= 2, "Fewer than two attempts failed.");
             Assert.Equal(1, agent.Log.Count(5488));
             Assert.Equal(LiveKitRoomDisconnectKind.ReconnectFailed, agent.Room.Disconnect!.Kind);
@@ -175,7 +175,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
     /// <summary>An agent that echoes what each caller says, in one room joined on demand.</summary>
     private sealed class EchoAgent : IAsyncDisposable
     {
-        private EchoAgent(AudioCallHost host, LiveKitRooms rooms, LiveKitRoom room, EventCapture log)
+        private EchoAgent(CallHost host, LiveKitRooms rooms, LiveKitRoom room, EventCapture log)
         {
             Host = host;
             Rooms = rooms;
@@ -183,7 +183,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
             Log = log;
         }
 
-        public AudioCallHost Host { get; }
+        public CallHost Host { get; }
 
         public LiveKitRooms Rooms { get; }
 
@@ -197,7 +197,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         public static async Task<EchoAgent> StartAsync(LiveKitReconnectServerFixture server, string room, ITestOutputHelper output, TimeSpan? reconnectTimeout = null)
         {
             var log = new EventCapture(line => output.WriteLine($"agent {line}"));
-            var host = new AudioCallHost(EchoAsync, new AudioCallHostOptions { LoggerFactory = log });
+            var host = new CallHost(EchoAsync, new CallHostOptions { LoggerFactory = log });
             var rooms = new LiveKitRooms(host, new LiveKitOptions
             {
                 Url = server.Url,
@@ -216,31 +216,31 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
             return new EchoAgent(host, rooms, joined, log);
         }
 
-        public async Task<LiveKitAudioCall> CallAsync(string identity)
+        public async Task<LiveKitCall> CallAsync(string identity)
         {
             string id = $"lk:{Room.Name}:{identity}";
             using var timeout = new CancellationTokenSource(Timeout);
-            AudioCall? call;
+            Call? call;
             while (!Host.TryGetCall(id, out call))
             {
                 await Task.Delay(20, timeout.Token);
             }
 
-            return (LiveKitAudioCall)call;
+            return (LiveKitCall)call;
         }
 
         /// <summary>Records the call's states from now on.</summary>
-        public ConcurrentQueue<AudioCallState> WatchCallStates(LiveKitAudioCall call)
+        public ConcurrentQueue<CallState> WatchCallStates(LiveKitCall call)
         {
-            var states = new ConcurrentQueue<AudioCallState>();
+            var states = new ConcurrentQueue<CallState>();
 
             // The state now, before the caller goes on: sampled inside the task it could already be the next one.
-            AudioCallState last = call.State;
+            CallState last = call.State;
             _ = Task.Run(async () =>
             {
                 while (call.End is null)
                 {
-                    AudioCallState now = call.State;
+                    CallState now = call.State;
                     if (now != last)
                     {
                         states.Enqueue(now);
@@ -259,11 +259,11 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
             await Host.DisposeAsync();
         }
 
-        private static async Task EchoAsync(AudioCall call, CancellationToken cancellationToken)
+        private static async Task EchoAsync(Call call, CancellationToken cancellationToken)
         {
-            await foreach (AudioFrame frame in call.ReadAudioAsync(cancellationToken))
+            await foreach (AudioFrame frame in call.Audio.ReadAsync(cancellationToken))
             {
-                call.OutboundAudio.TryWrite(frame);
+                call.Audio.Outbound.TryWrite(frame);
             }
         }
     }
@@ -274,8 +274,8 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         private readonly EchoAgent agent;
         private readonly ITestOutputHelper output;
         private readonly PcmCapture heard = new();
-        private RtpAudioSession? hears;
-        private RtpAudioSession speaks = null!;
+        private AudioPipeline? hears;
+        private AudioPipeline speaks = null!;
         private string echoTrackSid = "";
 
         private EchoUser(EchoAgent agent, InteropParticipant participant, ITestOutputHelper output)
@@ -287,7 +287,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
 
         public InteropParticipant Participant { get; }
 
-        public LiveKitAudioCall Call { get; private set; } = null!;
+        public LiveKitCall Call { get; private set; } = null!;
 
         public static async Task<EchoUser> StartAsync(LiveKitReconnectServerFixture server, EchoAgent agent, string identity, ITestOutputHelper output)
         {
@@ -302,8 +302,8 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
             await user.Call.WaitForConnectedAsync().WaitAsync(Timeout);
             await user.FollowEchoTrackAsync();
             await participant.Room.WaitForMediaConnectedAsync().WaitAsync(Timeout);
-            LiveKitLocalAudioTrack mic = await participant.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = identity + "-mic", Name = identity });
-            user.speaks = await InteropAudio.StartSessionAsync(mic.Transceiver, null);
+            LiveKitLocalTrack mic = await participant.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = identity + "-mic", Name = identity });
+            user.speaks = InteropAudio.StartPipeline(mic.Transceiver, null);
             using var timeout = new CancellationTokenSource(Timeout);
             while (!user.Call.Room.RemoteTracksOf(identity).Any())
             {
@@ -317,7 +317,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         public async Task FollowEchoTrackAsync()
         {
             string name = "hpd:" + Participant.Identity;
-            LiveKitRemoteAudioTrack track = (await Participant.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(
+            LiveKitRemoteTrack track = (await Participant.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(
                 e => e.Track.Info.Name == name && e.Track.TrackSid != echoTrackSid, Timeout)).Track;
             echoTrackSid = track.TrackSid;
             if (hears is not null)
@@ -326,7 +326,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
             }
 
             await Participant.Room.WaitForMediaConnectedAsync().WaitAsync(Timeout);
-            hears = await InteropAudio.StartSessionAsync(track.Transceiver, heard);
+            hears = InteropAudio.StartPipeline(track.Transceiver, heard);
         }
 
         /// <summary>Speaks a 600 Hz tone for <paramref name="duration"/>, its echo captured from now on.</summary>
@@ -352,7 +352,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
             await InteropAudio.StreamToneAsync(speaks.OutboundAudio!, 600, ToneFrames).WaitAsync(Timeout);
             await Task.Delay(800);
             double snr = InteropAudio.Snr(heard.Samples(), 600);
-            output.WriteLine($"{Participant.Identity} -> agent -> {Participant.Identity} 600 Hz at {snr:F1} dB; the call received {Call.Statistics.ReceivedPackets} packets");
+            output.WriteLine($"{Participant.Identity} -> agent -> {Participant.Identity} 600 Hz at {snr:F1} dB; the call received {Call.Audio.Statistics.ReceivedPackets} packets");
             return snr;
         }
 

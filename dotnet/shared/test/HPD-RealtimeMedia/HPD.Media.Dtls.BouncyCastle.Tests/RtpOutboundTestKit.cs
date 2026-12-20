@@ -1,9 +1,11 @@
 #nullable enable
 
+using HPD.Media.TestSupport;
+using HPD.Media.RtpTransport;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
@@ -87,7 +89,7 @@ internal sealed class WireTap(IDatagramPath inner) : IDatagramPath
 /// <summary>What one side of an <see cref="OutboundPair"/> runs with.</summary>
 internal sealed class SideSpec
 {
-    public RtpPacingOptions? Pacing { get; set; } = new();
+    public AudioSendScheduling? Scheduling { get; set; } = new();
 
     public RtpJitterBufferOptions? JitterBuffer { get; set; }
 
@@ -99,9 +101,9 @@ internal sealed class SideSpec
 }
 
 /// <summary>One side of an <see cref="OutboundPair"/>: its session, decoded audio, received events, and what it received on the wire.</summary>
-internal sealed class Side(RtpAudioSession session, CollectingFrameSink sink, List<RtpTelephoneEventObservation> events, WireTap tap)
+internal sealed class Side(MediaSession session, CollectingFrameSink sink, List<RtpTelephoneEventObservation> events, WireTap tap)
 {
-    public RtpAudioSession Session { get; } = session;
+    public MediaSession Session { get; } = session;
 
     public CollectingFrameSink Sink { get; } = sink;
 
@@ -176,7 +178,7 @@ internal sealed class OutboundPair : IAsyncDisposable
     {
         var sink = new CollectingFrameSink();
         var events = new List<RtpTelephoneEventObservation>();
-        RtpAudioSession session = await RtpAudioSession.StartAsync(new RtpAudioSessionOptions
+        MediaSession session = await MediaSession.StartAsync(new MediaSessionOptions
         {
             Path = tap,
             Keying = RtpKeying.None,
@@ -184,7 +186,7 @@ internal sealed class OutboundPair : IAsyncDisposable
             Codecs = codecs,
             InboundAudioSink = sink,
             JitterBuffer = spec.JitterBuffer,
-            Pacing = spec.Pacing,
+            Scheduling = spec.Scheduling,
             Dtmf = spec.Dtmf,
             SendPacketTime = spec.SendPacketTime,
             IdleFill = spec.IdleFill,
@@ -207,7 +209,7 @@ internal sealed class SessionToPeer : IAsyncDisposable
     private readonly CancellationTokenSource stop = new();
     private readonly Task receiveLoop;
 
-    private SessionToPeer(RtpAudioSession session, WireTap peer, IDatagramPath path)
+    private SessionToPeer(MediaSession session, WireTap peer, IDatagramPath path)
     {
         Session = session;
         Peer = peer;
@@ -215,7 +217,7 @@ internal sealed class SessionToPeer : IAsyncDisposable
         receiveLoop = ReceiveLoopAsync();
     }
 
-    public RtpAudioSession Session { get; }
+    public MediaSession Session { get; }
 
     /// <summary>Gets the peer's path, which records what the session sends.</summary>
     public WireTap Peer { get; }
@@ -236,14 +238,14 @@ internal sealed class SessionToPeer : IAsyncDisposable
         socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
         var peer = new WireTap(new UdpDatagramPath(peerSocket, (IPEndPoint)socket.LocalEndPoint!));
         IDatagramPath path = new UdpDatagramPath(socket, (IPEndPoint)peerSocket.LocalEndPoint!);
-        RtpAudioSession session = await RtpAudioSession.StartAsync(new RtpAudioSessionOptions
+        MediaSession session = await MediaSession.StartAsync(new MediaSessionOptions
         {
             Path = path,
             Keying = RtpKeying.None,
             MediaMap = map,
             Codecs = codecs,
             InboundAudioSink = new CountingFrameSink(),
-            Pacing = spec.Pacing,
+            Scheduling = spec.Scheduling,
             Dtmf = spec.Dtmf,
             SendPacketTime = spec.SendPacketTime,
             IdleFill = spec.IdleFill,

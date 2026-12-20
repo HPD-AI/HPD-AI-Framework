@@ -6,9 +6,9 @@ using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json.Nodes;
-using HPD.Audio.Calls;
-using HPD.Audio.Carriers;
-using HPD.Audio.Carriers.Tests;
+using HPD.Calls;
+using HPD.Calls.Carriers;
+using HPD.Calls.Carriers.Tests;
 using HPD.RealtimeMedia.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -19,7 +19,7 @@ using Microsoft.Extensions.Logging;
 
 namespace HPD.RealtimeMedia.AspNetCore.Tests;
 
-/// <summary>The carrier routes of <c>MapAudioCalls</c> over a test server: webhooks, media sockets, refusals, and lifetime, with the fake carrier.</summary>
+/// <summary>The carrier routes of <c>MapCalls</c> over a test server: webhooks, media sockets, refusals, and lifetime, with the fake carrier.</summary>
 public sealed class CarrierCallHttpTests
 {
     private const string PublicBase = "https://public.example";
@@ -208,15 +208,15 @@ public sealed class CarrierCallHttpTests
     public async Task MediaSocket_RunsAFullCallThroughTheHost()
     {
         var inbound = new CollectingSink();
-        var ended = new TaskCompletionSource<AudioCallEnd?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ended = new TaskCompletionSource<CallEnd?>(TaskCreationOptions.RunContinuationsAsynchronously);
         short[] outboundTone = TestAudio.Tone(160 * 25, frequency: 440);
         await using CarrierHost host = await CarrierHost.StartAsync(
-            carriers => carriers.Call = new CarrierAudioCallOptions { InboundAudioSink = inbound },
+            carriers => carriers.Call = new CarrierCallOptions { Audio = new CallAudioOptions { InboundAudioSink = inbound } },
             handler: async (call, _) =>
             {
                 for (int i = 0; i < 25; i++)
                 {
-                    await call.OutboundAudio!.WriteAsync(TestAudio.Frame(outboundTone[(i * 160)..((i + 1) * 160)]));
+                    await call.Audio.Outbound!.WriteAsync(TestAudio.Frame(outboundTone[(i * 160)..((i + 1) * 160)]));
                 }
 
                 await call.WaitForEndAsync();
@@ -238,7 +238,7 @@ public sealed class CarrierCallHttpTests
 
         peer.SendStop();
 
-        Assert.Equal(AudioCallEnd.RemoteHungUp, await ended.Task.WaitAsync(Timeout));
+        Assert.Equal(CallEnd.RemoteHungUp, await ended.Task.WaitAsync(Timeout));
         await TestAudio.WaitUntilAsync(() => host.Calls.ActiveCalls == 0, Timeout);
     }
 
@@ -265,7 +265,7 @@ public sealed class CarrierCallHttpTests
     public async Task StoppingTheApplication_EndsTheCalls_AndDisposesTheCarriers()
     {
         var carrier = new DisposableCarrier();
-        var ended = new TaskCompletionSource<AudioCallEnd?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ended = new TaskCompletionSource<CallEnd?>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using CarrierHost host = await CarrierHost.StartAsync(
             carriers => carriers.Add(carrier),
             handler: async (call, _) =>
@@ -279,7 +279,7 @@ public sealed class CarrierCallHttpTests
 
         await host.StopAsync();
 
-        Assert.Equal(AudioCallEnd.HostStopped, await ended.Task.WaitAsync(Timeout));
+        Assert.Equal(CallEnd.HostStopped, await ended.Task.WaitAsync(Timeout));
         Assert.True(carrier.Disposed);
     }
 
@@ -288,10 +288,10 @@ public sealed class CarrierCallHttpTests
     {
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
-        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask)
+        builder.Services.AddCalls((_, _) => Task.CompletedTask)
             .AddCarriers(carriers => carriers.Add(new FakeCarrier()).Add(new FakeCarrier("other")));
         await using WebApplication app = builder.Build();
-        app.MapAudioCalls(carrierPattern: "/carriers");
+        app.MapCalls(carrierPattern: "/carriers");
         await app.StartAsync();
         using HttpClient client = app.GetTestClient();
 
@@ -403,7 +403,7 @@ public sealed class CarrierCallHttpTests
         public void Dispose() => Disposed = true;
     }
 
-    /// <summary>A test server with the WebSocket middleware, <c>AddAudioCalls</c> with <c>AddCarriers</c>, and <c>MapAudioCalls</c> at <c>/phone</c>.</summary>
+    /// <summary>A test server with the WebSocket middleware, <c>AddCalls</c> with <c>AddCarriers</c>, and <c>MapCalls</c> at <c>/phone</c>.</summary>
     private sealed class CarrierHost : IAsyncDisposable
     {
         private readonly WebApplication app;
@@ -412,12 +412,12 @@ public sealed class CarrierCallHttpTests
         private CarrierHost(WebApplication app)
         {
             this.app = app;
-            Calls = app.Services.GetRequiredService<AudioCallHost>();
+            Calls = app.Services.GetRequiredService<CallHost>();
             Server = app.GetTestServer();
             Client = app.GetTestClient();
         }
 
-        public AudioCallHost Calls { get; }
+        public CallHost Calls { get; }
 
         public TestServer Server { get; }
 
@@ -425,7 +425,7 @@ public sealed class CarrierCallHttpTests
 
         public static async Task<CarrierHost> StartAsync(
             Action<CarrierCallsBuilder>? configure = null,
-            AudioCallHandler? handler = null,
+            CallHandler? handler = null,
             int? maxCalls = null,
             bool forwardedHeaders = false,
             bool addFakeCarrier = true,
@@ -441,7 +441,7 @@ public sealed class CarrierCallHttpTests
             }
 
             services?.Invoke(builder.Services);
-            builder.Services.AddAudioCalls(handler ?? WaitForEndAsync, options => new AudioCallHostOptions { MaxCalls = maxCalls })
+            builder.Services.AddCalls(handler ?? WaitForEndAsync, options => new CallHostOptions { MaxCalls = maxCalls })
                 .AddCarriers(carriers =>
                 {
                     if (addFakeCarrier)
@@ -468,7 +468,7 @@ public sealed class CarrierCallHttpTests
                 app.UseWebSockets();
             }
 
-            app.MapAudioCalls();
+            app.MapCalls();
             await app.StartAsync();
             return new CarrierHost(app);
         }
@@ -558,6 +558,6 @@ public sealed class CarrierCallHttpTests
             await app.DisposeAsync();
         }
 
-        private static async Task WaitForEndAsync(AudioCall call, CancellationToken cancellationToken) => await call.WaitForEndAsync();
+        private static async Task WaitForEndAsync(Call call, CancellationToken cancellationToken) => await call.WaitForEndAsync();
     }
 }

@@ -2,8 +2,8 @@
 
 using System.Net;
 using System.Threading.Channels;
-using HPD.Audio.Calls;
-using HPD.Audio.LiveKit;
+using HPD.Calls;
+using HPD.Calls.LiveKit;
 using HPD.RealtimeMedia;
 using Xunit.Abstractions;
 
@@ -12,8 +12,8 @@ namespace HPD.Media.LiveKit.Interop.Tests;
 /// <summary>
 /// DTMF with phone participants through LiveKit SIP and Asterisk (design T-S9 sections 7.4 and 12; fixture
 /// <see cref="LiveKitSipFixture"/>): keys the phone sends as RFC 4733 events reach the dialed call's
-/// <see cref="AudioCall.ReadDtmfAsync"/> as LiveKit <c>sip_dtmf</c> packets (<see cref="DtmfSource.DataChannel"/>), and the
-/// call's <see cref="AudioCall.SendDtmfAsync"/> reaches the phone, where Asterisk reads the digits. The extensions are
+/// <see cref="CallDtmf.ReadAsync"/> as LiveKit <c>sip_dtmf</c> packets (<see cref="DtmfSource.DataChannel"/>), and the
+/// call's <see cref="CallDtmf.SendAsync"/> reaches the phone, where Asterisk reads the digits. The extensions are
 /// added to the running Asterisk's dialplan by the tests themselves (<c>dialplan add extension</c>).
 /// </summary>
 [Collection(LiveKitSipCollection.Name)]
@@ -33,10 +33,10 @@ public sealed class LiveKitSipDtmfInteropTests(LiveKitSipFixture sip, ITestOutpu
         await AddExtensionAsync(exten, 5, "Hangup()");
 
         await using Dialing agent = await Dialing.StartAsync(sip, output);
-        LiveKitAudioCall call = await agent.DialAsync(exten);
-        Channel<DtmfEvent> digits = Collect(call.ReadDtmfAsync());
+        LiveKitCall call = await agent.DialAsync(exten);
+        Channel<DtmfEvent> digits = Collect(call.Dtmf.ReadAsync());
         await call.WaitForConnectedAsync().WaitAsync(Timeout);
-        Assert.True(call.CanSendDtmf);
+        Assert.True(call.Dtmf.CanSend);
 
         var received = new List<DtmfEvent>();
         using var timeout = new CancellationTokenSource(Timeout);
@@ -65,11 +65,11 @@ public sealed class LiveKitSipDtmfInteropTests(LiveKitSipFixture sip, ITestOutpu
         await AddExtensionAsync(exten, 4, "Hangup()");
 
         await using Dialing agent = await Dialing.StartAsync(sip, output);
-        LiveKitAudioCall call = await agent.DialAsync(exten);
+        LiveKitCall call = await agent.DialAsync(exten);
         await call.WaitForConnectedAsync().WaitAsync(Timeout);
-        Assert.True(call.CanSendDtmf);
+        Assert.True(call.Dtmf.CanSend);
         await Task.Delay(500);
-        await call.SendDtmfAsync("1937*").AsTask().WaitAsync(Timeout);
+        await call.Dtmf.SendAsync("1937*").AsTask().WaitAsync(Timeout);
 
         // Asterisk read five keys, logged them, and hung up.
         await call.WaitForEndAsync().WaitAsync(Timeout);
@@ -77,7 +77,7 @@ public sealed class LiveKitSipDtmfInteropTests(LiveKitSipFixture sip, ITestOutpu
         string line = log.Split('\n').LastOrDefault(l => l.Contains(marker + ":", StringComparison.Ordinal)) ?? "";
         output.WriteLine("asterisk: " + line.Trim());
         Assert.Contains(marker + ":1937*", line, StringComparison.Ordinal);
-        Assert.Equal(AudioCallEnd.RemoteHungUp, call.End);
+        Assert.Equal(CallEnd.RemoteHungUp, call.End);
     }
 
     private static string Extension() => "7" + Random.Shared.Next(100000, 999999).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -115,7 +115,7 @@ public sealed class LiveKitSipDtmfInteropTests(LiveKitSipFixture sip, ITestOutpu
     /// <summary>This side: LiveKit rooms with the SIP dialer; calls wait for their end.</summary>
     private sealed class Dialing : IAsyncDisposable
     {
-        private AudioCallHost host = null!;
+        private CallHost host = null!;
         private LiveKitRooms rooms = null!;
         private LiveKitDialer dialer = null!;
 
@@ -123,7 +123,7 @@ public sealed class LiveKitSipDtmfInteropTests(LiveKitSipFixture sip, ITestOutpu
         {
             var agent = new Dialing();
             var log = new EventCapture(line => output.WriteLine($"agent {line}"));
-            agent.host = new AudioCallHost(static (call, ct) => call.WaitForEndAsync(ct), new AudioCallHostOptions { LoggerFactory = log });
+            agent.host = new CallHost(static (call, ct) => call.WaitForEndAsync(ct), new CallHostOptions { LoggerFactory = log });
             agent.rooms = new LiveKitRooms(agent.host, new LiveKitOptions
             {
                 Url = sip.Url,
@@ -137,8 +137,8 @@ public sealed class LiveKitSipDtmfInteropTests(LiveKitSipFixture sip, ITestOutpu
             return Task.FromResult(agent);
         }
 
-        public async Task<LiveKitAudioCall> DialAsync(string extension) =>
-            (LiveKitAudioCall)await dialer.DialAsync(new AudioCallDialRequest { To = extension }).AsTask().WaitAsync(Timeout);
+        public async Task<LiveKitCall> DialAsync(string extension) =>
+            (LiveKitCall)await dialer.DialAsync(new CallDialRequest { To = extension }).AsTask().WaitAsync(Timeout);
 
         public async ValueTask DisposeAsync()
         {

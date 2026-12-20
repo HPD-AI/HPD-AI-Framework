@@ -1,6 +1,6 @@
 #nullable enable
 
-using HPD.Audio.LiveKit;
+using HPD.Calls.LiveKit;
 using HPD.Media.LiveKit;
 using HPD.Media.WebRTC;
 using static HPD.RealtimeMedia.Hosting.SettingsReader;
@@ -18,7 +18,7 @@ internal static class LiveKitSettingsMapper
     /// <param name="path">The section's path, such as <c>LiveKit</c>.</param>
     /// <param name="calls">The calls' options the settings adjust, normally <see cref="RealtimeMediaDefaults.LiveKit"/>.</param>
     /// <exception cref="ArgumentException">A value is missing, malformed, or contradictory; the message starts with its key.</exception>
-    public static LiveKitOptions Map(LiveKitSettings settings, string path, LiveKitAudioCallOptions calls)
+    public static LiveKitOptions Map(LiveKitSettings settings, string path, LiveKitCallOptions calls)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(calls);
@@ -87,7 +87,7 @@ internal static class LiveKitSettingsMapper
             selection = selection with { Kinds = kinds };
         }
 
-        LiveKitAudioCallOptions mappedCalls = MapAudio(calls, settings.Audio, Key(path, "Audio"));
+        LiveKitCallOptions mappedCalls = MapAudio(calls, settings.Audio, Key(path, "Audio"));
         mappedCalls = MapNetwork(mappedCalls, settings.Network, Key(path, "Network"));
         (LiveKitSipOptions? sip, bool removeSipOnHangUp) = MapSip(settings.Sip, Key(path, "Sip"), hasCredentials: apiKey is not null);
         return new LiveKitOptions
@@ -156,7 +156,7 @@ internal static class LiveKitSettingsMapper
         }, removeOnHangUp);
     }
 
-    private static LiveKitAudioCallOptions MapAudio(LiveKitAudioCallOptions calls, LiveKitAudioSettings? settings, string path)
+    private static LiveKitCallOptions MapAudio(LiveKitCallOptions calls, LiveKitAudioSettings? settings, string path)
     {
         if (settings is null)
         {
@@ -171,7 +171,7 @@ internal static class LiveKitSettingsMapper
         return calls with { Dtx = Bool(settings.Dtx, Key(path, "Dtx")) ?? calls.Dtx };
     }
 
-    private static LiveKitAudioCallOptions MapNetwork(LiveKitAudioCallOptions calls, LiveKitNetworkSettings? settings, string path)
+    private static LiveKitCallOptions MapNetwork(LiveKitCallOptions calls, LiveKitNetworkSettings? settings, string path)
     {
         if (settings is null)
         {

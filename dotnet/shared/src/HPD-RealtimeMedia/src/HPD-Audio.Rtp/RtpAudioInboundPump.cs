@@ -11,7 +11,7 @@ namespace HPD.Audio.Rtp;
 /// <summary>
 /// Classifies RTP audio inbound processing results without exceptions for packet flow.
 /// </summary>
-public enum RtpAudioInboundStatus
+internal enum RtpAudioInboundStatus
 {
     /// <summary>The packet was accepted and decoded.</summary>
     Success = 0,
@@ -42,9 +42,9 @@ public enum RtpAudioInboundStatus
 /// The pump is not thread-safe; its owner serializes every call. Packets of a payload type the map does
 /// not carry are rejected with <see cref="RtpAudioInboundStatus.UnknownPayloadType"/>, so a stream that
 /// mixes audio with telephone events or comfort noise needs a caller that classifies packets first, as
-/// <see cref="RtpAudioSession"/> does.
+/// <see cref="AudioPipeline"/> does.
 /// </remarks>
-public sealed class RtpAudioInboundPump
+internal sealed class RtpAudioInboundPump
 {
     private readonly IPacketProtector? rtpProtector;
     private IRtpAudioFormatMap formatMap;

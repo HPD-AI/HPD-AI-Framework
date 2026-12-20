@@ -5,7 +5,7 @@ using HPD.Agent.ErrorHandling;
 using HPD.Agent.Voice.Pipeline;
 using HPD.Agent.Voice.Pipeline.Outbound;
 using HPD.Agent.Voice.Providers;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using Microsoft.Extensions.AI;
 using Pipe = System.Threading.Channels;

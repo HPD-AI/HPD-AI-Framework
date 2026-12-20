@@ -5,21 +5,10 @@ using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Media.Rtp;
 using HPD.Media.Rtp.Audio;
+using HPD.Media.RtpTransport;
 using HPD.Media.Transport;
 
 namespace HPD.Audio.Rtp.Tests.Pipeline;
-
-/// <summary>The plain-RTP protector <see cref="RtpKeying.None"/> hands out.</summary>
-internal static class PassthroughProtector
-{
-    public static IPacketProtector Create(PacketDirection direction)
-    {
-        // RtpKeying.None completes synchronously and ignores the keying path.
-        ValueTask<IPacketProtectorFactory> established = RtpKeying.None.EstablishAsync(null!, CancellationToken.None);
-        Assert.True(established.IsCompletedSuccessfully);
-        return established.Result.Create(PacketProtectionPurpose.Rtp, direction, 0x01020304);
-    }
-}
 
 public sealed class RtpAudioInboundPumpTests
 {
@@ -251,6 +240,7 @@ public sealed class RtpAudioInboundPumpTests
     }
 }
 
+
 public sealed class RtpAudioOutboundPumpTests
 {
     private static readonly EncodedAudioFormat OpusFormat = new()
@@ -268,108 +258,128 @@ public sealed class RtpAudioOutboundPumpTests
         SampleFormat = AudioSampleFormat.Pcm16
     };
 
-    [Fact]
-    public void ProcessFrame_EncodesWritesProtectsAndSinksPacket()
-    {
-        var formatMap = new RtpAudioFormatMap(
-            1,
-            [
-                new RtpAudioFormatBinding
-                {
-                    PayloadType = 111,
-                    EncodedFormat = OpusFormat,
-                    DefaultPacketTime = TimeSpan.FromMilliseconds(20)
-                }
-            ]);
-        var encoder = new CapturingRealtimeEncoder(PcmFormat, OpusFormat);
-        var protector = new CountingPacketProtector();
-        var sink = new CapturingProtectedPacketSink();
-        var pump = new RtpAudioOutboundPump(
-            encoder,
-            formatMap,
-            protector,
-            sink,
-            ssrc: 0x01020304,
-            payloadType: 111,
-            initialSequenceNumber: 10,
-            initialTimestamp: 960);
-        byte[] pcm = new byte[1920];
-        byte[] scratch = new byte[128];
+    private static RtpAudioFormatMap OpusMap() => new(
+        1,
+        [
+            new RtpAudioFormatBinding
+            {
+                PayloadType = 111,
+                EncodedFormat = OpusFormat,
+                DefaultPacketTime = TimeSpan.FromMilliseconds(20)
+            }
+        ]);
 
-        RtpAudioOutboundStatus status = pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960), scratch);
+    [Fact]
+    public async Task ProcessFrame_EncodesAndSendsThePacketThroughTheSender()
+    {
+        await using SenderKit kit = SenderKit.Create(SenderKit.Opus(), ssrc: 0x01020304);
+        var encoder = new CapturingRealtimeEncoder(PcmFormat, OpusFormat);
+        var pump = new RtpAudioOutboundPump(encoder, OpusMap(), kit.Sender, payloadType: 111, initialTimestamp: 960);
+        byte[] pcm = new byte[1920];
+
+        RtpAudioOutboundStatus status = pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960));
 
         Assert.Equal(RtpAudioOutboundStatus.Success, status);
         Assert.Equal(1, encoder.EncodeCount);
-        Assert.Equal(1, protector.ProtectCount);
-        Assert.Equal(1, sink.PacketCount);
-        Assert.Equal(RtpPacketStatus.Success, RtpPacketReader.TryParse(sink.LastPacket, out RtpPacketView view));
-        Assert.Equal(111, view.Header.PayloadType);
-        Assert.Equal(10, view.Header.SequenceNumber);
-        Assert.Equal(960u, view.Header.Timestamp);
-        Assert.Equal(0x01020304u, view.Header.Ssrc);
-        Assert.Equal([0x11, 0x22, 0x33], view.Payload.ToArray());
+        var packets = await kit.WaitForRtpAsync(1);
+        Assert.Equal(111, packets[0].Header.PayloadType);
+        Assert.Equal(960u, packets[0].Header.Timestamp);
+        Assert.Equal(0x01020304u, packets[0].Header.Ssrc);
+        Assert.Equal([0x11, 0x22, 0x33], packets[0].Payload);
+        Assert.Equal(960u, pump.LastTimestamp);
+        Assert.Equal(48000, pump.LastClockRate);
     }
 
     [Fact]
-    public void ProcessFrame_AdvancesSequenceAndTimestamp()
+    public async Task ProcessFrame_AdvancesTheSequenceByOneAndTheTimestampByTheFrame()
     {
-        var formatMap = new RtpAudioFormatMap(
-            1,
-            [
-                new RtpAudioFormatBinding
-                {
-                    PayloadType = 111,
-                    EncodedFormat = OpusFormat,
-                    DefaultPacketTime = TimeSpan.FromMilliseconds(20)
-                }
-            ]);
-        var sink = new CapturingProtectedPacketSink();
-        var pump = new RtpAudioOutboundPump(
-            new CapturingRealtimeEncoder(PcmFormat, OpusFormat),
-            formatMap,
-            PassthroughProtector.Create(PacketDirection.Outbound),
-            sink,
-            ssrc: 0x01020304,
-            payloadType: 111,
-            initialSequenceNumber: 10,
-            initialTimestamp: 960);
+        await using SenderKit kit = SenderKit.Create(SenderKit.Opus());
+        var pump = new RtpAudioOutboundPump(new CapturingRealtimeEncoder(PcmFormat, OpusFormat), OpusMap(), kit.Sender, 111, 960);
         byte[] pcm = new byte[1920];
-        byte[] scratch = new byte[128];
 
-        Assert.Equal(RtpAudioOutboundStatus.Success, pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960), scratch));
-        Assert.Equal(RtpAudioOutboundStatus.Success, pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960), scratch));
+        Assert.Equal(RtpAudioOutboundStatus.Success, pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960)));
+        Assert.Equal(RtpAudioOutboundStatus.Success, pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960)));
 
-        Assert.Equal(RtpPacketStatus.Success, RtpPacketReader.TryParse(sink.LastPacket, out RtpPacketView view));
-        Assert.Equal(11, view.Header.SequenceNumber);
-        Assert.Equal(1920u, view.Header.Timestamp);
+        var packets = await kit.WaitForRtpAsync(2);
+        Assert.Equal((ushort)(packets[0].Header.SequenceNumber + 1), packets[1].Header.SequenceNumber);
+        Assert.Equal(960u, packets[0].Header.Timestamp);
+        Assert.Equal(1920u, packets[1].Header.Timestamp);
+        Assert.Equal(2u, kit.Sender.Statistics.PacketCount);
+        Assert.Equal(6u, kit.Sender.Statistics.OctetCount);
     }
 
     [Fact]
-    public void ProcessFrame_ReturnsDestinationTooSmallWhenScratchCannotFitProtectionExpansion()
+    public async Task ProcessFrame_ReturnsDestinationTooSmallWhenThePayloadExceedsWhatTheSenderTakes()
     {
-        var formatMap = new RtpAudioFormatMap(
-            1,
-            [
-                new RtpAudioFormatBinding
-                {
-                    PayloadType = 111,
-                    EncodedFormat = OpusFormat,
-                    DefaultPacketTime = TimeSpan.FromMilliseconds(20)
-                }
-            ]);
-        var pump = new RtpAudioOutboundPump(
-            new CapturingRealtimeEncoder(PcmFormat, OpusFormat),
-            formatMap,
-            new ExpandingPacketProtector(expansionBytes: 4),
-            new CapturingProtectedPacketSink(),
-            ssrc: 0x01020304,
-            payloadType: 111);
+        await using SenderKit kit = SenderKit.Create(SenderKit.Opus(), maxPacketSize: 256);
+        var pump = new RtpAudioOutboundPump(new OversizedEncoder(PcmFormat, OpusFormat, kit.Sender.MaxPayloadSize + 1), OpusMap(), kit.Sender, 111);
         byte[] pcm = new byte[1920];
-        byte[] scratch = new byte[15];
 
         Assert.Equal(
             RtpAudioOutboundStatus.DestinationTooSmall,
-            pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960), scratch));
+            pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960)));
+        Assert.Empty(kit.Path.Rtp);
+    }
+
+    [Fact]
+    public async Task ProcessFrame_CarriesTheMeasuredAudioLevelInTheExtension_WhenTheSenderSendsIt()
+    {
+        await using SenderKit with = SenderKit.Create(SenderKit.Opus(), audioLevel: true);
+        await using SenderKit without = SenderKit.Create(SenderKit.Opus());
+        byte[] loud = new byte[1920];
+        for (int i = 0; i < 960; i++)
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(loud.AsSpan(i * 2), (short)(Math.Sin(2 * Math.PI * 1000 * i / 48000) * 16000));
+        }
+
+        var measuring = new RtpAudioOutboundPump(new CapturingRealtimeEncoder(PcmFormat, OpusFormat), OpusMap(), with.Sender, 111);
+        var plain = new RtpAudioOutboundPump(new CapturingRealtimeEncoder(PcmFormat, OpusFormat), OpusMap(), without.Sender, 111);
+        Assert.True(measuring.MeasuresAudioLevel);
+        Assert.False(plain.MeasuresAudioLevel);
+
+        Assert.Equal(RtpAudioOutboundStatus.Success, measuring.ProcessFrame(new AudioFrameView(loud, PcmFormat, 960)));
+        Assert.Equal(RtpAudioOutboundStatus.Success, plain.ProcessFrame(new AudioFrameView(loud, PcmFormat, 960)));
+        await with.WaitForRtpAsync(1);
+        await without.WaitForRtpAsync(1);
+
+        Assert.True(measuring.MeasuredLevel.HasValue);
+        Assert.True(measuring.MeasuredLevel.Voice);
+        Assert.InRange(measuring.MeasuredLevel.Level, 0, 20);
+        Assert.True(TryFindLevel(with.Path.Sent.First(datagram => (datagram[1] & 0x7F) == 111), out RtpAudioLevel onTheWire));
+        Assert.Equal(measuring.MeasuredLevel, onTheWire);
+        Assert.False(TryFindLevel(without.Path.Sent.First(datagram => (datagram[1] & 0x7F) == 111), out _));
+        Assert.False(plain.MeasuredLevel.HasValue);
+    }
+
+    private static bool TryFindLevel(byte[] datagram, out RtpAudioLevel level)
+    {
+        Assert.Equal(RtpPacketStatus.Success, RtpPacketReader.TryParse(datagram, out RtpPacketView view));
+        RtpHeaderExtensionEnumerator elements = view.GetHeaderExtensions();
+        while (elements.MoveNext())
+        {
+            if (elements.Current.Id == 1)
+            {
+                level = RtpAudioLevel.FromExtensionByte(elements.Current.Data[0]);
+                return true;
+            }
+        }
+
+        level = default;
+        return false;
+    }
+
+    private sealed class OversizedEncoder(AudioFormat inputFormat, EncodedAudioFormat outputFormat, int length) : IRealtimeAudioEncoder
+    {
+        private readonly byte[] payload = new byte[length];
+
+        public AudioFormat InputFormat { get; } = inputFormat;
+
+        public EncodedAudioFormat OutputFormat { get; } = outputFormat;
+
+        public AudioCodecStatus Encode(in AudioFrameView frame, IEncodedAudioFrameViewSink sink) =>
+            sink.TryWrite(new EncodedAudioFrameView(OutputFormat, payload, frame.Duration))
+                ? AudioCodecStatus.Success
+                : AudioCodecStatus.SinkBackpressure;
     }
 
     private sealed class CapturingRealtimeEncoder(AudioFormat inputFormat, EncodedAudioFormat outputFormat) : IRealtimeAudioEncoder
@@ -387,69 +397,6 @@ public sealed class RtpAudioOutboundPumpTests
             return sink.TryWrite(new EncodedAudioFrameView(OutputFormat, payload, frame.Duration))
                 ? AudioCodecStatus.Success
                 : AudioCodecStatus.SinkBackpressure;
-        }
-    }
-
-    private sealed class CapturingProtectedPacketSink : IProtectedRtpPacketSink
-    {
-        private readonly byte[] lastPacket = new byte[128];
-
-        public int PacketCount { get; private set; }
-
-        public ReadOnlySpan<byte> LastPacket => lastPacket.AsSpan(0, LastPacketLength);
-
-        public int LastPacketLength { get; private set; }
-
-        public bool TryWrite(ReadOnlySpan<byte> packet)
-        {
-            PacketCount++;
-            LastPacketLength = packet.Length;
-            packet.CopyTo(lastPacket);
-            return true;
-        }
-    }
-
-    private sealed class CountingPacketProtector : IPacketProtector
-    {
-        public int MaximumExpansionBytes => 0;
-
-        public int ProtectCount { get; private set; }
-
-        public PacketProtectionStatus Protect(Span<byte> packet, int inputLength, out int outputLength)
-        {
-            ProtectCount++;
-            outputLength = inputLength;
-            return PacketProtectionStatus.Success;
-        }
-
-        public PacketProtectionStatus Unprotect(Span<byte> packet, int inputLength, out int outputLength)
-        {
-            outputLength = inputLength;
-            return PacketProtectionStatus.Success;
-        }
-    }
-
-    private sealed class ExpandingPacketProtector(int expansionBytes) : IPacketProtector
-    {
-        public int MaximumExpansionBytes => expansionBytes;
-
-        public PacketProtectionStatus Protect(Span<byte> packet, int inputLength, out int outputLength)
-        {
-            outputLength = 0;
-            if (packet.Length < inputLength + expansionBytes)
-            {
-                return PacketProtectionStatus.DestinationTooSmall;
-            }
-
-            packet.Slice(inputLength, expansionBytes).Fill(0xAA);
-            outputLength = inputLength + expansionBytes;
-            return PacketProtectionStatus.Success;
-        }
-
-        public PacketProtectionStatus Unprotect(Span<byte> packet, int inputLength, out int outputLength)
-        {
-            outputLength = inputLength - expansionBytes;
-            return PacketProtectionStatus.Success;
         }
     }
 }

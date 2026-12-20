@@ -2,9 +2,10 @@
 
 using System.Net;
 using System.Security.Cryptography.X509Certificates;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Rtp;
-using HPD.Audio.Sip;
+using HPD.Calls.Rtp;
+using HPD.Calls.Sip;
 using HPD.Media.Sdes;
 using HPD.Media.Sip;
 using static HPD.RealtimeMedia.Hosting.SettingsReader;
@@ -56,7 +57,7 @@ internal static class SipSettingsMapper
         }
 
         IReadOnlyList<SipListenerOptions> listeners = Listeners(settings, path, listen, transports, loadFiles);
-        SipAudioCallOptions calls = MapMedia(RealtimeMediaDefaults.Sip, settings.Media, Key(path, "Media"));
+        SipCallOptions calls = MapMedia(RealtimeMediaDefaults.Sip, settings.Media, Key(path, "Media"));
         var options = new SipEndpointOptions
         {
             Listeners = listeners,
@@ -102,14 +103,14 @@ internal static class SipSettingsMapper
     }
 
     /// <summary>Applies SIP media settings to <paramref name="baseline"/>.</summary>
-    public static SipAudioCallOptions MapMedia(SipAudioCallOptions baseline, SipMediaSettings? settings, string path)
+    public static SipCallOptions MapMedia(SipCallOptions baseline, SipMediaSettings? settings, string path)
     {
         if (settings is null)
         {
             return baseline;
         }
 
-        SipAudioCallOptions media = ApplyRtp(baseline, settings, path, Codec);
+        SipCallOptions media = ApplyRtp(baseline, settings, path, Codec);
         if (Enum<SipMediaEncryption>(settings.Encryption, Key(path, "Encryption")) is { } encryption)
         {
             media = media with { Encryption = encryption };
@@ -247,7 +248,7 @@ internal static class SipSettingsMapper
         };
     }
 
-    private static SipTrunk MapTrunk(SipTrunkSettings settings, string path, SipAudioCallOptions endpointMedia)
+    private static SipTrunk MapTrunk(SipTrunkSettings settings, string path, SipCallOptions endpointMedia)
     {
         string name = Text(settings.Name) ?? throw Error(Key(path, "Name"), "every trunk needs a name.");
         SipCredentials? credentials = Credentials(settings.UserName, settings.Password, settings.Realm, path);
@@ -370,7 +371,7 @@ internal static class SipSettingsMapper
         return trunk;
     }
 
-    private static SipTrunk Preset(SipTrunkSettings settings, string path, string name, SipCredentials? credentials, SipAudioCallOptions endpointMedia)
+    private static SipTrunk Preset(SipTrunkSettings settings, string path, string name, SipCredentials? credentials, SipCallOptions endpointMedia)
     {
         string presetKey = Key(path, "Preset");
         string? preset = Text(settings.Preset);

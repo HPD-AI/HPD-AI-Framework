@@ -1,11 +1,11 @@
 # HPD-RealtimeMedia.AspNetCore
 
-Browser and carrier calls for HPD realtime media in ASP.NET Core. On the builder `AddAudioCalls`
+Browser and carrier calls for HPD realtime media in ASP.NET Core. On the builder `AddCalls`
 returns, `AddWebRtc` adds a WebRTC signaling route, `AddTwilio` adds Twilio calls from
 configuration, and `AddCarriers` adds other carriers and the carrier endpoint's settings. One
-`MapAudioCalls` maps them all. Refusals are ProblemDetails (`AudioCallProblem`), and the signaling
+`MapCalls` maps them all. Refusals are ProblemDetails (`CallProblem`), and the signaling
 routes publish the OpenAPI document the HPD realtime media clients are generated from. It builds on
-`HPD-RealtimeMedia.Hosting`, so `AddSip`, `IAudioCallDialer`, and the health checks work here too.
+`HPD-RealtimeMedia.Hosting`, so `AddSip`, `ICallDialer`, and the health checks work here too.
 
 ## Install
 
@@ -16,34 +16,34 @@ dotnet add package HPD-RealtimeMedia.AspNetCore
 ## Use
 
 ```csharp
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
     // Runs once each call connects, whatever its route.
     Console.WriteLine($"Call from {call.From} to {call.To} via {call.Route}");
-    await foreach (AudioFrame frame in call.ReadAudioAsync(ct))
+    await foreach (AudioFrame frame in call.Audio.ReadAsync(ct))
     {
-        call.OutboundAudio.TryWrite(frame);
+        call.Audio.Outbound.TryWrite(frame);
     }
 })
     .AddWebRtc(webrtc => webrtc with
     {
         OpenApi = true,
-        IdentifyCaller = context => new AudioCallParty { UserId = context.User.Identity?.Name }
+        IdentifyCaller = context => new CallParty { UserId = context.User.Identity?.Name }
     })
     .AddTwilio(builder.Configuration.GetSection("Twilio"));
 
 var app = builder.Build();
 app.UseWebSockets();                         // carrier media streams are WebSockets
-app.MapAudioCalls().RequireAuthorization();  // the WebRTC routes only; carrier routes check signatures
-app.MapOpenApi();                            // /openapi/hpd-realtime-media-v2.json
+app.MapCalls().RequireAuthorization();  // the WebRTC routes only; carrier routes check signatures
+app.MapOpenApi();                            // /openapi/hpd-realtime-media-v3.json
 app.Run();
 ```
 
-`MapAudioCalls` maps:
+`MapCalls` maps:
 
 | Route | What it is |
 | --- | --- |
@@ -60,12 +60,12 @@ Carriers sign the public URL they call, so behind a proxy or tunnel set `Twilio:
 with `UseForwardedHeaders`.
 
 Every route starts and stops with the application: stopping refuses new calls and ends the running
-ones with `AudioCallEnd.HostStopped`. Invalid configuration stops the application at startup with
+ones with `CallEnd.HostStopped`. Invalid configuration stops the application at startup with
 a message naming the key, such as `Twilio:AuthToken`.
 
 ## Use When
 
 Use this package to answer browser calls or carrier phone calls in an ASP.NET Core application,
 alone or beside SIP. For SIP without a web server, use `HPD-RealtimeMedia.Hosting`. For another
-web framework, call `WebRtcAudioCallEndpoint` and `CarrierCallEndpoint` from `HPD-RealtimeMedia`
+web framework, call `WebRtcCallEndpoint` and `CarrierCallEndpoint` from `HPD-RealtimeMedia`
 directly.

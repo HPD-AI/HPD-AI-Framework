@@ -1,8 +1,7 @@
 #nullable enable
 
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using HPD.Audio.Rtp;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 using HPD.Media.WebRTC;
@@ -11,8 +10,6 @@ namespace HPD.Audio.Rtp.Tests.Pipeline;
 
 public sealed class RtpAudioMediaMapTests
 {
-    private static readonly LocalCertificate Certificate = CreateCertificate();
-
     [Fact]
     public void TryCreate_FirstGenerationStartsAtVersionOne()
     {
@@ -73,26 +70,23 @@ public sealed class RtpAudioMediaMapTests
     }
 
     [Fact]
-    public void TryCreate_ExtMapChangeIncrementsVersion()
+    public void TryCreate_ExtMapChangeKeepsTheVersion()
     {
         var state = CreateState();
         RtpAudioMediaMap first = CreateMap(AnswerRemoteOffer(state, RemoteOffer(extMapId: 1)), previous: null);
 
         RtpAudioMediaMap second = CreateMap(AnswerRemoteOffer(state, RemoteOffer(extMapId: 4)), first);
 
-        Assert.Equal(2UL, second.Version);
-        Assert.Equal(4, Assert.Single(second.ExtMaps.ToArray()).Id);
+        // Header extensions are the transport's state (RtpTransportParameters.HeaderExtensions), not the map's.
+        Assert.Equal(1UL, second.Version);
+        Assert.Same(first.ReceiveFormats, second.ReceiveFormats);
     }
 
     [Fact]
     public void TryCreate_OffererRoleReversesAnswerDirection()
     {
         var state = CreateState();
-        Assert.True(WebRtcSessionDescriptionBuilder.TryCreateOffer(
-            CreateOptions(),
-            new SdpWriter(),
-            out WebRtcSessionDescription offer,
-            out _));
+        WebRtcSessionDescription offer = LocalOffer();
         Assert.Equal(WebRtcSessionStatus.Success, state.ApplyLocalOffer(offer, out string negotiationId));
         var answer = new WebRtcSessionDescription
         {
@@ -110,7 +104,7 @@ public sealed class RtpAudioMediaMapTests
     public void TryCreate_ReturnsAudioMediaNotFoundWhenSectionIsNotAudio()
     {
         var state = CreateState();
-        Assert.True(WebRtcSessionDescriptionBuilder.TryCreateOffer(CreateOptions(), new SdpWriter(), out WebRtcSessionDescription offer, out _));
+        WebRtcSessionDescription offer = LocalOffer();
         Assert.Equal(WebRtcSessionStatus.Success, state.ApplyLocalOffer(offer, out string negotiationId));
         const string RejectingAnswer = """
 v=0
@@ -138,7 +132,7 @@ a=inactive
         SdpMediaSection video = audio.SdpMedia with { Kind = SdpMediaKind.Video };
         Assert.Equal(
             RtpAudioMediaMapStatus.AudioMediaNotFound,
-            RtpAudioMediaMap.TryCreate(video, audio.SdpMedia, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, audio.Mid, generation.Generation, previous: null, out RtpAudioMediaMap? map));
+            RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(video), RtpAudioMediaMapSide.FromSdp(audio.SdpMedia), RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, audio.Mid, generation.Generation, previous: null, out RtpAudioMediaMap? map));
         Assert.Null(map);
     }
 
@@ -153,8 +147,8 @@ a=inactive
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
             RtpAudioMediaMap.TryCreate(
-                answerer ? audio.SdpMedia : offered,
-                answerer ? offered : audio.SdpMedia,
+                RtpAudioMediaMapSide.FromSdp(answerer ? audio.SdpMedia : offered),
+                RtpAudioMediaMapSide.FromSdp(answerer ? offered : audio.SdpMedia),
                 answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
                 localDirection,
                 audio.Mid,
@@ -201,14 +195,8 @@ a=inactive
 
     private static WebRtcMediaGeneration AnswerRemoteOffer(WebRtcSessionState state, WebRtcSessionDescription remoteOffer)
     {
-        Assert.Equal(WebRtcSessionStatus.Success, state.ApplyRemoteOffer(remoteOffer, null, out WebRtcParsedSessionDescription offer));
-        Assert.True(WebRtcSessionDescriptionBuilder.TryCreateAnswer(
-            offer,
-            CreateOptions(),
-            new SdpWriter(),
-            out WebRtcSessionDescription answer,
-            out SdpStatus status));
-        Assert.Equal(SdpStatus.Success, status);
+        Assert.Equal(WebRtcSessionStatus.Success, state.ApplyRemoteOffer(remoteOffer, null, out WebRtcParsedSessionDescription _));
+        WebRtcSessionDescription answer = LocalAnswerTo(remoteOffer);
         Assert.Equal(WebRtcSessionStatus.Success, state.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? generation));
         return generation!;
     }
@@ -257,39 +245,47 @@ a=rtpmap:111 opus/48000/2
         return sdp.ReplaceLineEndings("\r\n");
     }
 
-    private static WebRtcDescriptionOptions CreateOptions()
+    /// <summary>The offer a local peer that supports Opus, PCMU and the audio-level extension writes.</summary>
+    private static WebRtcSessionDescription LocalOffer()
     {
-        return new WebRtcDescriptionOptions
-        {
-            LocalIceCredentials = new IceCredentials
-            {
-                UsernameFragment = "localUfrag",
-                Password = "localPassword"
-            },
-            LocalCertificate = Certificate,
-            Audio = new SdpAudioOfferOptions
-            {
-                PayloadTypes = new byte[] { 111, 0 },
-                RtpMaps = new[]
-                {
-                    new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
-                    new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
-                },
-                ExtMaps = new[]
-                {
-                    new SdpExtMap { Id = 9, Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level" }
-                }
-            }
-        };
+        const string Sdp = """
+v=0
+o=- 1 1 IN IP4 127.0.0.1
+s=-
+t=0 0
+a=group:BUNDLE 0
+a=ice-ufrag:localUfrag
+a=ice-pwd:localPassword
+a=fingerprint:sha-256 01:23:45:67:89:AB:CD:EF
+m=audio 9 UDP/TLS/RTP/SAVPF 111 0
+c=IN IP4 0.0.0.0
+a=mid:0
+a=sendrecv
+a=rtcp-mux
+a=rtpmap:111 opus/48000/2
+a=rtpmap:0 PCMU/8000
+a=extmap:9 urn:ietf:params:rtp-hdrext:ssrc-audio-level
+a=setup:actpass
+
+""";
+        return new WebRtcSessionDescription { Type = WebRtcSessionDescriptionType.Offer, Sdp = Sdp.ReplaceLineEndings("\r\n") };
     }
 
-    private static LocalCertificate CreateCertificate()
+    /// <summary>
+    /// The answer a local peer that supports Opus, PCMU and the audio-level extension writes to <paramref name="remoteOffer"/>:
+    /// the offered payloads it supports, the offered extension id, the opposite direction, and its own ICE credentials and
+    /// DTLS role.
+    /// </summary>
+    private static WebRtcSessionDescription LocalAnswerTo(WebRtcSessionDescription remoteOffer)
     {
-        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var request = new CertificateRequest("CN=HPD WebRTC Media Map Test", key, HashAlgorithmName.SHA256);
-        return new LocalCertificate
-        {
-            Certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1))
-        };
+        string direction = remoteOffer.Sdp.Contains("a=sendonly", StringComparison.Ordinal) ? "recvonly" : "sendrecv";
+        string sdp = remoteOffer.Sdp
+            .Replace("a=ice-ufrag:remoteUfrag", "a=ice-ufrag:localUfrag", StringComparison.Ordinal)
+            .Replace("a=ice-ufrag:restartedUfrag", "a=ice-ufrag:localRestartUfrag", StringComparison.Ordinal)
+            .Replace("a=ice-pwd:remotePassword", "a=ice-pwd:localPassword", StringComparison.Ordinal)
+            .Replace("a=setup:actpass", "a=setup:active", StringComparison.Ordinal)
+            .Replace("a=sendrecv", "a=" + direction, StringComparison.Ordinal)
+            .Replace("a=sendonly", "a=" + direction, StringComparison.Ordinal);
+        return new WebRtcSessionDescription { Type = WebRtcSessionDescriptionType.Answer, Sdp = sdp };
     }
 }

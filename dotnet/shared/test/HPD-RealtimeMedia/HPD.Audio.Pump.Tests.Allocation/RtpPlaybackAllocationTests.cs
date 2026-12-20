@@ -1,11 +1,15 @@
 #nullable enable
 
+using HPD.Media.TestSupport;
+using HPD.Media.RtpTransport;
+using HPD.Calls.Rtp;
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 using Xunit.Abstractions;
@@ -34,44 +38,44 @@ public sealed class RtpPlaybackAllocationTests(ITestOutputHelper output)
         await using var senderPath = new UdpDatagramPath(left, (IPEndPoint)right.LocalEndPoint!);
         await using var peerPath = new UdpDatagramPath(right, (IPEndPoint)left.LocalEndPoint!);
         RtpAudioCodec codec = RtpAudioCodec.Pcmu();
-        var audio = new SdpAudioOfferOptions { PayloadTypes = new[] { codec.RtpMap.PayloadType }, RtpMaps = new[] { codec.RtpMap } };
-        SdpMediaSection offer = SdpAudioNegotiation.CreateOffer(audio, "RTP/AVP");
-        Assert.True(SdpAudioNegotiation.TryAnswer(offer, audio, "RTP/AVP", out SdpMediaSection answer));
+        var audio = new SdpMediaOfferOptions { Kind = SdpMediaKind.Audio, Formats = new[] { new SdpMediaFormat { RtpMap = codec.RtpMap } } };
+        SdpMediaSection offer = SdpMediaNegotiator.CreateOffer(audio, "RTP/AVP");
+        Assert.True(SdpMediaNegotiator.TryAnswer(offer, audio, "RTP/AVP", SdpAnswerPolicy.Default, AudioSdpFormatRules.Default, out SdpMediaSection answer));
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
-            RtpAudioMediaMap.TryCreate(answer, offer, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, answer.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
-        RtpAudioSessionOptions Options(IDatagramPath path, bool paced) => new()
+            RtpAudioMediaMap.TryCreate(RtpAudioMediaMapSide.FromSdp(answer), RtpAudioMediaMapSide.FromSdp(offer), RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, answer.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
+        MediaSessionOptions Options(IDatagramPath path, bool paced) => new()
         {
             Path = path,
             Keying = RtpKeying.None,
             MediaMap = map!,
             Codecs = RtpAudioCodec.Combine([codec]),
             RtcpInterval = TimeSpan.FromSeconds(30),
-            Pacing = paced ? new RtpPacingOptions() : null,
+            Scheduling = paced ? new AudioSendScheduling() : null,
             SendPacketTime = TimeSpan.FromMilliseconds(20),
 
             // The peer decodes into a sink that only counts, so its inbound queue never fills.
             InboundAudioSink = paced ? null : new CountingViewSink()
         };
 
-        await using RtpAudioSession sender = await RtpAudioSession.StartAsync(Options(senderPath, paced: true));
-        await using RtpAudioSession peer = await RtpAudioSession.StartAsync(Options(peerPath, paced: false));
+        await using MediaSession sender = await MediaSession.StartAsync(Options(senderPath, paced: true));
+        await using MediaSession peer = await MediaSession.StartAsync(Options(peerPath, paced: false));
         await using var call = new PlaybackCall();
         call.Attach(sender);
         call.Open();
         int events = 0;
         Task reading = Task.Run(async () =>
         {
-            await foreach (AudioPlaybackEvent _ in call.Playback.ReadEventsAsync())
+            await foreach (AudioPlaybackEvent _ in call.Audio.Playback.ReadEventsAsync())
             {
                 Interlocked.Increment(ref events);
             }
         });
 
         await using var source = new ToneSource(Pcm8k);
-        Task<AudioPlaybackResult> playing = call.PlayAsync(source);
+        Task<AudioPlaybackResult> playing = call.Audio.PlayAsync(source);
         await WaitForPacketsAsync(peer, Warmup);
-        AudioPlaybackMark ahead = call.Playback.Mark();
+        AudioPlaybackMark ahead = call.Audio.Playback.Mark();
         _ = ahead;
 
         long before = GC.GetTotalAllocatedBytes(precise: true);
@@ -79,7 +83,7 @@ public sealed class RtpPlaybackAllocationTests(ITestOutputHelper output)
         await WaitForPacketsAsync(peer, packets + Measured);
         long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
 
-        TimeSpan played = call.Playback.Played;
+        TimeSpan played = call.Audio.Playback.Played;
         await call.HangUpAsync();
         AudioPlaybackResult result = await playing.WaitAsync(TimeSpan.FromSeconds(10));
         await reading.WaitAsync(TimeSpan.FromSeconds(10));
@@ -94,7 +98,7 @@ public sealed class RtpPlaybackAllocationTests(ITestOutputHelper output)
         Assert.True(events <= 2, $"{events} playback events for a single talkspurt.");
     }
 
-    private static async Task WaitForPacketsAsync(RtpAudioSession peer, long count)
+    private static async Task WaitForPacketsAsync(MediaSession peer, long count)
     {
         // Polls without allocating: one timer for the whole wait.
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
@@ -110,7 +114,7 @@ public sealed class RtpPlaybackAllocationTests(ITestOutputHelper output)
         }
     }
 
-    private sealed record PlaybackOptions : RtpAudioCallOptions;
+    private sealed record PlaybackOptions : RtpCallOptions;
 
     private sealed class CountingViewSink : IAudioFrameViewSink
     {
@@ -123,13 +127,13 @@ public sealed class RtpPlaybackAllocationTests(ITestOutputHelper output)
         }
     }
 
-    private sealed class PlaybackCall : RtpAudioCall
+    private sealed class PlaybackCall : RtpCall
     {
         public PlaybackCall()
-            : base("rtp-alloc", AudioCallDirection.Outbound, new AudioCallIdentity("test"), new PlaybackOptions()) =>
+            : base("rtp-alloc", CallDirection.Outbound, new CallIdentity("test"), new PlaybackOptions()) =>
             CreateAudioEndpoints(Pcm8k, canReceive: false, canSend: true);
 
-        public void Attach(RtpAudioSession session) => SetSession(session);
+        public void Attach(MediaSession session) => SetPipeline(session.Pipeline, session.Transport);
 
         public void Open() => OpenOutbound();
 

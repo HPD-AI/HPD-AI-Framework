@@ -1,0 +1,451 @@
+#nullable enable
+
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Net.Sockets;
+using System.Runtime.CompilerServices;
+using HPD.Media.Transport;
+
+namespace HPD.Media.RtpTransport;
+
+public sealed partial class RtpTransport
+{
+    private readonly AsyncSignal signal = new();
+    private readonly Queue<(byte[] Buffer, int Length)> control = new();
+    private readonly Queue<(byte[] Buffer, int Length)> finalControl = new();
+    private readonly object controlGate = new();
+    private readonly Dictionary<uint, IPacketProtector> outboundRtp = [];
+    private readonly Dictionary<uint, IPacketProtector> outboundRtcp = [];
+    private readonly long[] pacerDropReported = new long[4];
+    private readonly CancellationTokenSource egressStop = new();
+    private Task egressTask = Task.CompletedTask;
+    private ITimer? wakeTimer;
+    private ITimer? sweepTimer;
+    private KeyState? outboundState;
+    private bool egressDone;
+    private bool sendFailing;
+    private bool clearedOnClose;
+    private long sentRtp;
+    private long sentRtcp;
+    private long retransmitted;
+    private long sendDropped;
+    private long pacerDropped;
+    private long extensionOmitted;
+    private int extensionOmittedLogged;
+    private int sendBeforeKeysLogged;
+
+    /// <summary>The SRTP state one keying produced, with the previous keying's for the inbound grace period.</summary>
+    internal sealed class KeyState(RtpKeying keying, int generation, KeyState? previous, long previousDeadline, int rtpExpansion, int rtcpExpansion)
+    {
+        public RtpKeying Keying { get; } = keying;
+
+        public IPacketProtectorFactory Factory => Keying.Factory;
+
+        public int Generation { get; } = generation;
+
+        public KeyState? Previous { get; set; } = previous;
+
+        public long PreviousDeadline { get; } = previousDeadline;
+
+        public int RtpExpansion { get; } = rtpExpansion;
+
+        public int RtcpExpansion { get; } = rtcpExpansion;
+    }
+
+    /// <summary>Gets the packets resent so far, without building the statistics snapshot.</summary>
+    internal long RetransmittedCount => Interlocked.Read(ref retransmitted);
+
+    /// <summary>Queues a packet in its class of the pacer and wakes the egress loop.</summary>
+    internal void Enqueue(in PacerItem item)
+    {
+        if (Volatile.Read(ref disposed) != 0)
+        {
+            RtpPacer.ReturnBuffer(item);
+            Interlocked.Increment(ref sendDropped);
+            return;
+        }
+
+        int dropped = pacer.Enqueue(item, out long droppedBytes, out bool accepted);
+        if (item.Priority != RtpPacketPriority.Audio)
+        {
+            long delta = accepted ? item.Length - droppedBytes : 0;
+            if (delta != 0)
+            {
+                metrics.PacerQueueBytes.Add(delta, RtpTransportMetrics.Tag(item.Priority));
+            }
+        }
+
+        if (dropped > 0)
+        {
+            Interlocked.Add(ref pacerDropped, dropped);
+            metrics.PacerDropped.Add(dropped, RtpTransportMetrics.Tag(item.Priority));
+        }
+
+        signal.Set();
+    }
+
+    /// <summary>Queues a plaintext RTCP compound in a leased buffer for the egress loop to protect and send.</summary>
+    /// <param name="leased">The buffer, from the shared array pool; the egress loop returns it.</param>
+    /// <param name="length">The compound's length.</param>
+    /// <param name="final">True for the closing compound: it goes out after the audio still queued, when the transport ends.</param>
+    internal void EnqueueRtcp(byte[] leased, int length, bool final = false)
+    {
+        lock (controlGate)
+        {
+            if (!egressDone)
+            {
+                (final ? finalControl : control).Enqueue((leased, length));
+                signal.Set();
+                return;
+            }
+        }
+
+        ArrayPool<byte>.Shared.Return(leased);
+    }
+
+    private bool TryDequeueControl(out (byte[] Buffer, int Length) item)
+    {
+        lock (controlGate)
+        {
+            return control.TryDequeue(out item);
+        }
+    }
+
+    private bool TryDequeueFinalControl(out (byte[] Buffer, int Length) item)
+    {
+        lock (controlGate)
+        {
+            return finalControl.TryDequeue(out item);
+        }
+    }
+
+    private async Task EgressLoopAsync(CancellationToken cancellationToken)
+    {
+        byte[] scratch = new byte[options.MaxPacketSize + 512];
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                if (Volatile.Read(ref closing) != 0)
+                {
+                    // Closing: what is queued for audio goes out, the rest is dropped, then the BYE.
+                    if (!clearedOnClose)
+                    {
+                        clearedOnClose = true;
+                        ClearNonAudio();
+                    }
+
+                    if (pacer.TryDequeue(time.GetTimestamp(), out PacerItem last, out _) == PacerOutcome.Released)
+                    {
+                        await SendItemAsync(last, scratch, cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    if (TryDequeueControl(out (byte[] Buffer, int Length) pending) || TryDequeueFinalControl(out pending))
+                    {
+                        await SendRtcpAsync(pending.Buffer, pending.Length, scratch, cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    break;
+                }
+
+                if (TryDequeueControl(out (byte[] Buffer, int Length) report))
+                {
+                    await SendRtcpAsync(report.Buffer, report.Length, scratch, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                PacerOutcome outcome = pacer.TryDequeue(time.GetTimestamp(), out PacerItem item, out long waitTicks);
+                if (outcome == PacerOutcome.Released)
+                {
+                    if (item.Priority != RtpPacketPriority.Audio)
+                    {
+                        metrics.PacerQueueBytes.Add(-item.Length, RtpTransportMetrics.Tag(item.Priority));
+                    }
+
+                    await SendItemAsync(item, scratch, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (outcome == PacerOutcome.Wait)
+                {
+                    // The budget is spent: wake when it allows the next packet, or sooner when audio arrives.
+                    wakeTimer?.Change(TimeSpan.FromSeconds(waitTicks / (double)time.TimestampFrequency), Timeout.InfiniteTimeSpan);
+                }
+
+                await signal.WaitAsync().ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            lock (controlGate)
+            {
+                egressDone = true;
+                while (control.TryDequeue(out (byte[] Buffer, int Length) left))
+                {
+                    ArrayPool<byte>.Shared.Return(left.Buffer);
+                }
+
+                while (finalControl.TryDequeue(out (byte[] Buffer, int Length) left))
+                {
+                    ArrayPool<byte>.Shared.Return(left.Buffer);
+                }
+            }
+        }
+    }
+
+    private void ClearNonAudio()
+    {
+        for (int i = (int)RtpPacketPriority.Retransmission; i < 4; i++)
+        {
+            long bytes = pacer.QueuedBytes((RtpPacketPriority)i);
+            if (bytes > 0)
+            {
+                metrics.PacerQueueBytes.Add(-bytes, RtpTransportMetrics.Tag((RtpPacketPriority)i));
+            }
+        }
+
+        pacer.ClearNonAudio();
+    }
+
+    private void DrainQueues()
+    {
+        ClearNonAudio();
+        pacer.Clear();
+        lock (controlGate)
+        {
+            while (control.TryDequeue(out (byte[] Buffer, int Length) left))
+            {
+                ArrayPool<byte>.Shared.Return(left.Buffer);
+            }
+
+            while (finalControl.TryDequeue(out (byte[] Buffer, int Length) left))
+            {
+                ArrayPool<byte>.Shared.Return(left.Buffer);
+            }
+        }
+    }
+
+    /// <summary>The egress step for one packet: header extensions, SRTP protection, then the path.</summary>
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
+    private async ValueTask SendItemAsync(PacerItem item, byte[] scratch, CancellationToken cancellationToken)
+    {
+        try
+        {
+            KeyState? keys = Volatile.Read(ref keyState);
+            if (keys is null)
+            {
+                DropBeforeKeys();
+                return;
+            }
+
+            UseKeys(keys);
+            if (!TryGetOutbound(outboundRtp, PacketProtectionPurpose.Rtp, item.Ssrc, keys, out IPacketProtector? protector) ||
+                !RtpHeaderExtensionWriter.TryWrite(ExtensionMap, item.Buffer.AsSpan(0, item.Length), item.Values, item.Mid, scratch, out int plain, out int omitted))
+            {
+                Interlocked.Increment(ref sendDropped);
+                return;
+            }
+
+            if (omitted > 0)
+            {
+                Interlocked.Add(ref extensionOmitted, omitted);
+            }
+
+            PacketProtectionStatus status = protector.Protect(scratch, plain, out int protectedLength);
+            if (status != PacketProtectionStatus.Success)
+            {
+                Interlocked.Increment(ref sendDropped);
+                if (status == PacketProtectionStatus.KeyExpired)
+                {
+                    RaiseKeyExpired();
+                }
+
+                return;
+            }
+
+            if (await SendOnPathAsync(scratch.AsMemory(0, protectedLength), rtcp: false, cancellationToken).ConfigureAwait(false))
+            {
+                if (item.Retransmission)
+                {
+                    Interlocked.Increment(ref retransmitted);
+                    metrics.Retransmitted.Add(1);
+                }
+                else
+                {
+                    Interlocked.Increment(ref sentRtp);
+                }
+            }
+        }
+        finally
+        {
+            RtpPacer.ReturnBuffer(item);
+        }
+    }
+
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
+    private async ValueTask SendRtcpAsync(byte[] leased, int length, byte[] scratch, CancellationToken cancellationToken)
+    {
+        try
+        {
+            KeyState? keys = Volatile.Read(ref keyState);
+            if (keys is null || length < 8 || length > scratch.Length - keys.RtcpExpansion)
+            {
+                Interlocked.Increment(ref sendDropped);
+                return;
+            }
+
+            UseKeys(keys);
+            uint ssrc = BinaryPrimitives.ReadUInt32BigEndian(leased.AsSpan(4, 4));
+            leased.AsSpan(0, length).CopyTo(scratch);
+            if (!TryGetOutbound(outboundRtcp, PacketProtectionPurpose.Rtcp, ssrc, keys, out IPacketProtector? protector))
+            {
+                Interlocked.Increment(ref sendDropped);
+                return;
+            }
+
+            PacketProtectionStatus status = protector.Protect(scratch, length, out int protectedLength);
+            if (status != PacketProtectionStatus.Success)
+            {
+                Interlocked.Increment(ref sendDropped);
+                if (status == PacketProtectionStatus.KeyExpired)
+                {
+                    RaiseKeyExpired();
+                }
+
+                return;
+            }
+
+            if (await SendOnPathAsync(scratch.AsMemory(0, protectedLength), rtcp: true, cancellationToken).ConfigureAwait(false))
+            {
+                Interlocked.Increment(ref sentRtcp);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(leased);
+        }
+    }
+
+    /// <summary>
+    /// Sends on the path that is current. When an ICE restart replaced and disposed the path while the packet was being
+    /// protected, the packet goes on the new one: a restart never stops the stream. A path that refuses to send while it is
+    /// still current (consent expired) drops the packet, counts it, and logs once until a send succeeds.
+    /// </summary>
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+    private async ValueTask<bool> SendOnPathAsync(ReadOnlyMemory<byte> packet, bool rtcp, CancellationToken cancellationToken)
+    {
+        IDatagramPath target = rtcp && rtcpPath is not null ? rtcpPath : Volatile.Read(ref path);
+        try
+        {
+            await target.SendAsync(packet, cancellationToken).ConfigureAwait(false);
+            sendFailing = false;
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or SocketException)
+        {
+            IDatagramPath current = Volatile.Read(ref path);
+            if (!(rtcp && rtcpPath is not null) && !ReferenceEquals(current, target) && Volatile.Read(ref closing) == 0)
+            {
+                try
+                {
+                    await current.SendAsync(packet, cancellationToken).ConfigureAwait(false);
+                    sendFailing = false;
+                    return true;
+                }
+                catch (Exception retry) when (retry is InvalidOperationException or ObjectDisposedException or SocketException)
+                {
+                    ex = retry;
+                }
+            }
+
+            Interlocked.Increment(ref sendDropped);
+            if (!sendFailing)
+            {
+                sendFailing = true;
+                RtpTransportLog.PathSendFailed(logger, ex.GetType().Name);
+            }
+
+            return false;
+        }
+    }
+
+    private void DropBeforeKeys()
+    {
+        Interlocked.Increment(ref sendDropped);
+        if (Interlocked.Exchange(ref sendBeforeKeysLogged, 1) == 0)
+        {
+            RtpTransportLog.SendBeforeKeys(logger);
+        }
+    }
+
+    /// <summary>Starts over with the outbound contexts when the keying changed: outbound packets use the new keys from the next one.</summary>
+    private void UseKeys(KeyState keys)
+    {
+        if (!ReferenceEquals(keys, outboundState))
+        {
+            outboundRtp.Clear();
+            outboundRtcp.Clear();
+            outboundState = keys;
+        }
+    }
+
+    private bool TryGetOutbound(
+        Dictionary<uint, IPacketProtector> contexts,
+        PacketProtectionPurpose purpose,
+        uint ssrc,
+        KeyState keys,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IPacketProtector? protector)
+    {
+        if (contexts.TryGetValue(ssrc, out protector))
+        {
+            return true;
+        }
+
+        if (contexts.Count >= RtpTransportLimits.MaxOutboundContexts)
+        {
+            // Contexts of SSRCs that ended (a replaced SSRC, a removed sender) make room.
+            RtpSender[] current = Volatile.Read(ref senderSnapshot);
+            List<uint>? stale = null;
+            foreach (uint known in contexts.Keys)
+            {
+                bool live = known == fallbackReporterSsrc;
+                foreach (RtpSender sender in current)
+                {
+                    live |= sender.Ssrc == known;
+                }
+
+                if (!live)
+                {
+                    (stale ??= []).Add(known);
+                }
+            }
+
+            if (stale is null)
+            {
+                protector = null;
+                return false;
+            }
+
+            foreach (uint known in stale)
+            {
+                contexts.Remove(known);
+            }
+        }
+
+        protector = keys.Factory.Create(purpose, PacketDirection.Outbound, ssrc);
+        contexts[ssrc] = protector;
+        return true;
+    }
+
+    private static KeyState CreateKeyState(RtpKeying keying, int generation, KeyState? previous, long previousDeadline = 0)
+    {
+        int rtp = keying.Factory.Create(PacketProtectionPurpose.Rtp, PacketDirection.Outbound, 0).MaximumExpansionBytes;
+        int rtcp = keying.Factory.Create(PacketProtectionPurpose.Rtcp, PacketDirection.Outbound, 0).MaximumExpansionBytes;
+        return new KeyState(keying, generation, previous, previousDeadline, rtp, rtcp);
+    }
+}

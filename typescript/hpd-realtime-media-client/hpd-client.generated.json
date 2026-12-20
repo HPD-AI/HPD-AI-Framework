@@ -1,10 +1,10 @@
 {
-  "generatorVersion": "0.1.0",
+  "generatorVersion": "0.2.0",
   "irVersion": "1.0",
   "packageName": "@hpd/realtime-media-client",
-  "contractVersion": "2.3.0",
-  "sourceOpenApiSha256": "sha256:913e70055c54a3b197732c442d2f37357b2dd3bf90ae83346f0c1ba5eb488818",
-  "irSha256": "sha256:c62496b5cc2c3a95079eda8cf47a81ec95449e098e8408007fb8435ccf6a5624",
+  "contractVersion": "3.0.0",
+  "sourceOpenApiSha256": "sha256:7b2c31a6252d7c750a6f0b546fd7c3acbffa5dc23bff40223027e72b1a2e11df",
+  "irSha256": "sha256:f68bec11875eb35bce41820d79baf932e289db4744f71a650d2886fe19d705db",
   "operations": 3,
   "models": 7,
   "reasons": [
@@ -26,6 +26,7 @@
     "unreachable",
     "authentication_failed",
     "not_acceptable",
-    "connection_lost"
+    "connection_lost",
+    "media_not_supported"
   ]
 }

@@ -98,6 +98,18 @@ public sealed class WebRtcSessionStateOptions
 
     /// <summary>Gets the most remote candidates held while they cannot be applied. Older ones are dropped first.</summary>
     public int MaxPendingRemoteCandidates { get; init; } = 256;
+
+    /// <summary>
+    /// Gets the check applied to a parsed remote offer before any state changes (RFC 9429 section 5.10): false makes the offer
+    /// <see cref="WebRtcSessionStatus.InvalidDescription"/>. Null for none.
+    /// </summary>
+    internal Func<WebRtcParsedSessionDescription, bool>? RemoteOfferValidator { get; init; }
+
+    /// <summary>
+    /// Gets the check applied to a parsed remote answer and the local offer it answers before any state changes (RFC 9429
+    /// section 5.11): false makes the answer <see cref="WebRtcSessionStatus.InvalidDescription"/>. Null for none.
+    /// </summary>
+    internal Func<WebRtcParsedSessionDescription, WebRtcParsedSessionDescription, bool>? RemoteAnswerValidator { get; init; }
 }
 
 /// <summary>
@@ -330,7 +342,8 @@ public sealed class WebRtcSessionState
         }
 
         if (!TryParse(answer, out WebRtcParsedSessionDescription parsed) ||
-            !TryGetIceCredentials(parsed, out IceCredentials remoteCredentials))
+            !TryGetIceCredentials(parsed, out IceCredentials remoteCredentials) ||
+            options.RemoteAnswerValidator?.Invoke(pendingLocalOffer, parsed) == false)
         {
             return WebRtcSessionStatus.InvalidDescription;
         }
@@ -375,7 +388,8 @@ public sealed class WebRtcSessionState
 
         if (offer.Type != WebRtcSessionDescriptionType.Offer ||
             !TryParse(offer, out WebRtcParsedSessionDescription parsed) ||
-            !TryGetIceCredentials(parsed, out IceCredentials remoteCredentials))
+            !TryGetIceCredentials(parsed, out IceCredentials remoteCredentials) ||
+            options.RemoteOfferValidator?.Invoke(parsed) == false)
         {
             return WebRtcSessionStatus.InvalidDescription;
         }

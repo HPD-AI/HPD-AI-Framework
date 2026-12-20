@@ -13,7 +13,19 @@ namespace HPD.Media.Srtp;
 /// </summary>
 public sealed class SrtpPacketProtectionOptions
 {
-    /// <summary>Gets the replay window size in packets.</summary>
+    /// <summary>The smallest replay window, in packets.</summary>
+    public const int MinimumReplayWindowSize = 1;
+
+    /// <summary>
+    /// The largest replay window, in packets. RFC 3711 section 3.3.2 sets 64 packets as the minimum window and no
+    /// maximum; larger windows suit streams that reorder more, such as video.
+    /// </summary>
+    public const int MaximumReplayWindowSize = 1024;
+
+    /// <summary>
+    /// Gets the replay window size in packets, from <see cref="MinimumReplayWindowSize"/> to <see cref="MaximumReplayWindowSize"/>.
+    /// The default is 64, which is the RFC 3711 section 3.3.2 minimum and what audio uses.
+    /// </summary>
     public int ReplayWindowSize { get; init; } = 64;
 
     /// <summary>
@@ -41,7 +53,7 @@ public interface ISrtpPacketProtectorFactoryBuilder
 /// <para>
 /// Material the builder cannot use (a key or salt length that does not match the profile, an MKI
 /// without <see cref="SrtpPacketProtectionOptions.AllowMki"/>, an MKI longer than 128 bytes, a zero
-/// key lifetime, or a replay window outside 1-64) yields a factory whose protectors return
+/// key lifetime, or a replay window outside 1-1024) yields a factory whose protectors return
 /// <see cref="PacketProtectionStatus.UnsupportedProfile"/>; <see cref="IsSupported"/> checks the
 /// same rules up front.
 /// </para>
@@ -129,7 +141,7 @@ public sealed class SrtpPacketProtectorFactoryBuilder : ISrtpPacketProtectorFact
     private static bool Validate(SrtpProtectionMaterial material, SrtpPacketProtectionOptions options, out bool aead)
     {
         aead = material.Profile is SrtpProtectionProfile.AeadAes128Gcm or SrtpProtectionProfile.AeadAes256Gcm;
-        if (options.ReplayWindowSize is < 1 or > 64 ||
+        if (options.ReplayWindowSize is < ReplayWindow.MinimumSize or > ReplayWindow.MaximumSize ||
             !TryGetMasterLengths(material.Profile, out int keyLength, out int saltLength))
         {
             return false;
@@ -833,15 +845,45 @@ internal sealed class AeadAesGcmRtpPacketProtector : AeadAesGcmPacketProtector
         return PacketProtectionStatus.Success;
     }
 
+    // RFC 3711 section 3.3.1: the sender keeps ROC and s_l and derives each packet's index from them. A sequence number
+    // ahead of s_l (within 2^15, modulo 2^16) moves s_l and, across the wrap, the ROC. One behind s_l is a packet sent
+    // again (a retransmission): it takes v = ROC - 1 when it is numerically greater than s_l (it is from before the wrap),
+    // else ROC, and moves neither ROC nor s_l. Packets are counted against the key as always (section 9.2).
+    // The sender's sequence numbers must increase by one per new packet (RFC 3550 section 5.1): a forward jump of 2^15
+    // or more would read as a retransmission and reuse an earlier index, so callers never jump; HPD's RtpSender owns them.
     private uint UpdateOutboundRolloverCounter(ushort sequenceNumber)
     {
-        if (hasReceivedPacket && highestSequenceNumber > 0xF000 && sequenceNumber < 0x1000)
+        if (!hasReceivedPacket)
         {
-            rolloverCounter++;
+            highestSequenceNumber = sequenceNumber;
+            hasReceivedPacket = true;
+            return rolloverCounter;
         }
 
+        ushort ahead = (ushort)(sequenceNumber - highestSequenceNumber);
+        if (ahead < 0x8000)
+        {
+            if (sequenceNumber < highestSequenceNumber)
+            {
+                rolloverCounter++;
+            }
+
+            highestSequenceNumber = sequenceNumber;
+            return rolloverCounter;
+        }
+
+        if (sequenceNumber > highestSequenceNumber && rolloverCounter > 0)
+        {
+            return rolloverCounter - 1;
+        }
+
+        if (sequenceNumber < highestSequenceNumber)
+        {
+            return rolloverCounter;
+        }
+
+        // Before the stream's first cycle there is no earlier ROC: a large jump forward at the start of a stream.
         highestSequenceNumber = sequenceNumber;
-        hasReceivedPacket = true;
         return rolloverCounter;
     }
 
@@ -1433,15 +1475,45 @@ internal sealed class AesCmSha1RtpPacketProtector : AesCmSha1PacketProtector
         return true;
     }
 
+    // RFC 3711 section 3.3.1: the sender keeps ROC and s_l and derives each packet's index from them. A sequence number
+    // ahead of s_l (within 2^15, modulo 2^16) moves s_l and, across the wrap, the ROC. One behind s_l is a packet sent
+    // again (a retransmission): it takes v = ROC - 1 when it is numerically greater than s_l (it is from before the wrap),
+    // else ROC, and moves neither ROC nor s_l. Packets are counted against the key as always (section 9.2).
+    // The sender's sequence numbers must increase by one per new packet (RFC 3550 section 5.1): a forward jump of 2^15
+    // or more would read as a retransmission and reuse an earlier index, so callers never jump; HPD's RtpSender owns them.
     private uint UpdateOutboundRolloverCounter(ushort sequenceNumber)
     {
-        if (hasReceivedPacket && highestSequenceNumber > 0xF000 && sequenceNumber < 0x1000)
+        if (!hasReceivedPacket)
         {
-            rolloverCounter++;
+            highestSequenceNumber = sequenceNumber;
+            hasReceivedPacket = true;
+            return rolloverCounter;
         }
 
+        ushort ahead = (ushort)(sequenceNumber - highestSequenceNumber);
+        if (ahead < 0x8000)
+        {
+            if (sequenceNumber < highestSequenceNumber)
+            {
+                rolloverCounter++;
+            }
+
+            highestSequenceNumber = sequenceNumber;
+            return rolloverCounter;
+        }
+
+        if (sequenceNumber > highestSequenceNumber && rolloverCounter > 0)
+        {
+            return rolloverCounter - 1;
+        }
+
+        if (sequenceNumber < highestSequenceNumber)
+        {
+            return rolloverCounter;
+        }
+
+        // Before the stream's first cycle there is no earlier ROC: a large jump forward at the start of a stream.
         highestSequenceNumber = sequenceNumber;
-        hasReceivedPacket = true;
         return rolloverCounter;
     }
 
@@ -1783,16 +1855,28 @@ internal static class Sha1NoAlloc
     }
 }
 
+/// <summary>
+/// The sliding replay window of RFC 3711 section 3.3.2: a bitmap of the last <c>windowSize</c> packet indices below
+/// and including the highest authenticated one. Section 3.3.2 sets 64 packets as the minimum; larger windows tolerate
+/// more reordering. The bitmap is allocated once, with the protector.
+/// </summary>
 internal sealed class ReplayWindow
 {
+    /// <summary>The smallest window size.</summary>
+    internal const int MinimumSize = 1;
+
+    /// <summary>The largest window size.</summary>
+    internal const int MaximumSize = 1024;
+
     private readonly int windowSize;
+    private readonly ulong[] bits;
     private ulong highestIndex;
-    private ulong bitmask;
     private bool hasPacket;
 
     internal ReplayWindow(int windowSize)
     {
-        this.windowSize = Math.Clamp(windowSize, 1, 64);
+        this.windowSize = Math.Clamp(windowSize, MinimumSize, MaximumSize);
+        bits = new ulong[(this.windowSize + 63) / 64];
     }
 
     internal bool WouldReplay(ulong packetIndex)
@@ -1808,15 +1892,16 @@ internal sealed class ReplayWindow
             return true;
         }
 
-        return (bitmask & (1UL << (int)delta)) != 0;
+        return IsSet(packetIndex);
     }
 
     internal void Mark(ulong packetIndex)
     {
         if (!hasPacket)
         {
+            Array.Clear(bits);
             highestIndex = packetIndex;
-            bitmask = 1;
+            Set(packetIndex);
             hasPacket = true;
             return;
         }
@@ -1824,16 +1909,46 @@ internal sealed class ReplayWindow
         if (packetIndex > highestIndex)
         {
             ulong shift = packetIndex - highestIndex;
-            bitmask = shift >= 64 ? 1 : (bitmask << (int)shift) | 1;
+            if (shift >= (ulong)windowSize)
+            {
+                Array.Clear(bits);
+            }
+            else
+            {
+                // The slots of the indices that slide in are cleared; their previous owners fell out of the window.
+                for (ulong index = highestIndex + 1; index < packetIndex; index++)
+                {
+                    Clear(index);
+                }
+            }
+
             highestIndex = packetIndex;
+            Set(packetIndex);
             return;
         }
 
-        ulong delta = highestIndex - packetIndex;
-        if (delta < 64)
+        if (highestIndex - packetIndex < (ulong)windowSize)
         {
-            bitmask |= 1UL << (int)delta;
+            Set(packetIndex);
         }
+    }
+
+    private bool IsSet(ulong index)
+    {
+        int slot = (int)(index % (ulong)windowSize);
+        return (bits[slot >> 6] & (1UL << (slot & 63))) != 0;
+    }
+
+    private void Set(ulong index)
+    {
+        int slot = (int)(index % (ulong)windowSize);
+        bits[slot >> 6] |= 1UL << (slot & 63);
+    }
+
+    private void Clear(ulong index)
+    {
+        int slot = (int)(index % (ulong)windowSize);
+        bits[slot >> 6] &= ~(1UL << (slot & 63));
     }
 }
 

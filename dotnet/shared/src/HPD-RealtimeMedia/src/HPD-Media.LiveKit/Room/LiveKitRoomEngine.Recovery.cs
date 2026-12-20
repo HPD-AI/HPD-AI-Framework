@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Threading.Channels;
 using HPD.Media.LiveKit.Protocol;
 using HPD.Media.LiveKit.Signal;
+using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 using HPD.Media.WebRTC;
 
@@ -543,7 +544,7 @@ internal sealed partial class LiveKitRoomEngine
             if (track.Mapped is { } mapped)
             {
                 LiveKitLog.RemoteTrackUnmapped(logger, track.Info.Sid, track.Identity, mapped.Mid, LiveKitTrackEndReason.Rejoined);
-                Emit(new LiveKitRemoteAudioTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Rejoined));
+                Emit(new LiveKitRemoteTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Rejoined));
                 track.Mapped = null;
             }
         }
@@ -561,6 +562,11 @@ internal sealed partial class LiveKitRoomEngine
             track.Track.Info = null;
             track.Published = null;
             track.Track.Transceiver = replacement.AddTransceiver(track.Init);
+            if (track.Codecs is { } codecs)
+            {
+                track.Track.Transceiver.SetCodecPreferences(codecs);
+            }
+
             track.Request.Muted = track.Track.Muted;
             await signal.SendAsync(new SignalRequest { AddTrack = track.Request }).ConfigureAwait(false);
         }
@@ -581,7 +587,7 @@ internal sealed partial class LiveKitRoomEngine
         }
         else if (localTracks.Count == 0)
         {
-            replacement.AddTransceiver(new WebRtcTransceiverInit { Direction = SdpMediaDirection.RecvOnly });
+            replacement.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.RecvOnly });
         }
     }
 
@@ -708,7 +714,7 @@ internal sealed partial class LiveKitRoomEngine
         attempt.SettleTimer?.Dispose();
         target.Deadline?.Dispose();
         target.Backoff?.Dispose();
-        foreach ((LiveKitLocalAudioTrack track, string previousSid) in attempt.Republished)
+        foreach ((LiveKitLocalTrack track, string previousSid) in attempt.Republished)
         {
             Emit(new LiveKitLocalTrackRepublishedEvent(track, previousSid));
         }
@@ -906,7 +912,7 @@ internal sealed partial class LiveKitRoomEngine
         public string? PreviousSid { get; set; }
 
         /// <summary>Gets the tracks published again by a rejoin, with their previous track ids.</summary>
-        public List<(LiveKitLocalAudioTrack Track, string PreviousSid)> Republished { get; } = [];
+        public List<(LiveKitLocalTrack Track, string PreviousSid)> Republished { get; } = [];
     }
 
     private abstract class RecoveryInput : Input;

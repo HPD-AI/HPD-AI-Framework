@@ -1,5 +1,5 @@
 using HPD.Agent.Channels;
-using HPD.Audio.Calls;
+using HPD.Calls;
 
 namespace HPD.Agent.Voice;
 
@@ -48,13 +48,13 @@ public sealed class VoiceOptions
     /// <see cref="VoiceRuntimeExtensions.AddWebRtcCalls"/> or <see cref="VoiceRuntimeExtensions.AddSipCalls"/>; null for
     /// the defaults. Not used when an ASP.NET application hosts the calls.
     /// </summary>
-    public AudioCallHostOptions? Host { get; set; }
+    public CallHostOptions? Host { get; set; }
 
     /// <summary>
     /// Places <see cref="VoiceRuntimeExtensions.DialAsync(AgentRuntime, string, ChannelBinding?, CancellationToken)"/>
     /// calls. Null uses the first route added that dials (SIP, Twilio, LiveKit with a SIP trunk), else the dialer in the runtime's services.
     /// </summary>
-    public IAudioCallDialer? Dialer { get; set; }
+    public ICallDialer? Dialer { get; set; }
 
     /// <summary>The options of one call's channel; a route is pinned to its first choice (<see cref="PinOnce"/>).</summary>
     internal ChannelOptions ToChannelOptions(ChannelBinding? binding) => new()

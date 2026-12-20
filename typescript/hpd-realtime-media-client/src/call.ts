@@ -1,4 +1,4 @@
-// Hand-written runtime: one WebRTC audio call against WebRtcAudioCallEndpoint. The generator copies
+// Hand-written runtime: one WebRTC audio call against WebRtcCallEndpoint. The generator copies
 // this file unchanged; only the signaling operations and models are generated.
 import { hangUp, sendCandidates, sendOffer, signalingPath } from './generated/services.js';
 
@@ -8,8 +8,8 @@ import type { WebRtcCandidate } from './generated/models.js';
 import { RealtimeMediaError } from './http.js';
 import type { SignalingOptions } from './http.js';
 
-/** The call's state; the same names as the server's `AudioCallState`. */
-export type RealtimeAudioCallState = 'new' | 'connecting' | 'connected' | 'disconnected' | 'failed' | 'closed';
+/** The call's state; the same names as the server's `CallState`. */
+export type RealtimeCallState = 'new' | 'connecting' | 'connected' | 'disconnected' | 'failed' | 'closed';
 
 /** When and how often to restart ICE after the connection drops. */
 export interface ReconnectPolicy {
@@ -21,8 +21,8 @@ export interface ReconnectPolicy {
   disconnectedGraceMs?: number;
 }
 
-/** Options for {@link RealtimeAudioCall.connect}. */
-export interface RealtimeAudioCallOptions extends SignalingOptions {
+/** Options for {@link RealtimeCall.connect}. */
+export interface RealtimeCallOptions extends SignalingOptions {
   /** `true` (default) asks for the microphone; constraints or a stream are used as given; `false` only receives. */
   microphone?: boolean | MediaTrackConstraints | MediaStream;
   /** STUN and TURN servers for the browser side. */
@@ -40,7 +40,7 @@ export interface RealtimeAudioCallOptions extends SignalingOptions {
 }
 
 /** Call quality from the browser's `getStats()`. */
-export interface RealtimeAudioCallStats {
+export interface RealtimeCallStats {
   roundTripTime?: number;
   packetsLost?: number;
   jitter?: number;
@@ -50,7 +50,7 @@ export interface RealtimeAudioCallStats {
 }
 
 type Events = {
-  state: RealtimeAudioCallState;
+  state: RealtimeCallState;
   track: MediaStream;
   error: RealtimeMediaError;
 };
@@ -61,18 +61,18 @@ const DefaultReconnect: Required<ReconnectPolicy> = { attempts: 3, delayMs: 500,
 const DtmfTones = /^[0-9A-Da-d#*,]+$/;
 
 /**
- * One audio call to a `WebRtcAudioCallEndpoint`. It keeps the call id the server returns, trickles
+ * One audio call to a `WebRtcCallEndpoint`. It keeps the call id the server returns, trickles
  * late candidates, restarts ICE with the same id when the connection drops, and plays the remote
  * audio. Errors are {@link RealtimeMediaError}s carrying the server's reason.
  *
  * ```ts
- * const call = await RealtimeAudioCall.connect({ endpoint: '/offer' });
+ * const call = await RealtimeCall.connect({ endpoint: '/offer' });
  * call.on('state', state => console.log(state));
  * await call.close();
  * ```
  */
-export class RealtimeAudioCall {
-  private readonly options: RealtimeAudioCallOptions;
+export class RealtimeCall {
+  private readonly options: RealtimeCallOptions;
   private readonly listeners = new Map<keyof Events, Set<(value: never) => void>>();
   private readonly reconnect: Required<ReconnectPolicy> | null;
   private pc!: RTCPeerConnection;
@@ -81,7 +81,7 @@ export class RealtimeAudioCall {
   private audioElement: HTMLAudioElement | null = null;
   private ownsAudioElement = false;
   private id: string | null = null;
-  private current: RealtimeAudioCallState = 'new';
+  private current: RealtimeCallState = 'new';
   private pendingCandidates: WebRtcCandidate[] = [];
   // collecting: the offer SDP has been read, so later candidates are not in it and must trickle.
   // trickling: the answer is applied and the call id known, so queued candidates can be sent.
@@ -95,15 +95,15 @@ export class RealtimeAudioCall {
   private closing: Promise<void> | null = null;
   private remote: MediaStream | null = null;
 
-  private constructor(options: RealtimeAudioCallOptions) {
+  private constructor(options: RealtimeCallOptions) {
     this.options = options;
     this.reconnect = options.reconnect === false ? null : { ...DefaultReconnect, ...options.reconnect };
     this.attemptsLeft = this.reconnect?.attempts ?? 0;
   }
 
   /** Opens the microphone (unless told not to), sends the offer, and applies the answer. */
-  static async connect(options: RealtimeAudioCallOptions = {}): Promise<RealtimeAudioCall> {
-    const call = new RealtimeAudioCall(options);
+  static async connect(options: RealtimeCallOptions = {}): Promise<RealtimeCall> {
+    const call = new RealtimeCall(options);
     try {
       await call.openMicrophone();
       await call.negotiate({ fresh: true });
@@ -120,7 +120,7 @@ export class RealtimeAudioCall {
   }
 
   /** The current state. */
-  get state(): RealtimeAudioCallState {
+  get state(): RealtimeCallState {
     return this.current;
   }
 
@@ -155,7 +155,7 @@ export class RealtimeAudioCall {
 
   /**
    * Sends DTMF digits to the server as RFC 4733 telephone events through the browser's `RTCDTMFSender`
-   * (`insertDTMF`); the server reads them with `ReadDtmfAsync`. Resolves when the browser has played the last
+   * (`insertDTMF`); the server reads them with `call.Dtmf.ReadAsync`. Resolves when the browser has played the last
    * tone. The server offers telephone-event beside each codec, so this works whenever the call sends audio.
    *
    * ```ts
@@ -217,8 +217,8 @@ export class RealtimeAudioCall {
   }
 
   /** Reads round-trip time, loss, jitter, packet counts, and the codec from `getStats()`. */
-  async stats(): Promise<RealtimeAudioCallStats> {
-    const result: RealtimeAudioCallStats = {};
+  async stats(): Promise<RealtimeCallStats> {
+    const result: RealtimeCallStats = {};
     const reports = await this.pc.getStats();
     reports.forEach((report: Record<string, unknown> & { type: string }) => {
       if (report['kind'] !== undefined && report['kind'] !== 'audio') {
@@ -468,7 +468,7 @@ export class RealtimeAudioCall {
     if (pc !== this.pc || this.closed) {
       return;
     }
-    const state = pc.connectionState as RealtimeAudioCallState;
+    const state = pc.connectionState as RealtimeCallState;
     if (state === 'connected') {
       this.attemptsLeft = this.reconnect?.attempts ?? 0;
       this.clearDisconnectedTimer();
@@ -513,7 +513,7 @@ export class RealtimeAudioCall {
     }
   }
 
-  private setState(state: RealtimeAudioCallState): void {
+  private setState(state: RealtimeCallState): void {
     if (state === this.current) {
       return;
     }

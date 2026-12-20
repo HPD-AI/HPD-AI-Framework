@@ -27,11 +27,11 @@
 // In your own app, reference the packages instead of the projects:
 //   dotnet add package HPD-RealtimeMedia.Hosting
 //   dotnet add package Microsoft.Extensions.Hosting
-// Docs: /guides/sip-transfer-and-hold, /reference/sip-audio-call
+// Docs: /guides/sip-transfer-and-hold, /reference/sip-call
 
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
-using HPD.Audio.Sip;
+using HPD.Calls.Sip;
 
 var builder = Host.CreateApplicationBuilder(args);
 IConfigurationSection sip = builder.Configuration.GetSection("Sip");
@@ -42,16 +42,16 @@ sip["Media:BindAddress"] ??= "127.0.0.1";
 sip["AcceptCallsWithoutTrunk"] ??= "true";
 string target = builder.Configuration["Transfer:Target"] ?? "sip:echo@127.0.0.1:5213";
 
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
     // Transfer is a SIP member: cast for it.
-    var sipCall = (SipAudioCall)call;
+    var sipCall = (SipCall)call;
     Console.WriteLine($"Connected: {call.From} called {call.To}; press 1 to be transferred");
     using var beeping = CancellationTokenSource.CreateLinkedTokenSource(ct);
     Task beeps = BeepAsync(call, beeping.Token);
     try
     {
-        await foreach (DtmfEvent dtmf in call.ReadDtmfAsync(ct))
+        await foreach (DtmfEvent dtmf in call.Dtmf.ReadAsync(ct))
         {
             char key = DtmfDigits.ToChar(dtmf.Digit);
             Console.WriteLine($"Key {key}");
@@ -64,7 +64,7 @@ builder.Services.AddAudioCalls(async (call, ct) =>
             await beeping.CancelAsync();
 
             // Sends REFER and waits for the final NOTIFY from the caller's side. Succeeded ends this
-            // call with AudioCallEnd.Transferred; any other outcome leaves the call connected.
+            // call with CallEnd.Transferred; any other outcome leaves the call connected.
             SipTransferOutcome outcome = await sipCall.TransferAsync(target, cancellationToken: ct);
             Console.WriteLine($"Transfer: {outcome.Kind}{(outcome.StatusCode is { } status ? $" ({status})" : "")}");
             if (outcome.Transferred)
@@ -73,7 +73,7 @@ builder.Services.AddAudioCalls(async (call, ct) =>
             }
         }
     }
-    catch (Exception exception) when (exception is OperationCanceledException or AudioCallException or ObjectDisposedException)
+    catch (Exception exception) when (exception is OperationCanceledException or CallException or ObjectDisposedException)
     {
     }
 
@@ -87,7 +87,7 @@ builder.Build().Run();
 
 // A 200 ms, 660 Hz beep every two seconds, so the caller knows the call is up. Between beeps the
 // call's idle fill keeps RTP flowing.
-static async Task BeepAsync(AudioCall call, CancellationToken ct)
+static async Task BeepAsync(Call call, CancellationToken ct)
 {
     var format = new AudioFormat { SampleRate = 8000, ChannelCount = 1, SampleFormat = AudioSampleFormat.Pcm16 };
     try
@@ -95,7 +95,7 @@ static async Task BeepAsync(AudioCall call, CancellationToken ct)
         while (true)
         {
             await using IAudioSource beep = AudioSources.Tone(660, format, TimeSpan.FromMilliseconds(200), levelDbfs: -15);
-            if ((await call.PlayAsync(beep, ct)).Outcome != AudioPlaybackOutcome.Completed)
+            if ((await call.Audio.PlayAsync(beep, ct)).Outcome != AudioPlaybackOutcome.Completed)
             {
                 return;
             }
@@ -103,7 +103,7 @@ static async Task BeepAsync(AudioCall call, CancellationToken ct)
             await Task.Delay(TimeSpan.FromMilliseconds(1800), ct);
         }
     }
-    catch (Exception exception) when (exception is OperationCanceledException or AudioCallException)
+    catch (Exception exception) when (exception is OperationCanceledException or CallException)
     {
         // Stopped, or the call ended between beeps.
     }

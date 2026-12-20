@@ -4,18 +4,18 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Net;
 using System.Threading.Channels;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
-using HPD.Audio.Sip;
+using HPD.Calls.Sip;
 using HPD.Media.Sip;
 using HPD.RealtimeMedia;
 
 /// <summary>
 /// The SIP call block of the AOT smoke app: three <see cref="SipEndpoint"/>s on loopback UDP, each with its own
-/// <see cref="AudioCallHost"/>. The caller places a call through an outbound trunk to the callee (an outbound call on one
+/// <see cref="CallHost"/>. The caller places a call through an outbound trunk to the callee (an outbound call on one
 /// side, an inbound call on the other) and audio frames cross both ways; the caller holds and resumes; the callee blind
 /// transfers the caller to a third endpoint (REFER, accepted, a new call, NOTIFY) and both original calls end transferred;
-/// and a call the callee refuses with 486 fails with <see cref="AudioCallFailure.RemoteBusy"/>.
+/// and a call the callee refuses with 486 fails with <see cref="CallFailure.RemoteBusy"/>.
 /// </summary>
 internal static class SipCallSmoke
 {
@@ -30,7 +30,7 @@ internal static class SipCallSmoke
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         CancellationToken token = timeout.Token;
 
-        SipAudioCallOptions calls = RealtimeMediaDefaults.Sip with
+        SipCallOptions calls = RealtimeMediaDefaults.Sip with
         {
             BindAddress = IPAddress.Loopback,
             RtcpInterval = TimeSpan.FromMilliseconds(500)
@@ -68,10 +68,10 @@ internal static class SipCallSmoke
         }, token);
 
         // An outbound call through the trunk; the callee's handler sees it as an inbound call.
-        SipAudioCall outgoing = await caller.Endpoint.PlaceCallAsync(new SipDialRequest { To = CalledNumber }, token);
-        Require(outgoing.Direction == AudioCallDirection.Outbound, "The placed SIP call is not outbound.");
-        SipAudioCall incoming = await callee.NextCallAsync(token);
-        Require(incoming.Direction == AudioCallDirection.Inbound, "The answered SIP call is not inbound.");
+        SipCall outgoing = await caller.Endpoint.PlaceCallAsync(new SipDialRequest { To = CalledNumber }, token);
+        Require(outgoing.Direction == CallDirection.Outbound, "The placed SIP call is not outbound.");
+        SipCall incoming = await callee.NextCallAsync(token);
+        Require(incoming.Direction == CallDirection.Inbound, "The answered SIP call is not inbound.");
         Require(ReferenceEquals(await caller.NextCallAsync(token), outgoing), "The caller's handler did not run the placed call.");
         await outgoing.WaitForConnectedAsync(token);
         await incoming.WaitForConnectedAsync(token);
@@ -80,7 +80,7 @@ internal static class SipCallSmoke
         Require(incoming.Info.Trunk?.Name == "loopback" && outgoing.Info.Trunk?.Name == "callee", "The calls did not record their trunks.");
         Require(await CarriesToneAsync(outgoing, incoming, token), "The callee did not hear the caller.");
         Require(await CarriesToneAsync(incoming, outgoing, token), "The caller did not hear the callee.");
-        Require(outgoing.Statistics.ReceivedPackets > 0 && incoming.Statistics.ReceivedPackets > 0, "The SIP calls counted no received packets.");
+        Require(outgoing.Audio.Statistics.ReceivedPackets > 0 && incoming.Audio.Statistics.ReceivedPackets > 0, "The SIP calls counted no received packets.");
 
         // Hold and resume: re-INVITEs with sendonly, then sendrecv; the callee sees the peer's hold come and go.
         await outgoing.HoldAsync(token);
@@ -95,38 +95,38 @@ internal static class SipCallSmoke
         string agent = "sip:agent@127.0.0.1:" + target.Port.ToString(CultureInfo.InvariantCulture);
         SipTransferOutcome transfer = await incoming.TransferAsync(agent, cancellationToken: token);
         Require(transfer.Kind == SipTransferOutcomeKind.Succeeded && transfer.Transferred, $"The blind transfer did not succeed: {transfer.Kind} {transfer.StatusCode}.");
-        SipAudioCall placed = await caller.NextCallAsync(token);
-        Require(placed.Direction == AudioCallDirection.Outbound && ReferenceEquals(placed.Info.TransferredFrom, outgoing), "The transfer's new call is not the caller's outbound call from the original.");
-        SipAudioCall reached = await target.NextCallAsync(token);
+        SipCall placed = await caller.NextCallAsync(token);
+        Require(placed.Direction == CallDirection.Outbound && ReferenceEquals(placed.Info.TransferredFrom, outgoing), "The transfer's new call is not the caller's outbound call from the original.");
+        SipCall reached = await target.NextCallAsync(token);
         Require(reached.Info.CalledUri.User == "agent", "The target was not called at the Refer-To address.");
         await placed.WaitForConnectedAsync(token);
         await reached.WaitForConnectedAsync(token);
         await incoming.WaitForEndAsync(token);
         await outgoing.WaitForEndAsync(token);
-        Require(incoming.End == AudioCallEnd.Transferred && outgoing.End == AudioCallEnd.Transferred, $"The transferred calls ended {incoming.End} and {outgoing.End}.");
+        Require(incoming.End == CallEnd.Transferred && outgoing.End == CallEnd.Transferred, $"The transferred calls ended {incoming.End} and {outgoing.End}.");
         Require(await CarriesToneAsync(placed, reached, token), "The transferred call carried no audio.");
         await placed.HangUpAsync(cancellationToken: token);
         await reached.WaitForEndAsync(token);
-        Require(reached.End == AudioCallEnd.RemoteHungUp, $"The target's call ended {reached.End}, not RemoteHungUp.");
+        Require(reached.End == CallEnd.RemoteHungUp, $"The target's call ended {reached.End}, not RemoteHungUp.");
 
         // A busy outcome: the callee refuses the number with 486, so the call never reaches its handler.
-        SipAudioCall busy = await caller.Endpoint.PlaceCallAsync(new SipDialRequest { To = BusyNumber }, token);
+        SipCall busy = await caller.Endpoint.PlaceCallAsync(new SipDialRequest { To = BusyNumber }, token);
         try
         {
             await busy.WaitForConnectedAsync(token);
             throw new InvalidOperationException("A call refused with 486 connected.");
         }
-        catch (AudioCallException exception) when (exception.Reason == AudioCallFailure.RemoteBusy)
+        catch (CallException exception) when (exception.Reason == CallFailure.RemoteBusy)
         {
         }
 
         await busy.WaitForEndAsync(token);
-        Require(busy.Failure == AudioCallFailure.RemoteBusy && busy.Termination?.StatusCode == 486, "The busy call did not record 486.");
+        Require(busy.Failure == CallFailure.RemoteBusy && busy.Termination?.StatusCode == 486, "The busy call did not record 486.");
         Require(caller.Endpoint.Trunks.Single().RefusedCalls == 0, "The trunk limiter refused a call.");
         Console.WriteLine("SIP call smoke: three endpoints on loopback; outbound and inbound call with audio both ways, hold and resume, blind transfer to a third endpoint, busy (486) outcome.");
     }
 
-    private static SipEndpointOptions Options(SipAudioCallOptions calls) => new()
+    private static SipEndpointOptions Options(SipCallOptions calls) => new()
     {
         Listeners = [new SipListenerOptions { Protocol = SipTransportProtocol.Udp, EndPoint = new IPEndPoint(IPAddress.Loopback, 0) }],
         Calls = calls,
@@ -134,16 +134,16 @@ internal static class SipCallSmoke
     };
 
     /// <summary>Plays a 440 Hz tone into <paramref name="from"/> until <paramref name="to"/> hears it, for at most 5 s.</summary>
-    private static async Task<bool> CarriesToneAsync(AudioCall from, AudioCall to, CancellationToken cancellationToken)
+    private static async Task<bool> CarriesToneAsync(Call from, Call to, CancellationToken cancellationToken)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         stop.CancelAfter(TimeSpan.FromSeconds(5));
-        Task sending = SendToneAsync(from.OutboundAudio!, stop.Token);
+        Task sending = SendToneAsync(from.Audio.Outbound!, stop.Token);
         try
         {
             while (true)
             {
-                AudioReadResult read = await to.InboundAudio!.ReadAsync(stop.Token);
+                AudioReadResult read = await to.Audio.Inbound!.ReadAsync(stop.Token);
                 if (!read.HasFrame)
                 {
                     return false;
@@ -237,8 +237,8 @@ internal static class SipCallSmoke
     /// <summary>One endpoint with its own host; the host's handler records each call and holds it until it ends.</summary>
     private sealed class Node(string name) : IAsyncDisposable
     {
-        private readonly Channel<SipAudioCall> handled = Channel.CreateUnbounded<SipAudioCall>();
-        private AudioCallHost? host;
+        private readonly Channel<SipCall> handled = Channel.CreateUnbounded<SipCall>();
+        private CallHost? host;
 
         public SipEndpoint Endpoint { get; private set; } = null!;
 
@@ -246,9 +246,9 @@ internal static class SipCallSmoke
 
         public async Task StartAsync(SipEndpointOptions options, CancellationToken cancellationToken)
         {
-            host = new AudioCallHost(async (call, token) =>
+            host = new CallHost(async (call, token) =>
             {
-                handled.Writer.TryWrite((SipAudioCall)call);
+                handled.Writer.TryWrite((SipCall)call);
                 try
                 {
                     await Task.Delay(Timeout.Infinite, token);
@@ -261,7 +261,7 @@ internal static class SipCallSmoke
             await Endpoint.StartAsync(cancellationToken);
         }
 
-        public async Task<SipAudioCall> NextCallAsync(CancellationToken cancellationToken)
+        public async Task<SipCall> NextCallAsync(CancellationToken cancellationToken)
         {
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             wait.CancelAfter(TimeSpan.FromSeconds(15));

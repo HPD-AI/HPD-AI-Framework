@@ -1,0 +1,297 @@
+#nullable enable
+
+namespace HPD.Media.RtpTransport;
+
+/// <summary>An RTCP feedback mechanism a codec negotiated (<c>a=rtcp-fb</c>, RFC 4585 section 4.2): a type and an optional parameter.</summary>
+/// <param name="Type">The feedback type, such as <c>nack</c>, <c>ccm</c>, or <c>transport-cc</c>.</param>
+/// <param name="Parameter">The type's parameter, such as <c>pli</c> for <c>nack</c>, or null.</param>
+public readonly record struct RtpRtcpFeedback(string Type, string? Parameter = null)
+{
+    /// <summary>Gets the generic NACK feedback (<c>nack</c> with no parameter, RFC 4585 section 6.2.1).</summary>
+    public static RtpRtcpFeedback Nack { get; } = new("nack");
+}
+
+/// <summary>The parameters of one negotiated codec, after W3C WebRTC <c>RTCRtpCodecParameters</c>.</summary>
+public sealed record RtpCodecParameters
+{
+    /// <summary>Gets the RTP payload type (0-127).</summary>
+    public required byte PayloadType { get; init; }
+
+    /// <summary>Gets the MIME type, such as <c>audio/opus</c>, <c>audio/PCMU</c>, or <c>audio/telephone-event</c>.</summary>
+    public required string MimeType { get; init; }
+
+    /// <summary>Gets the RTP clock rate in hertz.</summary>
+    public required int ClockRate { get; init; }
+
+    /// <summary>Gets the number of channels, or 0 when the codec does not say.</summary>
+    public int Channels { get; init; }
+
+    /// <summary>Gets the <c>a=fmtp</c> parameters, or null.</summary>
+    public string? SdpFmtpLine { get; init; }
+
+    /// <summary>Gets the negotiated RTCP feedback mechanisms. Generic NACK, when present, turns on the retransmission store.</summary>
+    public IReadOnlyList<RtpRtcpFeedback> RtcpFeedback { get; init; } = [];
+
+    internal bool HasNack
+    {
+        get
+        {
+            foreach (RtpRtcpFeedback feedback in RtcpFeedback)
+            {
+                if (string.Equals(feedback.Type, "nack", StringComparison.Ordinal) && feedback.Parameter is null)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether packets of this codec are jitter samples: comfort noise and RFC 4733 telephone
+    /// events are not, because events repeat one timestamp for the whole event and comfort noise is sparse.
+    /// </summary>
+    internal bool CountsForJitter =>
+        !MimeType.EndsWith("/telephone-event", StringComparison.OrdinalIgnoreCase) &&
+        !MimeType.EndsWith("/CN", StringComparison.OrdinalIgnoreCase);
+
+    internal void Validate(string name)
+    {
+        if (PayloadType > 127)
+        {
+            throw new ArgumentOutOfRangeException(name, PayloadType, "The payload type must be 0 to 127.");
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(MimeType, name + ".MimeType");
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ClockRate, 0, name + ".ClockRate");
+        ArgumentOutOfRangeException.ThrowIfNegative(Channels, name + ".Channels");
+        ArgumentNullException.ThrowIfNull(RtcpFeedback, name + ".RtcpFeedback");
+    }
+
+    internal bool Matches(RtpCodecParameters other) =>
+        PayloadType == other.PayloadType &&
+        ClockRate == other.ClockRate &&
+        Channels == other.Channels &&
+        string.Equals(MimeType, other.MimeType, StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// The parameters of one encoding of a sender. The members match W3C WebRTC section 5.2.5 (<c>RTCRtpEncodingParameters</c>)
+/// and the scalability extension (W3C WebRTC-SVC section 4) by name and meaning.
+/// </summary>
+/// <remarks>
+/// This release sends one encoding per sender, of audio: <see cref="ScaleResolutionDownBy"/> and <see cref="MaxFramerate"/>
+/// are video members that an audio sender drops (W3C WebRTC <c>addTransceiver</c> step "If kind is audio, remove the
+/// scaleResolutionDownBy and maxFramerate members"), and <see cref="ScalabilityMode"/> is refused with
+/// <see cref="NotSupportedException"/>.
+/// </remarks>
+public sealed record RtpEncodingParameters
+{
+    /// <summary>Gets the RTP stream identifier (RFC 8851 section 10 grammar), or null. It names the encoding of a simulcast sender; a lone encoding has none.</summary>
+    public string? Rid { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the encoding is sent. Setting it to false stops RTP on the encoding without a BYE and
+    /// keeps RTCP going (W3C WebRTC section 5.2.5; RFC 9429 section 5.11). The default is true.
+    /// </summary>
+    public bool Active { get; init; } = true;
+
+    /// <summary>Gets the maximum bitrate of the encoding in bits per second (TIAS, RFC 3890), or null.</summary>
+    public int? MaxBitrate { get; init; }
+
+    /// <summary>Gets the maximum frame rate, or null. Video only; an audio sender drops it.</summary>
+    public double? MaxFramerate { get; init; }
+
+    /// <summary>Gets the factor the video is scaled down by in each dimension, at least 1.0, or null. Video only; an audio sender drops it.</summary>
+    public double? ScaleResolutionDownBy { get; init; }
+
+    /// <summary>Gets the scalability mode (W3C WebRTC-SVC), or null. Refused in this release.</summary>
+    public string? ScalabilityMode { get; init; }
+
+    /// <summary>Gets the codec the encoding is sent with, or null for the sender's negotiated codec.</summary>
+    public RtpCodecParameters? Codec { get; init; }
+}
+
+/// <summary>The RTCP parameters of a sender (W3C WebRTC <c>RTCRtcpParameters</c>).</summary>
+/// <param name="CanonicalName">The CNAME the transport sends (one per transport, RFC 8834 section 4.9).</param>
+/// <param name="ReducedSize">Whether reduced-size RTCP was negotiated.</param>
+public readonly record struct RtpRtcpParameters(string CanonicalName, bool ReducedSize);
+
+/// <summary>The direction of a negotiated header extension, from this side's point of view.</summary>
+public enum RtpHeaderExtensionDirection
+{
+    /// <summary>The side sends and receives the extension.</summary>
+    SendReceive = 0,
+
+    /// <summary>The side only sends the extension.</summary>
+    SendOnly = 1,
+
+    /// <summary>The side only receives the extension.</summary>
+    ReceiveOnly = 2
+}
+
+/// <summary>A negotiated RTP header extension: an identifier and a URI in the transport's one identifier space (RFC 9143 section 12).</summary>
+public sealed record RtpHeaderExtension
+{
+    /// <summary>The URI of the audio level extension (RFC 6464).</summary>
+    public const string AudioLevelUri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level";
+
+    /// <summary>The URI of the media identifier extension (RFC 9143 section 15.2).</summary>
+    public const string MidUri = "urn:ietf:params:rtp-hdrext:sdes:mid";
+
+    /// <summary>Gets the identifier, 1-255 (1-14 in the one-byte form, RFC 8285 sections 4.2 and 4.3).</summary>
+    public required int Id { get; init; }
+
+    /// <summary>Gets the extension's URI.</summary>
+    public required string Uri { get; init; }
+
+    /// <summary>Gets the direction. The default is <see cref="RtpHeaderExtensionDirection.SendReceive"/>.</summary>
+    public RtpHeaderExtensionDirection Direction { get; init; }
+
+    internal bool CanSend => Direction != RtpHeaderExtensionDirection.ReceiveOnly;
+
+    internal bool CanReceive => Direction != RtpHeaderExtensionDirection.SendOnly;
+}
+
+/// <summary>What <see cref="RtpSender.GetParameters"/> returns and <see cref="RtpSender.SetParameters"/> takes (W3C WebRTC <c>RTCRtpSendParameters</c>).</summary>
+public sealed record RtpSendParameters
+{
+    /// <summary>Gets the transaction identifier. <see cref="RtpSender.SetParameters"/> accepts only the one the latest <see cref="RtpSender.GetParameters"/> returned.</summary>
+    public required string TransactionId { get; init; }
+
+    /// <summary>Gets the encodings. This release holds exactly one.</summary>
+    public required IReadOnlyList<RtpEncodingParameters> Encodings { get; init; }
+
+    /// <summary>Gets the negotiated send codec, or null before one is negotiated. It cannot be changed here.</summary>
+    public RtpCodecParameters? Codec { get; init; }
+
+    /// <summary>Gets the negotiated header extensions. Read-only: they come from negotiation.</summary>
+    public IReadOnlyList<RtpHeaderExtension> HeaderExtensions { get; init; } = [];
+
+    /// <summary>Gets the RTCP parameters. Read-only.</summary>
+    public RtpRtcpParameters Rtcp { get; init; }
+}
+
+/// <summary>Creates an <see cref="RtpSender"/> (<see cref="RtpTransport.AddSender"/>).</summary>
+public sealed record RtpSenderInit
+{
+    /// <summary>Gets the media kind.</summary>
+    public required RtpMediaKind Kind { get; init; }
+
+    /// <summary>Gets the SSRC, or null for a random one. It must be unique among the transport's senders.</summary>
+    public uint? Ssrc { get; init; }
+
+    /// <summary>
+    /// Gets the encodings (W3C WebRTC <c>addTransceiver</c> <c>sendEncodings</c>), or null or empty for one default encoding.
+    /// They are validated as W3C WebRTC and RFC 8851 section 10 say; see <see cref="RtpTransport.AddSender"/>.
+    /// </summary>
+    public IReadOnlyList<RtpEncodingParameters>? Encodings { get; init; }
+
+    /// <summary>Gets the clock that maps wall-clock time to RTP timestamps for sender reports, or null to extrapolate from the last packet sent.</summary>
+    public IRtpSenderClock? Clock { get; init; }
+}
+
+/// <summary>Creates an <see cref="RtpReceiver"/> (<see cref="RtpTransport.AddReceiver"/>).</summary>
+public sealed record RtpReceiverInit
+{
+    /// <summary>Gets the media kind.</summary>
+    public required RtpMediaKind Kind { get; init; }
+}
+
+/// <summary>The negotiated state of one sender, applied with <see cref="RtpTransportParameters"/>.</summary>
+public sealed record RtpSenderParameters
+{
+    /// <summary>Gets the sender.</summary>
+    public required RtpSender Sender { get; init; }
+
+    /// <summary>Gets a value indicating whether the negotiated direction sends.</summary>
+    public bool CanSend { get; init; } = true;
+
+    /// <summary>Gets the codec the sender sends with, including its RTCP feedback (NACK turns on the retransmission store), or null when nothing is negotiated.</summary>
+    public RtpCodecParameters? Codec { get; init; }
+
+    /// <summary>
+    /// Gets the other payload types the sender may send on its SSRC and sequence space (RFC 4733 telephone events, RFC 3389
+    /// comfort noise, RED). Each is named by <see cref="RtpOutgoingPayload.PayloadType"/>.
+    /// </summary>
+    public IReadOnlyList<RtpCodecParameters> AuxiliaryCodecs { get; init; } = [];
+
+    /// <summary>Gets the media identifier of the sender's section under BUNDLE (RFC 9143 section 15), or null.</summary>
+    public string? Mid { get; init; }
+}
+
+/// <summary>The negotiated state of one receiver, applied with <see cref="RtpTransportParameters"/>.</summary>
+public sealed record RtpReceiverParameters
+{
+    /// <summary>Gets the receiver.</summary>
+    public required RtpReceiver Receiver { get; init; }
+
+    /// <summary>Gets a value indicating whether the negotiated direction receives.</summary>
+    public bool CanReceive { get; init; } = true;
+
+    /// <summary>Gets the payload types the receiver takes, with their codecs.</summary>
+    public IReadOnlyList<RtpCodecParameters> Codecs { get; init; } = [];
+
+    /// <summary>Gets the media identifier of the receiver's section under BUNDLE (RFC 9143 section 9.2), or null.</summary>
+    public string? Mid { get; init; }
+
+    /// <summary>Gets the SSRCs the remote description names for the section (<c>a=ssrc</c>). They replace the previous description's.</summary>
+    public IReadOnlyList<uint> RemoteSsrcs { get; init; } = [];
+}
+
+/// <summary>
+/// The negotiated state of a transport: what an SDP negotiation produced, as typed values (the transport references no SDP).
+/// <see cref="RtpTransport.Apply"/> takes the whole state each time, so a renegotiation replaces the previous one.
+/// </summary>
+public sealed record RtpTransportParameters
+{
+    /// <summary>Gets the negotiated header extensions: one identifier space for the whole bundle (RFC 9143 section 12).</summary>
+    public IReadOnlyList<RtpHeaderExtension> HeaderExtensions { get; init; } = [];
+
+    /// <summary>Gets a value indicating whether <c>a=extmap-allow-mixed</c> was negotiated, which lets one packet carry two-byte elements (RFC 8285 section 6).</summary>
+    public bool AllowMixedHeaderExtensions { get; init; }
+
+    /// <summary>Gets a value indicating whether RTCP is multiplexed with RTP on one path (RFC 5761). False needs <see cref="RtpTransportOptions.RtcpPath"/>.</summary>
+    public bool RtcpMux { get; init; } = true;
+
+    /// <summary>Gets a value indicating whether reduced-size RTCP was negotiated (<c>a=rtcp-rsize</c>, RFC 9429 section 5.11).</summary>
+    public bool ReducedSizeRtcp { get; init; }
+
+    /// <summary>Gets the negotiated state of the senders. A sender not listed keeps its previous state.</summary>
+    public IReadOnlyList<RtpSenderParameters> Senders { get; init; } = [];
+
+    /// <summary>Gets the negotiated state of the receivers. A receiver not listed keeps its previous state.</summary>
+    public IReadOnlyList<RtpReceiverParameters> Receivers { get; init; } = [];
+}
+
+/// <summary>
+/// Maps wall-clock time to the RTP timestamp of a sender, so an RTCP sender report's NTP and RTP timestamps correspond to
+/// the same instant (RFC 3550 section 6.4.1). The audio pipeline supplies it from its send schedule.
+/// </summary>
+/// <remarks>
+/// The transport asks from its RTCP timer, outside every lock of the sender, so an implementation may take the lock it holds
+/// while it sends through the sender.
+/// </remarks>
+public interface IRtpSenderClock
+{
+    /// <summary>Gets the RTP timestamp that corresponds to the wall-clock instant <paramref name="at"/>.</summary>
+    /// <param name="at">The instant the report is written.</param>
+    /// <param name="rtpTimestamp">The RTP timestamp, in the clock of the sender's codec.</param>
+    /// <returns>False when the sender has no timeline yet; the transport then extrapolates from the last packet sent.</returns>
+    bool TryGetRtpTimestamp(DateTimeOffset at, out uint rtpTimestamp);
+}
+
+/// <summary>
+/// Hears that a sender is about to stop sending, so its owner can finish what is in flight while the sender still accepts
+/// packets, such as the end packets of a telephone event (RFC 4733 section 2.5.1.4).
+/// </summary>
+/// <remarks>
+/// <see cref="RtpTransport.Apply"/> calls it synchronously, before the new state is applied and outside every lock of the
+/// sender, so an implementation may send through the sender from inside the call.
+/// </remarks>
+public interface IRtpSenderObserver
+{
+    /// <summary>Called when the sender is sending and the next <see cref="RtpTransport.Apply"/> stops it (no send direction, or no codec).</summary>
+    void SendingStopping();
+}

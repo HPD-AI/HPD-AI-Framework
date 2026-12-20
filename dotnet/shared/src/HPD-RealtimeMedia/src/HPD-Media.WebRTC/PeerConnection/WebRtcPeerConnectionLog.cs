@@ -9,11 +9,10 @@ using Microsoft.Extensions.Logging;
 namespace HPD.Media.WebRTC;
 
 /// <summary>
-/// Log events of <see cref="WebRtcPeerConnection"/> (category <c>HPD.Media.WebRTC.WebRtcPeerConnection</c>): ids 5710-5737
-/// and 5750-5751 (data channels), in the peer connection range 5700-5799 (5700-5709 are TURN over TCP and TLS, 5738-5749
+/// Log events of <see cref="WebRtcPeerConnection"/> (category <c>HPD.Media.WebRTC.WebRtcPeerConnection</c>): ids 5710-5726 and 5729-5737
+/// and 5750-5752 (data channels, rejected descriptions), in the peer connection range 5700-5799 (5700-5709 are TURN over TCP and TLS, 5738-5749
 /// ICE-TCP). The SCTP association logs under <c>HPD.Media.Sctp.SctpAssociation</c> (5600-5699). Transceivers, offers and answers, ICE
-/// connection and restarts, DTLS, and unknown SSRCs. Nothing is logged per packet: unknown SSRCs are logged once when
-/// first held and once per expiry sweep when dropped. ICE passwords, certificates, fingerprints and keys are never
+/// connection and restarts, and DTLS. Nothing is logged per packet; the RTP transport logs unknown SSRCs (events 5800-5899). ICE passwords, certificates, fingerprints and keys are never
 /// written; addresses appear only at Debug.
 /// </summary>
 internal static partial class WebRtcPeerConnectionLog
@@ -88,18 +87,6 @@ internal static partial class WebRtcPeerConnectionLog
         Message = "Peer connection: the ICE restart found no working path; media stays on the old path while its consent holds.")]
     public static partial void IceRestartFailed(ILogger logger, Exception exception);
 
-    [LoggerMessage(EventId = 5727, EventName = "WebRtcUnknownSsrcHeld", Level = LogLevel.Debug,
-        Message = "Peer connection: RTP from unknown SSRC {Ssrc} (payload type {PayloadType}) is held until a description or mapping names it.")]
-    public static partial void UnknownSsrcHeld(ILogger logger, uint ssrc, byte payloadType);
-
-    [LoggerMessage(EventId = 5728, EventName = "WebRtcUnknownSsrcDropped", Level = LogLevel.Debug,
-        Message = "Peer connection: {Count} RTP packets of unknown SSRC {Ssrc} were dropped; nothing named the SSRC in time.")]
-    public static partial void UnknownSsrcDropped(ILogger logger, uint ssrc, int count);
-
-    [LoggerMessage(EventId = 5729, EventName = "WebRtcHeldRtpReplayed", Level = LogLevel.Debug,
-        Message = "Peer connection: {Count} held RTP packets of SSRC {Ssrc} replayed to m-line {Mid}.")]
-    public static partial void HeldReplayed(ILogger logger, uint ssrc, string mid, int count);
-
     [LoggerMessage(EventId = 5730, EventName = "WebRtcRemoteSsrcMapped", Level = LogLevel.Debug,
         Message = "Peer connection: remote SSRC {Ssrc} mapped to m-line {Mid} by signaling.")]
     public static partial void RemoteSsrcMapped(ILogger logger, uint ssrc, string mid);
@@ -117,7 +104,7 @@ internal static partial class WebRtcPeerConnectionLog
     public static partial void ConsentExpired(ILogger logger);
 
     [LoggerMessage(EventId = 5734, EventName = "WebRtcPeerConnectionClosed", Level = LogLevel.Debug,
-        Message = "Peer connection closed: {TransceiverCount} transceivers, {DroppedUnknown} RTP packets of unknown SSRCs dropped, {Retransmitted} packets retransmitted.")]
+        Message = "Peer connection closed: {TransceiverCount} transceivers, {DroppedUnknown} RTP packets of unknown SSRCs dropped, {Retransmitted} packets retransmitted (RTP transport counters).")]
     public static partial void Closed(ILogger logger, int transceiverCount, long droppedUnknown, long retransmitted);
 
     [LoggerMessage(EventId = 5735, EventName = "WebRtcRemoteCandidateIgnored", Level = LogLevel.Debug,
@@ -127,6 +114,10 @@ internal static partial class WebRtcPeerConnectionLog
     [LoggerMessage(EventId = 5736, EventName = "WebRtcIceServersReplaced", Level = LogLevel.Information,
         Message = "Peer connection: ICE servers replaced ({ServerCount} servers); the next ICE restart gathers from them.")]
     public static partial void IceServersReplaced(ILogger logger, int serverCount);
+
+    [LoggerMessage(EventId = 5752, EventName = "WebRtcDescriptionRejected", Level = LogLevel.Debug,
+        Message = "Peer connection: a remote description is invalid and is not applied: {Reason}")]
+    public static partial void DescriptionRejected(ILogger logger, string reason);
 
     [LoggerMessage(EventId = 5750, EventName = "WebRtcSctpStarted", Level = LogLevel.Debug,
         Message = "Peer connection: the data channel section is negotiated; SCTP starts over DTLS (local port {LocalPort}, remote port {RemotePort}, the peer accepts messages up to {RemoteMaxMessageSize} bytes).")]
@@ -142,9 +133,7 @@ internal static partial class WebRtcPeerConnectionLog
 }
 
 /// <summary>
-/// The peer connection instruments on the <c>HPD.RealtimeMedia</c> meter: <c>hpd.webrtc.unknown_ssrc.dropped</c>, a Counter in
-/// <c>{packet}</c> of authenticated RTP packets dropped because no description, mapping, MID extension, or payload type named
-/// their SSRC within <see cref="WebRtcUnknownSsrcOptions.HoldTime"/>; and <c>hpd.webrtc.ice_tcp.pairs</c>, a Counter in
+/// The peer connection instrument on the <c>HPD.RealtimeMedia</c> meter: <c>hpd.webrtc.ice_tcp.pairs</c>, a Counter in
 /// <c>{pair}</c> of ICE-TCP pairs by <c>outcome</c>: <c>selected</c>, <c>connect_failed</c>, <c>check_failed</c>,
 /// <c>closed</c> (while checking), <c>unused</c> (another pair was selected), and <c>lost</c> (the selected pair's
 /// connection, later).
@@ -159,17 +148,11 @@ internal sealed class WebRtcPeerConnectionMetrics
 
     private WebRtcPeerConnectionMetrics(Meter meter)
     {
-        UnknownSsrcDropped = meter.CreateCounter<long>(
-            "hpd.webrtc.unknown_ssrc.dropped",
-            "{packet}",
-            "RTP packets of SSRCs no description, mapping, MID, or payload type named in time.");
         IceTcpPairs = meter.CreateCounter<long>(
             "hpd.webrtc.ice_tcp.pairs",
             "{pair}",
             "ICE-TCP candidate pairs by outcome: selected, connect_failed, check_failed, closed, unused, lost.");
     }
-
-    public Counter<long> UnknownSsrcDropped { get; }
 
     public Counter<long> IceTcpPairs { get; }
 

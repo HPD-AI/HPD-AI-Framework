@@ -1,6 +1,6 @@
 {
   "type": "livekit.DataPacket",
-  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "generator": "@livekit/protocol 1.56.0, @bufbuild/protobuf 1.10.1",
   "vectors": [
     {
       "name": "user payload",
@@ -29,6 +29,22 @@
           "topic": "",
           "startTime": "0",
           "endTime": "18446744073709551615"
+        }
+      }
+    },
+    {
+      "name": "metadata map of bytes",
+      "hex": "120912046d65746122016d220e6167656e742d33663961316332629a01100a0874726163652d696412040001feff9a01090a05656d70747912009a010e0a0474657874120668c3a96c6c6f",
+      "json": {
+        "user": {
+          "payload": "bWV0YQ==",
+          "topic": "m"
+        },
+        "participantIdentity": "agent-3f9a1c2b",
+        "metadata": {
+          "trace-id": "AAH+/w==",
+          "empty": "",
+          "text": "aMOpbGxv"
         }
       }
     },

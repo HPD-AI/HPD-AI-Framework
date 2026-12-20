@@ -3,8 +3,8 @@ using HPD.Agent.Channels;
 using HPD.Agent.Providers;
 using HPD.Agent.Serialization;
 using HPD.Agent.Voice.AspNetCore;
-using HPD.Audio.Calls;
-using HPD.Audio.WebRTC;
+using HPD.Calls;
+using HPD.Calls.WebRTC;
 using HPD.RealtimeMedia;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -212,7 +212,7 @@ public sealed class SetupPathTests
         {
             var runtime = app.Services.GetRequiredService<HPD.Agent.Hosting.Lifecycle.HPDAgentHost>().Runtime;
             var call = new LiveCall(Caller);
-            await app.Services.GetRequiredService<AudioCallHost>().AdmitAsync(call.Id, "test", _ => Task.FromResult(call));
+            await app.Services.GetRequiredService<CallHost>().AdmitAsync(call.Id, "test", _ => Task.FromResult(call));
 
             await WaitUntilAsync(() => runtime.Channels.TryGet(new ChannelKey("call", Caller), out _), "the hosted runtime answers");
             await WaitUntilAsync(() => OpenChannel(runtime, Caller).Context.GetCapability<ICallControl>() is not null, "the call is up");
@@ -229,7 +229,7 @@ public sealed class SetupPathTests
     public async Task AnAppOwnedCallHost_WhoseHandlerIsAnswerCallAsync_AnswersACall()
     {
         await using var runtime = await VoiceTestRuntime.BuildAsync();
-        await using var host = new AudioCallHost((call, ct) => runtime.AnswerCallAsync(call, ct));
+        await using var host = new CallHost((call, ct) => runtime.AnswerCallAsync(call, ct));
         var call = new LiveCall(Caller);
 
         await host.AdmitAsync(call.Id, "test", _ => Task.FromResult(call));
@@ -251,10 +251,10 @@ public sealed class SetupPathTests
             .BuildAsync();
 
         var route = runtime.WebRtcCalls;
-        var refused = await Assert.ThrowsAsync<AudioCallException>(() =>
-            route.HandleOfferAsync(new WebRtcOfferRequest { Sdp = "nonsense", Type = "offer" }, new AudioCallParty { UserId = "u" }));
+        var refused = await Assert.ThrowsAsync<CallException>(() =>
+            route.HandleOfferAsync(new WebRtcOfferRequest { Sdp = "nonsense", Type = "offer" }, new CallParty { UserId = "u" }));
         Assert.Same(route, runtime.WebRtcCalls);
-        Assert.NotEqual(AudioCallFailure.Busy, refused.Reason);
+        Assert.NotEqual(CallFailure.Busy, refused.Reason);
     }
 
     private static async Task<AgentRuntime> BuildAsync(VoiceFakeProvider provider, AgentConfig config) =>

@@ -1,6 +1,6 @@
 {
   "type": "livekit.SessionDescription",
-  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "generator": "@livekit/protocol 1.56.0, @bufbuild/protobuf 1.10.1",
   "vectors": [
     {
       "name": "offer",

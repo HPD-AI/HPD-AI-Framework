@@ -1,8 +1,8 @@
 #nullable enable
 
 using System.Diagnostics.Metrics;
-using HPD.Audio.Calls;
-using HPD.Audio.LiveKit;
+using HPD.Calls;
+using HPD.Calls.LiveKit;
 using HPD.Media.LiveKit;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -32,7 +32,7 @@ internal sealed class LiveKitRegistration(string? path, Func<IServiceProvider, L
                 return frontEnd;
             }
 
-            AudioCallHost host = provider.GetRequiredService<AudioCallHost>();
+            CallHost host = provider.GetRequiredService<CallHost>();
             LiveKitOptions options = build(provider);
             options = options with
             {
@@ -101,9 +101,9 @@ internal sealed class LiveKitSettingsValidator(string optionsName, string path) 
 /// are retried in the background), places calls through LiveKit SIP when the route dials (<see cref="LiveKitDialer"/>, on the
 /// route's name), and leaves every room when it stops. The server API client is disposed with the application's services.
 /// </summary>
-internal sealed class LiveKitFrontEnd(LiveKitRooms rooms, LiveKitDialer? dialer) : IAudioCallFrontEnd
+internal sealed class LiveKitFrontEnd(LiveKitRooms rooms, LiveKitDialer? dialer) : ICallFrontEnd
 {
-    private readonly IReadOnlyList<IAudioCallDialer> dialers = dialer is null ? [] : [dialer];
+    private readonly IReadOnlyList<ICallDialer> dialers = dialer is null ? [] : [dialer];
 
     public LiveKitRooms Rooms { get; } = rooms;
 
@@ -112,7 +112,10 @@ internal sealed class LiveKitFrontEnd(LiveKitRooms rooms, LiveKitDialer? dialer)
 
     public string Name => Rooms.RouteName;
 
-    public IReadOnlyList<IAudioCallDialer> Dialers => dialers;
+    /// <inheritdoc />
+    public CallMediaKinds Media => CallMediaKinds.Audio;
+
+    public IReadOnlyList<ICallDialer> Dialers => dialers;
 
     public ValueTask StartAsync(CancellationToken cancellationToken) => new(Rooms.StartAsync(cancellationToken));
 

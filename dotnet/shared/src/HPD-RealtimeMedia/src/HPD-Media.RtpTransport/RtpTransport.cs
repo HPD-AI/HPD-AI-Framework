@@ -1,0 +1,907 @@
+#nullable enable
+
+using System.Buffers.Binary;
+using System.Diagnostics.Metrics;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using HPD.Media.Transport;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace HPD.Media.RtpTransport;
+
+/// <summary>
+/// One RTP transport per media path (a BUNDLE group, or one SIP media section): it owns the SSRCs, sequence numbers,
+/// header extensions, retransmission, pacing, RTCP, SRTP keying, symmetric-RTP latching, and demultiplexing for every
+/// <see cref="RtpSender"/> and <see cref="RtpReceiver"/> on it, whatever the media.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Send pipeline.</b> Senders write RTP headers and queue packets in the pacer; one egress loop per transport releases
+/// them by priority (audio first, never budget-limited), writes the negotiated header extensions (RFC 8285), protects them
+/// with SRTP per SSRC, and sends them on the path.
+/// </para>
+/// <para>
+/// <b>Receive pipeline.</b> Each datagram is unprotected with its SSRC's SRTP context (the context is kept only after a
+/// packet of the SSRC authenticates), checked by latching, counted in the reception reports, and routed to a receiver by the
+/// RFC 9143 section 9.2 demultiplexer. RTCP is applied to the senders and receivers it is about.
+/// </para>
+/// <para>
+/// <b>Negotiation.</b> The transport references no SDP: <see cref="Apply"/> takes the negotiated state as typed values
+/// (<see cref="RtpTransportParameters"/>), and keys arrive as <see cref="RtpKeying"/>.
+/// </para>
+/// <para>
+/// This release carries audio. <see cref="AddSender"/> and <see cref="AddReceiver"/> refuse video with
+/// <see cref="NotSupportedException"/>, and a sender refuses more than one encoding (simulcast) and scalability modes.
+/// </para>
+/// </remarks>
+public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
+{
+    /// <summary>The bytes a datagram read from the path may take.</summary>
+    internal const int ReceiveBufferBytes = 2048;
+
+    /// <summary>The SRTP expansion assumed while keys are pending: the largest authentication tag of the supported profiles (AEAD, 16 bytes).</summary>
+    internal const int PendingRtpExpansionBytes = 16;
+
+    /// <summary>The SRTCP expansion assumed while keys are pending: the E bit and index word (4 bytes) and the largest tag (16 bytes).</summary>
+    internal const int PendingRtcpExpansionBytes = 20;
+
+    private readonly RtpTransportOptions options;
+    private readonly TimeProvider time;
+    private readonly ILogger logger;
+    private readonly RtpTransportMetrics metrics;
+    private readonly string canonicalName;
+    private readonly uint fallbackReporterSsrc;
+    private readonly object gate = new();
+    private readonly List<RtpSender> senders = [];
+    private readonly List<RtpReceiver> receivers = [];
+    private readonly Dictionary<RtpReceiver, uint[]> descriptionSsrcs = [];
+    private readonly RtpPacer pacer;
+    private readonly RtpDemultiplexer demultiplexer;
+    private readonly RtpRtcpScheduler scheduler;
+    private readonly SemaphoreSlim pathChange = new(1, 1);
+    private readonly Func<double> random;
+    private IDatagramPath path;
+    private readonly IDatagramPath? rtcpPath;
+    private RtpSender[] senderSnapshot = [];
+    private RtpReceiver[] receiverSnapshot = [];
+    private RtpHeaderExtensionMap extensionMap = RtpHeaderExtensionMap.Empty;
+    private KeyState? keyState;
+    private int disposed;
+    private int closing;
+    private bool reducedSize;
+    private bool anyReceiverCanReceive;
+
+    private RtpTransport(RtpTransportOptions options)
+    {
+        this.options = options;
+        time = options.TimeProvider;
+        logger = options.LoggerFactory?.CreateLogger(RtpTransportLog.TransportCategory) ?? NullLogger.Instance;
+        metrics = RtpTransportMetrics.Get(options.MeterFactory);
+        path = options.Path;
+        rtcpPath = options.RtcpPath;
+        canonicalName = options.CanonicalName ?? Convert.ToBase64String(RandomNumberGenerator.GetBytes(12));
+        fallbackReporterSsrc = BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
+        random = options.RandomSource ?? (static () => Random.Shared.NextDouble());
+        pacer = new RtpPacer(options.Pacer, time.TimestampFrequency);
+        demultiplexer = new RtpDemultiplexer(
+            options.UnknownSsrc,
+            time,
+            options.LoggerFactory?.CreateLogger(RtpTransportLog.DemultiplexerCategory) ?? NullLogger.Instance,
+            metrics.UnknownSsrcDropped,
+            this);
+        scheduler = new RtpRtcpScheduler(this, options.Rtcp, time, random, canonicalName, options.Telemetry);
+        keyedLatching = options.Keying is null || options.Keying.Protects;
+        IPEndPoint? rtpRemote = path is ILatchingDatagramPath latchingPath ? latchingPath.CurrentRemoteEndPoint : path.RemoteEndPoint;
+        IPEndPoint? rtcpRemote = rtcpPath is null
+            ? null
+            : rtcpPath is ILatchingDatagramPath latchingRtcp ? latchingRtcp.CurrentRemoteEndPoint : rtcpPath.RemoteEndPoint;
+        latch = new RtpLatch(options.Latching, keyedLatching, separateRtcp: rtcpPath is not null, time.TimestampFrequency, rtpRemote, rtcpRemote);
+        if (latch.Enabled)
+        {
+            ApplyRemote(path, latch.RtpRemote);
+            if (rtcpPath is not null)
+            {
+                ApplyRemote(rtcpPath, latch.RtcpRemote);
+            }
+        }
+
+        receiveStop = new CancellationTokenSource();
+        receiveLoopStop = CancellationTokenSource.CreateLinkedTokenSource(receiveStop.Token);
+        if (options.Keying is { } keying)
+        {
+            keyState = CreateKeyState(keying, generation: 1, previous: null);
+        }
+    }
+
+    /// <summary>
+    /// Creates a transport and starts it: the egress loop, the RTCP timer, and, with <see cref="RtpTransportOptions.ReadPath"/>,
+    /// the receive loop of the path (and of the RTCP path).
+    /// </summary>
+    /// <param name="options">The options; they are validated up front.</param>
+    /// <exception cref="ArgumentException">An option is invalid; the message names it.</exception>
+    public static RtpTransport Create(RtpTransportOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        options.Validate();
+        var transport = new RtpTransport(options);
+        transport.Start();
+        return transport;
+    }
+
+    /// <summary>Gets the CNAME the transport's RTCP carries: one per transport (RFC 8834 section 4.9).</summary>
+    public string CanonicalName => canonicalName;
+
+    /// <summary>Gets the largest RTP packet the transport sends, protection included.</summary>
+    public int MaxPacketSize => options.MaxPacketSize;
+
+    /// <summary>Gets the senders, in the order they were added.</summary>
+    public IReadOnlyList<RtpSender> Senders => Volatile.Read(ref senderSnapshot);
+
+    /// <summary>Gets the receivers, in the order they were added.</summary>
+    public IReadOnlyList<RtpReceiver> Receivers => Volatile.Read(ref receiverSnapshot);
+
+    /// <summary>Gets the path RTP is sent on now.</summary>
+    public IDatagramPath Path => Volatile.Read(ref path);
+
+    /// <summary>Gets the transport's statistics.</summary>
+    public RtpTransportStatistics Statistics
+    {
+        get
+        {
+            lock (receiveGate)
+            {
+                return new RtpTransportStatistics
+                {
+                    ReceivedRtpPackets = Interlocked.Read(ref receivedRtp),
+                    ReceivedRtcpPackets = Interlocked.Read(ref receivedRtcp),
+                    SentRtpPackets = Interlocked.Read(ref sentRtp),
+                    SentRtcpPackets = Interlocked.Read(ref sentRtcp),
+                    RetransmittedPackets = Interlocked.Read(ref retransmitted),
+                    DroppedRtpPackets = Interlocked.Read(ref droppedRtp),
+                    DroppedUnknownSsrcPackets = demultiplexer.DroppedUnknownPackets,
+                    HeldUnknownSsrcPackets = demultiplexer.HeldPackets,
+                    RejectedSrtpPackets = Interlocked.Read(ref rejectedSrtp),
+                    SendDroppedPackets = Interlocked.Read(ref sendDropped),
+                    PacerDroppedPackets = Interlocked.Read(ref pacerDropped),
+                    ExtensionElementsOmitted = Interlocked.Read(ref extensionOmitted),
+                    UnknownRtcpPackets = Interlocked.Read(ref unknownRtcp),
+                    RemoteSwitches = latch.RemoteSwitches,
+                    PacketsFromUnexpectedSource = latch.PacketsFromUnexpectedSource,
+                    EarlyMediaDropped = Interlocked.Read(ref earlyDropped)
+                };
+            }
+        }
+    }
+
+    /// <summary>Gets the RTP destination now, or null while sending is suspended or when the path is not a latching one.</summary>
+    public IPEndPoint? RemoteEndPoint
+    {
+        get
+        {
+            lock (receiveGate)
+            {
+                return latch.RtpRemote;
+            }
+        }
+    }
+
+    /// <summary>Gets the separate RTCP path's destination now, or null.</summary>
+    public IPEndPoint? RemoteRtcpEndPoint
+    {
+        get
+        {
+            lock (receiveGate)
+            {
+                return rtcpPath is null ? null : latch.RtcpRemote;
+            }
+        }
+    }
+
+    /// <summary>Gets the latest keying generation: 0 while keys are pending, then 1 and up with each <see cref="UpdateKeyingAsync"/>.</summary>
+    public int KeyingGeneration => Volatile.Read(ref keyState)?.Generation ?? 0;
+
+    internal RtpHeaderExtensionMap ExtensionMap => Volatile.Read(ref extensionMap);
+
+    internal bool ReducedSizeRtcp => Volatile.Read(ref reducedSize);
+
+    internal long Timestamp => time.GetTimestamp();
+
+    internal long TimestampFrequency => time.TimestampFrequency;
+
+    internal RtpRtcpScheduler Rtcp => scheduler;
+
+    internal RtpPacer Pacer => pacer;
+
+    internal RtpDemultiplexer Demultiplexer => demultiplexer;
+
+    internal uint ReporterSsrc => Volatile.Read(ref senderSnapshot) is { Length: > 0 } snapshot ? snapshot[0].Ssrc : fallbackReporterSsrc;
+
+    internal bool AnyRtpSent
+    {
+        get
+        {
+            foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
+            {
+                if (sender.AnySent)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>The bytes an RTCP compound can take before protection.</summary>
+    internal int RtcpBudget => options.MaxPacketSize - (Volatile.Read(ref keyState)?.RtcpExpansion ?? PendingRtcpExpansionBytes);
+
+    internal bool IsClosing => Volatile.Read(ref closing) != 0;
+
+    /// <summary>
+    /// Adds a sender: the sending half of a media section. Nothing is sent until <see cref="Apply"/> negotiates a codec for it.
+    /// </summary>
+    /// <param name="init">The sender's kind, SSRC, encodings, and clock.</param>
+    /// <returns>The sender.</returns>
+    /// <exception cref="NotSupportedException">The kind is video (<c>"video media is not supported"</c>), the encodings are more than one (<c>"simulcast is not supported"</c>), or an encoding sets a scalability mode (<c>"scalability modes are not supported"</c>).</exception>
+    /// <exception cref="ArgumentException">A rid does not match <c>1*(alpha-numeric / "-" / "_")</c> (RFC 8851 section 10), only some encodings have a rid, a rid repeats, or the SSRC is already used.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A scale is below 1.0, or a frame rate is 0 or less.</exception>
+    /// <exception cref="InvalidOperationException">The transport holds <see cref="RtpTransportLimits.MaxSendersAndReceivers"/> senders.</exception>
+    /// <exception cref="ObjectDisposedException">The transport is disposed.</exception>
+    public RtpSender AddSender(RtpSenderInit init)
+    {
+        ArgumentNullException.ThrowIfNull(init);
+        RtpEncodingValidation.RefuseVideo(init.Kind);
+        RtpEncodingParameters[] encodings = RtpEncodingValidation.ValidateForNewSender(init.Kind, init.Encodings);
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref closing) != 0, this);
+            if (senders.Count >= RtpTransportLimits.MaxSendersAndReceivers)
+            {
+                throw new InvalidOperationException($"The transport holds {RtpTransportLimits.MaxSendersAndReceivers} senders, the most it takes.");
+            }
+
+            uint ssrc;
+            if (init.Ssrc is { } requested)
+            {
+                if (IsLocalSsrcLocked(requested))
+                {
+                    throw new ArgumentException($"The SSRC {requested} is already used by another sender.", nameof(init));
+                }
+
+                ssrc = requested;
+            }
+            else
+            {
+                ssrc = NewSsrcLocked();
+            }
+
+            var sender = new RtpSender(this, init.Kind, ssrc, encodings, init.Clock);
+            senders.Add(sender);
+            Volatile.Write(ref senderSnapshot, [.. senders]);
+            RtpTransportLog.SenderAdded(logger, init.Kind, ssrc);
+            return sender;
+        }
+    }
+
+    /// <summary>Adds a receiver: the receiving half of a media section. Packets reach it once <see cref="Apply"/> names its payload types.</summary>
+    /// <param name="init">The receiver's kind.</param>
+    /// <returns>The receiver.</returns>
+    /// <exception cref="NotSupportedException">The kind is video (<c>"video media is not supported"</c>).</exception>
+    /// <exception cref="InvalidOperationException">The transport holds <see cref="RtpTransportLimits.MaxSendersAndReceivers"/> receivers.</exception>
+    /// <exception cref="ObjectDisposedException">The transport is disposed.</exception>
+    public RtpReceiver AddReceiver(RtpReceiverInit init)
+    {
+        ArgumentNullException.ThrowIfNull(init);
+        RtpEncodingValidation.RefuseVideo(init.Kind);
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref closing) != 0, this);
+            if (receivers.Count >= RtpTransportLimits.MaxSendersAndReceivers)
+            {
+                throw new InvalidOperationException($"The transport holds {RtpTransportLimits.MaxSendersAndReceivers} receivers, the most it takes.");
+            }
+
+            var receiver = new RtpReceiver(this, init.Kind, options.ReceiveCapacity);
+            receivers.Add(receiver);
+            Volatile.Write(ref receiverSnapshot, [.. receivers]);
+            demultiplexer.AddReceiver(receiver);
+            RtpTransportLog.ReceiverAdded(logger, init.Kind);
+            return receiver;
+        }
+    }
+
+    /// <summary>Removes a sender: it stops sending and an RTCP BYE ends its SSRC (a stopped transceiver).</summary>
+    /// <param name="sender">The sender.</param>
+    /// <returns>False when it is not a sender of this transport.</returns>
+    public bool RemoveSender(RtpSender sender)
+    {
+        ArgumentNullException.ThrowIfNull(sender);
+        uint ssrc;
+        bool sent;
+        lock (gate)
+        {
+            if (!senders.Remove(sender))
+            {
+                return false;
+            }
+
+            ssrc = sender.Ssrc;
+            sent = sender.AnySent;
+            Volatile.Write(ref senderSnapshot, [.. senders]);
+        }
+
+        if (sent && Volatile.Read(ref closing) == 0)
+        {
+            scheduler.SendByeFor([ssrc]);
+        }
+
+        sender.MarkRemoved();
+        RtpTransportLog.SenderRemoved(logger, ssrc);
+        return true;
+    }
+
+    /// <summary>Removes a receiver and every SSRC routed to it; reading it completes.</summary>
+    /// <param name="receiver">The receiver.</param>
+    /// <returns>False when it is not a receiver of this transport.</returns>
+    public bool RemoveReceiver(RtpReceiver receiver)
+    {
+        ArgumentNullException.ThrowIfNull(receiver);
+        lock (gate)
+        {
+            if (!receivers.Remove(receiver))
+            {
+                return false;
+            }
+
+            Volatile.Write(ref receiverSnapshot, [.. receivers]);
+            descriptionSsrcs.Remove(receiver);
+        }
+
+        receiver.FreezeLostPackets();
+        demultiplexer.RemoveReceiver(receiver);
+        receiver.Complete();
+        RefreshReceiveState();
+        return true;
+    }
+
+    /// <summary>
+    /// Applies the negotiated state: the header extension map, the senders' codecs and media identifiers, the receivers' payload
+    /// types and SSRCs, RTCP multiplexing and reduced-size RTCP. It takes effect from the next packet and never restarts
+    /// the transport: SSRCs, sequence numbers, and SRTP state carry on. A renegotiation applies the whole state again.
+    /// </summary>
+    /// <param name="parameters">The negotiated state.</param>
+    /// <exception cref="ArgumentException">A sender or receiver does not belong to this transport, an extension identifier or URI repeats, or RTCP is not multiplexed and the transport has no RTCP path.</exception>
+    /// <exception cref="InvalidOperationException">A sender that already sent media negotiates a codec with another clock rate; call <see cref="RtpSender.ReplaceSsrc"/> first (RFC 9429 section 5.11, RFC 7160 section 4.1).</exception>
+    /// <exception cref="ObjectDisposedException">The transport is disposed.</exception>
+    public void Apply(RtpTransportParameters parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(parameters.Senders);
+        ArgumentNullException.ThrowIfNull(parameters.Receivers);
+        RtpHeaderExtensionMap map = RtpHeaderExtensionMap.Create(parameters.HeaderExtensions, parameters.AllowMixedHeaderExtensions);
+        if (!parameters.RtcpMux && rtcpPath is null)
+        {
+            throw new ArgumentException("RTCP is not multiplexed, so the transport needs a separate RTCP path (RtpTransportOptions.RtcpPath).", nameof(parameters));
+        }
+
+        // A sender about to stop sending hears it first, outside every lock, while it still accepts packets.
+        foreach (RtpSenderParameters senderParameters in parameters.Senders)
+        {
+            if (senderParameters is { Sender: { } stopping } && (!senderParameters.CanSend || senderParameters.Codec is null) && stopping.IsOf(this))
+            {
+                stopping.NotifySendingStopping();
+            }
+        }
+
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref closing) != 0, this);
+            foreach (RtpSenderParameters senderParameters in parameters.Senders)
+            {
+                RtpSender sender = senderParameters?.Sender ?? throw new ArgumentException("A sender entry is null.", nameof(parameters));
+                if (!senders.Contains(sender))
+                {
+                    throw new ArgumentException("A sender does not belong to this transport.", nameof(parameters));
+                }
+
+                senderParameters.Codec?.Validate("parameters.Senders.Codec");
+                if (sender.AnySent && sender.NegotiatedCodec is { } current && senderParameters.Codec is { } next && next.ClockRate != current.ClockRate)
+                {
+                    throw new InvalidOperationException("A sender that sent media negotiates a codec with another clock rate: call ReplaceSsrc first (RFC 9429 section 5.11).");
+                }
+            }
+
+            foreach (RtpReceiverParameters receiverParameters in parameters.Receivers)
+            {
+                RtpReceiver receiver = receiverParameters?.Receiver ?? throw new ArgumentException("A receiver entry is null.", nameof(parameters));
+                if (!receivers.Contains(receiver))
+                {
+                    throw new ArgumentException("A receiver does not belong to this transport.", nameof(parameters));
+                }
+
+                foreach (RtpCodecParameters codec in receiverParameters.Codecs)
+                {
+                    codec.Validate("parameters.Receivers.Codecs");
+                }
+            }
+
+            Volatile.Write(ref extensionMap, map);
+            Volatile.Write(ref reducedSize, parameters.ReducedSizeRtcp);
+            foreach (RtpSenderParameters senderParameters in parameters.Senders)
+            {
+                RtpRetransmissionOptions retransmission = senderParameters.Sender.Kind == RtpMediaKind.Audio ? options.AudioRetransmission : options.VideoRetransmission;
+                senderParameters.Sender.Apply(senderParameters, retransmission);
+            }
+
+            foreach (RtpReceiverParameters receiverParameters in parameters.Receivers)
+            {
+                receiverParameters.Receiver.Apply(receiverParameters);
+                descriptionSsrcs[receiverParameters.Receiver] = [.. receiverParameters.RemoteSsrcs];
+            }
+
+            var named = new List<(uint Ssrc, RtpReceiver Receiver)>();
+            foreach ((RtpReceiver receiver, uint[] ssrcs) in descriptionSsrcs)
+            {
+                foreach (uint ssrc in ssrcs)
+                {
+                    named.Add((ssrc, receiver));
+                }
+            }
+
+            demultiplexer.SetMidExtensionId(map.MidReceiveId);
+            demultiplexer.SetDescriptionSsrcs(named);
+            RtpTransportLog.ParametersApplied(logger, map.Entries.Count, parameters.Senders.Count, parameters.Receivers.Count);
+        }
+
+        RefreshReceiveState();
+    }
+
+    /// <summary>Routes a remote SSRC to a receiver, as signaling says (LiveKit's <c>mid_to_track_id</c>), and replays its held packets.</summary>
+    /// <param name="ssrc">The remote SSRC.</param>
+    /// <param name="receiver">The receiver.</param>
+    /// <returns>False when the receiver is not one of this transport's.</returns>
+    public bool MapRemoteSsrc(uint ssrc, RtpReceiver receiver)
+    {
+        ArgumentNullException.ThrowIfNull(receiver);
+        lock (gate)
+        {
+            if (!receivers.Contains(receiver))
+            {
+                return false;
+            }
+        }
+
+        demultiplexer.MapSsrc(ssrc, receiver);
+        return true;
+    }
+
+    /// <summary>Gets the receiver a remote SSRC is routed to, or null.</summary>
+    public RtpReceiver? FindReceiver(uint remoteSsrc) => demultiplexer.FindRemote(remoteSsrc);
+
+    /// <summary>
+    /// Moves the transport to a new path, as after an ICE restart, without new keying: the SRTP keys carry on (RFC 8445
+    /// section 2.4). The old path is disposed once the transport has moved.
+    /// </summary>
+    /// <param name="connect">
+    /// Produces the new path, typically <c>factory.RestartAsync(...)</c> or <c>factory.ConnectAsync()</c>. With
+    /// <see cref="RtpTransportOptions.ReadPath"/> the transport keeps reading the old path while it connects; with the built-in
+    /// ICE factories the connecting agent hands the old path the datagrams of the old pair, so media keeps flowing until the
+    /// transport switches.
+    /// </param>
+    /// <param name="cancellationToken">A token that cancels the switch.</param>
+    /// <returns>True when the transport moved; false, with the old path still in use, when connecting failed.</returns>
+    public async ValueTask<bool> ReplacePathAsync(Func<CancellationToken, ValueTask<IDatagramPath>> connect, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connect);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        await pathChange.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            IDatagramPath old = Volatile.Read(ref path);
+            IDatagramPath next;
+            try
+            {
+                next = await connect(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (Volatile.Read(ref closing) == 0)
+            {
+                RtpTransportLog.PathReplaceFailed(logger, exception);
+                return false;
+            }
+
+            ArgumentNullException.ThrowIfNull(next);
+            if (options.ReadPath)
+            {
+                await SwapReadLoopAsync(next).ConfigureAwait(false);
+            }
+            else
+            {
+                Volatile.Write(ref path, next);
+            }
+
+            if (!ReferenceEquals(old, next))
+            {
+                // The old path shares the socket and does not own it; disposing stops its consent checks.
+                await old.DisposeAsync().ConfigureAwait(false);
+            }
+
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                RtpTransportLog.PathReplaced(logger, SafeLocal(next), SafeRemote(next));
+            }
+
+            return true;
+        }
+        finally
+        {
+            pathChange.Release();
+        }
+    }
+
+    /// <summary>
+    /// Switches to new SRTP keys: the first keying after a pending start, a DTLS re-handshake, or an SDES re-offer with a new
+    /// key (RFC 4568 section 7.1.4). Outbound packets use the new keys from the next one. Inbound packets try the new keys
+    /// first and the previous ones for a 2 s grace period, or until a packet of that SSRC authenticates with the new keys.
+    /// Each key gets a fresh replay window and rollover counter; SSRCs, sequence numbers, and timestamps carry on. Datagrams
+    /// that arrived before the first keying are replayed in order.
+    /// </summary>
+    /// <param name="keying">The new keying.</param>
+    /// <param name="cancellationToken">A token checked before the keys are applied.</param>
+    /// <exception cref="ObjectDisposedException">The transport is disposed.</exception>
+    public ValueTask UpdateKeyingAsync(RtpKeying keying, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(keying);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled(cancellationToken);
+        }
+
+        ApplyKeying(keying);
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Applies a new signaled remote, as a re-INVITE that changes the connection address or port does, or a hold with
+    /// <c>c=0.0.0.0</c>. Latching starts over (a new SSRC is accepted), the reception statistics restart, and the media
+    /// timeout restarts. SRTP state carries on: the keys did not change.
+    /// </summary>
+    /// <param name="rtp">The RTP remote; null, an unspecified address, or port 0 suspends sending.</param>
+    /// <param name="rtcp">The separate RTCP path's remote (ignored with rtcp-mux); null, an unspecified address, or port 0 suspends RTCP sending.</param>
+    /// <returns>False, changing nothing, when the media path (or the RTCP path) is not an <see cref="ILatchingDatagramPath"/>, or the transport is disposed.</returns>
+    public bool UpdateRemote(IPEndPoint? rtp, IPEndPoint? rtcp)
+    {
+        if (Volatile.Read(ref path) is not ILatchingDatagramPath rtpTarget ||
+            (rtcpPath is not null && rtcpPath is not ILatchingDatagramPath))
+        {
+            return false;
+        }
+
+        lock (receiveGate)
+        {
+            if (Volatile.Read(ref disposed) != 0)
+            {
+                return false;
+            }
+
+            IPEndPoint? oldRtp = latch.RtpRemote;
+            IPEndPoint? oldRtcp = latch.RtcpRemote;
+            latch.Reset(rtp, rtcpPath is null ? null : rtcp);
+            ApplyRemote(rtpTarget, latch.RtpRemote);
+            if (rtcpPath is not null)
+            {
+                ApplyRemote(rtcpPath, latch.RtcpRemote);
+            }
+
+            scheduler.ResetReception();
+            RestartInactivityLocked();
+            if (!SameRemote(oldRtp, latch.RtpRemote))
+            {
+                ReportRemoteChange(new RtpRemoteChange(oldRtp, latch.RtpRemote, IsRtcp: false, RtpRemoteChangeReason.Signaled));
+            }
+
+            if (rtcpPath is not null && !SameRemote(oldRtcp, latch.RtcpRemote))
+            {
+                ReportRemoteChange(new RtpRemoteChange(oldRtcp, latch.RtcpRemote, IsRtcp: true, RtpRemoteChangeReason.Signaled));
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Ends the transport: sends the closing RTCP BYE for every SSRC (within 250 ms, and only when something was sent,
+    /// RFC 3550 section 6.3.7), stops the loops and timers, and completes every receiver. The paths are not disposed.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+        {
+            return;
+        }
+
+
+        // The closing BYE is queued before the egress loop is told to wind down, and goes out after the audio still queued.
+        int byeSsrcs = scheduler.SendBye();
+        Volatile.Write(ref closing, 1);
+        signal.Set();
+        using (var bound = new CancellationTokenSource(RtpTransportLimits.ByeSendTimeout))
+        {
+            try
+            {
+                await egressTask.WaitAsync(bound.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The path did not take the BYE in time: the peer learns of the end from signaling or its own timeout.
+            }
+        }
+
+        if (byeSsrcs > 0)
+        {
+            RtpTransportLog.ByeSent(logger, byeSsrcs);
+        }
+
+        await egressStop.CancelAsync().ConfigureAwait(false);
+        signal.Set();
+        await receiveStop.CancelAsync().ConfigureAwait(false);
+        try
+        {
+            await Task.WhenAll(egressTask, receiveLoop, rtcpReceiveLoop).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        foreach (RtpReceiver receiver in Volatile.Read(ref receiverSnapshot))
+        {
+            receiver.FreezeLostPackets();
+        }
+
+        wakeTimer?.Dispose();
+        sweepTimer?.Dispose();
+        inactivityTimer?.Dispose();
+        scheduler.Dispose();
+        demultiplexer.Dispose();
+        lock (gate)
+        {
+            foreach (RtpSender sender in senders)
+            {
+                sender.MarkRemoved();
+            }
+
+            foreach (RtpReceiver receiver in receivers)
+            {
+                receiver.Complete();
+            }
+
+            senders.Clear();
+            receivers.Clear();
+            Volatile.Write(ref senderSnapshot, []);
+            Volatile.Write(ref receiverSnapshot, []);
+        }
+
+        DrainQueues();
+        lock (receiveGate)
+        {
+            early.Clear();
+        }
+
+        egressStop.Dispose();
+        receiveLoopStop.Dispose();
+        receiveStop.Dispose();
+        pathChange.Dispose();
+        RtpTransportLog.Stopped(logger, Interlocked.Read(ref receivedRtp), Interlocked.Read(ref sentRtp), Interlocked.Read(ref receivedRtcp), Interlocked.Read(ref sentRtcp));
+    }
+
+    /// <summary>Feeds one SRTP or SRTCP datagram the path's owner read, for a transport created with <see cref="RtpTransportOptions.ReadPath"/> false.</summary>
+    /// <param name="datagram">The datagram; it is unprotected in place, so it must be writable.</param>
+    /// <param name="length">The datagram's length.</param>
+    /// <param name="source">Where it came from, for latching, or null when the path does not say.</param>
+    public void ProcessDatagram(Span<byte> datagram, int length, IPEndPoint? source = null)
+    {
+        if (length < 0 || length > datagram.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(length));
+        }
+
+        lock (receiveGate)
+        {
+            if (Volatile.Read(ref disposed) != 0)
+            {
+                return;
+            }
+
+            HandleDatagramLocked(datagram, length, source);
+        }
+    }
+
+    internal int MaxPayloadSize(int midLength)
+    {
+        int expansion = Volatile.Read(ref keyState)?.RtpExpansion ?? PendingRtpExpansionBytes;
+        int size = options.MaxPacketSize - RtpWire.FixedHeaderLength - ExtensionMap.MaximumBlockBytes(midLength) - expansion;
+        return Math.Max(0, size);
+    }
+
+    internal double ElapsedSeconds(long from, long to) => (to - from) / (double)time.TimestampFrequency;
+
+    internal RtpSender[] SenderSnapshot() => Volatile.Read(ref senderSnapshot);
+
+    internal bool AnySenderSentSince(long sinceTicks)
+    {
+        foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
+        {
+            if (sender.HasSentSince(sinceTicks))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal uint[] GetRemoteSsrcs(RtpReceiver receiver) => demultiplexer.GetSsrcs(receiver);
+
+    internal void OnSourceLimitReached() => RtpTransportLog.SourceLimitReached(logger, RtpTransportLimits.MaxRemoteSources);
+
+    internal uint ReplaceSsrc(RtpSender sender, uint? requested)
+    {
+        uint old;
+        uint next;
+        lock (gate)
+        {
+            if (!senders.Contains(sender))
+            {
+                throw new ObjectDisposedException(nameof(RtpSender));
+            }
+
+            old = sender.Ssrc;
+            if (requested is { } wanted)
+            {
+                if (wanted != old && IsLocalSsrcLocked(wanted))
+                {
+                    throw new ArgumentException($"The SSRC {wanted} is already used by another sender.", nameof(requested));
+                }
+
+                next = wanted;
+            }
+            else
+            {
+                next = NewSsrcLocked();
+            }
+
+            if (next == old)
+            {
+                return old;
+            }
+
+            bool sent = sender.AnySent;
+            sender.SwitchSsrc(next);
+            Volatile.Write(ref senderSnapshot, [.. senders]);
+            if (sent && Volatile.Read(ref closing) == 0)
+            {
+                scheduler.SendByeFor([old]);
+            }
+        }
+
+        RtpTransportLog.SsrcReplaced(logger, old, next);
+        return next;
+    }
+
+    private void Start()
+    {
+        egressTask = EgressLoopAsync(egressStop.Token);
+        wakeTimer = time.CreateTimer(static state => ((RtpTransport)state!).signal.Set(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        sweepTimer = time.CreateTimer(static state => ((RtpTransport)state!).Sweep(), this, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        scheduler.Start();
+        if (options.ReadPath)
+        {
+            receiveLoop = ReceiveLoopAsync(Volatile.Read(ref path), receiveLoopStop.Token, isRtcpPath: false);
+            if (rtcpPath is not null)
+            {
+                rtcpReceiveLoop = ReceiveLoopAsync(rtcpPath, receiveStop.Token, isRtcpPath: true);
+            }
+        }
+
+        if (options.Inactivity is not null && keyState is not null)
+        {
+            // The media timeout starts when keys exist: media before then is held, not counted.
+            lock (receiveGate)
+            {
+                StartInactivityLocked();
+            }
+        }
+
+        if (logger.IsEnabled(LogLevel.Debug))
+        {
+            RtpTransportLog.Started(logger, SafeLocal(path), keyState is not null);
+        }
+    }
+
+    private bool IsLocalSsrcLocked(uint ssrc)
+    {
+        foreach (RtpSender sender in senders)
+        {
+            if (sender.Ssrc == ssrc)
+            {
+                return true;
+            }
+        }
+
+        return ssrc == fallbackReporterSsrc;
+    }
+
+    private uint NewSsrcLocked()
+    {
+        while (true)
+        {
+            uint candidate = BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
+            if (candidate != 0 && !IsLocalSsrcLocked(candidate))
+            {
+                return candidate;
+            }
+        }
+    }
+
+    private void RefreshReceiveState()
+    {
+        bool any = false;
+        foreach (RtpReceiver receiver in Volatile.Read(ref receiverSnapshot))
+        {
+            any |= receiver.CanReceive;
+        }
+
+        Volatile.Write(ref anyReceiverCanReceive, any);
+        demultiplexer.Refresh();
+    }
+
+    private static IPEndPoint? SafeLocal(IDatagramPath target)
+    {
+        try
+        {
+            return target.LocalEndPoint;
+        }
+        catch (Exception exception) when (exception is ObjectDisposedException or InvalidOperationException or NotSupportedException or NotImplementedException)
+        {
+            return null;
+        }
+    }
+
+    private static IPEndPoint? SafeRemote(IDatagramPath target)
+    {
+        try
+        {
+            return target.RemoteEndPoint;
+        }
+        catch (Exception exception) when (exception is ObjectDisposedException or InvalidOperationException or NotSupportedException or NotImplementedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Logs the aggregated conditions that can repeat per packet, at most once a second.</summary>
+    private void Sweep()
+    {
+        if (Volatile.Read(ref disposed) != 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < 4; i++)
+        {
+            long dropped = pacer.Dropped((RtpPacketPriority)i);
+            long reported = Interlocked.Exchange(ref pacerDropReported[i], dropped);
+            if (dropped > reported)
+            {
+                RtpTransportLog.PacerDropped(logger, (RtpPacketPriority)i, dropped - reported);
+            }
+        }
+
+        if (Interlocked.Read(ref extensionOmitted) > 0 && Interlocked.Exchange(ref extensionOmittedLogged, 1) == 0)
+        {
+            RtpTransportLog.ExtensionElementOmitted(logger);
+        }
+    }
+}

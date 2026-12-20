@@ -1,7 +1,7 @@
 #nullable enable
 
 using System.Runtime.InteropServices;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 
 namespace HPD.Audio.Bridging.Tests;
@@ -13,12 +13,12 @@ internal static class Formats
 }
 
 /// <summary>A call driven by the test: it connects, fails, hangs up, receives audio and DTMF, and records what it sends.</summary>
-internal sealed class FakeCall : AudioCall
+internal sealed class FakeCall : Call
 {
     private readonly bool canSendDtmf;
 
     public FakeCall(string id, AudioFormat pcm, bool canSendDtmf = false, bool canReceive = true, bool canSend = true, IAudioFrameViewSink? inboundSink = null)
-        : base(id, AudioCallDirection.Inbound, new AudioCallIdentity("test"), new FakeCallOptions { InboundFrameCapacity = 1000, InboundAudioSink = inboundSink })
+        : base(id, CallDirection.Inbound, new CallIdentity("test"), new FakeCallOptions { Audio = new CallAudioOptions { InboundFrameCapacity = 1000, InboundAudioSink = inboundSink } })
     {
         this.canSendDtmf = canSendDtmf;
         Pcm = pcm;
@@ -31,14 +31,16 @@ internal sealed class FakeCall : AudioCall
     /// <summary>Gets or sets the next sample index of the test tone fed into this call.</summary>
     public long TonePosition { get; set; }
 
-    /// <summary>Gets the sink behind <see cref="AudioCall.OutboundAudio"/> once connected.</summary>
+    /// <summary>Gets the sink behind <see cref="CallAudio.Outbound"/> once connected.</summary>
     public RecordingSink Sent { get; }
 
     public List<(string Digits, TimeSpan? Tone)> SentDtmf { get; } = [];
 
-    public override bool CanSendDtmf => canSendDtmf;
+    protected override bool CanSendDtmfCore => canSendDtmf;
 
-    public override AudioCallStatistics Statistics => default;
+    public override CallStatistics Statistics => default;
+
+    protected override AudioStatistics ReadAudioStatistics() => default;
 
     public void Connect()
     {
@@ -47,7 +49,7 @@ internal sealed class FakeCall : AudioCall
         SetConnected();
     }
 
-    public void FailToConnect() => Fail(AudioCallFailure.IceFailed, "No candidate pair worked.");
+    public void FailToConnect() => Fail(CallFailure.IceFailed, "No candidate pair worked.");
 
     public void Receive(short[] interleaved, int samplesPerChannel) =>
         InboundFrameSink!.TryWrite(new AudioFrameView(MemoryMarshal.AsBytes(interleaved.AsSpan()), Pcm, samplesPerChannel));
@@ -67,7 +69,7 @@ internal sealed class FakeCall : AudioCall
 
     protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
 
-    private sealed record FakeCallOptions : AudioCallOptions;
+    private sealed record FakeCallOptions : CallOptions;
 }
 
 /// <summary>A clearable sink that copies every frame, so it is safe with reused output buffers, and reports a settable queue.</summary>

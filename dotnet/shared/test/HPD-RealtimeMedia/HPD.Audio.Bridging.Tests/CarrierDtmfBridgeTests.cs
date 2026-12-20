@@ -2,9 +2,9 @@
 
 using System.Diagnostics;
 using System.Net.WebSockets;
-using HPD.Audio.Calls;
-using HPD.Audio.Carriers;
-using HPD.Audio.Carriers.Tests;
+using HPD.Calls;
+using HPD.Calls.Carriers;
+using HPD.Calls.Carriers.Tests;
 using HPD.Audio.Primitives;
 using Xunit.Abstractions;
 
@@ -84,7 +84,7 @@ public sealed class CarrierDtmfBridgeTests(ITestOutputHelper log)
     public async Task CarrierWithTonesOff_DigitsGoToTheCallback()
     {
         var rtp = new FakeCall("rtp", Formats.Pcm(8000, 1));
-        await using CarrierLeg phone = await CarrierLeg.StartAsync("CA1", new CarrierAudioCallOptions { SendDtmfAsTones = false });
+        await using CarrierLeg phone = await CarrierLeg.StartAsync("CA1", new CarrierCallOptions { SendDtmfAsTones = false });
         var callbacks = new List<DtmfDigit>();
         rtp.Connect();
         await using AudioBridge bridge = AudioBridge.Start(rtp, phone.Call, new AudioBridgeOptions
@@ -148,25 +148,25 @@ public sealed class CarrierDtmfBridgeTests(ITestOutputHelper log)
     /// <summary>A carrier call on one end of a loopback socket and the fake carrier on the other.</summary>
     private sealed class CarrierLeg : IAsyncDisposable
     {
-        private CarrierLeg(CarrierAudioCall call, FakeCarrierPeer peer)
+        private CarrierLeg(CarrierCall call, FakeCarrierPeer peer)
         {
             Call = call;
             Peer = peer;
         }
 
-        public CarrierAudioCall Call { get; }
+        public CarrierCall Call { get; }
 
         public FakeCarrierPeer Peer { get; }
 
-        public static async Task<CarrierLeg> StartAsync(string callId, CarrierAudioCallOptions? options = null)
+        public static async Task<CarrierLeg> StartAsync(string callId, CarrierCallOptions? options = null)
         {
             (WebSocket server, WebSocket client) = LoopbackStream.CreateSocketPair();
             var peer = new FakeCarrierPeer(client);
             peer.SendConnected();
             peer.SendStart(callId);
             var protocol = new FakeJsonProtocol();
-            CarrierCallInfo info = await CarrierAudioCall.ReadStartAsync(server, protocol, TimeSpan.FromSeconds(5));
-            CarrierAudioCall call = CarrierAudioCall.Start(server, protocol, info, options ?? new CarrierAudioCallOptions());
+            CarrierCallInfo info = await CarrierCall.ReadStartAsync(server, protocol, TimeSpan.FromSeconds(5));
+            CarrierCall call = CarrierCall.Start(server, protocol, info, options ?? new CarrierCallOptions());
             return new CarrierLeg(call, peer);
         }
 

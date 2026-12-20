@@ -2,7 +2,9 @@
 
 using System.Net;
 using System.Threading.Channels;
+using HPD.Media.RtpTransport;
 using HPD.Media.Dtls.BouncyCastle;
+using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
 using HPD.Media.Transport;
@@ -16,12 +18,18 @@ internal sealed class InteropParticipant : IAsyncDisposable
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
-    public static readonly SdpAudioOfferOptions OpusOnly = new()
-    {
-        PayloadTypes = new byte[] { 111 },
-        RtpMaps = new[] { new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 } },
-        Fmtps = new[] { new SdpFmtp { PayloadType = 111, Parameters = "minptime=10;useinbandfec=1" } }
-    };
+    public static readonly RtpCodecCapability[] OpusOnly =
+    [
+        new()
+        {
+            Kind = RtpMediaKind.Audio,
+            MimeType = "audio/opus",
+            ClockRate = 48000,
+            Channels = 2,
+            PayloadType = 111,
+            SdpFmtpLine = "minptime=10;useinbandfec=1"
+        }
+    ];
 
     private readonly Channel<LiveKitRoomEvent> events = Channel.CreateUnbounded<LiveKitRoomEvent>();
     private readonly List<LiveKitRoomEvent> seen = [];
@@ -74,7 +82,8 @@ internal sealed class InteropParticipant : IAsyncDisposable
     {
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Srtp = new SrtpProvider(),
-        Audio = OpusOnly,
+        FormatRules = AudioSdpFormatRules.Default,
+        Codecs = new RtpCodecCapabilities { Audio = OpusOnly },
         BindAddress = IPAddress.Loopback
     };
 
@@ -160,7 +169,7 @@ internal sealed class InteropParticipant : IAsyncDisposable
 
     private sealed class SrtpProvider : IWebRtcPacketProtectorFactoryProvider
     {
-        public IPacketProtectorFactory Create(SrtpProtectionMaterial material) =>
+        public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize) =>
             new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
     }
 }

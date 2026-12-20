@@ -1,6 +1,6 @@
 #nullable enable
 
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.Resampling;
 
@@ -13,8 +13,8 @@ public enum AudioBridgeDtmf
     Drop,
 
     /// <summary>
-    /// Sends each digit to the other leg with <see cref="AudioCall.SendDtmfAsync"/> when that leg can
-    /// send DTMF (<see cref="AudioCall.CanSendDtmf"/>); otherwise <see cref="AudioBridgeOptions.DtmfReceived"/> sees it.
+    /// Sends each digit to the other leg with <see cref="CallDtmf.SendAsync"/> when that leg can
+    /// send DTMF (<see cref="CallDtmf.CanSend"/>); otherwise <see cref="AudioBridgeOptions.DtmfReceived"/> sees it.
     /// </summary>
     ForwardWhenSupported
 }
@@ -42,11 +42,11 @@ public sealed record AudioBridgeOptions
     /// the call that received it. It runs on the bridge's DTMF loop; an exception it throws stops
     /// the bridge and faults <see cref="AudioBridge.Completion"/>.
     /// </summary>
-    public Action<AudioCall, DtmfEvent>? DtmfReceived { get; init; }
+    public Action<Call, DtmfEvent>? DtmfReceived { get; init; }
 
     /// <summary>
     /// Gets a value indicating whether the bridge hangs up the other leg, with
-    /// <see cref="AudioCallEnd.HungUp"/>, when one leg ends. True by default.
+    /// <see cref="CallEnd.HungUp"/>, when one leg ends. True by default.
     /// </summary>
     public bool HangUpTogether { get; init; } = true;
 }
@@ -66,7 +66,7 @@ public readonly record struct AudioBridgeStatistics(
 
 /// <summary>
 /// Connects two calls of any kind so each hears the other: audio read from one leg's
-/// <see cref="AudioCall.InboundAudio"/> goes to the other leg's <see cref="AudioCall.OutboundAudio"/>,
+/// <see cref="CallAudio.Inbound"/> goes to the other leg's <see cref="CallAudio.Outbound"/>,
 /// converted to that leg's sample rate and channel count, and DTMF follows
 /// <see cref="AudioBridgeOptions.Dtmf"/>.
 /// </summary>
@@ -96,19 +96,19 @@ public sealed class AudioBridge : IAsyncDisposable
     private static readonly TimeSpan MinDtmfTone = TimeSpan.FromMilliseconds(40);
     private static readonly TimeSpan MaxDtmfTone = TimeSpan.FromSeconds(5);
 
-    private readonly AudioCall first;
-    private readonly AudioCall second;
+    private readonly Call first;
+    private readonly Call second;
     private readonly AudioBridgeOptions options;
     private readonly CancellationTokenSource stopping = new();
     private readonly Direction firstToSecond;
     private readonly Direction secondToFirst;
     private readonly Task completion;
-    private AudioCall? endedBy;
+    private Call? endedBy;
     private long droppedForLatency;
     private long dtmfForwarded;
     private long dtmfNotForwarded;
 
-    private AudioBridge(AudioCall first, AudioCall second, AudioBridgeOptions options)
+    private AudioBridge(Call first, Call second, AudioBridgeOptions options)
     {
         this.first = first;
         this.second = second;
@@ -122,7 +122,7 @@ public sealed class AudioBridge : IAsyncDisposable
     public Task Completion => completion;
 
     /// <summary>Gets the leg whose end, or failure to connect, stopped the bridge; null while it runs and after <see cref="StopAsync"/> stopped it.</summary>
-    public AudioCall? EndedBy => Volatile.Read(ref endedBy);
+    public Call? EndedBy => Volatile.Read(ref endedBy);
 
     /// <summary>Gets the bridge's counters.</summary>
     public AudioBridgeStatistics Statistics => new(
@@ -138,12 +138,12 @@ public sealed class AudioBridge : IAsyncDisposable
     /// <param name="options">The options, or null for the defaults.</param>
     /// <exception cref="ArgumentNullException"><paramref name="first"/> or <paramref name="second"/> is null.</exception>
     /// <exception cref="ArgumentException">
-    /// The legs are the same call; a leg has no <see cref="AudioCall.InboundAudio"/> or no
-    /// <see cref="AudioCall.OutboundAudio"/>; or a leg's audio is not PCM16 mono or stereo at a rate the
+    /// The legs are the same call; a leg has no <see cref="CallAudio.Inbound"/> or no
+    /// <see cref="CallAudio.Outbound"/>; or a leg's audio is not PCM16 mono or stereo at a rate the
     /// resampler supports (8, 16, 24, 32, 44.1, or 48 kHz).
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException"><see cref="AudioBridgeOptions.MaxQueuedLatency"/> is not positive.</exception>
-    public static AudioBridge Start(AudioCall first, AudioCall second, AudioBridgeOptions? options = null)
+    public static AudioBridge Start(Call first, Call second, AudioBridgeOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
@@ -160,8 +160,8 @@ public sealed class AudioBridge : IAsyncDisposable
 
         ValidateLeg(first, nameof(first));
         ValidateLeg(second, nameof(second));
-        ValidateFormats(first.InboundAudio!.Format, second.OutboundAudio!.PreferredFormat, nameof(first));
-        ValidateFormats(second.InboundAudio!.Format, first.OutboundAudio!.PreferredFormat, nameof(second));
+        ValidateFormats(first.Audio.Inbound!.Format, second.Audio.Outbound!.PreferredFormat, nameof(first));
+        ValidateFormats(second.Audio.Inbound!.Format, first.Audio.Outbound!.PreferredFormat, nameof(second));
         return new AudioBridge(first, second, options);
     }
 
@@ -178,7 +178,7 @@ public sealed class AudioBridge : IAsyncDisposable
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="first"/> or <paramref name="second"/> is null.</exception>
     /// <exception cref="ArgumentException">The legs are the same call or cannot be bridged; see <see cref="Start"/>.</exception>
-    public static async Task RunAsync(AudioCall first, AudioCall second, AudioBridgeOptions? options = null, CancellationToken cancellationToken = default)
+    public static async Task RunAsync(Call first, Call second, AudioBridgeOptions? options = null, CancellationToken cancellationToken = default)
     {
         AudioBridge bridge = Start(first, second, options);
         using (cancellationToken.Register(static state => ((AudioBridge)state!).RequestStop(), bridge))
@@ -213,16 +213,16 @@ public sealed class AudioBridge : IAsyncDisposable
     /// <summary>Stops the bridge as <see cref="StopAsync"/> does.</summary>
     public ValueTask DisposeAsync() => StopAsync();
 
-    private static void ValidateLeg(AudioCall call, string paramName)
+    private static void ValidateLeg(Call call, string paramName)
     {
-        // A live call whose InboundAudio is already completed delivers its frames to an InboundAudioSink instead.
-        if (!call.CanReceiveAudio ||
-            (call.InboundAudio.State == AudioSourceState.Completed && call.State is not (AudioCallState.Failed or AudioCallState.Closed)))
+        // A live call whose Audio.Inbound is already completed delivers its frames to an Audio.InboundAudioSink instead.
+        if (!call.Audio.CanReceive ||
+            (call.Audio.Inbound.State == AudioSourceState.Completed && call.State is not (CallState.Failed or CallState.Closed)))
         {
-            throw new ArgumentException($"Call {call.Id} does not receive into InboundAudio; a bridged call must receive into InboundAudio (no InboundAudioSink).", paramName);
+            throw new ArgumentException($"Call {call.Id} does not receive into Audio.Inbound; a bridged call must receive into Audio.Inbound (no Audio.InboundAudioSink).", paramName);
         }
 
-        if (!call.CanSendAudio)
+        if (!call.Audio.CanSend)
         {
             throw new ArgumentException($"Call {call.Id} does not send audio; a bridged call must send.", paramName);
         }
@@ -255,8 +255,8 @@ public sealed class AudioBridge : IAsyncDisposable
         await Task.Yield();
         CancellationToken stop = stopping.Token;
         using var loops = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        Task<AudioCall>[] running = [];
-        AudioCall? ender = null;
+        Task<Call>[] running = [];
+        Call? ender = null;
         Exception? failure = null;
         try
         {
@@ -272,8 +272,8 @@ public sealed class AudioBridge : IAsyncDisposable
                     WatchEndAsync(first, token),
                     WatchEndAsync(second, token)
                 ];
-                await first.ClearOutboundAudioAsync(stop).ConfigureAwait(false);
-                await second.ClearOutboundAudioAsync(stop).ConfigureAwait(false);
+                await first.Audio.ClearAsync(stop).ConfigureAwait(false);
+                await second.Audio.ClearAsync(stop).ConfigureAwait(false);
                 running = [.. running, PumpAudioAsync(firstToSecond, token), PumpAudioAsync(secondToFirst, token)];
                 ender = await (await Task.WhenAny(running).ConfigureAwait(false)).ConfigureAwait(false);
             }
@@ -313,14 +313,14 @@ public sealed class AudioBridge : IAsyncDisposable
             Volatile.Write(ref endedBy, ender);
             if (options.HangUpTogether)
             {
-                AudioCall other = ReferenceEquals(ender, first) ? second : first;
-                await other.HangUpAsync(AudioCallEnd.HungUp).ConfigureAwait(false);
+                Call other = ReferenceEquals(ender, first) ? second : first;
+                await other.HangUpAsync(CallEnd.HungUp).ConfigureAwait(false);
             }
         }
     }
 
     /// <summary>Returns null when both legs connected, or the leg that failed or ended first.</summary>
-    private async Task<AudioCall?> WaitForBothConnectedAsync(CancellationToken cancellationToken)
+    private async Task<Call?> WaitForBothConnectedAsync(CancellationToken cancellationToken)
     {
         Task firstConnected = first.WaitForConnectedAsync(cancellationToken);
         Task secondConnected = second.WaitForConnectedAsync(cancellationToken);
@@ -351,18 +351,18 @@ public sealed class AudioBridge : IAsyncDisposable
         return connect.IsFaulted;
     }
 
-    private static async Task<AudioCall> WatchEndAsync(AudioCall call, CancellationToken cancellationToken)
+    private static async Task<Call> WatchEndAsync(Call call, CancellationToken cancellationToken)
     {
         await call.WaitForEndAsync(cancellationToken).ConfigureAwait(false);
         return call;
     }
 
-    private async Task<AudioCall> PumpAudioAsync(Direction direction, CancellationToken cancellationToken)
+    private async Task<Call> PumpAudioAsync(Direction direction, CancellationToken cancellationToken)
     {
-        AudioCall from = direction.From;
-        AudioCall to = direction.To;
-        IAudioSource source = from.InboundAudio!;
-        IAudioSink outbound = to.OutboundAudio!;
+        Call from = direction.From;
+        Call to = direction.To;
+        IAudioSource source = from.Audio.Inbound!;
+        IAudioSink outbound = to.Audio.Outbound!;
         long maxQueued = options.MaxQueuedLatency.Ticks;
         while (true)
         {
@@ -396,22 +396,22 @@ public sealed class AudioBridge : IAsyncDisposable
         }
     }
 
-    private async Task<AudioCall> PumpDtmfAsync(AudioCall from, AudioCall to, CancellationToken cancellationToken)
+    private async Task<Call> PumpDtmfAsync(Call from, Call to, CancellationToken cancellationToken)
     {
-        await foreach (DtmfEvent dtmf in from.ReadDtmfAsync(cancellationToken).ConfigureAwait(false))
+        await foreach (DtmfEvent dtmf in from.Dtmf.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            if (options.Dtmf == AudioBridgeDtmf.ForwardWhenSupported && to.CanSendDtmf)
+            if (options.Dtmf == AudioBridgeDtmf.ForwardWhenSupported && to.Dtmf.CanSend)
             {
                 try
                 {
                     TimeSpan? tone = dtmf.Duration is { } duration
                         ? TimeSpan.FromTicks(Math.Clamp(duration.Ticks, MinDtmfTone.Ticks, MaxDtmfTone.Ticks))
                         : null;
-                    await to.SendDtmfAsync(DtmfDigits.ToChar(dtmf.Digit).ToString(), tone, cancellationToken).ConfigureAwait(false);
+                    await to.Dtmf.SendAsync(DtmfDigits.ToChar(dtmf.Digit).ToString(), tone, cancellationToken).ConfigureAwait(false);
                     Interlocked.Increment(ref dtmfForwarded);
                     continue;
                 }
-                catch (AudioCallException)
+                catch (CallException)
                 {
                     // The other leg is not connected at the moment (for example reconnecting): not forwarded.
                 }
@@ -425,15 +425,15 @@ public sealed class AudioBridge : IAsyncDisposable
     }
 
     /// <summary>One direction's conversion chain and counter.</summary>
-    private sealed class Direction(AudioCall from, AudioCall to, AudioResamplerQuality quality)
+    private sealed class Direction(Call from, Call to, AudioResamplerQuality quality)
     {
         public long Frames;
         private IAudioSink? sink;
         private AudioFormat input;
 
-        public AudioCall From { get; } = from;
+        public Call From { get; } = from;
 
-        public AudioCall To { get; } = to;
+        public Call To { get; } = to;
 
         /// <summary>Gets the chain for frames in <paramref name="format"/>, building it on first use or when the format changes; null when it cannot be converted.</summary>
         public IAudioSink? GetSink(in AudioFormat format)
@@ -446,14 +446,14 @@ public sealed class AudioBridge : IAsyncDisposable
                 return sink;
             }
 
-            AudioFormat output = To.OutboundAudio!.PreferredFormat!.Value;
+            AudioFormat output = To.Audio.Outbound!.PreferredFormat!.Value;
             if (!Supports(format, output))
             {
                 return null;
             }
 
             input = format;
-            sink = CreateChain(format, To.OutboundAudio!, quality);
+            sink = CreateChain(format, To.Audio.Outbound!, quality);
             return sink;
         }
 

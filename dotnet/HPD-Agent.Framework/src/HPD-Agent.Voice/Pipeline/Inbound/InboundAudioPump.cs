@@ -1,6 +1,6 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.Resampling;
 using Microsoft.Extensions.Logging;
@@ -10,7 +10,7 @@ using Pipe = System.Threading.Channels;
 namespace HPD.Agent.Voice.Pipeline.Inbound;
 
 /// <summary>
-/// The call's only inbound audio reader (tracker item 2). Each frame from <c>AudioCall.ReadAudioAsync</c> is valid only
+/// The call's only inbound audio reader (tracker item 2). Each frame from <c>Call.Audio.ReadAsync</c> is valid only
 /// until the next <c>MoveNext</c>, so the pump converts it once, straight into a pooled buffer, to 16 kHz mono PCM16, and
 /// gives that buffer to every consumer. Each consumer has its own bounded buffer that drops its oldest frame when full.
 /// </summary>
@@ -21,7 +21,7 @@ namespace HPD.Agent.Voice.Pipeline.Inbound;
 /// </para>
 /// <para>
 /// Positions are the converted audio's own clock: the samples delivered so far, from the first frame the pump read.
-/// Frames that are not PCM16 are skipped (calls deliver PCM16). <c>AudioCallOptions.InboundAudioSink</c> is not used: it
+/// Frames that are not PCM16 are skipped (calls deliver PCM16). <c>CallOptions.InboundAudioSink</c> is not used: it
 /// is fixed when the call is created, before the call is handed to voice.
 /// </para>
 /// </remarks>
@@ -45,8 +45,8 @@ internal sealed class InboundAudioPump : IInboundAudioPump
     private bool _completed;
 
     /// <summary>Reads <paramref name="call"/>'s inbound audio.</summary>
-    public InboundAudioPump(AudioCall call, ILogger? logger = null)
-        : this(call.ReadAudioAsync, logger)
+    public InboundAudioPump(Call call, ILogger? logger = null)
+        : this(call.Audio.ReadAsync, logger)
     {
     }
 

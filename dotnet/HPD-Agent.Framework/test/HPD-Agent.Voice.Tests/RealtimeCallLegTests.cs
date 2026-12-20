@@ -5,7 +5,7 @@ using HPD.Agent.Channels;
 using HPD.Agent.Providers;
 using HPD.Agent.Voice.Pipeline;
 using HPD.Agent.Voice.Pipeline.Realtime;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using Microsoft.Extensions.AI;
 using static HPD.Agent.Voice.Tests.VoiceTestRuntime;

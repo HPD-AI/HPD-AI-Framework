@@ -1,0 +1,629 @@
+#nullable enable
+
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+using HPD.Media.Rtcp;
+using HPD.Media.Rtcp.Feedback;
+using HPD.Media.Rtp.Repair;
+
+namespace HPD.Media.RtpTransport;
+
+/// <summary>
+/// The sending half of a media section (W3C WebRTC <c>RTCRtpSender</c>): it owns the SSRC and the sequence numbers, writes
+/// the RTP header around each payload, and hands the packet to the transport's pacer.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Send path.</b> <see cref="SendAsync"/> writes the header (the SSRC, the next per-SSRC sequence number starting at a
+/// random value, the caller's timestamp and marker, and the negotiated payload type), keeps the plaintext packet and its
+/// extension values in the retransmission store when NACK is negotiated, and queues the packet by priority. The egress
+/// loop then writes the negotiated header extensions, protects the packet with SRTP, and sends it on the path.
+/// </para>
+/// <para>
+/// <b>Retransmission.</b> A generic NACK (RFC 4585 section 6.2.1) takes the packets from the plaintext store and queues
+/// them at <see cref="RtpPacketPriority.Retransmission"/>; they go through the egress writer and SRTP again, on the same
+/// SSRC and sequence number, at most once per 100 ms each.
+/// </para>
+/// <para>Thread-safe. One writer at a time keeps the sequence numbers in the order the payloads were given.</para>
+/// </remarks>
+public sealed class RtpSender
+{
+    private readonly object gate = new();
+    private readonly RtpTransport transport;
+    private IRtpSenderClock? clock;
+    private IRtpSenderObserver? observer;
+    private readonly RepairSink repairs;
+    private RtpEncodingParameters[] encodings;
+    private RtpSendParameters? lastReturned;
+    private long transactionCounter;
+    private RtpCodecParameters? codec;
+    private RtpCodecParameters[] auxiliary = [];
+    private bool negotiated;
+    private bool canSend;
+    private byte[]? midBytes;
+    private RtpRetransmissionStore? store;
+    private uint ssrc;
+    private ulong extendedSequence;
+    private bool anySent;
+    private uint packetCount;
+    private uint octetCount;
+    private uint lastRtpTimestamp;
+    private long lastSentTicks;
+    private long suppressed;
+    private long retransmitted;
+    private long skipped;
+    private long nacks;
+    private long plis;
+    private long firs;
+    private long rembs;
+    private TimeSpan? roundTrip;
+    private HPD.Media.Rtcp.RtcpReceptionReportBlock? remoteReport;
+    private bool removed;
+
+    internal RtpSender(RtpTransport transport, RtpMediaKind kind, uint ssrc, RtpEncodingParameters[] encodings, IRtpSenderClock? clock)
+    {
+        this.transport = transport;
+        Kind = kind;
+        this.ssrc = ssrc;
+        this.encodings = encodings;
+        this.clock = clock;
+        repairs = new RepairSink(this);
+        extendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
+    }
+
+    /// <summary>Gets the media kind.</summary>
+    public RtpMediaKind Kind { get; }
+
+    /// <summary>
+    /// Sets the media timeline sender reports extrapolate their RTP timestamp from (RFC 3550 section 6.4.1), or null to
+    /// extrapolate from the last packet sent. The audio pipeline sets itself when it starts on the sender and clears
+    /// itself when it ends, so a sender made before its pipeline (a peer connection's transceiver) gets the same timeline
+    /// as one made for it.
+    /// </summary>
+    /// <param name="timeline">The timeline, or null.</param>
+    public void SetClock(IRtpSenderClock? timeline) => Volatile.Write(ref clock, timeline);
+
+    /// <summary>Sets who hears that <see cref="RtpTransport.Apply"/> is about to stop the sender, or null for nobody.</summary>
+    /// <param name="listener">The observer.</param>
+    public void SetObserver(IRtpSenderObserver? listener) => Volatile.Write(ref observer, listener);
+
+    internal bool IsOf(RtpTransport owner) => ReferenceEquals(transport, owner);
+
+    /// <summary>Tells the observer, outside the sender's lock, that the sender is sending and the next apply stops it.</summary>
+    internal void NotifySendingStopping()
+    {
+        bool sending;
+        lock (gate)
+        {
+            sending = canSend && negotiated && encodings[0].Active && !removed;
+        }
+
+        if (sending)
+        {
+            Volatile.Read(ref observer)?.SendingStopping();
+        }
+    }
+
+    /// <summary>Gets the SSRC the sender sends and reports with. <see cref="ReplaceSsrc"/> changes it.</summary>
+    public uint Ssrc
+    {
+        get
+        {
+            lock (gate)
+            {
+                return ssrc;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the largest payload <see cref="SendAsync"/> takes: the transport's <see cref="RtpTransportOptions.MaxPacketSize"/> minus the
+    /// 12-byte RTP header, minus the extension block the sender's negotiated extensions can need, minus the SRTP expansion
+    /// (authentication tag and MKI) of the transport's current keying. The audio pipeline sizes its packet time from it.
+    /// </summary>
+    public int MaxPayloadSize
+    {
+        get
+        {
+            byte[]? mid;
+            lock (gate)
+            {
+                mid = midBytes;
+            }
+
+            return transport.MaxPayloadSize(mid?.Length ?? 0);
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the negotiated header extensions let the sender write the audio level
+    /// (the extension of RFC 6464): an audio pipeline measures the level of the audio it sends only then.
+    /// </summary>
+    public bool SendsAudioLevel => transport.ExtensionMap.AudioLevelSendId != 0;
+
+    /// <summary>Gets the sender's statistics.</summary>
+    public RtpSenderStatistics Statistics
+    {
+        get
+        {
+            lock (gate)
+            {
+                return new RtpSenderStatistics
+                {
+                    Ssrc = ssrc,
+                    PacketCount = packetCount,
+                    OctetCount = octetCount,
+                    LastRtpTimestamp = lastRtpTimestamp,
+                    PacketsSuppressed = suppressed,
+                    RetransmittedPackets = retransmitted,
+                    RetransmissionsSkipped = skipped,
+                    NacksReceived = nacks,
+                    PictureLossIndicationsReceived = plis,
+                    FullIntraRequestsReceived = firs,
+                    RembReceived = rembs,
+                    RoundTripTime = roundTrip,
+                    RemoteReport = remoteReport
+                };
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the current parameters (W3C WebRTC <c>getParameters</c>). The transaction identifier in them is the only one
+    /// <see cref="SetParameters"/> accepts, once.
+    /// </summary>
+    public RtpSendParameters GetParameters()
+    {
+        RtpHeaderExtensionMap map = transport.ExtensionMap;
+        lock (gate)
+        {
+            var parameters = new RtpSendParameters
+            {
+                TransactionId = (++transactionCounter).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                Encodings = [.. encodings],
+                Codec = codec,
+                HeaderExtensions = map.Entries,
+                Rtcp = new RtpRtcpParameters(transport.CanonicalName, transport.ReducedSizeRtcp)
+            };
+            lastReturned = parameters;
+            return parameters;
+        }
+    }
+
+    /// <summary>
+    /// Changes the encodings within what was negotiated (W3C WebRTC <c>setParameters</c>): <see cref="RtpEncodingParameters.Active"/>
+    /// and <see cref="RtpEncodingParameters.MaxBitrate"/>. It never triggers renegotiation.
+    /// </summary>
+    /// <param name="parameters">The parameters <see cref="GetParameters"/> returned, with the encodings changed.</param>
+    /// <exception cref="InvalidOperationException">The transaction identifier is stale, the number of encodings changed, the encodings were re-ordered or a rid changed, the codec changed, or an encoding's codec is not negotiated.</exception>
+    /// <exception cref="NotSupportedException">The parameters carry more than one encoding (simulcast), or an encoding sets a scalability mode.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A scale is below 1.0 or a frame rate is 0 or less.</exception>
+    public void SetParameters(RtpSendParameters parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(parameters.Encodings);
+        lock (gate)
+        {
+            if (lastReturned is null || !string.Equals(parameters.TransactionId, lastReturned.TransactionId, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The transaction identifier is stale: call GetParameters, change the result, and pass it to SetParameters once.");
+            }
+
+            if (parameters.Codec is { } requested && (codec is null || !requested.Matches(codec)))
+            {
+                throw new InvalidOperationException("The codec cannot be changed: it comes from negotiation.");
+            }
+
+            encodings = RtpEncodingValidation.ValidateForSetParameters(Kind, parameters.Encodings, encodings, codec);
+            lastReturned = null;
+        }
+    }
+
+    /// <summary>
+    /// Sends one payload: writes its RTP header, queues the packet by <see cref="RtpOutgoingPayload.Priority"/>, and returns
+    /// once it is queued. A payload is dropped and counted in <see cref="RtpSenderStatistics.PacketsSuppressed"/> while the
+    /// encoding is inactive or the negotiated direction does not send, without taking a sequence number.
+    /// </summary>
+    /// <param name="payload">The payload; it is copied before this returns.</param>
+    /// <param name="cancellationToken">A token checked before the payload is queued.</param>
+    /// <exception cref="ArgumentException">The payload is larger than <see cref="MaxPayloadSize"/>, names a payload type that is not negotiated, or its priority is not one this sender may queue (retransmissions belong to the transport; video to a video sender).</exception>
+    /// <exception cref="InvalidOperationException">Nothing is negotiated for the sender yet (<see cref="RtpTransport.Apply"/>).</exception>
+    /// <exception cref="ObjectDisposedException">The sender was removed or its transport disposed.</exception>
+    public ValueTask SendAsync(in RtpOutgoingPayload payload, CancellationToken cancellationToken = default)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled(cancellationToken);
+        }
+
+        RtpPacketPriority priority = payload.Priority;
+        if (!Enum.IsDefined(priority) || priority == RtpPacketPriority.Retransmission || (priority == RtpPacketPriority.Video && Kind != RtpMediaKind.Video))
+        {
+            throw new ArgumentException($"A {Kind} sender cannot queue packets of priority {priority}.", nameof(payload));
+        }
+
+        int payloadLength = payload.Payload.Length;
+        int maxPayload = MaxPayloadSize;
+        if (payloadLength > maxPayload)
+        {
+            throw new ArgumentException($"The payload is {payloadLength} bytes; the largest this sender takes is {maxPayload} (MaxPayloadSize).", nameof(payload));
+        }
+
+        PacerItem item;
+        lock (gate)
+        {
+            if (removed)
+            {
+                throw new ObjectDisposedException(nameof(RtpSender));
+            }
+
+            if (!negotiated || codec is null)
+            {
+                throw new InvalidOperationException("Nothing is negotiated for this sender yet; apply the transport's parameters first.");
+            }
+
+            byte payloadType = codec.PayloadType;
+            if (payload.PayloadType is { } requested && requested != payloadType)
+            {
+                bool known = false;
+                foreach (RtpCodecParameters other in auxiliary)
+                {
+                    if (other.PayloadType == requested)
+                    {
+                        known = true;
+                        break;
+                    }
+                }
+
+                if (!known)
+                {
+                    throw new ArgumentException($"Payload type {requested} is not negotiated for this sender.", nameof(payload));
+                }
+
+                payloadType = requested;
+            }
+
+            if (!canSend || !encodings[0].Active)
+            {
+                suppressed++;
+                return ValueTask.CompletedTask;
+            }
+
+            extendedSequence++;
+            ushort sequence = (ushort)extendedSequence;
+            int length = RtpWire.FixedHeaderLength + payloadLength;
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
+            buffer[0] = 0x80;
+            buffer[1] = (byte)(payloadType | (payload.Marker ? 0x80 : 0));
+            BinaryPrimitives.WriteUInt16BigEndian(buffer.AsSpan(2, 2), sequence);
+            BinaryPrimitives.WriteUInt32BigEndian(buffer.AsSpan(4, 4), payload.Timestamp);
+            BinaryPrimitives.WriteUInt32BigEndian(buffer.AsSpan(8, 4), ssrc);
+            payload.Payload.Span.CopyTo(buffer.AsSpan(RtpWire.FixedHeaderLength));
+
+            long now = transport.Timestamp;
+            anySent = true;
+            packetCount++;
+            octetCount += (uint)payloadLength;
+            lastRtpTimestamp = payload.Timestamp;
+            lastSentTicks = now;
+            store?.Store(sequence, extendedSequence, buffer.AsSpan(0, length), payload.Extensions, now);
+
+            item = new PacerItem
+            {
+                Buffer = buffer,
+                Length = length,
+                Ssrc = ssrc,
+                Values = payload.Extensions,
+                Priority = priority,
+                Retransmission = false,
+                Mid = midBytes
+            };
+            transport.Enqueue(item);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Moves the sender to a new SSRC with a new random sequence number, as RFC 9429 section 5.11 requires when the clock
+    /// rate of the codec changes ("a new SSRC MUST be chosen", RFC 7160 section 4.1). The old SSRC is ended with an RTCP BYE,
+    /// and the retransmission store starts over. The signaling that names the SSRC (<c>a=ssrc</c>) is the caller's to update.
+    /// </summary>
+    /// <param name="newSsrc">The new SSRC, or null for a random one. It must differ from the transport's other SSRCs.</param>
+    /// <returns>The new SSRC.</returns>
+    public uint ReplaceSsrc(uint? newSsrc = null)
+    {
+        lock (gate)
+        {
+            if (removed)
+            {
+                throw new ObjectDisposedException(nameof(RtpSender));
+            }
+        }
+
+        return transport.ReplaceSsrc(this, newSsrc);
+    }
+
+    /// <summary>Gets the media identifier bytes the sender's RTCP SDES carries, or null.</summary>
+    internal byte[]? MidBytesForRtcp
+    {
+        get
+        {
+            lock (gate)
+            {
+                return midBytes;
+            }
+        }
+    }
+
+    /// <summary>Gets the sequence number of the last packet written, for tests.</summary>
+    internal ushort LastSequenceNumberForTesting
+    {
+        get
+        {
+            lock (gate)
+            {
+                return (ushort)extendedSequence;
+            }
+        }
+    }
+
+    /// <summary>Sets the next sequence number, for tests that need to cross the rollover.</summary>
+    internal void SetNextSequenceNumberForTesting(ushort next)
+    {
+        lock (gate)
+        {
+            extendedSequence = (ushort)(next - 1);
+        }
+    }
+
+    internal bool CanSendNow
+    {
+        get
+        {
+            lock (gate)
+            {
+                return canSend && negotiated;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the codec the transport negotiated for the sender, or null before <see cref="RtpTransport.Apply"/> named one. Unlike
+    /// <see cref="GetParameters"/> it does not start a parameters transaction, so it can be read at any time.
+    /// </summary>
+    public RtpCodecParameters? NegotiatedCodec
+    {
+        get
+        {
+            lock (gate)
+            {
+                return codec;
+            }
+        }
+    }
+
+    /// <summary>Applies the negotiated state. Returns false when the codec's clock rate changed after media was sent: the SSRC must be replaced first.</summary>
+    internal bool Apply(RtpSenderParameters parameters, RtpRetransmissionOptions retransmission)
+    {
+        RtpCodecParameters? next = parameters.Codec;
+        next?.Validate("parameters.Codec");
+        foreach (RtpCodecParameters other in parameters.AuxiliaryCodecs)
+        {
+            other.Validate("parameters.AuxiliaryCodecs");
+        }
+
+        lock (gate)
+        {
+            if (anySent && codec is not null && next is not null && next.ClockRate != codec.ClockRate)
+            {
+                return false;
+            }
+
+            negotiated = next is not null;
+            codec = next;
+            auxiliary = [.. parameters.AuxiliaryCodecs];
+            canSend = parameters.CanSend && next is not null;
+            midBytes = parameters.Mid is { Length: > 0 } mid ? Encoding.UTF8.GetBytes(mid) : null;
+            bool wantStore = next is { HasNack: true };
+            if (wantStore && store is null)
+            {
+                store = new RtpRetransmissionStore(retransmission, transport.TimestampFrequency);
+            }
+            else if (!wantStore && store is not null)
+            {
+                store.Dispose();
+                store = null;
+            }
+
+            lastReturned = null;
+            return true;
+        }
+    }
+
+    internal void SwitchSsrc(uint newSsrc)
+    {
+        lock (gate)
+        {
+            ssrc = newSsrc;
+            extendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
+            anySent = false;
+            packetCount = 0;
+            octetCount = 0;
+            lastRtpTimestamp = 0;
+            lastSentTicks = 0;
+            roundTrip = null;
+            remoteReport = null;
+            store?.Clear();
+        }
+    }
+
+    internal void MarkRemoved()
+    {
+        lock (gate)
+        {
+            removed = true;
+            canSend = false;
+            store?.Dispose();
+            store = null;
+        }
+    }
+
+    /// <summary>Gets what a sender report needs: the packet and octet counts, and the RTP timestamp that corresponds to <paramref name="now"/>.</summary>
+    /// <param name="nowTicks">The time, in <see cref="TimeProvider"/> timestamp ticks.</param>
+    /// <param name="now">The wall-clock time of the report.</param>
+    /// <param name="sentSinceTicks">The time after which a packet counts as recent sending (RFC 3550 section 6.3.8).</param>
+    /// <param name="info">The report's sender information.</param>
+    /// <returns>False when the sender has sent nothing recently, so it reports as a receiver.</returns>
+    internal bool TryGetSenderReport(long nowTicks, DateTimeOffset now, long sentSinceTicks, out SenderReportInfo info)
+    {
+        info = default;
+        IRtpSenderClock? timeline = Volatile.Read(ref clock);
+        long lastSent;
+        uint lastRtp;
+        uint packets;
+        uint octets;
+        int clockRate;
+        lock (gate)
+        {
+            if (!anySent || codec is null || lastSentTicks < sentSinceTicks)
+            {
+                return false;
+            }
+
+            lastSent = lastSentTicks;
+            lastRtp = lastRtpTimestamp;
+            packets = packetCount;
+            octets = octetCount;
+            clockRate = codec.ClockRate;
+        }
+
+        // The clock is the audio timeline's, which takes its own lock while it sends through this sender: it is asked outside
+        // the sender's lock so the two never wait for each other.
+        uint rtp;
+        if (timeline is null || !timeline.TryGetRtpTimestamp(now, out rtp))
+        {
+            // RFC 3550 section 6.4.1: the RTP timestamp corresponds to the NTP time of the report; extrapolate from the last packet.
+            double elapsed = transport.ElapsedSeconds(lastSent, nowTicks);
+            rtp = unchecked(lastRtp + (uint)(long)(elapsed * clockRate));
+        }
+
+        info = new SenderReportInfo(ssrc, rtp, packets, octets);
+        return true;
+    }
+
+    internal bool HasSentSince(long sinceTicks)
+    {
+        lock (gate)
+        {
+            return anySent && lastSentTicks >= sinceTicks;
+        }
+    }
+
+    internal bool AnySent
+    {
+        get
+        {
+            lock (gate)
+            {
+                return anySent;
+            }
+        }
+    }
+
+    internal void OnNack(in RtcpNackPacket nack, long now)
+    {
+        lock (gate)
+        {
+            nacks++;
+            if (removed || store is null || !canSend)
+            {
+                return;
+            }
+
+            repairs.Now = now;
+            _ = RtpRepairRequestReader.TryWriteRequests(nack, repairs);
+        }
+    }
+
+    internal void OnPictureLossIndication()
+    {
+        lock (gate)
+        {
+            plis++;
+        }
+    }
+
+    internal void OnFullIntraRequest()
+    {
+        lock (gate)
+        {
+            firs++;
+        }
+    }
+
+    internal void OnRemb()
+    {
+        lock (gate)
+        {
+            rembs++;
+        }
+    }
+
+    internal void OnReportBlock(in RtcpReceptionReportBlock block, TimeSpan? rtt)
+    {
+        lock (gate)
+        {
+            remoteReport = block;
+            if (rtt is { } value)
+            {
+                roundTrip = value;
+            }
+        }
+    }
+
+    /// <summary>Queues one requested packet for resending, if it is kept and not resent within the last 100 ms. Under the sender's lock.</summary>
+    private void QueueResend(ushort sequenceNumber, long now)
+    {
+        if (store is null)
+        {
+            return;
+        }
+
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(transport.MaxPacketSize);
+        RetransmissionLookup lookup = store.TryTakeForResend(sequenceNumber, now, buffer, extendedSequence, out int length, out RtpExtensionValues values);
+        if (lookup != RetransmissionLookup.Found)
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+            skipped++;
+            return;
+        }
+
+        retransmitted++;
+        transport.Enqueue(new PacerItem
+        {
+            Buffer = buffer,
+            Length = length,
+            Ssrc = ssrc,
+            Values = values,
+            Priority = RtpPacketPriority.Retransmission,
+            Retransmission = true,
+            Mid = midBytes
+        });
+    }
+
+    internal readonly record struct SenderReportInfo(uint Ssrc, uint RtpTimestamp, uint PacketCount, uint OctetCount);
+
+    private sealed class RepairSink(RtpSender sender) : IRtpRepairRequestSink
+    {
+        public long Now { get; set; }
+
+        public bool TryWrite(in RtpRepairRequest request)
+        {
+            sender.QueueResend(request.SequenceNumber, Now);
+            return true;
+        }
+    }
+}

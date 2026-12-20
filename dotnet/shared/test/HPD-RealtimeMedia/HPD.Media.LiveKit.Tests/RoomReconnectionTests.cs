@@ -45,10 +45,10 @@ public sealed partial class RoomReconnectionTests
     [Fact]
     public async Task SignalLoss_Resumes_ReconnectResponseFirst_SyncState_IceRestart_AndDeferredRequestsRunAfter()
     {
-        (RoomHarness harness, LiveKitLocalAudioTrack track, SessionDescription lastOffer) = await JoinWithTrackAsync();
+        (RoomHarness harness, LiveKitLocalTrack track, SessionDescription lastOffer) = await JoinWithTrackAsync();
         await using RoomHarness owned = harness;
         WebRtcTransceiver transceiver = track.Transceiver;
-        LiveKitRemoteAudioTrack remote = Assert.Single(harness.Room.RemoteAudioTracks);
+        LiveKitRemoteTrack remote = Assert.Single(harness.Room.RemoteTracks);
 
         harness.Session.Abort();
         FakeSignalSession resumed = await harness.NextSessionAsync();
@@ -58,7 +58,7 @@ public sealed partial class RoomReconnectionTests
         Assert.Equal("Bearer test.token.value", resumed.Request.Header("authorization"));
 
         // A request made while the session is being recovered waits for it.
-        Task<LiveKitLocalAudioTrack> deferred = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "c2" });
+        Task<LiveKitLocalTrack> deferred = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "c2" });
         Assert.Equal(LiveKitRoomConnectionState.Reconnecting, harness.Room.State);
 
         // Anything before the reconnect response belongs to the old connection and is dropped.
@@ -104,9 +104,9 @@ public sealed partial class RoomReconnectionTests
 
         // The subscribed track stays as it was: sequence numbers and timestamps that start over after the resume are the
         // receiver's to resynchronize (RFC 3550 appendix A.1), not a new subscription.
-        Assert.Same(remote, Assert.Single(harness.Room.RemoteAudioTracks));
-        Assert.DoesNotContain(harness.Seen, e => e is LiveKitRemoteAudioTrackUnsubscribedEvent);
-        Assert.Single(harness.Seen, e => e is LiveKitRemoteAudioTrackSubscribedEvent);
+        Assert.Same(remote, Assert.Single(harness.Room.RemoteTracks));
+        Assert.DoesNotContain(harness.Seen, e => e is LiveKitRemoteTrackUnsubscribedEvent);
+        Assert.Single(harness.Seen, e => e is LiveKitRemoteTrackSubscribedEvent);
         Assert.Equal(WebRtcPeerConnectionState.Connected, harness.Room.MediaState);
 
         // The deferred publish runs once the session is back.
@@ -189,7 +189,7 @@ public sealed partial class RoomReconnectionTests
     [Fact]
     public async Task StateMismatch_Rejoins_RepublishingWithTheSameCid_RebuildingPermissionsAndSubscriptions_MatchingParticipantsByIdentity()
     {
-        (RoomHarness harness, LiveKitLocalAudioTrack track, _) = await JoinWithTrackAsync(
+        (RoomHarness harness, LiveKitLocalTrack track, _) = await JoinWithTrackAsync(
             others: [FakeRoom.Participant("PA_c", "carol")],
             permissions: new LiveKitSubscriptionPermissions(false, [new LiveKitTrackPermission("bob", AllTracks: false, ["c1"])]));
         await using RoomHarness owned = harness;
@@ -242,7 +242,7 @@ public sealed partial class RoomReconnectionTests
         Assert.Equal(LiveKitReconnectKind.Rejoin, (await harness.NextEventAsync<LiveKitReconnectingEvent>()).Kind);
         await harness.NextEventAsync<LiveKitMediaStateChangedEvent>(e => e.State == WebRtcPeerConnectionState.Closed);
         await harness.NextEventAsync<LiveKitLocalParticipantUpdatedEvent>(e => e.Participant.Sid == "PA_local2");
-        LiveKitRemoteAudioTrackUnsubscribedEvent unsubscribed = await harness.NextEventAsync<LiveKitRemoteAudioTrackUnsubscribedEvent>(e => e.Reason == LiveKitTrackEndReason.Rejoined);
+        LiveKitRemoteTrackUnsubscribedEvent unsubscribed = await harness.NextEventAsync<LiveKitRemoteTrackUnsubscribedEvent>(e => e.Reason == LiveKitTrackEndReason.Rejoined);
         Assert.Equal("TR_b", unsubscribed.Track.TrackSid);
         await harness.NextEventAsync<LiveKitParticipantJoinedEvent>(e => e.Participant.Identity == "dave");
         LiveKitParticipantLeftEvent carol = await harness.NextEventAsync<LiveKitParticipantLeftEvent>();
@@ -265,7 +265,7 @@ public sealed partial class RoomReconnectionTests
         // bob's track is subscribed again on the new peer connection once the server sends it on a receive m-line.
         await rejoin.SendAsync(new SignalResponse { MediaSectionsRequirement = new MediaSectionsRequirement { NumAudios = 1 } });
         await harness.AnswerAsync(await harness.NextOfferAsync(), new Dictionary<string, string> { ["1"] = "TR_b" });
-        Assert.Equal("TR_b", (await harness.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>()).Track.TrackSid);
+        Assert.Equal("TR_b", (await harness.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>()).Track.TrackSid);
     }
 
     [Fact]
@@ -322,7 +322,7 @@ public sealed partial class RoomReconnectionTests
     {
         await using RoomHarness harness = await RoomHarness.StartAsync();
         await harness.AnswerAsync(await harness.NextOfferAsync());
-        Task<LiveKitLocalAudioTrack> publishing = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "c" });
+        Task<LiveKitLocalTrack> publishing = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "c" });
         await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack);
         harness.Server.RejectUpgrade = _ => new FakeHttpReply(401, "token expired");
         harness.Server.Validate = _ => new FakeHttpReply(401, "token expired");
@@ -473,7 +473,7 @@ public sealed partial class RoomReconnectionTests
     /// Joins with bob (track <c>TR_b</c>, subscribed and mapped to m-line 0) and publishes track <c>c1</c> (<c>TR_c1</c>);
     /// returns once media is connected, with the last offer sent.
     /// </summary>
-    private static async Task<(RoomHarness Harness, LiveKitLocalAudioTrack Track, SessionDescription LastOffer)> JoinWithTrackAsync(
+    private static async Task<(RoomHarness Harness, LiveKitLocalTrack Track, SessionDescription LastOffer)> JoinWithTrackAsync(
         Func<LiveKitRoomOptions, LiveKitRoomOptions>? configure = null,
         ParticipantInfo[]? others = null,
         LiveKitSubscriptionPermissions? permissions = null)
@@ -489,12 +489,12 @@ public sealed partial class RoomReconnectionTests
             await harness.Room.SetSubscriptionPermissionsAsync(permissions);
         }
 
-        Task<LiveKitLocalAudioTrack> publishing = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "c1", Name = "hpd:bob" });
+        Task<LiveKitLocalTrack> publishing = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "c1", Name = "hpd:bob" });
         await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack);
         SessionDescription offer = await harness.NextOfferAsync();
         await harness.AnswerAsync(offer, new Dictionary<string, string> { ["0"] = "TR_b" });
         await harness.Session.SendAsync(new SignalResponse { TrackPublished = new TrackPublishedResponse { Cid = "c1", Track = new TrackInfo { Sid = "TR_c1", Type = TrackType.Audio } } });
-        LiveKitLocalAudioTrack track = await publishing.WaitAsync(RoomHarness.Timeout);
+        LiveKitLocalTrack track = await publishing.WaitAsync(RoomHarness.Timeout);
         await Task.WhenAll(harness.Room.WaitForMediaConnectedAsync(), harness.Sfu.WaitForConnectedAsync()).WaitAsync(RoomHarness.Timeout);
         return (harness, track, offer);
     }

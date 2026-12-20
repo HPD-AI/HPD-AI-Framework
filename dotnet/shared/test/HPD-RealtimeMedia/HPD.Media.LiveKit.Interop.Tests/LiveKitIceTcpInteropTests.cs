@@ -48,17 +48,17 @@ public sealed class LiveKitIceTcpInteropTests(LiveKitTcpServerFixture server, IT
 
         Assert.True(outcomes.Count("selected") >= 2, $"{outcomes.Count("selected")} TCP pairs selected.");
 
-        LiveKitLocalAudioTrack aliceTrack = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
-        LiveKitLocalAudioTrack bobTrack = await bob.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "bob-mic", Name = "bob" });
-        LiveKitRemoteAudioTrack bobAtAlice = (await alice.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.TrackSid == bobTrack.Sid)).Track;
-        LiveKitRemoteAudioTrack aliceAtBob = (await bob.NextEventAsync<LiveKitRemoteAudioTrackSubscribedEvent>(e => e.Track.TrackSid == aliceTrack.Sid)).Track;
+        LiveKitLocalTrack aliceTrack = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
+        LiveKitLocalTrack bobTrack = await bob.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "bob-mic", Name = "bob" });
+        LiveKitRemoteTrack bobAtAlice = (await alice.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.TrackSid == bobTrack.Sid)).Track;
+        LiveKitRemoteTrack aliceAtBob = (await bob.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.TrackSid == aliceTrack.Sid)).Track;
 
         var heardByAlice = new PcmCapture();
         var heardByBob = new PcmCapture();
-        await using RtpAudioSession aliceSends = await InteropAudio.StartSessionAsync(aliceTrack.Transceiver, null);
-        await using RtpAudioSession bobSends = await InteropAudio.StartSessionAsync(bobTrack.Transceiver, null);
-        await using RtpAudioSession aliceHears = await InteropAudio.StartSessionAsync(bobAtAlice.Transceiver, heardByAlice);
-        await using RtpAudioSession bobHears = await InteropAudio.StartSessionAsync(aliceAtBob.Transceiver, heardByBob);
+        await using AudioPipeline aliceSends = InteropAudio.StartPipeline(aliceTrack.Transceiver, null);
+        await using AudioPipeline bobSends = InteropAudio.StartPipeline(bobTrack.Transceiver, null);
+        await using AudioPipeline aliceHears = InteropAudio.StartPipeline(bobAtAlice.Transceiver, heardByAlice);
+        await using AudioPipeline bobHears = InteropAudio.StartPipeline(aliceAtBob.Transceiver, heardByBob);
 
         await Task.WhenAll(
             InteropAudio.StreamToneAsync(aliceSends.OutboundAudio!, 600, ToneFrames),

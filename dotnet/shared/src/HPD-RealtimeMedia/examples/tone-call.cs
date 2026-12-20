@@ -16,20 +16,20 @@
 // Docs: /guides/play-audio, /getting-started/work-with-audio, /concepts/audio-frames
 
 using System.Buffers.Binary;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5202");
 
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
     Console.WriteLine("Call connected");
 
-    // PlayAsync paces the tone in real time and converts it to the call's format. A tone with no
+    // Audio.PlayAsync paces the tone in real time and converts it to the call's format. A tone with no
     // duration plays until the call ends.
     await using IAudioSource tone = AudioSources.Tone(440, new AudioFormat { SampleRate = 48000, ChannelCount = 1, SampleFormat = AudioSampleFormat.Pcm16 });
-    Task<AudioPlaybackResult> playing = call.PlayAsync(tone, ct);
+    Task<AudioPlaybackResult> playing = call.Audio.PlayAsync(tone, ct);
     await MeasureLevelAsync(call);
     Console.WriteLine($"Call ended: {call.End} {call.Failure}; the tone played {(await playing).Played.TotalSeconds:F1} s");
 })
@@ -37,16 +37,16 @@ builder.Services.AddAudioCalls(async (call, ct) =>
 var app = builder.Build();
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapAudioCalls();
+app.MapCalls();
 app.Run();
 
 // Prints the level of the caller's audio once a second until the call ends.
-static async Task MeasureLevelAsync(AudioCall call)
+static async Task MeasureLevelAsync(Call call)
 {
     double sumOfSquares = 0;
     long count = 0;
     int samplesThisSecond = 0;
-    await foreach (AudioFrame frame in call.ReadAudioAsync())
+    await foreach (AudioFrame frame in call.Audio.ReadAsync())
     {
         ReadOnlySpan<byte> data = frame.Data.Span;
         for (int offset = 0; offset < data.Length; offset += 2)

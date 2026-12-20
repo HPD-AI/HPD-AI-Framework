@@ -5,9 +5,10 @@ using HPD.Agent.AspNetCore;
 using HPD.Agent.Channels;
 using HPD.Agent.Hosting.Lifecycle;
 using HPD.Agent.Voice.AspNetCore;
-using HPD.Audio.Calls;
-using HPD.Audio.WebRTC;
+using HPD.Calls;
+using HPD.Calls.WebRTC;
 using HPD.Audio.Rtp;
+using HPD.Calls.Rtp;
 using HPD.RealtimeMedia;
 using HPD.RealtimeMedia.AspNetCore;
 using Microsoft.AspNetCore.Builder;
@@ -211,7 +212,7 @@ public sealed class ThreadCallTests
         var created = (await runtime.CreateSessionAsync()).Key;
         var session = created.SessionId;
         using var http = Client(app);
-        await using var browser = await WebRtcAudioCall.OfferAsync(BrowserOptions);
+        await using var browser = await WebRtcCall.OfferAsync(BrowserOptions);
 
         using var post = new HttpRequestMessage(HttpMethod.Post, $"/sessions/{session}/threads/{created.ThreadId}/voice?agentId={Other}")
         {
@@ -255,7 +256,7 @@ public sealed class ThreadCallTests
         var created = (await runtime.CreateSessionAsync()).Key;
         var session = created.SessionId;
         using var http = Client(app);
-        await using var browser = await WebRtcAudioCall.OfferAsync(BrowserOptions);
+        await using var browser = await WebRtcCall.OfferAsync(BrowserOptions);
         var offer = new { sdp = browser.LocalDescription, type = "offer" };
 
         await AssertProblemAsync(await http.PostAsJsonAsync("/sessions/nope/threads/main/voice", offer), 404, "not_found");
@@ -265,7 +266,7 @@ public sealed class ThreadCallTests
         await AssertProblemAsync(
             await http.PostAsync($"/sessions/{session}/threads/{created.ThreadId}/voice", new StringContent("{", System.Text.Encoding.UTF8, "application/json")),
             400, "invalid_request");
-        Assert.Equal(0, app.Services.GetRequiredService<AudioCallHost>().ActiveCalls);
+        Assert.Equal(0, app.Services.GetRequiredService<CallHost>().ActiveCalls);
 
         // A live call holds the thread: a second offer is refused before it is answered.
         var live = new FakeCall(Caller);
@@ -286,12 +287,12 @@ public sealed class ThreadCallTests
             .BuildAsync();
         var created = (await runtime.CreateSessionAsync()).Key;
         var session = created.SessionId;
-        await using var browser = await WebRtcAudioCall.OfferAsync(BrowserOptions);
+        await using var browser = await WebRtcCall.OfferAsync(BrowserOptions);
         var offer = new WebRtcOfferRequest { Sdp = browser.LocalDescription };
 
-        var refused = await Assert.ThrowsAsync<AudioCallException>(() =>
+        var refused = await Assert.ThrowsAsync<CallException>(() =>
             runtime.AnswerWebRtcOfferAsync(offer, null, new ThreadKey(session, "missing")));
-        Assert.Equal(AudioCallFailure.NotFound, refused.Reason);
+        Assert.Equal(CallFailure.NotFound, refused.Reason);
 
         var answer = await runtime.AnswerWebRtcOfferAsync(offer, null, created);
         await browser.AcceptAnswerAsync(answer.Sdp);
@@ -301,7 +302,7 @@ public sealed class ThreadCallTests
         await WaitUntilAsync(() => runtime.Channels.Open.Count == 0, "the call's channel closes");
     }
 
-    private static WebRtcAudioCallOptions BrowserOptions => RealtimeMediaDefaults.WebRtc with
+    private static WebRtcCallOptions BrowserOptions => RealtimeMediaDefaults.WebRtc with
     {
         BindAddress = IPAddress.Loopback,
         Codecs = [RtpAudioCodec.Pcmu()]
@@ -344,7 +345,7 @@ public sealed class ThreadCallTests
         builder.Services.AddVoiceCalls().AddWebRtc(webrtc => webrtc with
         {
             Calls = BrowserOptions,
-            IdentifyCaller = context => new AudioCallParty { UserId = context.Request.Headers["X-User"].ToString() }
+            IdentifyCaller = context => new CallParty { UserId = context.Request.Headers["X-User"].ToString() }
         });
         var app = builder.Build();
         app.MapVoiceCalls();

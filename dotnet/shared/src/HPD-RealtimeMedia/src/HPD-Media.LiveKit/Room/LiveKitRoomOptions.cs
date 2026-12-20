@@ -179,12 +179,12 @@ public sealed record LiveKitRoomOptions
     /// Verified 2026-12-04 against libwebrtc's dcsctp, <c>net/dcsctp/public/dcsctp_options.h</c> on main
     /// (https://webrtc.googlesource.com/src/+/refs/heads/main/net/dcsctp/public/dcsctp_options.h):
     /// <c>rto_initial = DurationMs(500)</c>, <c>rto_min = DurationMs(400)</c>, <c>rto_max = DurationMs(60'000)</c>.
-    /// The server's side, pion/sctp v1.12.0 (the version livekit-server v1.13.11 pins in go.mod), keeps RFC 9260's values
-    /// (https://github.com/pion/sctp/blob/v1.12.0/rtx_timer.go): <c>rtoInitial = 1.0 * 1000</c>, <c>rtoMin = 1.0 * 1000</c>,
+    /// The server's side, pion/sctp v1.12.1 (the version livekit-server v1.14.1 pins in go.mod), keeps RFC 9260's values
+    /// (https://github.com/pion/sctp/blob/v1.12.1/rtx_timer.go): <c>rtoInitial = 1.0 * 1000</c>, <c>rtoMin = 1.0 * 1000</c>,
     /// <c>defaultRTOMax = 60.0 * 1000</c> ms. Each side's timer governs only its own retransmissions, so this side takes
     /// the browsers' values: it is a WebRTC client like them, and the lower minimum shortens recovery after a loss on a
     /// low-latency path, while staying above the 200 ms delayed acknowledgement of both stacks (dcsctp
-    /// <c>delayed_ack_max_timeout = DurationMs(200)</c>; pion/sctp v1.12.0 <c>ack_timer.go</c>
+    /// <c>delayed_ack_max_timeout = DurationMs(200)</c>; pion/sctp v1.12.1 <c>ack_timer.go</c>
     /// <c>ackInterval = 200 * time.Millisecond</c>).
     /// </remarks>
     internal static SctpAssociationOptions DefaultSctp { get; } = new()

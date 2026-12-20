@@ -1,10 +1,10 @@
 #nullable enable
 
 using System.Net.WebSockets;
-using HPD.Audio.Calls;
-using HPD.Audio.Carriers.Tests;
-using HPD.Audio.Carriers.Twilio;
-using HPD.Audio.Carriers.Twilio.Tests;
+using HPD.Calls;
+using HPD.Calls.Carriers.Tests;
+using HPD.Calls.Carriers.Twilio;
+using HPD.Calls.Carriers.Twilio.Tests;
 using HPD.Audio.Primitives;
 using HPD.RealtimeMedia.AspNetCore;
 using Microsoft.AspNetCore.Builder;
@@ -33,22 +33,22 @@ public sealed class DesignSampleTests
     {
         var api = new FakeTwilioApi();
         string[] args = [];
-        AudioCall? answered = null;
+        Call? answered = null;
 
         // ---- Design section 3.1 ----
         var builder = WebApplication.CreateBuilder(args);
-        builder.Services.AddAudioCalls(async (AudioCall call, CancellationToken ct) =>
+        builder.Services.AddCalls(async (Call call, CancellationToken ct) =>
         {
             // The call is connected here. Say who called, echo them, hang up on #.
             Console.WriteLine($"Call from {call.From?.Number} to {call.To?.Number}");
             answered = call;
             _ = Task.Run(async () =>
             {
-                await foreach (DtmfEvent key in call.ReadDtmfAsync(ct))
+                await foreach (DtmfEvent key in call.Dtmf.ReadAsync(ct))
                     if (key.Digit == DtmfDigit.Pound) await call.HangUpAsync();
             }, ct);
-            await foreach (AudioFrame frame in call.ReadAudioAsync(ct))
-                call.OutboundAudio.TryWrite(frame);
+            await foreach (AudioFrame frame in call.Audio.ReadAsync(ct))
+                call.Audio.Outbound.TryWrite(frame);
         })
         .AddTwilio(builder.Configuration.GetSection("Twilio"), options => TwilioTestValues.Options(api, options));
 
@@ -63,12 +63,12 @@ public sealed class DesignSampleTests
 
         var app = builder.Build();
         app.UseWebSockets();
-        app.MapAudioCalls(); // POST /phone/twilio, its media socket, /phone/twilio/status
+        app.MapCalls(); // POST /phone/twilio, its media socket, /phone/twilio/status
         await app.StartAsync();
         // ---- end of the sample ----
 
         HttpClient client = app.GetTestClient();
-        await using FakeTwilio twilio = await AudioCallsIntegrationTests.ConnectTwilioAsync(app, client, "https://example.ngrok.app/phone/twilio");
+        await using FakeTwilio twilio = await CallsIntegrationTests.ConnectTwilioAsync(app, client, "https://example.ngrok.app/phone/twilio");
         await TestAudio.WaitUntilAsync(() => answered is not null, Timeout, "The handler did not run.");
         Assert.Equal("+14158675309", answered!.From!.Number);
         Assert.Equal("+18005551212", answered.To!.Number);
@@ -83,7 +83,7 @@ public sealed class DesignSampleTests
 
         twilio.SendDtmf('#');
         await answered.WaitForEndAsync().WaitAsync(Timeout);
-        Assert.Equal(AudioCallEnd.HungUp, answered.End);
+        Assert.Equal(CallEnd.HungUp, answered.End);
         await TestAudio.WaitUntilAsync(() => api.Count >= 1, Timeout, "No REST hang-up reached Twilio.");
         Assert.EndsWith($"/Calls/{TwilioTestValues.CallSid}.json", api.Requests[0].Url, StringComparison.Ordinal);
         await twilio.Closed.WaitAsync(Timeout);

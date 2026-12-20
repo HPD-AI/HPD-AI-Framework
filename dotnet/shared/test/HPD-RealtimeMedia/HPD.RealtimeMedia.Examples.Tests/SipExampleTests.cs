@@ -2,9 +2,9 @@
 
 using System.Buffers.Binary;
 using System.Net;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
-using HPD.Audio.Sip;
+using HPD.Calls.Sip;
 using HPD.Media.Sip;
 
 namespace HPD.RealtimeMedia.Examples.Tests;
@@ -74,7 +74,7 @@ public sealed class SipExampleTests
                 });
             await agent.WaitForLineAsync("Application started", StartTimeout);
 
-            await using var host = new AudioCallHost((call, _) => call.WaitForEndAsync(CancellationToken.None));
+            await using var host = new CallHost((call, _) => call.WaitForEndAsync(CancellationToken.None));
             await using var endpoint = new SipEndpoint(host, new SipEndpointOptions
             {
                 Listeners = SipListenerOptions.Many(new IPEndPoint(IPAddress.Loopback, callerPort), SipTransportProtocol.Udp),
@@ -82,7 +82,7 @@ public sealed class SipExampleTests
             });
             await endpoint.StartAsync();
 
-            SipAudioCall call = await endpoint.PlaceCallAsync(new SipDialRequest { To = $"sip:agent@127.0.0.1:{agentPort}" });
+            SipCall call = await endpoint.PlaceCallAsync(new SipDialRequest { To = $"sip:agent@127.0.0.1:{agentPort}" });
             await call.WaitForConnectedAsync().WaitAsync(CallTimeout);
             var received = new List<short>();
             Task receiving = ReceiveAsync(call, received);
@@ -95,7 +95,7 @@ public sealed class SipExampleTests
             var format = new AudioFormat { SampleRate = 8000, ChannelCount = 1, SampleFormat = AudioSampleFormat.Pcm16 };
             await using (IAudioSource probe = AudioSources.Tone(1000, format, TimeSpan.FromSeconds(2)))
             {
-                AudioPlaybackResult played = await call.PlayAsync(probe).WaitAsync(CallTimeout);
+                AudioPlaybackResult played = await call.Audio.PlayAsync(probe).WaitAsync(CallTimeout);
                 Assert.Equal(AudioPlaybackOutcome.Completed, played.Outcome);
             }
 
@@ -104,7 +104,7 @@ public sealed class SipExampleTests
             await call.HangUpAsync();
             await receiving.WaitAsync(CallTimeout);
 
-            int sampleRate = call.InboundAudio.Format.SampleRate;
+            int sampleRate = call.Audio.Inbound.Format.SampleRate;
             Assert.True(
                 Blocks(greetingAudio, sampleRate).Any(block => Dominates(block, sampleRate, 440, 1000)),
                 $"No 440 Hz greeting in the first {greetingAudio.Length} samples.");
@@ -123,9 +123,9 @@ public sealed class SipExampleTests
         }
     }
 
-    private static async Task ReceiveAsync(AudioCall call, List<short> received)
+    private static async Task ReceiveAsync(Call call, List<short> received)
     {
-        await foreach (AudioFrame frame in call.ReadAudioAsync())
+        await foreach (AudioFrame frame in call.Audio.ReadAsync())
         {
             ReadOnlySpan<byte> data = frame.Data.Span;
             int stride = frame.Format.ChannelCount * 2;

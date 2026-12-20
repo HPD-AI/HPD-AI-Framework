@@ -2,8 +2,8 @@
 
 A native LiveKit room client for HPD realtime media. It joins a LiveKit room over the bundled WebRTC peer connection of
 `HPD-Media.WebRTC` (no LiveKit SDK, no native WebRTC library), publishes audio tracks, subscribes to the audio of selected
-participants, and reports what happens in the room. It carries no audio types: RTP sessions run on the streams it hands
-out, and codecs come from the layer above.
+participants, and reports what happens in the room. It carries no audio types: audio pipelines run on the senders and
+receivers it hands out, and codecs come from the layer above (the peer connection's capabilities).
 
 - **Signal connection:** `/rtc/v1` (single peer connection), protocol 18, SDK `DOTNET`, binary protobuf only. The join
   request travels base64url-encoded in the query (gzip above 4 KiB), the token in `Authorization: Bearer`. A refused
@@ -14,7 +14,7 @@ out, and codecs come from the layer above.
   and re-offers, coalescing requests while an offer is outstanding. Each answer's `mid_to_track_id` says which track
   arrives on which m-line.
 - **Tokens:** `LiveKitAccessToken` mints HS256 access tokens (Native AOT safe, source-generated JSON).
-- **Codec:** the LiveKit protobuf messages (livekit/protocol `36e1b27375d9`) are generated, reflection-free, and checked
+- **Codec:** the LiveKit protobuf messages (livekit/protocol `74479d5d92ba`) are generated, reflection-free, and checked
   against golden vectors written by LiveKit's own JavaScript codec. Unknown fields are skipped and counted.
 
 ## Install
@@ -52,7 +52,7 @@ await foreach (LiveKitRoomEvent next in room.ReadEventsAsync())
     {
         case LiveKitParticipantJoinedEvent joined:              // also for participants present at join (AlreadyPresent)
             break;
-        case LiveKitRemoteAudioTrackSubscribedEvent subscribed:  // subscribed.Track.Stream carries the participant's RTP
+        case LiveKitRemoteTrackSubscribedEvent subscribed:  // subscribed.Track.Receiver carries the participant's RTP
             break;
         case LiveKitParticipantLeftEvent left:                   // left.Reason: why they left
             break;
@@ -60,20 +60,25 @@ await foreach (LiveKitRoomEvent next in room.ReadEventsAsync())
 }
 ```
 
-`room.Participants`, `room.RemoteAudioTracks`, `room.PublishedTracks`, `room.Room` and `room.State` are snapshots that
+`room.Participants`, `room.RemoteTracks`, `room.PublishedTracks`, `room.Room` and `room.State` are snapshots that
 stay current as messages are processed. When the event queue is full (`EventCapacity`), further events are dropped and
 counted in `DroppedEvents`; the snapshots stay current.
+
+Remote tracks are `LiveKitRemoteTrack` and published ones `LiveKitLocalTrack`, each with a `Kind`. The room subscribes to audio
+tracks only. A video track the room reports appears in `LiveKitParticipantInfo.Tracks` with its `Width`, `Height`, `Layers` and
+`Codecs`, but it is not subscribed, and the video receive sections the server asks for are ignored and logged ("video
+subscription is not enabled").
 
 ## Publish Audio
 
 ```csharp
-LiveKitLocalAudioTrack track = await room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions
+LiveKitLocalTrack track = await room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions
 {
     Cid = "call-42",          // the a=msid track id; stable across reconnects
     Name = "hpd:bob",
     Dtx = true
 });
-// An RTP session sends Opus on track.Stream (track.Transceiver.Negotiation says what was agreed).
+// An audio pipeline sends Opus through track.Sender (track.Transceiver.Negotiation says what was agreed).
 ```
 
 The track is announced with `AddTrackRequest` (RED off, encryption none, `TF_NO_DTX`/`TF_STEREO` as the options say) and a
@@ -143,10 +148,10 @@ An audio layer builds calls on this package without touching the protocol:
 | --- | --- |
 | A participant appears, changes, rejoins or leaves | `LiveKitParticipantJoinedEvent`, `…UpdatedEvent`, `…RejoinedEvent`, `…LeftEvent` (`Reason` maps to how a call ends) |
 | Which participants become calls | `SubscribeAudio`, `SetAudioSelectionAsync`, `RefreshSubscriptionsAsync` |
-| A participant's audio | `LiveKitRemoteAudioTrackSubscribedEvent.Track.Stream` (and `…UnsubscribedEvent` with its reason) |
-| Audio out, one track per call | `PublishAudioTrackAsync` → `LiveKitLocalAudioTrack.Stream`; `UnpublishTrackAsync`; `SetTrackMutedAsync` |
+| A participant's audio | `LiveKitRemoteTrackSubscribedEvent.Track.Receiver` (and `…UnsubscribedEvent` with its reason) |
+| Audio out, one track per call | `PublishAudioTrackAsync` → `LiveKitLocalTrack.Sender`; `UnpublishTrackAsync`; `SetTrackMutedAsync` |
 | Private tracks | `SetSubscriptionPermissionsAsync` with cids |
-| The session recovering | `LiveKitConnectionStateChangedEvent` (`Reconnecting`, `Connected`), `LiveKitLocalTrackRepublishedEvent` (a new `Stream` after a rejoin) |
+| The session recovering | `LiveKitConnectionStateChangedEvent` (`Reconnecting`, `Connected`), `LiveKitLocalTrackRepublishedEvent` (a new `Sender` after a rejoin) |
 | The membership ending | `Completion`, `Disconnect`, the last `LiveKitConnectionStateChangedEvent` |
 | This side's attributes | `UpdateLocalParticipantAsync` |
 | Media health | `MediaState`, `LiveKitMediaStateChangedEvent`, `WaitForMediaConnectedAsync`, `SignalRoundTripTime` |

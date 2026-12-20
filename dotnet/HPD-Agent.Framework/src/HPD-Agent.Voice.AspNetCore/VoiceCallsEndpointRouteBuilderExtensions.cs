@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
-using HPD.Audio.Calls;
-using HPD.Audio.WebRTC;
+using HPD.Calls;
+using HPD.Calls.WebRTC;
 using HPD.RealtimeMedia.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -26,12 +26,12 @@ public static class VoiceCallsEndpointRouteBuilderExtensions
     /// <c>POST /sessions/{sessionId}/threads/{threadId}/voice</c> takes the browser's WebRTC offer, the body
     /// <c>POST {webRtcPattern}</c> takes, and an optional <c>agentId</c> query parameter. The session, thread and agent
     /// are checked as for <c>/inputs</c>, then the call joins the thread
-    /// (<see cref="VoiceRuntimeExtensions.AnswerCallAsync(AgentRuntime, AudioCall, ThreadKey, string?, CancellationToken)"/>):
+    /// (<see cref="VoiceRuntimeExtensions.AnswerCallAsync(AgentRuntime, Call, ThreadKey, string?, CancellationToken)"/>):
     /// its own channel <c>("call", callId)</c> attached to the thread, not persisted. The caller is identified by the
     /// WebRTC route's <see cref="WebRtcRouteOptions.IdentifyCaller"/>, as on its own offers. The answer is the WebRTC
     /// answer and the call's id (<c>{"sdp", "type", "pc_id"}</c>). <c>PATCH</c> (candidates) and <c>DELETE</c> (hang-up)
     /// at the same path act on a call by its id, as they do at <c>{webRtcPattern}</c>, so a realtime client pointed at
-    /// the thread's path works unchanged. Refusals are <see cref="AudioCallProblem"/> bodies: <c>not_found</c> (404) for a
+    /// the thread's path works unchanged. Refusals are <see cref="CallProblem"/> bodies: <c>not_found</c> (404) for a
     /// session, thread or agent that does not exist, <c>invalid_state</c> (409) when a call is live on the thread.
     /// </para>
     /// <para>
@@ -55,7 +55,7 @@ public static class VoiceCallsEndpointRouteBuilderExtensions
         string carrierPattern = "/phone")
     {
         ArgumentNullException.ThrowIfNull(endpoints);
-        var signalling = endpoints.MapAudioCalls(webRtcPattern, carrierPattern);
+        var signalling = endpoints.MapCalls(webRtcPattern, carrierPattern);
         var services = endpoints.ServiceProvider;
         if (services.GetService<VoiceCallsRuntime>() is not { } runtime ||
             services.GetServices<WebRtcRoute>().FirstOrDefault() is not { } route)
@@ -71,13 +71,13 @@ public static class VoiceCallsEndpointRouteBuilderExtensions
 
     private static async Task OfferAsync(HttpContext context, VoiceCallsRuntime runtime, WebRtcRoute route)
     {
-        if (await ReadAsync(context, WebRtcAudioCallJsonContext.Default.WebRtcOfferRequest).ConfigureAwait(false) is not { } request)
+        if (await ReadAsync(context, WebRtcCallJsonContext.Default.WebRtcOfferRequest).ConfigureAwait(false) is not { } request)
             return;
         var thread = new ThreadKey(RouteValue(context, "sessionId"), RouteValue(context, "threadId"));
         var agentId = context.Request.Query["agentId"].ToString() is { Length: > 0 } named ? named : null;
         if (agentId is not null && string.IsNullOrWhiteSpace(agentId))
         {
-            await WriteAsync(context, new AudioCallException(AudioCallFailure.InvalidRequest, "agentId is blank.")).ConfigureAwait(false);
+            await WriteAsync(context, new CallException(CallFailure.InvalidRequest, "agentId is blank.")).ConfigureAwait(false);
             return;
         }
 
@@ -94,10 +94,10 @@ public static class VoiceCallsEndpointRouteBuilderExtensions
                 .ConfigureAwait(false);
             context.Response.StatusCode = StatusCodes.Status200OK;
             await context.Response.WriteAsJsonAsync(
-                    answer, WebRtcAudioCallJsonContext.Default.WebRtcOfferResponse, cancellationToken: context.RequestAborted)
+                    answer, WebRtcCallJsonContext.Default.WebRtcOfferResponse, cancellationToken: context.RequestAborted)
                 .ConfigureAwait(false);
         }
-        catch (AudioCallException exception)
+        catch (CallException exception)
         {
             await WriteAsync(context, exception).ConfigureAwait(false);
         }
@@ -105,14 +105,14 @@ public static class VoiceCallsEndpointRouteBuilderExtensions
 
     private static async Task CandidatesAsync(HttpContext context, WebRtcRoute route)
     {
-        if (await ReadAsync(context, WebRtcAudioCallJsonContext.Default.WebRtcCandidateRequest).ConfigureAwait(false) is not { } request)
+        if (await ReadAsync(context, WebRtcCallJsonContext.Default.WebRtcCandidateRequest).ConfigureAwait(false) is not { } request)
             return;
         try
         {
             await route.Endpoint.HandleCandidatesAsync(request, context.RequestAborted).ConfigureAwait(false);
             context.Response.StatusCode = StatusCodes.Status204NoContent;
         }
-        catch (AudioCallException exception)
+        catch (CallException exception)
         {
             await WriteAsync(context, exception).ConfigureAwait(false);
         }
@@ -120,14 +120,14 @@ public static class VoiceCallsEndpointRouteBuilderExtensions
 
     private static async Task HangUpAsync(HttpContext context, WebRtcRoute route)
     {
-        if (await ReadAsync(context, WebRtcAudioCallJsonContext.Default.WebRtcHangUpRequest).ConfigureAwait(false) is not { } request)
+        if (await ReadAsync(context, WebRtcCallJsonContext.Default.WebRtcHangUpRequest).ConfigureAwait(false) is not { } request)
             return;
         try
         {
             await route.Endpoint.HandleHangUpAsync(request, context.RequestAborted).ConfigureAwait(false);
             context.Response.StatusCode = StatusCodes.Status204NoContent;
         }
-        catch (AudioCallException exception)
+        catch (CallException exception)
         {
             await WriteAsync(context, exception).ConfigureAwait(false);
         }
@@ -152,18 +152,18 @@ public static class VoiceCallsEndpointRouteBuilderExtensions
             detail = exception.Message;
         }
 
-        await WriteAsync(context, new AudioCallException(
-                AudioCallFailure.InvalidRequest, "The request body is not valid signaling JSON: " + detail))
+        await WriteAsync(context, new CallException(
+                CallFailure.InvalidRequest, "The request body is not valid signaling JSON: " + detail))
             .ConfigureAwait(false);
         return null;
     }
 
-    private static Task WriteAsync(HttpContext context, AudioCallException exception)
+    private static Task WriteAsync(HttpContext context, CallException exception)
     {
-        var problem = AudioCallProblem.From(exception);
+        var problem = CallProblem.From(exception);
         context.Response.StatusCode = problem.Status;
         return context.Response.WriteAsJsonAsync(
-            problem, AudioCallProblemJsonContext.Default.AudioCallProblem, "application/problem+json", context.RequestAborted);
+            problem, CallProblemJsonContext.Default.CallProblem, "application/problem+json", context.RequestAborted);
     }
 
     /// <summary>Applies each convention to the signalling routes and the thread routes.</summary>

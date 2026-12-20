@@ -1,5 +1,5 @@
 using HPD.Agent.Channels;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using Microsoft.Extensions.Logging;
 
 namespace HPD.Agent.Voice.Pipeline;
@@ -47,7 +47,7 @@ internal interface IVoicePipeline
 /// of turn from it.
 /// </param>
 internal sealed record VoiceCallSetup(
-    AudioCall Call,
+    Call Call,
     AgentChannel Channel,
     ChannelParticipant Caller,
     string? AgentId,

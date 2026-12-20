@@ -1,5 +1,5 @@
 {
-  "description": "Twilio carrier conformance fixtures, server side only: Media Streams messages in and out (TwilioProtocol), webhook and media-socket signatures (the Twilio SDK's RequestValidatorTest vectors plus HPD's own cases), and TwiML (TwilioCarrier). HPD.Audio.Carriers.Twilio.Tests runs every fixture. A 'message' is JSON written without escaping '+' or '/'; a 'raw' message is used byte for byte. Signature 'params' are ordered key-value pairs and may repeat a key.",
+  "description": "Twilio carrier conformance fixtures, server side only: Media Streams messages in and out (TwilioProtocol), webhook and media-socket signatures (the Twilio SDK's RequestValidatorTest vectors plus HPD's own cases), and TwiML (TwilioCarrier). HPD.Calls.Carriers.Twilio.Tests runs every fixture. A 'message' is JSON written without escaping '+' or '/'; a 'raw' message is used byte for byte. Signature 'params' are ordered key-value pairs and may repeat a key.",
   "carrier": "twilio",
   "fixtures": [
     {

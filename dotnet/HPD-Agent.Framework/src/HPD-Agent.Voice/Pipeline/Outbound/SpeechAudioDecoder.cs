@@ -26,7 +26,7 @@ internal enum SpeechAudioEncoding
 /// <summary>A text-to-speech output format: its encoding and, when known, its rate.</summary>
 internal readonly record struct SpeechAudioFormat(SpeechAudioEncoding Encoding, int? SampleRate)
 {
-    /// <summary>The rates <c>AudioCall.PlayAsync</c> accepts.</summary>
+    /// <summary>The rates <c>Call.Audio.PlayAsync</c> accepts.</summary>
     public static readonly int[] PlayableRates = [8000, 16000, 24000, 32000, 44100, 48000];
 
     public bool IsPlayable => Encoding != SpeechAudioEncoding.Unplayable;

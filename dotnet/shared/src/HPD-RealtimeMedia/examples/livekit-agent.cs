@@ -29,7 +29,7 @@
 //     -p 127.0.0.1:50000-50003:50000-50003/udp -p 127.0.0.1:3478:3478/udp \
 //     -p 127.0.0.1:50010-50019:50010-50019/udp \
 //     -e LIVEKIT_CONFIG="$(cat livekit.yaml)" \
-//     livekit/livekit-server:v1.13.11 --dev --bind 0.0.0.0
+//     livekit/livekit-server:v1.14.1 --dev --bind 0.0.0.0
 //
 // Then run the agent:
 //
@@ -52,7 +52,7 @@
 // Docs: /getting-started/join-a-livekit-room, /guides/livekit-rooms, /guides/livekit-server-api
 
 using System.Text.Json.Serialization;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 using HPD.Media.LiveKit;
 
@@ -66,22 +66,22 @@ livekit["ApiKey"] ??= "devkey";
 livekit["ApiSecret"] ??= "secret";
 string room = livekit["Rooms:0"] ??= "support";
 
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
     // From.UserId is the participant's identity; every call of the route is on "livekit".
     Console.WriteLine($"Call {call.Id} from {call.From?.UserId} via {call.Route}");
 
-    // LiveKit calls carry 48 kHz mono frames; PlayAsync converts the tone to the call's format.
+    // LiveKit calls carry 48 kHz mono frames; Audio.PlayAsync converts the tone to the call's format.
     await using (IAudioSource tone = AudioSources.Tone(660, new AudioFormat { SampleRate = 48000, ChannelCount = 1, SampleFormat = AudioSampleFormat.Pcm16 }, TimeSpan.FromMilliseconds(400)))
     {
-        await call.PlayAsync(tone, ct);
+        await call.Audio.PlayAsync(tone, ct);
     }
 
     // Nothing arrives until the person publishes a microphone, and nothing while they are muted. The
     // loop ends when the call does (no token: the host cancels it when the call ends).
-    await foreach (AudioFrame frame in call.ReadAudioAsync())
+    await foreach (AudioFrame frame in call.Audio.ReadAsync())
     {
-        call.OutboundAudio.TryWrite(frame);
+        call.Audio.Outbound.TryWrite(frame);
     }
 
     Console.WriteLine($"Call ended: {call.End} {call.Failure}");

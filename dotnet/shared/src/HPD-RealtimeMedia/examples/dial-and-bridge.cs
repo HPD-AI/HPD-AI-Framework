@@ -3,7 +3,7 @@
 #:project ../src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj
 #:project ../src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj
 
-// Dial and bridge: a browser call over WebRTC places a phone call with IAudioCallDialer and is
+// Dial and bridge: a browser call over WebRTC places a phone call with ICallDialer and is
 // bridged to it with AudioBridge. The same code dials a SIP address, a number through a SIP trunk,
 // or a number through Twilio; the route comes from configuration.
 //
@@ -34,12 +34,12 @@
 // In your own app, reference the packages instead of the projects:
 //   dotnet add package HPD-RealtimeMedia
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
-// Docs: /getting-started/place-a-phone-call, /guides/bridge-calls, /reference/audio-call-dialer,
+// Docs: /getting-started/place-a-phone-call, /guides/bridge-calls, /reference/call-dialer,
 // /guides/choose-a-route
 
 using System.Net;
 using HPD.Audio.Bridging;
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.RealtimeMedia.Hosting;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -49,7 +49,7 @@ sip["Listen"] ??= "127.0.0.1:5216";
 sip["Media:BindAddress"] ??= IPEndPoint.Parse(sip["Listen"]!).Address.ToString();
 
 // One handler for every call: the browser's, and the phone call it places.
-IAudioCallsBuilder calls = builder.Services.AddAudioCalls<Bridge>()
+ICallsBuilder calls = builder.Services.AddCalls<Bridge>()
 
     // The browser leg feeds a phone call in real time: the jitter buffer smooths its audio first.
     .AddWebRtc(webrtc => webrtc with { Calls = webrtc.Calls with { JitterBuffer = new() } })
@@ -63,15 +63,15 @@ var app = builder.Build();
 app.UseWebSockets(); // Twilio's media stream is a WebSocket
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapAudioCalls(); // POST, PATCH, and DELETE /offer; with Twilio, POST /phone/twilio and its media socket
+app.MapCalls(); // POST, PATCH, and DELETE /offer; with Twilio, POST /phone/twilio and its media socket
 app.Run();
 
 // Runs once each call connects, in a scope of its own.
-sealed class Bridge(IAudioCallDialer dialer, IConfiguration configuration) : IAudioCallHandler
+sealed class Bridge(ICallDialer dialer, IConfiguration configuration) : ICallHandler
 {
-    public async Task HandleAsync(AudioCall call, CancellationToken ct)
+    public async Task HandleAsync(Call call, CancellationToken ct)
     {
-        if (call.Direction == AudioCallDirection.Outbound)
+        if (call.Direction == CallDirection.Outbound)
         {
             // The leg a browser call placed: that call's handler runs the bridge, which hangs up this
             // call when the browser leaves; returning earlier would end this call.
@@ -81,13 +81,13 @@ sealed class Bridge(IAudioCallDialer dialer, IConfiguration configuration) : IAu
 
         string to = configuration["Dial:To"] ?? "sip:echo@127.0.0.1:5213";
         Console.WriteLine($"Browser call connected: dialing {to}");
-        AudioCall phone;
+        Call phone;
         try
         {
             // Admitted and connecting: the bridge waits for the answer.
-            phone = await dialer.DialAsync(new AudioCallDialRequest { To = to, From = configuration["Dial:From"], Route = configuration["Dial:Route"] }, ct);
+            phone = await dialer.DialAsync(new CallDialRequest { To = to, From = configuration["Dial:From"], Route = configuration["Dial:Route"] }, ct);
         }
-        catch (Exception exception) when (exception is AudioCallException or ArgumentException)
+        catch (Exception exception) when (exception is CallException or ArgumentException)
         {
             Console.WriteLine($"Phone call not placed: {exception.Message}");
             return; // hangs up the browser call

@@ -26,19 +26,19 @@
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
 // Docs: /getting-started/answer-a-phone-call, /guides/configuration, /guides/call-identity
 
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5211");
 
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
     // The call is connected here. From and To hold the numbers whatever the route.
     Console.WriteLine($"Call from {call.From} to {call.To}");
     _ = Task.Run(async () =>
     {
-        await foreach (DtmfEvent key in call.ReadDtmfAsync(ct))
+        await foreach (DtmfEvent key in call.Dtmf.ReadAsync(ct))
         {
             if (key.Digit == DtmfDigit.Pound)
             {
@@ -47,14 +47,14 @@ builder.Services.AddAudioCalls(async (call, ct) =>
         }
     }, ct);
 
-    await foreach (AudioFrame frame in call.ReadAudioAsync(ct))
+    await foreach (AudioFrame frame in call.Audio.ReadAsync(ct))
     {
-        call.OutboundAudio.TryWrite(frame);
+        call.Audio.Outbound.TryWrite(frame);
     }
 })
     .AddTwilio(builder.Configuration.GetSection("Twilio"));
 
 var app = builder.Build();
 app.UseWebSockets(); // Twilio's media stream is a WebSocket
-app.MapAudioCalls(); // POST /phone/twilio, its media socket, and /phone/twilio/status
+app.MapCalls(); // POST /phone/twilio, its media socket, and /phone/twilio/status
 app.Run();

@@ -37,7 +37,7 @@
 // Docs: /getting-started/answer-a-sip-trunk, /guides/generic-host, /guides/play-audio,
 // /guides/sip-trunk-providers, /guides/deploy-a-phone-service
 
-using HPD.Audio.Calls;
+using HPD.Calls;
 using HPD.Audio.Primitives;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -60,20 +60,20 @@ if (greeting is not null)
 }
 
 builder.Services.AddSingleton(new Greeting(greeting));
-builder.Services.AddAudioCalls<Agent>()
+builder.Services.AddCalls<Agent>()
     .AddSip(sip);
 builder.Build().Run();
 
 // One instance per call, from a scope the host creates for the call and disposes after it.
-sealed class Agent(ILogger<Agent> log, Greeting greeting) : IAudioCallHandler
+sealed class Agent(ILogger<Agent> log, Greeting greeting) : ICallHandler
 {
-    public async Task HandleAsync(AudioCall call, CancellationToken ct)
+    public async Task HandleAsync(Call call, CancellationToken ct)
     {
         log.LogInformation("Call {Id} from {From} via {Route}", call.Id, call.From, call.Route);
         await greeting.PlayAsync(call, ct);
-        await foreach (AudioFrame frame in call.ReadAudioAsync(ct))
+        await foreach (AudioFrame frame in call.Audio.ReadAsync(ct))
         {
-            call.OutboundAudio.TryWrite(frame);
+            call.Audio.Outbound.TryWrite(frame);
         }
     }
 }
@@ -83,19 +83,19 @@ sealed class Greeting(string? path)
 {
     private static readonly AudioFormat Chime = new() { SampleRate = 16000, ChannelCount = 1, SampleFormat = AudioSampleFormat.Pcm16 };
 
-    public async Task PlayAsync(AudioCall call, CancellationToken ct)
+    public async Task PlayAsync(Call call, CancellationToken ct)
     {
         if (path is not null)
         {
             await using var wav = new WavAudioSource(path);
-            await call.PlayAsync(wav, ct);
+            await call.Audio.PlayAsync(wav, ct);
             return;
         }
 
         foreach (double hz in (double[])[660, 880])
         {
             await using IAudioSource note = AudioSources.Tone(hz, Chime, TimeSpan.FromMilliseconds(250));
-            await call.PlayAsync(note, ct);
+            await call.Audio.PlayAsync(note, ct);
         }
     }
 }

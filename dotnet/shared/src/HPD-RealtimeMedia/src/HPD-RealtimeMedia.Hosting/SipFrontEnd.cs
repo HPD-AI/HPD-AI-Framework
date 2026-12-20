@@ -1,8 +1,8 @@
 #nullable enable
 
 using System.Diagnostics.Metrics;
-using HPD.Audio.Calls;
-using HPD.Audio.Sip;
+using HPD.Calls;
+using HPD.Calls.Sip;
 using HPD.Media.Sip;
 using HPD.RealtimeMedia.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -28,7 +28,7 @@ internal sealed class SipEndpointRegistration(string? path, Func<IServiceProvide
                 return frontEnd;
             }
 
-            AudioCallHost host = provider.GetRequiredService<AudioCallHost>();
+            CallHost host = provider.GetRequiredService<CallHost>();
             (SipEndpointOptions options, IReadOnlyList<SipTrunkPing> pings) = build(provider);
             ILoggerFactory? loggerFactory = provider.GetService<ILoggerFactory>();
             options = options with
@@ -76,7 +76,7 @@ internal sealed class SipSettingsValidator(string optionsName, string path) : IV
 }
 
 /// <summary>Runs a <see cref="SipEndpoint"/> as a front end: starts it, pings the trunks configured for it, and stops it.</summary>
-internal sealed class SipFrontEnd(SipEndpoint endpoint, IReadOnlyList<SipTrunkPing> pings) : IAudioCallFrontEnd
+internal sealed class SipFrontEnd(SipEndpoint endpoint, IReadOnlyList<SipTrunkPing> pings) : ICallFrontEnd
 {
     private const int Created = 0;
     private const int Started = 1;
@@ -89,7 +89,10 @@ internal sealed class SipFrontEnd(SipEndpoint endpoint, IReadOnlyList<SipTrunkPi
 
     public string Name => "sip:" + Endpoint.Name;
 
-    public IReadOnlyList<IAudioCallDialer> Dialers => [Endpoint];
+    /// <inheritdoc />
+    public CallMediaKinds Media => CallMediaKinds.Audio;
+
+    public IReadOnlyList<ICallDialer> Dialers => [Endpoint];
 
     /// <summary>Gets whether the endpoint is started and not yet stopped.</summary>
     public bool IsRunning => Volatile.Read(ref state) == Started;

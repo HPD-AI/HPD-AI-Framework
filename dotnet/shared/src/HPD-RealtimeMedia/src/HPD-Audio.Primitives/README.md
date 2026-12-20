@@ -7,7 +7,7 @@ drop (`ClearAsync`) that queue, such as speech the listener interrupted.
 mono is copied to both channels), and `ChannelMixingAudioSink` applies it to every frame written to
 a sink.
 
-Sources to play into a call with `AudioCall.PlayAsync`, which converts them to the call's format:
+Sources to play into a call with `CallAudio.PlayAsync`, which converts them to the call's format:
 
 - `AudioSources.Tone(frequencyHz, format, duration, levelDbfs)`: a sine tone with continuous phase,
   for a set duration or until disposed.
@@ -18,7 +18,7 @@ Sources to play into a call with `AudioCall.PlayAsync`, which converts them to t
 
 ```csharp
 await using var greeting = new WavAudioSource("greeting.wav");
-await call.PlayAsync(greeting, ct);
+await call.Audio.PlayAsync(greeting, ct);
 ```
 
 ## Install

@@ -96,7 +96,7 @@ public sealed partial class PublishWorkflowTests
     {
         DirectoryInfo repositoryRoot = FindRepositoryRoot();
         Assert.Contains(SourcePrefix + "HPD-Media.LiveKit/HPD-Media.LiveKit.csproj", ReadPackedProjects());
-        Assert.Contains(SourcePrefix + "HPD-Audio.LiveKit/HPD-Audio.LiveKit.csproj", ReadPackedProjects());
+        Assert.Contains(SourcePrefix + "HPD-Calls.LiveKit/HPD-Calls.LiveKit.csproj", ReadPackedProjects());
 
         // The generator is a build tool: it emits checked-in code and never ships.
         string workflow = File.ReadAllText(Path.Combine(repositoryRoot.FullName, ".github", "workflows", "publish-realtime-media-nuget.yml"));

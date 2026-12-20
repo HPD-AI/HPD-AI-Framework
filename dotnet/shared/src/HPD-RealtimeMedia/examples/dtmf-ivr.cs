@@ -17,18 +17,18 @@
 // Docs: /guides/dtmf
 
 using System.Text;
-using HPD.Audio.Calls;
+using HPD.Calls;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5212");
 
-builder.Services.AddAudioCalls(async (call, ct) =>
+builder.Services.AddCalls(async (call, ct) =>
 {
-    Console.WriteLine($"Call connected; the server can send DTMF: {call.CanSendDtmf}");
+    Console.WriteLine($"Call connected; the server can send DTMF: {call.Dtmf.CanSend}");
     var entry = new StringBuilder();
 
-    // ReadDtmfAsync ends when the call closes. Each digit arrives once, when its key is released.
-    await foreach (DtmfEvent dtmf in call.ReadDtmfAsync())
+    // Dtmf.ReadAsync ends when the call closes. Each digit arrives once, when its key is released.
+    await foreach (DtmfEvent dtmf in call.Dtmf.ReadAsync())
     {
         char key = DtmfDigits.ToChar(dtmf.Digit);
         Console.WriteLine($"{key} ({dtmf.Source}, {dtmf.Duration?.TotalMilliseconds:F0} ms)");
@@ -39,7 +39,7 @@ builder.Services.AddAudioCalls(async (call, ct) =>
                 entry.Clear();
                 // Sent as RFC 4733 telephone-events; Chrome plays them as tones. Returns after the
                 // last digit's end packets went out.
-                await call.SendDtmfAsync(digits, TimeSpan.FromMilliseconds(120), ct);
+                await call.Dtmf.SendAsync(digits, TimeSpan.FromMilliseconds(120), ct);
                 Console.WriteLine($"Entry {digits}, sent back");
                 break;
             case '*':
@@ -58,7 +58,7 @@ builder.Services.AddAudioCalls(async (call, ct) =>
 var app = builder.Build();
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapAudioCalls();
+app.MapCalls();
 app.Run();
 
 partial class Program

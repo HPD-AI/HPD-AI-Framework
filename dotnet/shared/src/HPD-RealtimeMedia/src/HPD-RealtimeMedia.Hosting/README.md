@@ -1,10 +1,10 @@
 # HPD-RealtimeMedia.Hosting
 
-HPD realtime media calls on the .NET generic host, with no web server. `AddAudioCalls` registers
+HPD realtime media calls on the .NET generic host, with no web server. `AddCalls` registers
 one handler for every call, with a dependency injection scope per call. `AddSip` adds SIP endpoints
 from configuration, with Twilio Elastic SIP Trunking and Telnyx trunk presets, and `AddLiveKit`
 joins LiveKit rooms whose participants become calls. One
-`IAudioCallDialer` places calls on every route. The routes start and stop with the application,
+`ICallDialer` places calls on every route. The routes start and stop with the application,
 health checks report their state, and logs and metrics go through the application's logging and
 meter factories. Native AOT and trim safe: configuration binds through the source generator.
 
@@ -21,17 +21,17 @@ this package.
 
 ```csharp
 var builder = Host.CreateApplicationBuilder(args);
-builder.Services.AddAudioCalls<Agent>()
+builder.Services.AddCalls<Agent>()
     .AddSip(builder.Configuration.GetSection("Sip"));
-builder.Services.AddHealthChecks().AddAudioCalls();
+builder.Services.AddHealthChecks().AddCalls();
 builder.Build().Run();
 
-sealed class Agent(ILogger<Agent> log) : IAudioCallHandler
+sealed class Agent(ILogger<Agent> log) : ICallHandler
 {
-    public async Task HandleAsync(AudioCall call, CancellationToken ct)
+    public async Task HandleAsync(Call call, CancellationToken ct)
     {
         log.LogInformation("Call {Id} from {From} via {Route}", call.Id, call.From, call.Route);
-        await call.PlayAsync(new WavAudioSource("greeting.wav"), ct);
+        await call.Audio.PlayAsync(new WavAudioSource("greeting.wav"), ct);
     }
 }
 ```
@@ -62,7 +62,7 @@ options built from configuration, for hooks and other values configuration does 
 that runs through the same handler.
 
 ```csharp
-builder.Services.AddAudioCalls<Agent>()
+builder.Services.AddCalls<Agent>()
     .AddLiveKit(builder.Configuration.GetSection("LiveKit"));
 ```
 
@@ -90,7 +90,7 @@ own `RouteName`.
 ## Use When
 
 Use this package for a SIP-only service, such as an agent that answers a trunk, or as the base of
-`HPD-RealtimeMedia.AspNetCore`. Health checks: `audio-calls-host` is Degraded at 90% of
+`HPD-RealtimeMedia.AspNetCore`. Health checks: `calls-host` is Degraded at 90% of
 `MaxCalls`, and `sip-{name}` is Degraded while a registration trunk is not registered or a trunk
 with `OptionsPing` stops answering. `livekit` is Healthy when every configured room is joined,
 Degraded while one is joining, recovering or retrying, and Unhealthy when one failed for longer than

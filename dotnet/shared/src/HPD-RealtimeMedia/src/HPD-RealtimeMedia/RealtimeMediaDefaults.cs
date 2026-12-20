@@ -3,11 +3,12 @@
 using System.Collections.Concurrent;
 using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.Opus;
-using HPD.Audio.LiveKit;
+using HPD.Calls.LiveKit;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
-using HPD.Audio.Sip;
-using HPD.Audio.WebRTC;
+using HPD.Calls.Rtp;
+using HPD.Calls.Sip;
+using HPD.Calls.WebRTC;
 using HPD.Media.Dtls.BouncyCastle;
 
 namespace HPD.RealtimeMedia;
@@ -24,24 +25,24 @@ public static class RealtimeMediaDefaults
     private static readonly ConcurrentDictionary<int, LazyOpus> OpusByBitrate = new();
 
     /// <summary>
-    /// Gets options for <see cref="WebRtcAudioCall"/> and <see cref="WebRtcAudioCallEndpoint"/> with
+    /// Gets options for <see cref="WebRtcCall"/> and <see cref="WebRtcCallEndpoint"/> with
     /// BouncyCastle DTLS (lingering correctly as server) and the codecs <see cref="Codecs"/> lists.
     /// Adjust with <c>with { Codecs = [...], IceServers = [...] }</c>; a new instance is returned on
     /// each read. Reading it loads no native library.
     /// </summary>
-    public static WebRtcAudioCallOptions WebRtc => new()
+    public static WebRtcCallOptions WebRtc => new()
     {
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Codecs = Codecs
     };
 
     /// <summary>
-    /// Gets options for <see cref="SipAudioCall"/> and SIP trunks with the codecs trunks and PBXs carry: G.711 µ-law
+    /// Gets options for <see cref="SipCall"/> and SIP trunks with the codecs trunks and PBXs carry: G.711 µ-law
     /// (PCMU) then A-law (PCMA). Opus is not in the default, since SIP providers do not carry it end to end; a trunk that
     /// does sets it in its own media options. Adjust with <c>with { Codecs = [...], Encryption = ... }</c>; a new
     /// instance is returned on each read. Reading it loads no native library.
     /// </summary>
-    public static SipAudioCallOptions Sip => new()
+    public static SipCallOptions Sip => new()
     {
         Codecs = [RtpAudioCodec.Pcmu(), RtpAudioCodec.Pcma()]
     };
@@ -52,7 +53,7 @@ public static class RealtimeMediaDefaults
     /// Adjust with <c>with { Codecs = [RealtimeMediaDefaults.OpusCodec(24_000)], IceServers = [...] }</c>; a new instance is
     /// returned on each read. Reading it loads no native library; libopus loads when a room first joins.
     /// </summary>
-    public static LiveKitAudioCallOptions LiveKit => new()
+    public static LiveKitCallOptions LiveKit => new()
     {
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Codecs = [OpusCodec(OpusBitrate)],
