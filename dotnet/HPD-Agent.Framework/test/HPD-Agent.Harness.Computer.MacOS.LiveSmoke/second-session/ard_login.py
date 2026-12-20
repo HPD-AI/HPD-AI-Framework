@@ -83,15 +83,23 @@ def login(user, password, hold):
         raise RuntimeError(f"authentication failed ({result}) {reason}")
     print(f"authenticated as {user}")
 
-    s.sendall(b"\x01")  # ClientInit: shared
-    init = recv(s, 24)
-    width, height = struct.unpack(">HH", init[:4])
-    (name_length,) = struct.unpack(">I", init[20:24])
-    print(f"framebuffer {width}x{height} '{recv(s, name_length).decode(errors='replace')}'")
+    # From here the login is the server's business: it may say nothing for minutes while it logs the account in
+    # (one run's ServerInit never came within 30 s, and the console changed hands a minute after the client gave
+    # up). So nothing after authentication is required: the console is what is watched, for the whole hold.
+    connected = True
+    width = height = 0
+    try:
+        s.sendall(b"\x01")  # ClientInit: shared
+        init = recv(s, 24)
+        width, height = struct.unpack(">HH", init[:4])
+        (name_length,) = struct.unpack(">I", init[20:24])
+        print(f"framebuffer {width}x{height} '{recv(s, name_length).decode(errors='replace')}'")
+    except (OSError, EOFError) as e:
+        print(f"no ServerInit ({type(e).__name__}: {e}); watching the console")
+        connected = False
 
     s.settimeout(0.5)
     deadline = time.time() + hold
-    connected = True
     while time.time() < deadline:
         owner = console_owner()
         if owner == user:
