@@ -224,6 +224,11 @@ jobs:
           sudo launchctl asuser "$(id -u hpdconsole)" sudo -u hpdconsole /usr/sbin/screencapture -x "$STAGE/run/console.png" || true
           cp "$STAGE"/run/*.log "$STAGE"/run/*.txt "$STAGE"/run/*.png "$RUNNER_TEMP/evidence/" 2>/dev/null || true
           for f in "$STAGE"/run/*.log "$STAGE"/run/sentinel.txt; do echo "--- $f"; tail -40 "$f"; done
+          echo "--- TCC rows for the staged binaries"
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT service, client, client_type, auth_value, auth_reason, length(csreq), last_modified FROM access WHERE client LIKE '/Users/Shared/hpd-spike/%';"
+          echo "--- tccd's decisions about them"
+          sudo log show --last 20m --style compact --predicate 'subsystem == "com.apple.TCC"' 2>/dev/null \
+            | grep -i -E "hpd-computer-helper|hpd-post-events" | grep -v -i "debug" | tail -40
           [ "$fails" = 0 ]
       - uses: actions/upload-artifact@v4
         if: always()
