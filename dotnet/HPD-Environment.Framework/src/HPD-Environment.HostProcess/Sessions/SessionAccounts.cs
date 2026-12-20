@@ -67,7 +67,9 @@ public static class SessionAccounts
         var installed = File.Exists(socket);
         checks.Add(installed
             ? new("launcher installed", true, socket)
-            : new("launcher installed", false, $"no launcher socket at {socket}", fix));
+            // launchd opens the socket when the account logs in, so right after setup it is missing too.
+            : new("launcher installed", false, $"no launcher socket at {socket}",
+                $"if setup has run, log {account} in once (launchd opens the launcher's socket at login); otherwise {fix}"));
 
         if (installed)
         {
