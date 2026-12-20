@@ -43,9 +43,9 @@ if (container is not null)
     // window manager and fixture as its services, and the helper as a sidecar started through the session's process
     // binding. The host needs a container engine and nothing else.
     await using var unit = await ContainerDesktop.StartAsync(container, windowManager, line => Console.Error.Write(line));
-    // Through the computer binding, with no helper named: in a container it is the image's copy.
+    // Through the computer harness's resource, with no helper named: in a container it is the image's copy.
     await using var computer = ComputerBinding.For(unit.Session);
-    var desktop = await computer.Binding.GetAsync();
+    var desktop = await computer.GetAsync();
     Console.WriteLine($"  (container unit: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}], fixture pid {unit.FixtureProcessId})");
     if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
     return await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, unit.FixtureProcessId, desktop.Input, desktop.Capture).RunAsync(record);
@@ -59,11 +59,11 @@ if (hostDesktop is not null)
     var isolation = await unit.CheckIsolationAsync();
     foreach (var (ok, what) in isolation) Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {what}");
     if (isolation.Any(check => !check.Ok)) { Console.WriteLine("LIVE SMOKE FAILED: the host desktop unit can see the host"); return 1; }
-    // Through the computer binding, with no helper named: found through HPD_COMPUTER_HELPER, and its directory,
+    // Through the computer harness's resource, with no helper named: found through HPD_COMPUTER_HELPER, and its directory,
     // which the unit's view does not list, readable by the helper alone.
     System.Environment.SetEnvironmentVariable(HPD.Agent.ToolHarness.Computer.Sandbox.HelperLocator.EnvironmentVariable, Path.GetFullPath(hostDesktop));
     await using var computer = ComputerBinding.For(unit.Session);
-    var desktop = await computer.Binding.GetAsync();
+    var desktop = await computer.GetAsync();
     Console.WriteLine($"  (host desktop unit: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}], fixture pid {unit.FixtureProcessId})");
     if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
     return await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, unit.FixtureProcessId, desktop.Input, desktop.Capture).RunAsync(record);
@@ -114,43 +114,15 @@ finally
     try { app.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
 }
 
-/// <summary>The computer binding as an agent run would publish it, over a sandbox session the smoke made itself.</summary>
-internal sealed class ComputerBinding : IAsyncDisposable
+/// <summary>The computer harness's resource as an agent built with the harness holds it, over a sandbox session the smoke made itself.</summary>
+internal sealed class ComputerBinding(HPD.Agent.Sandbox.ISandboxSession session) : IAsyncDisposable
 {
-    private readonly HPD.Agent.ToolHarness.Computer.Sandbox.SandboxComputerMiddleware _middleware;
+    private readonly HPD.Agent.ToolHarness.Computer.Sandbox.ComputerDesktops _desktops = new();
 
-    private ComputerBinding(HPD.Agent.ToolHarness.Computer.Sandbox.SandboxComputerMiddleware middleware, HPD.Agent.ToolHarness.Computer.Sandbox.RuntimeComputerBinding binding)
-    {
-        _middleware = middleware;
-        Binding = binding;
-    }
+    public static ComputerBinding For(HPD.Agent.Sandbox.ISandboxSession session) => new(session);
 
-    public HPD.Agent.ToolHarness.Computer.Sandbox.RuntimeComputerBinding Binding { get; }
+    public Task<HPD.Agent.ToolHarness.Computer.Remote.RemoteDesktop> GetAsync() => _desktops.GetAsync(session,
+        new HPD.Agent.ToolHarness.Computer.Sandbox.ComputerBindingOptions(StartTimeout: TimeSpan.FromSeconds(20), Diagnostics: line => Console.Error.Write(line)));
 
-    public static ComputerBinding For(HPD.Agent.Sandbox.ISandboxSession session)
-    {
-        var middleware = new HPD.Agent.ToolHarness.Computer.Sandbox.SandboxComputerMiddleware(
-            new HPD.Agent.ToolHarness.Computer.Sandbox.ComputerBindingOptions(StartTimeout: TimeSpan.FromSeconds(20), Diagnostics: line => Console.Error.Write(line)));
-        var registry = new Registry();
-        registry.Set(session);
-        return new ComputerBinding(middleware, middleware.Publish(registry));
-    }
-
-    public ValueTask DisposeAsync() => _middleware.DisposeAsync(); // stops the helper
-
-    private sealed class Registry : HPD.Agent.Middleware.IRuntimeCapabilityRegistry
-    {
-        private readonly Dictionary<Type, object> _items = [];
-        public bool IsSealed => false;
-        public void Set<T>(T capability) where T : notnull => _items[typeof(T)] = capability;
-        public bool TryGet<T>(out T capability) where T : notnull
-        {
-            var found = _items.TryGetValue(typeof(T), out var value);
-            capability = found ? (T)value! : default!;
-            return found;
-        }
-        public T GetRequired<T>() where T : notnull => TryGet<T>(out var c) ? c : throw new InvalidOperationException(typeof(T).Name);
-        public void Seal() { }
-    }
+    public ValueTask DisposeAsync() => _desktops.DisposeAsync(); // stops the helper
 }
-

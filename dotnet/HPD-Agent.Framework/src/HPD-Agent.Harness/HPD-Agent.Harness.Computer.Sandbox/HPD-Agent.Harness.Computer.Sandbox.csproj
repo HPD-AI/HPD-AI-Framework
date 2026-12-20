@@ -6,6 +6,7 @@
     Environment sees one more sidecar process; it implements no desktop semantics (sandbox-unit proposal, decision 8).
   -->
   <PropertyGroup>
+    <HpdAgentEventPrecompileRequireAnalyzer>false</HpdAgentEventPrecompileRequireAnalyzer>
     <IsPackable>true</IsPackable>
     <RootNamespace>HPD.Agent.ToolHarness.Computer.Sandbox</RootNamespace>
     <IsAotCompatible>true</IsAotCompatible>
@@ -19,6 +20,7 @@
     <ProjectReference Include="../HPD-Agent.Harness.Computer.Remote/HPD-Agent.Harness.Computer.Remote.csproj" />
     <ProjectReference Include="../../HPD-Agent/HPD-Agent.csproj" />
     <ProjectReference Include="../../HPD-Agent.Sandbox.Desktop/HPD-Agent.Sandbox.Desktop.csproj" />
+    <ProjectReference Include="../../HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 

@@ -9,79 +9,82 @@ using HPD.Environment.Contracts;
 namespace HPD.Agent.ToolHarness.Computer.Tests;
 
 /// <summary>
-/// The two runtime capabilities a desktop sandbox publishes: the desktop itself (<see cref="RuntimeDesktopBinding"/>,
-/// for any harness) and the computer harness's view of it (<see cref="RuntimeComputerBinding"/>).
+/// The computer harness's plumbing: registering <see cref="ComputerToolHarness"/> brings its agent resource
+/// (<see cref="ComputerDesktops"/>), which starts the helper on a sandbox's desktop; and the desktop helpers any
+/// harness can use (<see cref="SandboxDesktopProcesses"/>).
 /// </summary>
 public sealed class SandboxBindingTests
 {
     [Fact]
-    public void Without_a_sandbox_the_desktop_says_how_to_get_one()
+    public async Task Registering_the_harness_is_all_it_takes_to_get_its_desktop_resource()
     {
-        var binding = SandboxDesktopMiddleware.Publish(new Registry());
-        binding.Session.Should().BeNull();
-        var act = () => binding.AppIsolation;
-        act.Should().Throw<InvalidOperationException>().WithMessage("*no sandbox session*WithSandbox*");
+        await using var runtime = await new AgentRuntimeBuilder().BuildAsync();
+        var config = new AgentConfig { Name = "computer" }.WithToolHarness<ComputerToolHarness>();
+        var build = new AgentInstanceBuilder(config, runtime, "computer", sourceDirectory: null);
+        build.ResolveConfigToolHarnesses();
+
+        var factory = build._selectedToolHarnessFactories.Should().ContainSingle(f => f.Name == nameof(ComputerToolHarness)).Subject;
+        var resource = factory.AgentResources.Should().ContainSingle().Subject;
+        resource.ResourceType.Should().Be(typeof(ComputerDesktops));
+        resource.Factory().Should().BeOfType<ComputerDesktops>().And.BeAssignableTo<IAgentMiddleware>(
+            "the resource joins the agent's pipeline, so the agent's stop reaches it");
+        factory.FunctionDeclarations!.Select(f => f.FunctionName).Should().Contain(nameof(ComputerToolHarness.ComputerStatus), "the stub stands in for the tools");
     }
 
     [Fact]
-    public void The_desktop_finds_the_sandbox_published_after_it()
+    public void The_harness_settings_become_the_binding_options()
     {
-        var registry = new Registry();
-        var binding = SandboxDesktopMiddleware.Publish(registry);   // the desktop middleware ran first
-        registry.Set<ISandboxSession>(new FakeSession(MacSession));  // then the sandbox's
-        binding.Session.Should().NotBeNull();
-        binding.AppIsolation.Mode.Should().Be(ProcessIsolationMode.Isolated, "an app on the desktop keeps the unit's policy");
-        binding.ClientIsolation.Mode.Should().Be(ProcessIsolationMode.Disabled, "a client in an account's session reads the apps unconfined");
-        binding.ClientIsolation.Interactive.SessionAccount.Should().Be("hpdagent");
+        var options = new ComputerHarnessConfig { HelperPath = "/opt/hpd/bin/hpd-computer-helper", StartTimeout = TimeSpan.FromSeconds(5) }.ToBindingOptions();
+        options.HelperPath.Should().Be("/opt/hpd/bin/hpd-computer-helper");
+        options.StartTimeout.Should().Be(TimeSpan.FromSeconds(5));
+        new ComputerHarnessConfig().ToBindingOptions().HelperPath.Should().BeNull("by default the helper is found where the sandbox can reach it");
+    }
+
+    [Fact]
+    public void Without_a_sandbox_the_desktop_says_how_to_get_one()
+    {
+        var act = () => ComputerDesktops.RequireSession(new Registry());
+        act.Should().Throw<InvalidOperationException>().WithMessage("*no sandbox session*WithSandbox*");
     }
 
     [Fact]
     public async Task An_app_starts_on_the_desktop_under_the_units_policy_and_a_client_under_the_client_policy()
     {
         var processes = new RecordingProcesses();
-        var registry = new Registry();
-        registry.Set<ISandboxSession>(new FakeSession(MacSession, processes));
-        var binding = SandboxDesktopMiddleware.Publish(registry);
+        var session = new FakeSession(MacSession, processes);
 
-        await binding.StartAppAsync(["/apps/editor", "--new"], new Dictionary<string, string?> { ["LANG"] = "C" });
-        await binding.StartClientAsync(["/opt/recorder"]);
+        await SandboxDesktopProcesses.StartAppAsync(session, ["/apps/editor", "--new"], new Dictionary<string, string?> { ["LANG"] = "C" });
+        await SandboxDesktopProcesses.StartClientAsync(session, ["/opt/recorder"]);
 
         processes.Started.Should().HaveCount(2);
         var app = processes.Started[0];
         app.Command.FileName.Should().Be("/apps/editor");
         app.Command.Arguments.Should().Equal("--new");
         app.Command.Environment["LANG"].Should().Be("C");
-        app.Isolation.Mode.Should().Be(ProcessIsolationMode.Isolated);
+        app.Isolation.Mode.Should().Be(ProcessIsolationMode.Isolated, "an app on the desktop keeps the unit's policy");
         app.Policy.AllowBackground.Should().BeTrue();
         app.Io.StandardOutput.Capture.Should().BeFalse("an app's output is streamed, not kept");
-        processes.Started[1].Isolation.Mode.Should().Be(ProcessIsolationMode.Disabled);
+        var client = processes.Started[1];
+        client.Isolation.Mode.Should().Be(ProcessIsolationMode.Disabled, "a client in an account's session reads the apps unconfined");
+        client.Isolation.Interactive.SessionAccount.Should().Be("hpdagent");
     }
 
     [Fact]
     public async Task The_computer_starts_its_helper_once_per_session_on_first_use()
     {
         var starts = 0;
-        await using var middleware = new SandboxComputerMiddleware(new ComputerBindingOptions("/opt/hpd/hpd-computer-helper"),
-            async (_, _) => { Interlocked.Increment(ref starts); return (await RemoteTests.ConnectAsync()).Desktop; });
+        await using var desktops = new ComputerDesktops(
+            async (_, _, _) => { Interlocked.Increment(ref starts); return (await RemoteTests.ConnectAsync()).Desktop; });
         var session = new FakeSession(MacSession);
+        starts.Should().Be(0, "creating the resource starts nothing");
+        desktops.IsStarted(session).Should().BeFalse();
 
-        var turn1 = new Registry();
-        turn1.Set<ISandboxSession>(session);
-        var first = middleware.Publish(turn1);
-        starts.Should().Be(0, "publishing starts nothing");
-        first.IsStarted.Should().BeFalse();
-
-        var desktop = await first.GetAsync();
+        var desktop = await desktops.GetAsync(session);
         (await desktop.Accessibility!.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows.Should().ContainSingle();
-        first.IsStarted.Should().BeTrue();
+        desktops.IsStarted(session).Should().BeTrue();
 
-        var turn2 = new Registry();
-        turn2.Set<ISandboxSession>(session);
-        (await middleware.Publish(turn2).GetAsync()).Should().BeSameAs(desktop, "the next turn of the session reuses the helper");
-
-        var other = new Registry();
-        other.Set<ISandboxSession>(new FakeSession(MacSession));
-        (await middleware.Publish(other).GetAsync()).Should().NotBeSameAs(desktop, "another sandbox session gets its own");
+        (await desktops.GetAsync(session)).Should().BeSameAs(desktop, "the next turn of the session reuses the helper");
+        (await desktops.GetAsync(new FakeSession(MacSession))).Should().NotBeSameAs(desktop, "another sandbox session gets its own");
         starts.Should().Be(2);
     }
 
@@ -89,44 +92,43 @@ public sealed class SandboxBindingTests
     public async Task A_failed_start_is_reported_and_tried_again_next_time()
     {
         var attempts = 0;
-        await using var middleware = new SandboxComputerMiddleware(new ComputerBindingOptions("/x/helper"),
-            async (_, _) =>
+        await using var desktops = new ComputerDesktops(
+            async (_, _, _) =>
             {
                 if (Interlocked.Increment(ref attempts) == 1) throw new IOException("the helper did not answer hello");
                 return (await RemoteTests.ConnectAsync()).Desktop;
             });
-        var registry = new Registry();
-        registry.Set<ISandboxSession>(new FakeSession(MacSession));
-        var binding = middleware.Publish(registry);
+        var session = new FakeSession(MacSession);
 
-        await binding.Invoking(b => b.GetAsync()).Should().ThrowAsync<IOException>().WithMessage("*hello*");
-        (await binding.GetAsync()).Accessibility.Should().NotBeNull();
+        await desktops.Invoking(d => d.GetAsync(session)).Should().ThrowAsync<IOException>().WithMessage("*hello*");
+        (await desktops.GetAsync(session)).Accessibility.Should().NotBeNull();
         attempts.Should().Be(2);
     }
 
     [Fact]
-    public async Task Without_a_sandbox_the_computer_says_how_to_get_one()
+    public async Task The_start_gets_the_options_it_was_asked_with()
     {
-        await using var middleware = new SandboxComputerMiddleware(new ComputerBindingOptions("/x/helper"),
-            (_, _) => throw new InvalidOperationException("not reached"));
-        await middleware.Publish(new Registry()).Invoking(b => b.GetAsync()).Should()
-            .ThrowAsync<InvalidOperationException>().WithMessage("*no sandbox session*");
+        ComputerBindingOptions? seen = null;
+        await using var desktops = new ComputerDesktops(
+            async (_, options, _) => { seen = options; return (await RemoteTests.ConnectAsync()).Desktop; });
+        await desktops.GetAsync(new FakeSession(MacSession), new ComputerHarnessConfig { HelperPath = "/x/helper" }.ToBindingOptions());
+        seen!.HelperPath.Should().Be("/x/helper");
     }
 
     [Fact]
-    public async Task Disposing_the_middleware_stops_the_helpers()
+    public async Task Stopping_the_agent_stops_the_helpers_and_disposing_ends_the_resource()
     {
         RemoteDesktop? started = null;
-        var middleware = new SandboxComputerMiddleware(new ComputerBindingOptions("/x/helper"),
-            async (_, _) => started = (await RemoteTests.ConnectAsync()).Desktop);
-        var registry = new Registry();
-        registry.Set<ISandboxSession>(new FakeSession(MacSession));
-        var binding = middleware.Publish(registry);
-        await binding.GetAsync();
+        var desktops = new ComputerDesktops(async (_, _, _) => started = (await RemoteTests.ConnectAsync()).Desktop);
+        var session = new FakeSession(MacSession);
+        await desktops.GetAsync(session);
 
-        await middleware.DisposeAsync();
+        await desktops.AfterStoppedAsync(null!, CancellationToken.None);
         started!.Closed.Should().NotBeNull("the helper's connection is closed");
-        await binding.Invoking(b => b.GetAsync()).Should().ThrowAsync<ObjectDisposedException>();
+        desktops.IsStarted(session).Should().BeFalse();
+
+        await desktops.DisposeAsync();
+        await desktops.Invoking(d => d.GetAsync(session)).Should().ThrowAsync<ObjectDisposedException>();
     }
 
     private static readonly ProcessIsolationPolicy MacSession = ProcessIsolationPolicy.Default with
