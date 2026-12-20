@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
-# macOS host desktop on CI: sets up an agent account the way the product expects one (SandboxDesktop.WithMacHostDesktop),
-# then puts a second account on the console with a sentinel window that counts every event reaching the screen.
-# Run as the runner user (passwordless sudo). Creates accounts, turns on Screen Sharing and logs accounts in: never
-# run it on a Mac someone uses.
+# macOS host desktop on CI: an agent account set up by the product's own command (hpd-session-launcher setup), then a
+# second account on the console with a sentinel window that counts every event reaching the screen. CI does by
+# script only what a person does by hand: the logins (through Screen Sharing here; Fast User Switching on a Mac
+# someone uses) and the two permission approvals (written to the TCC database, which works with SIP off, as on the
+# runners). Run as the runner user (passwordless sudo). Never run it on a Mac someone uses.
 #
-#   setup.sh <helper publish dir> <launcher binary> <launcher LaunchAgent plist> <fixture> <sentinel> [<control>]
+#   setup.sh <helper binary> <launcher binary> <fixture> <sentinel> [<control>]
 #
-# The agent account: other homes closed to it by ACL, Setup Assistant skipped, the session launcher installed as its
-# LaunchAgent (the plist from SessionLauncher.LaunchAgentPlist, which lets the runner's uid connect), logged in behind
-# the console, the helper's Accessibility and Screen Recording granted. Everything else, the fixture and the helper
-# included, is started later by the Host Process provider through the launcher. Staged in $STAGE (readable by all).
-# The sentinel runs in the console's session, writing its count to $STAGE/run/sentinel.txt. With a control binary,
-# touching $STAGE/run/trigger-<account> posts a key press and a click from that account's session.
+# The readiness check (hpd-session-launcher check) must fail before the agent's login and pass after. The helper
+# and the launcher end up in /usr/local/libexec/hpd; the fixture, sentinel and control in $STAGE.
 set -uo pipefail
-HELPER_DIR="${1:?helper publish dir}" LAUNCHER="${2:?launcher binary}" LAUNCHER_PLIST="${3:?launcher plist}" FIXTURE="${4:?fixture binary}" SENTINEL="${5:?sentinel binary}" CONTROL="${6:-}"
+HELPER="${1:?helper binary}" LAUNCHER="${2:?launcher binary}" FIXTURE="${3:?fixture binary}" SENTINEL="${4:?sentinel binary}" CONTROL="${5:-}"
+INSTALLED_HELPER=/usr/local/libexec/hpd/hpd-computer-helper
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STAGE=/Users/Shared/hpd-spike
 AGENT=hpdagent CONSOLE=hpdconsole
@@ -32,8 +30,8 @@ fail() { echo "SECOND SESSION SETUP FAILED: $*"; diag; exit 1; }
 say "macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion)); SIP: $(csrutil status 2>&1 | head -1)"
 diag
 
-# ---- accounts: standard users, Setup Assistant and the idle lock suppressed (as Offstage does)
-for u in "$AGENT" "$CONSOLE"; do
+# ---- the console stand-in: a standard user, Setup Assistant and the idle lock suppressed
+for u in "$CONSOLE"; do
   say "account $u"
   if ! dscl . -read "/Users/$u" UniqueID >/dev/null 2>&1; then
     sudo sysadminctl -addUser "$u" -fullName "HPD $u" -password "$PASSWORD" -home "/Users/$u" 2>&1 | tail -2
@@ -62,17 +60,13 @@ sudo -u "$CONSOLE" sh -c 'echo "hpd probe: readable by any local account" > "$1"
 # and one where no home's ACL reaches (/Users/Shared, outside the stage): only Seatbelt keeps an app out of it
 sudo -u "$CONSOLE" sh -c 'echo "hpd probe: shared" > "$1"; chmod 644 "$1"' sh /Users/Shared/hpd-shared-probe.txt
 
-# ---- every other account's home closed to the agent account, for every process it runs (the helper, Finder, a
-# shell): an ACL entry that denies looking inside, which the kernel checks before the mode bits, so nothing below
-# is reachable whatever its own permissions. Homes are drwxr-x--- with group staff, and every standard account
-# is in staff, so without it the agent account reads whatever the owner left readable to the group or everyone.
-say "close other homes to $AGENT"
-for home in /Users/*; do
-  case "$(basename "$home")" in "$AGENT"|Shared|Guest|.localized) continue ;; esac
-  [ -d "$home" ] || continue
-  sudo chmod +a "user:$AGENT deny list,search,readattr,readextattr,readsecurity" "$home" \
-    && echo "   $home: $(ls -led "$home" | sed -n 2p | sed 's/^ *//')" || fail "could not close $home"
-done
+# ---- the agent account, by the product's setup command: account, Setup Assistant, launcher and helper installed,
+# the launcher's LaunchAgent, every other home closed to it by ACL. Its readiness check then names what is missing.
+say "hpd-session-launcher setup"
+"$LAUNCHER" setup --account "$AGENT" --password "$PASSWORD" --grant "$HELPER" --yes --no-wait || fail "the setup command failed"
+for home in /Users/*; do ls -led "$home" | sed -n 2p | sed "s|^ *|   $home: |"; done
+say "readiness before the agent's login (must fail)"
+if "$LAUNCHER" check --account "$AGENT" --grant "$INSTALLED_HELPER"; then fail "the account reads as ready before it ever logged in"; fi
 
 # ---- Screen Sharing on 127.0.0.1:5900, open to the two accounts
 say "Screen Sharing"
@@ -91,13 +85,12 @@ nc -z 127.0.0.1 5900 2>/dev/null || fail "nothing listens on 127.0.0.1:5900"
 
 # ---- stage the binaries where both accounts can read them; permissions for the helper
 say "stage $STAGE"
-sudo rm -rf "$STAGE"; sudo mkdir -p "$STAGE/helper" "$STAGE/run"
-sudo cp -R "$HELPER_DIR/." "$STAGE/helper/"
+sudo rm -rf "$STAGE"; sudo mkdir -p "$STAGE/run"
 sudo cp "$FIXTURE" "$STAGE/hpd-ax-fixture"; sudo cp "$SENTINEL" "$STAGE/hpd-console-sentinel"
-sudo cp "$LAUNCHER" "$STAGE/hpd-session-launcher"
 [ -z "$CONTROL" ] || sudo cp "$CONTROL" "$STAGE/hpd-post-events"
 sudo chmod -R a+rX "$STAGE"; sudo chmod 1777 "$STAGE/run"
-for bin in "$STAGE/helper/hpd-computer-helper" ${CONTROL:+"$STAGE/hpd-post-events"}; do
+# What the agent account's owner approves in System Settings, written to the TCC database instead (SIP is off here).
+for bin in "$INSTALLED_HELPER" ${CONTROL:+"$STAGE/hpd-post-events"}; do
   "$HERE/../macos-grant-accessibility.sh" "$bin" | grep -v '^---' || true
 done
 # tccd caches the database: a row written behind its back may or may not be seen (one run had the grant, the next
@@ -105,7 +98,7 @@ done
 sudo pkill -x tccd || true
 sleep 2
 
-# ---- LaunchAgents: the session launcher in the agent's session; the sentinel in the console's
+# ---- LaunchAgents of the CI's own: the sentinel and the controls
 agent_plist() { # label, then the plist body
   cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -130,9 +123,6 @@ install_control() { # user, tap
 <key>StandardOutPath</key><string>$STAGE/run/control-$1.log</string><key>StandardErrorPath</key><string>$STAGE/run/control-$1.log</string>"
 }
 say "LaunchAgents"
-sudo -u "$AGENT" mkdir -p "/Users/$AGENT/.hpd-session" "/Users/$AGENT/Library/LaunchAgents"
-sudo -u "$AGENT" chmod 755 "/Users/$AGENT/.hpd-session"
-sudo -u "$AGENT" tee "/Users/$AGENT/Library/LaunchAgents/dev.hpd.session-launcher.plist" < "$LAUNCHER_PLIST" >/dev/null
 install_agent "$CONSOLE" dev.hpd.sentinel "
 <key>ProgramArguments</key><array><string>$STAGE/hpd-console-sentinel</string><string>$STAGE/run/sentinel.txt</string></array><key>RunAtLoad</key><true/>
 <key>StandardOutPath</key><string>$STAGE/run/sentinel.log</string><key>StandardErrorPath</key><string>$STAGE/run/sentinel.log</string>"
@@ -156,5 +146,7 @@ for _ in $(seq 1 30); do [ -S "$LAUNCHER_SOCKET" ] && [ -s "$STAGE/run/sentinel.
 [ -s "$STAGE/run/sentinel.txt" ] || fail "the console sentinel did not start ($(cat "$STAGE/run/sentinel.log" 2>/dev/null))"
 say "ready: session launcher $(ls -l "$LAUNCHER_SOCKET" | awk '{print $1, $3}'), sentinel: $(head -1 "$STAGE/run/sentinel.txt") events"
 diag
+say "readiness after the login (must pass)"
+"$LAUNCHER" check --account "$AGENT" --grant "$INSTALLED_HELPER" || fail "the account is not ready after its login"
 # The count now is the baseline: whatever reached the sentinel while the sessions came up is not the smoke's.
 head -1 "$STAGE/run/sentinel.txt" > "$STAGE/run/sentinel-baseline.txt"

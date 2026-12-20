@@ -6,6 +6,14 @@ using HPD.Agent.ToolHarness.Computer.Windows;
 
 // hpd-computer-helper: serves this machine's desktop backends on stdin/stdout. Stdout carries only frames, so every
 // diagnostic goes to stderr. Exits when stdin closes (the agent ended the session).
+//   hpd-computer-helper --check-permissions    (macOS) prints its Accessibility and Screen Recording, exit 0 when both
+//   hpd-computer-helper --request-permissions  (macOS) asks for the missing ones (prompts in its GUI session), then checks
+// The two flags are the contract HPD Environment's session account setup uses for a program that needs permissions.
+if (args is ["--check-permissions" or "--request-permissions"])
+{
+    if (!OperatingSystem.IsMacOS()) { Console.WriteLine("permissions: macOS only"); return 2; }
+    return Permissions(args[0] == "--request-permissions");
+}
 var output = Console.OpenStandardOutput();
 var input = Console.OpenStandardInput();
 Console.SetOut(Console.Error);
@@ -60,4 +68,16 @@ finally
     if (keys is not null) await keys.DisposeAsync();
     if (capture is not null) await capture.DisposeAsync();
     if (a11y is not null) await a11y.DisposeAsync();
+}
+
+[System.Runtime.Versioning.SupportedOSPlatform("macos")]
+static int Permissions(bool request)
+{
+    if (request) MacPermissions.Request();
+    bool ax = MacPermissions.Accessibility, screen = MacPermissions.ScreenRecording;
+    var console = AxInputBackend.OnConsole();
+    Console.WriteLine($"accessibility: {(ax ? "granted" : "missing")}");
+    Console.WriteLine($"screen-recording: {(screen ? "granted" : "missing")}");
+    Console.WriteLine($"session-on-console: {(console is null ? "unknown" : console.Value ? "yes" : "no")}");
+    return ax && screen ? 0 : 1;
 }

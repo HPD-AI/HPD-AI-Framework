@@ -4,7 +4,6 @@ using HPD.Agent.ToolHarness.Computer.LiveSmoke;
 using HPD.Agent.ToolHarness.Computer;
 using HPD.Agent.ToolHarness.Computer.MacOS;
 using HPD.Agent.ToolHarness.Computer.Remote;
-using HPD.Environment.HostProcess.Sessions;
 
 // macOS live smoke: the AppKit fixture (fixtures/ax_fixture.swift) through the AX backend, checked
 // against FixtureSpec (HPD-Agent.Harness.Computer.LiveSmoke.Shared). Needs the Accessibility permission.
@@ -15,8 +14,6 @@ using HPD.Environment.HostProcess.Sessions;
 //   hpd-computer-macos-smoke --host-desktop <helper> --account <name> --fixture <fixture> [--outside <file>] [--record dump.json]
 // drives the fixture on a macOS host desktop (SandboxDesktop.WithMacHostDesktop): an agent account's GUI session behind
 // the console, the fixture under Seatbelt; --outside names a file the unit's processes must not be able to read.
-//   hpd-computer-macos-smoke --session-launcher-plist <launcher> <account home> <allowed uid> [<log>]
-// prints the account's session launcher LaunchAgent (HPD.Environment.HostProcess.Sessions.SessionLauncher).
 if (!OperatingSystem.IsMacOS()) { Console.Error.WriteLine("macOS is required."); return 2; }
 return await Main.RunAsync(args);
 
@@ -36,10 +33,6 @@ internal static class Main
                 case "--account": account = args[++i]; break;
                 case "--outside": outside = args[++i]; break;
                 case "--remote": remote = args[(i + 1)..]; break;
-                case "--session-launcher-plist" when i + 3 < args.Length:
-                    Console.Write(SessionLauncher.LaunchAgentPlist(args[i + 1], args[i + 2],
-                        [int.Parse(args[i + 3], System.Globalization.CultureInfo.InvariantCulture)], i + 4 < args.Length ? args[i + 4] : null));
-                    return 0;
                 default: Console.Error.WriteLine($"unknown argument {args[i]}"); return 2;
             }
         if (remote is { Length: > 0 }) return await RemoteAsync(remote, record);

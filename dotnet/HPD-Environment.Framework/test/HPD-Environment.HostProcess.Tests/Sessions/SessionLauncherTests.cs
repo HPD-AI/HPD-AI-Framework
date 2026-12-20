@@ -246,6 +246,23 @@ public sealed class SessionLauncherTests : IAsyncLifetime
         Assert.Null(Libc.Instance.HomeOf("no-such-account-hpd"));
     }
 
+    [Fact]
+    public async Task A_program_runs_in_the_session_and_its_output_comes_back()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var r = await SessionAccounts.RunAtAsync(SocketPath, ["/bin/sh", "-c", "echo session; echo note >&2; exit 5"], TimeSpan.FromSeconds(20), CancellationToken.None);
+        Assert.Equal(new SessionRunResult(5, null, "session\n", "note\n"), r);
+    }
+
+    [Fact]
+    public async Task Readiness_off_macOS_says_so()
+    {
+        if (OperatingSystem.IsMacOS()) return;
+        var readiness = await SessionAccounts.CheckAsync("hpdagent");
+        Assert.False(readiness.Ready);
+        Assert.Equal("platform", readiness.FirstProblem?.Name);
+    }
+
     private static bool Alive(int pid) => kill(pid, 0) == 0;
 
     [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "kill")]

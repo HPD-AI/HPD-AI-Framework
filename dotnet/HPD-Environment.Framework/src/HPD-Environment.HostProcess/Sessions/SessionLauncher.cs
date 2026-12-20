@@ -49,12 +49,14 @@ public static class SessionLauncher
     }
 
     /// <summary>
-    /// The launcher's main: <c>--allow-uid &lt;uid&gt;</c> (repeatable) and <c>--log &lt;file&gt;</c>. Standard input
+    /// The launcher's main: <c>setup</c>, <c>check</c> and <c>remove</c> for the user (<see cref="SessionLauncherCli"/>);
+    /// otherwise, as launchd runs it, <c>--allow-uid &lt;uid&gt;</c> (repeatable) and <c>--log &lt;file&gt;</c>. Standard input
     /// is the connection (launchd's inetd mode); standard output and error, which launchd may also point at it, are
     /// moved to the log before anything can write to them.
     /// </summary>
     public static async Task<int> RunAsync(string[] args)
     {
+        if (SessionLauncherCli.Handles(args)) return await SessionLauncherCli.RunAsync(args).ConfigureAwait(false);
         var allowed = new HashSet<uint>();
         string? log = null;
         for (var i = 0; i < args.Length; i++)

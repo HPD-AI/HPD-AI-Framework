@@ -188,6 +188,9 @@ internal sealed unsafe class Libc
     public readonly delegate* unmanaged<int, uint*, uint*, int> GetPeerEid;
     public readonly delegate* unmanaged<int, int, int, void*, uint*, int> GetSockOpt;
     public readonly delegate* unmanaged<byte*, void*> GetPwNam;
+    private readonly delegate* unmanaged<uint> _getUid;
+
+    public uint GetUid() => _getUid();
 
     private Libc()
     {
@@ -219,6 +222,7 @@ internal sealed unsafe class Libc
         GetPeerEid = (delegate* unmanaged<int, uint*, uint*, int>)Try("getpeereid");
         GetSockOpt = (delegate* unmanaged<int, int, int, void*, uint*, int>)Get("getsockopt");
         GetPwNam = (delegate* unmanaged<byte*, void*>)Get("getpwnam");
+        _getUid = (delegate* unmanaged<uint>)Get("getuid");
     }
 
     /// <summary>A local account's home directory (getpwnam), or null when there is no such account.</summary>

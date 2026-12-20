@@ -66,7 +66,19 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             var home = Libc.Instance.HomeOf(account)
                 ?? throw new InvalidOperationException($"There is no local account named {account}.");
             var session = new HostProcessSessionInvocationHandle(prepared, output, SessionLauncher.SocketPath(home));
-            await session.StartAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await session.StartAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (IOException e)
+            {
+                // Say what is wrong with the account, not only that the connection failed.
+                var readiness = await SessionAccounts.CheckAsync(account, cancellationToken: cancellationToken).ConfigureAwait(false);
+                throw new InvalidOperationException(
+                    readiness.FirstProblem is { } problem
+                        ? $"The session account {account} is not ready: {problem.Name}: {problem.Detail}{(problem.Fix is null ? "" : $" ({problem.Fix})")}."
+                        : $"The session account {account} looks ready, but the process did not start: {e.Message}", e);
+            }
             return session;
         }
         var handle = new HostProcessInvocationHandle(prepared, output);

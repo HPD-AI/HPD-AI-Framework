@@ -195,18 +195,14 @@ jobs:
           dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
           dotnet publish ../HPD-Environment.Framework/src/HPD-Environment.SessionLauncher -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/launcher-aot"
           dotnet build "$SMOKE" -c Release
-          # The agent account's launcher LaunchAgent, from the product (it lets this runner's uid connect).
-          "$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --session-launcher-plist \
-            "$STAGE/hpd-session-launcher" /Users/hpdagent "$(id -u)" "$STAGE/run/launcher.log" > "$RUNNER_TEMP/launcher.plist"
-          cat "$RUNNER_TEMP/launcher.plist"
-      - name: Set up an agent account behind the console
+      - name: Set up an agent account behind the console (hpd-session-launcher setup, check before and after its login)
         run: |
-          bash "$SMOKE/second-session/setup.sh" "$RUNNER_TEMP/helper-aot" "$RUNNER_TEMP/launcher-aot/hpd-session-launcher" \
-            "$RUNNER_TEMP/launcher.plist" "$RUNNER_TEMP/hpd-ax-fixture" "$RUNNER_TEMP/hpd-console-sentinel" "$RUNNER_TEMP/hpd-post-events"
+          bash "$SMOKE/second-session/setup.sh" "$RUNNER_TEMP/helper-aot/hpd-computer-helper" "$RUNNER_TEMP/launcher-aot/hpd-session-launcher" \
+            "$RUNNER_TEMP/hpd-ax-fixture" "$RUNNER_TEMP/hpd-console-sentinel" "$RUNNER_TEMP/hpd-post-events"
       - name: Live smoke on the macOS host desktop (SandboxDesktop.WithMacHostDesktop)
         run: |
           "$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --record "$RUNNER_TEMP/ax-dump-host-desktop.json" \
-            --host-desktop "$STAGE/helper/hpd-computer-helper" --account hpdagent --fixture "$STAGE/hpd-ax-fixture" \
+            --host-desktop /usr/local/libexec/hpd/hpd-computer-helper --account hpdagent --fixture "$STAGE/hpd-ax-fixture" \
             --outside /Users/Shared/hpd-shared-probe.txt 2>&1 | tee "$RUNNER_TEMP/smoke.log"
       - name: Isolation checks and evidence
         if: always()
