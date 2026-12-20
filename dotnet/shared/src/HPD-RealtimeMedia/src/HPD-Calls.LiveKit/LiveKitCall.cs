@@ -5,6 +5,7 @@ using HPD.Calls;
 using HPD.Audio.Rtp;
 using HPD.Calls.Rtp;
 using HPD.Media.RtpTransport;
+using HPD.Media.Congestion;
 using HPD.Media.LiveKit;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.WebRTC;
@@ -415,8 +416,13 @@ public sealed class LiveKitCall : RtpCall
         long dropped = Interlocked.Read(ref droppedBefore) + (receiving?.DroppedRtpPackets ?? 0);
         long lost = Interlocked.Read(ref lostBefore) + (receiving?.LostRtpPackets ?? 0);
 
-        // LiveKit negotiates no congestion feedback for audio, and the room's transport is the room's: there is no estimate to report.
-        return new AudioStatistics(received, dropped, lost, AvailableBitrate: null, TargetBitrate: null);
+        // The estimate is the room's: one peer connection carries every call in the room, so every call reports the same one. LiveKit negotiates
+        // congestion feedback for video only, so on an audio-only room the state stays NoFeedback and the target is only the start rate: the
+        // available rate is then null.
+        RtpBandwidthEstimate? bandwidth = room.Membership.Bandwidth;
+        long? target = bandwidth?.TargetBitrate;
+        long? available = bandwidth is { State: not BandwidthState.NoFeedback } measured ? measured.TargetBitrate : null;
+        return new AudioStatistics(received, dropped, lost, available, target);
     }
 
     /// <summary>

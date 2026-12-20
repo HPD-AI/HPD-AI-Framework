@@ -146,7 +146,7 @@ public sealed record WebRtcPeerConnectionOptions
     /// </summary>
     public ILoggerFactory? LoggerFactory { get; init; }
 
-    /// <summary>Gets the meter factory for <c>hpd.webrtc.ice_tcp.pairs</c> and the RTP transport's <c>hpd.rtp.*</c> and <c>hpd.webrtc.unknown_ssrc.dropped</c> instruments, or null for the process-wide meter.</summary>
+    /// <summary>Gets the meter factory for <c>hpd.webrtc.ice_tcp.pairs</c> and the RTP transport's <c>hpd.rtp.*</c> instruments, <c>hpd.rtp.unknown_ssrc.dropped</c> among them, or null for the process-wide meter.</summary>
     public IMeterFactory? MeterFactory { get; init; }
 
     /// <summary>The reason video is refused, in the exception message of every video refusal (design V-S1 section 13).</summary>

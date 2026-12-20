@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using HPD.Calls;
 using HPD.Media.LiveKit;
+using HPD.Media.RtpTransport;
 using HPD.Media.LiveKit.Protocol;
 using HPD.Media.LiveKit.Tests.Fakes;
 
@@ -315,6 +316,8 @@ public sealed class LiveKitEndingTests
         public IReadOnlyList<LiveKitLocalTrack> PublishedTracks => inner.PublishedTracks;
 
         public LiveKitRoomDisconnect? Disconnect => inner.Disconnect;
+
+        public RtpBandwidthEstimate? Bandwidth => inner.Bandwidth;
 
         public Task<LiveKitRoomDisconnect> Completion => inner.Completion;
 

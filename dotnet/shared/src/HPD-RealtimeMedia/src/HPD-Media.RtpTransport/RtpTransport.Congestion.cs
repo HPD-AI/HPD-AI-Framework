@@ -417,6 +417,7 @@ public sealed partial class RtpTransport
         }
 
         long now = time.GetTimestamp();
+        NoteRoundTrip();
         CongestionUpdate update = current.Process(now);
         if (breaker is { } circuit)
         {
@@ -572,6 +573,9 @@ public sealed partial class RtpTransport
 
         if (raise)
         {
+            // The same change rule as BandwidthChanged, recorded outside the lock on the process timer's thread.
+            metrics.BandwidthTarget.Record(estimate.TargetBitrate);
+            metrics.BandwidthPacing.Record(estimate.PacingBitrate);
             bandwidthSignal.Raise(0);
         }
     }
@@ -609,6 +613,7 @@ public sealed partial class RtpTransport
             case CircuitBreakerAction.ReduceRate:
                 Volatile.Write(ref breakerCut, Math.Max(verdict.ReducedBitrate, 1));
                 SetTrip(verdict);
+                metrics.CircuitBreakerTripped.Add(1, RtpTransportMetrics.BreakerReasonTag(verdict.Reason));
                 RtpTransportLog.BreakerCut(logger, verdict.Reason, verdict.ReducedBitrate);
                 signal.Set();
                 break;
@@ -621,6 +626,7 @@ public sealed partial class RtpTransport
                 if (Interlocked.Exchange(ref rtpStopped, 1) == 0)
                 {
                     SetTrip(verdict);
+                    metrics.CircuitBreakerTripped.Add(1, RtpTransportMetrics.BreakerReasonTag(verdict.Reason));
                     RtpTransportLog.BreakerStopped(logger, verdict.Reason, verdict.TriggeringInterval);
                     ClearNonAudio();
                     pacer.Clear();

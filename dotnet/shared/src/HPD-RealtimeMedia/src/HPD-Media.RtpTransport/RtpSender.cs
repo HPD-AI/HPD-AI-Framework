@@ -1073,6 +1073,7 @@ public sealed class RtpSender
             Values = values,
             Priority = RtpPacketPriority.Retransmission,
             Retransmission = true,
+            Rtx = true,
             Kind = Kind,
             Transport = new RtpTransportValues { Mid = midBytes },
             Slab = slab

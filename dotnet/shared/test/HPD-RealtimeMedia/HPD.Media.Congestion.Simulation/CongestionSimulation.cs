@@ -119,6 +119,8 @@ public sealed class CongestionSimulation : IDisposable
             TimeProvider = clock,
             CanonicalName = "simulation-sender",
             RandomSource = () => transportRandom.NextDouble(),
+            MeterFactory = options.MeterFactory,
+            LoggerFactory = options.LoggerFactory,
             Alert = alert => alerts.Enqueue(alert),
             Pacer = options.PacerMaxQueueTime is { } limit ? new RtpPacerOptions { MaxQueueTime = limit } : new RtpPacerOptions(),
             Congestion = new RtpCongestionOptions
@@ -134,6 +136,8 @@ public sealed class CongestionSimulation : IDisposable
             Keying = RtpKeying.None,
             TimeProvider = clock,
             CanonicalName = "simulation-receiver",
+            MeterFactory = options.MeterFactory,
+            LoggerFactory = options.LoggerFactory,
             RandomSource = () => receiverRandom.NextDouble(),
             Congestion = new RtpCongestionOptions { CircuitBreaker = new RtpCircuitBreakerOptions { DisabledForTesting = true } }
         });

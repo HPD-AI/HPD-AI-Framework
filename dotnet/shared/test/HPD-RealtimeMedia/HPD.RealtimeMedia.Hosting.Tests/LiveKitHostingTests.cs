@@ -7,6 +7,7 @@ using System.Threading.Channels;
 using HPD.Calls;
 using HPD.Calls.LiveKit;
 using HPD.Media.LiveKit;
+using HPD.Media.RtpTransport;
 using HPD.Media.WebRTC;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -500,6 +501,8 @@ public sealed class LiveKitHostingTests
         public IReadOnlyList<LiveKitLocalTrack> PublishedTracks => [];
 
         public LiveKitRoomDisconnect? Disconnect => completion.Task.IsCompleted ? completion.Task.Result : null;
+
+        public RtpBandwidthEstimate? Bandwidth => null;
 
         public Task<LiveKitRoomDisconnect> Completion => completion.Task;
 

@@ -133,6 +133,19 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
     /// <summary>Gets the current peer connection (a full rejoin replaces it).</summary>
     public WebRtcPeerConnection Peer => peer;
 
+    /// <summary>
+    /// Gets the bandwidth estimate of the current peer connection's transport, or null while that peer connection is not connected: new, connecting,
+    /// failed or closed (a full rejoin closes the old one and starts the new one connecting, so there is no estimate between them).
+    /// </summary>
+    public RtpBandwidthEstimate? Bandwidth
+    {
+        get
+        {
+            WebRtcPeerConnection current = peer;
+            return current.State is WebRtcPeerConnectionState.Connected or WebRtcPeerConnectionState.Disconnected ? current.Transport.Bandwidth : null;
+        }
+    }
+
     /// <summary>Gets the current signal connection (every recovery replaces it).</summary>
     public LiveKitSignalClient Signal => signal;
 

@@ -1067,7 +1067,7 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
             total += written;
             feedbackCount++;
             congestionPackets++;
-            transport.CountFeedbackSent();
+            transport.CountFeedbackSent(v2 ? RtpFeedbackMechanism.TransportCcV2 : RtpFeedbackMechanism.TransportCc);
         }
 
         return total;
@@ -1120,7 +1120,7 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
         }
 
         congestionPackets++;
-        transport.CountFeedbackSent();
+        transport.CountFeedbackSent(RtpFeedbackMechanism.CongestionControlFeedback);
         return written;
     }
 

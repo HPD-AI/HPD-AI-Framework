@@ -226,6 +226,7 @@ public sealed partial class RtpTransport
     private void HandleRtxLocked(Span<byte> datagram, int clearLength, in RtpWireView view, bool payloadKnown, in RtpPayloadInfo info, long now)
     {
         Interlocked.Increment(ref rtxReceived);
+        metrics.RtxReceived.Add(1);
         if (view.PayloadLength == 0)
         {
             // RFC 4588 section 4: padding on the RTX stream. It has no OSN and no original; it counted for feedback and the report block already.

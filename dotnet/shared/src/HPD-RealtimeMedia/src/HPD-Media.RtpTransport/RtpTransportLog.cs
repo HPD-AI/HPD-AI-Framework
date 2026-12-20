@@ -156,7 +156,11 @@ internal static partial class RtpTransportLog
     public static partial void PacerDropped(ILogger logger, RtpPacketPriority priority, long count);
 }
 
-/// <summary>The instruments of the transport, on the <c>HPD.RealtimeMedia</c> meter: pacer queue bytes, pacer drops, and retransmissions.</summary>
+/// <summary>
+/// The instruments of the transport, on the <c>HPD.RealtimeMedia</c> meter (design section 10). There are no observable gauges: a callback gauge on a
+/// shared meter would root every transport for the life of the process. Every value is recorded where it changes, outside the transport's locks where the
+/// owner of the value allows it, and every tag array is preallocated, so recording allocates nothing.
+/// </summary>
 internal sealed class RtpTransportMetrics
 {
     /// <summary>The meter name shared by every HPD realtime media instrument.</summary>
@@ -173,10 +177,33 @@ internal sealed class RtpTransportMetrics
         new("hpd.rtp.priority", "padding")
     ];
 
+    private static readonly KeyValuePair<string, object?>[] RttSourceTags =
+    [
+        new("hpd.rtp.rtt.source", "sr_rr"),
+        new("hpd.rtp.rtt.source", "ice"),
+        new("hpd.rtp.rtt.source", "xr"),
+        new("hpd.rtp.rtt.source", "default")
+    ];
+
+    private static readonly KeyValuePair<string, object?>[] FeedbackTags =
+    [
+        new("hpd.rtp.feedback", "transport_cc"),
+        new("hpd.rtp.feedback", "transport_cc_v2"),
+        new("hpd.rtp.feedback", "ccfb")
+    ];
+
+    private static readonly KeyValuePair<string, object?>[] BreakerReasonTags =
+    [
+        new("hpd.rtp.circuit_breaker.reason", "none"),
+        new("hpd.rtp.circuit_breaker.reason", "rtcp_timeout"),
+        new("hpd.rtp.circuit_breaker.reason", "media_timeout"),
+        new("hpd.rtp.circuit_breaker.reason", "congestion")
+    ];
+
     private RtpTransportMetrics(Meter meter)
     {
         UnknownSsrcDropped = meter.CreateCounter<long>(
-            "hpd.webrtc.unknown_ssrc.dropped",
+            "hpd.rtp.unknown_ssrc.dropped",
             "{packet}",
             "RTP packets of SSRCs no description, mapping, MID, or payload type named in time.");
         PacerQueueBytes = meter.CreateUpDownCounter<long>(
@@ -191,6 +218,50 @@ internal sealed class RtpTransportMetrics
             "hpd.rtp.retransmitted",
             "{packet}",
             "RTP packets resent for generic NACKs.");
+        BandwidthTarget = meter.CreateHistogram<long>(
+            "hpd.rtp.bandwidth.target",
+            "bit/s",
+            "The congestion controller's target bitrate, recorded when the bandwidth estimate changed enough to raise BandwidthChanged.");
+        BandwidthPacing = meter.CreateHistogram<long>(
+            "hpd.rtp.bandwidth.pacing",
+            "bit/s",
+            "The pacer's rate, recorded when the bandwidth estimate changed enough to raise BandwidthChanged.");
+        RoundTrip = meter.CreateHistogram<double>(
+            "hpd.rtp.rtt",
+            "ms",
+            "The round trip time the transport uses, recorded when it or its source changes; hpd.rtp.rtt.source is sr_rr, ice, xr, or default.");
+        NackSent = meter.CreateCounter<long>(
+            "hpd.rtp.nack.sent",
+            "{packet}",
+            "Generic NACK packets the transport queued for its receivers' losses.");
+        NackReceived = meter.CreateCounter<long>(
+            "hpd.rtp.nack.received",
+            "{packet}",
+            "Generic NACK packets that named one of the transport's senders.");
+        RtxSent = meter.CreateCounter<long>(
+            "hpd.rtp.rtx.sent",
+            "{packet}",
+            "RTP packets resent on an RTX stream (RFC 4588).");
+        RtxReceived = meter.CreateCounter<long>(
+            "hpd.rtp.rtx.received",
+            "{packet}",
+            "Authenticated packets that arrived on an RTX stream, repairs and padding alike.");
+        PaddingBytes = meter.CreateCounter<long>(
+            "hpd.rtp.padding.bytes",
+            "By",
+            "Bytes of padding and probe packets the transport built and sent to fill the pacer's padding and probe requests.");
+        ProbeClusters = meter.CreateCounter<long>(
+            "hpd.rtp.probe.clusters",
+            "{cluster}",
+            "Probe clusters whose first packet was sent.");
+        FeedbackSent = meter.CreateCounter<long>(
+            "hpd.rtp.feedback.sent",
+            "{packet}",
+            "Congestion control feedback packets sent, by mechanism: transport_cc, transport_cc_v2, or ccfb.");
+        CircuitBreakerTripped = meter.CreateCounter<long>(
+            "hpd.rtp.circuit_breaker.tripped",
+            "{trip}",
+            "Times the RFC 8083 circuit breaker cut the send rate or stopped the transport, by reason: rtcp_timeout, media_timeout, or congestion.");
     }
 
     public Counter<long> UnknownSsrcDropped { get; }
@@ -201,6 +272,28 @@ internal sealed class RtpTransportMetrics
 
     public Counter<long> Retransmitted { get; }
 
+    public Histogram<long> BandwidthTarget { get; }
+
+    public Histogram<long> BandwidthPacing { get; }
+
+    public Histogram<double> RoundTrip { get; }
+
+    public Counter<long> NackSent { get; }
+
+    public Counter<long> NackReceived { get; }
+
+    public Counter<long> RtxSent { get; }
+
+    public Counter<long> RtxReceived { get; }
+
+    public Counter<long> PaddingBytes { get; }
+
+    public Counter<long> ProbeClusters { get; }
+
+    public Counter<long> FeedbackSent { get; }
+
+    public Counter<long> CircuitBreakerTripped { get; }
+
     public static RtpTransportMetrics Get(IMeterFactory? meterFactory)
     {
         Meter meter = meterFactory is null ? SharedMeter : meterFactory.Create(new MeterOptions(MeterName));
@@ -208,4 +301,12 @@ internal sealed class RtpTransportMetrics
     }
 
     public static KeyValuePair<string, object?> Tag(RtpPacketPriority priority) => PriorityTags[(int)priority];
+
+    /// <summary>Gets the tag of a round trip source: 0 for SR/RR, 1 for ICE, 2 for XR, 3 for the default.</summary>
+    public static KeyValuePair<string, object?> RttSourceTag(int source) => RttSourceTags[source];
+
+    /// <summary>Gets the tag of a feedback mechanism that is not <see cref="RtpFeedbackMechanism.None"/>.</summary>
+    public static KeyValuePair<string, object?> FeedbackTag(RtpFeedbackMechanism mechanism) => FeedbackTags[(int)mechanism - 1];
+
+    public static KeyValuePair<string, object?> BreakerReasonTag(HPD.Media.Congestion.CircuitBreakerReason reason) => BreakerReasonTags[(int)reason];
 }

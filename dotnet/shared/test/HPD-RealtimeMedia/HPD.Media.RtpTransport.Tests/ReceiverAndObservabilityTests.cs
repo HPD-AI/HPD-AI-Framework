@@ -236,7 +236,7 @@ public sealed class ReceiverAndObservabilityTests
         {
             lock (counts)
             {
-                return counts.ContainsKey("hpd.rtp.retransmitted") && counts.ContainsKey("hpd.rtp.pacer.dropped") && counts.ContainsKey("hpd.webrtc.unknown_ssrc.dropped");
+                return counts.ContainsKey("hpd.rtp.retransmitted") && counts.ContainsKey("hpd.rtp.pacer.dropped") && counts.ContainsKey("hpd.rtp.unknown_ssrc.dropped");
             }
         });
 
@@ -244,7 +244,7 @@ public sealed class ReceiverAndObservabilityTests
         {
             Assert.Equal(1, counts["hpd.rtp.retransmitted"]);
             Assert.True(counts["hpd.rtp.pacer.dropped"] >= 1);
-            Assert.Equal(1, counts["hpd.webrtc.unknown_ssrc.dropped"]);
+            Assert.Equal(1, counts["hpd.rtp.unknown_ssrc.dropped"]);
             Assert.True(counts.ContainsKey("hpd.rtp.pacer.queue_bytes"));
         }
     }

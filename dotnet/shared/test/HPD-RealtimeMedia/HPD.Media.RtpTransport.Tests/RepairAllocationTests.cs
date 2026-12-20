@@ -91,8 +91,10 @@ public sealed class RepairAllocationTests(ITestOutputHelper output)
         (RtpKeying left, RtpKeying right) = Keys.Pair();
         var path = new CountingPath();
         var time = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        using var meters = new MetricRecorder(countOnly: true);
         await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
         {
+            MeterFactory = meters,
             Path = path,
             ReadPath = false,
             Keying = left,
@@ -129,14 +131,17 @@ public sealed class RepairAllocationTests(ITestOutputHelper output)
 
         await ResendAsync(0, Warmup);
         GC.Collect();
+        long recordedBefore = meters.Measurements;
         long before = GC.GetTotalAllocatedBytes(precise: true);
         await ResendAsync(Warmup, Measured);
         long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        long recorded = meters.Measurements - recordedBefore;
 
         output.WriteLine($"{allocated} bytes over {Measured} packets sent, NACKed, wrapped in RTX, numbered, and protected on the RTX SSRC.");
         Assert.Equal(total, transport.Statistics.RetransmittedPackets);
         Assert.Equal(total, sender.Statistics.RtxPacketsSent);
-        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
+        Assert.True(recorded >= Measured / 10, $"{recorded} measurements reached the listener: the metric path was not exercised.");
+        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets, with a listener on every instrument.");
     }
 
     [ReleaseOnlyFact]
@@ -146,8 +151,10 @@ public sealed class RepairAllocationTests(ITestOutputHelper output)
         (RtpKeying left, RtpKeying right) = Keys.Pair();
         var path = new CountingPath();
         var time = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        using var meters = new MetricRecorder(countOnly: true);
         await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
         {
+            MeterFactory = meters,
             Path = path,
             ReadPath = false,
             Keying = right,
@@ -220,15 +227,18 @@ public sealed class RepairAllocationTests(ITestOutputHelper output)
         SpinUntilQuiet(path);
         GC.Collect();
         int slabBefore = transport.FeedbackBuffersCreated;
+        long recordedBefore = meters.Measurements;
         long before = GC.GetTotalAllocatedBytes(precise: true);
         await ReceiveBurstAsync(Warmup, Measured);
         SpinUntilQuiet(path);
         long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        long recorded = meters.Measurements - recordedBefore;
 
         output.WriteLine($"{allocated} bytes over {Measured} packets with {Measured / 10} recovered through RTX and {receiver.Statistics.NacksSent} NACKs sent; feedback buffers {slabBefore} -> {transport.FeedbackBuffersCreated}.");
         Assert.True(receiver.Statistics.RecoveredPackets >= (Warmup + Measured) / 10 - 2);
         Assert.True(receiver.Statistics.NacksSent > 0);
-        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
+        Assert.True(recorded >= Measured / 10, $"{recorded} measurements reached the listener: the metric path was not exercised.");
+        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets, with a listener on every instrument.");
     }
 
     [ReleaseOnlyFact]
@@ -238,8 +248,10 @@ public sealed class RepairAllocationTests(ITestOutputHelper output)
         (RtpKeying left, RtpKeying right) = Keys.Pair();
         var path = new CountingPath();
         var time = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        using var meters = new MetricRecorder(countOnly: true);
         await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
         {
+            MeterFactory = meters,
             Path = path,
             ReadPath = false,
             Keying = right,
@@ -281,14 +293,17 @@ public sealed class RepairAllocationTests(ITestOutputHelper output)
         await ReceiveBurstAsync(0, Warmup);
         SpinUntilQuiet(path);
         GC.Collect();
+        long recordedBefore = meters.Measurements;
         long before = GC.GetTotalAllocatedBytes(precise: true);
         await ReceiveBurstAsync(Warmup, Measured);
         SpinUntilQuiet(path);
         long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        long recorded = meters.Measurements - recordedBefore;
 
         output.WriteLine($"{allocated} bytes over {Measured} packets at 5% loss: {receiver.Statistics.NacksSent} NACKs sent, {receiver.Statistics.NackRequests} requests.");
         Assert.True(receiver.Statistics.NacksSent > 50);
-        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
+        Assert.True(recorded >= Measured / 10, $"{recorded} measurements reached the listener: the metric path was not exercised.");
+        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets, with a listener on every instrument.");
     }
 
     private static byte[] Protect(IPacketProtector protector, byte[] plain)

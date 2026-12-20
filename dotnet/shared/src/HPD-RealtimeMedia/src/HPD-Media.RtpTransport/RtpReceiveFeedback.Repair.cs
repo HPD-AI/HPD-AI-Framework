@@ -372,6 +372,7 @@ internal sealed partial class RtpReceiveFeedback
 
             tracker.MarkRequested(slotScratch.AsSpan(first, next - first), now);
             tracker.Receiver.CountNackSent(next - first);
+            transport.Metrics.NackSent.Add(1);
             any = true;
         }
 
