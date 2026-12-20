@@ -173,6 +173,9 @@ public sealed class RtpReceiver
 
     internal byte[] MidBytes => Volatile.Read(ref settings).MidBytes;
 
+    /// <summary>Gets the codecs the receiver negotiated, or none when it cannot receive.</summary>
+    internal IReadOnlyList<RtpCodecParameters> NegotiatedCodecs => Volatile.Read(ref settings) is { CanReceive: true } current ? current.Codecs : [];
+
     internal bool ReceivesPayloadType(byte payloadType) => Volatile.Read(ref settings).Payloads[payloadType & 0x7F].Known;
 
     internal bool TryGetPayload(byte payloadType, out RtpPayloadInfo info)
@@ -199,7 +202,7 @@ public sealed class RtpReceiver
         }
 
         string? mid = parameters.Mid;
-        Volatile.Write(ref settings, new Settings(parameters.CanReceive, mid, mid is null ? [] : Encoding.UTF8.GetBytes(mid), payloads));
+        Volatile.Write(ref settings, new Settings(parameters.CanReceive, mid, mid is null ? [] : Encoding.UTF8.GetBytes(mid), payloads, [.. parameters.Codecs]));
     }
 
     internal void Deliver(ReadOnlySpan<byte> packet, in RtpWireView view, RtpExtensionValues extensions, DateTimeOffset arrival)
@@ -293,9 +296,9 @@ public sealed class RtpReceiver
 
     private readonly record struct PayloadSlot(bool Known, int ClockRate, bool CountsForJitter);
 
-    private sealed record Settings(bool CanReceive, string? Mid, byte[] MidBytes, PayloadSlot[] Payloads)
+    private sealed record Settings(bool CanReceive, string? Mid, byte[] MidBytes, PayloadSlot[] Payloads, RtpCodecParameters[] Codecs)
     {
-        public static readonly Settings Empty = new(false, null, [], new PayloadSlot[128]);
+        public static readonly Settings Empty = new(false, null, [], new PayloadSlot[128], []);
     }
 
     /// <summary>

@@ -244,8 +244,11 @@ public sealed partial class RtpTransport
             }
 
             UseKeys(keys);
+
+            // A resend on the media SSRC is written with the map and values of its original, so its header is the original's.
+            RtpHeaderExtensionMap map = item.PinnedMap ?? ExtensionMap;
             if (!TryGetOutbound(outboundRtp, PacketProtectionPurpose.Rtp, item.Ssrc, keys, out IPacketProtector? protector) ||
-                !RtpHeaderExtensionWriter.TryWrite(ExtensionMap, item.Buffer.AsSpan(0, item.Length), item.Values, item.Mid, scratch, out int plain, out int omitted))
+                !RtpHeaderExtensionWriter.TryWrite(map, item.Buffer.AsSpan(0, item.Length), item.Values, item.Transport, scratch, out int plain, out int omitted))
             {
                 Interlocked.Increment(ref sendDropped);
                 return;
@@ -267,6 +270,9 @@ public sealed partial class RtpTransport
 
                 return;
             }
+
+            // The packet took its SRTP index: from here a resend must repeat exactly these header bytes.
+            item.Recorder?.RecordTransmission(item.Ssrc, BinaryPrimitives.ReadUInt16BigEndian(item.Buffer.AsSpan(2, 2)), map, item.Transport);
 
             if (await SendOnPathAsync(scratch.AsMemory(0, protectedLength), rtcp: false, cancellationToken).ConfigureAwait(false))
             {

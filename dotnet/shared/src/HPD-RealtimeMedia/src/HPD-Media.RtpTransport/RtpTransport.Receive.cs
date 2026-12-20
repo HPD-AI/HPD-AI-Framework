@@ -53,9 +53,9 @@ public sealed partial class RtpTransport
         public long PreviousDeadline { get; set; }
     }
 
-    void IRtpDeliverySink.Deliver(RtpReceiver target, ReadOnlySpan<byte> packet, in RtpWireView view, DateTimeOffset arrival)
+    void IRtpDeliverySink.Deliver(RtpReceiver target, ReadOnlySpan<byte> packet, in RtpWireView view, in RtpReceivedExtensions extensions, DateTimeOffset arrival)
     {
-        var values = new RtpExtensionValues { AudioLevel = RtpWire.ReadAudioLevel(packet, view, ExtensionMap.AudioLevelReceiveId) };
+        var values = new RtpExtensionValues { AudioLevel = extensions.AudioLevel };
         target.Deliver(packet, view, values, arrival);
     }
 
@@ -219,7 +219,9 @@ public sealed partial class RtpTransport
 
         scheduler.OnRtpReceived(ssrc, view.SequenceNumber, view.Timestamp, payloadKnown ? info.ClockRate : 0, payloadKnown && info.CountsForJitter);
 
-        RtpRouteOutcome outcome = demultiplexer.RouteRtp(datagram[..clearLength], view, time.GetUtcNow());
+        // One pass over the extension block serves the router and the receiver.
+        RtpReceivedExtensions extensions = RtpHeaderExtensionReader.Read(ExtensionMap, datagram[..clearLength], view);
+        RtpRouteOutcome outcome = demultiplexer.RouteRtp(datagram[..clearLength], view, extensions, time.GetUtcNow());
         if (outcome is RtpRouteOutcome.DiscardedNotForDecoding or RtpRouteOutcome.DiscardedNotReceiving)
         {
             Interlocked.Increment(ref droppedRtp);

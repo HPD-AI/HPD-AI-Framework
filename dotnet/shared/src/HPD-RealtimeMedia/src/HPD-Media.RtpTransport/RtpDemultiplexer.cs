@@ -11,7 +11,7 @@ namespace HPD.Media.RtpTransport;
 internal interface IRtpDeliverySink
 {
     /// <summary>Delivers one authenticated plaintext RTP packet to a receiver.</summary>
-    void Deliver(RtpReceiver target, ReadOnlySpan<byte> packet, in RtpWireView view, DateTimeOffset arrival);
+    void Deliver(RtpReceiver target, ReadOnlySpan<byte> packet, in RtpWireView view, in RtpReceivedExtensions extensions, DateTimeOffset arrival);
 
     /// <summary>Tells a receiver that a packet of its stream was dropped before decoding: only its header reaches the reader.</summary>
     void DeliverSkipped(RtpReceiver target, in RtpWireView view, DateTimeOffset arrival);
@@ -65,7 +65,7 @@ internal sealed class RtpDemultiplexer : IDisposable
     private readonly long holdTicks;
     private readonly long byeDelayTicks;
     private readonly ITimer? sweeper;
-    private int midExtensionId;
+    private RtpHeaderExtensionMap extensionMap = RtpHeaderExtensionMap.Empty;
     private long droppedUnknown;
     private bool disposed;
 
@@ -142,12 +142,15 @@ internal sealed class RtpDemultiplexer : IDisposable
         }
     }
 
-    /// <summary>Sets the identifier the remote side writes <c>sdes:mid</c> with, or 0 when it does not.</summary>
-    public void SetMidExtensionId(int id)
+    /// <summary>
+    /// Sets the extension map, which says how the remote side writes <c>sdes:mid</c>; held packets are read with it when they
+    /// are replayed. Held packets that can now be routed are delivered.
+    /// </summary>
+    public void SetExtensionMap(RtpHeaderExtensionMap map)
     {
         lock (gate)
         {
-            midExtensionId = id > 0 ? id : 0;
+            extensionMap = map;
             ReplayLocked();
         }
     }
@@ -275,7 +278,7 @@ internal sealed class RtpDemultiplexer : IDisposable
     }
 
     /// <summary>Routes one authenticated plaintext RTP packet, or holds it.</summary>
-    public RtpRouteOutcome RouteRtp(ReadOnlySpan<byte> packet, in RtpWireView view, DateTimeOffset arrival)
+    public RtpRouteOutcome RouteRtp(ReadOnlySpan<byte> packet, in RtpWireView view, in RtpReceivedExtensions extensions, DateTimeOffset arrival)
     {
         lock (gate)
         {
@@ -284,7 +287,7 @@ internal sealed class RtpDemultiplexer : IDisposable
                 return RtpRouteOutcome.DiscardedNotForDecoding;
             }
 
-            RouteVerdict verdict = TryRouteLocked(packet, view, out RtpReceiver? target);
+            RouteVerdict verdict = TryRouteLocked(packet, view, extensions.Mid, out RtpReceiver? target);
             if (verdict == RouteVerdict.Held)
             {
                 HoldLocked(packet, view, arrival);
@@ -307,7 +310,7 @@ internal sealed class RtpDemultiplexer : IDisposable
                 return RtpRouteOutcome.DiscardedNotReceiving;
             }
 
-            sink.Deliver(target, packet, view, arrival);
+            sink.Deliver(target, packet, view, extensions, arrival);
             return RtpRouteOutcome.Delivered;
         }
     }
@@ -379,15 +382,13 @@ internal sealed class RtpDemultiplexer : IDisposable
         return candidate;
     }
 
-    private RouteVerdict TryRouteLocked(ReadOnlySpan<byte> packet, in RtpWireView view, out RtpReceiver? target)
+    private RouteVerdict TryRouteLocked(ReadOnlySpan<byte> packet, in RtpWireView view, ReadOnlySpan<byte> mid, out RtpReceiver? target)
     {
         target = null;
         uint ssrc = view.Ssrc;
 
         // 1 and 2. The MID header extension names the section (RFC 9143 section 9.2).
-        if (midExtensionId > 0 &&
-            view.ExtensionLength > 0 &&
-            RtpHeaderExtensionReader.TryFind(view.ExtensionProfile, packet.Slice(view.ExtensionOffset, view.ExtensionLength), midExtensionId, out ReadOnlySpan<byte> mid))
+        if (!mid.IsEmpty)
         {
             if (FindByMidLocked(mid) is not { } named)
             {
@@ -542,7 +543,8 @@ internal sealed class RtpDemultiplexer : IDisposable
                 continue;
             }
 
-            RouteVerdict verdict = TryRouteLocked(data, view, out RtpReceiver? target);
+            RtpReceivedExtensions extensions = RtpHeaderExtensionReader.Read(extensionMap, data, view);
+            RouteVerdict verdict = TryRouteLocked(data, view, extensions.Mid, out RtpReceiver? target);
             if (verdict == RouteVerdict.Held)
             {
                 held.Enqueue(packet);
@@ -551,7 +553,7 @@ internal sealed class RtpDemultiplexer : IDisposable
 
             if (verdict == RouteVerdict.Routed && target is not null)
             {
-                sink.Deliver(target, data, view, packet.Arrival);
+                sink.Deliver(target, data, view, extensions, packet.Arrival);
                 string mid = target.Mid ?? string.Empty;
                 if (lastMid is not null && (packet.Ssrc != lastSsrc || !string.Equals(lastMid, mid, StringComparison.Ordinal)))
                 {

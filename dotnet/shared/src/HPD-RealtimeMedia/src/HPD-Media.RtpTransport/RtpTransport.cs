@@ -67,6 +67,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
     private RtpSender[] senderSnapshot = [];
     private RtpReceiver[] receiverSnapshot = [];
     private RtpHeaderExtensionMap extensionMap = RtpHeaderExtensionMap.Empty;
+    private RtpFeedbackSet feedbackSet = RtpFeedbackSet.None;
     private KeyState? keyState;
     private int disposed;
     private int closing;
@@ -203,6 +204,9 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
     public int KeyingGeneration => Volatile.Read(ref keyState)?.Generation ?? 0;
 
     internal RtpHeaderExtensionMap ExtensionMap => Volatile.Read(ref extensionMap);
+
+    /// <summary>Gets the feedback loops the negotiated state turns on, derived in <see cref="Apply"/> and nowhere else.</summary>
+    internal RtpFeedbackSet Feedback => Volatile.Read(ref feedbackSet);
 
     internal bool ReducedSizeRtcp => Volatile.Read(ref reducedSize);
 
@@ -432,7 +436,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
             foreach (RtpSenderParameters senderParameters in parameters.Senders)
             {
                 RtpRetransmissionOptions retransmission = senderParameters.Sender.Kind == RtpMediaKind.Audio ? options.AudioRetransmission : options.VideoRetransmission;
-                senderParameters.Sender.Apply(senderParameters, retransmission);
+                senderParameters.Sender.Apply(senderParameters, retransmission, RtpCodecFeedback.Of(senderParameters.Codec).Nack);
             }
 
             foreach (RtpReceiverParameters receiverParameters in parameters.Receivers)
@@ -450,12 +454,37 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                 }
             }
 
-            demultiplexer.SetMidExtensionId(map.MidReceiveId);
+            Volatile.Write(ref feedbackSet, DeriveFeedbackLocked(map));
+            demultiplexer.SetExtensionMap(map);
             demultiplexer.SetDescriptionSsrcs(named);
             RtpTransportLog.ParametersApplied(logger, map.Entries.Count, parameters.Senders.Count, parameters.Receivers.Count);
         }
 
         RefreshReceiveState();
+    }
+
+    /// <summary>
+    /// Derives the feedback loops from the codecs the senders and receivers hold now (a sender or receiver the last apply did not
+    /// list keeps its previous state), the extension map, and the congestion mechanism the transport already uses.
+    /// </summary>
+    private RtpFeedbackSet DeriveFeedbackLocked(RtpHeaderExtensionMap map)
+    {
+        var sending = new List<RtpCodecParameters>(senders.Count);
+        foreach (RtpSender sender in senders)
+        {
+            if (sender.CanSendNow && sender.NegotiatedCodec is { } codec)
+            {
+                sending.Add(codec);
+            }
+        }
+
+        var receiving = new List<RtpCodecParameters>();
+        foreach (RtpReceiver receiver in receivers)
+        {
+            receiving.AddRange(receiver.NegotiatedCodecs);
+        }
+
+        return RtpFeedbackSet.Derive(sending, receiving, map, feedbackSet.Mechanism);
     }
 
     /// <summary>Routes a remote SSRC to a receiver, as signaling says (LiveKit's <c>mid_to_track_id</c>), and replays its held packets.</summary>

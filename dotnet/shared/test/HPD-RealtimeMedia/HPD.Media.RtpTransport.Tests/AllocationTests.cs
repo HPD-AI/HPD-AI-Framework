@@ -115,6 +115,130 @@ public sealed class AllocationTests(ITestOutputHelper output)
         Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
     }
 
+    /// <summary>Every extension of the registry negotiated: the writer, the stored transport values and the one-pass reader allocate nothing.</summary>
+    private static RtpHeaderExtension[] EveryKind() =>
+    [
+        new RtpHeaderExtension { Id = 1, Uri = RtpHeaderExtension.AudioLevelUri },
+        new RtpHeaderExtension { Id = 4, Uri = RtpHeaderExtension.MidUri },
+        new RtpHeaderExtension { Id = 3, Uri = RtpHeaderExtension.TransportSequenceNumberUri },
+        new RtpHeaderExtension { Id = 5, Uri = RtpHeaderExtension.AbsoluteSendTimeUri },
+        new RtpHeaderExtension { Id = 6, Uri = RtpHeaderExtension.RidUri },
+        new RtpHeaderExtension { Id = 7, Uri = RtpHeaderExtension.RepairedRidUri }
+    ];
+
+    [ReleaseOnlyFact]
+    public async Task SendPath_WithEveryExtensionNegotiated_AllocatesNothingPerPacket()
+    {
+        (RtpKeying left, _) = Keys.Pair();
+        var path = new CountingPath();
+        await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
+        {
+            Path = path,
+            ReadPath = false,
+            Keying = left,
+            TimeProvider = TimeProvider.System,
+            CanonicalName = "alloc",
+            Rtcp = new RtpRtcpOptions { Interval = TimeSpan.FromMinutes(5) }
+        });
+        RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Wire.LocalSsrc });
+        RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
+        RtpTransportParameters parameters = TransportKit.Parameters(sender, receiver);
+        transport.Apply(parameters with { HeaderExtensions = EveryKind() });
+        byte[] payload = new byte[160];
+        uint timestamp = 0;
+
+        async Task SendBurstAsync(int count)
+        {
+            long target = path.Count + count;
+            for (int i = 0; i < count; i++)
+            {
+                await sender.SendAsync(new RtpOutgoingPayload
+                {
+                    Payload = payload,
+                    Timestamp = timestamp += 960,
+                    Extensions = new RtpExtensionValues { AudioLevel = new RtpAudioLevel(20, voice: true) }
+                });
+                if ((i & 15) == 15)
+                {
+                    SpinUntilSent(path, target - count + i + 1 - 8);
+                }
+            }
+
+            SpinUntilSent(path, target);
+        }
+
+        await SendBurstAsync(Warmup);
+        GC.Collect();
+        long before = GC.GetTotalAllocatedBytes(precise: true);
+        await SendBurstAsync(Measured);
+        long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+
+        output.WriteLine($"{allocated} bytes over {Measured} packets with every extension negotiated.");
+        Assert.Equal(Warmup + Measured, path.Count);
+        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
+    }
+
+    [ReleaseOnlyFact]
+    public async Task ReceivePath_WithEveryExtensionOnThePacket_AllocatesNothingPerPacket()
+    {
+        (RtpKeying left, RtpKeying right) = Keys.Pair();
+        await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
+        {
+            Path = new CountingPath(),
+            ReadPath = false,
+            Keying = right,
+            TimeProvider = TimeProvider.System,
+            CanonicalName = "alloc",
+            Rtcp = new RtpRtcpOptions { Interval = TimeSpan.FromMinutes(5) }
+        });
+        RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Wire.PeerSsrc });
+        RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
+        transport.Apply(TransportKit.Parameters(sender, receiver, peerSsrc: Wire.LocalSsrc) with { HeaderExtensions = EveryKind() });
+
+        IPacketProtector peer = left.Factory.Create(PacketProtectionPurpose.Rtp, PacketDirection.Outbound, Wire.LocalSsrc);
+        int total = Warmup + Measured;
+        byte[][] datagrams = new byte[total][];
+        for (int i = 0; i < total; i++)
+        {
+            byte[] extension = Wire.OneByteExtension(
+                (1, [0x94]),
+                (4, Wire.Ascii("0")),
+                (3, [(byte)(i >> 8), (byte)i]),
+                (5, [0x12, 0x34, 0x56]),
+                (6, Wire.Ascii("hq")),
+                (7, Wire.Ascii("lq")));
+            byte[] plain = Wire.Rtp(Wire.LocalSsrc, (ushort)(100 + i), (uint)(i * 960), payloadLength: 160, extension: extension);
+            byte[] buffer = new byte[plain.Length + 32];
+            plain.CopyTo(buffer, 0);
+            Assert.Equal(PacketProtectionStatus.Success, peer.Protect(buffer, plain.Length, out int length));
+            datagrams[i] = buffer[..length];
+        }
+
+        using var timeout = new CancellationTokenSource(30000);
+        async Task ReceiveBurstAsync(int from, int count)
+        {
+            for (int i = from; i < from + count; i++)
+            {
+                transport.ProcessDatagram(datagrams[i], datagrams[i].Length);
+                using RtpIncomingPacket packet = (await receiver.ReadAsync(timeout.Token))!.Value;
+                if (packet.Payload.Length != 160 || packet.Extensions.AudioLevel.Level != 20)
+                {
+                    throw new InvalidOperationException("The packet was not delivered whole.");
+                }
+            }
+        }
+
+        await ReceiveBurstAsync(0, Warmup);
+        GC.Collect();
+        long before = GC.GetTotalAllocatedBytes(precise: true);
+        await ReceiveBurstAsync(Warmup, Measured);
+        long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+
+        output.WriteLine($"{allocated} bytes over {Measured} packets with six extensions read.");
+        Assert.Equal(total, transport.Statistics.ReceivedRtpPackets);
+        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
+    }
+
     [ReleaseOnlyFact]
     public async Task ReceivePath_SteadyAudio_AllocatesNothingPerPacket()
     {

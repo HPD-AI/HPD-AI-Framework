@@ -119,8 +119,10 @@ public readonly struct RtpAudioLevel : IEquatable<RtpAudioLevel>
 /// The typed per-packet header extension values the egress writer puts into a packet when the extension is negotiated.
 /// </summary>
 /// <remarks>
-/// Callers give values, never extension bytes. The writer adds the media identifier itself. Later stages add their own
-/// fields to this struct, which is an additive change.
+/// Callers give values, never extension bytes. These are the values that describe the media (the audio level now; later
+/// stages add the playout delay and the dependency descriptor, an additive change). The values that describe the moment of
+/// sending (the media identifier, the transport sequence number, the absolute send time, the stream identifiers) belong to
+/// the transport: the egress loop writes them, and a sender cannot set them.
 /// </remarks>
 public readonly struct RtpExtensionValues
 {

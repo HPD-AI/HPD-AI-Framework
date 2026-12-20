@@ -11,11 +11,13 @@ namespace HPD.Media.RtpTransport;
 /// the stream's bandwidth.
 /// </summary>
 /// <remarks>
-/// A slot keeps the packet as the sender wrote it, header and payload without header extensions, with the extension
-/// values: a resend runs through the pacer and the egress writer again, which writes fresh extensions and protects the
-/// packet again. With the same key the SRTP index is the same, so the packet on the wire is the same. Buffers come from the
-/// shared array pool and are reused slot by slot, so the steady state allocates nothing. Not thread-safe; the sender
-/// serializes access.
+/// A slot keeps the packet as the sender wrote it, header and payload without header extensions, with the sender's extension
+/// values. When the egress loop has sent the packet it also records what the packet went out with: the extension map and the
+/// transport values (design 3.1 and 3.5). A resend on the media SSRC runs through the pacer, the egress writer and SRTP again
+/// with exactly those, so the packet on the wire is byte for byte the original: the same key and SRTP index with a changed
+/// header would reuse an AEAD nonce under another authenticated header (RFC 7714 section 8.1). A packet that has not gone out
+/// yet is not resent. Buffers come from the shared array pool and are reused slot by slot, so the steady state allocates
+/// nothing. Not thread-safe; the sender serializes access.
 /// </remarks>
 internal sealed class RtpRetransmissionStore : IDisposable
 {
@@ -60,27 +62,70 @@ internal sealed class RtpRetransmissionStore : IDisposable
         slot.StoredAt = now;
         slot.Valid = true;
         slot.LastResent = long.MinValue;
+        slot.Transmitted = false;
+        slot.Map = null;
+        slot.Transport = default;
+    }
+
+    /// <summary>
+    /// Records what the egress loop wrote into a packet that went out, so a resend repeats it. Ignored when the slot no longer
+    /// holds that packet (overwritten, or cleared by a new SSRC) or already has a record.
+    /// </summary>
+    /// <param name="sequenceNumber">The packet's sequence number.</param>
+    /// <param name="map">The extension map the packet was written with.</param>
+    /// <param name="transport">The transport values the packet was written with.</param>
+    /// <returns>True when the record was kept.</returns>
+    public bool RecordTransmission(ushort sequenceNumber, RtpHeaderExtensionMap map, in RtpTransportValues transport)
+    {
+        ref Slot slot = ref slots[sequenceNumber % slots.Length];
+        if (!slot.Valid || slot.SequenceNumber != sequenceNumber || slot.Transmitted)
+        {
+            return false;
+        }
+
+        slot.Map = map;
+        slot.Transport = transport;
+        slot.Transmitted = true;
+        return true;
     }
 
     /// <summary>
     /// Copies the packet with <paramref name="sequenceNumber"/> into <paramref name="destination"/> when it is still kept
     /// (not older than the maximum age), was not resent within the last <see cref="RtpTransportLimits.MinResendInterval"/>,
-    /// and can be protected again (<see cref="CanProtectAgain"/>); records the resend.
+    /// and can be protected again (<see cref="CanProtectAgain"/>), and whose extensions read the same under
+    /// <paramref name="currentMap"/>; records the resend.
     /// </summary>
     public RetransmissionLookup TryTakeForResend(
         ushort sequenceNumber,
         long now,
         Span<byte> destination,
         ulong latestExtendedSequenceNumber,
+        RtpHeaderExtensionMap currentMap,
         out int length,
-        out RtpExtensionValues values)
+        out RtpExtensionValues values,
+        out RtpHeaderExtensionMap? map,
+        out RtpTransportValues transport)
     {
         length = 0;
         values = default;
+        map = null;
+        transport = default;
         ref Slot slot = ref slots[sequenceNumber % slots.Length];
         if (!slot.Valid || slot.SequenceNumber != sequenceNumber || slot.Length > destination.Length || now - slot.StoredAt > maxAgeTicks)
         {
             return RetransmissionLookup.NotStored;
+        }
+
+        if (!slot.Transmitted)
+        {
+            // Never went out (still queued, or dropped before SRTP): nobody can have lost it, and a resend would race its original.
+            return RetransmissionLookup.NotSent;
+        }
+
+        if (!slot.Map!.ReadsTheSameUnder(currentMap))
+        {
+            // The header must stay as it was (SRTP), but the peer now reads identifiers by the new negotiation: an old one could mean another kind.
+            return RetransmissionLookup.MapChanged;
         }
 
         if (!CanProtectAgain(slot.ExtendedSequenceNumber, latestExtendedSequenceNumber))
@@ -97,6 +142,8 @@ internal sealed class RtpRetransmissionStore : IDisposable
         slot.Buffer.AsSpan(0, slot.Length).CopyTo(destination);
         length = slot.Length;
         values = slot.Values;
+        map = slot.Map;
+        transport = slot.Transport;
         return RetransmissionLookup.Found;
     }
 
@@ -137,6 +184,9 @@ internal sealed class RtpRetransmissionStore : IDisposable
         public ushort SequenceNumber;
         public ulong ExtendedSequenceNumber;
         public RtpExtensionValues Values;
+        public RtpHeaderExtensionMap? Map;
+        public RtpTransportValues Transport;
+        public bool Transmitted;
         public long StoredAt;
         public bool Valid;
         public long LastResent;
@@ -154,6 +204,12 @@ internal enum RetransmissionLookup
 
     /// <summary>The packet was resent within the last 100 ms.</summary>
     Throttled,
+
+    /// <summary>The packet is kept but has not gone out yet (it is queued, or was dropped before SRTP), so there is nothing to repeat.</summary>
+    NotSent,
+
+    /// <summary>The extensions were renegotiated so that an identifier the packet carries moved or went; only RTX, which writes fresh extensions, can repair it.</summary>
+    MapChanged,
 
     /// <summary>The packet cannot be protected again: it is 2^15 or more sequence numbers behind the latest packet, so its index is ambiguous.</summary>
     TooOld

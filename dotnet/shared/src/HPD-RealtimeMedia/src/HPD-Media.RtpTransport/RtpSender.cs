@@ -141,7 +141,7 @@ public sealed class RtpSender
     /// Gets a value indicating whether the negotiated header extensions let the sender write the audio level
     /// (the extension of RFC 6464): an audio pipeline measures the level of the audio it sends only then.
     /// </summary>
-    public bool SendsAudioLevel => transport.ExtensionMap.AudioLevelSendId != 0;
+    public bool SendsAudioLevel => transport.ExtensionMap.CanSend(RtpHeaderExtensionKind.AudioLevel);
 
     /// <summary>Gets the sender's statistics.</summary>
     public RtpSenderStatistics Statistics
@@ -318,7 +318,8 @@ public sealed class RtpSender
                 Values = payload.Extensions,
                 Priority = priority,
                 Retransmission = false,
-                Mid = midBytes
+                Transport = new RtpTransportValues { Mid = midBytes },
+                Recorder = store is null ? null : this
             };
             transport.Enqueue(item);
         }
@@ -406,7 +407,7 @@ public sealed class RtpSender
     }
 
     /// <summary>Applies the negotiated state. Returns false when the codec's clock rate changed after media was sent: the SSRC must be replaced first.</summary>
-    internal bool Apply(RtpSenderParameters parameters, RtpRetransmissionOptions retransmission)
+    internal bool Apply(RtpSenderParameters parameters, RtpRetransmissionOptions retransmission, bool resendOnNack)
     {
         RtpCodecParameters? next = parameters.Codec;
         next?.Validate("parameters.Codec");
@@ -427,7 +428,7 @@ public sealed class RtpSender
             auxiliary = [.. parameters.AuxiliaryCodecs];
             canSend = parameters.CanSend && next is not null;
             midBytes = parameters.Mid is { Length: > 0 } mid ? Encoding.UTF8.GetBytes(mid) : null;
-            bool wantStore = next is { HasNack: true };
+            bool wantStore = next is not null && resendOnNack;
             if (wantStore && store is null)
             {
                 store = new RtpRetransmissionStore(retransmission, transport.TimestampFrequency);
@@ -593,7 +594,7 @@ public sealed class RtpSender
         }
 
         byte[] buffer = ArrayPool<byte>.Shared.Rent(transport.MaxPacketSize);
-        RetransmissionLookup lookup = store.TryTakeForResend(sequenceNumber, now, buffer, extendedSequence, out int length, out RtpExtensionValues values);
+        RetransmissionLookup lookup = store.TryTakeForResend(sequenceNumber, now, buffer, extendedSequence, transport.ExtensionMap, out int length, out RtpExtensionValues values, out RtpHeaderExtensionMap? map, out RtpTransportValues transportValues);
         if (lookup != RetransmissionLookup.Found)
         {
             ArrayPool<byte>.Shared.Return(buffer);
@@ -610,8 +611,28 @@ public sealed class RtpSender
             Values = values,
             Priority = RtpPacketPriority.Retransmission,
             Retransmission = true,
-            Mid = midBytes
+            Transport = transportValues,
+            PinnedMap = map
         });
+    }
+
+    /// <summary>
+    /// Records what the egress loop wrote into a packet of this sender once it took its SRTP index: the extension map and the
+    /// transport values. A resend of the packet on the media SSRC repeats them, so its header is the original's.
+    /// </summary>
+    /// <param name="packetSsrc">The SSRC the packet went out with; a record for an earlier SSRC is ignored.</param>
+    /// <param name="sequenceNumber">The packet's sequence number.</param>
+    /// <param name="map">The extension map the packet was written with.</param>
+    /// <param name="transportValues">The transport values the packet was written with.</param>
+    internal void RecordTransmission(uint packetSsrc, ushort sequenceNumber, RtpHeaderExtensionMap map, in RtpTransportValues transportValues)
+    {
+        lock (gate)
+        {
+            if (packetSsrc == ssrc)
+            {
+                store?.RecordTransmission(sequenceNumber, map, transportValues);
+            }
+        }
     }
 
     internal readonly record struct SenderReportInfo(uint Ssrc, uint RtpTimestamp, uint PacketCount, uint OctetCount);

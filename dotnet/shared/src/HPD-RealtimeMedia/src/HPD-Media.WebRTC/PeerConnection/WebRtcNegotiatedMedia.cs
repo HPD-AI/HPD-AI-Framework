@@ -147,10 +147,10 @@ internal sealed class WebRtcExtensionRegistry
         return false;
     }
 
-    private static int? DefaultId(string uri) => uri switch
+    private static int? DefaultId(string uri) => RtpHeaderExtension.KindOf(uri) switch
     {
-        RtpHeaderExtension.AudioLevelUri => AudioLevelDefaultId,
-        RtpHeaderExtension.MidUri => MidDefaultId,
+        RtpHeaderExtensionKind.AudioLevel => AudioLevelDefaultId,
+        RtpHeaderExtensionKind.Mid => MidDefaultId,
         _ => null
     };
 

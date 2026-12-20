@@ -9,6 +9,21 @@ public readonly record struct RtpRtcpFeedback(string Type, string? Parameter = n
 {
     /// <summary>Gets the generic NACK feedback (<c>nack</c> with no parameter, RFC 4585 section 6.2.1).</summary>
     public static RtpRtcpFeedback Nack { get; } = new("nack");
+
+    /// <summary>Gets the picture loss indication feedback (<c>nack pli</c>, RFC 4585 section 6.3.1).</summary>
+    public static RtpRtcpFeedback PictureLossIndication { get; } = new("nack", "pli");
+
+    /// <summary>Gets the full intra request feedback (<c>ccm fir</c>, RFC 5104 section 4.3.1).</summary>
+    public static RtpRtcpFeedback FullIntraRequest { get; } = new("ccm", "fir");
+
+    /// <summary>Gets the transport-wide congestion control feedback (<c>transport-cc</c>, draft-holmer-rmcat-transport-wide-cc-extensions-01).</summary>
+    public static RtpRtcpFeedback TransportCc { get; } = new("transport-cc");
+
+    /// <summary>Gets the receiver estimated maximum bitrate feedback (<c>goog-remb</c>, draft-alvestrand-rmcat-remb-03).</summary>
+    public static RtpRtcpFeedback ReceiverEstimatedMaximumBitrate { get; } = new("goog-remb");
+
+    /// <summary>Gets the RTP congestion control feedback (<c>ack ccfb</c>, RFC 8888 section 6).</summary>
+    public static RtpRtcpFeedback CongestionControlFeedback { get; } = new("ack", "ccfb");
 }
 
 /// <summary>The parameters of one negotiated codec, after W3C WebRTC <c>RTCRtpCodecParameters</c>.</summary>
@@ -29,24 +44,11 @@ public sealed record RtpCodecParameters
     /// <summary>Gets the <c>a=fmtp</c> parameters, or null.</summary>
     public string? SdpFmtpLine { get; init; }
 
-    /// <summary>Gets the negotiated RTCP feedback mechanisms. Generic NACK, when present, turns on the retransmission store.</summary>
+    /// <summary>
+    /// Gets the negotiated RTCP feedback mechanisms. The transport derives every feedback loop from them in one place
+    /// (<c>RtpTransport.Apply</c>): generic NACK on a sending codec turns on the retransmission store.
+    /// </summary>
     public IReadOnlyList<RtpRtcpFeedback> RtcpFeedback { get; init; } = [];
-
-    internal bool HasNack
-    {
-        get
-        {
-            foreach (RtpRtcpFeedback feedback in RtcpFeedback)
-            {
-                if (string.Equals(feedback.Type, "nack", StringComparison.Ordinal) && feedback.Parameter is null)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-    }
 
     /// <summary>
     /// Gets a value indicating whether packets of this codec are jitter samples: comfort noise and RFC 4733 telephone
@@ -131,6 +133,33 @@ public enum RtpHeaderExtensionDirection
     ReceiveOnly = 2
 }
 
+/// <summary>
+/// A header extension the transport writes and reads. The enumeration grows additively: later stages add the video kinds.
+/// </summary>
+public enum RtpHeaderExtensionKind
+{
+    /// <summary>The audio level of the packet's audio (RFC 6464, <see cref="RtpHeaderExtension.AudioLevelUri"/>).</summary>
+    AudioLevel = 0,
+
+    /// <summary>The media identifier of the packet's section (RFC 9143 section 15.2, <see cref="RtpHeaderExtension.MidUri"/>).</summary>
+    Mid = 1,
+
+    /// <summary>The transport-wide sequence number of draft-holmer-rmcat-transport-wide-cc-extensions-01 (<see cref="RtpHeaderExtension.TransportSequenceNumberUri"/>).</summary>
+    TransportSequenceNumber = 2,
+
+    /// <summary>The transport-wide sequence number of the <c>transport-wide-cc-02</c> experiment, with its optional feedback request (<see cref="RtpHeaderExtension.TransportSequenceNumberV2Uri"/>).</summary>
+    TransportSequenceNumberV2 = 3,
+
+    /// <summary>The absolute send time (<see cref="RtpHeaderExtension.AbsoluteSendTimeUri"/>).</summary>
+    AbsoluteSendTime = 4,
+
+    /// <summary>The RTP stream identifier (RFC 8852 section 3.3, <see cref="RtpHeaderExtension.RidUri"/>).</summary>
+    Rid = 5,
+
+    /// <summary>The repaired RTP stream identifier of a retransmission (RFC 8852 section 3.3, <see cref="RtpHeaderExtension.RepairedRidUri"/>).</summary>
+    RepairedRid = 6
+}
+
 /// <summary>A negotiated RTP header extension: an identifier and a URI in the transport's one identifier space (RFC 9143 section 12).</summary>
 public sealed record RtpHeaderExtension
 {
@@ -140,6 +169,21 @@ public sealed record RtpHeaderExtension
     /// <summary>The URI of the media identifier extension (RFC 9143 section 15.2).</summary>
     public const string MidUri = "urn:ietf:params:rtp-hdrext:sdes:mid";
 
+    /// <summary>The URI of the transport-wide sequence number extension of draft-holmer-rmcat-transport-wide-cc-extensions-01.</summary>
+    public const string TransportSequenceNumberUri = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01";
+
+    /// <summary>The URI of the <c>transport-wide-cc-02</c> extension.</summary>
+    public const string TransportSequenceNumberV2Uri = "http://www.webrtc.org/experiments/rtp-hdrext/transport-wide-cc-02";
+
+    /// <summary>The URI of the absolute send time extension.</summary>
+    public const string AbsoluteSendTimeUri = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time";
+
+    /// <summary>The URI of the RTP stream identifier extension (RFC 8852 sections 3.3 and 4.3).</summary>
+    public const string RidUri = "urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id";
+
+    /// <summary>The URI of the repaired RTP stream identifier extension (RFC 8852 sections 3.3 and 4.4).</summary>
+    public const string RepairedRidUri = "urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id";
+
     /// <summary>Gets the identifier, 1-255 (1-14 in the one-byte form, RFC 8285 sections 4.2 and 4.3).</summary>
     public required int Id { get; init; }
 
@@ -148,6 +192,21 @@ public sealed record RtpHeaderExtension
 
     /// <summary>Gets the direction. The default is <see cref="RtpHeaderExtensionDirection.SendReceive"/>.</summary>
     public RtpHeaderExtensionDirection Direction { get; init; }
+
+    /// <summary>
+    /// Gets the kind <see cref="Uri"/> names, or null for a URI the transport does not know. An unknown extension is held and
+    /// listed with the negotiated ones, but never written or read (RFC 8834 section 4.1: unknown extensions are ignored).
+    /// </summary>
+    public RtpHeaderExtensionKind? Kind => RtpHeaderExtensionRegistry.TryGetKind(Uri, out RtpHeaderExtensionKind kind) ? kind : null;
+
+    /// <summary>
+    /// Gets the kind a URI names, or null for a URI the transport does not know. Negotiators use it to give each known extension
+    /// its identifier without comparing URIs themselves.
+    /// </summary>
+    /// <param name="uri">The extension URI.</param>
+    /// <returns>The kind, or null.</returns>
+    public static RtpHeaderExtensionKind? KindOf(string uri) =>
+        uri is not null && RtpHeaderExtensionRegistry.TryGetKind(uri, out RtpHeaderExtensionKind kind) ? kind : null;
 
     internal bool CanSend => Direction != RtpHeaderExtensionDirection.ReceiveOnly;
 

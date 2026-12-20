@@ -23,11 +23,10 @@ public sealed class SendPathTests
         Assert.Equal(Wire.LocalSsrc, view.Ssrc);
         Assert.Equal(20, view.PayloadLength);
         Assert.All(packet.AsSpan(view.PayloadOffset, view.PayloadLength).ToArray(), static b => Assert.Equal(0x5A, b));
-        RtpAudioLevel level = RtpWire.ReadAudioLevel(packet, view, 1);
-        Assert.Equal(30, level.Level);
-        Assert.True(level.Voice);
-        Assert.True(RtpHeaderExtensionReader.TryFind(view.ExtensionProfile, packet.AsSpan(view.ExtensionOffset, view.ExtensionLength), 4, out ReadOnlySpan<byte> mid));
-        Assert.Equal(Wire.Ascii("0"), mid.ToArray());
+        RtpReceivedExtensions read = RtpHeaderExtensionReader.Read(kit.Transport.ExtensionMap, packet, view);
+        Assert.Equal(30, read.AudioLevel.Level);
+        Assert.True(read.AudioLevel.Voice);
+        Assert.Equal(Wire.Ascii("0"), read.Mid.ToArray());
     }
 
     [Fact]

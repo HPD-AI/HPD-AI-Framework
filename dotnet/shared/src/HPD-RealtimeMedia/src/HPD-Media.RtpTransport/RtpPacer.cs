@@ -20,8 +20,21 @@ internal struct PacerItem
 
     public bool Retransmission;
 
-    /// <summary>The media identifier bytes the writer adds, or null.</summary>
-    public byte[]? Mid;
+    /// <summary>The transport values the egress writer puts into the packet: the media identifier and the stream identifier now.</summary>
+    public RtpTransportValues Transport;
+
+    /// <summary>
+    /// For a resend on the media SSRC: the extension map the original was written with. When set, the writer uses it with
+    /// <see cref="Transport"/> and <see cref="Values"/> as stored, so the header is byte for byte the original's (the same SRTP
+    /// index, with a changed header, would reuse an AEAD nonce, RFC 7714 section 8.1). Null for every other packet.
+    /// </summary>
+    public RtpHeaderExtensionMap? PinnedMap;
+
+    /// <summary>
+    /// The sender that keeps this packet for resending, which hears the transport values the packet went out with, or null
+    /// when the sender keeps nothing.
+    /// </summary>
+    public RtpSender? Recorder;
 }
 
 /// <summary>What <see cref="RtpPacer.TryDequeue"/> decided.</summary>

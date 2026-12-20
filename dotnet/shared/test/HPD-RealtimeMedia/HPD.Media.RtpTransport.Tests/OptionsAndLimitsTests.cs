@@ -99,9 +99,9 @@ public sealed class OptionsAndLimitsTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new RtpCodecParameters { PayloadType = 200, MimeType = "audio/opus", ClockRate = 48000 }.Validate("c"));
         Assert.Throws<ArgumentOutOfRangeException>(() => new RtpCodecParameters { PayloadType = 1, MimeType = "audio/opus", ClockRate = 0 }.Validate("c"));
         Assert.Throws<ArgumentException>(() => new RtpCodecParameters { PayloadType = 1, MimeType = " ", ClockRate = 8000 }.Validate("c"));
-        Assert.True(Codecs.Opus(nack: true).HasNack);
-        Assert.False(Codecs.Opus(nack: false).HasNack);
-        Assert.False((Codecs.Opus() with { RtcpFeedback = [new RtpRtcpFeedback("nack", "pli")] }).HasNack);
+        Assert.True(RtpCodecFeedback.Of(Codecs.Opus(nack: true)).Nack);
+        Assert.False(RtpCodecFeedback.Of(Codecs.Opus(nack: false)).Nack);
+        Assert.False(RtpCodecFeedback.Of(Codecs.Opus() with { RtcpFeedback = [new RtpRtcpFeedback("nack", "pli")] }).Nack);
         Assert.False(Codecs.TelephoneEvent().CountsForJitter);
         Assert.False(Codecs.ComfortNoise().CountsForJitter);
         Assert.True(Codecs.Opus().CountsForJitter);
