@@ -194,6 +194,8 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
             StandardSandboxEnvironmentCapabilities.NetworkBlock,
             StandardSandboxEnvironmentCapabilities.StandardInput,
             StandardSandboxEnvironmentCapabilities.EnvironmentFiltering,
+            // Services are sidecar processes under the same launcher, driven by the provider-neutral supervisor.
+            StandardSandboxEnvironmentCapabilities.Services,
         };
         return report with
         {
