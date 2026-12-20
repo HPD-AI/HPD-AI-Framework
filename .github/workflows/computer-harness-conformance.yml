@@ -189,6 +189,7 @@ jobs:
         run: |
           swiftc "$SMOKE/fixtures/ax_fixture.swift" -o "$RUNNER_TEMP/hpd-ax-fixture"
           swiftc -swift-version 5 "$SMOKE/second-session/console_sentinel.swift" -o "$RUNNER_TEMP/hpd-console-sentinel"
+          swiftc "$SMOKE/second-session/post_events.swift" -o "$RUNNER_TEMP/hpd-post-events"
           dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
           dotnet build "$SMOKE" -c Release
       - name: Log an agent account in behind the console
@@ -207,6 +208,19 @@ jobs:
           check "the helper reported a session that is not on the console" 'grep -q "session on console: no" "$STAGE/run/helper.log"'
           count=$(head -1 "$STAGE/run/sentinel.txt" 2>/dev/null || echo missing)
           check "no event reached the console's sentinel [$count]" '[ "$count" = 0 ]'
+          # Controls, after the checks above: the sentinel must hear an event posted in the console's own session,
+          # or its 0 proves nothing; and an event posted to the HID tap from the agent's session shows whether the
+          # leak the input backend avoids (it posts to the session tap off the console) is real.
+          sentinel() { head -1 "$STAGE/run/sentinel.txt" 2>/dev/null || echo 0; }
+          sudo cp "$RUNNER_TEMP/hpd-post-events" "$STAGE/"; sudo chmod a+rx "$STAGE/hpd-post-events"
+          "$SMOKE/macos-grant-accessibility.sh" "$STAGE/hpd-post-events" > /dev/null
+          before=$(sentinel)
+          sudo launchctl asuser "$(id -u hpdagent)" sudo -u hpdagent "$STAGE/hpd-post-events" hid
+          after_hid=$(sentinel)
+          echo "info an HID-tap key press and click posted from the agent's session: the console's sentinel went $before -> $after_hid"
+          sudo launchctl asuser "$(id -u hpdconsole)" sudo -u hpdconsole "$STAGE/hpd-post-events" session
+          after_console=$(sentinel)
+          check "control: the sentinel counts events posted in the console's session [$after_hid -> $after_console]" '[ "$after_console" -gt "$after_hid" ]'
           mkdir -p "$RUNNER_TEMP/evidence"
           sudo launchctl asuser "$(id -u hpdagent)" sudo -u hpdagent /usr/sbin/screencapture -x "$STAGE/run/agent-session.png" || true
           sudo launchctl asuser "$(id -u hpdconsole)" sudo -u hpdconsole /usr/sbin/screencapture -x "$STAGE/run/console.png" || true
