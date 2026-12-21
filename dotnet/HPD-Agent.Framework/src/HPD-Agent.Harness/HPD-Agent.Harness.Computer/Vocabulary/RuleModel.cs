@@ -92,7 +92,8 @@ internal sealed record StateRule(State State, NativeCondition[] All, NativeCondi
 /// <param name="OnlyRole">The step applies only to an element of this canonical role (spec <c>only_role</c>).</param>
 /// <param name="OnlyNativeRole">The step applies only to an element of this native role (spec <c>only_native_role</c>).</param>
 /// <param name="When">Preconditions in the role-rule grammar (spec <c>when</c>); every one must read Known true.</param>
-internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null, NativeCondition[]? When = null)
+/// <param name="Owner">AT-SPI: the step acts on the nearest ancestor of this role, by the element's index in its parent (spec <c>owner_role</c>).</param>
+internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null, NativeCondition[]? When = null, Role? Owner = null)
 {
     /// <summary>
     /// Whether the step's limits and preconditions allow it on this element. A precondition that cannot be

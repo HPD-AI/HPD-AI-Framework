@@ -270,6 +270,21 @@ internal sealed partial class Generator(string schemaDir, string header)
         }
         b.AppendLine("        _ => null,\n    };\n");
 
+        b.AppendLine("    /// <summary>Whether a disabled element is refused for this action (spec <c>disabled: refuse</c>), unless its enabled state means nothing yet (<c>disabled_unread</c>).</summary>");
+        b.AppendLine("    public static bool RefusesDisabled(AccessibleAction action, AccessibilityPlatform platform, Role role) => action switch\n    {");
+        foreach (var (action, v) in actions)
+        {
+            if (v.Str("disabled") is not { } disabled) continue;
+            if (disabled != "refuse") throw new InvalidOperationException($"actions.{action}: disabled must be 'refuse'.");
+            var unread = new List<string>();
+            for (var os = 0; os < AxOs.Length; os++)
+                if (v.Get("disabled_unread")?.List(AxOs[os]).ToList() is { Count: > 0 } roles)
+                    unread.Add($"platform == AccessibilityPlatform.{PlatformName[os]} && role is {string.Join(" or ", roles.Select(r => "Role." + Pascal(r)))}");
+            b.Append("        AccessibleAction.").Append(Pascal(action)).Append(" => ")
+             .Append(unread.Count == 0 ? "true" : $"!({string.Join(" || ", unread)})").AppendLine(",");
+        }
+        b.AppendLine("        _ => false,\n    };\n");
+
         // Composites (check, uncheck): the shared executor runs them (CompositeAction.RunAsync).
         b.AppendLine("    /// <summary>The composite rule of check/uncheck (spec actions.*.composite), or null for a plain action.</summary>");
         b.AppendLine("    public static CompositeRule? Composite(AccessibleAction action) => action switch\n    {");
@@ -450,7 +465,7 @@ internal sealed partial class Generator(string schemaDir, string header)
                     var kind = SourceKinds.FirstOrDefault(sk => src.Get(sk) is not null) ?? throw new InvalidOperationException($"properties.{k}.{AxOs[i]}: source without a member.");
                     var members = Yaml.Strings(src.Get(kind));
                     var gate = src.Get("gate") is YamlMappingNode gm && gm.Entries().FirstOrDefault() is var ge && ge.Key is not null
-                        ? Cond(ge.Key switch { "pattern" => "Pattern", "interface" => "Interface", "native_role" => "NativeRole", _ => throw new InvalidOperationException($"properties.{k}: unknown gate '{ge.Key}'.") }, Scalar(ge.Value))
+                        ? Cond(ge.Key switch { "pattern" => "Pattern", "interface" => "Interface", "native_role" => "NativeRole", "state" => "State", _ => throw new InvalidOperationException($"properties.{k}: unknown gate '{ge.Key}'.") }, Scalar(ge.Value))
                         : "null";
                     b.Append("        new(Property.").Append(Pascal(k)).Append(", AccessibilityPlatform.").Append(PlatformName[i])
                      .Append(", PropertySourceKind.").Append(Pascal(kind)).Append(", ").Append(Arr(members)).Append(", ")
@@ -679,7 +694,7 @@ internal sealed partial class Generator(string schemaDir, string header)
     }
 
     // "method" is an element method that is not a pattern (UIA IUIAutomationElement3.ShowContextMenu).
-    private static readonly string[] Mechanisms = ["pattern", "interface", "action", "set_attribute", "parent_interface", "parent_set_attribute", "element_call", "win32", "method"];
+    private static readonly string[] Mechanisms = ["pattern", "interface", "action", "set_attribute", "parent_interface", "owner_interface", "parent_set_attribute", "element_call", "win32", "method"];
 
     private static bool HasMechanism(YamlNode s) => Mechanisms.Any(m => s.Get(m) is not null);
 
@@ -700,7 +715,8 @@ internal sealed partial class Generator(string schemaDir, string header)
         var when = s.Get("when") is { } w ? CondArr(Conditions(w.Items())) : "null";
         var onlyRole = s.Str("only_role") is { } or ? "Role." + Pascal(or) : "null";
         var onlyNative = s.Str("only_native_role") is { } onr ? Q(onr) : "null";
-        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative}, {when})";
+        var owner = s.Str("owner_role") is { } wr ? ", Owner: Role." + Pascal(wr) : "";
+        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative}, {when}{owner})";
     }
 
     private string AtspiNumbers()
@@ -718,6 +734,14 @@ internal sealed partial class Generator(string schemaDir, string header)
             }
             b.AppendLine("        _ => null,\n    };\n");
         }
+        b.AppendLine("    /// <summary>A relation's number (AtspiRelationType), as GetRelationSet reports it.</summary>");
+        b.AppendLine("    public static uint? Relation(string name) => name switch\n    {");
+        foreach (var line in File.ReadAllLines(Path.Combine(schemaDir, "atspi_relation_numbers.txt")).Where(l => l.Trim().Length > 0))
+        {
+            var p = line.Split(' ', 2);
+            b.Append("        ").Append(Q(p[1].Trim())).Append(" => ").Append(p[0]).AppendLine(",");
+        }
+        b.AppendLine("        _ => null,\n    };");
         b.AppendLine("}");
         return b.ToString();
     }

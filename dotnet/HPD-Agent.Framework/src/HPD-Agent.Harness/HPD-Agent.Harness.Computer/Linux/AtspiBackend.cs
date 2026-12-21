@@ -30,6 +30,8 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
 {
     private const string RegistryBus = "org.a11y.atspi.Registry";
     private const string RootPath = "/org/a11y/atspi/accessible/root";
+    /// <summary>AT-SPI's "no object".</summary>
+    private const string NullPath = "/org/a11y/atspi/null";
 
     private readonly DBusConnection _session;
     private readonly DBusConnection _a11y;
@@ -188,7 +190,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     /// <summary>Native members this backend reads for a property source; a unit test checks the generated sources against it.</summary>
     internal static readonly HashSet<string> HandledMembers = new(StringComparer.Ordinal)
     {
-        "Accessible.Name", "Accessible.Description", "Accessible.AccessibleId", "Accessible.HelpText", "Accessible.GetAttributes",
+        "Accessible.Name", "Accessible.Description", "Accessible.AccessibleId", "Accessible.HelpText", "Accessible.GetAttributes", "Accessible.GetRelationSet", "Selection.GetSelectedChild",
         "Text.GetText", "Value.CurrentValue", "Value.MinimumValue", "Value.MaximumValue", "Component.GetExtents",
         "Table.NRows", "Table.NColumns", "Hyperlink.GetURI", "bus_process_id", "table_row_of_child", "table_column_of_child",
     };
@@ -210,7 +212,15 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             async Task<Evidence<string>> Number(Func<Task<double>> get) => (await AtspiCall.Run(get, d, ct).ConfigureAwait(false)).Map(PropertyFormat.Number);
             switch (source.Members[0])
             {
-                case "Accessible.Name": return f.Name;
+                case "Accessible.Name": return f.OwnName;
+                case "Accessible.GetRelationSet": return await f.RelatedNamesAsync(_a11y, source.Key ?? "", d, ct).ConfigureAwait(false);
+                case "Selection.GetSelectedChild":
+                {
+                    if (!f.Implements("Selection")) return Evidence<string>.Absent("no Selection interface");
+                    var chosen = await AtspiCall.Run(() => new Selection(_a11y, f.Bus, f.Path).GetSelectedChildAsync(0), d, ct).ConfigureAwait(false);
+                    if (!chosen.IsKnown || chosen.Value.Item2.ToString() == NullPath) return Evidence<string>.Absent("nothing selected");
+                    return await AtspiCall.Run(new Accessible(_a11y, chosen.Value.Item1, chosen.Value.Item2).GetNameAsync, d, ct).ConfigureAwait(false);
+                }
                 case "Accessible.Description": return f.Description;
                 case "Accessible.AccessibleId": return f.AccessibleId;
                 case "Accessible.HelpText": return await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetHelpTextAsync, d, ct).ConfigureAwait(false);
@@ -265,7 +275,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         if (f.NativeRole is { } r) fields["role"] = r;
         // The parent's canonical role, so a parent-dependent rule (a tab in a tablist) resolves the same way again.
         if (f.ParentRole is { } pr) fields["parent_role"] = RoleInfo.Token(pr);
-        if (f.Name.IsKnown && !string.IsNullOrEmpty(f.Name.Value)) fields["name"] = f.Name.Value!;
+        if (f.NameIsStable && f.Name.IsKnown && !string.IsNullOrEmpty(f.Name.Value)) fields["name"] = f.Name.Value!;
         if (f.AccessibleId.IsKnown && !string.IsNullOrEmpty(f.AccessibleId.Value)) fields["accessible_id"] = f.AccessibleId.Value!;
         return new ElementIdentity(window, $"{f.Bus}|{f.Path}", fields);
     }
@@ -311,25 +321,28 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         if (ladder is null || ladder.Steps.Length == 0) return Outcome.Refused(RefusalCode.ActionUnsupported, route);
 
         var proof = ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None;
-        var before = (await SnapshotAsync(el, el.Facts, proof, deadline, cancellationToken).ConfigureAwait(false)).Value!;
+        var stand = await StandInAsync(el, request.Action, ladder, deadline, cancellationToken).ConfigureAwait(false);
+        var before = (await SnapshotAsync(el, el.Facts, proof, stand, deadline, cancellationToken).ConfigureAwait(false)).Value!;
         double? valueBefore = el.Facts.Implements("Value") ? before.Number.ValueOr(double.NaN) : null;
         if (verify is null && Readback.AlreadyDone(request, route, before) is { } done) return done;
+        if (Readback.Disabled(request, AccessibilityPlatform.Atspi, el.Role.Role, route, before) is { } disabled) return disabled;
 
         foreach (var step in ladder.Steps)
         {
-            var attempt = await TryStepAsync(el, step, request, valueBefore, deadline, cancellationToken).ConfigureAwait(false);
+            var attempt = await TryStepAsync(el, step, stand, request, valueBefore, deadline, cancellationToken).ConfigureAwait(false);
             if (attempt is null) continue; // this rung does not apply to this element
             var (delivered, how) = attempt.Value;
             var stepRoute = $"{route}:{step.Target}.{how}";
             if (!delivered.IsKnown)
                 return Outcome.Uncertain(stepRoute, delivered.Reason);
+            if (!delivered.Value && step.Owner is not null) continue; // the owner declined: nothing changed, the next rung may do it
             if (!delivered.Value)
                 return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: "The toolkit reported that the action failed; read the element before retrying.");
             return await Readback.VerifyAsync(request, stepRoute, before,
                 async c =>
                 {
                     var now = await AtspiNodeFacts.ReadAsync(_a11y, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, c).ConfigureAwait(false);
-                    return now.NativeRole is null ? Evidence<ElementSnapshot>.Absent("gone") : await SnapshotAsync(el, now, proof, deadline, c).ConfigureAwait(false);
+                    return now.NativeRole is null ? Evidence<ElementSnapshot>.Absent("gone") : await SnapshotAsync(el, now, proof, stand, deadline, c).ConfigureAwait(false);
                 },
                 windowGone: null, deadline, cancellationToken, verify).ConfigureAwait(false);
         }
@@ -337,7 +350,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     }
 
     /// <summary>Runs one ladder rung. Null: the rung does not apply. Otherwise whether the toolkit accepted it.</summary>
-    private async Task<(Evidence<bool> Delivered, string How)?> TryStepAsync(AtspiElement el, ActionStep step, AccessibleActionRequest request, double? valueBefore, Deadline d, CancellationToken ct)
+    private async Task<(Evidence<bool> Delivered, string How)?> TryStepAsync(AtspiElement el, ActionStep step, StandIn? stand, AccessibleActionRequest request, double? valueBefore, Deadline d, CancellationToken ct)
     {
         var f = el.Facts;
         // A step on a child (scroll through the child scrollbar) must never run on the element itself.
@@ -352,12 +365,12 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 {
                     var index = Array.IndexOf(f.Actions.Value!, name);
                     if (index >= 0)
-                        return (await AtspiCall.Run(() => new Atspi.Bindings.Action(_a11y, f.Bus, f.Path).DoActionAsync(index), d, ct).ConfigureAwait(false), $"DoAction({name})");
+                        return (await ActuateAsync(f.Bus, (c, bus) => new Atspi.Bindings.Action(c, bus, f.Path).DoActionAsync(index), d, ct).ConfigureAwait(false), $"DoAction({name})");
                 }
                 return null;
             }
             case ("interface", "EditableText") when f.Implements("EditableText") && request.Value is not null:
-                return (await AtspiCall.Run(() => new EditableText(_a11y, f.Bus, f.Path).SetTextContentsAsync(request.Value), d, ct).ConfigureAwait(false), "SetTextContents");
+                return (await ActuateAsync(f.Bus, (c, bus) => new EditableText(c, bus, f.Path).SetTextContentsAsync(request.Value), d, ct).ConfigureAwait(false), "SetTextContents");
             case ("interface", "Value") when f.Implements("Value"):
             {
                 var v = new AtspiValue(_a11y, f.Bus, f.Path);
@@ -370,7 +383,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                     target = request.Action == AccessibleAction.Increment ? cur + inc : cur - inc;
                 }
                 else if (!double.TryParse(request.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out target)) return null;
-                var set = await AtspiCall.Run(async () => { await v.SetCurrentValueAsync(target).ConfigureAwait(false); return true; }, d, ct).ConfigureAwait(false);
+                var set = await ActuateAsync(f.Bus, async (c, bus) => { await new AtspiValue(c, bus, f.Path).SetCurrentValueAsync(target).ConfigureAwait(false); return true; }, d, ct).ConfigureAwait(false);
                 return (set, $"CurrentValue={target.ToString(CultureInfo.InvariantCulture)}");
             }
             case ("interface", "Component") when f.Implements("Component") && step.Call == "SetExtents":
@@ -388,9 +401,11 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 return (await AtspiCall.Run(() => SetExtentsAsync(f.Bus, f.Path, (int)x, (int)y, (int)cw, (int)ch), d, ct).ConfigureAwait(false), $"SetExtents({(int)x},{(int)y},{(int)cw},{(int)ch}){shown}");
             }
             case ("interface", "Component") when f.Implements("Component") && step.Call == "GrabFocus":
-                return (await AtspiCall.Run(new Component(_a11y, f.Bus, f.Path).GrabFocusAsync, d, ct).ConfigureAwait(false), "GrabFocus");
+                return (await ActuateAsync(f.Bus, (c, bus) => new Component(c, bus, f.Path).GrabFocusAsync(), d, ct).ConfigureAwait(false), "GrabFocus");
             case ("interface", "Component") when f.Implements("Component") && step.Call == "ScrollTo":
                 return (await AtspiCall.Run(() => new Component(_a11y, f.Bus, f.Path).ScrollToAsync(0), d, ct).ConfigureAwait(false), "ScrollTo");
+            case ("owner_interface", "Selection") when stand is { Index: { } at }:
+                return (await ActuateAsync(stand.Bus, (c, bus) => new Selection(c, bus, stand.Path).SelectChildAsync(at), d, ct).ConfigureAwait(false), $"{RoleInfo.Token(step.Owner!.Value)}.SelectChild({at})");
             case ("parent_interface", "Selection"):
             {
                 var acc = new Accessible(_a11y, f.Bus, f.Path);
@@ -400,11 +415,64 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 var (pbus, ppath) = parent.Value;
                 var pf = await AtspiNodeFacts.ReadAsync(_a11y, pbus, ppath, null, children: false, d, ct).ConfigureAwait(false);
                 if (!pf.Implements("Selection")) return null;
-                return (await AtspiCall.Run(() => new Selection(_a11y, pbus, ppath).SelectChildAsync(index.Value), d, ct).ConfigureAwait(false), $"Parent.SelectChild({index.Value})");
+                return (await ActuateAsync(pbus, (c, bus) => new Selection(c, bus, ppath).SelectChildAsync(index.Value), d, ct).ConfigureAwait(false), $"Parent.SelectChild({index.Value})");
             }
             default:
                 return null; // rungs this backend does not drive yet (e.g. scroll through a child scrollbar)
         }
+    }
+
+    /// <summary>
+    /// Another object that answers for the element's state where the element's own word is wrong or missing: a dropdown's
+    /// option is selected when the dropdown says so (the option itself reads SELECTED when merely highlighted), and a
+    /// dropdown without an expanded state is expanded while its popup is showing.
+    /// </summary>
+    /// <param name="Index">The option's index in the owner's selection; null for a dropdown's popup.</param>
+    private sealed record StandIn(string Bus, ObjectPath Path, int? Index)
+    {
+        public async Task<StateResolution> ApplyAsync(DBusConnection c, StateResolution states, Deadline d, CancellationToken ct)
+        {
+            if (Index is { } index)
+                return With(states, await AtspiCall.Run(() => new Selection(c, Bus, Path).IsChildSelectedAsync(index), d, ct).ConfigureAwait(false), State.Selected, null);
+            var popup = await AtspiNodeFacts.ReadAsync(c, Bus, Path, null, children: false, d, ct).ConfigureAwait(false);
+            return With(states, popup.States.Map(s => s.Contains("SHOWING")), State.Expanded, State.Collapsed);
+        }
+
+        private static StateResolution With(StateResolution states, Evidence<bool> answer, State when, State? otherwise)
+        {
+            State[] both = otherwise is { } o ? [when, o] : [when];
+            var present = states.Present.Except(both).ToHashSet();
+            var unknown = states.Unknown.Except(both).ToHashSet();
+            if (!answer.IsKnown) unknown.UnionWith(both);
+            else if (answer.Value) present.Add(when);
+            else if (otherwise is { } other) present.Add(other);
+            return states with { Present = present, Unknown = unknown };
+        }
+    }
+
+    /// <summary>The object that answers for this action's state, or null when the element does itself.</summary>
+    private async Task<StandIn?> StandInAsync(AtspiElement el, AccessibleAction action, ActionRoute ladder, Deadline d, CancellationToken ct)
+    {
+        var f = el.Facts;
+        if (action is AccessibleAction.Expand or AccessibleAction.Collapse)
+        {
+            if (el.Role.Role != Role.ComboBox || !f.States.IsKnown || f.Has("EXPANDABLE")) return null;
+            var children = await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetChildrenAsync, d, ct).ConfigureAwait(false);
+            return children is { IsKnown: true, Value.Length: > 0 } ? new(children.Value![0].Item1, children.Value[0].Item2, null) : null;
+        }
+        if (ladder.Steps.FirstOrDefault(s => s.Owner is not null)?.Owner is not { } owner) return null;
+        var index = await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetIndexInParentAsync, d, ct).ConfigureAwait(false);
+        if (index is not { IsKnown: true, Value: >= 0 }) return null;
+        var (bus, path) = (f.Bus, f.Path);
+        for (var up = 0; up < 3; up++)
+        {
+            var parent = await AtspiCall.Run(new Accessible(_a11y, bus, path).GetParentAsync, d, ct).ConfigureAwait(false);
+            if (!parent.IsKnown || parent.Value.Item2.ToString() == NullPath) return null;
+            (bus, path) = parent.Value;
+            var p = await AtspiNodeFacts.ReadAsync(_a11y, bus, path, null, children: false, d, ct).ConfigureAwait(false);
+            if (RoleResolver.Resolve(AccessibilityPlatform.Atspi, p).Role == owner) return p.Implements("Selection") ? new(bus, path, index.Value) : null;
+        }
+        return null;
     }
 
     private async Task<FrameInsets> FrameInsetsAsync(AtspiNodeFacts f, Deadline d, CancellationToken ct)
@@ -436,9 +504,10 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     /// The element in canonical terms for <see cref="Readback"/>. The text is read only when the
     /// proof needs it, and never for an element that is (or may be) secure.
     /// </summary>
-    private async Task<Evidence<ElementSnapshot>> SnapshotAsync(AtspiElement el, AtspiNodeFacts f, ReadbackProof proof, Deadline d, CancellationToken ct)
+    private async Task<Evidence<ElementSnapshot>> SnapshotAsync(AtspiElement el, AtspiNodeFacts f, ReadbackProof proof, StandIn? stand, Deadline d, CancellationToken ct)
     {
         var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, el.Role.Role, f);
+        if (stand is not null) states = await stand.ApplyAsync(_a11y, states, d, ct).ConfigureAwait(false);
         var secure = states.MayBeSecure;
         var number = f.Implements("Value")
             ? await AtspiCall.Run(new AtspiValue(_a11y, f.Bus, f.Path).GetCurrentValueAsync, d, ct).ConfigureAwait(false)

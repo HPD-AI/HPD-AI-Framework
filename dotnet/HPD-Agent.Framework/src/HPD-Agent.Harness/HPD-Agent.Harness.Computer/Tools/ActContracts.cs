@@ -85,7 +85,7 @@ public abstract record ActElementStep : ActStep
 }
 
 [Description("Presses (invokes) the element.")] public sealed record ActPress : ActElementStep;
-[Description("Opens the element's context menu.")] public sealed record ActShowMenu : ActElementStep;
+[Description("Opens the element's context menu; for a menu, the menu itself.")] public sealed record ActShowMenu : ActElementStep;
 [Description("The element's default (OK) action.")] public sealed record ActConfirm : ActElementStep;
 [Description("The element's cancel action.")] public sealed record ActCancel : ActElementStep;
 [Description("Flips a checkbox or toggle button.")] public sealed record ActToggle : ActElementStep;

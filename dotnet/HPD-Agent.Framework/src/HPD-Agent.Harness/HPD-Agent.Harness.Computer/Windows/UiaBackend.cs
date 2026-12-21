@@ -324,6 +324,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
 
         var before = Snapshot(el, el.Facts, ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None).Value!;
         if (verify is null && Readback.AlreadyDone(request, route, before) is { } done) return done;
+        if (Readback.Disabled(request, AccessibilityPlatform.Uia, el.Role.Role, route, before) is { } disabled) return disabled;
         foreach (var step in ladder.Steps)
         {
             var rung = Rung(el, step, request);

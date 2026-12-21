@@ -677,8 +677,8 @@ properties:
   # one answers. An empty list = the OS does not expose it (Absent).
   #   property: UIA property name | AT-SPI Interface.Property (two for a range)
   #   method:   AT-SPI Interface.Method        attribute: AX attribute (two for a range/rect)
-  #   key:      object-attribute key (Accessible.GetAttributes)
-  #   gate:     { pattern: P } | { interface: I }: read only when the element has it
+  #   key:      object-attribute key (Accessible.GetAttributes), or relation (Accessible.GetRelationSet: its targets' names)
+  #   gate:     { pattern: P } | { interface: I } | { native_role: R } | { state: S } (AT-SPI): read only when the element has it
   #   decode:   heading_level (HeadingLevelN -> N, HeadingLevel_None -> absent)
   #             range_location (an AX CFRange; the property is its location)
   #   computed: bus_process_id (pid of the app's bus name), table_row_of_child /
@@ -689,7 +689,10 @@ properties:
   name:
     type: text
     uia:   [{ property: Name }]
-    atspi: [{ property: Accessible.Name }]
+    atspi:
+      - { method: Accessible.GetRelationSet, key: LABELLED_BY, gate: { native_role: COMBO_BOX }, note: "a GTK dropdown's own name is its chosen option, which is its value and changes; its label is its name" }
+      - { property: Accessible.Name }
+      - { method: Accessible.GetRelationSet, key: LABELLED_BY, gate: { state: FOCUSABLE }, note: "GTK names no field, it only links the label (agent task run: a form of unnamed textboxes)" }
     ax:    [{ attribute: AXTitle }, { attribute: AXDescription }, { attribute: AXValue, gate: { native_role: AXStaticText }, note: "a label's text is its name (live AX run)" }]
   description:
     type: text
@@ -700,7 +703,7 @@ properties:
     type: text
     secure: never_read
     uia:   [{ property: ValueValue, gate: { pattern: Value } }, { property: RangeValueValue, gate: { pattern: RangeValue } }]
-    atspi: [{ method: Text.GetText, gate: { interface: Text } }, { property: Value.CurrentValue, gate: { interface: Value } }]
+    atspi: [{ method: Text.GetText, gate: { interface: Text } }, { property: Value.CurrentValue, gate: { interface: Value } }, { method: Selection.GetSelectedChild, gate: { native_role: COMBO_BOX }, note: "the chosen option's name" }]
     ax:    [{ attribute: AXValue }]
   native_id:
     type: text
@@ -829,9 +832,17 @@ errors:
 # A state_present action whose state is already present is not sent (idempotent, like check).
 # Route steps may be limited: only_role: <canonical role>, only_native_role: <native role>, and
 # when: [conditions] (the role-rule grammar); a condition that cannot be read skips the step.
+# owner_role: R (AT-SPI) = the step acts on the nearest ancestor of role R (at most 3 up) by the element's index in
+#   its parent, and the read-back state is the owner's word for that index, not the element's own state; an owner that
+#   declines changed nothing, so the next step is tried.
+# disabled: refuse = a disabled element is refused (element_disabled) and nothing is sent. A toolkit that is asked to
+#   press a disabled button answers "done" (GTK 3, agent task run), so only the state tells. An unreadable state sends.
+#   disabled_unread: { os: [roles] } = roles whose enabled state means nothing until something else happened.
 # ---------------------------------------------------------------------------
 actions:
   press:
+    disabled: refuse
+    disabled_unread: { ax: [menuitem] }   # AppKit validates a menu's items when the menu opens; before that AXEnabled is stale
     aliases: [click, activate, invoke]
     uia:
       route: [{ pattern: Invoke, call: Invoke }, { pattern: SelectionItem, call: Select }, { pattern: Toggle, call: Toggle }, { pattern: LegacyIAccessible, call: DoDefaultAction }]
@@ -842,6 +853,7 @@ actions:
       route: [{ action: AXPress }]
     readback: { proof: none, note: "window/tree change; no generic proof" }
   toggle:
+    disabled: refuse
     uia:   { route: [{ pattern: Toggle, call: Toggle }] }
     atspi: { route: [{ interface: Action, call: DoAction, action_name: [toggle, click, press] }] }
     ax:    { route: [{ action: AXPress }] }
@@ -857,37 +869,44 @@ actions:
   uncheck:
     composite: { want: "off", steps: [toggle], radio: refuse }
   expand:
+    disabled: refuse
     uia:   { route: [{ pattern: ExpandCollapse, call: Expand }], foreground: "may", note: "popup-opening expands can take focus" }
-    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, click, activate], when: [{ state: EXPANDABLE }] }], note: "Only on an EXPANDABLE element: GtkExpander offers just `activate`, which on other roles means Enter. Action names are GetName(i), never GetActions (localized)." }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, click, activate], when: [{ state: EXPANDABLE }] }, { interface: Action, call: DoAction, action_name: [press], only_role: combobox }], note: "A GTK dropdown has only `press`, which toggles its popup; its popup showing is its expanded state (computed). Else only on an EXPANDABLE element: GtkExpander offers just `activate`, which on other roles means Enter. Action names are GetName(i), never GetActions (localized)." }
     ax:    { route: [{ set_attribute: { AXDisclosing: true } }, { set_attribute: { AXExpanded: true } }, { action: AXPress, only_native_role: AXDisclosureTriangle }, { action: AXShowMenu }], note: "a disclosure triangle has only AXPress; pressing toggles, so an expanded one is not pressed (state check before acting)" }
     readback: { proof: state_present, state: expanded }
   collapse:
+    disabled: refuse
     uia:   { route: [{ pattern: ExpandCollapse, call: Collapse }] }
-    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, activate], when: [{ state: EXPANDABLE }] }], note: "Only on an EXPANDABLE element (see expand)." }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, activate], when: [{ state: EXPANDABLE }] }, { interface: Action, call: DoAction, action_name: [press], only_role: combobox }], note: "Only on an EXPANDABLE element, or a dropdown (see expand)." }
     ax:    { route: [{ set_attribute: { AXDisclosing: false } }, { set_attribute: { AXExpanded: false } }, { action: AXPress, only_native_role: AXDisclosureTriangle }, { action: AXCancel }] }
     readback: { proof: state_present, state: collapsed }
   select:
+    disabled: refuse
     uia:   { route: [{ pattern: SelectionItem, call: Select }, { pattern: SelectionItem, call: AddToSelection, note: "for a multi-select container" }] }
-    atspi: { route: [{ parent_interface: Selection, call: SelectChild, by: index_in_parent }] }
+    atspi: { route: [{ owner_interface: Selection, owner_role: combobox, call: SelectChild, by: index_in_parent }, { parent_interface: Selection, call: SelectChild, by: index_in_parent }], note: "A dropdown's option is chosen through the dropdown. Its menu's own Selection only highlights the item, and the item then reads SELECTED while the dropdown keeps its old value (GTK 3, agent task run)." }
     ax:    { route: [{ set_attribute: { AXSelected: true } }, { parent_set_attribute: AXSelectedChildren }, { parent_set_attribute: AXSelectedRows }, { action: AXPress, only_role: tab }], note: "an AppKit tab is selected by pressing it (live AX run)" }
     readback: { proof: state_present, state: selected }
   set_value:
+    disabled: refuse
     note: "Replaces the whole value. Text insertion at the caret is physical typing (other layer)."
     uia:   { route: [{ pattern: Value, call: SetValue, when: [{ property_equals: { ValueIsReadOnly: false } }] }, { pattern: RangeValue, call: SetValue }, { pattern: LegacyIAccessible, call: SetValue }] }
     atspi: { route: [{ interface: EditableText, call: SetTextContents }, { interface: Value, set_property: CurrentValue }] }
     ax:    { route: [{ set_attribute: { AXValue: "$value" }, when: [{ attribute_settable: AXValue }] }] }
     readback: { proof: value_equals, secure: unverifiable }
   focus:
+    disabled: refuse
     uia:   { route: [{ element_call: SetFocus }], foreground: "yes", note: "UIA SetFocus can bring the window forward" }
     atspi: { route: [{ interface: Component, call: GrabFocus }] }
     ax:    { route: [{ set_attribute: { AXFocused: true } }] }
     readback: { proof: state_present, state: focused }
   increment:
+    disabled: refuse
     uia:   { route: [{ pattern: RangeValue, call: SetValue, value: "current + SmallChange" }] }
     atspi: { route: [{ interface: Value, set_property: CurrentValue, value: "current + MinimumIncrement" }] }
     ax:    { route: [{ action: AXIncrement }] }
     readback: { proof: value_increases }
   decrement:
+    disabled: refuse
     uia:   { route: [{ pattern: RangeValue, call: SetValue, value: "current - SmallChange" }] }
     atspi: { route: [{ interface: Value, set_property: CurrentValue, value: "current - MinimumIncrement" }] }
     ax:    { route: [{ action: AXDecrement }] }
@@ -905,16 +924,18 @@ actions:
     readback: { proof: state_absent, state: offscreen }
   show_menu:
     aliases: [context_menu]
-    uia:   { route: [{ method: IUIAutomationElement3.ShowContextMenu, note: "Windows 8 and later; an element method, not a pattern. The menu opens as a surface" }] }
-    atspi: { route: [{ interface: Action, call: DoAction, action_name: [menu, "show menu"], verify: true }] }
-    ax:    { route: [{ action: AXShowMenu }] }
+    uia:   { route: [{ pattern: ExpandCollapse, call: Expand, only_role: menuitem }, { method: IUIAutomationElement3.ShowContextMenu, note: "Windows 8 and later; an element method, not a pattern. The menu opens as a surface" }] }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: [click], only_role: menu }, { interface: Action, call: DoAction, action_name: [menu, "show menu"], verify: true }], note: "The menu of a menu is itself: a menu bar's entry opens." }
+    ax:    { route: [{ action: AXPress, only_native_role: AXMenuBarItem }, { action: AXShowMenu }] }
     readback: { proof: none, note: "a menu surface opening is observed on the window, not the element" }
   confirm:
+    disabled: refuse
     uia:   { route: [] }
     atspi: { route: [] }
     ax:    { route: [{ action: AXConfirm }] }
     readback: { proof: none }
   cancel:
+    disabled: refuse
     uia:   { route: [] }
     atspi: { route: [] }
     ax:    { route: [{ action: AXCancel }] }

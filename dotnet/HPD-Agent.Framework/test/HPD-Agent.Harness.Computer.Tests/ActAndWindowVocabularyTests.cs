@@ -68,7 +68,7 @@ public class ActAndWindowVocabularyTests
     public void Show_menu_on_uia_is_an_element_method()
     {
         NativeActionRoutes.All.Single(r => r.Action == AccessibleAction.ShowMenu && r.Platform == AccessibilityPlatform.Uia)
-            .Steps.Single().Mechanism.Should().Be("method");
+            .Steps.Single(s => s.OnlyRole is null).Mechanism.Should().Be("method");
         NativeReferences.UiaMethods.Should().Contain(["IUIAutomationElement3.ShowContextMenu", "IUIAutomationElement.FindAllBuildCache", "IUIAutomation.GetFocusedElement"]);
     }
 }

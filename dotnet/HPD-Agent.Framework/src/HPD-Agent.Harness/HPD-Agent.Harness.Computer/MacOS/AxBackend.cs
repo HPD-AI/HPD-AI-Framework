@@ -351,6 +351,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         var proof = ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None;
         var before = Snapshot(el, el.Facts, proof).Value!;
         if (verify is null && Readback.AlreadyDone(request, route, before) is { } done) return done;
+        if (Readback.Disabled(request, AccessibilityPlatform.Ax, el.Role.Role, route, before) is { } disabled) return disabled;
 
         foreach (var step in ladder.Steps)
         {

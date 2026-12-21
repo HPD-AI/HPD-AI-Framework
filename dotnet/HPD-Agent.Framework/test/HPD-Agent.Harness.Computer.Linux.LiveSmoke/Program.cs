@@ -126,6 +126,11 @@ try
     await using var input = X11InputBackend.TryOpen(capture?.Ledger);
     await using var backend = await AtspiBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)), frames: capture);
     await using var windows = X11WindowSystem.TryOpen(backend);
+    if (await ToolkitCheck.RunAsync(backend, input, windows, python, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(fixture))!, "gtk_dialog.py")) is { } toolkitFailure)
+    {
+        Console.WriteLine($"LIVE SMOKE FAILED: {toolkitFailure}");
+        return 1;
+    }
     return await new SmokeRunner(SmokeOs.Linux, backend, app.Id, input, capture, windows: windows, anotherApp: () => X11WindowSystem.TryOpen()).RunAsync(record);
 }
 finally

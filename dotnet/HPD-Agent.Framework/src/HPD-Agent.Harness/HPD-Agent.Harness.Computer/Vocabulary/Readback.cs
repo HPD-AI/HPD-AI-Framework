@@ -71,6 +71,19 @@ public static class Readback
     }
 
     /// <summary>
+    /// Why nothing is sent: the element is disabled and the action refuses that (spec <c>disabled: refuse</c>). Toolkits
+    /// accept a press on a disabled button and do nothing, so the state is asked first; an unreadable state refuses nothing.
+    /// </summary>
+    public static Outcome? Disabled(AccessibleActionRequest request, AccessibilityPlatform platform, Role role, string route, ElementSnapshot before)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(before);
+        return before.States.Present.Contains(State.Disabled) && ActionReadback.RefusesDisabled(request.Action, platform, role)
+            ? Outcome.Refused(RefusalCode.ElementDisabled, route)
+            : null;
+    }
+
+    /// <summary>
     /// One comparison. Known: proven (the item is the evidence). Absent: not (yet) shown.
     /// Unknown: the needed facts could not be read.
     /// </summary>
