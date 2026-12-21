@@ -34,7 +34,7 @@ public sealed class WindowsSessionLauncherTests : IAsyncLifetime
 
     private static int ThisSession => System.Diagnostics.Process.GetCurrentProcess().SessionId;
 
-    private async Task<SessionLauncherConnection> Start(string[] argv, bool stdin = false)
+    private async Task<SessionLauncherConnection> Start(string[] argv, bool stdin = false, bool merge = false)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         // The server may still be making its first instance.
@@ -42,7 +42,7 @@ public sealed class WindowsSessionLauncherTests : IAsyncLifetime
             try
             {
                 return await SessionLauncherConnection.StartOnPipeAsync(_account, WindowsIdentity.GetCurrent().User!, ThisSession,
-                    new SessionStart(argv, [new("HPD_TEST", "from-the-client")], null, stdin, false), CancellationToken.None);
+                    new SessionStart(argv, [new("HPD_TEST", "from-the-client")], null, stdin, merge), CancellationToken.None);
             }
             catch (IOException) when (attempt < 20) { await Task.Delay(100); }
     }
@@ -73,6 +73,19 @@ public sealed class WindowsSessionLauncherTests : IAsyncLifetime
         Assert.Contains("err", e);
         Assert.Equal(3, exit?.Code);
         Assert.Null(exit?.Signal);
+    }
+
+    [Fact]
+    public async Task Merges_standard_error_into_standard_output()
+    {
+        // One pipe for both streams: the inherit list must name it once (twice is ERROR_INVALID_PARAMETER, CI).
+        if (!OperatingSystem.IsWindows()) return;
+        await using var c = await Start(["cmd.exe", "/d", "/c", "echo out & echo err 1>&2"], merge: true);
+        var (o, e, exit) = await Drain(c);
+        Assert.Contains("out", o);
+        Assert.Contains("err", o);
+        Assert.Equal("", e);
+        Assert.Equal(0, exit?.Code);
     }
 
     [Fact]

@@ -91,11 +91,18 @@ internal static partial class WindowsLaunchSecurity
                 // The streams and their client handles stay alive until process creation completes.
                 Span<IntPtr> handles = stackalloc IntPtr[3];
                 handles.Clear();
+                // The inherit list names each handle once: a handle listed twice (standard error merged into
+                // standard output) makes CreateProcess fail with ERROR_INVALID_PARAMETER.
+                Span<IntPtr> inheritList = stackalloc IntPtr[3];
+                int inheritCount = 0;
                 if (standardHandles is { } io)
                 {
                     handles[0] = io.Input;
                     handles[1] = io.Output;
                     handles[2] = io.Error;
+                    foreach (IntPtr h in handles)
+                        if (inheritList[..inheritCount].IndexOf(h) < 0)
+                            inheritList[inheritCount++] = h;
                 }
 
                 var startup = new StartupInfoEx
@@ -111,12 +118,12 @@ internal static partial class WindowsLaunchSecurity
                     },
                     Attributes = attributes,
                 };
-                fixed (IntPtr* inherited = handles)
+                fixed (IntPtr* inherited = inheritList)
                 fixed (char* environmentPointer = environmentBlock)
                 {
                     if (standardHandles is not null &&
                         !UpdateProcThreadAttribute(attributes, 0, HandleListAttribute, (IntPtr)inherited,
-                            (nuint)(handles.Length * IntPtr.Size), IntPtr.Zero, IntPtr.Zero))
+                            (nuint)(inheritCount * IntPtr.Size), IntPtr.Zero, IntPtr.Zero))
                     {
                         throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not set the Windows standard handle list.");
                     }

@@ -30,7 +30,9 @@ public static class WindowsAgentListener
     [
         "/v:127.0.0.1", $"/port:{port}", $"/u:{account}", $"/d:{machine}", $"/p:{password}",
         "/sec:nla", "/cert:ignore", $"/size:{size.Width}x{size.Height}", "/bpp:32",
-        "-clipboard", "/audio-mode:2", "-microphone", "-printer", "-smartcard",
+        // Clipboard redirection is on by default: off (the listener refuses it too). Drives, printers, smart cards
+        // and the microphone are off unless asked for (/drive, /printer, /smartcard, /microphone); audio is not played.
+        "-clipboard", "/audio-mode:2",
         "/log-level:WARN",
     ];
 }
@@ -84,15 +86,16 @@ internal static partial class WindowsSessions
     }
 
     /// <summary>
-    /// The RDP client: <c>HPD_RDP_CLIENT</c>, else FreeRDP in the install directory, else on PATH (sdl-freerdp3,
-    /// sdl-freerdp, wfreerdp). Windows' own client (mstsc) is not used: it refuses a loopback address on the default
+    /// The RDP client: <c>HPD_RDP_CLIENT</c>, else FreeRDP in the install directory, else on PATH (wfreerdp,
+    /// then sdl-freerdp). Windows' own client (mstsc) is not used: it refuses a loopback address on the default
     /// port on Windows 11 and Server 2025, always shows a window, and asks its questions in dialogs.
     /// </summary>
     public static string? RdpClient()
     {
         if (System.Environment.GetEnvironmentVariable("HPD_RDP_CLIENT") is { Length: > 0 } configured)
             return File.Exists(configured) ? configured : null;
-        string[] names = ["sdl-freerdp3.exe", "sdl-freerdp.exe", "wfreerdp.exe"];
+        // wfreerdp first: a plain Win32 (GDI) window, which needs nothing of a GPU on a desktop that is never shown.
+        string[] names = ["wfreerdp.exe", "wfreerdp3.exe", "sdl-freerdp3.exe", "sdl-freerdp.exe"];
         var installed = Path.Combine(WindowsSessionAccountSetup.DefaultInstallDirectory, "freerdp");
         foreach (var name in names)
             if (Path.Combine(installed, name) is var p && File.Exists(p)) return p;
@@ -301,7 +304,7 @@ internal sealed class WindowsAgentSession : IAsyncDisposable
                     }
                     catch (IOException e) { last = e.Message; }
                 }
-                else last = $"{account} has no active session yet";
+                else last = $"{account} has no active session yet (sessions: {string.Join(", ", WindowsSessions.List().Select(x => $"{x.Id} {x.Station} {x.User ?? "-"} {x.State}"))})";
                 if (DateTime.UtcNow > until)
                     throw new TimeoutException($"{account}'s session was not ready within {timeout.TotalSeconds:0} s: {last}");
                 await Task.Delay(TimeSpan.FromMilliseconds(500), ct).ConfigureAwait(false);
