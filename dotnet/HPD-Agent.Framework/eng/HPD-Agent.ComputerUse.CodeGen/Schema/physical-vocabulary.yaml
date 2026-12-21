@@ -702,8 +702,26 @@ results:
     rule: "safe only when delivery is not_delivered; any other delivery is unsafe, and an uncertain one is never repeated before the state is read (AD disposition.retry)."
     values: [safe, unsafe]
   committed:
-    rule: "For set_value and typing: whether the value survived focus leaving the control. Many fields revert on blur (CUA committed)."
+    rule: "For set_value and typing: whether the app took the value, shown by the value surviving the end of the edit. Many fields revert when the edit ends (CUA committed). Committed is not saved to disk."
     values: [committed, not_committed, unproven]
+
+# ---------------------------------------------------------------------------
+# Commit: ending an edit so the app takes the value, and proving it (CUA set_value write plans).
+# ---------------------------------------------------------------------------
+commit:
+  rules:
+    - "set_value ends the edit with the field's own end-of-edit gesture, then reads the value back after settle_ms: committed when it held, not_committed when the app put its own value back. Without a gesture, committed is unproven (CUA set_value)."
+    - "No gesture is sent where one can do harm: inside web content (a document ancestor) or in a browser's own field, a key can open or accept a suggestion, so the value is written alone and unproven. A field whose ancestors could not all be read is not proven outside web content: unproven (CUA NotProvenNative)."
+    - "A gesture ladder is tried in order: an action the platform does not route is skipped; a key needs keyboard focus, which the field is given first."
+    - "Typed text is keystrokes: nothing is sent after it. Its committed is decided when focus is seen to leave the field later in the batch: committed if the value held, not_committed if it changed. Otherwise unproven."
+    - "A secure field is never read back: unproven."
+  settle_ms: 120
+  no_gesture_inside: [document]
+  browser_apps: [chrome, chromium, google-chrome, msedge, firefox, safari, brave, opera, vivaldi, arc]
+  gestures:   # first matching rule; a rule names roles and, optionally, a variant
+    - { roles: [textbox], variant: multiline, gesture: [], reason: "a multi-line field has no end-of-edit gesture: Return and Tab are text there (CUA AXTextArea)" }
+    - { roles: [textbox], variant: search, gesture: [{ key: enter }], reason: "a search field ends its edit on Return" }
+    - { roles: [textbox, combobox, spinbutton], gesture: [{ action: confirm }, { key: tab }], reason: "AXConfirm where the field offers it, else Tab moves focus on (CUA ValueThenConfirm, ValueThenKey tab)" }
 
 # ---------------------------------------------------------------------------
 # The Act batch (Computer Harness/Proposal/Act.Proposal.md): limits and the stop rule as data.

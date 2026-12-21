@@ -115,12 +115,50 @@ internal sealed partial class Generator
         b.Append("    public const int WaitSettleQuietMs = ").Append(Int(wait, "settle_quiet_ms")).AppendLine(";");
         b.AppendLine("    /// <summary>A settle wait that saw no change at all fails; one still changing at the deadline passes with a note.</summary>");
         b.Append("    public const bool SettleNoChangeFails = ").Append(wait.Str("settle_no_change") == "fails" ? "true" : "false").AppendLine(";");
-        b.Append("    public const bool SettleStillChangingPasses = ").Append(wait.Str("settle_still_changing") == "passes_with_note" ? "true" : "false").AppendLine(";\n}");
+        b.Append("    public const bool SettleStillChangingPasses = ").Append(wait.Str("settle_still_changing") == "passes_with_note" ? "true" : "false").AppendLine(";\n}\n");
+        CommitRules(b);
         return b.ToString();
     }
 
     private static string Int(YamlNode n, string key) =>
         int.Parse(n.Str(key) ?? throw new InvalidOperationException($"Missing '{key}'."), CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture);
+
+    // ---------------------------------------------------------------- commit
+
+    /// <summary>physical-vocabulary.yaml <c>commit</c>: the end-of-edit gestures, checked against the roles, actions and keys.</summary>
+    private void CommitRules(System.Text.StringBuilder b)
+    {
+        var commit = _phys.Map("commit") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs commit");
+        var roles = _a11y.Map("roles")!.Entries().Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        var actions = _a11y.Map("actions")!.Entries().Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        var keys = ExpandKeys().ToDictionary(k => k.Token, k => k.Member, StringComparer.Ordinal);
+        string Role(string r) => roles.Contains(r) ? "Role." + Pascal(r) : throw new InvalidOperationException($"commit: '{r}' is not a role");
+        b.AppendLine("/// <summary>One step of an end-of-edit gesture: an accessibility action, or a key sent to the focused field.</summary>");
+        b.AppendLine("public readonly record struct CommitStep(AccessibleAction? Action, Key? Key);\n");
+        b.AppendLine("/// <summary>The gesture that ends an edit of these roles (and variant), tried in order; empty: the field has none.</summary>");
+        b.AppendLine("public sealed record CommitRule(Role[] Roles, string? Variant, CommitStep[] Gesture, string Reason);\n");
+        b.AppendLine("/// <summary>How set_value ends an edit and proves the app took the value (physical-vocabulary.yaml <c>commit</c>).</summary>");
+        b.AppendLine("public static partial class CommitRules\n{");
+        b.Append("    public const int SettleMs = ").Append(Int(commit, "settle_ms")).AppendLine(";\n");
+        b.AppendLine("    /// <summary>A field under one of these roles is web content: no gesture is sent there.</summary>");
+        b.Append("    public static readonly Role[] NoGestureInside = [").Append(string.Join(", ", commit.List("no_gesture_inside").Select(Role))).AppendLine("];\n");
+        b.AppendLine("    /// <summary>Apps whose own fields get no gesture (a key can accept a suggestion there), matched against the window's app name.</summary>");
+        b.Append("    public static readonly string[] BrowserApps = ").Append(Arr(commit.List("browser_apps"))).AppendLine(";\n");
+        b.AppendLine("    public static readonly CommitRule[] All =\n    [");
+        foreach (var rule in commit.Get("gestures").Items())
+        {
+            var steps = rule.Get("gesture").Items().Select(g =>
+                g.Str("action") is { } a ? (actions.Contains(a) ? $"new(AccessibleAction.{Pascal(a)}, null)" : throw new InvalidOperationException($"commit: '{a}' is not an action"))
+                : g.Str("key") is { } k ? (keys.TryGetValue(k, out var member) ? $"new(null, Key.{member})" : throw new InvalidOperationException($"commit: '{k}' is not a key"))
+                : throw new InvalidOperationException("commit: a gesture step is an action or a key"));
+            b.Append("        new([").Append(string.Join(", ", rule.List("roles").Select(Role))).Append("], ")
+             .Append(rule.Str("variant") is { } v ? Q(v) : "null").Append(", [").Append(string.Join(", ", steps)).Append("], ")
+             .Append(Q(rule.Str("reason") ?? "")).AppendLine("),");
+        }
+        b.AppendLine("    ];\n");
+        b.AppendLine("    /// <summary>The first rule for a role and variant; null: a value of this role needs no end of edit (a slider, a checkbox).</summary>");
+        b.AppendLine("    public static CommitRule? For(Role role, string? variant) => Array.Find(All, r => Array.IndexOf(r.Roles, role) >= 0 && (r.Variant is null || r.Variant == variant));\n}");
+    }
 
     // ---------------------------------------------------------------- menus and search
 

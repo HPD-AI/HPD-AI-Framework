@@ -392,6 +392,15 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         Check(ambiguous.Steps.FirstOrDefault()?.Error is { Code: "ambiguous_target" } amb && amb.Message.Contains("Fixture radio", StringComparison.Ordinal),
             "act: several matches are refused with the candidates", ambiguous.Steps.FirstOrDefault()?.Error?.Message);
 
+        // set_value ends the edit with the field's own gesture and proves the app kept the value.
+        var commit = Show("commit", await desk.ActAsync(new ActRequest
+        {
+            Window = w,
+            Steps = [new ActSetValue { Find = new ActQuery { Role = "textbox", Name = "Fixture entry" }, Value = "commit text" }],
+        }));
+        Check(commit.Steps.FirstOrDefault()?.Committed == "committed", "act: setValue ends the edit and the field keeps the value (committed)",
+            $"{commit.Steps.FirstOrDefault()?.Committed} via {commit.Steps.FirstOrDefault()?.Route}: {string.Join("; ", commit.Steps.FirstOrDefault()?.Evidence?.Select(e => e.Detail) ?? [])}");
+
         // The menu walk: two paths that run (proven by the status line they change), a disabled item, a missing label.
         var menu = Show("menu", await desk.ActAsync(new ActRequest
         {

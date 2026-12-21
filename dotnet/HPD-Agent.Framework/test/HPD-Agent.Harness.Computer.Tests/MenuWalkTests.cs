@@ -8,9 +8,9 @@ public sealed class MenuWalkTests
 {
     private static readonly ObserveOptions Options = new(TimeSpan.FromSeconds(5), 400);
 
-    private static async Task<(Menus Desk, ActHost Host)> StartAsync(AccessibilityPlatform platform = AccessibilityPlatform.Atspi)
+    private static async Task<(Menus Desk, ActHost Host)> StartAsync(AccessibilityPlatform platform = AccessibilityPlatform.Atspi, bool popups = false)
     {
-        var desk = new Menus(platform);
+        var desk = new Menus(platform) { Popups = popups };
         var observed = new ObserveState();
         var host = new ActHost(desk, desk, null, observed, new ActState(),
             new ActSettings(ActSettings.DefaultAllowed, [], null, Options) { AppearWait = TimeSpan.FromMilliseconds(300) });
@@ -88,6 +88,17 @@ public sealed class MenuWalkTests
     }
 
     [Fact]
+    public async Task Menus_that_open_as_windows_are_searched_one_level_at_a_time()
+    {
+        // WinForms: each dropdown is a window of the app whose top node is a menu named after its item.
+        var (desk, host) = await StartAsync(AccessibilityPlatform.Uia, popups: true);
+        var result = await Menu(host, "File", "Recent", "Report.txt");
+        result.Ok.Should().BeTrue(result.Steps[0].Error?.Message);
+        desk.Performed.Should().Equal("File:expand", "Recent:expand", "Report.txt:press");
+        (await Menu(host, "File", "Report.txt")).Steps[0].Error!.Code.Should().Be("menu_item_not_found", "Report.txt is in Recent's window, not File's");
+    }
+
+    [Fact]
     public async Task A_window_without_a_menu_bar_is_refused_before_anything_is_sent()
     {
         var (desk, host) = await StartAsync();
@@ -103,6 +114,8 @@ public sealed class MenuWalkTests
         private static readonly WindowId Window = new("win-1");
         public readonly List<string> Performed = [], Sent = [], ReadUnder = [];
         public bool HasBar = true;
+        /// <summary>An opened menu's items are in a window of their own (WinForms, classic Win32), not under the item.</summary>
+        public bool Popups;
         private readonly HashSet<string> _open = [];
 
         // (id, parent id, role, name, disabled)
@@ -127,8 +140,14 @@ public sealed class MenuWalkTests
         public BackendCapabilities Capabilities { get; } = new(new HashSet<AccessibleAction>(), new HashSet<string>());
         public IReadOnlyList<InputRoute> AvailableRoutes => [];
 
-        public ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default) =>
-            new(new WindowInventory([new WindowInfo(Window, 7, Evidence<string>.Known("Editor"), Evidence<Rect>.Unknown(), Evidence.True, Evidence<string>.Known("Editor"))], true, []));
+        public ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default)
+        {
+            var windows = new List<WindowInfo> { new(Window, 7, Evidence<string>.Known("Editor"), Evidence<Rect>.Unknown(), Evidence.True, Evidence<string>.Known("Editor")) };
+            if (Popups)
+                foreach (var open in _open.OrderBy(o => o, StringComparer.Ordinal))
+                    windows.Add(new(new WindowId("popup-" + open), 7, Evidence<string>.Known(""), Evidence<Rect>.Unknown(), Evidence.False, Evidence<string>.Known("Editor")));
+            return new(new WindowInventory(windows, true, []));
+        }
 
         /// <summary>A submenu's items exist only while it is open (GTK builds them lazily).</summary>
         private bool Shown((string Id, string? Parent, Role Role, string? Name, bool Disabled) n)
@@ -140,8 +159,9 @@ public sealed class MenuWalkTests
 
         public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default)
         {
+            var popupOf = window.Value.StartsWith("popup-", StringComparison.Ordinal) ? window.Value["popup-".Length..] : null;
             var root = query.Root?.NativeId ?? "win";
-            ReadUnder.Add(root);
+            ReadUnder.Add(popupOf is null ? root : window.Value);
             var nodes = new List<ObservedNode>();
             void Add(string id, int? parent, int depth)
             {
@@ -149,9 +169,18 @@ public sealed class MenuWalkTests
                 var index = nodes.Count;
                 nodes.Add(Node(index, parent, depth, n.Role, n.Name, n.Id, n.Disabled));
                 if (depth >= query.MaxDepth) return;
+                // With popups, an opened item's menu is in its own window, not under it.
+                if (Popups && n.Role == Role.Menu && n.Name is not null && depth > 0 || Popups && n.Role == Role.Menu && n.Name is not null && popupOf is null && depth == 0 && id != "win") return;
                 foreach (var child in All.Where(a => a.Parent == id && Shown(a))) Add(child.Id, index, depth + 1);
             }
-            Add(root, null, 0);
+            if (popupOf is not null)
+            {
+                // The window's top node is a menu named after its item; its items follow.
+                nodes.Add(Node(0, null, 0, Role.Menu, popupOf, "top-" + popupOf, false));
+                var container = All.First(a => a.Parent == popupOf).Id;
+                foreach (var child in All.Where(a => a.Parent == container && Shown(a))) Add(child.Id, 0, 1);
+            }
+            else Add(root, null, 0);
             return new(new ObservedTree(window, nodes, true, null));
         }
 

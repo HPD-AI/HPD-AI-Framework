@@ -174,6 +174,62 @@ public sealed class ActRunnerTests
     }
 
     [Fact]
+    public async Task SetValue_ends_the_edit_with_the_fields_gesture_and_proves_the_value_held()
+    {
+        var (desk, host) = await StartAsync();
+        var held = await Run(host, null, "w1", new ActSetValue { Target = "e3", Value = "Q4 report" });
+        held.Steps[0].Committed.Should().Be("committed");
+        held.Steps[0].Route.Should().EndWith("+commit:tab", "UIA and AT-SPI route no confirm: Tab ends the edit");
+        desk.Sent.Should().Equal("keys:tab@n3");
+
+        desk.OnKey = key => { if (key == "tab") desk.Values["n3"] = "Q3 report"; };
+        var reverted = await Run(host, null, "w1", new ActSetValue { Target = "e3", Value = "Q5 report" });
+        reverted.Steps[0].Committed.Should().Be("not_committed");
+        reverted.Steps[0].Evidence!.Last().Detail.Should().Contain("Q3 report");
+    }
+
+    [Fact]
+    public async Task No_end_of_edit_key_goes_to_web_content_a_browser_or_a_value_that_needs_none()
+    {
+        var (desk, host) = await StartAsync(d =>
+        {
+            d.Nodes.Add(Desk.Node(4, 0, 1, Role.Document, "Page"));
+            d.Nodes.Add(Desk.Node(5, 4, 2, Role.TextBox, "Search the web"));
+        });
+        await ComputerObserver.RunAsync(desk, host.Observed, new ObserveTree("w1"), Options, default);
+
+        var web = await Run(host, null, "w1", new ActSetValue { Find = new ActQuery { Name = "Search the web" }, Value = "hpd" });
+        web.Steps[0].Committed.Should().Be("unproven");
+        web.Steps[0].Evidence!.Last().Detail.Should().Contain("web content");
+
+        desk.App = "Google Chrome";
+        var browser = await Run(host, null, "w1", new ActSetValue { Target = "e3", Value = "x" });
+        browser.Steps[0].Committed.Should().Be("unproven");
+        desk.Sent.Should().BeEmpty("no key is sent to web content or a browser's own field");
+
+        desk.App = "Editor";
+        (await Run(host, null, "w1", new ActCheck { Target = "e4" })).Steps[0].Committed.Should().BeNull("a checkbox has no edit to end");
+    }
+
+    [Fact]
+    public async Task Typed_text_is_committed_once_focus_leaves_the_field()
+    {
+        var (desk, host) = await StartAsync();
+        var result = await Run(host, null, "w1", new ActType { Target = "e3", Text = " v2" }, new ActPress { Target = "e2" });
+        result.Ok.Should().BeTrue();
+        result.Steps[0].Committed.Should().Be("committed", "focus moved to the button and the field kept the text");
+        desk.Sent.Should().NotContain(x => x.StartsWith("keys:", StringComparison.Ordinal), "nothing is sent after typed text");
+
+        desk.OnPerform = () => desk.Values["n3"] = "Q3 report"; // the app puts its own value back when focus leaves
+        var reverted = await Run(host, null, "w1", new ActType { Target = "e3", Text = " v3" }, new ActPress { Target = "e2" });
+        reverted.Steps[0].Committed.Should().Be("not_committed");
+        reverted.Steps[0].Warning.Should().Contain("did not keep it");
+
+        var alone = await Run(host, null, "w1", new ActType { Target = "e3", Text = " v4" });
+        alone.Steps[0].Committed.Should().Be("unproven", "focus never left the field");
+    }
+
+    [Fact]
     public async Task A_window_wait_moves_the_current_window_and_a_timeout_stops()
     {
         var (desk, host) = await StartAsync();
@@ -315,6 +371,9 @@ public sealed class ActRunnerTests
         public Action? OnPerform;
         public Func<bool>? OnList;
         public bool SignalOnPerform;
+        public string App = "Editor";
+        /// <summary>What the app does when a key ends an edit (a field that reverts on Tab).</summary>
+        public Action<string>? OnKey;
         private volatile bool _otherOpen;
         private readonly ChangeFeed _feed = new();
 
@@ -328,13 +387,16 @@ public sealed class ActRunnerTests
 
         public ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default)
         {
+            AppName = App;
             var windows = new List<WindowInfo> { Window(Main, "Report - Editor") };
             if (_otherOpen || OnList?.Invoke() == true) windows.Add(Window(Other, "Export PDF"));
             return new(new WindowInventory(windows, true, []));
         }
 
         private static WindowInfo Window(WindowId id, string title) =>
-            new(id, 7, Evidence<string>.Known(title), Evidence<Rect>.Known(new Rect(0, 0, 100, 100)), Evidence.False, Evidence<string>.Known("Editor"));
+            new(id, 7, Evidence<string>.Known(title), Evidence<Rect>.Known(new Rect(0, 0, 100, 100)), Evidence.False, Evidence<string>.Known(AppName));
+
+        private static string AppName = "Editor";
 
         private List<ObservedNode> Of(WindowId window)
         {
@@ -374,8 +436,11 @@ public sealed class ActRunnerTests
             var token = AccessibleActionInfo.Token(request.Action);
             if (request.Action == AccessibleAction.Check && Checked.Contains(id))
                 return new(new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, "fake.check", [new("state_readback", "already checked")]));
+            if (request.Action == AccessibleAction.Confirm) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "fake.confirm"));
             Performed.Add($"{id}:{token}");
             OnPerform?.Invoke();
+            // Focus follows a focus action and a press, as it does in an app.
+            if (request.Action is AccessibleAction.Focus or AccessibleAction.Press) Focus = Of(element.Identity.Window).FirstOrDefault(n => n.Identity.NativeId == id) ?? Focus;
             if (SignalOnPerform) _feed.Publish(new ChangeSignal(EventKind.StructureChanged, 7, "test", DateTimeOffset.UtcNow));
             if (NoEffect.Contains(id)) return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, "fake." + token, []));
             if (request.Action == AccessibleAction.SetValue) Values[id] = request.Value ?? "";
@@ -394,6 +459,8 @@ public sealed class ActRunnerTests
                     break;
                 case KeyChordInput k:
                     Sent.Add($"keys:{KeyInfo.Token(k.Key)}@{k.Field?.NativeId}");
+                    OnKey?.Invoke(KeyInfo.Token(k.Key));
+                    if (k.Key == Key.Tab) Focus = null;
                     break;
             }
             return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.input", []));

@@ -208,7 +208,11 @@ internal static class ActRunner
     // ------------------------------------------------------------------ the batch
 
     /// <summary>One step's outcome and what it touched.</summary>
-    private sealed record StepRun(Outcome Outcome, ReadbackProof Proof = ReadbackProof.None, string? Target = null, WindowId? Window = null, string? Matched = null, string? Note = null, ComputerError? Error = null);
+    private sealed record StepRun(Outcome Outcome, ReadbackProof Proof = ReadbackProof.None, string? Target = null, WindowId? Window = null, string? Matched = null, string? Note = null, ComputerError? Error = null)
+    {
+        /// <summary>A typed field and its value after typing, whose committed is decided when focus leaves it.</summary>
+        public (ElementIdentity Field, string Value)? Typed { get; init; }
+    }
 
     private sealed class Batch(ActHost host, ActRequest request, List<Planned> planned, Deadline deadline)
     {
@@ -216,6 +220,9 @@ internal static class ActRunner
         private readonly HashSet<WindowId> _touched = [];
         private WindowId? _current;
         private ChangeFeed? _feed;
+        private readonly Dictionary<WindowId, string?> _apps = [];
+        /// <summary>Typed fields whose committed waits for focus to leave them: the result index, the field, the value after typing.</summary>
+        private readonly List<(int Index, ElementIdentity Field, string Value)> _pending = [];
 
         public async Task<ActResult> RunAsync(CancellationToken ct)
         {
@@ -224,6 +231,7 @@ internal static class ActRunner
             // Started before the first input, so a settle wait sees the changes that input causes.
             _feed = await host.State.FeedAsync(ct).ConfigureAwait(false);
             var before = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
+            foreach (var w0 in before.Windows) _apps[w0.Id] = w0.App.IsKnown ? w0.App.Value : null;
 
             var results = new List<ActStepResult>();
             var emitted = false;
@@ -247,10 +255,13 @@ internal static class ActRunner
                 }
                 var stops = ActRules.Stops(o.Delivery, o.Effect, run.Proof) || (o.Refusal is { } refusal && ActRules.Stops(refusal));
                 results.Add(View(i, p.Kind, run, stops));
+                if (run.Typed is { } typed) _pending.Add((results.Count - 1, typed.Field, typed.Value));
+                await ResolveCommitsAsync(results, ct).ConfigureAwait(false);
                 if (stops) { stoppedAt = i; break; }
             }
 
             var after = await host.A11y.ListWindowsAsync(deadline.Expired ? Deadline.After(TimeSpan.FromSeconds(2)) : deadline, ct).ConfigureAwait(false);
+            if (_pending.Count > 0) await ResolveCommitsAsync(results, ct).ConfigureAwait(false);
             var windows = Windows(before, after);
             var (changes, surfaces) = request.Changes ? await ChangesAsync(ct).ConfigureAwait(false) : (null, null);
             return new ActResult
@@ -325,8 +336,10 @@ internal static class ActRunner
                 var value = step is ActSetValue set ? set.Value : null;
                 outcome = await host.A11y.PerformAsync(live!, new AccessibleActionRequest(action, value), deadline, CancellationToken.None).ConfigureAwait(false);
             }
-            if (action == AccessibleAction.SetValue && outcome.Delivery != Delivery.NotDelivered && outcome.Committed is null)
-                outcome = outcome with { Committed = CommitState.Unproven };
+            // set_value ends the edit with the field's own gesture and proves the app took the value.
+            if (step is ActSetValue setValue && outcome.Committed is null)
+                outcome = await Commits.AfterSetValueAsync(host.A11y, host.Input, live!, setValue.Value, outcome, await AppAsync(id!.Window, ct).ConfigureAwait(false),
+                    host.Settings.Allowed, deadline, ct).ConfigureAwait(false);
             // check and uncheck are composites: proven by "on" flipping.
             var proof = ActionReadback.For(action)?.Proof ?? ReadbackProof.StateFlips;
             return new(outcome, proof, _refs.Element(id!), id!.Window);
@@ -354,8 +367,13 @@ internal static class ActRunner
                 (live, id) = (resolved.Value!, focused.Identity);
             }
             var o = await TextTyping.TypeAsync(host.Input, host.A11y, live, id.Window, step.Text, host.Settings.Allowed, deadline, CancellationToken.None, p.Mode).ConfigureAwait(false);
-            if (o.Delivery != Delivery.NotDelivered && o.Committed is null) o = o with { Committed = CommitState.Unproven };
-            return new(o, ReadbackProof.ValueEquals, _refs.Element(id), id.Window);
+            if (o.Delivery == Delivery.NotDelivered) return new(o, ReadbackProof.ValueEquals, _refs.Element(id), id.Window);
+            // Typed text is keystrokes: nothing ends the edit. Committed is decided when focus is seen to leave the field.
+            o = o with { Committed = o.Committed ?? CommitState.Unproven };
+            (ElementIdentity, string)? typed = null;
+            if (o.Typing == TypingOutcome.Confirmed && await Commits.ValueAsync(host.A11y, live, deadline, ct).ConfigureAwait(false) is { IsKnown: true } after)
+                typed = (id, after.Value!);
+            return new(o, ReadbackProof.ValueEquals, _refs.Element(id), id.Window) { Typed = typed };
         }
 
         private async Task<StepRun> KeysAsync(ActKeys step, Planned p, CancellationToken ct)
@@ -502,6 +520,40 @@ internal static class ActRunner
                 return (null, new(Outcome.Refused(RefusalCode.WindowChanged, route,
                     $"Keyboard focus is in {_refs.Window(node.Identity.Window)}, not {_refs.Window(current)}; nothing sent. Wait for that window or target an element in it."), Window: node.Identity.Window));
             return (node, null);
+        }
+
+        /// <summary>
+        /// For typed fields still waiting: when keyboard focus is somewhere else now, the field's value decides committed
+        /// (it held, or the app put its own back). Focus that cannot be read decides nothing.
+        /// </summary>
+        private async Task ResolveCommitsAsync(List<ActStepResult> results, CancellationToken ct)
+        {
+            if (_pending.Count == 0) return;
+            var budget = deadline.Expired ? Deadline.After(TimeSpan.FromSeconds(2)) : deadline;
+            var focused = await host.A11y.FocusedAsync(budget, ct).ConfigureAwait(false);
+            if (!focused.IsKnown) return;
+            var here = focused.Value!.Identity.Key;
+            for (var k = _pending.Count - 1; k >= 0; k--)
+            {
+                var (index, field, value) = _pending[k];
+                if (field.Key == here) continue;
+                _pending.RemoveAt(k);
+                if (await Commits.AfterFocusLeftAsync(host.A11y, field, value, budget, ct).ConfigureAwait(false) is not { } state) continue;
+                results[index] = results[index] with
+                {
+                    Committed = ResultInfo.Token(state),
+                    Warning = state == CommitState.NotCommitted
+                        ? $"After focus left the field it no longer holds what was typed: the app did not keep it. {results[index].Warning}".Trim()
+                        : results[index].Warning,
+                };
+            }
+        }
+
+        private async Task<string?> AppAsync(WindowId window, CancellationToken ct)
+        {
+            if (_apps.TryGetValue(window, out var app)) return app;
+            foreach (var w in (await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows) _apps[w.Id] = w.App.IsKnown ? w.App.Value : null;
+            return _apps.GetValueOrDefault(window);
         }
 
         private WindowSystem System() => host.Windows?.System ?? host.A11y.Platform switch

@@ -81,6 +81,9 @@ internal static class MenuWalk
                 return await FailAsync(a11y, input, close, opened, target, window, allowed, deadline, route, RefusalCode.StaleElement,
                     $"\"{label}\" could not be found again ({live.Reason}).").ConfigureAwait(false);
 
+            // Only menus that open from here on belong to the next level (the level above may itself be a window).
+            if (!last)
+                foreach (var w in (await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows) known.Add(w.Id);
             var action = last ? leaf : open;
             var done = await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(action), deadline, CancellationToken.None).ConfigureAwait(false);
             var stepRoute = $"{route}/{string.Join(">", path.Take(i + 1))}:{done.Route}";
@@ -132,14 +135,15 @@ internal static class MenuWalk
     private static async Task<IReadOnlyList<ObservedNode>> ItemsAsync(IAccessibilityBackend a11y, Level level, int? pid, HashSet<WindowId> known, Deadline deadline, CancellationToken ct)
     {
         var tree = await a11y.ReadTreeAsync(level.Root.Window, new TreeQuery(MaxNodes: 400, MaxDepth: level.Depth, Root: level.Root), deadline, ct).ConfigureAwait(false);
-        var items = Direct(tree.Nodes, rootIsItem: true).ToList();
+        var items = Direct(tree.Nodes).ToList();
         if (items.Count == 0 && level.Popups && pid is { } p)
         {
             // A menu that opened as a window of the app (a classic Win32 menu, a GTK or Qt context menu).
             foreach (var w in (await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows.Where(w => w.ProcessId == p && !known.Contains(w.Id)))
             {
                 var popup = await a11y.ReadTreeAsync(w.Id, new TreeQuery(MaxNodes: 400, MaxDepth: NativeMenus.LevelDepth + 1), deadline, ct).ConfigureAwait(false);
-                items.AddRange(Direct(popup.Nodes, rootIsItem: false));
+                // The window's top node is the menu itself (WinForms names it after its item: "File"), never an item.
+                items.AddRange(Direct(popup.Nodes));
             }
         }
         return items;
@@ -147,15 +151,15 @@ internal static class MenuWalk
 
     private static bool IsItem(ObservedNode n) => NativeMenus.ItemRoles.Contains(n.Role.Role) && n.Name.IsKnown && !string.IsNullOrWhiteSpace(n.Name.Value);
 
-    private static IEnumerable<ObservedNode> Direct(IReadOnlyList<ObservedNode> nodes, bool rootIsItem)
+    /// <summary>The items under a walk's root (an opened item, the menu bar, or a menu window) with no named item between.</summary>
+    private static IEnumerable<ObservedNode> Direct(IReadOnlyList<ObservedNode> nodes)
     {
-        for (var j = rootIsItem ? 1 : 0; j < nodes.Count; j++)
+        for (var j = 1; j < nodes.Count; j++)
         {
             if (!IsItem(nodes[j])) continue;
             var p = nodes[j].Parent;
             while (p is { } k && k > 0 && k < nodes.Count && !IsItem(nodes[k])) p = nodes[k].Parent;
-            // Under the root with no named item between (or, in a popup window, no named item above at all).
-            if (rootIsItem ? p is 0 : p is null || (p is { } q && q < nodes.Count && !IsItem(nodes[q]))) yield return nodes[j];
+            if (p is 0) yield return nodes[j];
         }
     }
 

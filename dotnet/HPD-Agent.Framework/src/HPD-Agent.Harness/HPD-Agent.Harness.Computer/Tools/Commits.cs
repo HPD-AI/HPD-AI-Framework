@@ -1,0 +1,108 @@
+using System.Globalization;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer;
+
+/// <summary>
+/// Whether the app took a value (physical-vocabulary.yaml <c>commit</c>; CUA set_value write plans). set_value ends the
+/// edit with the field's own end-of-edit gesture from the generated <see cref="CommitRules"/> and reads the value back;
+/// typed text is keystrokes and is judged later, when focus is seen to leave the field. A field in web content or a
+/// browser gets no gesture (a key there can accept a suggestion) and stays unproven.
+/// </summary>
+internal static class Commits
+{
+    /// <summary>Ends the edit a set_value started and proves whether the value held. <paramref name="set"/> is the set_value's own outcome.</summary>
+    public static async Task<Outcome> AfterSetValueAsync(IAccessibilityBackend a11y, IInputBackend? input, LiveElement field, string requested, Outcome set,
+        string? app, Effect allowed, Deadline deadline, CancellationToken ct)
+    {
+        // Nothing sent (already so, or refused): there is no edit to end.
+        if (set.Delivery == Delivery.NotDelivered || set.Effect != ActionEffect.Confirmed) return set;
+        var id = field.Identity;
+        var where = await LocateAsync(a11y, id, deadline, ct).ConfigureAwait(false);
+        if (where is not { } place)
+            return Unproven(set, "the field was not found in its window's walk, so it is not proven outside web content: nothing sent to end the edit");
+        if (place.Node.States.Present.Contains(State.Secure)) return Unproven(set, "a secure field is never read back");
+        if (CommitRules.For(place.Node.Role.Role, place.Node.Role.Variant) is not { } rule) return set; // a slider, a checkbox: no edit to end
+        if (place.InWebContent)
+            return Unproven(set, "the field is web content: an end-of-edit key there can accept a suggestion, so none was sent");
+        if (app is { } name && CommitRules.BrowserApps.Any(b => name.Contains(b, StringComparison.OrdinalIgnoreCase)))
+            return Unproven(set, $"a field of {name}, a browser: an end-of-edit key there can accept a suggestion, so none was sent");
+        if (rule.Gesture.Length == 0) return Unproven(set, rule.Reason);
+
+        string? used = null;
+        foreach (var step in rule.Gesture)
+        {
+            if (step.Action is { } action)
+            {
+                var done = await a11y.PerformAsync(field, new AccessibleActionRequest(action), deadline, CancellationToken.None).ConfigureAwait(false);
+                if (done.Refusal == RefusalCode.ActionUnsupported) continue;
+                if (done.Delivery == Delivery.NotDelivered) return Unproven(set, $"the {AccessibleActionInfo.Token(action)} that ends the edit was refused ({done.Hint})");
+                used = AccessibleActionInfo.Token(action);
+                break;
+            }
+            if (step.Key is { } key && input is not null)
+            {
+                // A key goes to the focused control: the field gets focus first (nothing is sent when it has it).
+                var focus = await a11y.PerformAsync(field, new AccessibleActionRequest(AccessibleAction.Focus), deadline, CancellationToken.None).ConfigureAwait(false);
+                if (focus.Delivery == Delivery.DeliveryUncertain || (focus.Effect == ActionEffect.Refused && focus.Refusal != RefusalCode.ActionUnsupported))
+                    return Unproven(set, "the field could not be given focus for its end-of-edit key");
+                var sent = await input.SendAsync(new KeyChordInput([], key) { Field = id }, id.Window, allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+                if (sent.Delivery == Delivery.NotDelivered) continue;
+                used = KeyInfo.Token(key);
+                break;
+            }
+        }
+        if (used is null) return Unproven(set, "no end-of-edit gesture could be sent here");
+
+        await Task.Delay(CommitRules.SettleMs, ct).ConfigureAwait(false);
+        var now = await ValueAsync(a11y, field, deadline, ct).ConfigureAwait(false);
+        var route = $"{set.Route}+commit:{used}";
+        if (!now.IsKnown) return Unproven(set with { Route = route }, $"the value could not be read after {used} ({now.Reason})");
+        return Same(now.Value!, requested)
+            ? set with { Route = route, Committed = CommitState.Committed, Evidence = [.. set.Evidence, new("commit_readback", $"the value held after {used}")] }
+            : set with
+            {
+                Route = route, Committed = CommitState.NotCommitted,
+                Evidence = [.. set.Evidence, new("commit_readback", $"after {used} the field shows \"{TextUnits.Slice(now.Value!, 0, 200)}\"")],
+                Hint = $"The app did not keep the value: after {used} the field shows something else. Read it, then type the value or pick it from the field's own list.",
+            };
+    }
+
+    /// <summary>For typed text, once focus has left the field: committed if the value held, not_committed if it changed.</summary>
+    public static async Task<CommitState?> AfterFocusLeftAsync(IAccessibilityBackend a11y, ElementIdentity field, string expected, Deadline deadline, CancellationToken ct)
+    {
+        var live = await a11y.ResolveAsync(field, deadline, ct).ConfigureAwait(false);
+        if (!live.IsKnown) return null;
+        var now = await ValueAsync(a11y, live.Value!, deadline, ct).ConfigureAwait(false);
+        return now.IsKnown ? Same(now.Value!, expected) ? CommitState.Committed : CommitState.NotCommitted : null;
+    }
+
+    public static async Task<Evidence<string>> ValueAsync(IAccessibilityBackend a11y, LiveElement field, Deadline deadline, CancellationToken ct) =>
+        (await a11y.ReadPropertiesAsync(field, [Property.Value], deadline, ct).ConfigureAwait(false)).TryGetValue(Property.Value, out var v) ? v : Evidence<string>.Unknown("not read");
+
+    private sealed record Place(ObservedNode Node, bool InWebContent);
+
+    /// <summary>The field in its window's walk, and whether any ancestor is web content. Null when the walk did not reach it.</summary>
+    private static async Task<Place?> LocateAsync(IAccessibilityBackend a11y, ElementIdentity id, Deadline deadline, CancellationToken ct)
+    {
+        var tree = await a11y.ReadTreeAsync(id.Window, new TreeQuery(MaxNodes: ComputerObserver.MaxTreeNodes), deadline, ct).ConfigureAwait(false);
+        var key = id.Key;
+        var index = -1;
+        for (var i = 0; i < tree.Nodes.Count; i++)
+            if (tree.Nodes[i].Identity.Key == key) { index = i; break; }
+        if (index < 0) return null;
+        var web = false;
+        for (var p = tree.Nodes[index].Parent; p is { } k && k >= 0 && k < tree.Nodes.Count; p = tree.Nodes[k].Parent)
+            if (CommitRules.NoGestureInside.Contains(tree.Nodes[k].Role.Role)) { web = true; break; }
+        return new Place(tree.Nodes[index], web);
+    }
+
+    private static Outcome Unproven(Outcome set, string why) =>
+        set with { Committed = CommitState.Unproven, Evidence = [.. set.Evidence, new("commit", why)] };
+
+    /// <summary>The same value: numbers compare as numbers (a slider reads 60 for "60.0"), text as text.</summary>
+    internal static bool Same(string actual, string wanted) =>
+        double.TryParse(actual, NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && double.TryParse(wanted, NumberStyles.Float, CultureInfo.InvariantCulture, out var w)
+            ? Math.Abs(a - w) < 1e-9
+            : actual == wanted;
+}
