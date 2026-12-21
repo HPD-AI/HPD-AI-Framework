@@ -240,6 +240,16 @@ internal static partial class WindowsLaunchSecurity
         finally { LocalFree(stationSecurity); }
         if (station.IsInvalid)
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not create the unit's window station.");
+        // A new window station is not "visible": its processes see UserInteractive false, and UI toolkits (WinForms)
+        // then never show their windows, which UI Automation does not list. WSF_VISIBLE makes it a station apps show
+        // windows on; it still has no display, so nothing appears to the user.
+        var flags = new UserObjectFlags { Flags = WsfVisible };
+        if (!SetUserObjectInformationW(station.DangerousGetHandle(), UoiFlags, ref flags, Marshal.SizeOf<UserObjectFlags>()))
+        {
+            int error = Marshal.GetLastWin32Error();
+            station.Dispose();
+            throw new Win32Exception(error, "Could not make the unit's window station visible to its apps.");
+        }
 
         if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(policy, 1, out IntPtr desktopSecurity, IntPtr.Zero))
         {
@@ -278,6 +288,21 @@ internal static partial class WindowsLaunchSecurity
             station.Dispose();
         }
     }
+
+    private const int UoiFlags = 1;
+    private const uint WsfVisible = 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct UserObjectFlags
+    {
+        public int Inherit;
+        public int Reserved;
+        public uint Flags;
+    }
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetUserObjectInformationW(IntPtr handle, int index, ref UserObjectFlags info, int length);
 
     private sealed class StationHandle : SafeHandleZeroOrMinusOneIsInvalid
     {
