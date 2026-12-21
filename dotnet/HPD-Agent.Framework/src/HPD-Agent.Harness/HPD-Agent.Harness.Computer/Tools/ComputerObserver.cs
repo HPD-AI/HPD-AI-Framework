@@ -8,9 +8,9 @@ internal sealed record ObserveDesk(IWindowSystem? Windows, Effect Allowed);
 
 /// <summary>How much an observation may read and return, and for how long.</summary>
 /// <param name="Timeout">The budget of one Observe call.</param>
-/// <param name="TreeMaxNodes">Elements a tree action returns when the call does not say.</param>
-/// <param name="OutlineMaxChars">The character budget of a tree's outline; it is cut on a line boundary and says so.</param>
-internal sealed record ObserveOptions(TimeSpan Timeout, int TreeMaxNodes, int OutlineMaxChars = 24_000);
+/// <param name="WalkMaxNodes">Elements a read walks, whatever the view asks (D13).</param>
+/// <param name="OutlineMaxChars">The character budget of a tree's outline, kept by the structural budget (D9).</param>
+internal sealed record ObserveOptions(TimeSpan Timeout, int WalkMaxNodes = ProjectionRules.WalkMaxNodes, int OutlineMaxChars = ProjectionRules.OutlineMaxChars);
 
 /// <summary>
 /// The Observe actions over one desktop's accessibility backend: reads only, refs from the session's table, and every
@@ -19,7 +19,7 @@ internal sealed record ObserveOptions(TimeSpan Timeout, int TreeMaxNodes, int Ou
 /// </summary>
 internal static class ComputerObserver
 {
-    public const int MaxTreeNodes = 2000, MaxMatches = 100, OutlineText = 80;
+    public const int MaxMatches = 100;
 
     /// <summary>The properties a read action returns when it names none.</summary>
     public static readonly Property[] DefaultProperties = [Property.Name, Property.Value, Property.Description, Property.Bounds];
@@ -37,7 +37,7 @@ internal static class ComputerObserver
         {
             ObserveWindows => await WindowsAsync(a11y, state.Refs, deadline, ct).ConfigureAwait(false),
             ObserveTree tree => await TreeAsync(a11y, state, tree, options, deadline, ct).ConfigureAwait(false),
-            ObserveFind find => await FindAsync(a11y, state.Refs, find, deadline, ct).ConfigureAwait(false),
+            ObserveFind find => await FindAsync(a11y, state, find, options, deadline, ct).ConfigureAwait(false),
             ObserveRead read => await ReadAsync(a11y, state.Refs, read, deadline, ct).ConfigureAwait(false),
             ObserveText text => await TextAsync(a11y, state.Refs, text, deadline, ct).ConfigureAwait(false),
             ObserveTable table => await TableAsync(a11y, state.Refs, table, deadline, ct).ConfigureAwait(false),
@@ -62,95 +62,210 @@ internal static class ComputerObserver
         return new ObserveResult { Ok = true, Windows = windows, Complete = inventory.Complete, Issues = inventory.Issues.Count > 0 ? inventory.Issues : null };
     }
 
+    /// <summary>
+    /// A window's tree (TreeDistillation.Proposal.md 5.1): the walk (the whole window up to the walk budget, whatever is
+    /// asked), the view the request selects (root, query, interactive, maxDepth counting only meaningful levels, from), and
+    /// the presentation built from the view (folds, summaries, the structural budget, each omission counted with a read that
+    /// shows it). Changes compare the view, never the presentation.
+    /// </summary>
     private static async Task<ObserveResult> TreeAsync(IAccessibilityBackend a11y, ObserveState state, ObserveTree request, ObserveOptions options, Deadline deadline, CancellationToken ct)
     {
         var refs = state.Refs;
         if (!refs.TryWindow(request.Window, out var window)) return UnknownRef(request.Window, "window");
         if (request.MaxDepth is < 0) return ObserveResult.Fail("invalid_argument", "maxDepth cannot be negative.");
-        var narrowed = request.Root is not null || request.Query is { Length: > 0 } || request.Interactive || request.MaxDepth is not null;
-        var limit = Math.Clamp(request.MaxNodes ?? options.TreeMaxNodes, 1, MaxTreeNodes);
-        // A narrowed read walks what the cap allows and keeps the part asked for; the walk itself is the window's.
-        var tree = await ReadTreeAsync(a11y, window, narrowed ? MaxTreeNodes : limit, deadline, ct).ConfigureAwait(false);
+        if (request.From is < 0) return ObserveResult.Fail("invalid_argument", "from cannot be negative.");
+        if (request.From is not null && request.Root is null) return ObserveResult.Fail("invalid_argument", "from pages a root's children: give the root too.");
+        var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
         var nodes = tree.Nodes;
         state.ReadTree(request);
         // The window's root element: what window steps act through (Act; rules.window_identity).
         if (nodes is [{ Parent: null, Depth: 0 } first, ..]) refs.WindowRoot(window, first.Identity);
+        if (nodes.Count == 0)
+            return new ObserveResult { Ok = true, Tree = Empty(request, tree) };
 
-        // The root: an element ref found in this walk, or the focused element.
-        int? root = null;
+        // ---- the view: the real elements the request selects
+        int root = 0;
         if (request.Root is "focused")
         {
+            var focused = -1;
             for (var i = nodes.Count - 1; i >= 0; i--)
-                if (nodes[i].States.Present.Contains(State.Focused)) { root = i; break; }
-            if (root is null)
+                if (nodes[i].States.Present.Contains(State.Focused)) { focused = i; break; }
+            if (focused < 0)
                 return ObserveResult.Fail("focus_unknown", "No element of this window reports keyboard focus.",
                     tree.Complete ? "The focus may be in another window; read the windows action for the focused one." : $"The walk was cut short ({tree.IncompleteReason}); the focused element may be past it.");
+            root = focused;
         }
         else if (request.Root is { } rootRef)
         {
             var found = refs.LookUp(rootRef, out var identity);
             if (found != RefLookup.Found) return MissingRef(rootRef, found);
-            var key = Key(identity);
+            root = -1;
             for (var i = 0; i < nodes.Count; i++)
-                if (Key(nodes[i].Identity) == key) { root = i; break; }
-            if (root is null)
+                if (nodes[i].Identity.Key == identity.Key) { root = i; break; }
+            if (root < 0)
                 return ObserveResult.Fail("stale_element", $"{rootRef} is not in the window's tree now.",
                     tree.Complete ? "The element is gone or moved to another window; observe again." : $"The walk was cut short ({tree.IncompleteReason}) before reaching it; read the tree without a root, or with a nearer root.");
         }
+        var shape = new TreeShape(nodes, a11y.Platform);
+        var (inView, depthCut) = Select(shape, root, request);
 
-        var kept = Select(nodes, root, request);
-        var shownCount = Math.Min(kept.Count, limit);
-        // Elements are compared and remembered by identity; a ref is issued only for an element a line delivers.
-        var keptSet = kept.ToHashSet();
-        var current = new List<Seen>(shownCount);
-        // Two nodes reporting one identity cannot be told apart when found again for input: the first is shown and gets
-        // the ref, the other is left out.
-        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var i in kept.Take(shownCount))
-        {
-            if (!seenKeys.Add(Key(nodes[i].Identity))) continue;
-            // The parent shown is the nearest kept ancestor, so a filtered outline still reads as a tree.
-            var parent = nodes[i].Parent;
-            while (parent is { } p && !keptSet.Contains(p)) parent = p >= 0 && p < nodes.Count ? nodes[p].Parent : null;
-            current.Add(Seen.Of(nodes[i], i != root && parent is { } pp ? nodes[pp].Identity : null));
-        }
-        var minDepth = current.Count > 0 ? current.Min(e => e.Depth) : 0;
+        // ---- the baseline for changes: the view's real elements, each with its semantic parent
+        var current = new List<Seen>();
+        for (var i = 0; i < nodes.Count; i++)
+            if (inView[i] && !shape.Foldable[i])
+                current.Add(Seen.Of(nodes[i], i == root ? null : shape.SemanticParent(i) is { } sp ? nodes[sp].Identity : null));
         var viewKey = string.Join('\u0001', request.Window, request.Root ?? "", request.Query ?? "", request.Interactive ? "i" : "",
-            request.MaxDepth?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        var whole = tree.Complete && shownCount == kept.Count;
+            request.MaxDepth?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", request.From?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "");
         var baseline = request.Changes ? state.Baseline(viewKey) : null;
-        state.Remember(viewKey, new TreeBaseline(current.ToDictionary(e => e.Key, StringComparer.Ordinal), whole));
+        state.Remember(viewKey, new TreeBaseline(current.ToDictionary(e => e.Key, StringComparer.Ordinal), tree.Complete));
 
-        // The lines to deliver: the outline, or what changed since the baseline.
-        var lines = new List<(char Mark, Seen Element)>();
-        TreeChanges? changes = null;
-        List<string> added = [], changed = [], removed = [];
-        if (baseline is not null)
+        var result = baseline is null
+            ? Present(shape, root, inView, depthCut, request, tree, state, options)
+            : ChangesView(baseline, current, request, tree, state, options);
+        state.Gave(result.Elements.Select(e => e.Ref));
+        return new ObserveResult { Ok = true, Tree = result };
+    }
+
+    /// <summary>
+    /// The view: the root's subtree, maxDepth counted in meaningful levels (wrappers do not count, D2), from skipping the
+    /// root's first semantic children, then query and interactive keeping matches with their ancestors. Also how many
+    /// elements each shown element has below the depth cut.
+    /// </summary>
+    private static (bool[] InView, int[] DepthCut) Select(TreeShape shape, int root, ObserveTree request)
+    {
+        var nodes = shape.Nodes;
+        var logical = shape.LogicalDepth(root);
+        var inScope = new bool[nodes.Count];
+        var depthCut = new int[nodes.Count];
+        var skipped = new HashSet<int>();
+        if (request.From is { } from)
+            foreach (var c in shape.SemanticChildren(root, _ => true).Take(from)) skipped.Add(c);
+        for (var i = 0; i < nodes.Count; i++)
         {
-            var now = current.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
-            foreach (var e in current)
+            if (logical[i] < 0) continue; // not under the root
+            if (i != root && (skipped.Contains(i) || AncestorIn(shape, i, skipped))) continue;
+            if (request.MaxDepth is { } d && logical[i] > d)
             {
-                if (!baseline.Elements.TryGetValue(e.Key, out var before)) lines.Add(('+', e));
-                else if (!before.SameAs(e)) lines.Add(('~', e));
+                // Counted on the nearest ancestor that is in scope: "(+N inside)".
+                var a = nodes[i].Parent;
+                while (a is { } k && !inScope[k]) a = nodes[k].Parent;
+                if (a is { } shown) depthCut[shown]++;
+                continue;
             }
-            if (whole && baseline.Whole)
-                foreach (var gone in baseline.Elements.Values.Where(b => !now.Contains(b.Key))) lines.Add(('-', gone));
+            inScope[i] = true;
         }
-        else
+        // Two nodes reporting one identity cannot be told apart when found again for input: the first is in the view.
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < nodes.Count; i++)
+            if (inScope[i] && !seen.Add(nodes[i].Identity.Key)) inScope[i] = false;
+        if (request.Query is not { Length: > 0 } && !request.Interactive) return (inScope, depthCut);
+
+        var keep = new bool[nodes.Count];
+        keep[root] = true;
+        for (var i = 0; i < nodes.Count; i++)
         {
-            lines.AddRange(current.Select(e => (' ', e)));
+            if (!inScope[i] || !Matches(nodes[i], request)) continue;
+            for (int? a = i; a is { } ai && ai >= 0 && ai < nodes.Count && inScope[ai] && !keep[ai]; a = nodes[ai].Parent) keep[ai] = true;
         }
+        return (keep, depthCut);
+    }
+
+    private static bool AncestorIn(TreeShape shape, int i, HashSet<int> set)
+    {
+        for (var p = shape.Nodes[i].Parent; p is { } k; p = shape.Nodes[k].Parent) if (set.Contains(k)) return true;
+        return false;
+    }
+
+    /// <summary>The distilled outline: the projection's lines under the character budget, refs issued for the lines delivered.</summary>
+    private static TreeView Present(TreeShape shape, int root, bool[] inView, int[] depthCut, ObserveTree request, ObservedTree tree, ObserveState state, ObserveOptions options)
+    {
+        var refs = state.Refs;
+        var nodes = shape.Nodes;
+        var projection = new TreeProjection(shape, root, inView, depthCut, request, request.Window, refs.Preview, state.RecentlyGiven);
+        // A walk stopped by its budget or deadline: everything after the stop is unknown, said at the end.
+        if (!tree.Complete && tree.IncompleteReason is "max_nodes" or "deadline")
+        {
+            var stop = new Omission("walk_stopped", root, 0, $"the walk stopped ({tree.IncompleteReason}): later elements unknown",
+                r => new ObserveTree(request.Window, Root: r, MaxDepth: 2));
+            projection.Omissions.Add(stop);
+            projection.Root.Children.Add(new TreeProjection.Item { Marker = stop });
+        }
+        // Measured with the refs the lines would get; refs are issued only for the lines delivered.
+        int LineLength(TreeProjection.Item item, int depth) =>
+            2 * depth + 1 + (item.IsMarker
+                ? TreeProjection.MarkerText(item.Marker!, Call(item.Marker!.Next(refs.Preview(nodes[item.Marker.At].Identity)), refs)).Length
+                : ElementLine(nodes[item.Node], refs.Preview(nodes[item.Node].Identity), item.Suffix).Length);
+        projection.Budget(options.OutlineMaxChars, LineLength);
 
         var sb = new StringBuilder();
         var delivered = new List<ElementView>();
+        foreach (var (item, depth, parent) in projection.Lines())
+        {
+            sb.Append(' ', 2 * depth);
+            if (item.IsMarker)
+            {
+                var o = item.Marker!;
+                sb.Append(TreeProjection.MarkerText(o, Call(o.Next(refs.Element(nodes[o.At].Identity)), refs))).Append('\n');
+                continue;
+            }
+            var n = nodes[item.Node];
+            var reference = refs.Element(n.Identity);
+            sb.Append(ElementLine(n, reference, item.Suffix)).Append('\n');
+            delivered.Add(ElementOf(n, reference, parent is { } p ? refs.Element(nodes[p].Identity) : null) with { Depth = depth });
+        }
+        var omissions = projection.Omissions.Select(o =>
+        {
+            var at = refs.Element(nodes[o.At].Identity);
+            return new OmissionView(o.Kind, at, o.Count, o.Detail, o.Next(at));
+        }).ToList();
+        var omitted = projection.Omissions.Where(o => o.Kind is not ("virtualized" or "not_walked" or "walk_stopped")).Sum(o => o.Count);
+        var viewed = inView.Count(v => v);
+        var header = $"{request.Window} \"{Clip(nodes[0].Name.ValueOr("") ?? "")}\"  walked {nodes.Count} ({(tree.Complete ? "complete" : "incomplete: " + tree.IncompleteReason)})  " +
+                     $"shown {delivered.Count}  folded {projection.Folded}  omitted {omitted} in {omissions.Count(o => o.Count > 0)} places\n";
+        return new TreeView
+        {
+            Window = request.Window,
+            Root = request.Root is null ? null : refs.Element(nodes[root].Identity),
+            Complete = tree.Complete,
+            IncompleteReason = tree.IncompleteReason,
+            Walked = nodes.Count,
+            Viewed = viewed,
+            Shown = delivered.Count,
+            Folded = projection.Folded,
+            Omitted = omitted,
+            Truncated = projection.Trimmed,
+            Outline = header + sb.ToString(),
+            Elements = delivered,
+            Omissions = omissions,
+            // Asked for changes with nothing to compare with: the whole view, and it says so.
+            Changes = request.Changes ? new TreeChanges("none", [], [], [], false) : null,
+        };
+    }
+
+    /// <summary>What changed in the view since its baseline: added, changed and removed real elements.</summary>
+    private static TreeView ChangesView(TreeBaseline baseline, List<Seen> current, ObserveTree request, ObservedTree tree, ObserveState state, ObserveOptions options)
+    {
+        var refs = state.Refs;
+        var now = current.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        var lines = new List<(char Mark, Seen Element)>();
+        foreach (var e in current)
+        {
+            if (!baseline.Elements.TryGetValue(e.Key, out var before)) lines.Add(('+', e));
+            else if (!before.SameAs(e)) lines.Add(('~', e));
+        }
+        var removedKnown = tree.Complete && baseline.Whole;
+        if (removedKnown)
+            foreach (var gone in baseline.Elements.Values.Where(b => !now.Contains(b.Key))) lines.Add(('-', gone));
+        var sb = new StringBuilder();
+        var delivered = new List<ElementView>();
+        List<string> added = [], changed = [], removed = [];
         var cut = false;
         foreach (var (mark, e) in lines)
         {
-            // Measured with the ref it would get, and issued only once the line fits.
-            var line = (mark == ' ' ? new string(' ', 2 * (e.Depth - minDepth)) : mark + " ") + Line(e.ViewAs(refs.Preview(e.Identity))) + "\n";
+            var line = mark + " " + Line(e.ViewAs(refs.Preview(e.Identity))) + "\n";
             if (sb.Length + line.Length > options.OutlineMaxChars && sb.Length > 0)
             {
-                sb.Append($"[truncated: showing {delivered.Count} of {lines.Count}; narrow with root, query, interactive or maxDepth]\n");
+                sb.Append($"… {lines.Count - delivered.Count - removed.Count} more changes not shown (over the character budget) [{Call(request with { Changes = false }, refs)}]\n");
                 cut = true;
                 break;
             }
@@ -160,59 +275,51 @@ internal static class ComputerObserver
             {
                 case '+': added.Add(view.Ref); delivered.Add(view); break;
                 case '~': changed.Add(view.Ref); delivered.Add(view); break;
-                case '-': removed.Add(view.Ref); break;
-                default: delivered.Add(view); break;
+                default: removed.Add(view.Ref); break;
             }
         }
-        if (request.Changes)
-            changes = baseline is null
-                ? new TreeChanges("none", [], [], [], false)
-                : new TreeChanges("used", added, changed, removed, whole && baseline.Whole && !cut);
-
-        return new ObserveResult
+        return new TreeView
         {
-            Ok = true,
-            Tree = new TreeView
-            {
-                Window = request.Window,
-                Root = root is { } rr ? refs.Element(nodes[rr].Identity) : null,
-                Complete = tree.Complete,
-                IncompleteReason = tree.IncompleteReason,
-                Count = kept.Count,
-                Shown = delivered.Count,
-                Truncated = cut || shownCount < kept.Count,
-                Outline = sb.ToString(),
-                Elements = delivered,
-                Changes = changes,
-            },
+            Window = request.Window,
+            Root = null,
+            Complete = tree.Complete,
+            IncompleteReason = tree.IncompleteReason,
+            Walked = tree.Nodes.Count,
+            Viewed = current.Count,
+            Shown = delivered.Count,
+            Folded = 0,
+            Omitted = 0,
+            Truncated = cut,
+            Outline = sb.ToString(),
+            Elements = delivered,
+            Omissions = [],
+            Changes = new TreeChanges("used", added, changed, removed, removedKnown && !cut),
         };
     }
 
-    /// <summary>
-    /// The node indexes a tree read keeps, in document order: the root's subtree to the depth asked, then, with a query or
-    /// the interactive filter, the matching elements and their ancestors (so the outline still shows where they are).
-    /// </summary>
-    private static List<int> Select(IReadOnlyList<ObservedNode> nodes, int? root, ObserveTree request)
+    private static TreeView Empty(ObserveTree request, ObservedTree tree) => new()
     {
-        var inScope = new bool[nodes.Count];
-        var baseDepth = root is { } r ? nodes[r].Depth : nodes.Count > 0 ? nodes.Min(n => n.Depth) : 0;
-        for (var i = 0; i < nodes.Count; i++)
-        {
-            var n = nodes[i];
-            var under = root is null || i == root || (n.Parent is { } p && p >= 0 && p < i && inScope[p]);
-            inScope[i] = under && (request.MaxDepth is not { } d || n.Depth - baseDepth <= d);
-        }
-        var filtered = request.Query is { Length: > 0 } || request.Interactive;
-        if (!filtered) return Enumerable.Range(0, nodes.Count).Where(i => inScope[i]).ToList();
+        Window = request.Window, Root = null, Complete = tree.Complete, IncompleteReason = tree.IncompleteReason,
+        Walked = 0, Viewed = 0, Shown = 0, Folded = 0, Omitted = 0, Truncated = false,
+        Outline = $"{request.Window}  walked 0 ({(tree.Complete ? "complete" : "incomplete: " + tree.IncompleteReason)})\n", Elements = [], Omissions = [],
+        Changes = request.Changes ? new TreeChanges("none", [], [], [], false) : null,
+    };
 
-        var keep = new bool[nodes.Count];
-        for (var i = 0; i < nodes.Count; i++)
-        {
-            if (!inScope[i] || !Matches(nodes[i], request)) continue;
-            // The match and its ancestors up to the root.
-            for (int? a = i; a is { } ai && ai >= 0 && ai < nodes.Count && inScope[ai] && !keep[ai]; a = nodes[ai].Parent) keep[ai] = true;
-        }
-        return Enumerable.Range(0, nodes.Count).Where(i => keep[i]).ToList();
+    /// <summary>A read as the outline names it: <c>tree root=e20 from=3</c>.</summary>
+    private static string Call(ObserveRequest r, RefTable refs) => r switch
+    {
+        ObserveTree t => "tree" + (t.Root is { } root ? " root=" + root : "") + (t.From is { } f ? $" from={f}" : "") + (t.MaxDepth is { } d ? $" maxDepth={d}" : "")
+                         + (t.Fold ? "" : " fold=false") + (t.Query is { } q ? $" query=\"{q}\"" : "") + (t.Interactive ? " interactive" : ""),
+        ObserveTable t => $"table {t.Ref} {t.Operation}",
+        ObserveRead rd => $"read {rd.Ref}",
+        _ => r.GetType().Name,
+    };
+
+    /// <summary>One element line with its markers: <c>e12 button "Save" [focused] = "value" (closed: 12 items)</c>.</summary>
+    private static string ElementLine(ObservedNode n, string reference, IReadOnlyList<string> suffix)
+    {
+        var line = Line(ElementOf(n, reference, null));
+        return suffix.Count == 0 ? line : line + " " + string.Join(' ', suffix);
     }
 
     private static bool Matches(ObservedNode n, ObserveTree request)
@@ -222,8 +329,9 @@ internal static class ComputerObserver
         return Contains(NonEmpty(n.Name), q) || Contains(ValueOf(n), q) || Contains(NonEmpty(n.Description), q);
     }
 
-    private static async Task<ObserveResult> FindAsync(IAccessibilityBackend a11y, RefTable refs, ObserveFind request, Deadline deadline, CancellationToken ct)
+    private static async Task<ObserveResult> FindAsync(IAccessibilityBackend a11y, ObserveState observed, ObserveFind request, ObserveOptions options, Deadline deadline, CancellationToken ct)
     {
+        var refs = observed.Refs;
         if (!refs.TryWindow(request.Window, out var window)) return UnknownRef(request.Window, "window");
         Role? role = null;
         if (request.Role is { Length: > 0 } roleToken)
@@ -237,7 +345,7 @@ internal static class ComputerObserver
             if (!StateInfo.TryParse(stateToken, out var s)) return ObserveResult.Fail("invalid_argument", $"'{stateToken}' is not a state.", "Use a state the tree shows, e.g. focused, checked, disabled, selected, expanded.");
             state = s;
         }
-        var tree = await ReadTreeAsync(a11y, window, MaxTreeNodes, deadline, ct).ConfigureAwait(false);
+        var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
         var nodes = tree.Nodes;
         var limit = Math.Clamp(request.Limit, 1, MaxMatches);
         var matched = new List<ElementView>();
@@ -256,6 +364,7 @@ internal static class ComputerObserver
                 matched.Add(ElementOf(node, refs.Element(node.Identity), parent));
             }
         }
+        observed.Gave(matched.Select(m => m.Ref));
         return new ObserveResult
         {
             Ok = true,
@@ -431,7 +540,7 @@ internal static class ComputerObserver
     private static string Clip(string s)
     {
         s = s.Replace('\n', ' ').Replace('\r', ' ');
-        return TextUnits.CodePoints(s) <= OutlineText ? s : TextUnits.Slice(s, 0, OutlineText - 1) + "…";
+        return TextUnits.CodePoints(s) <= ProjectionRules.ClipChars ? s : TextUnits.Slice(s, 0, ProjectionRules.ClipChars - 1) + "…";
     }
 
     private static string Kind(EvidenceKind kind) => kind switch

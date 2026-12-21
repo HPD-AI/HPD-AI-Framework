@@ -28,6 +28,7 @@ internal sealed partial class Generator
         var runs = p.Map("runs")!;
         var budget = p.Map("budget")!;
         var priority = budget.Map("priority")!;
+        var routed = new List<(string, SortedSet<string>)>();
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>What the structural budget never trims (projection.budget.never_trim).</summary>");
         b.AppendLine("public enum TrimGuard\n{");
@@ -43,7 +44,9 @@ internal sealed partial class Generator
         b.AppendLine();
         b.Append("    public static readonly Role[] FoldRoles = ").Append(Roles(fold.Get("roles"), "fold.roles")).AppendLine(";");
         b.Append("    public static readonly string[] FoldRequiresEmpty = ").Append(Fields(fold.Get("requires_empty"), "fold.requires_empty")).AppendLine(";");
-        b.Append("    public const bool FoldRequiresNoStates = ").Append(fold.Flag("requires_no_states") ? "true" : "false").AppendLine(";\n");
+        b.Append("    public const bool FoldRequiresNoStates = ").Append(fold.Flag("requires_no_states") ? "true" : "false").AppendLine(";");
+        b.AppendLine("    /// <summary>States a fold, a run and the budget do not count as an element's own: where it is, not what it is.</summary>");
+        b.Append("    public static readonly State[] VisibilityStates = ").Append(States(fold.Get("ignore_states"), "fold.ignore_states")).AppendLine(";\n");
         b.Append("    public static readonly Role[] DecorativeRoles = ").Append(Roles(deco.Get("roles"), "decorative.roles")).AppendLine(";");
         b.Append("    public static readonly string[] DecorativeRequiresEmpty = ").Append(Fields(deco.Get("requires_empty"), "decorative.requires_empty")).AppendLine(";\n");
         b.AppendLine("    public static UbiquitousActions Ubiquitous(AccessibilityPlatform platform) => platform switch\n    {");
@@ -54,11 +57,35 @@ internal sealed partial class Generator
              .Append(Arr(u.List("tokens"))).Append(", ").Append(Arr(u.List("under_web"))).AppendLine("),");
         }
         b.AppendLine("        _ => new(\"actions\", [], []),\n    };\n");
+        // The native action names the canonical routes use, per OS: with unrouted, any other action is ubiquitous.
+        b.Append("    public const bool UnroutedActionsAreUbiquitous = ").Append(p.Map("ubiquitous_actions")!.Flag("unrouted") ? "true" : "false").AppendLine(";\n");
+        b.AppendLine("    /// <summary>The native action (or pattern) names the canonical action routes use on an OS.</summary>");
+        b.AppendLine("    public static IReadOnlySet<string> RoutedActions(AccessibilityPlatform platform) => platform switch\n    {");
+        for (var i = 0; i < AxOs.Length; i++)
+        {
+            var names = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var (_, action) in _a11y.Map("actions")!.Entries())
+                foreach (var step in action.Get(AxOs[i])?.Get("route")?.Items() ?? [])
+                {
+                    if (step.Get("action") is YamlScalarNode a) names.Add(a.Value!);
+                    if (step.Get("pattern") is YamlScalarNode pt) names.Add(pt.Value!);
+                    foreach (var n in step.List("action_name")) names.Add(n);
+                }
+            b.Append("        AccessibilityPlatform.").Append(PlatformName[i]).Append(" => Routed").Append(PlatformName[i]).AppendLine(",");
+            routed.Add((PlatformName[i], names));
+        }
+        b.AppendLine("        _ => new HashSet<string>(),\n    };\n");
+        foreach (var (name, names) in routed)
+            b.Append("    private static readonly HashSet<string> Routed").Append(name).Append(" = new(").Append(Arr(names)).AppendLine(", StringComparer.Ordinal);");
+        b.AppendLine();
+        b.Append("    public static readonly RoleKind[] DisambiguateKinds = [").Append(string.Join(", ", p.Map("disambiguate")!.List("kinds").Select(k => "RoleKind." + Pascal(k)))).AppendLine("];\n");
         b.Append("    public static readonly Role[] ClosedMenuRoles = ").Append(Roles(closed.Get("roles"), "closed_menus.roles")).AppendLine(";");
         b.AppendLine("    /// <summary>A menu is closed when every item under it has one of these states, or the menu has one of <see cref=\"ClosedStates\"/>.</summary>");
         b.Append("    public static readonly State[] ClosedWhenItems = ").Append(States(closed.Get("closed_when_items"), "closed_menus.closed_when_items")).AppendLine(";");
         b.Append("    public static readonly State[] ClosedStates = ").Append(States(closed.Get("or_states"), "closed_menus.or_states")).AppendLine(";\n");
-        b.Append("    public static readonly Role[] EchoRoles = ").Append(Roles(p.Map("echo")!.Get("roles"), "echo.roles")).AppendLine(";\n");
+        b.Append("    public static readonly Role[] EchoRoles = ").Append(Roles(p.Map("echo")!.Get("roles"), "echo.roles")).AppendLine(";");
+        b.AppendLine("    /// <summary>A leaf in its parent's own role repeating the parent's name is an echo too.</summary>");
+        b.Append("    public const bool EchoSameRoleAsParent = ").Append(p.Map("echo")!.Flag("same_role_as_parent") ? "true" : "false").AppendLine(";\n");
         b.Append("    public static readonly Role[] RunRoles = ").Append(Roles(runs.Get("roles"), "runs.roles")).AppendLine(";");
         b.Append("    public const int RunMin = ").Append(Num(runs, "min", "runs")).AppendLine(";");
         b.Append("    public const int RunHead = ").Append(Num(runs, "head", "runs")).AppendLine(";");

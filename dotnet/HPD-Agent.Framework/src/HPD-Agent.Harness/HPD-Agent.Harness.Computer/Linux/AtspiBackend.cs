@@ -135,13 +135,20 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 : NoProperties;
             nodes.Add(new ObservedNode(me, parent, depth, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, index), f.NativeRole, null, Detail(f), props));
             // A large self-managed container is not walked (lessons ledger E4); its reason says how big it is.
-            if (!f.Children.IsKnown) { incomplete ??= f.Children.Reason ?? "children unreadable"; continue; }
+            if (!f.Children.IsKnown) { incomplete ??= Unwalked(nodes, me, f.Children.Reason ?? "children unreadable"); continue; }
             if (f.Children.Value!.Length == 0) continue;
-            if (depth + 1 > query.MaxDepth) { incomplete ??= "max_depth"; continue; }
+            if (depth + 1 > query.MaxDepth) { incomplete ??= Unwalked(nodes, me, "max_depth"); continue; }
             for (var i = f.Children.Value.Length - 1; i >= 0; i--)
                 stack.Push((f.Children.Value[i].Bus, f.Children.Value[i].Path, me, depth + 1, role.Role, $"{index}.{i}"));
         }
         return new ObservedTree(window, nodes, incomplete is null, incomplete);
+    }
+
+    /// <summary>Marks a node whose children the walk did not read, and returns the reason for the tree's.</summary>
+    private static string Unwalked(List<ObservedNode> nodes, int index, string reason)
+    {
+        nodes[index] = nodes[index] with { Unwalked = reason };
+        return reason;
     }
 
     // ---------------------------------------------------------------- properties

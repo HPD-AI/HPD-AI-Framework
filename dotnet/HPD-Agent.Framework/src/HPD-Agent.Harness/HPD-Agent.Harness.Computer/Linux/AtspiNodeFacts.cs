@@ -47,6 +47,8 @@ internal sealed class AtspiNodeFacts : INativeFacts
         f.Attributes = await AtspiCall.Run(acc.GetAttributesAsync, d, ct).ConfigureAwait(false);
         if (f.Implements("Action"))
             f.Actions = await ReadActionNamesAsync(new Atspi.Bindings.Action(c, bus, path), d, ct).ConfigureAwait(false);
+        else if (f.Interfaces.IsKnown)
+            f.Actions = Evidence<string[]>.Known([]); // the interface list is known and has no Action: it has none
         if (f.Implements("Component"))
             f.Bounds = (await AtspiCall.Run(() => new Component(c, bus, path).GetExtentsAsync(0), d, ct).ConfigureAwait(false)) // 0 = ATSPI_COORD_TYPE_SCREEN
                 .Map(e => new Rect(e.Item1, e.Item2, e.Item3, e.Item4));

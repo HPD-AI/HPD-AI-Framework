@@ -5,8 +5,8 @@
   "platform": "Atspi",
   "title": "New Document (Draft) - Text Editor",
   "source": "linux census, Xvfb \u002B openbox",
-  "walk_ms": 182,
-  "window": "atspi|26316|50143|:1.3|/org/gnome/TextEditor/a11y/4e99b9bb_44dc_4c89_a0c8_9a7ff395c39b",
+  "walk_ms": 171,
+  "window": "atspi|3641|354884|:1.3|/org/gnome/TextEditor/a11y/8200a5e0_c77f_45e9_8505_a42b98fdd91b",
   "complete": true,
   "incomplete_reason": null,
   "node_count": 63,
@@ -35,7 +35,7 @@
           520
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/4e99b9bb_44dc_4c89_a0c8_9a7ff395c39b",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8200a5e0_c77f_45e9_8505_a42b98fdd91b",
       "fields": {
         "index_path": "0",
         "name": "New Document (Draft) - Text Editor",
@@ -43,6 +43,7 @@
       },
       "native_role": "FRAME",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "page.move-right",
@@ -123,7 +124,7 @@
           510
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/47e157a3_88c6_4dd6_86bc_37a8b0589bed",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/3e3cddfb_9556_46cc_bfd8_7bd13e8a17cb",
       "fields": {
         "index_path": "0.0",
         "parent_role": "window",
@@ -131,6 +132,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -174,7 +176,7 @@
           510
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/e2aabe2c_826f_41eb_bb5f_ff8685a7055a",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/60ee902f_d9f5_46ac_9b92_d6ff267b13af",
       "fields": {
         "index_path": "0.0.0",
         "parent_role": "group",
@@ -182,6 +184,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -225,7 +228,7 @@
           510
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/1e1cf9f8_6e0b_4cc4_85b3_32a03cfb45b2",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/15f84c29_b53a_4051_b7c5_7a7b0d3f674c",
       "fields": {
         "index_path": "0.0.0.0",
         "parent_role": "group",
@@ -233,6 +236,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -276,7 +280,7 @@
           510
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/b03351d2_5f37_4f2d_8ec8_e49eefefa393",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/76b5662e_871b_4893_8507_fac1b4ff9878",
       "fields": {
         "index_path": "0.0.0.0.0",
         "parent_role": "group",
@@ -284,6 +288,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -327,7 +332,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8ffff5df_1392_4754_b237_e70b39ca22eb",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/32350aae_29a3_49b1_a9db_3f9b0d59ef3a",
       "fields": {
         "index_path": "0.0.0.0.0.0",
         "parent_role": "group",
@@ -335,6 +340,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -378,7 +384,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/1c49f1ba_8168_4fda_9df2_0604d9e313d8",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/370be950_c8c1_4a6d_85a3_2bdcbc5bcbd7",
       "fields": {
         "index_path": "0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -386,6 +392,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -428,7 +435,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/0ef2e0bc_8342_43d5_9eb1_6f37b1a244bd",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/19220c76_4efe_4b5c_9ccf_c84d3f6b4bd9",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -436,6 +443,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -479,7 +487,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/3bd7e420_698c_4610_a5a3_0c904fae69d8",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/4e486484_c4ce_4bc4_909a_cd2c12d37685",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0",
         "name": "New Document",
@@ -488,6 +496,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -530,7 +539,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7a59c945_df6c_4309_8d01_339842e7856a",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/82604153_a561_4672_a4b2_d231a95eb96c",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -538,6 +547,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -581,7 +591,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/cd49605d_4844_43d0_9b71_23db87d36d6d",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/23e4f6e0_b059_4f0a_b9f1_2f4d401a644e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -589,6 +599,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "search.hide",
@@ -637,7 +648,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/31bfd8ae_03d4_41ee_9733_a16621d7eb0e",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/e5720035_5902_4078_b446_e40adc617331",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -645,6 +656,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -689,7 +701,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/b53e3f87_6460_4b3b_a36f_24eb47486601",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7d4211bf_db07_497e_a9df_5213177ab8da",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -697,6 +709,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -740,7 +753,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/fc8e4e56_8445_488f_b8be_947869dd6f37",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/40d920e2_a6a7_40dd_bb05_a2b6609a3458",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -748,6 +761,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -792,7 +806,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/818b9dcf_9aad_4018_b61d_91fe71a8d68a",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7c8a782e_14e4_4ddb_b78c_8b4b4c689cc1",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -800,6 +814,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -843,7 +858,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/f03c3a91_2a83_4d88_82d0_3b494a41bb87",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/a0033db7_4fe0_40c4_9153_c15f95751bab",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -851,6 +866,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -894,7 +910,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/168070c1_5700_4155_b0e3_4c30bc4afe24",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/16b4bfb4_ba33_40cb_b56c_b947306e5f47",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -902,6 +918,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -945,7 +962,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/6d0de2d4_29ad_454e_a57d_44bd99e6d1f9",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/723384b0_0eff_42c0_9d11_5442ebe1c04c",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0",
         "parent_role": "group",
@@ -953,6 +970,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -996,7 +1014,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/4fffa7da_7fc2_4c27_9769_5f18b060fc19",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/685ed985_9550_4558_a6f8_7d3f9b1c23e9",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -1004,6 +1022,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1047,7 +1066,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/993e4937_3625_4617_911c_b66e15801f48",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/cc847cfa_6d0a_4707_b220_547ed5307179",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0",
         "parent_role": "group",
@@ -1055,6 +1074,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1099,7 +1119,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/ada73b2b_4d76_49aa_8311_f1c879540056",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/3b9da17d_4c91_4e91_9de8_141fc7c8a91f",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0.0",
         "parent_role": "group",
@@ -1107,6 +1127,7 @@
       },
       "native_role": "SCROLL_PANE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1154,7 +1175,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/414cba1f_ec43_4a63_a81d_2ef15a2ce4d6",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8b27d40c_bf41_4878_b1bf_3aa4dc8d8d32",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0",
         "parent_role": "scrollarea",
@@ -1162,6 +1183,7 @@
       },
       "native_role": "TEXT",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "spelling.enabled",
@@ -1227,7 +1249,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/eee0a231_3c84_4714_a5e5_ab6f95255355",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/2be290e7_3ebe_436f_a5e3_9bf7dde2baf0",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0",
         "parent_role": "textbox",
@@ -1235,6 +1257,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1278,7 +1301,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/656730db_bf91_45f5_954d_59700acc453c",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/88afb5a8_05c1_449d_8577_95e98dff0515",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0",
         "parent_role": "group",
@@ -1286,6 +1309,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1326,10 +1350,10 @@
           0,
           0,
           0,
-          32573
+          32617
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/845968d3_ccec_4704_8705_37a535117848",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/cbca584f_985d_4431_b4bb_18b6a7368af3",
       "fields": {
         "index_path": "0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -1337,6 +1361,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1379,7 +1404,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/93ad2597_de48_4fb4_8640_0db7e53a69e1",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/0007c556_4b2c_4a59_a6ac_792c76e06579",
       "fields": {
         "index_path": "0.0.0.0.0.1",
         "parent_role": "group",
@@ -1387,6 +1412,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1430,7 +1456,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/df4ff401_f4b8_4efc_b986_af65121eb47b",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/9fad06b1_0307_48c7_99d4_02488a9c082a",
       "fields": {
         "index_path": "0.0.0.0.0.1.0",
         "parent_role": "group",
@@ -1438,6 +1464,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1481,7 +1508,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/639ad978_8b15_48a0_95c4_af192e0f2cd3",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/f9bd29b4_60d3_48cd_b56c_faf436aa3af9",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0",
         "parent_role": "group",
@@ -1489,6 +1516,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1533,7 +1561,7 @@
           40
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/17685ec3_b2eb_4ea5_87de_14f99f6b0780",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/d8289513_b641_4ffc_bc68_40456e971079",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0",
         "parent_role": "group",
@@ -1541,6 +1569,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1584,7 +1613,7 @@
           40
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/223ef73d_33c0_472c_ad62_000cf63271e0",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/f5d5be03_3f93_4da7_b823_cba2f0b5c3e0",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0",
         "parent_role": "group",
@@ -1592,6 +1621,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1635,7 +1665,7 @@
           40
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/d679f8ce_fa19_410f_bc57_372bff04865f",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/a4a78364_8076_4652_b1c1_3a192bf2f921",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0",
         "parent_role": "group",
@@ -1643,6 +1673,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1686,7 +1717,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/329a2473_e973_425b_b79d_feaf2f7cda5b",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/fe9bfd19_c49c_420f_9604_922aa2de9e28",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0",
         "parent_role": "group",
@@ -1694,6 +1725,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1737,7 +1769,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/a0294309_4b7c_49d6_a55d_1c53e3494af5",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/ea5f31f9_8ea6_4a3d_a545_1d1e83b88bbe",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -1745,6 +1777,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1789,7 +1822,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/5ef4d439_25ab_42c2_b1ef_0a62a4b24926",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/ed004deb_f65a_4fc1_99f8_198ee0bde7bb",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -1797,6 +1830,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1843,7 +1877,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/5135dfd5_7b31_4bd8_ad53_d65f6899ebd3",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/9601b4d9_7aa8_40d8_8622_c452044c13af",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0",
         "name": "Open",
@@ -1852,6 +1886,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1896,7 +1931,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8bc0293a_3e2b_4cfa_82b3_141b8ad3ee50",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8ed79fbd_0181_4bd6_a13d_b0fdb0f5f2ba",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0",
         "name": "Open",
@@ -1905,6 +1940,7 @@
       },
       "native_role": "TOGGLE_BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -1951,7 +1987,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/c85a5e3d_ba3c_4bc3_bb35_423e63bd2ff0",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8c794716_a099_4372_87f6_4ab0fe1a650a",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "button",
@@ -1959,6 +1995,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2003,7 +2040,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/9b2f39f3_952a_4071_ad40_c81a90562ac8",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/5866e02a_be8b_43f0_9f9a_e20bda149396",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0",
         "name": "Open",
@@ -2012,6 +2049,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -2065,7 +2103,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/f2b1bd6a_55c2_4e5c_b97d_5b963a1bce91",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/cd268158_e43d_470d_80f8_6b11de7c069a",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -2073,6 +2111,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2116,7 +2155,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/691c86ef_f929_4b34_a8a4_abfd0dd83402",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/c356654c_5022_4291_80a0_e1f098f619cc",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.1",
         "name": "New tab",
@@ -2125,6 +2164,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -2171,7 +2211,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/20853edb_cddf_4ea1_9c7a_471d5505aa64",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/662535bb_d729_4ce7_9cf7_9e9587219dfb",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.1",
         "parent_role": "group",
@@ -2179,6 +2219,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2222,7 +2263,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/76fdff0d_af4e_4856_80d0_c547fe932516",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/284083ab_469c_44c8_8b25_c705468de31d",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0",
         "parent_role": "group",
@@ -2230,6 +2271,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2274,7 +2316,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/4f307362_4ef1_4e79_9611_62b7d81270e2",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7adfbc46_b948_46c1_9e4d_c38d7f447713",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0.0",
         "parent_role": "group",
@@ -2282,6 +2324,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2325,7 +2368,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/c1408fa8_358e_4b39_8a16_d146b64e4b95",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/6150224e_5c3e_4ff1_a94a_3c1321f778a6",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0.0.0",
         "name": "New Document",
@@ -2334,6 +2377,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -2387,7 +2431,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/4a928903_ccf9_465c_8662_d272f090aa4e",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/08d46a50_3ae7_402d_9fc6_580fb393b0c4",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0.1",
         "parent_role": "group",
@@ -2395,6 +2439,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2438,7 +2483,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/1428ad9d_6df6_486d_8f23_9ace791049e9",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/5fd8782f_7846_4fae_9709_d4b3280909ed",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2",
         "parent_role": "group",
@@ -2446,6 +2491,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2489,7 +2535,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/e95547ac_fb9e_4979_9dcb_87b7c757b2a4",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/86cff6ee_6bc8_4908_b924_d1beab462c1f",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0",
         "parent_role": "group",
@@ -2497,6 +2543,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2541,7 +2588,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/795728c5_0d6a_4894_bd70_dda8a2220841",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/e4ad66f7_1550_4eaa_a0eb_bb8badd85d2a",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0",
         "parent_role": "group",
@@ -2549,6 +2596,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2595,7 +2643,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/45619f64_265d_4358_be0d_c34b12c7cdb9",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/b3356d11_4cab_4bc3_995b_62ed0e03678d",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.0",
         "name": "View",
@@ -2604,6 +2652,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2648,7 +2697,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8e86eb7f_7e4a_4dae_89e5_0aa46ca56746",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/81b32b4e_33d8_434f_816a_4e970e40827c",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.0.0",
         "name": "View",
@@ -2657,6 +2706,7 @@
       },
       "native_role": "TOGGLE_BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -2703,7 +2753,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/585840f2_e427_4bfd_8151_ec3b01950119",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/77903ffe_9b83_4f97_93a9_e6b2d2bdf521",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.0.0.0",
         "parent_role": "button",
@@ -2711,6 +2761,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2757,7 +2808,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7980788d_309d_4ab2_9eed_0af843fcd375",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/61ea866a_709b_4385_a6b4_e90995a00f3d",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.1",
         "name": "Main menu",
@@ -2766,6 +2817,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2810,7 +2862,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/9c1776e7_39f3_4ee6_bcc0_d757a6956b92",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/ea145dc3_d749_4940_9f4d_cdb535e608cc",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.1.0",
         "name": "Main menu",
@@ -2819,6 +2871,7 @@
       },
       "native_role": "TOGGLE_BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -2865,7 +2918,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/581cc6ea_b8ec_4b0a_8080_eca6e321eb73",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/cd075f9f_53fb_4f44_bf70_55dea9f77c31",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.1.0.0",
         "parent_role": "button",
@@ -2873,6 +2926,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2917,7 +2971,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/1658d470_b2d8_44b8_8582_2f45d357edb9",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/1c3b84b5_1f39_44fb_8669_6ca35e988dd6",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1",
         "parent_role": "group",
@@ -2925,6 +2979,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2968,7 +3023,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/01528b50_7968_4a9d_b119_a5cfed3db90d",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8e6eab0e_672b_4cc4_8a3a_89d0f824bf9c",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1.0",
         "name": "Minimize",
@@ -2977,6 +3032,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -3023,7 +3079,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/f3a41819_b1bd_4daa_9ef8_bd23e8702180",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/b9d692c2_9e10_483c_a5de_63edc2ac8327",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1.1",
         "name": "Maximize",
@@ -3032,6 +3088,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -3078,7 +3135,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8112ff14_e957_43b1_a5d2_20296faa14a3",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/d9f96a7d_ac0f_4857_9928_54a6f335f594",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1.2",
         "name": "Close",
@@ -3087,6 +3144,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -3133,7 +3191,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/a82569ab_6855_46c7_9b33_bd3e3be91e81",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/b56b84a7_2b98_4df8_872e_0890d57e5a5a",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.1",
         "parent_role": "group",
@@ -3141,6 +3199,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3184,7 +3243,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/de46eb57_d600_48c2_804d_8369488d0f91",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/b9fa6910_26f3_4e16_93a0_86ce67e71fdf",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.1.0",
         "parent_role": "group",
@@ -3192,6 +3251,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3235,7 +3295,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/f368e64a_225b_4c5f_9707_d623152e68a1",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/cb3ce113_c1e4_43b9_875c_d10266827a51",
       "fields": {
         "index_path": "0.0.0.0.0.2",
         "parent_role": "group",
@@ -3243,6 +3303,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3286,7 +3347,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/c687b040_b6aa_48ef_adb2_27ebb81add6c",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/327c315a_1544_4215_9257_6e8a4ca0b157",
       "fields": {
         "index_path": "0.0.0.0.0.2.0",
         "parent_role": "group",
@@ -3294,6 +3355,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3337,7 +3399,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/169f005e_df59_4121_a04c_49386960f4ed",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/f0450b1d_3a0e_40b1_a006_21cb5425ad18",
       "fields": {
         "index_path": "0.0.0.0.0.2.0.0",
         "parent_role": "group",
@@ -3345,6 +3407,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [

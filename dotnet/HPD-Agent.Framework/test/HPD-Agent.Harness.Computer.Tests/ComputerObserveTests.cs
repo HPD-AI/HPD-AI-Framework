@@ -34,12 +34,14 @@ public sealed class ComputerObserveTests
         var first = (await ComputerObserver.RunAsync(a11y, refs, new ObserveTree("w1"), Options, default)).Tree!;
 
         first.Outline.Should().Be(
+            "w1 \"Report - Editor\"  walked 5 (complete)  shown 5  folded 0  omitted 0 in 0 places\n" +
             "e1 window \"Report - Editor\"\n" +
             "  e2 button \"Save\" [focused]\n" +
             "  e3 textbox \"Title\" = \"Q3 report\"\n" +
             "  e4 textbox \"Password\" [secure]\n" +
             "  e5 button (unknown: name, state:disabled)\n");
-        first.Count.Should().Be(5);
+        first.Viewed.Should().Be(5);
+        first.Omissions.Should().BeEmpty();
         first.Complete.Should().BeTrue();
         first.Elements[2].Parent.Should().Be("e1");
         first.Elements[3].Value.Should().BeNull("a secure field's value is never read, and absent is not unknown");
@@ -155,15 +157,15 @@ public sealed class ComputerObserveTests
         await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
 
         var focused = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Root: "focused"), Options, default)).Tree!;
-        focused.Outline.Should().Be("e1 button \"Save\" [focused]\n");
+        Body(focused.Outline).Should().Be("e1 button \"Save\" [focused]\n");
         focused.Root.Should().Be("e1");
         focused.Elements.Single().Parent.Should().BeNull("the root's parent is outside the read");
 
         var shallow = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", MaxDepth: 0), Options, default)).Tree!;
-        shallow.Outline.Should().Be("e2 window \"Report - Editor\"\n");
+        Body(shallow.Outline).Should().Be("e2 window \"Report - Editor\" (+4 inside)\n", "a depth cut says how much is below");
 
         var rooted = await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Root: "e2", MaxDepth: 1, Query: "title"), Options, default);
-        rooted.Tree!.Outline.Should().Be("e2 window \"Report - Editor\"\n  e3 textbox \"Title\" = \"Q3 report\"\n", "a match comes with its ancestors");
+        Body(rooted.Tree!.Outline).Should().Be("e2 window \"Report - Editor\"\n  e3 textbox \"Title\" = \"Q3 report\"\n", "a match comes with its ancestors");
     }
 
     [Fact]
@@ -179,18 +181,22 @@ public sealed class ComputerObserveTests
     }
 
     [Fact]
-    public async Task The_outline_is_cut_at_its_character_budget_and_says_how_to_narrow()
+    public async Task Over_its_budget_the_outline_trims_the_lowest_priority_runs_and_says_how_to_see_them()
     {
         var (a11y, state) = (new Desk(), new ObserveState());
         await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
         var tree = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1"), Options with { OutlineMaxChars = 60 }, default)).Tree!;
 
         tree.Truncated.Should().BeTrue();
-        tree.Count.Should().Be(5);
-        tree.Shown.Should().Be(2);
-        tree.Elements.Should().HaveCount(2, "the rows are the lines the outline shows");
-        tree.Outline.Should().EndWith("[truncated: showing 2 of 5; narrow with root, query, interactive or maxDepth]\n");
-        state.Refs.LookUp("e3", out _).Should().Be(RefLookup.Unknown, "no ref is issued for an element the cut left out");
+        tree.Viewed.Should().Be(5);
+        tree.Elements.Select(e => e.Name).Should().Equal(["Report - Editor", "Save", "Password"],
+            "the root, the focused button and the secure field hold states: they are never trimmed");
+        var budget = tree.Omissions.Where(o => o.Kind == "budget").ToList();
+        budget.Sum(o => o.Count).Should().Be(2);
+        budget.Select(o => o.Next).OfType<ObserveTree>().Select(n => (n.Root, n.From)).Should().BeEquivalentTo(new[] { ("e1", (int?)1), ("e1", (int?)3) },
+            "each trim names the read that shows what it hid: the root's children from that index");
+        tree.Outline.Should().Contain("… 1 more not shown (over the character budget) [tree root=e1 from=1]");
+        tree.Elements.Should().HaveCount(tree.Shown, "the rows are the lines the outline shows");
     }
 
     [Fact]
@@ -307,6 +313,9 @@ public sealed class ComputerObserveTests
     /// <summary>The harness's functions, as the agent builds them.</summary>
     internal static IReadOnlyList<HPDAIFunctionFactory.HPDAIFunction> Functions() =>
         Infrastructure.Factory().CreateFunctions(new ComputerToolHarness(new FixedConfig()), null, null).Cast<HPDAIFunctionFactory.HPDAIFunction>().ToList();
+
+    /// <summary>An outline without its header line.</summary>
+    internal static string Body(string outline) => outline[(outline.IndexOf('\n', StringComparison.Ordinal) + 1)..];
 
     private sealed class FixedConfig : IConfig<ComputerHarnessConfig>
     {

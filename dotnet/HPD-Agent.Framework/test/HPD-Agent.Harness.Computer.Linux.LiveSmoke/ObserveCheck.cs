@@ -10,7 +10,7 @@ internal static class ObserveCheck
     public static async Task<string?> RunAsync(IAccessibilityBackend a11y)
     {
         var refs = new ObserveState();
-        var options = new ObserveOptions(TimeSpan.FromSeconds(15), 400);
+        var options = new ObserveOptions(TimeSpan.FromSeconds(15));
         // The fixture is a service of the unit: its window may not be up yet when the helper answers.
         ObserveResult windows;
         WindowView? window;
@@ -27,7 +27,7 @@ internal static class ObserveCheck
         var tree = await ComputerObserver.RunAsync(a11y, refs, new ObserveTree(window.Ref), options, default);
         if (tree.Tree is not { } t || !t.Outline.Contains("button \"Fixture button\"", StringComparison.Ordinal))
             return $"observe tree: the outline does not name the fixture button ({tree.Error?.Message ?? tree.Tree?.Outline[..Math.Min(400, tree.Tree.Outline.Length)]})";
-        Console.WriteLine($"  ok   observe tree: {t.Count} elements, complete {t.Complete}");
+        Console.WriteLine($"  ok   observe tree: walked {t.Walked}, shown {t.Shown}, folded {t.Folded}, omitted {t.Omitted}, complete {t.Complete}");
 
         var find = await ComputerObserver.RunAsync(a11y, refs, new ObserveFind(window.Ref, Role: "button", Name: "Fixture button"), options, default);
         if (find.Matches is not [var button, ..]) return $"observe find: no match ({find.Error?.Message})";

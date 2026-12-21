@@ -122,7 +122,7 @@ internal static class WaitEngine
         }
         // text
         var t = until.Text!;
-        var walk = await a11y.ReadTreeAsync(window!.Value, new TreeQuery(MaxNodes: ComputerObserver.MaxTreeNodes, Properties: new HashSet<Property> { Property.Value }), deadline, ct).ConfigureAwait(false);
+        var walk = await a11y.ReadTreeAsync(window!.Value, new TreeQuery(MaxNodes: ProjectionRules.WalkMaxNodes, Properties: new HashSet<Property> { Property.Value }), deadline, ct).ConfigureAwait(false);
         var shown = walk.Nodes.FirstOrDefault(n => Has(n.Name, t.Contains) || Has(n.Description, t.Contains) || (ActTargets.Value(n) is { } v2 && v2.Contains(t.Contains, StringComparison.OrdinalIgnoreCase)));
         if (!t.Gone)
             return shown is null

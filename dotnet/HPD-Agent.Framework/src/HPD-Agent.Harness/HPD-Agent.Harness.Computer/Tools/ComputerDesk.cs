@@ -27,7 +27,7 @@ public sealed class ComputerDesk
         _a11y = accessibility ?? throw new ArgumentNullException(nameof(accessibility));
         _input = input;
         _windows = windows;
-        _options = new ObserveOptions(observeTimeout ?? TimeSpan.FromSeconds(10), 400);
+        _options = new ObserveOptions(observeTimeout ?? TimeSpan.FromSeconds(10));
         _apps = [];
         _act = new ActState(accessibility is IAccessibilityEvents events
             ? async ct => (await events.SubscribeAsync(null, new HashSet<EventKind>(EventInfo.All), Deadline.After(TimeSpan.FromSeconds(10)), ct).ConfigureAwait(false)).Feed

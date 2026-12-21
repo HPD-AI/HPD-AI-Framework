@@ -59,10 +59,10 @@ internal static class Census
             // What the model is shown of it today: the default tree read, through the same code as Observe.
             var state = new ObserveState();
             var replay = new CaptureBackend(tree);
-            await ComputerObserver.RunAsync(replay, state, new ObserveWindows(), new ObserveOptions(TimeSpan.FromSeconds(30), 400), default);
-            var view = await ComputerObserver.RunAsync(replay, state, new ObserveTree(state.Refs.Window(tree.Window)), new ObserveOptions(TimeSpan.FromSeconds(30), 400), default);
+            await ComputerObserver.RunAsync(replay, state, new ObserveWindows(), new ObserveOptions(TimeSpan.FromSeconds(30)), default);
+            var view = await ComputerObserver.RunAsync(replay, state, new ObserveTree(state.Refs.Window(tree.Window)), new ObserveOptions(TimeSpan.FromSeconds(30)), default);
             Console.WriteLine($"census {app} ({toolkit}): {tree.Nodes.Count} nodes, depth {tree.Nodes.Max(n => n.Depth)}, complete {tree.Complete} {tree.IncompleteReason}, " +
-                $"walk {timer.ElapsedMilliseconds} ms; default tree read today: {view.Tree?.Shown} lines, {view.Tree?.Outline.Length} chars -> {path}");
+                $"walk {timer.ElapsedMilliseconds} ms; default tree read: {view.Tree?.Shown} lines, {view.Tree?.Outline.Length} chars, {view.Tree?.Folded} folded, {view.Tree?.Omitted} omitted -> {path}");
             return 0;
         }
         finally

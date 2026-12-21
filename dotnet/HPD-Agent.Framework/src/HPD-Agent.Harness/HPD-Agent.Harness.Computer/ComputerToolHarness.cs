@@ -22,11 +22,11 @@ public sealed partial record ComputerHarnessConfig
     /// <summary>The budget of one Observe call.</summary>
     public partial TimeSpan ObserveTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
-    /// <summary>Elements a tree read returns when the call does not say (at most 2000).</summary>
-    public partial int TreeMaxNodes { get; init; } = 400;
+    /// <summary>Elements a read walks, whatever the view asks (the projection's walk budget, D13).</summary>
+    public partial int TreeWalkMaxNodes { get; init; } = Vocabulary.ProjectionRules.WalkMaxNodes;
 
-    /// <summary>The character budget of a tree's outline; past it the outline is cut on a line boundary and says so.</summary>
-    public partial int OutlineMaxChars { get; init; } = 24_000;
+    /// <summary>The character budget of a tree's outline, kept by trimming the lowest-priority parts (each trim says what it hid).</summary>
+    public partial int OutlineMaxChars { get; init; } = Vocabulary.ProjectionRules.OutlineMaxChars;
 
     /// <summary>
     /// The apps the agent may open on the desktop, by name (Act's open). Only these start; the model names one and
@@ -66,7 +66,7 @@ public sealed partial record ComputerHarnessConfig
     /// <summary>The binding options these settings describe.</summary>
     public ComputerBindingOptions ToBindingOptions() => new(HelperPath, StartTimeout);
 
-    internal ObserveOptions ToObserveOptions() => new(ObserveTimeout, TreeMaxNodes, OutlineMaxChars);
+    internal ObserveOptions ToObserveOptions() => new(ObserveTimeout, TreeWalkMaxNodes, OutlineMaxChars);
 }
 
 /// <summary>

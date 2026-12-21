@@ -19,15 +19,19 @@ public abstract record ObserveRequest;
 [AIFunctionAction("windows")]
 public sealed record ObserveWindows : ObserveRequest;
 
-/// <summary>A window's accessibility tree, as an outline of refs; narrowed to a subtree, a filter or what changed.</summary>
+/// <summary>
+/// A window's tree as an outline of refs, distilled: wrappers folded, closed menus and long runs summarized, each omission
+/// counted with the read that shows it; narrowed to a subtree, a filter, a depth or a page; or only what changed.
+/// </summary>
 [AIFunctionAction("tree")]
 public sealed record ObserveTree(
     [property: Description("Window ref from the windows action, e.g. \"w1\".")] string Window,
     [property: Description("Read only the subtree under this element ref (e.g. \"e12\"), or \"focused\" for the subtree of the element that has keyboard focus.")] string? Root = null,
     [property: Description("Keep only elements whose name, value or description contains this text (case-insensitive), with their ancestors for context.")] string? Query = null,
     [property: Description("Keep only interactive elements (buttons, fields, links, menu items, ...), with their ancestors.")] bool Interactive = false,
-    [property: Description("Levels below the root to include (default all).")] int? MaxDepth = null,
-    [property: Description("Most elements to return (default from settings, at most 2000). The outline is also cut at a character budget; both say so when they cut.")] int? MaxNodes = null,
+    [property: Description("Levels below the root to include, counting only meaningful ones (wrappers do not count); deeper parts are counted where they are cut. maxDepth 2 is an overview.")] int? MaxDepth = null,
+    [property: Description("With root: start at this index of the root's children (as a summary marker's [tree root=e20 from=3] says).")] int? From = null,
+    [property: Description("Default true. false shows the view without folds or summaries, for comparison; keep the default.")] bool Fold = true,
     [property: Description("Return only what changed since this session's last tree read of the same window with the same root and filters: added, changed and removed elements.")] bool Changes = false)
     : ObserveRequest;
 
@@ -142,29 +146,47 @@ public sealed record ElementView(
     IReadOnlyList<string>? Unknown);
 
 /// <summary>
-/// A window's tree: an outline to read (one line per element: ref, role, name, states, value), and the same elements as
-/// structured rows, which are stored aside (a content reference) when tool outputs are offloaded. With
-/// <c>changes</c>, the outline and rows hold only what changed: <c>+</c> added, <c>~</c> changed, <c>-</c> removed.
+/// A window's tree: an outline to read (a header, then one line per shown element: ref, role, name, states, value, and
+/// markers such as <c>(closed: 12 items)</c>; marker lines <c>… 294 more listitem [tree root=e20 from=3]</c> stand for
+/// elements not shown) and the shown elements as structured rows, stored aside (a content reference) when tool outputs
+/// are offloaded. Every omission is in <see cref="Omissions"/> with the read that shows it. With <c>changes</c>, the
+/// outline and rows hold only what changed: <c>+</c> added, <c>~</c> changed, <c>-</c> removed.
 /// </summary>
 public sealed record TreeView
 {
     public required string Window { get; init; }
     /// <summary>The root asked for (an element ref, or the focused element's ref), when the read was rooted.</summary>
     public string? Root { get; init; }
-    /// <summary>False when the native walk was cut short; elements it did not reach are unknown, not absent.</summary>
+    /// <summary>False when the walk was cut short; elements it did not reach are unknown, not absent.</summary>
     public required bool Complete { get; init; }
     public string? IncompleteReason { get; init; }
-    /// <summary>Elements that matched the root and filters.</summary>
-    public required int Count { get; init; }
-    /// <summary>Elements in the outline and rows; fewer than <see cref="Count"/> when the node or character budget cut it.</summary>
+    /// <summary>Elements the walk read.</summary>
+    public required int Walked { get; init; }
+    /// <summary>Elements the root and filters selected (what changes compares).</summary>
+    public required int Viewed { get; init; }
+    /// <summary>Element lines in the outline and rows.</summary>
     public required int Shown { get; init; }
-    public bool Truncated { get; init; }
+    /// <summary>Wrappers with nothing of their own, folded away (their children shown one level up).</summary>
+    public required int Folded { get; init; }
+    /// <summary>Elements the outline stands for without a line (summaries, closed menus, echo text, budget trims).</summary>
+    public required int Omitted { get; init; }
+    /// <summary>True only when the character budget trimmed something.</summary>
+    public required bool Truncated { get; init; }
     public required string Outline { get; init; }
     [Offload]
     public required IReadOnlyList<ElementView> Elements { get; init; }
+    /// <summary>Each omission: what it hid, where, and the read that shows it.</summary>
+    public required IReadOnlyList<OmissionView> Omissions { get; init; }
     /// <summary>With <c>changes</c>: what changed since the last read of the same view.</summary>
     public TreeChanges? Changes { get; init; }
 }
+
+/// <summary>
+/// What the outline left out at one place: <c>run</c>, <c>budget</c>, <c>depth</c>, <c>closed_menu</c>, <c>echo</c>,
+/// <c>decorative</c>, <c>virtualized</c>, <c>not_walked</c> or <c>walk_stopped</c>; under which shown element; how many; and
+/// the read that shows it.
+/// </summary>
+public sealed record OmissionView(string Kind, string At, int Count, string Detail, ObserveRequest Next);
 
 /// <summary>
 /// What changed since the last read of the same view. <see cref="Baseline"/> is <c>none</c> when there was no earlier
@@ -189,6 +211,7 @@ public sealed record TextView(string Text, int Start, int Total, int? Next);
 [JsonSerializable(typeof(ObserveResult))]
 [JsonSerializable(typeof(ComputerError))]
 [JsonSerializable(typeof(TreeChanges))]
+[JsonSerializable(typeof(OmissionView))]
 [JsonSerializable(typeof(DesktopApp))]
 [JsonSerializable(typeof(ActRequest))]
 [JsonSerializable(typeof(ActResult))]

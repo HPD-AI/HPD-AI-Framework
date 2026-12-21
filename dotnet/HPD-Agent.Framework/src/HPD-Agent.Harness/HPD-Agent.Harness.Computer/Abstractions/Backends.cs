@@ -99,7 +99,15 @@ public sealed record ObservedNode(
     string? NativeRole,
     string? NativeSubrole,
     IReadOnlyDictionary<string, IReadOnlyList<string>> NativeDetail,
-    IReadOnlyDictionary<Property, Evidence<string>> Properties);
+    IReadOnlyDictionary<Property, Evidence<string>> Properties)
+{
+    /// <summary>
+    /// Why this node's children are not all in the walk (a container that manages its descendants, a virtualized list
+    /// read only to its bound, children that could not be read, the depth limit); null when they are. What is under it
+    /// is unknown, not absent: the presentation marks it there.
+    /// </summary>
+    public string? Unwalked { get; init; }
+}
 
 /// <param name="Properties">Canonical properties to read for every node (each costs native reads; name, description and bounds are always read).</param>
 /// <param name="MaxManagedChildren">

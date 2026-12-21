@@ -1212,10 +1212,13 @@ projection:
     - "A fact that could not be read blocks every fold and omission rule: an element that could not be read is shown, never folded away."
     - "No synthetic elements and no hidden rewriting: nothing is merged into a new line, no value is blanked, and a clipped name says so."
     - "Distillation is always on; fold: false shows the same view undistilled (for comparison, not for models)."
+  disambiguate:   # D7: for shown targets sharing role and name, the ancestors where their paths part are kept even if they would fold
+    kinds: [interactive]
   fold:   # D1: a wrapper with nothing of its own has no line; its children are shown one level up
     roles: [group, scrollarea]
     requires_empty: [name, description, value]   # Known and empty; Unknown blocks the fold
     requires_no_states: true
+    ignore_states: [offscreen, hidden]   # visibility is where an element is, not something of its own (census: Mousepad's hidden toolbar wraps each button in an offscreen group)
     actions: ubiquitous
     never: [root, disambiguator]
     note: "Census: GTK4 Files 196 of 319 nodes are such groups, Text Editor 47 of 63 (AD L16-10: Files had 0 actionable controls by raw depth)."
@@ -1226,17 +1229,20 @@ projection:
     actions: ubiquitous
     note: "Census: GTK4 Files has 24 unnamed icons beside their labels."
   ubiquitous_actions:   # actions every element has: they neither block a fold nor make an element actionable
+    unrouted: true   # an action no canonical action route names is one too (GTK4 lists app GActions such as clipboard.copy and view.zoom-in on labels and containers)
     uia:   { detail: patterns, tokens: [LegacyIAccessible, ScrollItem, VirtualizedItem, SynchronizedInput] }
     atspi: { detail: actions, tokens: [], under_web: [doDefault], note: "AD L16-12: Chromium gives 195 of 236 web nodes doDefault" }
     ax:    { detail: actions, tokens: [AXShowMenu, AXScrollToVisible] }
   closed_menus:   # D4: a menu nobody opened is its item and a count
-    roles: [menu]
+    roles: [menu, menubutton, button]   # a button can hold its popup's items too (census: LibreOffice's sidebar "Menu" button)
     closed_when_items: [offscreen, hidden]
     or_states: [collapsed]
     note: "Census: GTK3 Mousepad lists 175 of 321 nodes inside closed menus (items VISIBLE without SHOWING = offscreen); LibreOffice Calc 1352 of 1872 (VCL items not VISIBLE at all = hidden). UIA builds a dropdown only when it opens; macOS's menu bar is outside window walks."
-  echo:   # D5: a text leaf that repeats its parent's name
+  echo:   # D5: a leaf that repeats its parent's name: a text leaf, or a leaf in its parent's own role
     roles: [text]
+    same_role_as_parent: true
     equals: parent_name
+    note: "Census: GTK4 Files nests a cell named like each list cell (cell \"GConf\" > cell \"GConf\"); GTK3 tabs hold a label repeating the tab."
   runs:   # D6: a long run of one collection role shows its head and tail
     roles: [listitem, row, option, treeitem, menuitem, tab, cell]
     min: 10

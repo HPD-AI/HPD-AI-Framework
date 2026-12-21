@@ -85,7 +85,7 @@ internal static class Commits
     /// <summary>The field in its window's walk, and whether any ancestor is web content. Null when the walk did not reach it.</summary>
     private static async Task<Place?> LocateAsync(IAccessibilityBackend a11y, ElementIdentity id, Deadline deadline, CancellationToken ct)
     {
-        var tree = await a11y.ReadTreeAsync(id.Window, new TreeQuery(MaxNodes: ComputerObserver.MaxTreeNodes), deadline, ct).ConfigureAwait(false);
+        var tree = await a11y.ReadTreeAsync(id.Window, new TreeQuery(MaxNodes: ProjectionRules.WalkMaxNodes), deadline, ct).ConfigureAwait(false);
         var key = id.Key;
         var index = -1;
         for (var i = 0; i < tree.Nodes.Count; i++)

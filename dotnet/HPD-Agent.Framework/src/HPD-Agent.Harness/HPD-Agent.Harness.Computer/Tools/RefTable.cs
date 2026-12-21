@@ -1,3 +1,5 @@
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
 namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>
@@ -134,6 +136,24 @@ internal sealed class ObserveState
     public void ReadTree(ObserveTree request)
     {
         lock (_gate) _lastTree[request.Window] = request with { Changes = false };
+    }
+
+    private readonly Queue<HashSet<string>> _given = new();
+
+    /// <summary>Records the element refs one result gave the model (a run never hides an element whose ref is that recent).</summary>
+    public void Gave(IEnumerable<string> references)
+    {
+        lock (_gate)
+        {
+            _given.Enqueue(references.ToHashSet(StringComparer.Ordinal));
+            while (_given.Count > ProjectionRules.GivenRefResults) _given.Dequeue();
+        }
+    }
+
+    /// <summary>Whether one of the last results gave the model this ref.</summary>
+    public bool RecentlyGiven(string reference)
+    {
+        lock (_gate) return _given.Any(g => g.Contains(reference));
     }
 
     public TreeBaseline? Baseline(string view)

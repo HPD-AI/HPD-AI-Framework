@@ -5,8 +5,8 @@
   "platform": "Atspi",
   "title": "share",
   "source": "linux census, Xvfb \u002B openbox",
-  "walk_ms": 1066,
-  "window": "atspi|26457|51444|:1.3|/org/gnome/Nautilus/a11y/90ef59ab_0a4a_4a26_af5f_f9bfedf70e6e",
+  "walk_ms": 818,
+  "window": "atspi|3775|356079|:1.3|/org/gnome/Nautilus/a11y/9edc2768_4ebd_4302_a160_46013f403674",
   "complete": true,
   "incomplete_reason": null,
   "node_count": 319,
@@ -35,7 +35,7 @@
           550
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/90ef59ab_0a4a_4a26_af5f_f9bfedf70e6e",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9edc2768_4ebd_4302_a160_46013f403674",
       "fields": {
         "index_path": "0",
         "name": "share",
@@ -43,6 +43,7 @@
       },
       "native_role": "FRAME",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "view.copy-current-location",
@@ -64,7 +65,6 @@
           "view.zoom-out",
           "window.toggle-maximized",
           "slot.search-visible",
-          "win.undo",
           "view.open-current-directory-with-other-application",
           "view.invert-selection",
           "view.current-directory-properties",
@@ -131,7 +131,7 @@
           540
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/82c7a3cd_e711_4338_a516_1d2d99c1e247",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5cc74721_e4dc_4551_b99e_d2122f1bf727",
       "fields": {
         "index_path": "0.0",
         "parent_role": "window",
@@ -139,6 +139,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -182,7 +183,7 @@
           540
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5e998ce3_0ba8_41bb_b451_f99139a89588",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c624157d_f40e_4211_a2f4_c8cd1da2f079",
       "fields": {
         "index_path": "0.0.0",
         "parent_role": "group",
@@ -190,6 +191,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -233,7 +235,7 @@
           540
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/618c2b86_dc89_405e_8e57_9c3d57d0fb27",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4a333386_15a7_438c_a53f_4275ef0aed5e",
       "fields": {
         "index_path": "0.0.0.0",
         "parent_role": "group",
@@ -241,6 +243,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -284,7 +287,7 @@
           540
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7aa3f960_b2a3_4083_b8f3_fa14c16121f2",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/acb59d23_0670_4945_8cf7_985655ee2b11",
       "fields": {
         "index_path": "0.0.0.0.0",
         "parent_role": "group",
@@ -292,6 +295,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -335,7 +339,7 @@
           540
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/74a442d5_adf4_4aa8_9c0d_385c871eb555",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1aa88d25_87fa_4ec1_a7bc_5af1e70864d5",
       "fields": {
         "index_path": "0.0.0.0.0.0",
         "parent_role": "group",
@@ -343,6 +347,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -386,7 +391,7 @@
           540
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5007561e_7bfc_4b9a_924e_25acb47be968",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/e02031ef_39b2_43f3_9406_3e56d59bde01",
       "fields": {
         "index_path": "0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -394,6 +399,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -437,7 +443,7 @@
           540
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8e97b3c9_03c1_4655_8c83_8947d04df406",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9633cf88_5ece_4a5a_b5de_be05d9d26261",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -445,6 +451,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -488,7 +495,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5af76b98_f5fb_4abc_9e06_5f4b7f5c043c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2b926e8f_d720_4b25_878f_2e3c13b91154",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -496,6 +503,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -539,7 +547,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2185f55c_30d4_4499_a709_46099d1f4570",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/53edc339_a80d_44e8_9b03_ae745f3bfc4e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0",
         "name": "share",
@@ -548,6 +556,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -590,7 +599,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4486277b_df4d_46eb_bbd3_4b9738ca6dde",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ca98288d_90e7_4e60_bfb8_c758fc2ea800",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -598,6 +607,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -641,7 +651,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4b8c259e_cd6a_47a7_85e2_f0a5d1da3978",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/e999cef2_d068_49a1_a40e_c9e9ff607d84",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -649,6 +659,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "slot.focus-search",
@@ -698,7 +709,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/705edd70_a35e_46f3_8e1d_41aed0a74a3a",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9853e1dd_3876_4973_931a_be4a82079f31",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -706,6 +717,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -749,7 +761,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/77744c3b_87d8_4d6d_a094_1f3a8af4a750",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b0748df1_9107_4e41_9c2c_8fe6761d04d2",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -757,6 +769,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -799,7 +812,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/340440af_e762_4b7b_904d_0575d496e579",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2c5b4a65_85c0_43e1_9693_5a76085e9e8f",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -807,6 +820,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -851,7 +865,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5b86ffc4_a553_4506_91a8_08f8a9bc93c3",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/cf5e4281_c545_4b7c_a854_953e37a85512",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -859,6 +873,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -903,7 +918,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1b96ca1f_0e93_4496_8d1c_5f7206c7627e",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7c16debd_2b21_4d0a_91f0_a073d43147e2",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -911,6 +926,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -954,7 +970,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1760e76d_1393_4838_9c13_f1df0c6e64e8",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/174ae424_1f15_4442_be2e_d160b58ce7c2",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0",
         "parent_role": "group",
@@ -962,6 +978,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1005,7 +1022,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ec18a460_126e_4702_8e36_4859a85f80b6",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/44e040bd_c305_4c8c_9c76_367978dcb47a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2",
         "parent_role": "group",
@@ -1013,6 +1030,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1056,7 +1074,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3a017a67_ae26_4f6c_a208_0be0951da9c9",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/87c0cde9_45cb_456e_a2fb_75c3a239b63a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3",
         "parent_role": "group",
@@ -1064,6 +1082,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "view.current-directory-properties",
@@ -1123,7 +1142,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a27575ea_3288_4ca9_95b8_a20a9e1313f5",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/07edafd6_8a99_46dc_9926_ecc7b3274c1c",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0",
         "parent_role": "group",
@@ -1131,6 +1150,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1174,7 +1194,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/248042d6_dcbd_48fe_a6c3_8ce26e47ec3f",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/88e5cf38_92f1_4597_9090_6047c1509c33",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0",
         "parent_role": "group",
@@ -1182,6 +1202,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1225,7 +1246,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/dc56db77_26c7_4a14_bc14_c089db71fc82",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/20cfd383_7ceb_4f0d_adae_7e00e31c009a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0",
         "parent_role": "group",
@@ -1233,6 +1254,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1276,7 +1298,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8841f665_b3e5_4f41_81db_1e37aff5267c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/915391d9_2e44_4b9a_ad75_d009bde301b3",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0",
         "parent_role": "group",
@@ -1284,6 +1306,7 @@
       },
       "native_role": "SCROLL_PANE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1328,7 +1351,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d2ed277d_18ae_4f12_82d4_4b8eb690c5b1",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/e77c8ff9_6cec_4bf4_90e2_d41c07043eb9",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0",
         "parent_role": "scrollarea",
@@ -1336,6 +1359,7 @@
       },
       "native_role": "TABLE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "list.unselect-all",
@@ -1384,7 +1408,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/af6a9ac4_0828_48f3_92f1_d6026e40e272",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/435d5074_1120_49d9_a93f_f4170932b10b",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0",
         "name": "GConf",
@@ -1393,6 +1417,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -1439,7 +1464,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3f8eeb3a_5729_4aa5_bd30_1dc3616df922",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/12d408a7_34b7_4c66_82ca_61456b8fe2c9",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0",
         "name": "GConf",
@@ -1448,6 +1473,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1491,7 +1517,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a8e04d1b_6ca7_4d13_9173_d8a03f28cf3a",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c6115377_c545_426f_a003_7ba39af2a450",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0",
         "parent_role": "cell",
@@ -1499,6 +1525,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1542,7 +1569,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/24b98e64_a79b_4e64_97c5_a6a671cac40e",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ed86e30d_6a09_4462_844d_fd72c6ead9f1",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -1550,6 +1577,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1594,7 +1622,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6a7992ab_4bf4_4333_9cd5_b83bb93cde99",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/32f50bb9_5e3b_4d15_b539_c61d5da50601",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -1602,6 +1630,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1646,7 +1675,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/eee205b9_d837_469e_9afc_6b95bcefa559",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/bae03c8b_dde3_46b9_b278_afac98953e03",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -1654,6 +1683,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1697,7 +1727,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0f5ed37f_388b_4558_a4e8_2befa99a2115",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6b71a1ec_5cc1_4c78_a1f8_545ecbb9012e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -1705,6 +1735,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1748,7 +1779,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ca068dff_c2df_40ed_83b1_c237618bc3b3",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/fdc6b58d_0bf5_432e_88c8_f51d5e9fcfa2",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -1756,6 +1787,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1800,7 +1832,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0238ecae_bf32_427b_8c94_15b6eb4ad6fc",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ab44dcff_8c5a_4f26_b77d_4f3a43579f01",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -1808,6 +1840,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1852,7 +1885,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/19aa65e8_96aa_4e50_905a_d35aa47a9ccc",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6dc811b3_6de1_4799_9ac3_4ee7a6efaeea",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.1.0",
         "name": "GConf",
@@ -1861,6 +1894,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -1914,7 +1948,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/90269b3f_6959_420c_9cee_9314523e63fd",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ae129d25_cdbd_492f_bf15_a22b628d8cec",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.1",
         "name": "ImageMagick-6",
@@ -1923,6 +1957,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -1969,7 +2004,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/14ad88fe_86fb_4444_b598_9ed4d628f05f",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1342e910_12bd_4bbb_a8e7_99bcb6f74c3b",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.1.0",
         "name": "ImageMagick-6",
@@ -1978,6 +2013,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2021,7 +2057,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/85b77ae4_64d9_4d80_9288_48abf16adf09",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/237e4e88_4268_4a42_9c5e_36b426b07b41",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.1.0.0",
         "parent_role": "cell",
@@ -2029,6 +2065,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2072,7 +2109,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a21aea9c_547e_4ce7_9b7e_bc5dc15ff4b9",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8078a6e8_0e8b_4fed_ae57_03009bd06bdf",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.1.0.0.0",
         "parent_role": "group",
@@ -2080,6 +2117,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2124,7 +2162,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a9fe01d3_94d5_4008_bc56_2888d91a047f",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9c886253_561d_4b5d_8a4c_2070b6b1167b",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.1.0.0.0.0",
         "parent_role": "group",
@@ -2132,6 +2170,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2176,7 +2215,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8e17046b_5364_4c96_b019_98afc301b67f",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/bcec30c8_1f6f_4584_8dc5_edf4d56cfbee",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.1.0.0.0.0.0",
         "parent_role": "group",
@@ -2184,6 +2223,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2227,7 +2267,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/05e17c80_83cc_4729_94b0_6ab574c6ae36",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8053841e_a685_48b7_9268_f9deb5725def",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.1.0.0.0.0.0.0",
         "parent_role": "group",
@@ -2235,6 +2275,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2278,7 +2319,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c88fa218_7ca6_4793_b569_99e93a334f2e",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5359a954_8977_4c53_932f_e2a62f3db322",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.1.0.0.0.0.1",
         "parent_role": "group",
@@ -2286,6 +2327,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2330,7 +2372,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/30666e74_d3b0_48e9_bc1d_781f3100207c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f6e0272a_c1df_41ad_ba48_ab59c93766ec",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.1.0.0.0.1",
         "parent_role": "group",
@@ -2338,6 +2380,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2382,7 +2425,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ce23e5d1_ca8c_464b_bbe7_fd85e202034f",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/bd10203a_f3dd_4c46_9d62_8d419247fc58",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.1.0.0.0.1.0",
         "name": "ImageMagick-6",
@@ -2391,6 +2434,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -2444,7 +2488,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8c5212b3_407e_4a8f_bd74_815e66eeb24e",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/918ba98e_2628_4253_8b74_359fafbe42fa",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.2",
         "name": "KDE",
@@ -2453,6 +2497,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -2499,7 +2544,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b08bbbc3_dc93_463a_8e60_3070da412cf1",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/84aadf96_8409_4a92_b1c2_ff950749ff68",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.2.0",
         "name": "KDE",
@@ -2508,6 +2553,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2551,7 +2597,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/013b3aee_1e1b_46b8_a7be_85f7974fdb64",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0f5ed38e_8d07_415d_a683_9ed9178e42e0",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.2.0.0",
         "parent_role": "cell",
@@ -2559,6 +2605,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2602,7 +2649,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/fcad0c48_0a5e_4f54_9de3_96af381c005a",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8240151e_d756_471a_8a52_0388249a43d8",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.2.0.0.0",
         "parent_role": "group",
@@ -2610,6 +2657,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2654,7 +2702,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/85cc7a84_7e0d_48f9_9905_d97ef1b198c6",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/13c2bc99_5bdd_4489_9795_28895373d675",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.2.0.0.0.0",
         "parent_role": "group",
@@ -2662,6 +2710,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2706,7 +2755,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a869209b_c474_4e78_97b9_74f51b12b55f",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/88b25465_d49c_4bca_b174_02f1b9f3d381",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.2.0.0.0.0.0",
         "parent_role": "group",
@@ -2714,6 +2763,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2757,7 +2807,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/db3763a9_fd6c_437f_8c84_3cbb1c590c39",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ba45f9eb_4fff_4763_849f_be80f5ae08b4",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.2.0.0.0.0.0.0",
         "parent_role": "group",
@@ -2765,6 +2815,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2808,7 +2859,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9d0ffd5e_d518_4234_8c53_dc2d27ffc01c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/724eff5a_2f38_4fd8_a715_2045edc724f7",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.2.0.0.0.0.1",
         "parent_role": "group",
@@ -2816,6 +2867,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2860,7 +2912,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b2c02f30_96bd_49c1_9902_55560ec210da",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a1f297e8_244e_4a49_b309_9c9bddc089f3",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.2.0.0.0.1",
         "parent_role": "group",
@@ -2868,6 +2920,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2912,7 +2965,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/e51a0cc5_2071_4007_98b6_762a8cd8e5ab",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9a7c3b15_568a_4ca6_bf1a_54aa12ae19fc",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.2.0.0.0.1.0",
         "name": "KDE",
@@ -2921,6 +2974,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -2974,7 +3028,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c3617171_ed46_41f3_a298_911bea5e7c19",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d7e5c729_b2ab_4be5_9a87_409ca49a35e7",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.3",
         "name": "PackageKit",
@@ -2983,6 +3037,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -3029,7 +3084,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9bec740b_6b82_42d1_8d5f_19cecd30a111",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2c490513_b205_4f1b_bbbc_9c4f967f7dd9",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.3.0",
         "name": "PackageKit",
@@ -3038,6 +3093,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3081,7 +3137,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4689e72f_7947_48fb_99b9_923567e9a5f5",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f6115bfd_e536_4d36_9fc5_b9858b20d700",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.3.0.0",
         "parent_role": "cell",
@@ -3089,6 +3145,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3132,7 +3189,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7dd32aac_9413_4eff_936e_5fd64d464b46",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6209b085_de3c_42df_b923_f44cc8c968d9",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.3.0.0.0",
         "parent_role": "group",
@@ -3140,6 +3197,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3184,7 +3242,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b654a073_4cd3_4c46_be57_baeb838dd80c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/35f4343f_1344_4aa7_979f_cb61ea0184f7",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.3.0.0.0.0",
         "parent_role": "group",
@@ -3192,6 +3250,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3236,7 +3295,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/fae320d3_7b55_482d_bfda_355677e849ce",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/267eecf6_7e53_44a3_b6c9_21639b1225ec",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.3.0.0.0.0.0",
         "parent_role": "group",
@@ -3244,6 +3303,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3287,7 +3347,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b8328569_b95e_4ebe_84c6_d0792077ad51",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/43491d6b_7818_462a_94c6_13e7b2c4832d",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.3.0.0.0.0.0.0",
         "parent_role": "group",
@@ -3295,6 +3355,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3338,7 +3399,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f634bbbe_d060_422b_884a_379926d2583f",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6a46f704_9893_4464_8eb7_d5807c935c57",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.3.0.0.0.0.1",
         "parent_role": "group",
@@ -3346,6 +3407,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3390,7 +3452,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c70886b0_78bf_4d9e_a79b_9efa512e9659",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/da153041_f10e_439a_9d3d_55bb2019774e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.3.0.0.0.1",
         "parent_role": "group",
@@ -3398,6 +3460,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3442,7 +3505,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d5b3c147_2a81_415f_aecb_7ce7326e6d43",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c7fc6d17_65a2_441b_aa6d_698cfcf54031",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.3.0.0.0.1.0",
         "name": "PackageKit",
@@ -3451,6 +3514,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -3504,7 +3568,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3b5d8cc0_eb7f_4bd7_9505_beeba851c130",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2b8f3a17_f304_4341_ad8a_6d67608f5e7c",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.4",
         "name": "X11",
@@ -3513,6 +3577,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -3559,7 +3624,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7b9dbd90_78c1_4b65_aa55_61ac62b87216",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/25a9c8ad_5514_4f45_9dfb_c7667fdfdd31",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.4.0",
         "name": "X11",
@@ -3568,6 +3633,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3611,7 +3677,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ac591821_1171_4a46_b449_2cd2f0085043",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d188d3fb_6650_4b33_9abc_037016522be3",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.4.0.0",
         "parent_role": "cell",
@@ -3619,6 +3685,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3662,7 +3729,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d3226eb2_9757_419a_9976_60a9af96ce0a",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/bd6da7bd_259f_4e02_a15b_1241904a07d1",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.4.0.0.0",
         "parent_role": "group",
@@ -3670,6 +3737,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3714,7 +3782,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9a4b2137_d858_4fd5_bf57_3c78cb19c502",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d7a731d0_02d2_4a5b_a2a6_d1379a17e91e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.4.0.0.0.0",
         "parent_role": "group",
@@ -3722,6 +3790,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3766,7 +3835,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d0187b2f_796e_4432_a01f_9e5e48ca2564",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/75d69ecb_5895_44a3_823a_21f5b6d1b8a8",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.4.0.0.0.0.0",
         "parent_role": "group",
@@ -3774,6 +3843,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3817,7 +3887,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/487f1653_9eef_4343_acb8_aa34c23341d2",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/fe8de9bb_edfc_45a2_88cf_9fee403ec277",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.4.0.0.0.0.0.0",
         "parent_role": "group",
@@ -3825,6 +3895,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3868,7 +3939,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/aa1796e5_d576_4157_bcc3_172acda05854",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/42cbbf80_bc7c_45c1_a37b_d6937aeb8351",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.4.0.0.0.0.1",
         "parent_role": "group",
@@ -3876,6 +3947,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3920,7 +3992,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5e906420_982a_4273_ae0a_a854b018082b",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/28d9184d_d843_48ea_a62b_8449b0e305bf",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.4.0.0.0.1",
         "parent_role": "group",
@@ -3928,6 +4000,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -3972,7 +4045,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2eaddcda_8b47_4ef0_b9ad_b2ffa7be5fe1",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/523ed1dd_3765_4c1b_9584_35f74a1d38bd",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.4.0.0.0.1.0",
         "name": "X11",
@@ -3981,6 +4054,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -4034,7 +4108,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c3c32ce6_e51b_4df4_baec_60117f4701ea",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4b07b0de_c0e9_416f_a2ae_ff14c2509d05",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.5",
         "name": "aclocal",
@@ -4043,6 +4117,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -4089,7 +4164,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b3cd8ef2_2d11_4dfe_96f8_d56123f3492d",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/70767736_cede_4024_94e1_3220b9232db3",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.5.0",
         "name": "aclocal",
@@ -4098,6 +4173,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4141,7 +4217,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ecf1b574_4b3c_472f_81cb_697cddb4f897",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/fc25ee48_ecc3_4694_a4bb_4e5f0e529020",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.5.0.0",
         "parent_role": "cell",
@@ -4149,6 +4225,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4192,7 +4269,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a49791da_9392_4068_bb9d_3b369bde5a39",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d70026a5_e8bb_4343_9035_1ed3f66d7709",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.5.0.0.0",
         "parent_role": "group",
@@ -4200,6 +4277,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4244,7 +4322,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/21a8462e_e550_48ba_8b27_c84ec7ae9ff4",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/82bc48b7_b13d_4458_9ab6_d7141b21982f",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.5.0.0.0.0",
         "parent_role": "group",
@@ -4252,6 +4330,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4296,7 +4375,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7590b854_da0a_4138_8a5a_8adcc46ff513",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/909d2c5c_4501_4243_88f5_d24bdd9edd90",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.5.0.0.0.0.0",
         "parent_role": "group",
@@ -4304,6 +4383,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4347,7 +4427,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/33f2b435_53a6_4eb6_93bc_7596fd3bea37",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/480a0227_52d4_4b85_8330_65a38474eaa5",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.5.0.0.0.0.0.0",
         "parent_role": "group",
@@ -4355,6 +4435,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4398,7 +4479,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d18e18ff_ee69_40d3_bc2f_cb0cd8be8008",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/cc0918c8_248c_491e_a3f1_a704513f8cec",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.5.0.0.0.0.1",
         "parent_role": "group",
@@ -4406,6 +4487,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4450,7 +4532,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/bc79ad6f_d8f6_4b81_9d03_f0cffa7b1f33",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/da25b7c2_7697_49ab_ae22_a0afc95db11a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.5.0.0.0.1",
         "parent_role": "group",
@@ -4458,6 +4540,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4502,7 +4585,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/dd9a6bbb_e833_4db2_b07e_6b9b881597fd",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/e1310086_9507_4a04_a78f_15a6eb6c9b4e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.5.0.0.0.1.0",
         "name": "aclocal",
@@ -4511,6 +4594,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -4564,7 +4648,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c5a0c4bb_4348_4186_a830_2633d6d5de83",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ada4b5d5_e40c_41a9_a3ac_5511cec5a3f2",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.6",
         "name": "aclocal-1.16",
@@ -4573,6 +4657,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -4619,7 +4704,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/95bceff5_e904_441f_826a_697b2eb04264",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/03477009_78d1_481e_9efc_a99e18c6589e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.6.0",
         "name": "aclocal-1.16",
@@ -4628,6 +4713,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4671,7 +4757,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2a1a40df_aec0_4253_b9cb_bdb76b4b68b0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ad4bd819_9789_4bec_ab21_bca12cd4020c",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.6.0.0",
         "parent_role": "cell",
@@ -4679,6 +4765,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4722,7 +4809,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/e9e4429c_e8a5_4629_9124_864afd3940d6",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3759d861_a746_45f5_aa0d_48290b4ebafd",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.6.0.0.0",
         "parent_role": "group",
@@ -4730,6 +4817,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4774,7 +4862,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/bed9eb89_41b1_4821_ba07_5fa9c98eb7ff",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3e85cbb1_574f_4e97_8107_84f49c5a98e8",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.6.0.0.0.0",
         "parent_role": "group",
@@ -4782,6 +4870,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4826,7 +4915,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2bab74c0_769f_48a5_9bc9_e6db18dbb2e0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3742b8c9_df0e_4ea4_87c6_63580d7f19c5",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.6.0.0.0.0.0",
         "parent_role": "group",
@@ -4834,6 +4923,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4877,7 +4967,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1d30bf4f_cf21_4a7d_af21_d9ae259182ef",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/11d0a8f9_b1bd_436d_a29c_1b00446e51b7",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.6.0.0.0.0.0.0",
         "parent_role": "group",
@@ -4885,6 +4975,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4928,7 +5019,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/58a0fb65_b576_406e_b1a7_6b9b6590a2ec",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/e7610fbc_ef4e_4c4b_a6f9_18ac4e94f799",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.6.0.0.0.0.1",
         "parent_role": "group",
@@ -4936,6 +5027,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -4980,7 +5072,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5ec76f8a_fd38_4802_98e1_20cd7867582a",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8d4995ae_0d00_4478_8bbb_cb099fcdbdde",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.6.0.0.0.1",
         "parent_role": "group",
@@ -4988,6 +5080,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5032,7 +5125,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a0e16a7b_b83c_4395_a614_b1b4cc748c70",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/50b83d4a_594a_4095_a767_c877dbd25b9d",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.6.0.0.0.1.0",
         "name": "aclocal-1.16",
@@ -5041,6 +5134,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -5094,7 +5188,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a6bf2939_2f73_4af7_8ff7_1060b632dec3",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/012f03d8_e47f_47af_8dd1_1eb46aef4ffc",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.7",
         "name": "alsa",
@@ -5103,6 +5197,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -5149,7 +5244,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7f2a317b_16ee_4c11_8ad2_4ee3c3a6f9c1",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b80352c3_7262_4e2a_98ee_ce8aa8c9b9d6",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.7.0",
         "name": "alsa",
@@ -5158,6 +5253,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5201,7 +5297,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d4bc0dfe_3e3c_4738_b432_51be7d37d80d",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/e1152597_48e7_4c37_8f09_4f7831abcc7c",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.7.0.0",
         "parent_role": "cell",
@@ -5209,6 +5305,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5252,7 +5349,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f31600df_4f0b_47e8_9b85_a6d9b5956f85",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8f47dfa9_ef59_481b_829e_c014bcc380b2",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.7.0.0.0",
         "parent_role": "group",
@@ -5260,6 +5357,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5304,7 +5402,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5dad1cd4_ad85_46ad_9db5_f21128aa0965",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/91968163_891f_4507_8e13_109ac6e12059",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.7.0.0.0.0",
         "parent_role": "group",
@@ -5312,6 +5410,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5356,7 +5455,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c5cf5397_f42c_44c0_adea_87cf3265729a",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ce376b21_4269_4af2_b0d0_75bd70942461",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.7.0.0.0.0.0",
         "parent_role": "group",
@@ -5364,6 +5463,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5407,7 +5507,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/222ba99d_9e69_40d1_99f2_6801fbb07282",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2e85cd08_de20_4f87_82b4_f882a87613ae",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.7.0.0.0.0.0.0",
         "parent_role": "group",
@@ -5415,6 +5515,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5458,7 +5559,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c45aa7d4_228d_4695_b48b_1471e4f4c54d",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7f1d55bd_2abd_4868_9bd2_749b4b8dcb9f",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.7.0.0.0.0.1",
         "parent_role": "group",
@@ -5466,6 +5567,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5510,7 +5612,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1f818e24_5926_46b3_ab03_c934e67157c1",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/aba5beea_d953_4d83_92fd_ad2f36429939",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.7.0.0.0.1",
         "parent_role": "group",
@@ -5518,6 +5620,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5562,7 +5665,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5def42fe_0c05_48bc_a8c6_4e1dff1d6f1c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4d88f89c_2cf9_4fc2_ad35_a5e19ee72e74",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.7.0.0.0.1.0",
         "name": "alsa",
@@ -5571,6 +5674,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -5624,7 +5728,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b288d3e8_c8ca_40f2_97ad_6f65a4f3edd1",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/971bd3ba_818e_4e91_9122_4610c0000f66",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.8",
         "name": "application-registry",
@@ -5633,6 +5737,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -5679,7 +5784,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/48651df7_78e3_430c_bfde_01fd994a9b2c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/26cca1db_9111_4724_9a5a_af16c985b61e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.8.0",
         "name": "application-registry",
@@ -5688,6 +5793,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5731,7 +5837,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/cb348d24_d556_4064_ac39_f025b8ec31a6",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/39cd7ace_50fa_4838_ae5f_552c6ab2ad6a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.8.0.0",
         "parent_role": "cell",
@@ -5739,6 +5845,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5782,7 +5889,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b0b635de_c5d2_4378_a936_ea367738bc16",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9c722d77_1291_412e_bded_9f2b3e4739c2",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.8.0.0.0",
         "parent_role": "group",
@@ -5790,6 +5897,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5834,7 +5942,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/af4cc091_0ef1_4860_a4a4_89ba39e1d50f",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/04205f27_441f_4cd8_931c_64a26b668b8d",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.8.0.0.0.0",
         "parent_role": "group",
@@ -5842,6 +5950,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5886,7 +5995,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5f1b79ea_6cf7_45ec_8339_c5dc69bb32f1",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d290dc2d_9bd2_4174_a6f6_d81b9b15047d",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.8.0.0.0.0.0",
         "parent_role": "group",
@@ -5894,6 +6003,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5937,7 +6047,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/72054ffc_e206_448f_86a6_4fec3c598bdf",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/133397b0_590b_49ed_ac84_9f4631737c14",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.8.0.0.0.0.0.0",
         "parent_role": "group",
@@ -5945,6 +6055,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -5988,7 +6099,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/88066467_d939_4c93_bcd1_a33210f431e8",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/fe44dacb_bd94_4d6f_a941_2823c3537abc",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.8.0.0.0.0.1",
         "parent_role": "group",
@@ -5996,6 +6107,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6040,7 +6152,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0de3cb85_d2fb_487f_9545_ba4b27dc14a0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/433082cf_3616_4a49_b79d_7daf5c93b121",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.8.0.0.0.1",
         "parent_role": "group",
@@ -6048,6 +6160,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6092,7 +6205,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a2a0d37e_7833_4801_b64e_14d473b6e086",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/99794b7e_139e_4225_882d_7c569c31d2c1",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.8.0.0.0.1.0",
         "name": "application-registry",
@@ -6101,6 +6214,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -6154,7 +6268,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8d29c02a_ad93_4617_9f4e_d308f097e02c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9724c44a_f5b3_466f_a9a5_dfc781ac78b5",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.9",
         "name": "applications",
@@ -6163,6 +6277,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -6209,7 +6324,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8a1dc847_1193_4364_a72d_ec53845aff4d",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/36444997_c679_4182_8195_bcd7aff8d27b",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.9.0",
         "name": "applications",
@@ -6218,6 +6333,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6261,7 +6377,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/bcb28b8c_3ce9_40c4_aeb8_493dd665bdfb",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6edfd0be_21a8_4019_9ec8_7a82fea5da65",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.9.0.0",
         "parent_role": "cell",
@@ -6269,6 +6385,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6312,7 +6429,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/be3edc93_903e_4f4b_be97_38a2041651f0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/49d779a7_b48b_4ca5_9c4a_0787dd1973e1",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.9.0.0.0",
         "parent_role": "group",
@@ -6320,6 +6437,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6364,7 +6482,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/323923db_a41a_41ce_bc40_6026f5cc13f8",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0150b957_b485_41b6_a363_8be2f73d291a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.9.0.0.0.0",
         "parent_role": "group",
@@ -6372,6 +6490,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6416,7 +6535,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0d30a33a_26f2_4f98_b9c4_7d5de79842bf",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8d534db5_5c86_4b35_87ca_e90843ddb228",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.9.0.0.0.0.0",
         "parent_role": "group",
@@ -6424,6 +6543,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6467,7 +6587,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/14e89ce2_6451_4db3_a349_5d2febe76803",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f7d2e973_4a7a_49fe_8bc0_efce5dea4b6b",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.9.0.0.0.0.0.0",
         "parent_role": "group",
@@ -6475,6 +6595,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6518,7 +6639,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/dd35d9c5_eae6_4abd_83e4_ed45a4f93ee6",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3c04173d_47f0_44d5_9769_ead2052e0893",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.9.0.0.0.0.1",
         "parent_role": "group",
@@ -6526,6 +6647,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6570,7 +6692,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a12b6233_032d_4b97_87fd_341e60dda914",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/929323bb_47b7_4e55_a44d_b4b5cedfd5b2",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.9.0.0.0.1",
         "parent_role": "group",
@@ -6578,6 +6700,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6622,7 +6745,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ae10d3a2_8cf9_42c4_a2e2_c5ccd55fc9e8",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9380d42d_6638_411a_a649_244ab96e6941",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.9.0.0.0.1.0",
         "name": "applications",
@@ -6631,6 +6754,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -6684,7 +6808,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8ecb740b_96bf_4bc8_97fe_a96221f0a3ab",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/543b85ed_5a20_4945_9fe7_f6429ad4ec52",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.10",
         "name": "apport",
@@ -6693,6 +6817,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -6739,7 +6864,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7d4a6a1a_e84f_405f_9db0_1110e87039a5",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/83e831ea_7681_4b34_bf5e_17f14cd2c6d8",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.10.0",
         "name": "apport",
@@ -6748,6 +6873,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6791,7 +6917,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a25281ad_4a58_402d_b373_fc6ef81df4d1",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1f24e80a_da51_464b_8e76_e0bdd6440905",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.10.0.0",
         "parent_role": "cell",
@@ -6799,6 +6925,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6842,7 +6969,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6716b495_3370_4416_9fe4_042ac29a82c1",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0134f609_dfb1_43b8_b80c_f345ab6fadf7",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.10.0.0.0",
         "parent_role": "group",
@@ -6850,6 +6977,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6894,7 +7022,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2114f925_54b2_4cb2_825b_37640e4d0e34",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1ae3974a_980b_4777_9dcc_c70ab0013ce8",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.10.0.0.0.0",
         "parent_role": "group",
@@ -6902,6 +7030,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6946,7 +7075,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a85ad949_d5a8_462d_b92e_682aa22d6b36",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c706e658_5758_4c95_80e1_c94dad7cf727",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.10.0.0.0.0.0",
         "parent_role": "group",
@@ -6954,6 +7083,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -6997,7 +7127,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/cdb086f7_7d25_4168_9d2b_e19dd1a572d0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4627f3d1_03a3_45a8_956e_4962ed1bf661",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.10.0.0.0.0.0.0",
         "parent_role": "group",
@@ -7005,6 +7135,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -7048,7 +7179,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b6356f73_6bfc_4ce5_ad85_a69a99d85a9e",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/feaa2a44_3941_494c_9e9d_bbe88c020e78",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.10.0.0.0.0.1",
         "parent_role": "group",
@@ -7056,6 +7187,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -7100,7 +7232,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1dd92b08_f853_44f7_be8e_328f482d6ed4",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8ae234c3_c3b9_40d8_8355_3168670b2e07",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.10.0.0.0.1",
         "parent_role": "group",
@@ -7108,6 +7240,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -7152,7 +7285,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/084652e3_e40e_481e_830b_e67df5a4d17b",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/645a4a9c_1f7e_409b_b2e4_bb02fb5f0eae",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.10.0.0.0.1.0",
         "name": "apport",
@@ -7161,6 +7294,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -7214,7 +7348,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/50dfe4b6_2d73_4936_ba2e_6782cd5dcf3c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b09713d0_3427_4b5c_9312_576c47ef12bf",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.11",
         "name": "aspell",
@@ -7223,6 +7357,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -7269,7 +7404,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/321fc4d0_0d75_426d_8c82_74ae969ab41c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5599e779_de2b_4b8a_9341_6271ff4bd81e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.11.0",
         "name": "aspell",
@@ -7278,6 +7413,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -7321,7 +7457,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6bc1bde7_093b_4ed4_852f_372064f49b03",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/937517c1_3e99_414d_9838_b97dc1196432",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.11.0.0",
         "parent_role": "cell",
@@ -7329,6 +7465,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -7372,7 +7509,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/927704ad_0f68_4c47_913a_4781d4f3b280",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/e47c73ab_f268_43bf_a05a_3a4a716f7437",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.11.0.0.0",
         "parent_role": "group",
@@ -7380,6 +7517,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -7424,7 +7562,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/930e8e6a_a9a3_4b47_b7e4_434225d571f4",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f8037093_5685_4512_a96b_d47c73b1c525",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.11.0.0.0.0",
         "parent_role": "group",
@@ -7432,6 +7570,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -7476,7 +7615,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0c24ec88_ccaf_4316_a34f_6431af5b9a77",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1760d6b9_bdc0_4f41_9587_7ef8b07511e3",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.11.0.0.0.0.0",
         "parent_role": "group",
@@ -7484,6 +7623,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -7527,7 +7667,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/53423d48_c5d7_4be1_9626_3114498d7a28",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/eb90e275_8636_4e46_8588_8d37fc6cc6f0",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.11.0.0.0.0.0.0",
         "parent_role": "group",
@@ -7535,6 +7675,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -7578,7 +7719,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/04eda7f5_d86e_45ad_859d_99c283069623",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4e499d18_5c7c_493c_b58d_f200f3678ae2",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.11.0.0.0.0.1",
         "parent_role": "group",
@@ -7586,6 +7727,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -7630,7 +7772,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5a0c421b_6369_41e0_a1d0_db5a8fa1d03a",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6880a72a_6c15_4f9f_9e73_93572dcd803e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.11.0.0.0.1",
         "parent_role": "group",
@@ -7638,6 +7780,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -7682,7 +7825,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/cf127868_fbba_44b7_b8bc_7856989c6091",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/16adf25a_0844_4356_a727_1358756cd599",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.11.0.0.0.1.0",
         "name": "aspell",
@@ -7691,6 +7834,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -7744,7 +7888,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ae545049_3488_478a_914b_502599ac7405",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/77f40fe1_522f_4842_83d9_49373b3d48ae",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.12",
         "name": "autoconf",
@@ -7753,6 +7897,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -7799,7 +7944,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/52fe1ce9_5756_4659_8d96_aa7fefd31c6d",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/50877f57_df37_4005_8ed0_fa75078e5cf8",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.12.0",
         "name": "autoconf",
@@ -7808,6 +7953,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -7851,7 +7997,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1bd63eb1_98d7_49a3_8821_497e2798f5b0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/cc013ab3_d1cf_407c_bbb3_93baa23eb1ea",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.12.0.0",
         "parent_role": "cell",
@@ -7859,6 +8005,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -7902,7 +8049,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/225b97e1_2dbb_4ff9_809f_c33be18044b8",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0b104311_50a6_4fe1_ba46_80e17eebdfd2",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.12.0.0.0",
         "parent_role": "group",
@@ -7910,6 +8057,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -7954,7 +8102,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0b5993e4_77fd_4c83_8e74_63c0374ed673",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/71c91ad6_63e5_4eb8_a2a5_021422788984",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.12.0.0.0.0",
         "parent_role": "group",
@@ -7962,6 +8110,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8006,7 +8155,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7144917b_67ff_48be_bddb_5d1940357c69",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d99db7c0_3988_44de_bba9_18a112cfae7f",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.12.0.0.0.0.0",
         "parent_role": "group",
@@ -8014,6 +8163,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8057,7 +8207,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d0f46f03_569d_4417_9ab8_422d07f334cd",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/251703c3_51ee_47bb_8e19_c7ce4236c7ae",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.12.0.0.0.0.0.0",
         "parent_role": "group",
@@ -8065,6 +8215,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8108,7 +8259,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/e2f37aa1_cb32_4d98_9676_1feaa96b380b",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3619f2bf_df8c_4afc_9cd2_c253c7ea299a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.12.0.0.0.0.1",
         "parent_role": "group",
@@ -8116,6 +8267,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8160,7 +8312,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/93bf6165_c7ce_4f35_ad9c_8ec6872f57a0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/59f9594a_02ed_4a6a_a489_21edab73d48c",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.12.0.0.0.1",
         "parent_role": "group",
@@ -8168,6 +8320,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8212,7 +8365,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/10dd92d0_bcdf_4a92_9776_ddc534ae302a",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b9e077b4_b0f0_4732_bb91_681030467002",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.12.0.0.0.1.0",
         "name": "autoconf",
@@ -8221,6 +8374,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -8274,7 +8428,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3c106b0c_bf64_4a10_9483_0cc86f7ec46e",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c8b60874_3b85_4e92_937a_7b7a59571431",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.13",
         "name": "automake-1.16",
@@ -8283,6 +8437,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -8329,7 +8484,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4d6fba06_f19f_48c4_9e9a_5091c20031d2",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/55b3707d_76d9_4872_a222_a28e7b903fb6",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.13.0",
         "name": "automake-1.16",
@@ -8338,6 +8493,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8381,7 +8537,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c5c6bc89_c1ff_454e_81ca_d3c0b23f56bc",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/69b874bf_fce1_4987_acd4_56a9ef33951c",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.13.0.0",
         "parent_role": "cell",
@@ -8389,6 +8545,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8432,7 +8589,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/27d06da6_9aaa_4112_9b6e_5dc810402b65",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/30b6552a_f8d1_4b69_94ba_83cac82e71e5",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.13.0.0.0",
         "parent_role": "group",
@@ -8440,6 +8597,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8484,7 +8642,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1b8d8d47_0398_4ef4_abeb_a6254279c3b5",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9c520bfa_9366_4f78_be22_ceb75b592223",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.13.0.0.0.0",
         "parent_role": "group",
@@ -8492,6 +8650,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8536,7 +8695,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9d519da6_fbc2_4aa5_b542_745931a09380",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/71287293_a26a_46dc_b12d_53efb0a50758",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.13.0.0.0.0.0",
         "parent_role": "group",
@@ -8544,6 +8703,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8587,7 +8747,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/dbc6fd97_ecfd_40bc_998a_16f0ef627460",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/29eb8047_ff5d_4451_8185_87468a82bbdd",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.13.0.0.0.0.0.0",
         "parent_role": "group",
@@ -8595,6 +8755,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8638,7 +8799,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f7f9c0a4_2a55_4f9d_a019_6d70ae1acedf",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1af0d224_4927_47c5_a7c7_0b48086ba29d",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.13.0.0.0.0.1",
         "parent_role": "group",
@@ -8646,6 +8807,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8690,7 +8852,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f524202d_7264_4bbe_9aaa_68d2861fc89f",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0fff7aa4_9e4b_48b6_bcc0_eb065ce2d65b",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.13.0.0.0.1",
         "parent_role": "group",
@@ -8698,6 +8860,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8742,7 +8905,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/fed545c3_b7ae_45b3_a26b_b5b099b4bd69",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c7e611cf_9409_4ae9_b7ba_d7ff164b7273",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.13.0.0.0.1.0",
         "name": "automake-1.16",
@@ -8751,6 +8914,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -8804,7 +8968,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7d4998a3_3091_4ec5_a8b8_2146fcf2facc",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/61eb9442_1211_4653_b627_1421bc9731d5",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.14",
         "name": "base-files",
@@ -8813,6 +8977,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -8859,7 +9024,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/cfd84ef4_3897_4f44_9735_4eaa3d4e0896",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/733efccd_ae15_4e98_8729_317cf3223edb",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.14.0",
         "name": "base-files",
@@ -8868,6 +9033,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8911,7 +9077,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/07bd89a8_8fbf_4ffd_a02c_fa2065474eb0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4d8d6bb3_6092_4cf7_b67e_b68142511f5f",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.14.0.0",
         "parent_role": "cell",
@@ -8919,6 +9085,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -8962,7 +9129,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1fa3775d_8fb9_47c4_97ef_96e363285c9c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0b0909a6_ac5b_4205_8862_8daabcd1f747",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.14.0.0.0",
         "parent_role": "group",
@@ -8970,6 +9137,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9014,7 +9182,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/01852274_4674_46bd_a3a6_e94188d777be",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/cca8ed03_0c8c_4e7e_a890_51e75d62d8d7",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.14.0.0.0.0",
         "parent_role": "group",
@@ -9022,6 +9190,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9066,7 +9235,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/dd80c88f_01f6_4475_a521_e49630bd51d7",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/fc97fba8_501a_4d63_873e_76f4aa33293d",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.14.0.0.0.0.0",
         "parent_role": "group",
@@ -9074,6 +9243,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9117,7 +9287,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/54e66282_37e6_422e_a2cf_2bd1f30f93c4",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a75dd1ca_34d5_42f6_ac52_695bb16e08c1",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.14.0.0.0.0.0.0",
         "parent_role": "group",
@@ -9125,6 +9295,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9168,7 +9339,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5dcec292_35c4_4bae_84c5_f9e3f003e396",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8822501f_35a0_41f2_a0eb_9e04b28e3ec1",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.14.0.0.0.0.1",
         "parent_role": "group",
@@ -9176,6 +9347,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9220,7 +9392,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/022953f1_5592_4318_a664_50f7cc8c4e73",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/082c0a96_4fd1_44eb_8a8e_8219735fba4a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.14.0.0.0.1",
         "parent_role": "group",
@@ -9228,6 +9400,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9272,7 +9445,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f99673ef_e67b_4b17_9912_45d93d20d822",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/826a27bf_3696_4e57_8e3c_123a0fc46b2c",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.14.0.0.0.1.0",
         "name": "base-files",
@@ -9281,6 +9454,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -9334,7 +9508,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ca19df18_5e55_42c4_8560_8bd67282d1a5",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3af56d7f_bb89_4000_9fd3_5292f2fcd353",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.15",
         "name": "base-passwd",
@@ -9343,6 +9517,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "listitem.scroll-to"
@@ -9389,7 +9564,7 @@
           131
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ec50ac61_2712_41d9_a8c7_f8a3a8ff70a3",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ae674eec_079c_4743_99ac_78898c47663c",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.15.0",
         "name": "base-passwd",
@@ -9398,6 +9573,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9441,7 +9617,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f28b8b7e_f48e_4ea7_b9c9_730f899b9756",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7127425f_e1ca_4e50_9674_269c1e84be36",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.15.0.0",
         "parent_role": "cell",
@@ -9449,6 +9625,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9492,7 +9669,7 @@
           119
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ac777578_8ae8_4d30_94e7_30b296cc8ff5",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6f1e9371_1d4b_48f3_8993_7d204320b052",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.15.0.0.0",
         "parent_role": "group",
@@ -9500,6 +9677,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9544,7 +9722,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/af7e87a0_0551_4248_8d83_5617a5057643",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/213ae62c_a149_401c_a021_585e7c0c38ff",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.15.0.0.0.0",
         "parent_role": "group",
@@ -9552,6 +9730,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9596,7 +9775,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a6f754d1_4dad_4a0e_a6ef_502ee524b6dd",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/85dff27b_6b46_42d4_939c_82f0b26dc282",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.15.0.0.0.0.0",
         "parent_role": "group",
@@ -9604,6 +9783,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9647,7 +9827,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/74a877de_361a_4912_a1e2_3ad133cb643a",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6ab7cdee_1767_402b_a488_015ab80df2e1",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.15.0.0.0.0.0.0",
         "parent_role": "group",
@@ -9655,6 +9835,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9698,7 +9879,7 @@
           96
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b20063d7_31e2_4788_82c4_fd8dadcce646",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/cd7021bc_2bc9_4274_a491_c05305590972",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.15.0.0.0.0.1",
         "parent_role": "group",
@@ -9706,6 +9887,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9750,7 +9932,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f47256c4_dae7_444b_9c64_bd8a6989b4af",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/de15fb14_d49b_4c3b_ba2a_b067bbef1c13",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.15.0.0.0.1",
         "parent_role": "group",
@@ -9758,6 +9940,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9802,7 +9985,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/504f6538_9cc1_4165_9f9f_cb27e98a1ea6",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8e9bace6_deba_490b_b1ba_8f4765979e55",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.15.0.0.0.1.0",
         "name": "base-passwd",
@@ -9811,6 +9994,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -9864,7 +10048,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/22d7bdf1_b040_4d1b_a616_6f89fc24eddd",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b6e49d2b_2b3c_48ac_bb61_1682e1d438cb",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.1",
         "parent_role": "scrollarea",
@@ -9872,6 +10056,7 @@
       },
       "native_role": "SCROLL_BAR",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9917,7 +10102,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ff6d7d84_f4b6_4481_97e2_e7f455562ffa",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2aa09bcf_d4ca_498c_8853_d2b088ddd848",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.1.0",
         "parent_role": "scrollbar",
@@ -9925,6 +10110,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -9967,10 +10153,10 @@
           0,
           0,
           0,
-          32563
+          32606
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/02bbb41d_ac92_465d_910c_5caea60c1eff",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f1d980f6_ecda_4705_b9a3_7a9b89289871",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -9978,6 +10164,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10020,7 +10207,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/cc208b1d_d702_4b93_b50c_97580b3a6b25",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/eb9e1de7_128b_4fd4_91c6_29125d5f5f5e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -10028,6 +10215,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10071,7 +10259,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7cc457f9_a7ad_4719_93a6_66dc85d1b274",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/20ebf8a3_c590_49f8_959f_98d9ad2c437c",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0",
         "parent_role": "group",
@@ -10079,6 +10267,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10122,7 +10311,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/e4852662_b015_4b74_8aa7_acee1c6d9a96",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/04c5d1e8_ab8e_4d53_9446_69d58aaf233f",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0",
         "parent_role": "group",
@@ -10130,6 +10319,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10174,7 +10364,7 @@
           40
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4d15c5d9_32eb_4ca4_a09b_e982ea2c19fd",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/fc14a4f7_cc99_4ce9_99bf_eb8cc40e48f3",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0",
         "parent_role": "group",
@@ -10182,6 +10372,7 @@
       },
       "native_role": "TOOL_BAR",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10225,7 +10416,7 @@
           40
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/55537ff3_9f88_444e_bebd_4f6e4fb5c5ad",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9ddfc7e4_4cd8_4f5f_8816_87a97cc0f6f1",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0",
         "parent_role": "toolbar",
@@ -10233,6 +10424,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10276,7 +10468,7 @@
           40
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/967ed25f_7a83_405c_88ed_3a6913b73d79",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7cc58f40_07d0_44cc_9551_e1d06d7daf0b",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0",
         "parent_role": "group",
@@ -10284,6 +10476,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10327,7 +10520,7 @@
           40
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1dd4f615_e120_4e35_8044_4d117d4bead7",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b19de717_8588_4a22_bd5e_5d3c4421b17e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0",
         "parent_role": "group",
@@ -10335,6 +10528,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10378,7 +10572,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1de64e5b_92f2_4415_9667_8642842b704f",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/59a06d87_4e78_4e7c_8e03_5c37a536aa21",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -10386,6 +10580,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10429,7 +10624,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a228e042_5ea4_429c_9154_c87ba471c1f9",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/83e94078_4857_4bb4_82ae_dc5e74e24a4f",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -10437,6 +10632,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10481,7 +10677,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8f03b794_ee4f_473c_9229_77a351c4ba70",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/cdc71314_39eb_4964_96ac_c3fa5b89df03",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -10489,6 +10685,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10533,7 +10730,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ba15b7a6_ce8a_4eda_965d_dad51d60de3d",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f4ec5ebc_22e9_4cd2_b562_6a449ba03f6d",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -10541,6 +10738,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10584,7 +10782,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ed6e1761_3319_49b4_86f9_55ae74030cfd",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5eedb4af_08f7_4efa_9491_64c98e8c7c48",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -10592,6 +10790,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10634,7 +10833,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b482b531_6f7e_4cef_9d83_c708c4ac9a02",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9c1b0053_3bf7_427c_9803_e5e1bd8cee73",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -10642,6 +10841,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10685,7 +10885,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/13eeef46_5f24_4d9a_940b_5a942113a7b1",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/bfa02890_2709_4d0e_be83_140a9f9f6d49",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -10693,6 +10893,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10739,7 +10940,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/af86dc47_a3fb_49ef_97be_2a46661d7fa8",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5473e7b6_2f34_4395_998c_40bd01dd7869",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0",
         "name": "Back",
@@ -10748,6 +10949,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -10795,7 +10997,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c06c7b8a_9172_48c7_9742_4d10d2e22d6a",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d14c1942_19ca_43d6_994e_62939d3998f5",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1",
         "name": "Forward",
@@ -10804,6 +11006,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -10846,10 +11049,10 @@
           0,
           0,
           0,
-          32563
+          32606
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9bc074e2_5471_4aeb_b7bf_5d1feefb3e0b",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/40689e2a_17dc_4074_89ba_046f763aba96",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -10857,6 +11060,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10899,7 +11103,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f1f1e6b1_5bec_44ae_97a9_ec96266b15f0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/87ce4b16_9a5f_4e80_b07c_7758bd2e4100",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -10907,6 +11111,7 @@
       },
       "native_role": "SEPARATOR",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -10951,7 +11156,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4befbfae_83fc_4628_94a8_bc17bbc518cf",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8878bff4_6596_41d8_af14_b35d3621d7b3",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -10959,6 +11164,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -11002,7 +11208,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/bb836747_402f_495a_928f_a9f2a9d60223",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d00824d5_52c6_4a59_bb28_201e52cc851b",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0",
         "parent_role": "group",
@@ -11010,6 +11216,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -11054,7 +11261,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/eae6a3a2_e1d2_44d7_8420_7b1ad28cb591",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/cca571d7_0e6f_443f_bfb3_206701443beb",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0",
         "parent_role": "group",
@@ -11062,6 +11269,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -11105,7 +11313,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/811293d2_f2c0_495a_8563_bd1068552574",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/217170cd_d7dd_4135_ae04_80c38b5b7a11",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0",
         "parent_role": "group",
@@ -11113,6 +11321,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -11155,7 +11364,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/75d76326_908f_4d05_817a_c551c460c2eb",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d35f6caf_2a96_4bbc_b9c0_c3dc8a645736",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0",
         "parent_role": "group",
@@ -11163,6 +11372,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -11207,7 +11417,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2cdbc5e0_c8ab_4404_858c_d8416f60a5c7",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a8ee4088_f4e1_49fd_bdb7_0084bab76388",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0",
         "parent_role": "group",
@@ -11215,6 +11425,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "pathbar.open-item-new-tab",
@@ -11265,7 +11476,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3653c156_4975_4fbb_a89a_8c64b0b21d19",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f8f1f7f5_9df4_4f59_b387_edc8f725b5e3",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0",
         "parent_role": "group",
@@ -11273,6 +11484,7 @@
       },
       "native_role": "SCROLL_PANE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -11318,7 +11530,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/87c1832a_f535_49fc_be46_642a0554b7b4",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/eead36b4_b63a_4736_9013_fb6fce0ef05a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0",
         "parent_role": "scrollarea",
@@ -11326,6 +11538,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -11369,7 +11582,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/545e4f6c_fab5_4d98_b3cc_7725e538f5b5",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/311c1681_b891_40f8_ab5a_29daa4436a08",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -11377,6 +11590,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -11421,7 +11635,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/10c4e014_34d7_4592_ba03_cb2ba16a9a7c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7f0b0b80_ee9d_41d0_a08d_bc665b2e03de",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -11429,6 +11643,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -11473,7 +11688,7 @@
           28
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/daf9cc6a_a6e6_42bb_88fc_9b1e95a83957",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d5a1462f_3b46_4fbe_9b5a_ca1bd78a08a4",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0",
         "name": "Ubuntu",
@@ -11482,6 +11697,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -11528,7 +11744,7 @@
           28
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/90195e5e_c799_4d3e_980e_586a5734034a",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6a4e7900_b35b_45d8_8474_f4199b10adce",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "button",
@@ -11536,6 +11752,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -11580,7 +11797,7 @@
           28
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c164e2ec_41ae_481a_986b_593c200548a3",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8bc27959_f208_4ac6_8ea4_c64e46f6a963",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -11588,6 +11805,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -11631,7 +11849,7 @@
           28
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/06aba788_b6d2_4c0c_bdd7_f3ade0e2b116",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8fdd9677_0076_495b_8a3b_1be35cbfa84f",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1",
         "name": "Ubuntu",
@@ -11640,6 +11858,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -11693,7 +11912,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ecf3a048_c06e_4c83_9680_ae7e2a98cd87",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/30923d75_0a32_45e9_b87e_4e79f8238bb3",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -11701,6 +11920,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -11745,7 +11965,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d6d82300_718e_47bc_9ee9_b5532133bad9",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/20104e4a_a1c8_4397_a81b_903509f9d627",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0",
         "name": "/",
@@ -11754,6 +11974,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -11807,7 +12028,7 @@
           28
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8b8b0972_ca8c_4cc3_a604_2b8502f29221",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0ba564b2_2112_47ad_8efd_337160f5786a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.1",
         "name": "usr",
@@ -11816,6 +12037,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -11862,7 +12084,7 @@
           28
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c863f899_4a7e_453a_b56e_7129402c177f",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/aa46b173_6019_4ba0_9bea_a06284dc763a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.1.0",
         "parent_role": "button",
@@ -11870,6 +12092,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -11914,7 +12137,7 @@
           28
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/df4a1f1a_63ba_422a_8cb4_0ebe7fef4829",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ea44f829_4842_4390_b3aa_4b9c1164e306",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.1.0.0",
         "name": "usr",
@@ -11923,6 +12146,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -11976,7 +12200,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/725f7591_c564_4ded_8be1_6e5430c2cb3b",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b700b531_382d_4be3_b635_37a3a705a0e3",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.2",
         "parent_role": "group",
@@ -11984,6 +12208,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -12028,7 +12253,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f8b48faf_0a5e_40d2_b97f_1c66a42dbb0d",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b2555832_7d07_461a_9872_45f20fa0812e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.2.0",
         "name": "/",
@@ -12037,6 +12262,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -12090,7 +12316,7 @@
           28
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3d584ccf_d4ee_477c_8157_1d9caca06639",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c98adf92_05fa_45ff_b3d8_f750183ae0e4",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.2.1",
         "name": "share",
@@ -12099,6 +12325,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -12145,7 +12372,7 @@
           28
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7dc116e7_3f61_491c_89fd_6524e533368c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/22421612_7621_4780_844a_12977f27b2d0",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.2.1.0",
         "parent_role": "button",
@@ -12153,6 +12380,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -12197,7 +12425,7 @@
           28
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3cc8a8e0_1873_4b1f_bfb6_1f0761d8882a",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/96b061f1_4852_4511_a908_7dbeb40ddf06",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.2.1.0.0",
         "name": "share",
@@ -12206,6 +12434,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -12261,7 +12490,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2971d3e9_c2cb_43d2_982a_c841e73d7b65",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f2ec3bff_a18b_4aea_afab_e4331f1edc4b",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.1",
         "name": "Current Folder Menu",
@@ -12270,6 +12499,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -12314,7 +12544,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/24d9034c_2a1c_4eeb_8f80_a3a82953fc1d",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b081496e_ea0f_4c46_a6f8_e0990d7116d4",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.1.0",
         "name": "Current Folder Menu",
@@ -12323,6 +12553,7 @@
       },
       "native_role": "TOGGLE_BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -12369,7 +12600,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6b33437a_392a_4d7f_8a98_56e60c04a6a4",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7f8ac779_0e0c_45df_9cfc_9c44b0316f97",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0",
         "parent_role": "button",
@@ -12377,6 +12608,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -12421,7 +12653,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b038a1ee_03c9_4a6b_9ccf_20f8109fb019",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0623e9b6_9dbb_4221_a1a7_fa3963242be2",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0",
         "parent_role": "group",
@@ -12429,6 +12661,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -12472,7 +12705,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/436d02c8_cefe_4a0d_9665_6a3f1c8f8f31",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/fc24284a_3471_4a84_96e1_5bef8502da95",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.0",
         "parent_role": "group",
@@ -12480,6 +12713,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -12520,10 +12754,10 @@
           0,
           0,
           0,
-          32563
+          32606
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f97285c4_c817_4e1c_ab03_f20bfc9e8f12",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7c3e4417_9142_4ce0_b48d_e38bf8fe5e72",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.1",
         "parent_role": "group",
@@ -12531,6 +12765,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -12570,10 +12805,10 @@
           0,
           0,
           0,
-          32563
+          32606
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/668ea5b2_0942_4ba2_83cc_5eb08126a269",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1be55d6f_cf55_4a5b_aa13_d6cd2dc1f219",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.2",
         "parent_role": "group",
@@ -12581,6 +12816,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -12623,7 +12859,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/792817f3_8b75_4393_8233_4d85b0803926",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9d3b70b6_b365_4731_9182_949fe261dc88",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.1",
         "parent_role": "group",
@@ -12631,6 +12867,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -12674,7 +12911,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5f36a85f_21bf_409b_93c9_f9c6b9bf28c5",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/be2213c2_1de2_474c_b4d3_b2cc34d4eb7e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.1.0",
         "parent_role": "group",
@@ -12682,6 +12919,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -12724,7 +12962,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b2a4063b_5a33_4a60_963b_137ea35632a9",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b1011159_f8bf_41ed_a715_9a6e179671ff",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.1.0.0",
         "name": "Search Current Folder",
@@ -12733,6 +12971,7 @@
       },
       "native_role": "TOGGLE_BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -12776,10 +13015,10 @@
           0,
           0,
           0,
-          32563
+          32606
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c2190ad1_0d95_414f_88a7_e59c18e3855a",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/015095de_7e6d_41e3_b8ef_8953c4c40d92",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.1.1",
         "parent_role": "group",
@@ -12787,6 +13026,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -12829,7 +13069,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d26c423b_4095_43d8_955e_4edbcfb439d7",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8ac15f4b_8bd8_4504_923b_4d2e22fe59ab",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2",
         "parent_role": "group",
@@ -12837,6 +13077,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -12880,7 +13121,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f62ea011_77c3_4a9d_8a8c_14fbf1ca7684",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/06001bb5_cd18_4d2f_bc41_48a314a5707a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0",
         "parent_role": "group",
@@ -12888,6 +13129,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -12932,7 +13174,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/968dfc70_5f53_4761_a97e_95ab3db02cd0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3da031ce_2858_48e6_8aef_26a84c1a2759",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.0",
         "parent_role": "group",
@@ -12940,6 +13182,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -12984,7 +13227,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d4146b5c_82ab_4e91_8ee3_de0a6d84115f",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/79c1e847_f870_48f6_b235_4f54a26ae960",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.0.0",
         "parent_role": "group",
@@ -12992,6 +13235,7 @@
       },
       "native_role": "SEPARATOR",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -13036,7 +13280,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b1701ae1_efb2_4de6_9d22_9a20df60a2d6",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4c218616_0730_416b_9bf3_07f82ccaa6db",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.0.1",
         "parent_role": "group",
@@ -13044,6 +13288,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -13087,7 +13332,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/cb56251d_477b_4f6b_aa8a_541436194a35",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ae1b1bfd_5eb7_40bb_9d03_5f32e130df62",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.0.1.0",
         "name": "List View",
@@ -13096,6 +13341,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -13139,7 +13385,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c8118405_2843_4e7e_802c_0934923ff8bb",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5e422402_f782_4dc6_911b_27be75dc1a7a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.0.1.0.0",
         "name": "View Options",
@@ -13148,6 +13394,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -13194,7 +13441,7 @@
           22
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/83a067cc_3272_4539_b193_3c622741c8fe",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3a5a680e_0052_4c81_be38_84c7b47572da",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.0.1.0.1",
         "parent_role": "group",
@@ -13202,6 +13449,7 @@
       },
       "native_role": "SEPARATOR",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -13248,7 +13496,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d331f410_f625_4d97_846c_da1c75d84be5",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b96144c0_1bcb_4f73_8a7a_12c05ba3ba3d",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.0.1.0.2",
         "name": "View Options",
@@ -13257,6 +13505,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -13301,7 +13550,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/95abe75a_5b11_49eb_93eb_5ab96bd780f0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/832379ed_aabb_4f36_9f51_d3dc3abd9310",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.0.1.0.2.0",
         "name": "View Options",
@@ -13310,6 +13559,7 @@
       },
       "native_role": "TOGGLE_BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -13356,7 +13606,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/37ff9830_c70c_4a91_a0ba_7436d0edb7cd",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ace2d36a_3f66_49e1_a824_b054a0586669",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.0.1.0.2.0.0",
         "parent_role": "button",
@@ -13364,6 +13614,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -13407,7 +13658,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5227bd58_6b65_4f3f_8f1f_668f6be08e19",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b15dad88_0188_43fa_bac1_4d358cceeef6",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.1",
         "parent_role": "group",
@@ -13415,6 +13666,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -13458,7 +13710,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/145442af_a2f3_4c8b_a545_136a33c5dc8e",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/688df0c3_6078_4a6f_aa7b_90bc44e0ddcd",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.1.0",
         "name": "Minimize",
@@ -13467,6 +13719,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -13513,7 +13766,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b6d0e564_b588_470b_b40a_11311216d0a0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b958aaca_c0f3_4c32_a90d_a998f1d58f73",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.1.1",
         "name": "Maximize",
@@ -13522,6 +13775,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -13568,7 +13822,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/05ac4b52_cfc4_4e27_ade3_9f93447405f2",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/edbea3a0_d474_4f67_b574_a7f2f5710f7b",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.1.2",
         "name": "Close",
@@ -13577,6 +13831,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -13623,7 +13878,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8bc0e74b_c0f8_408e_a7ca_806ec7691e6f",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/09734b7e_595a_4fa5_b233_bc8aedd689c2",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.1",
         "parent_role": "group",
@@ -13631,6 +13886,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -13674,7 +13930,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b1b0a4f6_22fa_47c0_9f7a_2599cb408ec2",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0fdd1fb3_5e33_4381_80bb_03873c7f1b21",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.1.0.0.1.0",
         "parent_role": "group",
@@ -13682,6 +13938,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -13725,7 +13982,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8d7719e3_1487_445b_9ba0_2c129eaa6858",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7480476c_e885_4d77_87fb_95087c489d03",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.2",
         "parent_role": "group",
@@ -13733,6 +13990,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -13776,7 +14034,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/fe10a8e6_04fa_4a21_a368_3257d5f3384b",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4d14cece_c1b3_42a4_abe0_9785a3f34a01",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.2.0",
         "parent_role": "group",
@@ -13784,6 +14042,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -13827,7 +14086,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b5ca94df_fce6_4f71_b777_9a96c5472e9e",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c92bccef_5362_44e3_9208_04784fca09ea",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.2.0.0",
         "parent_role": "group",
@@ -13835,6 +14094,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -13879,7 +14139,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/e65845cb_c85e_4167_81a9_dbf4a74ef545",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7c15b2cb_7f72_46a7_a0d7_eb5aae1f4814",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.2.0.0.0",
         "parent_role": "group",
@@ -13887,6 +14147,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -13930,7 +14191,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0d7a963f_f774_46e9_a4de_71ec035fecda",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/316ef378_6196_4f58_8a1d_2550b5f6518c",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.2.0.0.0.0",
         "parent_role": "group",
@@ -13938,6 +14199,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -13981,7 +14243,7 @@
           540
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8aa5c18c_b498_4140_bc8a_f51487ab0481",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5e93d5fb_3a76_40aa_bc18_022e1fc5ff91",
       "fields": {
         "index_path": "0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -13989,6 +14251,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14032,7 +14295,7 @@
           540
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0073efce_1b95_476a_9455_5c66c6ee00ad",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/34d7a05a_8bd1_4774_903a_117f7873d495",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0",
         "parent_role": "group",
@@ -14040,6 +14303,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14083,7 +14347,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/72036d84_bdab_4f47_9ecf_d16e61d7d10d",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9c551bd9_71a6_47ea_8d94_74b68e9520ec",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0",
         "name": "Sidebar",
@@ -14092,6 +14356,7 @@
       },
       "native_role": "LIST",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "row.properties",
@@ -14148,7 +14413,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/fe093e6f_485e_4aa1_b67f_fb6a676d5ab0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b9ec4faa_ff4e_4e99_9b46_b25bd0346305",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0",
         "parent_role": "list",
@@ -14156,6 +14421,7 @@
       },
       "native_role": "SCROLL_PANE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14200,7 +14466,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a023c182_7f3b_4d35_82e1_f005d200fcc4",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/96407e08_e732_470d_a826_dfa2954592e3",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0",
         "parent_role": "scrollarea",
@@ -14208,6 +14474,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14251,7 +14518,7 @@
           494
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/abeb8733_be55_448a_b0dd_aaf8ac14c50f",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/fec349ba_814c_480b_8792_5e80e4e6c4ca",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0",
         "parent_role": "group",
@@ -14259,6 +14526,7 @@
       },
       "native_role": "LIST",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14304,7 +14572,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a7eb728a_3fea_42d8_b7eb_03fafefd35cc",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0129c6fe_46c0_44b9_9436_aebf63eda1d8",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.0",
         "name": "Recent Files",
@@ -14313,6 +14581,7 @@
       },
       "native_role": "LIST_ITEM",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14358,7 +14627,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/d8980a08_bce1_4ae4_8b60_d12b4d04a380",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4ce5699c_ea48_46bb_aa26_4852c3ad8c06",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.0.0",
         "parent_role": "option",
@@ -14366,6 +14635,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14409,7 +14679,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/bcd645b7_6bdd_42ed_8f24_492e5063a32d",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c9d1703f_015f_4ce2_8ada_f351bf33dd1d",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -14417,6 +14687,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14461,7 +14732,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/cce15c28_0cf8_4346_8fb9_fcbcf7595fd7",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b43ebc07_fa5e_45b9_a6ce_ebc37566cb49",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -14469,6 +14740,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14512,7 +14784,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7219c5c0_d69d_4fca_a60d_29d6fae80a3e",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0fa611f5_cdf3_49f1_a5c2_c50aa4f0d69e",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1",
         "name": "Recent",
@@ -14521,6 +14793,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -14574,7 +14847,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1fc1afd4_2081_4911_a8a8_0d3a27294a46",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6d3d7ad5_d7b0_489b_ba24_c7a891d74bcb",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.1",
         "name": "Starred Files",
@@ -14583,6 +14856,7 @@
       },
       "native_role": "LIST_ITEM",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14628,7 +14902,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c66e9964_9599_432c_92f1_03107dd354d0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c3ee4118_da09_421a_977d_e59c338ed32e",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.1.0",
         "parent_role": "option",
@@ -14636,6 +14910,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14679,7 +14954,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3928d9bc_5e50_4b9a_b6df_e9a9b22f2969",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9eea9416_a5e4_4b38_a2dd_ac51a93404f8",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.1.0.0",
         "parent_role": "group",
@@ -14687,6 +14962,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14731,7 +15007,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2ae6f576_8338_46ed_8e7f_6be93e28abd2",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6c47c0c1_790b_4f8b_9dc9_c6cf51692a6d",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0",
         "parent_role": "group",
@@ -14739,6 +15015,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14782,7 +15059,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/57e58f5b_0cef_4a9e_a352_883ae0018092",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/79c56c77_68e1_4786_9ae3_a4fe5a320330",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.1",
         "name": "Starred",
@@ -14791,6 +15068,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -14844,7 +15122,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/78736a43_5431_412a_987f_fd75f51d4a25",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1efaff3a_3f3a_4ed5_b10e_6fb8ebc13f3b",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.2",
         "name": "Open Personal Folder",
@@ -14853,6 +15131,7 @@
       },
       "native_role": "LIST_ITEM",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14898,7 +15177,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8e191427_522e_4faf_9fac_a2a802814984",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8e004a60_90de_4aab_9a20_bf8521d7d565",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.2.0",
         "parent_role": "option",
@@ -14906,6 +15185,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -14949,7 +15229,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4fb5e985_7660_4880_92c3_0aac204475d7",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/698b7c78_24e5_4182_8591_2ce7a3cc8ace",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.2.0.0",
         "parent_role": "group",
@@ -14957,6 +15237,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15001,7 +15282,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c123b5e4_9f2e_4fdf_9374_bf863126406c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/165f7f23_ca92_4243_bbf2_b33335a760fc",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.2.0.0.0",
         "parent_role": "group",
@@ -15009,6 +15290,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15052,7 +15334,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4dad639a_78e4_45b3_b448_7747d54c8884",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/93024f09_18ab_4c2d_bef3_d98d1388b91a",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.2.0.0.1",
         "name": "Home",
@@ -15061,6 +15343,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -15114,7 +15397,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/bb1c334b_7327_4c48_93bf_dd2aaff49389",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/dfc8da6a_8947_48fe_b6d9_1a34a595e8c1",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.3",
         "name": "Open the contents of your desktop in a folder",
@@ -15123,6 +15406,7 @@
       },
       "native_role": "LIST_ITEM",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15168,7 +15452,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2bb469f5_4852_41b4_a13a_ab7e477b8fe2",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/51d69434_2486_41c7_aa40_39c9eb187923",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.3.0",
         "parent_role": "option",
@@ -15176,6 +15460,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15219,7 +15504,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ec00c175_4c2b_4dea_a96c_c9c0b656c7a2",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/28d04d5e_275a_4c09_86d7_e0a360b23262",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.3.0.0",
         "parent_role": "group",
@@ -15227,6 +15512,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15271,7 +15557,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/2823ce16_31e0_492e_9857_d91992432d56",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b1b42d18_03b1_4787_8a13_1c85d7b8f440",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.3.0.0.0",
         "parent_role": "group",
@@ -15279,6 +15565,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15322,7 +15609,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/83280d22_7469_4b58_8e33_86508fbd82f6",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/72a4d3c8_a03f_4473_b13f_301cc2b77ab1",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.3.0.0.1",
         "name": "Desktop",
@@ -15331,6 +15618,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -15384,7 +15672,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7e8c8a78_8d6a_48d9_a0bf_6504fb9d111c",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0cbbe6ef_6bec_4f8b_a23e_51a54894e785",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.4",
         "name": "Open Trash",
@@ -15393,6 +15681,7 @@
       },
       "native_role": "LIST_ITEM",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15438,7 +15727,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7c2ac4a7_1fc5_4071_8441_a2458e52850a",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f2e80938_8d7b_4dcf_96d4_2ffc4c2eac9e",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.4.0",
         "parent_role": "option",
@@ -15446,6 +15735,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15489,7 +15779,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/854b06c1_47d4_47bc_aca8_5bcb2d27a943",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9d0e0caa_5b26_4e52_af3a_4f1b6c4d4242",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.4.0.0",
         "parent_role": "group",
@@ -15497,6 +15787,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15541,7 +15832,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5ce75acf_f808_4056_b1cb_a7797573ae21",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f8c77b30_44bf_436f_9c49_6a69625ccd78",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.4.0.0.0",
         "parent_role": "group",
@@ -15549,6 +15840,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15592,7 +15884,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3e460ba2_6ea8_4629_ba6c_68d1f69f61a2",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/43c7816b_02c0_4577_96be_cb264dedc386",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.4.0.0.1",
         "name": "Trash",
@@ -15601,6 +15893,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -15654,7 +15947,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/289f42fb_3fb7_4b8d_9db1_7f7146649830",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/34b3aef8_7f1f_4fb4_842f_76b4a7daf571",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.5",
         "name": "Show Other Locations",
@@ -15663,6 +15956,7 @@
       },
       "native_role": "LIST_ITEM",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15708,7 +16002,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/3355e22d_8e5d_4813_9f07_a1567be9cfce",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/50ce0b2a_790c_4f5b_ad0e_5cb320e9b600",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.5.0",
         "parent_role": "option",
@@ -15716,6 +16010,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15759,7 +16054,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9fa3cdee_0b74_4510_a675_b57b375c2f79",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a2fdae27_651c_4584_8a2f_e8139d1e7599",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.5.0.0",
         "parent_role": "group",
@@ -15767,6 +16062,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15811,7 +16107,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/652d4bca_b905_42b6_98f1_34b670d963c1",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9ad61c29_24c9_4b49_ba7f_0369c0634fae",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.5.0.0.0",
         "parent_role": "group",
@@ -15819,6 +16115,7 @@
       },
       "native_role": "IMAGE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15862,7 +16159,7 @@
           36
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/a2eff92a_1852_430d_ad69_668c6c67bb48",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ac113640_41da_49b4_a045_56ac3fd40e02",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.5.0.0.1",
         "name": "Other Locations",
@@ -15871,6 +16168,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -15924,7 +16222,7 @@
           1
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/73374de7_97df_4265_b1d4_d922e15e7f0d",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ceedf41c_3345_48bd_b862_7f02bc32819e",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.0.0.0.0.6",
         "parent_role": "listbox",
@@ -15932,6 +16230,7 @@
       },
       "native_role": "SEPARATOR",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -15976,7 +16275,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/83196b7a_b8fc_4c0d_b437_88ebd93adc60",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/4bb9c047_58bd_49d8_a091_35d0235ded8a",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1",
         "parent_role": "group",
@@ -15984,6 +16283,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16027,7 +16327,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/60d18ce2_883f_4e2d_b761_1e5d0bc5eec0",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5dd645dc_db31_4efc_a04e_08d262b271cb",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0",
         "parent_role": "group",
@@ -16035,6 +16335,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16078,7 +16379,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/9d6b852b_f1f0_4ee3_83a4_b4ffb4ac1215",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/46bf1924_ae7d_45b6_b832_cc4b02a48bca",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0",
         "parent_role": "group",
@@ -16086,6 +16387,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16130,7 +16432,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/22fb7f32_a74c_4726_b1f0_0ca3543ea508",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/41eb0b89_3b4c_4387_8c55_2805ceeb0e9b",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0",
         "parent_role": "group",
@@ -16138,6 +16440,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16181,7 +16484,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f1a0f03c_a3d7_4d75_836d_e6eeb8a0b890",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c65cf45b_98a2_40bc_af1f_2788e7e24425",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0.0",
         "parent_role": "group",
@@ -16189,6 +16492,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16232,7 +16536,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/7120d66d_c019_4718_a905_7316ea17b77d",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b7b24805_ebbd_4845_a2ef_9007e3c2f2d5",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0.0.0",
         "parent_role": "group",
@@ -16240,6 +16544,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16283,7 +16588,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6bd66ef3_7623_4e6c_a14b_518a631bb097",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/aeff69a5_4335_4a41_b0b1_1980a6c4bacd",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0.0.0.0",
         "parent_role": "group",
@@ -16291,6 +16596,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16334,7 +16640,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/38027feb_2e46_461d_abbf_655f849f5c68",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/1b77683c_dba2_42b6_868b_4a719b16f3ba",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -16342,6 +16648,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16386,7 +16693,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/8ff98c87_0f1c_47f3_b12a_d129551d6fd2",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6613a296_d9db_4aca_a873_e04390fb714f",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0",
         "name": "Search Everywhere",
@@ -16395,6 +16702,7 @@
       },
       "native_role": "TOGGLE_BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -16441,7 +16749,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/fde359c6_fd4c_44a0_99d6_e94d343595bb",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/32d3f40d_f128_485e_9845_f40989f70c8e",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0.0.0.1",
         "parent_role": "group",
@@ -16449,6 +16757,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16492,7 +16801,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/bedbcc43_46fb_4099_b61f_9034d7acd330",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/25e725c5_9293_45a1_bb09_29baadd40a28",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.0",
         "parent_role": "group",
@@ -16500,6 +16809,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16543,7 +16853,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/6e755d95_597f_445a_a9ea_9192175a42ce",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/f359d93f_5c56_4742_9cf7_4e0a550b67fa",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.0.0",
         "parent_role": "group",
@@ -16551,6 +16861,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16595,7 +16906,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5387fc29_d137_45c4_a6c1_53a3b26f9e29",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0f21130b_feac_4530_a228_7688b3b05291",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.0.0.0",
         "name": "Files",
@@ -16604,6 +16915,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "clipboard.copy",
@@ -16657,7 +16969,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/0f68511c_f94b_4c7e_98ae_b6f4f074e016",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/dfaaa86f_cf31_482d_a96d_5e08e75cc2e2",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0.0.0.2",
         "parent_role": "group",
@@ -16665,6 +16977,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16708,7 +17021,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/bae8669c_af3d_44e7_a866_97854b56cfd2",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/93ae0558_2861_4908_b8cd_aea476a5ad9b",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0.0.0.2.0",
         "parent_role": "group",
@@ -16716,6 +17029,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16762,7 +17076,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/ad9e6b41_771d_43e5_ac84_c4d3d62a6b16",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/90d657ae_689e_4d26_8c67_8020dd98e0c3",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0.0.0.2.0.0",
         "name": "Main Menu",
@@ -16771,6 +17085,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16815,7 +17130,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/c2d0797c_227e_4d94_a2cd_b187ca075828",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/94f957b8_74e6_40e3_822c_ca0d73068258",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0.0.0.2.0.0.0",
         "name": "Main Menu",
@@ -16824,6 +17139,7 @@
       },
       "native_role": "TOGGLE_BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -16870,7 +17186,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/71fea103_7ca9_4ab7_b39f_a745f5626698",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/5ddee271_0a56_4668_9dad_58f4432e8bd9",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.1.0.0.0.0.0.2.0.0.0.0",
         "parent_role": "button",
@@ -16878,6 +17194,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -16922,7 +17239,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/Nautilus/a11y/15e5c448_043b_4dea_ac40_31b77f855320",
+      "native_id": ":1.3|/org/gnome/Nautilus/a11y/b12dadd3_201a_4436_a8ad_cc1404153bda",
       "fields": {
         "index_path": "0.0.0.0.0.0.1.0.2",
         "parent_role": "group",
@@ -16930,6 +17247,7 @@
       },
       "native_role": "PANEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [

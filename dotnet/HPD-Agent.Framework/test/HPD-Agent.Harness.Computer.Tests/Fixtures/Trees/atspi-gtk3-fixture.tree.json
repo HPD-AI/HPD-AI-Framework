@@ -5,8 +5,8 @@
   "platform": "Atspi",
   "title": "HPD A11y Fixture",
   "source": "linux census, Xvfb \u002B openbox",
-  "walk_ms": 87,
-  "window": "atspi|25977|46301|:1.2|/org/a11y/atspi/accessible/1",
+  "walk_ms": 141,
+  "window": "atspi|3315|351102|:1.2|/org/a11y/atspi/accessible/1",
   "complete": true,
   "incomplete_reason": null,
   "node_count": 46,
@@ -43,6 +43,7 @@
       },
       "native_role": "FRAME",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -97,6 +98,7 @@
       },
       "native_role": "FILLER",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -150,6 +152,7 @@
       },
       "native_role": "MENU_BAR",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -204,6 +207,7 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -264,6 +268,7 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -323,6 +328,7 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -382,6 +388,7 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -442,6 +449,7 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -498,6 +506,7 @@
       },
       "native_role": "CHECK_MENU_ITEM",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -555,6 +564,7 @@
       },
       "native_role": "FILLER",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -611,6 +621,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -672,6 +683,7 @@
       },
       "native_role": "TOGGLE_BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -733,6 +745,7 @@
       },
       "native_role": "CHECK_BOX",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -792,6 +805,7 @@
       },
       "native_role": "RADIO_BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -852,6 +866,7 @@
       },
       "native_role": "RADIO_BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -913,6 +928,7 @@
       },
       "native_role": "TOGGLE_BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "toggle"
@@ -970,6 +986,7 @@
       },
       "native_role": "FILLER",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1024,6 +1041,7 @@
       },
       "native_role": "TEXT",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "activate"
@@ -1087,6 +1105,7 @@
       },
       "native_role": "PASSWORD_TEXT",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "activate"
@@ -1148,6 +1167,7 @@
       },
       "native_role": "COMBO_BOX",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "press"
@@ -1206,6 +1226,7 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1260,6 +1281,7 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -1319,6 +1341,7 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -1378,6 +1401,7 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -1435,6 +1459,7 @@
       },
       "native_role": "SPIN_BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "activate"
@@ -1498,6 +1523,7 @@
       },
       "native_role": "SLIDER",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1554,6 +1580,7 @@
       },
       "native_role": "PROGRESS_BAR",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1609,6 +1636,7 @@
       },
       "native_role": "BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -1671,6 +1699,7 @@
       },
       "native_role": "TOGGLE_BUTTON",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "activate"
@@ -1731,6 +1760,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1786,6 +1816,7 @@
       },
       "native_role": "TABLE",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -1843,6 +1874,7 @@
       },
       "native_role": "TABLE_COLUMN_HEADER",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -1900,6 +1932,7 @@
       },
       "native_role": "TABLE_COLUMN_HEADER",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "click"
@@ -1957,6 +1990,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "expand or contract",
@@ -2021,6 +2055,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "expand or contract",
@@ -2085,6 +2120,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "expand or contract",
@@ -2149,6 +2185,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "expand or contract",
@@ -2213,6 +2250,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "expand or contract",
@@ -2277,6 +2315,7 @@
       },
       "native_role": "TABLE_CELL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [
           "expand or contract",
@@ -2341,6 +2380,7 @@
       },
       "native_role": "PAGE_TAB_LIST",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2398,6 +2438,7 @@
       },
       "native_role": "PAGE_TAB",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2454,6 +2495,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2510,6 +2552,7 @@
       },
       "native_role": "PAGE_TAB",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2567,6 +2610,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2622,6 +2666,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
@@ -2678,6 +2723,7 @@
       },
       "native_role": "LABEL",
       "native_subrole": null,
+      "unwalked": null,
       "detail": {
         "actions": [],
         "interfaces": [
