@@ -61,7 +61,7 @@ internal sealed class Win32Clipboard : IDisposable
             PInvoke.GetWindowThreadProcessId(w, &pid);
             if (titles.Count < 12) titles.Add($"\"{new string(title, 0, n)}\" pid {pid}{(PInvoke.IsWindowVisible(w) ? " visible" : "")}");
         }
-        return $"{station}\\{desktop}: {count} top-level windows: {string.Join(", ", titles)}; helper pid {global::System.Environment.ProcessId}";
+        return $"{station}\\{desktop}: {count} top-level windows: {string.Join(", ", titles)}; helper pid {System.Environment.ProcessId}";
     }
 
     private static unsafe string? Name(HANDLE h)
