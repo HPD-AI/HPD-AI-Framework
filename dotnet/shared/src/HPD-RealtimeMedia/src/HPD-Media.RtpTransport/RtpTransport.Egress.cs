@@ -597,6 +597,14 @@ public sealed partial class RtpTransport
 
         protector = keys.Factory.Create(purpose, PacketDirection.Outbound, ssrc);
         contexts[ssrc] = protector;
+        if (purpose == PacketProtectionPurpose.Rtp)
+        {
+            // A context holds about 130 KiB of scratch space. The SSRC's RTCP context is made with its RTP context, when the SSRC first sends, because
+            // its first report is due at a random time within minutes (RFC 3550 section 6.3.1) and would otherwise be made then, on this loop, in the
+            // middle of the media. A full table is no failure here: the report makes its own room, or is dropped, as before.
+            TryGetOutbound(outboundRtcp, PacketProtectionPurpose.Rtcp, ssrc, keys, out _);
+        }
+
         return true;
     }
 
