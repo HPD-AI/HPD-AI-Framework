@@ -2,6 +2,7 @@
 
 using HPD.Media.Congestion;
 using HPD.Media.Tests.Shared;
+using HPD.Media.Transport;
 using Xunit.Abstractions;
 
 namespace HPD.Media.RtpTransport.Tests;
@@ -100,6 +101,67 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
         RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
         transport.Apply(FeedbackKit.Parameters(sender, receiver, [RtpRtcpFeedback.TransportCc], FeedbackKit.Extensions()));
         return (transport, sender, time, path);
+    }
+
+    private sealed class RecordingFactory(IPacketProtectorFactory inner) : IPacketProtectorFactory
+    {
+        private readonly List<(PacketProtectionPurpose Purpose, uint Ssrc)> outbound = [];
+
+        public (PacketProtectionPurpose Purpose, uint Ssrc)[] Outbound
+        {
+            get
+            {
+                lock (outbound)
+                {
+                    return [.. outbound];
+                }
+            }
+        }
+
+        public IPacketProtector Create(PacketProtectionPurpose purpose, PacketDirection direction, uint ssrc)
+        {
+            if (direction == PacketDirection.Outbound)
+            {
+                lock (outbound)
+                {
+                    outbound.Add((purpose, ssrc));
+                }
+            }
+
+            return inner.Create(purpose, direction, ssrc);
+        }
+    }
+
+    /// <summary>
+    /// A context holds about 130 KiB of scratch space, and the first RTCP report is due at a random time within minutes (RFC 3550 section 6.3.1), so a gate
+    /// that ran long enough sometimes met the context's creation inside its window. The egress loop makes the SSRC's RTCP context with its RTP context.
+    /// </summary>
+    [Fact]
+    public async Task FirstPacketOfASsrc_AlsoMakesItsRtcpContext_BeforeAnyReportIsDue()
+    {
+        (RtpKeying left, _) = Keys.Pair();
+        var factory = new RecordingFactory(left.Factory);
+        var path = new CountingPath();
+        var time = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
+        {
+            Path = path,
+            ReadPath = false,
+            Keying = RtpKeying.Srtp(factory),
+            TimeProvider = time,
+            CanonicalName = "alloc",
+            Rtcp = new RtpRtcpOptions { Interval = TimeSpan.FromMinutes(5) }
+        });
+        RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Wire.LocalSsrc });
+        RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
+        transport.Apply(FeedbackKit.Parameters(sender, receiver, [RtpRtcpFeedback.TransportCc], FeedbackKit.Extensions()));
+
+        await sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[160], Timestamp = 960 });
+        SpinUntilPath(path, 1);
+
+        (PacketProtectionPurpose Purpose, uint Ssrc)[] made = factory.Outbound;
+        Assert.Contains((PacketProtectionPurpose.Rtp, Wire.LocalSsrc), made);
+        Assert.Contains((PacketProtectionPurpose.Rtcp, Wire.LocalSsrc), made);
     }
 
     [ReleaseOnlyFact]
