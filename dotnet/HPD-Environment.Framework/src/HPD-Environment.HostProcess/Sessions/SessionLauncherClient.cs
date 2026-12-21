@@ -37,6 +37,18 @@ internal sealed class SessionLauncherConnection : IAsyncDisposable
         return await StartAsync(socket, new NetworkStream(socket, ownsSocket: false), start, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Windows: connects to the agent account's launcher pipe (<see cref="WindowsSessionPipe"/>), checked to be the
+    /// account's and served from <paramref name="sessionId"/>, and starts the process.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static async Task<SessionLauncherConnection> StartOnPipeAsync(string account, System.Security.Principal.SecurityIdentifier agent,
+        int? sessionId, SessionStart start, CancellationToken ct)
+    {
+        var pipe = await WindowsSessionPipe.ConnectAsync(account, agent, sessionId, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+        return await StartAsync(null, pipe, start, ct).ConfigureAwait(false);
+    }
+
     /// <summary>Starts the process over an already connected stream (tests).</summary>
     internal static async Task<SessionLauncherConnection> StartAsync(Socket? socket, Stream stream, SessionStart start, CancellationToken ct)
     {

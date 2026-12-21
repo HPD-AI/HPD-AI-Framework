@@ -10,9 +10,9 @@ namespace HPD.Agent.ToolHarness.Computer.Sandbox;
 /// (<see cref="HPD.Agent.ToolHarness.Computer.ComputerBindingOptions.HelperPath"/> null). The helper must be reachable from inside the sandbox:
 /// <list type="bullet">
 /// <item>A container desktop: the desktop image carries it (<see cref="SandboxDesktop.HelperPath"/>).</item>
-/// <item>A macOS agent account (<see cref="ProcessInteractivePolicy.SessionAccount"/>): the copy
-/// <c>hpd-session-launcher setup --grant</c> installed (<see cref="MacInstalledPath"/>); the account cannot read
-/// anyone's home, and its permission grants name that path.</item>
+/// <item>An agent account (<see cref="ProcessInteractivePolicy.SessionAccount"/>): the copy
+/// <c>hpd-session-launcher setup --grant</c> installed (<see cref="SessionInstalledPath"/>); the account cannot read
+/// anyone's home (on macOS its permission grants also name that path).</item>
 /// <item>A host desktop: <c>HPD_COMPUTER_HELPER</c>, then next to the app, then the package's copy for this
 /// platform (<c>runtimes/&lt;rid&gt;/native</c>), then the <c>PATH</c>.</item>
 /// </list>
@@ -25,6 +25,12 @@ public static class HelperLocator
 
     /// <summary>Where <c>hpd-session-launcher setup --grant</c> installs the helper on macOS.</summary>
     public const string MacInstalledPath = "/usr/local/libexec/hpd/hpd-computer-helper";
+
+    /// <summary>Where <c>hpd-session-launcher setup --grant</c> installs the helper on Windows Server.</summary>
+    public const string WindowsInstalledPath = @"C:\Program Files\HPD\hpd-computer-helper.exe";
+
+    /// <summary>Where setup installs the helper for an agent account on this OS.</summary>
+    public static string SessionInstalledPath => OperatingSystem.IsWindows() ? WindowsInstalledPath : MacInstalledPath;
 
     /// <summary>The helper's file name on this OS.</summary>
     public static string FileName => OperatingSystem.IsWindows() ? "hpd-computer-helper.exe" : "hpd-computer-helper";
@@ -43,10 +49,10 @@ public static class HelperLocator
         }
 
         if (session.Execution.Isolation.Interactive.SessionAccount is { } account)
-            return File.Exists(MacInstalledPath)
-                ? MacInstalledPath
+            return File.Exists(SessionInstalledPath)
+                ? SessionInstalledPath
                 : throw new InvalidOperationException(
-                    $"The helper is not installed for the agent account {account} ({MacInstalledPath}): run hpd-session-launcher setup --account {account} --grant <path to hpd-computer-helper>.");
+                    $"The helper is not installed for the agent account {account} ({SessionInstalledPath}): run hpd-session-launcher setup --account {account} --grant <path to hpd-computer-helper>.");
 
         var tried = new List<string>();
         foreach (var candidate in HostCandidates())

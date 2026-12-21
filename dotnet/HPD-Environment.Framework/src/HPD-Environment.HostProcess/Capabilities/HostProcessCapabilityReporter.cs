@@ -231,10 +231,15 @@ internal sealed class HostProcessCapabilityReporter
         AddSandboxFact(
             facts,
             StandardSandboxEnvironmentCapabilities.SessionAccount,
-            OperatingSystem.IsMacOS() ? CapabilityState.Supported : CapabilityState.Unsupported,
+            OperatingSystem.IsMacOS() || (OperatingSystem.IsWindows() && HPD.Environment.HostProcess.Sessions.WindowsSessionAccounts.IsServer())
+                ? CapabilityState.Supported : CapabilityState.Unsupported,
             OperatingSystem.IsMacOS()
                 ? "Processes start through the account's session launcher, in its GUI session behind the console, as that account."
-                : "Only macOS runs a second account's GUI session behind the console's (Linux and Windows units get a desktop of their own instead).");
+                : OperatingSystem.IsWindows() && HPD.Environment.HostProcess.Sessions.WindowsSessionAccounts.IsServer()
+                    ? "Processes start through the account's session launcher, in its Remote Desktop session (connected over loopback for the unit), as that account; not yet confined there."
+                    : OperatingSystem.IsWindows()
+                        ? "A client edition of Windows runs one interactive session at a time; agent sessions need Windows Server."
+                        : "Linux units get a desktop of their own instead of another account's session.");
         AddSandboxFact(
             facts,
             StandardSandboxEnvironmentCapabilities.Services,

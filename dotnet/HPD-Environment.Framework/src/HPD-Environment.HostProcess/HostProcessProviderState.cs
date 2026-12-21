@@ -42,6 +42,41 @@ internal sealed class HostProcessProviderState
             return (name, HPD.Environment.HostProcess.Platforms.Windows.WindowsLaunchSecurity.CreateSharedDesktop(name));
         }).Name;
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task<HPD.Environment.HostProcess.Sessions.WindowsAgentSession>>> _sessions =
+        new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The unit's connection to the agent account's session (Windows, <see cref="ProcessInteractivePolicy.SessionAccount"/>),
+    /// connected on first use and held for the unit: its processes run there, and the session ends with the unit.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public async Task<HPD.Environment.HostProcess.Sessions.WindowsAgentSession> UnitSessionAsync(string unitId, string account, CancellationToken cancellationToken)
+    {
+        var session = _sessions.GetOrAdd(unitId, _ => new(() => HPD.Environment.HostProcess.Sessions.WindowsAgentSession.ConnectAsync(
+            account, HPD.Environment.HostProcess.Sessions.WindowsSessionAccounts.SessionTimeout, null, CancellationToken.None)));
+        try
+        {
+            var connected = await session.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(connected.Account, account, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"The unit's session is {connected.Account}'s, not {account}'s.");
+            return connected;
+        }
+        catch (Exception) when (session.Value.IsFaulted)
+        {
+            _sessions.TryRemove(new(unitId, session)); // a failed connection is tried again by the next process
+            throw;
+        }
+    }
+
+    public async ValueTask ReleaseUnitSessionAsync(string unitId)
+    {
+        if (OperatingSystem.IsWindows() && _sessions.TryRemove(unitId, out var session) && session.IsValueCreated)
+        {
+            try { await (await session.Value.ConfigureAwait(false)).DisposeAsync().ConfigureAwait(false); }
+            catch (Exception e) when (e is IOException or TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        }
+    }
+
     public void ReleaseUnitDesktop(string unitId)
     {
         if (_desktops.TryRemove(unitId, out var desktop))

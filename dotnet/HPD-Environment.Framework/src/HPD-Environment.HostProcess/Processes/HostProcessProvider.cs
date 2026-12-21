@@ -81,6 +81,18 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             }
             return session;
         }
+        // Windows: the agent account's own session, connected for the unit (WindowsAgentSession); its launcher starts the process.
+        if (spec.Isolation.Interactive.SessionAccount is { } windowsAccount && OperatingSystem.IsWindows())
+        {
+            if (HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is not { Succeeded: true } sessionUnit)
+                throw new InvalidOperationException("A process in an agent account's session needs a ready execution unit, which holds the session.");
+            if (appContainerPlan is not null)
+                throw new NotSupportedException("Host Process does not yet confine processes in a Windows agent session (AppContainer there is the next step).");
+            var agent = await _state.UnitSessionAsync(sessionUnit.Entry!.Resource.Id.Value, windowsAccount, cancellationToken).ConfigureAwait(false);
+            var session = new HostProcessSessionInvocationHandle(prepared, output, agent.StartAsync);
+            await session.StartAsync(cancellationToken).ConfigureAwait(false);
+            return session;
+        }
         var handle = new HostProcessInvocationHandle(prepared, output);
         // The unit's processes share one desktop that is never shown (ProcessInteractivePolicy.PrivateDesktop).
         if (spec.Isolation.Interactive.PrivateDesktop && OperatingSystem.IsWindows() &&
@@ -489,7 +501,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
     }
 
-    private static string QuoteWindowsArgument(string argument)
+    internal static string QuoteWindowsArgument(string argument)
     {
         if (argument.Length > 0 && !argument.Any(c => char.IsWhiteSpace(c) || c == '"'))
             return argument;

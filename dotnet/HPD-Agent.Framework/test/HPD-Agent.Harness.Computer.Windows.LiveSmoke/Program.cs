@@ -9,24 +9,33 @@ using HPD.Agent.ToolHarness.Computer.Windows;
 //   hpd-computer-windows-smoke --fixture <hpd-uia-fixture.exe> [--record dump.json]
 //   hpd-computer-windows-smoke --host-desktop <hpd-computer-helper.exe> --fixture <hpd-uia-fixture.exe>
 //                              (a Windows desktop unit: the fixture sandboxed on a desktop that is never shown)
+//   hpd-computer-windows-smoke --session-account <account> --host-desktop <installed helper> --fixture <staged fixture>
+//                              (a Windows agent session: the account's own Remote Desktop session, Windows Server)
 if (!OperatingSystem.IsWindowsVersionAtLeast(10)) { Console.Error.WriteLine("Windows 10 or later is required."); return 2; }
 return await Main.RunAsync(args);
 
 [SupportedOSPlatform("windows10.0")]
 internal static class Main
 {
+    private static int Fail(string message) { Console.Error.WriteLine(message); return 2; }
+
     public static async Task<int> RunAsync(string[] args)
     {
-        string? fixture = null, record = null, hostDesktop = null;
+        string? fixture = null, record = null, hostDesktop = null, sessionAccount = null;
         for (var i = 0; i < args.Length; i++)
             switch (args[i])
             {
                 case "--fixture": fixture = args[++i]; break;
                 case "--record": record = args[++i]; break;
                 case "--host-desktop": hostDesktop = args[++i]; break;
+                case "--session-account": sessionAccount = args[++i]; break;
                 default: Console.Error.WriteLine($"unknown argument {args[i]}"); return 2;
             }
         if (fixture is null) { Console.Error.WriteLine("--fixture is required"); return 2; }
+        if (sessionAccount is not null)
+            return hostDesktop is null
+                ? Fail("--session-account needs --host-desktop <the installed helper>")
+                : await SessionDesktop.RunAsync(sessionAccount, hostDesktop, fixture, record);
         if (hostDesktop is not null) return await HostDesktop.RunAsync(hostDesktop, fixture, record);
 
         using var app = Process.Start(new ProcessStartInfo(fixture) { UseShellExecute = false })!;

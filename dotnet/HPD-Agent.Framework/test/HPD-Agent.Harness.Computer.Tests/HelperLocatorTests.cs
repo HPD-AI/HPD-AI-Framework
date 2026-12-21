@@ -24,9 +24,9 @@ public sealed class HelperLocatorTests
     }
 
     [Fact]
-    public void A_macOS_agent_account_needs_the_installed_copy()
+    public void An_agent_account_needs_the_installed_copy()
     {
-        if (File.Exists(HelperLocator.MacInstalledPath)) return;
+        if (File.Exists(HelperLocator.SessionInstalledPath)) return;
         var account = Isolated with { Interactive = ProcessInteractivePolicy.Default with { SessionAccount = "hpdagent" } };
         var act = () => HelperLocator.Find(new SandboxBindingTests.FakeSession(account));
         act.Should().Throw<InvalidOperationException>().WithMessage("*hpd-session-launcher setup --account hpdagent --grant*");

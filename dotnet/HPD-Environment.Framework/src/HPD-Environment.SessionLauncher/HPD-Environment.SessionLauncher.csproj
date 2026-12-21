@@ -2,8 +2,9 @@
 
   <!--
     hpd-session-launcher: runs processes in an account's GUI session for the Host Process provider
-    (ProcessInteractivePolicy.SessionAccount, macOS). Installed as the account's LaunchAgent in launchd's inetd mode;
-    see HPD.Environment.HostProcess.Sessions.SessionLauncher. Publish Native AOT (-r osx-arm64).
+    (ProcessInteractivePolicy.SessionAccount). macOS: the account's LaunchAgent in launchd's inetd mode; Windows Server:
+    started at the account's logon by a scheduled task, serving a named pipe;
+    see HPD.Environment.HostProcess.Sessions.SessionLauncher. Publish Native AOT (-r osx-arm64, -r win-x64).
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

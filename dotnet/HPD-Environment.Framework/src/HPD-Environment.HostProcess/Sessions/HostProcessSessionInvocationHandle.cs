@@ -13,7 +13,7 @@ internal sealed class HostProcessSessionInvocationHandle : IProcessInvocationHan
 {
     private readonly ProcessInvocationSpec _spec;
     private readonly IProcessOutputSink? _sink;
-    private readonly string _socketPath;
+    private readonly Func<SessionStart, CancellationToken, Task<SessionLauncherConnection>> _connect;
     private readonly Channel<ProcessOutputChunk> _output = Channel.CreateUnbounded<ProcessOutputChunk>();
     private readonly TaskCompletionSource<ProcessInvocationResult> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Captured _stdout = new(), _stderr = new();
@@ -23,11 +23,19 @@ internal sealed class HostProcessSessionInvocationHandle : IProcessInvocationHan
     private long _sequence;
     private volatile bool _stopping;
 
+    /// <summary>A process started through the launcher at <paramref name="socketPath"/> (macOS).</summary>
     public HostProcessSessionInvocationHandle(ProcessInvocationSpec spec, IProcessOutputSink? sink, string socketPath)
+        : this(spec, sink, (start, ct) => SessionLauncherConnection.StartAsync(socketPath, start, ct))
+    {
+    }
+
+    /// <summary>A process started through <paramref name="connect"/>: the launcher's transport (Windows: its pipe).</summary>
+    public HostProcessSessionInvocationHandle(ProcessInvocationSpec spec, IProcessOutputSink? sink,
+        Func<SessionStart, CancellationToken, Task<SessionLauncherConnection>> connect)
     {
         _spec = spec;
         _sink = sink;
-        _socketPath = socketPath;
+        _connect = connect;
         Handle = new TargetHandle<ProcessInvocation>(
             new TargetRoute
             {
@@ -56,7 +64,7 @@ internal sealed class HostProcessSessionInvocationHandle : IProcessInvocationHan
         _startedAt = DateTimeOffset.UtcNow;
         try
         {
-            _connection = await SessionLauncherConnection.StartAsync(_socketPath, start, cancellationToken).ConfigureAwait(false);
+            _connection = await _connect(start, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or InvalidDataException)
         {

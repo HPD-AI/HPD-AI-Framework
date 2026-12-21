@@ -25,7 +25,8 @@ public static class SessionLauncherCli
     public static async Task<int> RunAsync(string[] args, TextWriter? output = null)
     {
         var o = output ?? Console.Out;
-        if (!OperatingSystem.IsMacOS()) { o.WriteLine("hpd-session-launcher: agent accounts are macOS only"); return 2; }
+        if (OperatingSystem.IsWindows()) return await WindowsSessionLauncherCli.RunAsync(args, o).ConfigureAwait(false);
+        if (!OperatingSystem.IsMacOS()) { o.WriteLine("hpd-session-launcher: agent accounts are macOS and Windows Server only"); return 2; }
         string? account = null, password = null, sign = null, keychain = null;
         var grants = new List<string>();
         bool yes = false, print = false, wait = true, autoLogin = false, deleteAccount = false;

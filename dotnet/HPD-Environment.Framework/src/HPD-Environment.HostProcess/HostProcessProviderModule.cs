@@ -53,10 +53,26 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
             throw new SandboxRequestException(
                 SandboxErrorCodes.CapabilityUnsupported,
                 "Host Process gives a unit a desktop of its own on Windows only.");
-        if (request.Isolation.Interactive.SessionAccount is not null && !OperatingSystem.IsMacOS())
+        if (request.Isolation.Interactive.SessionAccount is not null && !OperatingSystem.IsMacOS() && !OperatingSystem.IsWindows())
             throw new SandboxRequestException(
                 SandboxErrorCodes.CapabilityUnsupported,
-                "Host Process runs processes in another account's GUI session on macOS only (its session launcher).");
+                "Host Process runs processes in another account's GUI session on macOS and Windows Server only (its session launcher).");
+        if (request.Isolation.Interactive.SessionAccount is not null && OperatingSystem.IsWindows())
+        {
+            if (!HPD.Environment.HostProcess.Sessions.WindowsSessionAccounts.IsServer())
+                throw new SandboxRequestException(
+                    SandboxErrorCodes.CapabilityUnsupported,
+                    "An agent account's session needs Windows Server: a client edition runs one interactive session at a time, and a second would take the user's.");
+            // Not yet: the AppContainer launch inside the agent's session (the launcher would make the profile, as the account).
+            if (request.Isolation.Mode == ProcessIsolationMode.Isolated)
+                throw new SandboxRequestException(
+                    SandboxErrorCodes.CapabilityUnsupported,
+                    "Host Process does not yet confine processes in a Windows agent session (AppContainer there is the next step); ask for isolation Disabled or ProviderDefault.");
+            if (request.Isolation.Interactive.PrivateDesktop)
+                throw new SandboxRequestException(
+                    SandboxErrorCodes.RequestInvalid,
+                    "A unit runs either on a desktop of its own in the user's session or in an agent account's session, not both.");
+        }
         if (request.Isolation.Filesystem.RootView == FilesystemRootView.SystemOnly && !OperatingSystem.IsLinux())
             throw new SandboxRequestException(
                 SandboxErrorCodes.CapabilityUnsupported,

@@ -15,6 +15,11 @@ name: Computer harness conformance
 #                      logged in behind the console, its session launcher starting the Seatbelt-confined fixture and
 #                      the helper, the live smoke through them, and a sentinel on the console counting any event that
 #                      leaks. Only by hand or with [macos-session].
+#   framework-windows-session  the Windows agent session (ProcessInteractivePolicy.SessionAccount on Windows Server):
+#                      hpd-session-launcher setup makes an agent account and its loopback-only listener, the unit
+#                      connects the account's own Remote Desktop session with FreeRDP, its launcher starts the fixture
+#                      and the helper there, and the whole smoke runs, clipboard included, with this session's
+#                      clipboard and windows checked untouched. Only by hand or with [windows-session].
 #
 # Runs by hand (workflow_dispatch). The push trigger is limited to the computer harness
 # development branch, because workflow_dispatch cannot start a workflow until its file is
@@ -139,6 +144,79 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: uia-dump, path: "${{ runner.temp }}/uia-dump.json", if-no-files-found: ignore }
+
+  framework-windows-session:
+    name: Windows agent session (an agent account's own Remote Desktop session)
+    # Only by hand or for a push whose commit message contains [windows-session]: it creates an account, a Remote
+    # Desktop listener, and restarts the Remote Desktop service.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[windows-session]')
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: The runner (edition, sessions, Remote Desktop)
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Format-List Caption, ProductType, BuildNumber
+          qwinsta
+          Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' | Format-List fDenyTSConnections
+          Get-Service TermService, UmRdpService | Format-Table Name, Status
+      - name: FreeRDP (MSYS2, on the runner image)
+        run: |
+          /c/msys64/usr/bin/bash.exe -lc 'pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-freerdp'
+          ls /c/msys64/ucrt64/bin/ | grep -i freerdp || true
+          client=$(ls /c/msys64/ucrt64/bin/sdl-freerdp3.exe /c/msys64/ucrt64/bin/sdl-freerdp.exe /c/msys64/ucrt64/bin/wfreerdp3.exe /c/msys64/ucrt64/bin/wfreerdp.exe 2>/dev/null | head -1)
+          [ -n "$client" ] || { echo "no FreeRDP client in MSYS2"; exit 1; }
+          echo "HPD_RDP_CLIENT=$(cygpath -w "$client")" >> "$GITHUB_ENV"
+          "$client" /version || true
+      - name: Build the fixture (staged where the agent can read it), the helper and the launcher (Native AOT), and the smoke
+        run: |
+          dotnet publish test/HPD-Agent.Harness.Computer.Windows.Fixture -c Release -r win-x64 --self-contained -o /c/hpd-stage
+          dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r win-x64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
+          dotnet publish ../HPD-Environment.Framework/src/HPD-Environment.SessionLauncher -c Release -r win-x64 -p:PublishAot=true -o "$RUNNER_TEMP/launcher-aot"
+          dotnet build test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release
+      - name: Check before setup (fails on the account; shows the checks run)
+        run: '"$RUNNER_TEMP/launcher-aot/hpd-session-launcher.exe" check --account hpdagent --no-connect || true'
+      - name: Set up the agent account (the script, then setup and its live check)
+        run: |
+          "$RUNNER_TEMP/launcher-aot/hpd-session-launcher.exe" setup --account hpdagent --grant "$RUNNER_TEMP/helper-aot/hpd-computer-helper.exe" --print
+          "$RUNNER_TEMP/launcher-aot/hpd-session-launcher.exe" setup --account hpdagent --grant "$RUNNER_TEMP/helper-aot/hpd-computer-helper.exe" --yes
+      - name: Live smoke in the agent's session
+        run: |
+          test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/bin/Release/net11.0-windows10.0.19041.0/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe \
+            --session-account hpdagent --host-desktop 'C:\Program Files\HPD\hpd-computer-helper.exe' --fixture 'C:\hpd-stage\hpd-uia-fixture.exe' \
+            --record "$RUNNER_TEMP/uia-dump-session.json" 2>&1 | tee "$RUNNER_TEMP/session-smoke.log"
+      - name: The session ended with the unit
+        run: |
+          sleep 5
+          qwinsta
+          if qwinsta | grep -i hpdagent | grep -qi active; then echo "FAIL hpdagent's session is still active"; exit 1; fi
+          echo "ok   no active session of hpdagent is left"
+      - name: Evidence
+        if: always()
+        shell: pwsh
+        run: |
+          qwinsta
+          Get-Content 'C:\Users\hpdagent\AppData\Local\HPD\session-launcher.log' -Tail 60 -ErrorAction SilentlyContinue
+          Get-ScheduledTask -TaskPath '\HPD\' -ErrorAction SilentlyContinue | Format-List TaskName, State
+          foreach ($log in 'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational', 'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational') {
+            "--- $log"
+            Get-WinEvent -LogName $log -MaxEvents 25 -ErrorAction SilentlyContinue | Format-Table -Wrap TimeCreated, Id, Message
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-agent-session
+          path: |
+            ${{ runner.temp }}/session-smoke.log
+            ${{ runner.temp }}/uia-dump-session.json
+          if-no-files-found: ignore
 
   framework-macos:
     name: Framework (macOS, AX backend, AppKit fixture)

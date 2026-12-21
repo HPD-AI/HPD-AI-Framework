@@ -9,7 +9,7 @@ namespace HPD.Environment.HostProcess.Sessions;
 /// the child's own binary and not to the launcher that started it (a helper with an Accessibility grant is
 /// trusted; an app the launcher starts for it is not).
 /// </summary>
-internal sealed unsafe class PosixChild : IDisposable
+internal sealed unsafe class PosixChild : ISessionChild
 {
     public int Pid { get; }
     public Stream? StandardInput { get; private set; }
