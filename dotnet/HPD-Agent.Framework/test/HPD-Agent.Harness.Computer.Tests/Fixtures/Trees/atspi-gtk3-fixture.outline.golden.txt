@@ -1,0 +1,38 @@
+w1 "HPD A11y Fixture"  walked 46 (complete)  shown 37  folded 3  omitted 5 in 1 places
+e1 window "HPD A11y Fixture"
+  e2 menubar
+    e3 menu "File" (closed: 5 items)
+  e4 button "Fixture button" [focused]
+  e5 button "Fixture toggle" [pressed]
+  e6 checkbox "Fixture checkbox" [checked]
+  e7 radio "Fixture radio A"
+  e8 radio "Fixture radio B" [checked]
+  e9 switch "Fixture switch" [checked]
+  e10 textbox "Fixture entry" = "hello"
+  e11 textbox "Fixture password" [secure]
+  e12 combobox "Fixture combo"
+    e13 menu [hidden]
+      e14 menuitem "Alpha" [offscreen]
+      e15 menuitem "Beta" [offscreen]
+      e16 menuitem "Gamma" [offscreen]
+  e17 spinbutton "Fixture spin" = "0"
+  e18 slider "Fixture slider" = "40"
+  e19 progressbar "Fixture progress" = "0.6"
+  e20 link "Fixture link"
+  e21 button "Fixture expander" [collapsed] (closed: 0 items)
+  e22 table "Fixture table"
+    e23 columnheader "Name"
+    e24 columnheader "Value"
+    e25 cell "Row one"
+    e26 cell "1"
+    e27 cell "Row two"
+    e28 cell "2"
+    e29 cell "Row three"
+    e30 cell "3"
+  e31 tablist "Fixture tabs"
+    e32 tab "Tab one" [selected]
+      e33 text "First page"
+    e34 tab "Tab two"
+      e35 text "Second page" [offscreen]
+  e36 text "Fixture static text"
+  e37 text "Fixture status: ready"

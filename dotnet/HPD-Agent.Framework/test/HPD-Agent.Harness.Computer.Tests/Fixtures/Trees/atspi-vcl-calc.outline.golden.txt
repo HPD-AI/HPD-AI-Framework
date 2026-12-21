@@ -1,0 +1,240 @@
+w1 "Untitled 1 — LibreOffice Calc"  walked 1872 (incomplete: manages_descendants: 2147483647 children)  shown 239  folded 57  omitted 1330 in 23 places
+e1 window "Untitled 1 — LibreOffice Calc"
+  e2 group
+    e3 button
+    e4 scrollarea
+      e5 menubar
+        e6 menu "File" (closed: 49 items)
+        e7 menu "Edit" (closed: 41 items)
+        e8 menu "View" (closed: 61 items)
+        e9 menu "Insert" (closed: 189 items)
+        e10 menu "Format" (closed: 121 items)
+        e11 menu "Styles" (closed: 16 items)
+        e12 menu "Sheet" (closed: 55 items)
+        e13 menu "Data" (closed: 50 items)
+        e14 menu "Tools" (closed: 54 items)
+        e15 menu "Window" (closed: 3 items)
+        e16 menu "Help" (closed: 12 items)
+      e17 scrollbar [offscreen] = "0"
+      e18 scrollbar [offscreen] = "0"
+  e19 group
+    e20 group "Untitled 1 — LibreOffice Calc" [focused]
+      e21 menubar
+        e22 menu "File" (closed: 52 items)
+        e23 menu "Edit" (closed: 40 items)
+        e24 menu "View" (closed: 62 items)
+        e25 menu "Insert" (closed: 191 items)
+        e26 menu "Format" (closed: 125 items)
+        e27 menu "Styles" (closed: 16 items)
+        e28 menu "Sheet" (closed: 55 items)
+        e29 menu "Data" (closed: 50 items)
+        e30 menu "Tools" (closed: 58 items)
+        e31 menu "Window" (closed: 3 items)
+        e32 menu "Help" (closed: 12 items)
+      e33 group
+        e34 scrollbar = "0"
+        e35 scrollbar [hidden] = "0"
+        e36 scrollbar [hidden] = "0"
+        e37 scrollbar = "0"
+        e38 document "Untitled 1 - LibreOffice Spreadsheets"
+          e39 table "Sheet Sheet1" [focused, multiselectable] (not walked: manages_descendants: 2147483647 children)
+        e40 splitter
+        e41 splitter
+        e42 button "Move To Home" [disabled]
+        e43 button "Move Left" [disabled]
+        e44 button "Move Right" [disabled]
+        e45 button "Move To End" [disabled]
+        e46 button "Add"
+        e47 tablist
+          e48 tab "Sheet1" [selected]
+        e49 splitter
+          e50 group "Properties"
+            e51 button "Menu" (closed: 15 items)
+            e52 toolbar [hidden]
+              e53 button [offscreen]
+            e54 toolbar "Properties"
+              e55 group
+                e56 button
+            e57 toolbar "Styles"
+              e58 group
+                e59 button
+            e60 toolbar "Gallery"
+              e61 group
+                e62 button
+            e63 toolbar "Navigator"
+              e64 group
+                e65 button
+            e66 toolbar "Functions"
+              e67 group
+                e68 button
+            e69 image [offscreen]
+        e70 toolbar "Formula Tool Bar"
+          e71 group = "0"
+          e72 separator [disabled] = "0"
+          e73 button "Function Wizard" = "0"
+          e74 button "Select Function" = "0"
+          e75 button "Formula" = "0"
+          e76 button "Cancel" [disabled, hidden] = "0"
+          e77 button "Accept" [disabled, hidden] = "0"
+          e78 group = "0"
+      e79 toolbar "Standard"
+        e80 button "Load URL" [hidden] = "0"
+        e81 button "New" = "0"
+        e82 button "Templates" [hidden] = "0"
+        e83 button "Open" = "0"
+        e84 button "Open Remote" [hidden] = "0"
+        e85 button "Save" = "0"
+        e86 button "Save As..." [hidden] = "0"
+        e87 button "Email" [hidden] = "0"
+        e88 separator [disabled] = "0"
+        e89 button "Edit Mode" [disabled, hidden] = "0"
+        e90 separator [disabled] = "0"
+        e91 button "Export Directly as PDF" = "0"
+        e92 button "Print Directly (Generic Printer)" [hidden] = "0"
+        e93 button "Print" = "0"
+        e94 button "Print Preview" = "0"
+        e95 separator [disabled] = "0"
+        e96 button "Cut" = "0"
+        e97 button "Copy" = "0"
+        e98 button "Paste" [disabled] = "0"
+        e99 separator [disabled] = "0"
+        e100 button "Clone" = "0"
+        e101 button "Clear" = "0"
+        e102 separator [disabled] = "0"
+        e103 button "Undo" [disabled] = "0"
+        e104 button "Redo" [disabled] = "0"
+        e105 separator [disabled] = "0"
+        e106 button "Find and Replace" = "0"
+        e107 button "Spelling" = "0"
+        e108 button "Auto Spellcheck" [hidden, pressed] = "1"
+        e109 button "Navigator" [hidden] = "0"
+        e110 separator [disabled] = "0"
+        e111 button "Row" = "0"
+        e112 button "Insert Rows Above" [hidden] = "0"
+        e113 button "Insert Rows Below" [hidden] = "0"
+        e114 button "Delete Rows" [hidden] = "0"
+        e115 button "Column" = "0"
+        e116 button "Insert Columns Before" [hidden] = "0"
+        e117 button "Insert Columns After" [hidden] = "0"
+        e118 button "Delete Columns" [hidden] = "0"
+        e119 separator [disabled] = "0"
+        e120 button "Sort" = "0"
+        e121 button "Sort Ascending" = "0"
+        e122 button "Sort Descending" = "0"
+        e123 button "AutoFilter" = "0"
+        e124 button "Standard Filter" [hidden] = "0"
+        e125 button "Advanced Filter" [hidden] = "0"
+        e126 button "Goal Seek" [hidden] = "0"
+        e127 separator [disabled] = "0"
+        e128 button "Image" = "0"
+        e129 button "Gallery" [hidden] = "0"
+        e130 button "Chart" = "0"
+        e131 button "Formula Object" [disabled, hidden] = "0"
+        e132 button "Pivot Table" = "0"
+        e133 button "Insert Row Break" [disabled, hidden] = "0"
+        e134 separator [disabled] = "0"
+        e135 button "Symbol" = "0"
+        e136 button "Hyperlink" = "0"
+        e137 button "Comment" = "0"
+        e138 button "Text Box" [hidden] = "0"
+        e139 button "Headers and Footers" = "0"
+        e140 separator [disabled] = "0"
+        e141 button "Print Area" = "0"
+        e142 button "Edit" [hidden] = "0"
+        e143 button "Clear" [disabled, hidden] = "0"
+        e144 button "Freeze Panes" = "0"
+        e145 button "Split Window" = "0"
+        e146 separator [disabled] = "0"
+        e147 button "Line" [hidden] = "0"
+        e148 button "Basic Shapes" [hidden] = "0"
+        e149 button "Draw Functions" = "0"
+        e150 separator [disabled] = "0"
+        e151 button "Data Sources" [hidden] = "0"
+        e152 button "Zoom" [hidden] = "0"
+        e153 separator [disabled] = "0"
+        e154 button "LibreOffice Help" [hidden] = "0"
+        e155 button "What's This?" [hidden] = "0"
+      e156 toolbar "Formatting"
+        e157 button "Styles" [hidden] = "0"
+        e158 group "Apply Style" [hidden] = "0"
+        e159 separator [disabled, hidden] = "0"
+        e160 group "Font Name" = "0"
+        e161 separator [disabled, hidden] = "0"
+        e162 group "Font Size" = "0"
+        e163 button "Increase" [hidden] = "0"
+        e164 button "Decrease" [hidden] = "0"
+        e165 separator [disabled, hidden] = "0"
+        e166 button "Bold" = "0"
+        e167 button "Italic" = "0"
+        e168 button "Underline" = "0"
+        e169 button "Double Underline" [hidden] = "0"
+        e170 button "Strikethrough" [hidden] = "0"
+        e171 button "Superscript" [disabled, hidden] = "0"
+        e172 button "Subscript" [disabled, hidden] = "0"
+        e173 button "Overline" [hidden] = "0"
+        e174 button "Outline Font Effect" [hidden] = "0"
+        e175 separator [disabled, hidden] = "0"
+        e176 button "Font Color" = "0"
+        e177 button "Background Color" = "0"
+        e178 separator [disabled, hidden] = "0"
+        e179 button "Align Left" = "0"
+        e180 button "Align Center" = "0"
+        e181 button "Align Right" = "0"
+        e182 button "Justified" [hidden] = "0"
+        e183 separator [disabled, hidden] = "0"
+        e184 button "Align Top" = "0"
+        e185 button "Center Vertically" = "0"
+        e186 button "Align Bottom" = "0"
+        e187 separator [disabled, hidden] = "0"
+        e188 button "Wrap Text" = "0"
+        e189 separator [disabled, hidden] = "0"
+        e190 button "Merge and Center Cells" [disabled] = "0"
+        e191 button "Merge Cells" [disabled] = "0"
+        e192 button "Unmerge Cells" [disabled] = "0"
+        e193 separator [disabled, hidden] = "0"
+        e194 button "General" [hidden, pressed] = "1"
+        e195 button "Currency" = "0"
+        e196 button "Percent" = "0"
+        e197 button "Number" = "0"
+        e198 button "Date" = "0"
+        e199 button "Scientific" [hidden] = "0"
+        e200 separator [disabled, hidden] = "0"
+        e201 button "Add Decimal Place" = "0"
+        e202 button "Delete Decimal Place" = "0"
+        e203 separator [disabled, hidden] = "0"
+        e204 button "Increase" = "0"
+        e205 button "Decrease" = "0"
+        e206 separator [disabled, hidden] = "0"
+        e207 button "Borders (Shift to overwrite)" = "0"
+        e208 button "Border Style" [offscreen] = "0"
+        e209 button "Border Color" [offscreen] = "0"
+        e210 separator [disabled, hidden] = "0"
+        e211 button "Conditional" [offscreen] = "0"
+        e212 button "View Grid Lines" [hidden, pressed] = "1"
+        e213 separator [disabled, hidden] = "0"
+        e214 button "Left-To-Right" [disabled, hidden] = "0"
+        e215 button "Right-To-Left" [disabled, hidden] = "0"
+        e216 separator [disabled, hidden] = "0"
+        e217 button "Text direction from left to right" [disabled, hidden] = "0"
+        e218 button "Text direction from top to bottom" [disabled, hidden] = "0"
+      e219 status
+        e220 text
+        e221 text = "Sheet 1 of 1"
+        e222 text
+        e223 text = "Default"
+        e224 text = "English (USA)"
+        e225 text
+        e226 text
+        e227 text
+        e228 text = "Average: ; Sum: 0"
+        e229 text
+        e230 text = "100%"
+  e231 group [hidden, modal]
+  e232 group [hidden, modal]
+  e233 group [disabled, hidden, modal]
+  e234 group [disabled, hidden, modal]
+  e235 group [hidden, modal]
+  e236 group [hidden, modal]
+  e237 group [disabled, hidden, modal]
+  e238 group [hidden, modal]
+  e239 group [disabled, hidden, modal]

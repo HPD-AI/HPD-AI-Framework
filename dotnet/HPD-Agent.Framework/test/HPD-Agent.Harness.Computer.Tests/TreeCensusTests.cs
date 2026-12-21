@@ -132,6 +132,42 @@ public sealed class TreeCensusTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// The outline a model sees is an interface: each capture's default read is pinned. A change to it is a deliberate
+    /// golden update (HPD_UPDATE_GOLDENS=1 rewrites them into the source tree), reviewed with the rule change behind it.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Captures))]
+    public async Task The_default_outline_matches_its_golden(string file)
+    {
+        var (state, desk, w) = await OpenAsync(file);
+        var outline = (await ComputerObserver.RunAsync(desk, state, new ObserveTree(w), Default, default)).Tree!.Outline;
+        var name = file.Replace(".tree.json", ".outline.golden.txt", StringComparison.Ordinal);
+        if (System.Environment.GetEnvironmentVariable("HPD_UPDATE_GOLDENS") == "1")
+        {
+            var source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "Fixtures", "Trees", name));
+            await File.WriteAllTextAsync(source, outline);
+            return;
+        }
+        var golden = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Trees", name);
+        File.Exists(golden).Should().BeTrue($"{name} is missing: run the tests once with HPD_UPDATE_GOLDENS=1 and review it");
+        outline.Should().Be(await File.ReadAllTextAsync(golden), "the outline changed: if the rule change is intended, update the golden and review the diff");
+    }
+
+    /// <summary>The defaults' decision rule (proposal section 6): a default read of 90% of the captured windows needs no budget trim.</summary>
+    [Fact]
+    public async Task The_character_budget_leaves_nine_in_ten_captured_windows_untrimmed()
+    {
+        var files = Files().ToList();
+        var trimmed = 0;
+        foreach (var file in files)
+        {
+            var (state, desk, w) = await OpenAsync(file);
+            if ((await ComputerObserver.RunAsync(desk, state, new ObserveTree(w), Default, default)).Tree!.Truncated) trimmed++;
+        }
+        (files.Count - trimmed).Should().BeGreaterThanOrEqualTo((int)Math.Ceiling(files.Count * 0.9), $"{trimmed} of {files.Count} default reads needed the budget");
+    }
+
     [Theory]
     [MemberData(nameof(Captures))]
     public async Task The_default_read_fits_its_budget_and_rows_match_lines(string file)

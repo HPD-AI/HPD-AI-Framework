@@ -1,0 +1,38 @@
+w1 "Calculator"  walked 98 (complete)  shown 37  folded 36  omitted 25 in 25 places
+e1 window "Calculator"
+  e2 listbox
+  e3 textbox [focused, haspopup]
+  e4 document [haspopup, readonly]
+  e5 button "4"
+  e6 button "7"
+  e7 button "8"
+  e8 button "9"
+  e9 button "5"
+  e10 button "6"
+  e11 button "mod"
+  e12 button "÷"
+  e13 button "1"
+  e14 button "2"
+  e15 button "0"
+  e16 button "."
+  e17 button "3"
+  e18 button "×"
+  e19 button "−"
+  e20 button "+"
+  e21 button "π"
+  e22 button "√"
+  e23 button "x2"
+  e24 button "C"
+  e25 button "("
+  e26 button ")"
+  e27 button "%"
+  e28 button "="
+  e29 button "Undo" [disabled]
+    e30 text "Undo"
+  e31 menubutton "Basic" [haspopup]
+    e32 button "Basic"
+  e33 menubutton "Main Menu" [haspopup]
+    e34 button "Main Menu"
+  e35 button "Minimize"
+  e36 button "Maximize"
+  e37 button "Close"
