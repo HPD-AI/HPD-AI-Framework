@@ -338,7 +338,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
     private async Task ActAsync(WindowInfo window)
     {
         // The smoke's desktop is its own: it allows reading the clipboard on top of the default policy.
-        var desk = new ComputerDesk(backend, input, windows, TimeSpan.FromSeconds(15), ActSettings.DefaultAllowed | Effect.ClipboardRead);
+        var desk = new ComputerDesk(backend, input, windows, TimeSpan.FromSeconds(15), InputRouteCatalog.Allowed(InputRouteCatalog.DefaultPolicy) | Effect.ClipboardRead);
         var listed = await desk.ObserveAsync(new ObserveWindows());
         var w = desk.WindowRef(window.Id);
         var tree = await desk.ObserveAsync(new ObserveTree(w));
