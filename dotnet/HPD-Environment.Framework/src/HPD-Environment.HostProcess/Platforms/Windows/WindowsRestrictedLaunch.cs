@@ -213,116 +213,21 @@ internal static partial class WindowsLaunchSecurity
             : (string.Join('\0', entries.Select(entry => $"{entry.Key}={entry.Value}")) + "\0\0").ToCharArray();
     }
 
-    private const uint WindowStationAllAccess = 0x037F;
-    private static readonly object StationGate = new();
-
     /// <summary>
-    /// A desktop that is never shown, shared by one execution unit's processes, in a window station of the unit's own:
-    /// the clipboard, the atom table and the global hooks belong to a window station, so a unit desktop inside the user's
-    /// WinSta0 would share the user's clipboard. The user and AppContainer processes (ALL APPLICATION PACKAGES) may use
-    /// both. Returns the lpDesktop name (<c>station\desktop</c>); the caller keeps the handle open for the unit's lifetime.
+    /// A desktop that is never shown, shared by one execution unit's processes: the user and AppContainer processes
+    /// (ALL APPLICATION PACKAGES) may use it. The caller keeps it open for the unit's lifetime.
     /// </summary>
-    public static (string Name, IDisposable Handle) CreateSharedDesktop(string name)
+    public static IDisposable CreateSharedDesktop(string name)
     {
         string user = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value
             ?? throw new InvalidOperationException("The current user has no security identifier.");
-        // AppContainer processes run at low integrity: without a low mandatory label (as WinSta0 has) a new window station
-        // and its desktop are medium, and no-write-up keeps the unit's sandboxed apps from using them.
-        string policy = $"D:(A;;GA;;;{user})(A;;GA;;;AC)S:(ML;;NW;;;LW)";
-        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(policy, 1, out IntPtr stationSecurity, IntPtr.Zero))
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not create the unit window station access policy.");
-        StationHandle station;
-        try
-        {
-            var attributes = new SecurityAttributes { Size = Marshal.SizeOf<SecurityAttributes>(), Descriptor = stationSecurity };
-            station = CreateWindowStationW(name, 0, WindowStationAllAccess, in attributes);
-        }
-        finally { LocalFree(stationSecurity); }
-        if (station.IsInvalid)
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not create the unit's window station.");
-        // A new window station is not "visible": its processes see UserInteractive false, and UI toolkits (WinForms)
-        // then never show their windows, which UI Automation does not list. WSF_VISIBLE makes it a station apps show
-        // windows on; it still has no display, so nothing appears to the user.
-        var flags = new UserObjectFlags { Flags = WsfVisible };
-        if (!SetUserObjectInformationW(station.DangerousGetHandle(), UoiFlags, ref flags, Marshal.SizeOf<UserObjectFlags>()))
-        {
-            int error = Marshal.GetLastWin32Error();
-            station.Dispose();
-            throw new Win32Exception(error, "Could not make the unit's window station visible to its apps.");
-        }
-
-        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(policy, 1, out IntPtr desktopSecurity, IntPtr.Zero))
-        {
-            station.Dispose();
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW($"D:(A;;GA;;;{user})(A;;GA;;;AC)", 1, out IntPtr security, IntPtr.Zero))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not create the unit desktop access policy.");
-        }
-        DesktopHandle desktop;
-        // A desktop is created in the calling process's window station: switch to the unit's for the call only. The
-        // process's window station is process-wide, so the switch is serialized and always undone.
-        lock (StationGate)
-        {
-            IntPtr previous = GetProcessWindowStation();
-            if (!SetProcessWindowStation(station.DangerousGetHandle()))
-            {
-                LocalFree(desktopSecurity);
-                station.Dispose();
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not enter the unit's window station.");
-            }
-            try { desktop = CreatePrivateDesktop("Default", desktopSecurity); }
-            finally { SetProcessWindowStation(previous); }
-        }
+        var desktop = CreatePrivateDesktop(name, security);
         if (desktop.IsInvalid)
-        {
-            int error = Marshal.GetLastWin32Error();
-            station.Dispose();
-            throw new Win32Exception(error, "Could not create the unit's private Windows desktop.");
-        }
-        return ($"{name}\\Default", new UnitDesktop(station, desktop));
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not create the unit's private Windows desktop.");
+        return desktop;
     }
-
-    private sealed class UnitDesktop(StationHandle station, DesktopHandle desktop) : IDisposable
-    {
-        public void Dispose()
-        {
-            desktop.Dispose();
-            station.Dispose();
-        }
-    }
-
-    private const int UoiFlags = 1;
-    private const uint WsfVisible = 1;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct UserObjectFlags
-    {
-        public int Inherit;
-        public int Reserved;
-        public uint Flags;
-    }
-
-    [LibraryImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool SetUserObjectInformationW(IntPtr handle, int index, ref UserObjectFlags info, int length);
-
-    private sealed class StationHandle : SafeHandleZeroOrMinusOneIsInvalid
-    {
-        public StationHandle() : base(ownsHandle: true) { }
-        protected override bool ReleaseHandle() => CloseWindowStation(handle);
-    }
-
-    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
-    private static partial StationHandle CreateWindowStationW(string name, uint flags, uint access, in SecurityAttributes attributes);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool CloseWindowStation(IntPtr station);
-
-    [LibraryImport("user32.dll")]
-    private static partial IntPtr GetProcessWindowStation();
-
-    [LibraryImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool SetProcessWindowStation(IntPtr station);
 
     private static DesktopHandle CreatePrivateDesktop(string name, IntPtr security)
     {

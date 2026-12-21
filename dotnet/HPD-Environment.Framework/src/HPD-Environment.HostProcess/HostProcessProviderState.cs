@@ -33,16 +33,13 @@ internal sealed class HostProcessProviderState
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Name, IDisposable Handle)> _desktops =
         new(StringComparer.Ordinal);
 
-    /// <summary>
-    /// The unit's desktop that is never shown, in a window station of its own, created on first use and kept open for the
-    /// unit (Windows). The name is the lpDesktop form, <c>station\desktop</c>.
-    /// </summary>
+    /// <summary>The unit's desktop that is never shown, created on first use and kept open for the unit (Windows).</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public string UnitDesktop(string unitId) =>
         _desktops.GetOrAdd(unitId, _ =>
         {
-            // A window station of the unit's own, so the unit's clipboard is not the user's.
-            return HPD.Environment.HostProcess.Platforms.Windows.WindowsLaunchSecurity.CreateSharedDesktop("HPD-Unit-" + Guid.NewGuid().ToString("N"));
+            var name = "HPD-Unit-" + Guid.NewGuid().ToString("N");
+            return (name, HPD.Environment.HostProcess.Platforms.Windows.WindowsLaunchSecurity.CreateSharedDesktop(name));
         }).Name;
 
     public void ReleaseUnitDesktop(string unitId)

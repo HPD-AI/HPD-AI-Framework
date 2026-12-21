@@ -65,6 +65,11 @@ rules:
     (WindowsRestrictedLaunch: CreateDesktopW in the current window station). There, clipboard reads
     and writes reach the user's clipboard and are refused as clipboard_shared unless the unit gets a
     window station of its own.
+    A window station of the unit's own does not help: only WinSta0 is interactive, and on any other window station
+    the desktop window is never visible (WSF_VISIBLE notwithstanding), so the unit's windows exist but are not shown
+    and UI Automation lists none (CI, HPD-AI-Framework 3b030b5: the form had WS_VISIBLE, its desktop did not,
+    UserInteractive was false). A Windows desktop unit therefore refuses the clipboard as clipboard_shared; this is an
+    OS limit, not a route HPD has not built.
   dirty_not_data: "As in the accessibility layer: a window-system event (state changed, focus moved) is a dirty bit; read the state again."
   window_identity: >
     A window is named by its root element's identity (the first node of its accessibility walk),

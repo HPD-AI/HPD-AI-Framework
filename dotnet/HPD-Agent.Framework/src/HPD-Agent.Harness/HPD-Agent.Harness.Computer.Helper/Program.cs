@@ -58,8 +58,6 @@ try
         keys = new Win32InputBackend(capture.Ledger);
         windows = new Win32WindowSystem();
         Console.Error.WriteLine($"hpd-computer-helper: desktop {Win32WindowSystem.Describe()}");
-        // Again once the desktop's apps had time to show their windows: a unit's apps start alongside the helper.
-        _ = Task.Delay(TimeSpan.FromSeconds(10)).ContinueWith(_ => Console.Error.WriteLine($"hpd-computer-helper: desktop after 10 s {Win32WindowSystem.Describe()}"), TaskScheduler.Default);
     }
     else if (OperatingSystem.IsMacOS())
     {
