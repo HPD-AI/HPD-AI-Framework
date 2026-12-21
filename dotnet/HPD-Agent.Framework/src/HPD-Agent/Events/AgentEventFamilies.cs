@@ -56,6 +56,10 @@ public abstract record AgentDiagnosticEvent : AgentEvent
 [HPD.Agent.Serialization.EventFamily("goal")]
 public abstract record AgentGoalEvent : AgentEvent;
 
+/// <summary>Family of notification events (queued, delivered, suppressed). Subscribe to it to receive every member.</summary>
+[HPD.Agent.Serialization.EventFamily("notification")]
+public abstract record AgentNotificationEvent : AgentEvent;
+
 /// <summary>Family of operation events. Subscribe to it to receive every member.</summary>
 [HPD.Agent.Serialization.EventFamily("operation")]
 public abstract record AgentOperationEvent : AgentEvent;

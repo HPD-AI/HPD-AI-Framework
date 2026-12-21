@@ -1,7 +1,7 @@
 {
   "Version": "1.0",
-  "Digest": "65bb3943ffa6c2495b81d28ea510a128829f6449547ca43c710920e1878d5ca8",
-  "BehaviorDigest": "be170aff141b17607ed8a07988472e6adc6cd235e59edaaa16ecc5851ed4d4fc",
+  "Digest": "dbe75af4eecdcb85bee31db0f65b3ee0cd5e55793836e0d8ed75f5dd0fc6dd97",
+  "BehaviorDigest": "4e9a95ca9c9cf8f4438096f7fd93e7d8bdf03321549b7a13a2bfc9a6180dac85",
   "EventCount": 132,
   "Events": [
     {
@@ -40,22 +40,22 @@
       "ModuleId": "hpd.agent.core"
     },
     {
-      "Discriminator": "AGENT_OPERATION_NOTIFICATION_DELIVERED",
+      "Discriminator": "AGENT_NOTIFICATION_DELIVERED",
       "ContractDigest": "523d93fca680cc998e8e4e1dc258a207bfa09d3ebe93686f1a12c88d95d2f468",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
-      "Discriminator": "AGENT_OPERATION_NOTIFICATION_QUEUED",
-      "ContractDigest": "2250fd0387cf26c43334f2de45dd605f913918b1ad76634874e447a9ccf4b272",
+      "Discriminator": "AGENT_NOTIFICATION_QUEUED",
+      "ContractDigest": "ec5b489ff6f273d91552c6df4574813913ce95b5d38842a9e13e9a5519c0091f",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
     },
     {
-      "Discriminator": "AGENT_OPERATION_NOTIFICATION_SUPPRESSED",
-      "ContractDigest": "ceb51a9a329d30e8a27ec1061a412e3d397cf7229c9f01f8b5d493001ace137b",
+      "Discriminator": "AGENT_NOTIFICATION_SUPPRESSED",
+      "ContractDigest": "da1b15fcaeab07f7d067917ce0aa5434ee92fb6185291bf061415023ec356d94",
       "Durability": "LiveOnly",
       "RequiresDurable": false,
       "ModuleId": "hpd.agent.core"

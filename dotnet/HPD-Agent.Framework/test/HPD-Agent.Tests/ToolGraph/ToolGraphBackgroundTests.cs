@@ -168,7 +168,7 @@ public sealed class ToolGraphBackgroundTests
         var deadline = DateTimeOffset.UtcNow + Limit;
         static FunctionResultContent? Notified(IEnumerable<ChatMessage> request) => request
             .Where(m => m.Role == ChatRole.Tool).SelectMany(m => m.Contents.OfType<FunctionResultContent>())
-            .FirstOrDefault(c => c.CallId.StartsWith("agent_op_", StringComparison.Ordinal));
+            .FirstOrDefault(c => c.CallId.StartsWith("agent_notification_", StringComparison.Ordinal));
         // The model adds to its captured requests while this reads them: read a copy, and try again if the list changed under the copy.
         static IReadOnlyList<IEnumerable<ChatMessage>> Snapshot(Func<IEnumerable<IEnumerable<ChatMessage>>> read)
         {

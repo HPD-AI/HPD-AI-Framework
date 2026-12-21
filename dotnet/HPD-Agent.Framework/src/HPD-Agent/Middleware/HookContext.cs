@@ -312,6 +312,45 @@ public abstract class HookContext : IConfigContext
         => Base.RequestAsync<TRequest, TResponse>(request, timeout);
 
     /// <summary>
+    /// Tells the model something that happened outside the conversation, through the same notification path background
+    /// operations use: it reaches the model as an <c>agent_notification</c> call and its result, hidden and model-context-only.
+    /// </summary>
+    /// <param name="source">Where the notification comes from, such as <c>AgentNotificationSource.ForHarness("computer", "desktop")</c>.</param>
+    /// <param name="result">What the model is given, whole.</param>
+    /// <param name="delivery">The delivery rules; <see cref="AgentNotificationWhenIdle.StartTurn"/> with no limits when null.</param>
+    /// <param name="summary">A short summary for UIs and events (cut at 4096 characters); never the model's copy.</param>
+    /// <remarks>
+    /// It is addressed to this context's session, thread and execution. Called while a turn of the thread runs and accepts
+    /// input, it joins that turn and is read at its next iteration. Otherwise <see cref="AgentNotificationDelivery.WhenIdle"/>
+    /// decides. Returns once the notification is delivered into a turn, queued, kept, or suppressed.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">No agent runtime is running, or the context has no session and thread.</exception>
+    public ValueTask NotifyAsync(
+        AgentNotificationSource source,
+        ToolResultPayload result,
+        AgentNotificationDelivery? delivery = null,
+        string? summary = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(result);
+        if (!RuntimeCapabilities.TryGet<AgentNotificationDispatcher>(out var dispatcher))
+            throw new InvalidOperationException("Notifications need a running agent runtime.");
+        if (string.IsNullOrWhiteSpace(SessionId) || string.IsNullOrWhiteSpace(ThreadId))
+            throw new InvalidOperationException("Notifications are addressed to a thread; this hook runs outside one.");
+
+        return dispatcher.NotifyAsync(
+            new AgentNotification
+            {
+                NotificationId = Guid.NewGuid().ToString("N"),
+                Source = source,
+                Summary = OperationSummary.Bound(summary),
+                Result = result,
+                Delivery = delivery ?? new AgentNotificationDelivery()
+            },
+            new AgentNotificationAddress(AgentId, SessionId, ThreadId, ThreadExecutionId));
+    }
+
+    /// <summary>
     /// Adds <paramref name="text"/> as an assistant message to the running execution, without a model call. It is
     /// committed with the execution, before any model reply that follows. Returns when staged.
     /// </summary>

@@ -15,7 +15,7 @@ internal sealed record AcceptedTurnContinuation(
     IReadOnlyList<ChatMessage> Messages,
     string? ClientInputId,
     AgentRunScope? Scope,
-    AgentOperationNotificationInputEvent? OperationNotification = null);
+    AgentNotificationInputEvent? Notification = null);
 
 internal sealed class ActiveRuntimeInput
 {

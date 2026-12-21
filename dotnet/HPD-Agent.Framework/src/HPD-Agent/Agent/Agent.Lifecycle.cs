@@ -41,7 +41,7 @@ internal sealed partial class Agent
         CancellationTokenSource runtimeCts;
         Channel<AgentInputEvent> runtimeInbox;
         AgentWorkScheduler? runtimeWorkScheduler;
-        AgentOperationNotificationDispatcher runtimeNotificationDispatcher;
+        AgentNotificationDispatcher runtimeNotificationDispatcher;
 
         lock (_runtimeLock)
         {
@@ -112,12 +112,15 @@ internal sealed partial class Agent
                         ?? System.Environment.ProcessorCount * 4)));
             runtimeContext.RuntimeCapabilities.Set(_operationRegistry);
             runtimeContext.RuntimeCapabilities.Set<IClientToolOperationRegistry>(runtimeContext);
-            runtimeNotificationDispatcher = new AgentOperationNotificationDispatcher(
+            runtimeNotificationDispatcher = new AgentNotificationDispatcher(
                 _eventCoordinator,
                 runtimeThreadEvents,
-                input => PrepareOperationNotificationAdmission(input, runtimeWorkScheduler),
+                new RuntimeNotificationTarget(this, runtimeWorkScheduler),
                 AgentRunConfigSnapshot.Capture(runConfig, _chatClientResolver.Composition),
                 null);
+            AgentOperationNotificationAdapter.Attach(_eventCoordinator, runtimeNotificationDispatcher);
+            // Hook contexts reach the same dispatcher (HookContext.NotifyAsync).
+            runtimeContext.RuntimeCapabilities.Set(runtimeNotificationDispatcher);
 
             _runtimeCts = runtimeCts;
             _runtimeEventCoordinator = runtimeCoordinator;

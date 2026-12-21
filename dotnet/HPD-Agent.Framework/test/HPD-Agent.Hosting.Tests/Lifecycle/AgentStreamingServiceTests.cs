@@ -110,14 +110,12 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
                 ModelName = "model-1"
             } }
         };
-        var input = new AgentOperationNotificationInputEvent(
+        var input = new AgentNotificationInputEvent(
             [
-                new AgentOperationNotification
+                new AgentNotification
                 {
                     NotificationId = "notification-1",
-                    OperationId = "operation-1",
-                    Name = "compile",
-                    ProviderStatus = "completed",
+                    Source = AgentNotificationSource.ForOperation("operation-1", "compile", "completed"),
                     Summary = "Operation completed."
                 }
             ])
@@ -136,7 +134,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
             "route-thread",
             "route-run");
 
-        var notification = scoped.Should().BeOfType<AgentOperationNotificationInputEvent>().Subject;
+        var notification = scoped.Should().BeOfType<AgentNotificationInputEvent>().Subject;
         notification.AgentId.Should().Be("client-agent");
         notification.SessionId.Should().Be("route-session");
         notification.ThreadId.Should().Be("route-thread");

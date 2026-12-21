@@ -165,6 +165,10 @@ public sealed class BackgroundInvocationScopeTests
         Assert.Empty(ran);
         Assert.NotEqual(FunctionInvocationDisposition.Success, Assert.Single(spawn.Results).Outcome.Disposition);
         Assert.True(spawn.TerminatedAfter);
+        // The operation's notification is a turn of its own ("noted"); wait for it, so the next turn is not raced by it.
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10);
+        while (client.CapturedRequests.Count < 3 && DateTimeOffset.UtcNow < deadline)
+            await Task.Delay(10);
         // The operation's own state ended; the turn's did not.
         var next = await world.RunAsync("again");
         Assert.Contains("second turn works", next.Text);

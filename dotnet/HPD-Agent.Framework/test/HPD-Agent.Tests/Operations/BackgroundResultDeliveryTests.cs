@@ -54,7 +54,7 @@ public sealed class BackgroundResultDeliveryTests
         client.EnqueueTextResponse("noted");
         var suppressed = new List<string>();
         await using var world = await World.BuildAsync(client, ReportTool(() => text));
-        using var subscription = world.Runtime.EventCoordinator.Subscribe<AgentOperationNotificationSuppressedEvent>(
+        using var subscription = world.Runtime.EventCoordinator.Subscribe<AgentNotificationSuppressedEvent>(
             evt => { lock (suppressed) suppressed.Add(evt.Reason); return ValueTask.CompletedTask; });
 
         await world.RunAsync("go");
@@ -140,8 +140,9 @@ public sealed class BackgroundResultDeliveryTests
         Assert.Equal(ChatRole.Assistant, request[toolIndex - 1].Role);
         var call = Assert.Single(request[toolIndex - 1].Contents.OfType<FunctionCallContent>());
         Assert.Equal(result.CallId, call.CallId);
-        Assert.Equal("agent_operation_result", call.Name);
-        Assert.Equal("Report", call.Arguments!["name"]);
+        Assert.Equal("agent_notification", call.Name);
+        Assert.Equal("operation", call.Arguments!["source"]);
+        Assert.Equal("Report", call.Arguments["name"]);
         Assert.Equal("completed", call.Arguments["status"]);
         Assert.False(string.IsNullOrEmpty((string?)call.Arguments["operationId"]));
     }
@@ -205,7 +206,7 @@ public sealed class BackgroundResultDeliveryTests
     }
 
     private static bool IsNotification(FunctionResultContent content) =>
-        content.CallId.StartsWith("agent_op_", StringComparison.Ordinal);
+        content.CallId.StartsWith("agent_notification_", StringComparison.Ordinal);
 
     // The operation results the model was given, once each.
     private static List<FunctionResultContent> NotificationResults(FakeChatClient client) => client.CapturedRequests

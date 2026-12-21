@@ -186,7 +186,7 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(UserMessagesInputEvent))]
 [JsonSerializable(typeof(CompactThreadInputEvent))]
 [JsonSerializable(typeof(Goals.CreateGoalInputEvent))]
-[JsonSerializable(typeof(AgentOperationNotificationInputEvent))]
+[JsonSerializable(typeof(AgentNotificationInputEvent))]
 [JsonSerializable(typeof(ClientTools.ClientToolOperationOutcomeEvent))]
 [JsonSerializable(typeof(RuntimeAgentInputEvent))]
 [JsonSerializable(typeof(RuntimeAgentLiveEvent))]
@@ -216,7 +216,12 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(FunctionCallOutcome))]
 
 // Background Task Events
-[JsonSerializable(typeof(AgentOperationNotification))]
+[JsonSerializable(typeof(AgentNotification))]
+[JsonSerializable(typeof(AgentNotificationSource))]
+[JsonSerializable(typeof(OperationNotificationSource))]
+[JsonSerializable(typeof(HarnessNotificationSource))]
+[JsonSerializable(typeof(AgentNotificationDelivery))]
+[JsonSerializable(typeof(AgentNotificationWhenIdle))]
 [JsonSerializable(typeof(AgentOperationRetentionPolicy))]
 [JsonSerializable(typeof(AgentOperationTombstone))]
 [JsonSerializable(typeof(AgentTurnCapabilityIdentity))]

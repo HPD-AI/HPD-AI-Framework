@@ -1,9 +1,9 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:8f2203df7297c558411c4e87bd1970b3ff5567d5b259eea123f142cd4f79286c",
-  "eventDigest": "65bb3943ffa6c2495b81d28ea510a128829f6449547ca43c710920e1878d5ca8",
-  "inputDigest": "sha256:6601e6f18271d0f5d8ef8d892588718b871a52a093a10a0044a8c2b63d3fe093",
+  "sourceOpenApiSha256": "sha256:8bd2379bdbdfa6460bd9b635ebc00d4635783936010b138c66838896c39dacd2",
+  "eventDigest": "dbe75af4eecdcb85bee31db0f65b3ee0cd5e55793836e0d8ed75f5dd0fc6dd97",
+  "inputDigest": "sha256:ee51e51b01558baa0f71e851c629fd436ef407364aa1ea7b054077e82178a9f5",
   "api": {
     "title": "HPD Agent API",
     "apiVersion": "0.9.8",
@@ -10048,7 +10048,7 @@
       }
     },
     {
-      "componentId": "HPD.Agent.AgentOperationNotificationDeliveredEvent",
+      "componentId": "HPD.Agent.AgentNotificationDeliveredEvent",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -10246,7 +10246,7 @@
               "kind": "enum",
               "nullable": false,
               "enumValues": [
-                "AGENT_OPERATION_NOTIFICATION_DELIVERED"
+                "AGENT_NOTIFICATION_DELIVERED"
               ]
             }
           }
@@ -10259,16 +10259,16 @@
         "objectModel": true,
         "annotations": {
           "x-hpd-event-contract-digest": "523d93fca680cc998e8e4e1dc258a207bfa09d3ebe93686f1a12c88d95d2f468",
-          "x-hpd-event-discriminator": "AGENT_OPERATION_NOTIFICATION_DELIVERED",
+          "x-hpd-event-discriminator": "AGENT_NOTIFICATION_DELIVERED",
           "x-hpd-event-durability": "Durable",
-          "x-hpd-event-family": "operation",
+          "x-hpd-event-family": "notification",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
       }
     },
     {
-      "componentId": "HPD.Agent.AgentOperationNotificationInputEvent",
+      "componentId": "HPD.Agent.AgentNotificationInputEvent",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -10282,7 +10282,7 @@
               "itemType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/Inline_HPD.Agent.AgentOperationNotificationInputEvent_notifications_Item"
+                "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationInputEvent_notifications_Item"
               }
             }
           },
@@ -10356,7 +10356,7 @@
               "kind": "enum",
               "nullable": false,
               "enumValues": [
-                "AGENT_OPERATION_NOTIFICATION_INPUT"
+                "AGENT_NOTIFICATION_INPUT"
               ]
             }
           }
@@ -10369,7 +10369,7 @@
       }
     },
     {
-      "componentId": "HPD.Agent.AgentOperationNotificationQueuedEvent",
+      "componentId": "HPD.Agent.AgentNotificationQueuedEvent",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -10389,7 +10389,7 @@
             "type": {
               "kind": "reference",
               "nullable": false,
-              "reference": "#/components/schemas/Inline_HPD.Agent.AgentOperationNotificationQueuedEvent_notification"
+              "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationQueuedEvent_notification"
             }
           },
           {
@@ -10567,7 +10567,7 @@
               "kind": "enum",
               "nullable": false,
               "enumValues": [
-                "AGENT_OPERATION_NOTIFICATION_QUEUED"
+                "AGENT_NOTIFICATION_QUEUED"
               ]
             }
           }
@@ -10579,17 +10579,17 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "2250fd0387cf26c43334f2de45dd605f913918b1ad76634874e447a9ccf4b272",
-          "x-hpd-event-discriminator": "AGENT_OPERATION_NOTIFICATION_QUEUED",
+          "x-hpd-event-contract-digest": "ec5b489ff6f273d91552c6df4574813913ce95b5d38842a9e13e9a5519c0091f",
+          "x-hpd-event-discriminator": "AGENT_NOTIFICATION_QUEUED",
           "x-hpd-event-durability": "Durable",
-          "x-hpd-event-family": "operation",
+          "x-hpd-event-family": "notification",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
       }
     },
     {
-      "componentId": "HPD.Agent.AgentOperationNotificationSuppressedEvent",
+      "componentId": "HPD.Agent.AgentNotificationSuppressedEvent",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -10604,12 +10604,43 @@
             }
           },
           {
-            "name": "operationId",
+            "name": "source",
             "required": true,
+            "type": {
+              "kind": "union",
+              "nullable": false,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationSuppressedEvent_source_anyOf_0"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationSuppressedEvent_source_anyOf_1"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "source",
+                  "mapping": {
+                    "operation": "#/components/schemas/AgentNotificationSourceOperationNotificationSource",
+                    "harness": "#/components/schemas/AgentNotificationSourceHarnessNotificationSource"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "notificationId",
+            "required": false,
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -10796,23 +10827,23 @@
               "kind": "enum",
               "nullable": false,
               "enumValues": [
-                "AGENT_OPERATION_NOTIFICATION_SUPPRESSED"
+                "AGENT_NOTIFICATION_SUPPRESSED"
               ]
             }
           }
         ],
         "requiredProperties": [
-          "operationId",
           "reason",
+          "source",
           "suppressedAt",
           "type"
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "ceb51a9a329d30e8a27ec1061a412e3d397cf7229c9f01f8b5d493001ace137b",
-          "x-hpd-event-discriminator": "AGENT_OPERATION_NOTIFICATION_SUPPRESSED",
+          "x-hpd-event-contract-digest": "da1b15fcaeab07f7d067917ce0aa5434ee92fb6185291bf061415023ec356d94",
+          "x-hpd-event-discriminator": "AGENT_NOTIFICATION_SUPPRESSED",
           "x-hpd-event-durability": "LiveOnly",
-          "x-hpd-event-family": "operation",
+          "x-hpd-event-family": "notification",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -49795,7 +49826,7 @@
       }
     },
     {
-      "componentId": "Inline_HPD.Agent.AgentOperationNotificationInputEvent_notifications_Item",
+      "componentId": "Inline_HPD.Agent.AgentNotificationInputEvent_notifications_Item",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -49810,30 +49841,34 @@
             }
           },
           {
-            "name": "operationId",
+            "name": "source",
             "required": true,
             "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "name",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "providerStatus",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
+              "kind": "union",
+              "nullable": false,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationInputEvent_notifications_Item_source_anyOf_0"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationInputEvent_notifications_Item_source_anyOf_1"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "source",
+                  "mapping": {
+                    "operation": "#/components/schemas/AgentNotificationSourceOperationNotificationSource",
+                    "harness": "#/components/schemas/AgentNotificationSourceHarnessNotificationSource"
+                  }
+                }
+              }
             }
           },
           {
@@ -49851,21 +49886,86 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_HPD.Agent.AgentOperationNotificationInputEvent_notifications_Item_result"
+              "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationInputEvent_notifications_Item_result"
+            }
+          },
+          {
+            "name": "delivery",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationInputEvent_notifications_Item_delivery"
             }
           }
         ],
         "requiredProperties": [
-          "name",
           "notificationId",
-          "operationId",
-          "providerStatus"
+          "source"
         ],
         "objectModel": true
       }
     },
     {
-      "componentId": "Inline_HPD.Agent.AgentOperationNotificationInputEvent_notifications_Item_result",
+      "componentId": "Inline_HPD.Agent.AgentNotificationInputEvent_notifications_Item_delivery",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "deduplicationKey",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "minimumInterval",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "coalesce",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "final",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "whenIdle",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.AgentNotificationInputEvent_notifications_Item_result",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -49913,18 +50013,20 @@
       }
     },
     {
-      "componentId": "Inline_HPD.Agent.AgentOperationNotificationQueuedEvent_notification",
+      "componentId": "Inline_HPD.Agent.AgentNotificationInputEvent_notifications_Item_source_anyOf_0",
       "schema": {
         "kind": "object",
         "nullable": false,
         "properties": [
           {
-            "name": "notificationId",
-            "required": true,
+            "name": "source",
+            "required": false,
             "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "operation"
+              ]
             }
           },
           {
@@ -49946,12 +50048,110 @@
             }
           },
           {
-            "name": "providerStatus",
+            "name": "status",
             "required": true,
             "type": {
               "kind": "primitive",
               "primitive": "string",
               "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "name",
+          "operationId",
+          "status"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.AgentNotificationInputEvent_notifications_Item_source_anyOf_1",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "source",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "harness"
+              ]
+            }
+          },
+          {
+            "name": "harness",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "topic",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "harness",
+          "topic"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.AgentNotificationQueuedEvent_notification",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "notificationId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "source",
+            "required": true,
+            "type": {
+              "kind": "union",
+              "nullable": false,
+              "objectModel": true,
+              "composition": "anyOf",
+              "branches": [
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationQueuedEvent_notification_source_anyOf_0"
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationQueuedEvent_notification_source_anyOf_1"
+                }
+              ],
+              "annotations": {
+                "discriminator": {
+                  "propertyName": "source",
+                  "mapping": {
+                    "operation": "#/components/schemas/AgentNotificationSourceOperationNotificationSource",
+                    "harness": "#/components/schemas/AgentNotificationSourceHarnessNotificationSource"
+                  }
+                }
+              }
             }
           },
           {
@@ -49969,21 +50169,86 @@
             "type": {
               "kind": "reference",
               "nullable": true,
-              "reference": "#/components/schemas/Inline_HPD.Agent.AgentOperationNotificationQueuedEvent_notification_result"
+              "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationQueuedEvent_notification_result"
+            }
+          },
+          {
+            "name": "delivery",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_HPD.Agent.AgentNotificationQueuedEvent_notification_delivery"
             }
           }
         ],
         "requiredProperties": [
-          "name",
           "notificationId",
-          "operationId",
-          "providerStatus"
+          "source"
         ],
         "objectModel": true
       }
     },
     {
-      "componentId": "Inline_HPD.Agent.AgentOperationNotificationQueuedEvent_notification_result",
+      "componentId": "Inline_HPD.Agent.AgentNotificationQueuedEvent_notification_delivery",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "deduplicationKey",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "minimumInterval",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "coalesce",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "final",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "whenIdle",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.AgentNotificationQueuedEvent_notification_result",
       "schema": {
         "kind": "object",
         "nullable": true,
@@ -50026,6 +50291,198 @@
               "nullable": true
             }
           }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.AgentNotificationQueuedEvent_notification_source_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "source",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "operation"
+              ]
+            }
+          },
+          {
+            "name": "operationId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "name",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "status",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "name",
+          "operationId",
+          "status"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.AgentNotificationQueuedEvent_notification_source_anyOf_1",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "source",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "harness"
+              ]
+            }
+          },
+          {
+            "name": "harness",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "topic",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "harness",
+          "topic"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.AgentNotificationSuppressedEvent_source_anyOf_0",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "source",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "operation"
+              ]
+            }
+          },
+          {
+            "name": "operationId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "name",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "status",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "name",
+          "operationId",
+          "status"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.AgentNotificationSuppressedEvent_source_anyOf_1",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "source",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "harness"
+              ]
+            }
+          },
+          {
+            "name": "harness",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "topic",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "harness",
+          "topic"
         ],
         "objectModel": true
       }
@@ -177061,17 +177518,17 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/HPD.Agent.AgentOperationNotificationDeliveredEvent"
+                  "reference": "#/components/schemas/HPD.Agent.AgentNotificationDeliveredEvent"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/HPD.Agent.AgentOperationNotificationQueuedEvent"
+                  "reference": "#/components/schemas/HPD.Agent.AgentNotificationQueuedEvent"
                 },
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/HPD.Agent.AgentOperationNotificationSuppressedEvent"
+                  "reference": "#/components/schemas/HPD.Agent.AgentNotificationSuppressedEvent"
                 },
                 {
                   "kind": "reference",
@@ -192845,7 +193302,7 @@
             {
               "kind": "reference",
               "nullable": false,
-              "reference": "#/components/schemas/HPD.Agent.AgentOperationNotificationInputEvent"
+              "reference": "#/components/schemas/HPD.Agent.AgentNotificationInputEvent"
             },
             {
               "kind": "reference",
@@ -193233,33 +193690,33 @@
           }
         },
         {
-          "componentId": "HPD.Agent.AgentOperationNotificationDeliveredEvent",
-          "discriminator": "AGENT_OPERATION_NOTIFICATION_DELIVERED",
-          "family": "operation",
+          "componentId": "HPD.Agent.AgentNotificationDeliveredEvent",
+          "discriminator": "AGENT_NOTIFICATION_DELIVERED",
+          "family": "notification",
           "type": {
             "kind": "reference",
             "nullable": false,
-            "reference": "#/components/schemas/HPD.Agent.AgentOperationNotificationDeliveredEvent"
+            "reference": "#/components/schemas/HPD.Agent.AgentNotificationDeliveredEvent"
           }
         },
         {
-          "componentId": "HPD.Agent.AgentOperationNotificationQueuedEvent",
-          "discriminator": "AGENT_OPERATION_NOTIFICATION_QUEUED",
-          "family": "operation",
+          "componentId": "HPD.Agent.AgentNotificationQueuedEvent",
+          "discriminator": "AGENT_NOTIFICATION_QUEUED",
+          "family": "notification",
           "type": {
             "kind": "reference",
             "nullable": false,
-            "reference": "#/components/schemas/HPD.Agent.AgentOperationNotificationQueuedEvent"
+            "reference": "#/components/schemas/HPD.Agent.AgentNotificationQueuedEvent"
           }
         },
         {
-          "componentId": "HPD.Agent.AgentOperationNotificationSuppressedEvent",
-          "discriminator": "AGENT_OPERATION_NOTIFICATION_SUPPRESSED",
-          "family": "operation",
+          "componentId": "HPD.Agent.AgentNotificationSuppressedEvent",
+          "discriminator": "AGENT_NOTIFICATION_SUPPRESSED",
+          "family": "notification",
           "type": {
             "kind": "reference",
             "nullable": false,
-            "reference": "#/components/schemas/HPD.Agent.AgentOperationNotificationSuppressedEvent"
+            "reference": "#/components/schemas/HPD.Agent.AgentNotificationSuppressedEvent"
           }
         },
         {
@@ -194504,12 +194961,12 @@
       "unknownVariantPolicy": "reject",
       "variants": [
         {
-          "componentId": "HPD.Agent.AgentOperationNotificationInputEvent",
-          "discriminator": "AGENT_OPERATION_NOTIFICATION_INPUT",
+          "componentId": "HPD.Agent.AgentNotificationInputEvent",
+          "discriminator": "AGENT_NOTIFICATION_INPUT",
           "type": {
             "kind": "reference",
             "nullable": false,
-            "reference": "#/components/schemas/HPD.Agent.AgentOperationNotificationInputEvent"
+            "reference": "#/components/schemas/HPD.Agent.AgentNotificationInputEvent"
           }
         },
         {

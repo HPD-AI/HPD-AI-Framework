@@ -254,7 +254,7 @@ internal sealed class AgentInputDispatcher
         yield return Register(AgentInputRoutingClass.Work, new CompactThreadInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new Goals.CreateGoalInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new Goals.GoalContinuationInputHandler());
-        yield return Register(AgentInputRoutingClass.Work, new AgentOperationNotificationInputHandler());
+        yield return Register(AgentInputRoutingClass.Work, new AgentNotificationInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new RuntimeAgentInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new SayInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new ReplaceMessageInputHandler());
@@ -360,14 +360,14 @@ internal sealed class UserMessagesInputHandler : IBuiltInInputHandler<UserMessag
     }
 }
 
-internal sealed class AgentOperationNotificationInputHandler : IBuiltInInputHandler<AgentOperationNotificationInputEvent>
+internal sealed class AgentNotificationInputHandler : IBuiltInInputHandler<AgentNotificationInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(
-        AgentOperationNotificationInputEvent input,
+        AgentNotificationInputEvent input,
         AgentInputHandlingContext context,
         CancellationToken cancellationToken)
     {
-        var userInput = AgentOperationNotificationDispatcher.ToNotificationTurnInput(input);
+        var userInput = AgentNotificationDispatcher.ToNotificationTurnInput(input);
 
         var result = await context.RunMessagesAsync(input, userInput, context.ActiveInput, context.EventCoordinator, cancellationToken)
             .ConfigureAwait(false);
