@@ -96,7 +96,7 @@ Generated from the pinned vocabularies. A count is the number of native rules or
 | `scroll_into_view` | 2 | 1 | 1 |
 | `show_menu` | 2 | 2 | 2 |
 | `confirm` | — | — | 1 |
-| `cancel` | — | — | 1 |
+| `cancel` | — | — | 2 |
 | `raise` | — | — | 1 |
 | `close_window` | 1 | — | 1 |
 | `move_window` | 2 | 1 | 1 |

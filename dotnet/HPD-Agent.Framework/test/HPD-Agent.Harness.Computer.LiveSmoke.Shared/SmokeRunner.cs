@@ -557,7 +557,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             }
         }
         var disabled = Show("menu disabled", await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActMenu { Path = ["File", "Disabled item"] }] }));
-        Check(disabled.Steps.FirstOrDefault()?.Error?.Code == "menu_item_disabled", "act: a disabled menu item is refused", disabled.Steps.FirstOrDefault()?.Error?.Message);
+        Check(disabled.Steps.FirstOrDefault()?.Error is { Code: "menu_item_disabled" } off && !off.Message.Contains("may still be open", StringComparison.Ordinal), "act: a disabled menu item is refused and the menu closes", disabled.Steps.FirstOrDefault()?.Error?.Message);
         var missing = Show("menu missing", await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActMenu { Path = ["File", "No such item"] }] }));
         Check(missing.Steps.FirstOrDefault()?.Error is { Code: "menu_item_not_found" } nf && nf.Message.Contains("\"Open\"", StringComparison.Ordinal) && !nf.Message.Contains("may still be open", StringComparison.Ordinal),
             "act: a missing label lists the items there and closes the menu", missing.Steps.FirstOrDefault()?.Error?.Message);

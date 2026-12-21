@@ -938,7 +938,7 @@ actions:
     disabled: refuse
     uia:   { route: [] }
     atspi: { route: [] }
-    ax:    { route: [{ action: AXCancel }] }
+    ax:    { route: [{ child_role: menu, action: AXCancel }, { action: AXCancel }], note: "a menu item's menu is its AXMenu child, and that is what closes: AXCancel on the item answers success and leaves the menu open, tracking, where it swallows every click and Escape (live run, macOS 26 AppKit; AD menu_open.rs cancels the menu)" }
     readback: { proof: none }
   raise:
     note: "Window level. Always a foreground effect."
@@ -1207,7 +1207,7 @@ menus:
     - "Each level is found again in the live tree after the level above opened, never from an earlier read: opening a menu changes the tree, and closed submenus can stay listed (CUA invoke_menu MACOS.md)."
     - "A level is searched only among the opened item's own items: the item's subtree to level_depth, then menus that opened as windows of the same app (a classic Win32 menu is a top-level #32768 window). A closed menu is never walked: on macOS reading a closed menu's items runs the app's menu code and can hang it (Chrome's Share submenu, CUA)."
     - "Two items matching one label refuse as menu_item_ambiguous and a disabled one as menu_item_disabled, with nothing activated; both close what was opened."
-    - "A failed walk closes what it opened, innermost first, and says whether a menu may still be open."
+    - "A failed walk closes what it opened, innermost first, and says whether a menu may still be open. Where close names closed_when_not, the outermost opened item is read back until it no longer has that state; a menu that still has it, or cannot be read, may still be open."
     - "With a target, the walk starts in the menu the element's show_menu opens (a context menu), not the menu bar."
   item_roles: [menuitem, menu]
   level_depth: 2   # an opened item's items sit at most two levels below it (item -> menu -> items on AT-SPI and AX; item -> items on UIA)
@@ -1224,7 +1224,7 @@ menus:
   close:
     uia:   { pattern: ExpandCollapse, call: Collapse }
     atspi: { note: "Escape to the menu's window (physical key)" }
-    ax:    { action: AXCancel }
+    ax:    { child_role: menu, action: AXCancel, closed_when_not: selected, note: "an open menu bar item reads AXSelected; a success from AXCancel proves nothing" }
 
 # ---------------------------------------------------------------------------
 # Projection: what the model is shown of a walked window (Proposal/TreeDistillation.Proposal.md).

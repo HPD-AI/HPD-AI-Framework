@@ -88,6 +88,17 @@ public sealed class MenuWalkTests
     }
 
     [Fact]
+    public async Task On_AX_a_closed_menu_is_read_back_and_one_that_stays_open_is_said()
+    {
+        var (desk, host) = await StartAsync(AccessibilityPlatform.Ax);
+        (await Menu(host, "File", "Nope")).Steps[0].Error!.Message.Should().Contain("were closed");
+        desk.Performed.Should().Equal("win:raise", "File:press", "File:cancel");
+
+        desk.CancelDoesNothing = true; // the call answers success, as AXCancel on the item does
+        (await Menu(host, "File", "Nope")).Steps[0].Error!.Message.Should().Contain("may still be open").And.NotContain("were closed");
+    }
+
+    [Fact]
     public async Task Menus_that_open_as_windows_are_searched_one_level_at_a_time()
     {
         // WinForms: each dropdown is a window of the app whose top node is a menu named after its item.
@@ -139,6 +150,8 @@ public sealed class MenuWalkTests
         private static readonly WindowId Window = new("win-1");
         public readonly List<string> Performed = [], Sent = [], ReadUnder = [];
         public bool HasBar = true;
+        /// <summary>A cancel that answers success and leaves the menu open.</summary>
+        public bool CancelDoesNothing;
         /// <summary>An opened menu's items are in a window of their own (classic Win32), not under the item.</summary>
         public bool Popups;
         /// <summary>The menu under an opened item is named after it (UIA's view of a WinForms dropdown).</summary>
@@ -198,7 +211,7 @@ public sealed class MenuWalkTests
                 var n = All.First(a => a.Id == id);
                 var index = nodes.Count;
                 var name = n.Name ?? (NamedDropdowns && n.Id.EndsWith("-popup", StringComparison.Ordinal) ? All.First(a => a.Id == n.Parent).Name : null);
-                nodes.Add(Node(index, parent, depth, n.Role, name, n.Id, n.Disabled));
+                nodes.Add(Node(index, parent, depth, n.Role, name, n.Id, n.Disabled, platform == AccessibilityPlatform.Ax && _open.Contains(n.Id)));
                 if (depth >= query.MaxDepth) return;
                 // With popups, an opened item's menu is in its own window, not under it.
                 if (Popups && n.Role == Role.Menu && n.Name is not null && depth > 0 || Popups && n.Role == Role.Menu && n.Name is not null && popupOf is null && depth == 0 && id != "win") return;
@@ -233,7 +246,7 @@ public sealed class MenuWalkTests
             var id = element.Identity.NativeId;
             Performed.Add($"{id}:{AccessibleActionInfo.Token(request.Action)}");
             if (request.Action is AccessibleAction.Expand || (request.Action == AccessibleAction.Press && All.First(a => a.Id == id).Role == Role.Menu)) _open.Add(id);
-            if (request.Action is AccessibleAction.Collapse or AccessibleAction.Cancel) _open.Remove(id);
+            if (request.Action is AccessibleAction.Collapse or AccessibleAction.Cancel && !CancelDoesNothing) _open.Remove(id);
             return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake." + AccessibleActionInfo.Token(request.Action), []));
         }
 
@@ -251,9 +264,9 @@ public sealed class MenuWalkTests
         public ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default) => new(Evidence<TextAnswer>.Absent());
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-        private static ObservedNode Node(int index, int? parent, int depth, Role role, string? name, string id, bool disabled) =>
+        private static ObservedNode Node(int index, int? parent, int depth, Role role, string? name, string id, bool disabled, bool selected = false) =>
             new(index, parent, depth, new RoleResolution(role, null, true, false, false),
-                new StateResolution(new HashSet<State>(disabled ? [State.Disabled] : []), new HashSet<State>(), new HashSet<State>()),
+                new StateResolution(new HashSet<State>([.. disabled ? [State.Disabled] : Array.Empty<State>(), .. selected ? [State.Selected] : Array.Empty<State>()]), new HashSet<State>(), new HashSet<State>()),
                 name is null ? Evidence<string>.Absent() : Evidence<string>.Known(name), Evidence<string>.Absent(), Evidence<Rect>.Unknown(),
                 new ElementIdentity(Window, id, new Dictionary<string, string>()), null, null, new Dictionary<string, IReadOnlyList<string>>(), new Dictionary<Property, Evidence<string>>());
     }

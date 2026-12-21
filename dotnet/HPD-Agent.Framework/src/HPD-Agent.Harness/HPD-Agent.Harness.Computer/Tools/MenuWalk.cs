@@ -227,12 +227,27 @@ internal static class MenuWalk
             else closed = Outcome.Refused(RefusalCode.ActionUnsupported, "menu.close");
             if (closed.Delivery is Delivery.NotDelivered or Delivery.DeliveryUncertain && closed.Effect != ActionEffect.Confirmed) mayBeOpen = true;
         }
+        // A close that answered success can leave the menu open (macOS): the outermost item is read back where the spec names its open state.
+        if (!mayBeOpen && target is null && opened.Count > 0 && NativeMenus.OpenState(a11y.Platform) is { } openState)
+            mayBeOpen = !await ClosedAsync(a11y, opened[0], openState, deadline).ConfigureAwait(false);
         var hint = why + (opened.Count == 0 ? " Nothing was opened."
             : mayBeOpen ? " A menu it opened may still be open: observe, and send escape before other input."
             : " The menus it opened were closed.");
         // A walk that opened anything sent input: the refusal is not "nothing happened", and it is not safe to retry.
         var refused = Outcome.Refused(code, route, hint);
         return new(opened.Count == 0 ? refused : refused with { Delivery = Delivery.DeliveredUnverified }, null, mayBeOpen);
+    }
+
+    /// <summary>Whether the item is read without its open state within a second (menus fade out). An item that cannot be read proves nothing.</summary>
+    private static async Task<bool> ClosedAsync(IAccessibilityBackend a11y, ElementIdentity item, State openState, Deadline deadline)
+    {
+        for (var until = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(1); ;)
+        {
+            var read = await a11y.ReadTreeAsync(item.Window, new TreeQuery(MaxNodes: 1, MaxDepth: 0, Root: item), deadline, CancellationToken.None).ConfigureAwait(false);
+            if (read.Nodes.Count > 0 && read.Nodes[0].States is var s && !s.Present.Contains(openState) && !s.Unknown.Contains(openState)) return true;
+            if (deadline.Expired || DateTimeOffset.UtcNow >= until) return false;
+            await Task.Delay(50).ConfigureAwait(false);
+        }
     }
 
     private static (AccessibleAction Open, AccessibleAction Leaf, AccessibleAction? Close)? MenuActions(AccessibilityPlatform platform) =>
