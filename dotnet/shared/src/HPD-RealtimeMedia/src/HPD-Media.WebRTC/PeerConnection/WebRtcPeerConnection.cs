@@ -121,6 +121,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     {
         this.sctp = sctp;
         this.options = options;
+        SelectedPathWrapperForTesting = options.SelectedPathWrapperForTesting;
         this.ice = ice;
         this.certificate = certificate;
         this.ownsCertificate = ownsCertificate;
@@ -270,7 +271,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
 
     /// <summary>
     /// Gets or sets a wrapper applied to each selected path as it is installed (tests: holding a send on a path while an
-    /// ICE restart replaces it). Set it before the connection selects its first path.
+    /// ICE restart replaces it). Starts as <see cref="WebRtcPeerConnectionOptions.SelectedPathWrapperForTesting"/>; set it before the connection selects its first path.
     /// </summary>
     internal Func<IDatagramPath, IDatagramPath>? SelectedPathWrapperForTesting { get; set; }
 
