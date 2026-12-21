@@ -102,11 +102,27 @@ public sealed record ObservedNode(
     IReadOnlyDictionary<Property, Evidence<string>> Properties)
 {
     /// <summary>
-    /// Why this node's children are not all in the walk (a container that manages its descendants, a virtualized list
-    /// read only to its bound, children that could not be read, the depth limit); null when they are. What is under it
-    /// is unknown, not absent: the presentation marks it there.
+    /// Why this node's children are not all in the walk, and how many it has when known; null when they are. What is under
+    /// it is unknown, not absent: the presentation marks it there.
     /// </summary>
-    public string? Unwalked { get; init; }
+    public WalkCut? Unwalked { get; init; }
+}
+
+/// <summary>Where a walk did not descend, and why.</summary>
+/// <param name="Kind">
+/// <see cref="ClosedMenu"/> (a menu nobody opened: only its child count is read), <see cref="Virtualized"/> (a container
+/// that manages its descendants, or a list read only to its bound), <see cref="Unreadable"/> (its children could not be
+/// read), <see cref="MaxDepth"/> (the walk's depth limit).
+/// </param>
+/// <param name="Children">How many children it has, when the walk read the count.</param>
+public sealed record WalkCut(string Kind, int? Children, string Detail)
+{
+    public const string ClosedMenu = "closed_menu", Virtualized = "virtualized", Unreadable = "unreadable", MaxDepth = "max_depth";
+
+    /// <summary>A deliberate skip, not something the walk failed to reach: the tree stays complete.</summary>
+    public bool Deliberate => Kind == ClosedMenu;
+
+    public override string ToString() => Children is { } n ? $"{Kind}: {n} children ({Detail})" : $"{Kind}: {Detail}";
 }
 
 /// <param name="Properties">Canonical properties to read for every node (each costs native reads; name, description and bounds are always read).</param>

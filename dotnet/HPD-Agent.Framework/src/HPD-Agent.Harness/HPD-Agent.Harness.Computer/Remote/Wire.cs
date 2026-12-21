@@ -37,7 +37,7 @@ internal enum Op : ushort
 internal static class Frames
 {
     public const int MaxFrame = 64 * 1024 * 1024;
-    public const uint Version = 3;
+    public const uint Version = 4;
 
     public static async Task WriteAsync(Stream s, SemaphoreSlim gate, FrameKind kind, uint id, Op op, byte[] payload, CancellationToken ct)
     {
@@ -160,7 +160,8 @@ internal sealed class WireOut
         Ev(n.Name, (o, v) => o.Str(v)).Ev(n.Description, (o, v) => o.Str(v)).Ev(n.Bounds, (o, v) => o.Rect(v));
         Identity(n.Identity).NStr(n.NativeRole).NStr(n.NativeSubrole);
         List(n.NativeDetail.ToArray(), (o, kv) => o.Str(kv.Key).List(kv.Value.ToArray(), (o2, s) => o2.Str(s)));
-        return Properties(n.Properties).NStr(n.Unwalked);
+        Properties(n.Properties).Bool(n.Unwalked is not null);
+        return n.Unwalked is { } cut ? Str(cut.Kind).NInt(cut.Children).Str(cut.Detail) : this;
     }
 
     public WireOut Properties(IReadOnlyDictionary<Property, Evidence<string>> p) =>
@@ -286,7 +287,9 @@ internal sealed class WireIn(byte[] data)
         var nativeRole = NStr();
         var nativeSubrole = NStr();
         var detail = List(r => (r.Str(), (IReadOnlyList<string>)r.List(r2 => r2.Str()))).ToDictionary(kv => kv.Item1, kv => kv.Item2, StringComparer.Ordinal);
-        return new ObservedNode(index, parent, depth, role, states, name, description, bounds, identity, nativeRole, nativeSubrole, detail, Properties()) { Unwalked = NStr() };
+        var properties = Properties();
+        WalkCut? cut = Bool() ? new WalkCut(Str(), NInt(), Str()) : null;
+        return new ObservedNode(index, parent, depth, role, states, name, description, bounds, identity, nativeRole, nativeSubrole, detail, properties) { Unwalked = cut };
     }
 
     public IReadOnlyDictionary<Property, Evidence<string>> Properties() =>

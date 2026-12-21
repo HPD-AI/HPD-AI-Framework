@@ -1,0 +1,79 @@
+w1 "HPD census page — Mozilla Firefox"  walked 924 (complete)  shown 77  folded 2  omitted 844 in 11 places
+e1 window "HPD census page — Mozilla Firefox" = "￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼"
+  e2 toolbar "Menu Bar"
+    e3 menubar "Application" [offscreen]
+      e4 menu "File" [collapsed, haspopup, offscreen]
+      e5 menu "Edit" [collapsed, haspopup, offscreen]
+      e6 menu "View" [collapsed, haspopup, offscreen]
+      e7 menu "History" [collapsed, haspopup, offscreen]
+      e8 menu "Bookmarks" [collapsed, haspopup, offscreen]
+      e9 menu "Tools" [collapsed, haspopup, offscreen]
+      e10 menu "Help" [collapsed, haspopup, offscreen]
+  e11 toolbar "Browser tabs"
+    e12 tablist [multiselectable]
+      e13 tab "HPD census page" [selected] = "HPD census page￼"
+      e14 tab "Firefox Privacy Notice — Mozilla" = "Firefox Privacy Notice — Mozilla￼"
+        e15 link "Close tab"
+      e16 menubutton "Open a new tab (Ctrl+T)" [haspopup] (closed: 1 items)
+    e17 button "Search and manage tabs"
+  e18 toolbar "Navigation"
+    e19 button "Sidebars"
+    e20 menubutton "Back" [disabled, haspopup] (closed: 1 items)
+    e21 menubutton "Forward" [disabled, haspopup] (closed: 1 items)
+    e22 button "Reload"
+    e23 group = "￼￼￼"
+      e24 link "View site information"
+      e25 combobox "Search with Google or enter address" [collapsed, haspopup] = "file:///home/runner/work/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Fra…"
+      e26 link "Bookmark this page (Ctrl+D)"
+    e27 button "Account"
+    e28 button "Extensions"
+    e29 button "Firefox"
+  e30 toolbar
+  e31 group
+    e32 webarea "HPD census page" [focused] = "￼￼"
+      e33 banner = "￼"
+        e34 navigation "Main" = "￼ ￼ ￼"
+          e35 link "Overview"
+          e36 link "Reports"
+          e37 link "Settings"
+      e38 main = "￼￼￼￼￼"
+        e39 heading "Quarterly report"
+        e40 region "Filter" = "￼ ￼ ￼ ￼ ￼"
+          e41 text "Name Q3" = "Name ￼"
+            e42 textbox "Name" = "Q3"
+          e43 text "Region South" = "Region ￼"
+            e44 combobox "Region" [collapsed, haspopup] (closed: 3 items, selected "South")
+          e45 text "Include drafts" = "￼ Include drafts"
+            e46 checkbox "Include drafts" [checked]
+          e47 link "Apply"
+          e48 link "Reset"
+        e49 region "Items" = "￼"
+          e50 list = "￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼￼"
+            e51 listitem "• Item 1"
+            e52 listitem "• Item 2"
+            e53 listitem "• Item 3"
+            … 35 more listitem 4-38 [tree root=e50 from=3]
+            e54 listitem "• Item 39"
+            e55 listitem "• Item 40"
+        e56 table "Totals" [offscreen] = "￼￼￼￼"
+          e57 row [offscreen] = "￼￼"
+            e58 columnheader "Month" [offscreen]
+            e59 columnheader "Total" [offscreen]
+          e60 row [offscreen] = "￼￼"
+            e61 cell "July" [offscreen]
+            e62 cell "120" [offscreen]
+          e63 row [offscreen] = "￼￼"
+            e64 cell "August" [offscreen]
+            e65 cell "140" [offscreen]
+          e66 row [offscreen] = "￼￼"
+            e67 cell "September" [offscreen]
+            e68 cell "160" [offscreen]
+        e69 paragraph [offscreen] = "Questions? ￼."
+          e70 link "Read the help" [offscreen]
+  e71 scrollarea [offscreen]
+    e72 group [offscreen]
+      e73 webarea "Firefox Privacy Notice — Mozilla" [offscreen] = "￼￼￼" (not shown: 713 inside, out of view)
+  e74 scrollarea [offscreen]
+    e75 group [offscreen]
+      e76 webarea "New Tab" [offscreen] = "￼" (not shown: 61 inside, out of view)
+  e77 alert

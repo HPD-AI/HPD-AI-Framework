@@ -174,14 +174,20 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             nodes.Add(new ObservedNode(me, parent, depth, role, States(role.Role, facts, windowBounds), facts.Name, facts.Description, facts.Bounds,
                 Identity(window, facts, ix), facts.NativeRole, facts.NativeSubrole, Detail(facts), props));
 
-            if (!kids.IsKnown) { incomplete ??= Unwalked(nodes, me, $"children unreadable ({kids})"); continue; }
+            if (!kids.IsKnown) { incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.Unreadable, null, $"children unreadable ({kids})")); continue; }
             var children = kids.Value!;
             if (children.Count == 0) continue;
-            if (depth + 1 > query.MaxDepth) { incomplete ??= Unwalked(nodes, me, "max_depth"); continue; }
+            // A closed menu: its child count, not its items (projection.closed_menus.walk_skip); never the walk's root.
+            if (ProjectionRules.WalkSkips(role.Role, nodes[me].States, root: me == 0, parent: nodes[me].Parent is { } up ? nodes[up].Role.Role : null))
+            {
+                nodes[me] = nodes[me] with { Unwalked = new WalkCut(WalkCut.ClosedMenu, children.Count, "a menu nobody opened") };
+                continue;
+            }
+            if (depth + 1 > query.MaxDepth) { incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.MaxDepth, children.Count, "the walk's depth limit")); continue; }
             // A virtualized container's children are read only up to the generated bound (spec virtualization).
             if (children.Count > query.MaxManagedChildren && !Virtualization.Detect(AccessibilityPlatform.Ax, facts).IsFalse())
             {
-                incomplete ??= Unwalked(nodes, me, $"virtualized: more than {query.MaxManagedChildren} children ({children.Count})");
+                incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.Virtualized, children.Count, $"more than {query.MaxManagedChildren} children"));
                 children = children.GetRange(0, query.MaxManagedChildren);
             }
             for (var i = children.Count - 1; i >= 0; i--)
@@ -191,10 +197,10 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
     }
 
     /// <summary>Marks a node whose children the walk did not all read, and returns the reason for the tree's.</summary>
-    private static string Unwalked(List<ObservedNode> nodes, int index, string reason)
+    private static string Unwalked(List<ObservedNode> nodes, int index, WalkCut cut)
     {
-        nodes[index] = nodes[index] with { Unwalked = reason };
-        return reason;
+        nodes[index] = nodes[index] with { Unwalked = cut };
+        return cut.ToString();
     }
 
     /// <summary>

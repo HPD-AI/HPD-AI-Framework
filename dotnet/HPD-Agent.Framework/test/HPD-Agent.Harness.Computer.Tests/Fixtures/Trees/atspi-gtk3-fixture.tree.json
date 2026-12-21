@@ -5,11 +5,11 @@
   "platform": "Atspi",
   "title": "HPD A11y Fixture",
   "source": "linux census, Xvfb \u002B openbox",
-  "walk_ms": 141,
-  "window": "atspi|3315|351102|:1.2|/org/a11y/atspi/accessible/1",
+  "walk_ms": 100,
+  "window": "atspi|18662|636444|:1.2|/org/a11y/atspi/accessible/1",
   "complete": true,
   "incomplete_reason": null,
-  "node_count": 46,
+  "node_count": 45,
   "nodes": [
     {
       "index": 0,
@@ -268,7 +268,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "click"
@@ -328,7 +332,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 1,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "click"
@@ -355,66 +363,6 @@
     },
     {
       "index": 6,
-      "parent": 5,
-      "depth": 5,
-      "role": "menuitem",
-      "variant": null,
-      "matched": true,
-      "present": [
-        "offscreen"
-      ],
-      "unknown": [],
-      "hooks": [],
-      "name": {
-        "known": "Report.txt"
-      },
-      "description": {
-        "known": ""
-      },
-      "bounds": {
-        "known": [
-          -2147483648,
-          -2147483648,
-          1,
-          1
-        ]
-      },
-      "native_id": ":1.2|/org/a11y/atspi/accessible/19",
-      "fields": {
-        "index_path": "0.0.0.0.1.0",
-        "name": "Report.txt",
-        "parent_role": "menu",
-        "role": "MENU_ITEM"
-      },
-      "native_role": "MENU_ITEM",
-      "native_subrole": null,
-      "unwalked": null,
-      "detail": {
-        "actions": [
-          "click"
-        ],
-        "interfaces": [
-          "Accessible",
-          "Action",
-          "Collection",
-          "Component",
-          "Selection"
-        ],
-        "states": [
-          "ENABLED",
-          "SELECTABLE",
-          "SENSITIVE",
-          "VISIBLE"
-        ]
-      },
-      "properties": {
-        "value": {
-          "absent": "no source answered"
-        }
-      }
-    },
-    {
-      "index": 7,
       "parent": 3,
       "depth": 4,
       "role": "menuitem",
@@ -449,7 +397,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [],
         "interfaces": [
@@ -471,7 +423,7 @@
       }
     },
     {
-      "index": 8,
+      "index": 7,
       "parent": 3,
       "depth": 4,
       "role": "menuitem",
@@ -506,7 +458,11 @@
       },
       "native_role": "CHECK_MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "click"
@@ -533,7 +489,7 @@
       }
     },
     {
-      "index": 9,
+      "index": 8,
       "parent": 1,
       "depth": 2,
       "role": "group",
@@ -587,8 +543,8 @@
       }
     },
     {
-      "index": 10,
-      "parent": 9,
+      "index": 9,
+      "parent": 8,
       "depth": 3,
       "role": "button",
       "variant": null,
@@ -649,8 +605,8 @@
       }
     },
     {
-      "index": 11,
-      "parent": 9,
+      "index": 10,
+      "parent": 8,
       "depth": 3,
       "role": "button",
       "variant": null,
@@ -711,8 +667,8 @@
       }
     },
     {
-      "index": 12,
-      "parent": 9,
+      "index": 11,
+      "parent": 8,
       "depth": 3,
       "role": "checkbox",
       "variant": null,
@@ -773,8 +729,8 @@
       }
     },
     {
-      "index": 13,
-      "parent": 9,
+      "index": 12,
+      "parent": 8,
       "depth": 3,
       "role": "radio",
       "variant": null,
@@ -832,8 +788,8 @@
       }
     },
     {
-      "index": 14,
-      "parent": 9,
+      "index": 13,
+      "parent": 8,
       "depth": 3,
       "role": "radio",
       "variant": null,
@@ -894,8 +850,8 @@
       }
     },
     {
-      "index": 15,
-      "parent": 9,
+      "index": 14,
+      "parent": 8,
       "depth": 3,
       "role": "switch",
       "variant": null,
@@ -955,7 +911,7 @@
       }
     },
     {
-      "index": 16,
+      "index": 15,
       "parent": 1,
       "depth": 2,
       "role": "group",
@@ -1009,8 +965,8 @@
       }
     },
     {
-      "index": 17,
-      "parent": 16,
+      "index": 16,
+      "parent": 15,
       "depth": 3,
       "role": "textbox",
       "variant": null,
@@ -1071,8 +1027,8 @@
       }
     },
     {
-      "index": 18,
-      "parent": 16,
+      "index": 17,
+      "parent": 15,
       "depth": 3,
       "role": "textbox",
       "variant": null,
@@ -1135,8 +1091,8 @@
       }
     },
     {
-      "index": 19,
-      "parent": 16,
+      "index": 18,
+      "parent": 15,
       "depth": 3,
       "role": "combobox",
       "variant": null,
@@ -1193,8 +1149,8 @@
       }
     },
     {
-      "index": 20,
-      "parent": 19,
+      "index": 19,
+      "parent": 18,
       "depth": 4,
       "role": "menu",
       "variant": null,
@@ -1247,8 +1203,8 @@
       }
     },
     {
-      "index": 21,
-      "parent": 20,
+      "index": 20,
+      "parent": 19,
       "depth": 5,
       "role": "menuitem",
       "variant": null,
@@ -1281,7 +1237,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "click"
@@ -1307,8 +1267,8 @@
       }
     },
     {
-      "index": 22,
-      "parent": 20,
+      "index": 21,
+      "parent": 19,
       "depth": 5,
       "role": "menuitem",
       "variant": null,
@@ -1341,7 +1301,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "click"
@@ -1367,8 +1331,8 @@
       }
     },
     {
-      "index": 23,
-      "parent": 20,
+      "index": 22,
+      "parent": 19,
       "depth": 5,
       "role": "menuitem",
       "variant": null,
@@ -1401,7 +1365,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "click"
@@ -1427,8 +1395,8 @@
       }
     },
     {
-      "index": 24,
-      "parent": 16,
+      "index": 23,
+      "parent": 15,
       "depth": 3,
       "role": "spinbutton",
       "variant": null,
@@ -1491,7 +1459,7 @@
       }
     },
     {
-      "index": 25,
+      "index": 24,
       "parent": 1,
       "depth": 2,
       "role": "slider",
@@ -1548,7 +1516,7 @@
       }
     },
     {
-      "index": 26,
+      "index": 25,
       "parent": 1,
       "depth": 2,
       "role": "progressbar",
@@ -1604,7 +1572,7 @@
       }
     },
     {
-      "index": 27,
+      "index": 26,
       "parent": 1,
       "depth": 2,
       "role": "link",
@@ -1665,7 +1633,7 @@
       }
     },
     {
-      "index": 28,
+      "index": 27,
       "parent": 1,
       "depth": 2,
       "role": "button",
@@ -1726,8 +1694,8 @@
       }
     },
     {
-      "index": 29,
-      "parent": 28,
+      "index": 28,
+      "parent": 27,
       "depth": 3,
       "role": "text",
       "variant": null,
@@ -1784,7 +1752,7 @@
       }
     },
     {
-      "index": 30,
+      "index": 29,
       "parent": 1,
       "depth": 2,
       "role": "table",
@@ -1842,8 +1810,8 @@
       }
     },
     {
-      "index": 31,
-      "parent": 30,
+      "index": 30,
+      "parent": 29,
       "depth": 3,
       "role": "columnheader",
       "variant": null,
@@ -1900,8 +1868,8 @@
       }
     },
     {
-      "index": 32,
-      "parent": 30,
+      "index": 31,
+      "parent": 29,
       "depth": 3,
       "role": "columnheader",
       "variant": null,
@@ -1958,8 +1926,8 @@
       }
     },
     {
-      "index": 33,
-      "parent": 30,
+      "index": 32,
+      "parent": 29,
       "depth": 3,
       "role": "cell",
       "variant": null,
@@ -2023,8 +1991,8 @@
       }
     },
     {
-      "index": 34,
-      "parent": 30,
+      "index": 33,
+      "parent": 29,
       "depth": 3,
       "role": "cell",
       "variant": null,
@@ -2088,8 +2056,8 @@
       }
     },
     {
-      "index": 35,
-      "parent": 30,
+      "index": 34,
+      "parent": 29,
       "depth": 3,
       "role": "cell",
       "variant": null,
@@ -2153,8 +2121,8 @@
       }
     },
     {
-      "index": 36,
-      "parent": 30,
+      "index": 35,
+      "parent": 29,
       "depth": 3,
       "role": "cell",
       "variant": null,
@@ -2218,8 +2186,8 @@
       }
     },
     {
-      "index": 37,
-      "parent": 30,
+      "index": 36,
+      "parent": 29,
       "depth": 3,
       "role": "cell",
       "variant": null,
@@ -2283,8 +2251,8 @@
       }
     },
     {
-      "index": 38,
-      "parent": 30,
+      "index": 37,
+      "parent": 29,
       "depth": 3,
       "role": "cell",
       "variant": null,
@@ -2348,7 +2316,7 @@
       }
     },
     {
-      "index": 39,
+      "index": 38,
       "parent": 1,
       "depth": 2,
       "role": "tablist",
@@ -2404,8 +2372,8 @@
       }
     },
     {
-      "index": 40,
-      "parent": 39,
+      "index": 39,
+      "parent": 38,
       "depth": 3,
       "role": "tab",
       "variant": null,
@@ -2463,8 +2431,8 @@
       }
     },
     {
-      "index": 41,
-      "parent": 40,
+      "index": 40,
+      "parent": 39,
       "depth": 4,
       "role": "text",
       "variant": null,
@@ -2520,8 +2488,8 @@
       }
     },
     {
-      "index": 42,
-      "parent": 39,
+      "index": 41,
+      "parent": 38,
       "depth": 3,
       "role": "tab",
       "variant": null,
@@ -2576,8 +2544,8 @@
       }
     },
     {
-      "index": 43,
-      "parent": 42,
+      "index": 42,
+      "parent": 41,
       "depth": 4,
       "role": "text",
       "variant": null,
@@ -2634,7 +2602,7 @@
       }
     },
     {
-      "index": 44,
+      "index": 43,
       "parent": 1,
       "depth": 2,
       "role": "text",
@@ -2691,7 +2659,7 @@
       }
     },
     {
-      "index": 45,
+      "index": 44,
       "parent": 1,
       "depth": 2,
       "role": "text",

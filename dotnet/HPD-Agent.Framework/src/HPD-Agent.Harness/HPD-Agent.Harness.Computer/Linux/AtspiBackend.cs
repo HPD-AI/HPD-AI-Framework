@@ -135,9 +135,23 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 : NoProperties;
             nodes.Add(new ObservedNode(me, parent, depth, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, index), f.NativeRole, null, Detail(f), props));
             // A large self-managed container is not walked (lessons ledger E4); its reason says how big it is.
-            if (!f.Children.IsKnown) { incomplete ??= Unwalked(nodes, me, f.Children.Reason ?? "children unreadable"); continue; }
+            if (!f.Children.IsKnown)
+            {
+                var reason = f.Children.Reason ?? "children unreadable";
+                incomplete ??= Unwalked(nodes, me, reason.StartsWith("manages_descendants", StringComparison.Ordinal)
+                    // INT_MAX is the toolkits' "too many to count" (a spreadsheet's cells), not a count.
+                    ? new WalkCut(WalkCut.Virtualized, f.ChildCount is { IsKnown: true, Value: < int.MaxValue and >= 0 } c ? c.Value : null, "the toolkit manages its descendants")
+                    : new WalkCut(WalkCut.Unreadable, null, reason));
+                continue;
+            }
+            // A closed menu: its child count, not its items (projection.closed_menus.walk_skip); never the walk's root.
+            if (ProjectionRules.WalkSkips(role.Role, states, root: me == 0, parent: nodes[me].Parent is { } up ? nodes[up].Role.Role : null))
+            {
+                nodes[me] = nodes[me] with { Unwalked = new WalkCut(WalkCut.ClosedMenu, f.Children.Value!.Length, "a menu nobody opened") };
+                continue;
+            }
             if (f.Children.Value!.Length == 0) continue;
-            if (depth + 1 > query.MaxDepth) { incomplete ??= Unwalked(nodes, me, "max_depth"); continue; }
+            if (depth + 1 > query.MaxDepth) { incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.MaxDepth, f.Children.Value!.Length, "the walk's depth limit")); continue; }
             for (var i = f.Children.Value.Length - 1; i >= 0; i--)
                 stack.Push((f.Children.Value[i].Bus, f.Children.Value[i].Path, me, depth + 1, role.Role, $"{index}.{i}"));
         }
@@ -145,10 +159,10 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     }
 
     /// <summary>Marks a node whose children the walk did not read, and returns the reason for the tree's.</summary>
-    private static string Unwalked(List<ObservedNode> nodes, int index, string reason)
+    private static string Unwalked(List<ObservedNode> nodes, int index, WalkCut cut)
     {
-        nodes[index] = nodes[index] with { Unwalked = reason };
-        return reason;
+        nodes[index] = nodes[index] with { Unwalked = cut };
+        return cut.ToString();
     }
 
     // ---------------------------------------------------------------- properties
@@ -156,6 +170,18 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     /// <summary>Secure, or not known not to be, through the generated rules (<see cref="StateResolution.MayBeSecure"/>).</summary>
     private static bool SecureOrUnknown(AtspiNodeFacts f) =>
         StateResolver.Resolve(AccessibilityPlatform.Atspi, RoleResolver.Resolve(AccessibilityPlatform.Atspi, f).Role, f).MayBeSecure;
+
+    /// <summary>
+    /// A property's text without the hypertext placeholders: in AT-SPI's Text, U+FFFC stands for an embedded child
+    /// (a link, a field, a whole subtree in Chromium and Gecko), which the tree already holds as that child. A value
+    /// that is nothing but placeholders is empty. Text reads (Observe text) keep them: their offsets count them.
+    /// </summary>
+    internal static string WithoutEmbeddedObjects(string text)
+    {
+        if (!text.Contains('\uFFFC')) return text;
+        var parts = text.Split('\uFFFC', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return string.Join(' ', parts);
+    }
 
     private static readonly IReadOnlyDictionary<Property, Evidence<string>> NoProperties = new Dictionary<Property, Evidence<string>>();
 
@@ -196,7 +222,8 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 {
                     var text = new Text(_a11y, f.Bus, f.Path);
                     var count = await AtspiCall.Run(text.GetCharacterCountAsync, d, ct).ConfigureAwait(false);
-                    return count.IsKnown ? await AtspiCall.Run(() => text.GetTextAsync(0, count.Value), d, ct).ConfigureAwait(false) : Evidence<string>.Unknown(count.Reason);
+                    var read = count.IsKnown ? await AtspiCall.Run(() => text.GetTextAsync(0, count.Value), d, ct).ConfigureAwait(false) : Evidence<string>.Unknown(count.Reason);
+                    return read.Map(WithoutEmbeddedObjects);
                 }
                 case "Value.CurrentValue": return await Number(value.GetCurrentValueAsync).ConfigureAwait(false);
                 case "Value.MinimumValue":

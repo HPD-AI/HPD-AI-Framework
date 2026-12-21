@@ -24,10 +24,10 @@ internal static class Main
     {
         // Census: a real app's walk saved as a tree capture (CensusRun).
         //   hpd-computer-macos-smoke --census <app> <toolkit> <out-dir> -- <command...>
-        if (args is ["--census", var app, var toolkit, var outDir, "--", .. var command] && command.Length > 0)
+        if (args is ["--census", var censusApp, var toolkit, var outDir, "--", .. var command] && command.Length > 0)
         {
             await using var censusBackend = AxBackend.Connect();
-            return await CensusRun.RunAsync(censusBackend, "macos census, CI runner console session", app, toolkit, outDir, command);
+            return await CensusRun.RunAsync(censusBackend, "macos census, CI runner console session", censusApp, toolkit, outDir, command);
         }
         string? fixture = null, record = null, hostHelper = null, account = null, outside = null;
         string[]? remote = null;

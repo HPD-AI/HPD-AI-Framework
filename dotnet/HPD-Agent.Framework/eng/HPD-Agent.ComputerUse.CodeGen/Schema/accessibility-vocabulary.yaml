@@ -1234,10 +1234,24 @@ projection:
     atspi: { detail: actions, tokens: [], under_web: [doDefault], note: "AD L16-12: Chromium gives 195 of 236 web nodes doDefault" }
     ax:    { detail: actions, tokens: [AXShowMenu, AXScrollToVisible] }
   closed_menus:   # D4: a menu nobody opened is its item and a count
-    roles: [menu, menubutton, button]   # a button can hold its popup's items too (census: LibreOffice's sidebar "Menu" button)
+    roles: [menu, menubutton, button, combobox]   # a button can hold its popup's items too (census: LibreOffice's sidebar "Menu" button); a collapsed combobox is a closed dropdown
     closed_when_items: [offscreen, hidden]
+    count: entries   # its own entries, one level down through unnamed containers (a dropdown); a submenu is one entry
+    name_selected: true   # a closed menu names its selected entries: a closed combobox still says what it holds
+    walk_skip:   # the walk reads a closed menu's child count, not its items: never the walk's root (the menu walk roots its reads at the item it opened)
+      roles: [menu, menuitem]
+      when_states: [offscreen, hidden]
+      not_under: [combobox]   # a dropdown's options are few and its selected one is the combobox's value (census: Chrome's <select> value is a lone U+FFFC)
+      note: "Not HCU's 'the menu bar has no selected item': GTK3 never sets SELECTED on an open menu, so that rule would skip open menus. An open GTK3 popup is SHOWING; an open VCL item is VISIBLE."
     or_states: [collapsed]
     note: "Census: GTK3 Mousepad lists 175 of 321 nodes inside closed menus (items VISIBLE without SHOWING = offscreen); LibreOffice Calc 1352 of 1872 (VCL items not VISIBLE at all = hidden). UIA builds a dropdown only when it opens; macOS's menu bar is outside window walks."
+  hidden:   # an element not rendered at all, with what it holds, is counted at its parent, not shown (unless it holds the focus)
+    states: [hidden]
+    note: "Census: Chrome lists 100 unnamed hidden alerts and links in its toolbar and a hidden bookmarks bar; Mousepad a hidden toolbar. Offscreen is not hidden: offscreen content is scrolled away and stays shown. Read them with tree root=<parent> fold=false."
+  hidden_documents:   # a document out of view outside the focused path is one line: a background tab, never the page being read
+    roles: [document, webarea]
+    when_states: [offscreen, hidden]
+    note: "Census: Firefox's first run opens its privacy notice in a background tab, 520 of 924 nodes, every one offscreen; it pushed the census page itself over the character budget. Read it with tree root=<ref>."
   echo:   # D5: a leaf that repeats its parent's name: a text leaf, or a leaf in its parent's own role
     roles: [text]
     same_role_as_parent: true

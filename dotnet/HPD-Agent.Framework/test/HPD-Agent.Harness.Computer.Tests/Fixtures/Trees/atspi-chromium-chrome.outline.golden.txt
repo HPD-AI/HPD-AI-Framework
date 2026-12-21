@@ -1,0 +1,100 @@
+w1 "HPD census page - Google Chrome for Testing"  walked 447 (complete)  shown 98  folded 78  omitted 200 in 14 places
+e1 window "HPD census page - Google Chrome for Testing"
+  e2 link "Minimize"
+  e3 link "Maximize"
+  e4 link "Close"
+  e5 group
+    e6 group
+      e7 toolbar
+        e8 group [focused]
+          e9 toolbar
+            e10 group
+              e11 link "Back" [disabled]
+            e12 group
+              e13 link "Forward" [disabled]
+            e14 link "Reload"
+        e15 link "File"
+        e16 textbox "Address and search bar" = "/home/user/HPD-AI-Framework/dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.C…"
+        e17 link "Bookmark this tab"
+        e18 link "Sign in to Chromium?" [haspopup]
+        e19 link "Chromium" [haspopup]
+    e20 group
+      e21 webarea "HPD census page" [focused]
+        e22 banner
+          e23 navigation "Main"
+            e24 link "Overview"
+            e25 text " "
+            e26 link "Reports"
+            e27 text " "
+            e28 link "Settings"
+        e29 main
+          e30 heading "Quarterly report"
+          e31 region "Filter"
+            e32 text = "Name"
+              e33 text "Name "
+              e34 textbox "Name" = "Q3"
+            e35 text = "Region"
+              e36 text "Region "
+              e37 combobox "Region" [collapsed, haspopup] (closed: 3 items, selected "South")
+            e38 checkbox "Include drafts" [checked]
+            e39 link "Apply"
+            e40 link "Reset"
+          e41 region "Items"
+            e42 list
+              e43 listitem = "• Item 1"
+                e44 text "• "
+                e45 text "Item 1"
+              e46 listitem = "• Item 2"
+                e47 text "• "
+                e48 text "Item 2"
+              e49 listitem = "• Item 3"
+                e50 text "• "
+                e51 text "Item 3"
+              … 35 more listitem 4-38 [tree root=e42 from=3]
+              e52 listitem [offscreen] = "• Item 39"
+                e53 text "• " [offscreen]
+                e54 text "Item 39" [offscreen]
+              e55 listitem [offscreen] = "• Item 40"
+                e56 text "• " [offscreen]
+                e57 text "Item 40" [offscreen]
+          e58 table "Totals" [offscreen]
+            e59 row [offscreen]
+              e60 columnheader "Month" [offscreen]
+                e61 text "Month" [offscreen]
+              e62 columnheader "Total" [offscreen]
+                e63 text "Total" [offscreen]
+            e64 row [offscreen]
+              e65 cell "July" [offscreen]
+                e66 text "July" [offscreen]
+              e67 cell "120" [offscreen]
+                e68 text "120" [offscreen]
+            e69 row [offscreen]
+              e70 cell "August" [offscreen]
+                e71 text "August" [offscreen]
+              e72 cell "140" [offscreen]
+                e73 text "140" [offscreen]
+            e74 row [offscreen]
+              e75 cell "September" [offscreen]
+                e76 text "September" [offscreen]
+              e77 cell "160" [offscreen]
+                e78 text "160" [offscreen]
+          e79 paragraph [offscreen] = "Questions? ."
+            e80 text "Questions? " [offscreen]
+            e81 link "Read the help" [offscreen]
+              e82 text "Read the help" [offscreen]
+            e83 text "." [offscreen]
+    e84 group "Infobar Container"
+      e85 alert "Infobar"
+        e86 group = "Chrome for Testing v158.0.8127.88 is only for automated testing. For regular br…"
+          e87 text "Chrome for Testing v158.0.8127.88 is only for automated testing. For regular br…"
+        e88 link "Download Chrome"
+      e89 alert "Infobar"
+        e90 group = "You are using an unsupported command-line flag: --no-sandbox. Stability and sec…"
+          e91 text "You are using an unsupported command-line flag: --no-sandbox. Stability and sec…"
+        e92 link "Close"
+    e93 group
+      e94 link "Tab search" [haspopup]
+      e95 tablist [multiselectable]
+        e96 tab "HPD census page" [selected]
+          e97 link "Close"
+      e98 link "New Tab"

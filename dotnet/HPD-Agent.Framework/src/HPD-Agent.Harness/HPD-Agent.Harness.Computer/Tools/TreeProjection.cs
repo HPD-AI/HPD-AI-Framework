@@ -191,25 +191,42 @@ internal sealed class TreeProjection
     {
         var item = new Item { Node = i };
         var n = N(i);
-        if (n.Unwalked is { } why)
+        if (n.Unwalked is { Kind: WalkCut.ClosedMenu } closed && i != _root)
         {
-            var virtualized = why.StartsWith("manages_descendants", StringComparison.Ordinal) || why.StartsWith("virtualized", StringComparison.Ordinal);
-            item.Suffix.Add(virtualized ? $"(not walked: {why})" : $"(children not read: {why})");
+            // A closed menu the walk did not descend: its child count stands for its items.
+            var count = closed.Children ?? 0;
+            item.Suffix.Add($"(closed: {count} items)");
+            Omissions.Add(new Omission("closed_menu", i, count, "a menu nobody opened", r => new ObserveTree(_windowRef, Root: r)));
+            return item;
+        }
+        if (n.Unwalked is { } cut && cut.Kind != WalkCut.ClosedMenu)
+        {
+            var virtualized = cut.Kind == WalkCut.Virtualized;
+            var count = cut.Children is { } c ? $"{c} children, " : "";
+            item.Suffix.Add(virtualized ? $"(not walked: {count}{cut.Detail})" : $"(children not read: {count}{cut.Detail})");
             // A virtualized table is read by its visible rows; anything else by walking it again from there.
             Func<string, ObserveRequest> next = n.Role.Role is Role.Table or Role.Grid && virtualized
                 ? r => new ObserveTable(r, "visible_rows")
                 : r => new ObserveTree(_windowRef, Root: r, MaxDepth: 1);
-            Omissions.Add(new Omission(virtualized ? "virtualized" : "not_walked", i, 0, why, next));
+            Omissions.Add(new Omission(virtualized ? "virtualized" : "not_walked", i, cut.Children ?? 0, cut.ToString(), next));
         }
         if (_depthCut[i] > 0)
         {
             item.Suffix.Add($"(+{_depthCut[i]} inside)");
             Omissions.Add(new Omission("depth", i, _depthCut[i], "below maxDepth", r => _request with { Root = r, From = null, Changes = false }));
         }
-        if (_fold && i != _root && ClosedMenu(i) is { } items)
+        if (_fold && i != _root && ClosedMenu(i) is var (items, selected))
         {
-            item.Suffix.Add($"(closed: {items} items)");
+            item.Suffix.Add(selected.Count == 0 ? $"(closed: {items} items)"
+                : $"(closed: {items} items, selected {string.Join(", ", selected.Select(n => $"\"{ComputerObserver.Clip(n)}\""))})");
+            // Its items: walked ones read with fold off; ones the walk skipped by walking from the menu (a root is walked).
             Omissions.Add(new Omission("closed_menu", i, items, "a menu nobody opened", r => new ObserveTree(_windowRef, Root: r, Fold: false)));
+            return item;
+        }
+        if (_fold && i != _root && HiddenDocument(i) is { } inside)
+        {
+            item.Suffix.Add($"(not shown: {inside} inside, out of view)");
+            Omissions.Add(new Omission("hidden_document", i, inside, "a document out of view (a background tab)", r => new ObserveTree(_windowRef, Root: r)));
             return item;
         }
 
@@ -218,10 +235,12 @@ internal sealed class TreeProjection
         if (_fold) Folded += CountFoldedBetween(i);
         var echo = 0;
         var decorative = 0;
+        var hiddenCount = 0;
         var shown = new List<(int Node, int Index)>();
         for (var k = 0; k < kids.Count; k++)
         {
             var c = kids[k];
+            if (_fold && NotRendered(c) is { } within) { hiddenCount += within; continue; }
             if (_fold && _shape.Children[c].Count(x => _inView[x]) == 0)
             {
                 if (IsEcho(c, i)) { echo++; continue; }
@@ -229,6 +248,7 @@ internal sealed class TreeProjection
             }
             shown.Add((c, k));
         }
+        if (hiddenCount > 0) Omissions.Add(new Omission("hidden", i, hiddenCount, "elements not rendered", r => new ObserveTree(_windowRef, Root: r, Fold: false)));
         if (echo > 0) Omissions.Add(new Omission("echo", i, echo, "text repeating its parent's name", r => new ObserveTree(_windowRef, Root: r, Fold: false)));
         if (decorative > 0) Omissions.Add(new Omission("decorative", i, decorative, "unnamed images and separators", r => new ObserveTree(_windowRef, Root: r, Fold: false)));
 
@@ -293,31 +313,83 @@ internal sealed class TreeProjection
         return count;
     }
 
-    /// <summary>D4: a menu whose items are all offscreen or hidden (or which is collapsed), as its item count; null when it is open.</summary>
-    private int? ClosedMenu(int i)
+    /// <summary>
+    /// D4: a menu whose items are all offscreen or hidden (or which is collapsed), as the number of its own entries;
+    /// null when it is open or has none. Entries are counted one level down, through unnamed containers (a dropdown),
+    /// not into submenus: a submenu is one entry, read by opening it. A container the walk skipped counts its children.
+    /// </summary>
+    private (int Items, List<string> Selected)? ClosedMenu(int i)
     {
         var n = N(i);
         if (!ProjectionRules.ClosedMenuRoles.Contains(n.Role.Role)) return null;
         if (ProjectionRules.ClosedWhenItems.Any(n.States.Present.Contains)) return null; // itself closed: its open ancestor says so
+        var collapsed = ProjectionRules.ClosedStates.Any(n.States.Present.Contains); // closed whatever its items say
         var items = 0;
+        var selected = new List<string>();
         var open = false;
         void Walk(int c)
         {
             foreach (var g in _shape.Children[c])
             {
                 var gn = N(g);
-                if (gn.Role.Role is Role.MenuItem or Role.Menu)
+                var entry = gn.Role.Role is Role.MenuItem or Role.Menu;
+                if (entry && !collapsed && !ProjectionRules.ClosedWhenItems.Any(gn.States.Present.Contains)) { open = true; return; }
+                var named = gn.Name.IsKnown && !string.IsNullOrEmpty(gn.Name.Value);
+                if (entry && named)
                 {
-                    if (gn.Name.IsKnown && !string.IsNullOrEmpty(gn.Name.Value)) items++;
-                    if (!ProjectionRules.ClosedWhenItems.Any(gn.States.Present.Contains)) { open = true; return; }
+                    items++;
+                    if (ProjectionRules.ClosedMenuNamesSelected && gn.States.Present.Contains(State.Selected)) selected.Add(gn.Name.Value!);
+                    continue;
                 }
+                if (gn.Unwalked is { Kind: WalkCut.ClosedMenu, Children: { } k }) { items += k; continue; }
                 Walk(g);
                 if (open) return;
             }
         }
         Walk(i);
-        if (ProjectionRules.ClosedStates.Any(n.States.Present.Contains)) return items;
-        return !open && items > 0 ? items : null;
+        if (open || items == 0) return null;
+        return (items, selected);
+    }
+
+    /// <summary>An element not rendered (projection.hidden), as itself and its elements in view; null when it is rendered or holds the focus.</summary>
+    private int? NotRendered(int i)
+    {
+        if (!ProjectionRules.HiddenStates.Any(N(i).States.Present.Contains)) return null;
+        var count = 1;
+        var focused = N(i).States.Present.Contains(State.Focused);
+        void Walk(int c)
+        {
+            foreach (var g in _shape.Children[c])
+            {
+                if (!_inView[g]) continue;
+                count++;
+                if (N(g).States.Present.Contains(State.Focused)) focused = true;
+                Walk(g);
+            }
+        }
+        Walk(i);
+        return focused ? null : count;
+    }
+
+    /// <summary>A document out of view (a background tab), as the number of its elements in view; null when it is not one or holds the focus.</summary>
+    private int? HiddenDocument(int i)
+    {
+        var n = N(i);
+        if (!ProjectionRules.HiddenDocumentRoles.Contains(n.Role.Role) || !ProjectionRules.HiddenDocumentStates.Any(n.States.Present.Contains)) return null;
+        var inside = 0;
+        var focused = false;
+        void Walk(int c)
+        {
+            foreach (var g in _shape.Children[c])
+            {
+                if (!_inView[g]) continue;
+                inside++;
+                if (N(g).States.Present.Contains(State.Focused)) focused = true;
+                Walk(g);
+            }
+        }
+        Walk(i);
+        return focused || inside == 0 ? null : inside;
     }
 
     /// <summary>D5: a leaf repeating its shown parent's name: a text leaf, or a leaf in the parent's own role, with nothing of its own.</summary>

@@ -251,7 +251,7 @@ public sealed class ComputerObserveTests
 
         // The panel's children were not read this time; the unnamed button elsewhere is gone.
         a11y.Nodes.RemoveAt(6);
-        a11y.Nodes[5] = a11y.Nodes[5] with { Unwalked = "children unreadable (timeout)" };
+        a11y.Nodes[5] = a11y.Nodes[5] with { Unwalked = new WalkCut(WalkCut.Unreadable, null, "children unreadable (timeout)") };
         a11y.Nodes.RemoveAt(4);
         a11y.Complete = false;
         var tree = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Changes: true), Options, default)).Tree!;

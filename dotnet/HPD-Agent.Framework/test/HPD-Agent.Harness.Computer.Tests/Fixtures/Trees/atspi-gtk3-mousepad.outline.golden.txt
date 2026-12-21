@@ -1,33 +1,16 @@
-w1 "Untitled 1 - Mousepad"  walked 321 (complete)  shown 32  folded 22  omitted 244 in 7 places
+w1 "Untitled 1 - Mousepad"  walked 126 (complete)  shown 15  folded 4  omitted 90 in 8 places
 e1 window "Untitled 1 - Mousepad"
   e2 menubar
-    e3 menu "File" (closed: 15 items)
-    e4 menu "Edit" (closed: 29 items)
+    e3 menu "File" (closed: 14 items)
+    e4 menu "Edit" (closed: 15 items)
     e5 menu "Search" (closed: 7 items)
-    e6 menu "View" (closed: 15 items)
-    e7 menu "Document" (closed: 175 items)
+    e6 menu "View" (closed: 7 items)
+    e7 menu "Document" (closed: 9 items)
     e8 menu "Help" (closed: 2 items)
-  e9 toolbar [hidden]
-    e10 button "New" [offscreen]
-    e11 button "Open..." [offscreen]
-    e12 button "Save" [offscreen]
-    e13 button "Save As..." [offscreen]
-    e14 button "Reload" [disabled, offscreen]
-    e15 button "Close Tab" [offscreen]
-    e16 button "Undo" [disabled, offscreen]
-    e17 button "Redo" [disabled, offscreen]
-    e18 button "Cut" [disabled, offscreen]
-    e19 button "Copy" [disabled, offscreen]
-    e20 button "Paste" [offscreen]
-    e21 button "Find" [offscreen]
-    e22 button "Find and Replace..." [offscreen]
-    e23 button "Go to..." [offscreen]
-    e24 button "Fullscreen" [offscreen]
-  e25 text "Warning: you are using the root account. You may harm your system."
-  e26 tablist
-    e27 tab [selected]
-      e28 scrollarea
-        e29 textbox [focused]
-        e30 scrollbar [offscreen] = "0"
-        e31 scrollbar [offscreen] = "0"
-  e32 status [hidden]
+  e9 text "Warning: you are using the root account. You may harm your system."
+  e10 tablist
+    e11 tab [selected]
+      e12 scrollarea
+        e13 textbox [focused]
+        e14 scrollbar [offscreen] = "0"
+        e15 scrollbar [offscreen] = "0"

@@ -41,7 +41,7 @@ public static class TreeCapture
                 ["fields"] = new JsonObject(n.Identity.Fields.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => KeyValuePair.Create(f.Key, (JsonNode?)f.Value))),
                 ["native_role"] = n.NativeRole,
                 ["native_subrole"] = n.NativeSubrole,
-                ["unwalked"] = n.Unwalked,
+                ["unwalked"] = n.Unwalked is { } cut ? new JsonObject { ["kind"] = cut.Kind, ["children"] = cut.Children, ["detail"] = cut.Detail } : null,
                 ["detail"] = new JsonObject(n.NativeDetail.OrderBy(d => d.Key, StringComparer.Ordinal).Select(d => KeyValuePair.Create(d.Key, (JsonNode?)Strings(d.Value)))),
                 ["properties"] = new JsonObject(n.Properties.OrderBy(p => PropertyInfo.Token(p.Key), StringComparer.Ordinal)
                     .Select(p => KeyValuePair.Create(PropertyInfo.Token(p.Key), (JsonNode?)Write(p.Value, v => v)))),
@@ -94,7 +94,9 @@ public static class TreeCapture
                 n.GetProperty("detail").EnumerateObject().ToDictionary(d => d.Name, d => (IReadOnlyList<string>)d.Value.EnumerateArray().Select(v => v.GetString()!).ToList(), StringComparer.Ordinal),
                 n.GetProperty("properties").EnumerateObject().Where(p => PropertyInfo.TryParse(p.Name, out _))
                     .ToDictionary(p => { PropertyInfo.TryParse(p.Name, out var prop); return prop; }, p => ReadEvidence(p.Value, e => e.GetString()!)))
-            { Unwalked = Str(n, "unwalked") });
+            { Unwalked = n.TryGetProperty("unwalked", out var u) && u.ValueKind == JsonValueKind.Object
+                ? new WalkCut(u.GetProperty("kind").GetString()!, u.GetProperty("children").ValueKind == JsonValueKind.Number ? u.GetProperty("children").GetInt32() : null, u.GetProperty("detail").GetString()!)
+                : null });
         }
         return (header, new ObservedTree(window, nodes, root.GetProperty("complete").GetBoolean(), Str(root, "incomplete_reason")));
     }

@@ -5,8 +5,8 @@
   "platform": "Atspi",
   "title": "New Document (Draft) - Text Editor",
   "source": "linux census, Xvfb \u002B openbox",
-  "walk_ms": 171,
-  "window": "atspi|3641|354884|:1.3|/org/gnome/TextEditor/a11y/8200a5e0_c77f_45e9_8505_a42b98fdd91b",
+  "walk_ms": 193,
+  "window": "atspi|13565|557104|:1.3|/org/gnome/TextEditor/a11y/8d9d0ffb_37c8_42be_8a71_5c56c1719074",
   "complete": true,
   "incomplete_reason": null,
   "node_count": 63,
@@ -35,7 +35,7 @@
           520
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8200a5e0_c77f_45e9_8505_a42b98fdd91b",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8d9d0ffb_37c8_42be_8a71_5c56c1719074",
       "fields": {
         "index_path": "0",
         "name": "New Document (Draft) - Text Editor",
@@ -124,7 +124,7 @@
           510
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/3e3cddfb_9556_46cc_bfd8_7bd13e8a17cb",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/1ae7c659_e407_4b5b_a53c_3c7caa877156",
       "fields": {
         "index_path": "0.0",
         "parent_role": "window",
@@ -176,7 +176,7 @@
           510
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/60ee902f_d9f5_46ac_9b92_d6ff267b13af",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/bfd7bb87_8e7f_42bc_ad8d_098a70660629",
       "fields": {
         "index_path": "0.0.0",
         "parent_role": "group",
@@ -228,7 +228,7 @@
           510
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/15f84c29_b53a_4051_b7c5_7a7b0d3f674c",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/4eda24c3_9b5a_4867_9b1a_9fdf2f142330",
       "fields": {
         "index_path": "0.0.0.0",
         "parent_role": "group",
@@ -280,7 +280,7 @@
           510
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/76b5662e_871b_4893_8507_fac1b4ff9878",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/70a8edad_9450_4193_95a4_c8db4d30d164",
       "fields": {
         "index_path": "0.0.0.0.0",
         "parent_role": "group",
@@ -332,7 +332,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/32350aae_29a3_49b1_a9db_3f9b0d59ef3a",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/4a2759a7_1cf2_4739_ac61_908baa373ea2",
       "fields": {
         "index_path": "0.0.0.0.0.0",
         "parent_role": "group",
@@ -384,7 +384,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/370be950_c8c1_4a6d_85a3_2bdcbc5bcbd7",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/739475a5_e084_4439_a8e5_eceea403cf81",
       "fields": {
         "index_path": "0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -435,7 +435,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/19220c76_4efe_4b5c_9ccf_c84d3f6b4bd9",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7023373d_614c_402b_99de_5ab1ae77959a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -487,7 +487,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/4e486484_c4ce_4bc4_909a_cd2c12d37685",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/70bbc01d_dde6_4056_a924_f8dced1e3b4e",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0",
         "name": "New Document",
@@ -539,7 +539,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/82604153_a561_4672_a4b2_d231a95eb96c",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/033986ea_488e_42ee_a121_f7da15717b71",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -591,7 +591,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/23e4f6e0_b059_4f0a_b9f1_2f4d401a644e",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/745a31c5_a865_4664_b1d5_40bcf08dfc00",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -648,7 +648,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/e5720035_5902_4078_b446_e40adc617331",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/b288ec36_4d1a_4dd8_b614_421c8049ef37",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -701,7 +701,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7d4211bf_db07_497e_a9df_5213177ab8da",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7d399220_29ee_4341_a8d0_4fea72b27212",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -753,7 +753,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/40d920e2_a6a7_40dd_bb05_a2b6609a3458",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/bda17121_4bd9_467e_8bbc_3e20a77faefa",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -806,7 +806,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7c8a782e_14e4_4ddb_b78c_8b4b4c689cc1",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/10d678dd_db96_453b_a460_f2967c484b67",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -858,7 +858,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/a0033db7_4fe0_40c4_9153_c15f95751bab",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/9bdce928_91d8_4c2a_9127_77f41d6bf9c1",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -910,7 +910,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/16b4bfb4_ba33_40cb_b56c_b947306e5f47",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/97e35775_b7d8_4896_9017_5b4fcd80b2a2",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -962,7 +962,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/723384b0_0eff_42c0_9d11_5442ebe1c04c",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/d2990eeb_9f50_4805_936f_f6f614b7affe",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0",
         "parent_role": "group",
@@ -1014,7 +1014,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/685ed985_9550_4558_a6f8_7d3f9b1c23e9",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7f031fb7_a508_43fb_b205_23a1f6b04efa",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -1066,7 +1066,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/cc847cfa_6d0a_4707_b220_547ed5307179",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/77a2a26b_6436_412f_a540_5ca0343ed650",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0",
         "parent_role": "group",
@@ -1119,7 +1119,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/3b9da17d_4c91_4e91_9de8_141fc7c8a91f",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/6bdb193f_a2b9_4177_bd95_b9f665764914",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0.0",
         "parent_role": "group",
@@ -1175,7 +1175,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8b27d40c_bf41_4878_b1bf_3aa4dc8d8d32",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/84da4411_0d1b_4c46_b4ff_07aab767d82a",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0",
         "parent_role": "scrollarea",
@@ -1249,7 +1249,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/2be290e7_3ebe_436f_a5e3_9bf7dde2baf0",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/3bf9d9e7_2541_47a7_a4fc_cd2d62fc7578",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0",
         "parent_role": "textbox",
@@ -1301,7 +1301,7 @@
           464
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/88afb5a8_05c1_449d_8577_95e98dff0515",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/546cfee0_5367_4cf3_b9fa_00d6a763828d",
       "fields": {
         "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0",
         "parent_role": "group",
@@ -1350,10 +1350,10 @@
           0,
           0,
           0,
-          32617
+          32673
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/cbca584f_985d_4431_b4bb_18b6a7368af3",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/cbd9dcb6_a8b8_4a3b_81a3_66887f71afd0",
       "fields": {
         "index_path": "0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -1404,7 +1404,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/0007c556_4b2c_4a59_a6ac_792c76e06579",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/2324bce6_6742_4007_8b38_b8d7e08388b9",
       "fields": {
         "index_path": "0.0.0.0.0.1",
         "parent_role": "group",
@@ -1456,7 +1456,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/9fad06b1_0307_48c7_99d4_02488a9c082a",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/c4b92489_460b_4a72_a51a_a932ed7dfae6",
       "fields": {
         "index_path": "0.0.0.0.0.1.0",
         "parent_role": "group",
@@ -1508,7 +1508,7 @@
           46
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/f9bd29b4_60d3_48cd_b56c_faf436aa3af9",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/db137419_b892_4b3d_a666_6448e365052c",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0",
         "parent_role": "group",
@@ -1561,7 +1561,7 @@
           40
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/d8289513_b641_4ffc_bc68_40456e971079",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/42e61fdc_0e61_4930_beab_c67304e1adec",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0",
         "parent_role": "group",
@@ -1613,7 +1613,7 @@
           40
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/f5d5be03_3f93_4da7_b823_cba2f0b5c3e0",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/9f0be109_8c3d_4add_8e63_19c92733bc34",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0",
         "parent_role": "group",
@@ -1665,7 +1665,7 @@
           40
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/a4a78364_8076_4652_b1c1_3a192bf2f921",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/39b9fd05_aba0_4622_879a_45691efe8080",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0",
         "parent_role": "group",
@@ -1717,7 +1717,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/fe9bfd19_c49c_420f_9604_922aa2de9e28",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/05db2be9_85da_4737_8fc3_b44850a2882b",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0",
         "parent_role": "group",
@@ -1769,7 +1769,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/ea5f31f9_8ea6_4a3d_a545_1d1e83b88bbe",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/29974cf9_da9f_4060_86a0_d1ebad0c0999",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -1822,7 +1822,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/ed004deb_f65a_4fc1_99f8_198ee0bde7bb",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/34d60608_3044_4cd6_b406_d4d00c6a7ee5",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0",
         "parent_role": "group",
@@ -1877,7 +1877,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/9601b4d9_7aa8_40d8_8622_c452044c13af",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/694f84da_a27f_46dc_a519_e0627c60de30",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0",
         "name": "Open",
@@ -1931,7 +1931,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8ed79fbd_0181_4bd6_a13d_b0fdb0f5f2ba",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/92898910_b768_4da8_82c8_0dbae2c5e18d",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0",
         "name": "Open",
@@ -1987,7 +1987,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8c794716_a099_4372_87f6_4ab0fe1a650a",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/ca3388ac_3818_407e_80fb_5ec51f70c9fb",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0",
         "parent_role": "button",
@@ -2040,7 +2040,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/5866e02a_be8b_43f0_9f9a_e20bda149396",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/2fc44aec_653f_4145_a221_3f8b8c4b6aee",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0",
         "name": "Open",
@@ -2103,7 +2103,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/cd268158_e43d_470d_80f8_6b11de7c069a",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/b13039f5_42c6_450d_a1bb_fb7a6d5d2154",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1",
         "parent_role": "group",
@@ -2155,7 +2155,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/c356654c_5022_4291_80a0_e1f098f619cc",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7a4fd230_8712_447c_9293_08e8ca1cf800",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.1",
         "name": "New tab",
@@ -2211,7 +2211,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/662535bb_d729_4ce7_9cf7_9e9587219dfb",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/672b0fcc_b728_465a_a92a_3c1e44eeee94",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.1",
         "parent_role": "group",
@@ -2263,7 +2263,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/284083ab_469c_44c8_8b25_c705468de31d",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/aa9ee95d_0dda_4d2b_b4d8_574b3ec5833d",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0",
         "parent_role": "group",
@@ -2316,7 +2316,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7adfbc46_b948_46c1_9e4d_c38d7f447713",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/84ac5960_b446_4af2_921f_58aecb86fd5d",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0.0",
         "parent_role": "group",
@@ -2368,7 +2368,7 @@
           17
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/6150224e_5c3e_4ff1_a94a_3c1321f778a6",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/21f638e6_5331_49da_a816_82a6d0c4f3fb",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0.0.0",
         "name": "New Document",
@@ -2431,7 +2431,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/08d46a50_3ae7_402d_9fc6_580fb393b0c4",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/afa73cc8_e123_4454_a368_56a66f2ef043",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0.1",
         "parent_role": "group",
@@ -2483,7 +2483,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/5fd8782f_7846_4fae_9709_d4b3280909ed",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/2d91b896_a962_4a32_af37_03cd20192190",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2",
         "parent_role": "group",
@@ -2535,7 +2535,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/86cff6ee_6bc8_4908_b924_d1beab462c1f",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/043ebdf2_4407_45a7_a395_4358fe4c514f",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0",
         "parent_role": "group",
@@ -2588,7 +2588,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/e4ad66f7_1550_4eaa_a0eb_bb8badd85d2a",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/38f4c3dd_92ee_476f_8aff_0bdbb9c5e375",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0",
         "parent_role": "group",
@@ -2643,7 +2643,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/b3356d11_4cab_4bc3_995b_62ed0e03678d",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/1623a8c2_eb0a_4dc6_898e_ab011a1eaba5",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.0",
         "name": "View",
@@ -2697,7 +2697,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/81b32b4e_33d8_434f_816a_4e970e40827c",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/6927f19c_5af5_4cb6_a3d0_e2c0fb42f73e",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.0.0",
         "name": "View",
@@ -2753,7 +2753,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/77903ffe_9b83_4f97_93a9_e6b2d2bdf521",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7db4cf23_f685_4517_bb63_307c1e84181a",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.0.0.0",
         "parent_role": "button",
@@ -2808,7 +2808,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/61ea866a_709b_4385_a6b4_e90995a00f3d",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/1ce922b5_46e4_463e_90ae_b4f2c1161d9b",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.1",
         "name": "Main menu",
@@ -2862,7 +2862,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/ea145dc3_d749_4940_9f4d_cdb535e608cc",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/ce4cd420_cc80_4db1_8fcb_1450929eb328",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.1.0",
         "name": "Main menu",
@@ -2918,7 +2918,7 @@
           24
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/cd075f9f_53fb_4f44_bf70_55dea9f77c31",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/2d74c74a_32f6_436a_a240_9b2b51ab75a9",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.1.0.0",
         "parent_role": "button",
@@ -2971,7 +2971,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/1c3b84b5_1f39_44fb_8669_6ca35e988dd6",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/55329772_4d7f_41dc_b234_28712ffb10d4",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1",
         "parent_role": "group",
@@ -3023,7 +3023,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8e6eab0e_672b_4cc4_8a3a_89d0f824bf9c",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/c5af2ad6_61d2_454e_b798_d509da84d3e1",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1.0",
         "name": "Minimize",
@@ -3079,7 +3079,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/b9d692c2_9e10_483c_a5de_63edc2ac8327",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/ceb506a1_9403_42ea_88ce_c88157aaab43",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1.1",
         "name": "Maximize",
@@ -3135,7 +3135,7 @@
           34
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/d9f96a7d_ac0f_4857_9928_54a6f335f594",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/1bebdfab_5b3a_4774_92a3_3032dffe77f0",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1.2",
         "name": "Close",
@@ -3191,7 +3191,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/b56b84a7_2b98_4df8_872e_0890d57e5a5a",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/e73e64b5_f846_4827_82cb_35f69e771b5d",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.1",
         "parent_role": "group",
@@ -3243,7 +3243,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/b9fa6910_26f3_4e16_93a0_86ce67e71fdf",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/217e135c_1e97_4723_ad1e_d8daa0537830",
       "fields": {
         "index_path": "0.0.0.0.0.1.0.0.1.0",
         "parent_role": "group",
@@ -3295,7 +3295,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/cb3ce113_c1e4_43b9_875c_d10266827a51",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/14d93892_97f9_4b24_af9a_50eea98c1191",
       "fields": {
         "index_path": "0.0.0.0.0.2",
         "parent_role": "group",
@@ -3347,7 +3347,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/327c315a_1544_4215_9257_6e8a4ca0b157",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/fc63f457_8d16_455c_b315_e0086cf91fc0",
       "fields": {
         "index_path": "0.0.0.0.0.2.0",
         "parent_role": "group",
@@ -3399,7 +3399,7 @@
           0
         ]
       },
-      "native_id": ":1.3|/org/gnome/TextEditor/a11y/f0450b1d_3a0e_40b1_a006_21cb5425ad18",
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/c286cc6e_fa60_43d8_ad17_2decd5bd35fd",
       "fields": {
         "index_path": "0.0.0.0.0.2.0.0",
         "parent_role": "group",

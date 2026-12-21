@@ -26,6 +26,9 @@ internal sealed class AtspiNodeFacts : INativeFacts
     public Evidence<HashSet<string>> States { get; private set; } = Evidence<HashSet<string>>.Unknown();
     public Evidence<HashSet<string>> Interfaces { get; private set; } = Evidence<HashSet<string>>.Unknown();
     public Evidence<string[]> Actions { get; private set; } = Evidence<string[]>.Absent();
+
+    /// <summary>The child count, when the walk asked for it before deciding not to enumerate a large self-managed container.</summary>
+    public Evidence<int> ChildCount { get; private set; } = Evidence<int>.Unknown("not asked");
     public Evidence<Dictionary<string, string>> Attributes { get; private set; } = Evidence<Dictionary<string, string>>.Unknown();
     public Evidence<Rect> Bounds { get; private set; } = Evidence<Rect>.Absent();
     public Evidence<(string Bus, ObjectPath Path)[]> Children { get; private set; } = Evidence<(string, ObjectPath)[]>.Unknown();
@@ -57,6 +60,7 @@ internal sealed class AtspiNodeFacts : INativeFacts
             // Never enumerate a container that manages its descendants without asking its size first
             // (vocabulary virtualization.rules; a Calc sheet reports ~1.07 billion). Small ones are walked.
             var count = await AtspiCall.Run(acc.GetChildCountAsync, d, ct).ConfigureAwait(false);
+            f.ChildCount = count;
             f.Children = count.IsKnown && count.Value <= managedChildLimit
                 ? await AtspiCall.Run(acc.GetChildrenAsync, d, ct).ConfigureAwait(false)
                 : Evidence<(string, ObjectPath)[]>.Unknown(count.IsKnown ? $"manages_descendants: {count.Value} children" : "manages_descendants: child count unreadable");

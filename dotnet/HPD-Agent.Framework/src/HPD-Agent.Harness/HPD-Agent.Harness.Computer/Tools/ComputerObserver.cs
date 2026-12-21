@@ -121,7 +121,7 @@ internal static class ComputerObserver
             current.Add(Seen.Of(nodes[i], i == root ? null : shape.SemanticParent(i) is { } sp ? nodes[sp].Identity : null, ancestors, underCut));
         }
         // A walk that stopped early, or was cut somewhere it does not say: nothing missing from it is known gone.
-        var stopped = !tree.Complete && (tree.IncompleteReason is "max_nodes" or "deadline" || !nodes.Any(n => n.Unwalked is not null));
+        var stopped = !tree.Complete && (tree.IncompleteReason is "max_nodes" or "deadline" || !nodes.Any(n => n.Unwalked is { Deliberate: false }));
         var cuts = nodes.Where(n => n.Unwalked is not null).Select(n => n.Identity.Key).ToHashSet(StringComparer.Ordinal);
         var viewKey = string.Join('\u0001', request.Window, request.Root ?? "", request.Query ?? "", request.Interactive ? "i" : "",
             request.MaxDepth?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", request.From?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "");
@@ -583,7 +583,7 @@ internal static class ComputerObserver
     private static bool Contains(string? haystack, string needle) =>
         haystack is not null && haystack.Contains(needle, StringComparison.OrdinalIgnoreCase);
 
-    private static string Clip(string s)
+    internal static string Clip(string s)
     {
         s = s.Replace('\n', ' ').Replace('\r', ' ');
         return TextUnits.CodePoints(s) <= ProjectionRules.ClipChars ? s : TextUnits.Slice(s, 0, ProjectionRules.ClipChars - 1) + "…";

@@ -138,14 +138,21 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
                 : NoProperties;
             nodes.Add(new ObservedNode(me, parent, depth, role, states, f.Name, f.Description, f.Bounds, Identity(window, f, index), f.NativeRole, null, Detail(f), props));
 
-            if (depth + 1 > query.MaxDepth) { incomplete ??= Unwalked(nodes, me, "max_depth"); continue; }
+            if (depth + 1 > query.MaxDepth) { incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.MaxDepth, null, "the walk's depth limit")); continue; }
             // A virtualizing container lists only realized items: what is missing is unknown, not absent (lessons ledger E4).
             var virtualized = !Virtualization.Detect(AccessibilityPlatform.Uia, f).IsFalse();
             // Read one past the limit to tell "exactly at the limit" from "more"; never overflow (int.MaxValue + 1 read nothing).
             var limit = virtualized ? query.MaxManagedChildren : query.MaxNodes;
             var kids = await UiaCall.Run(() => Children(el, ChildReadLimit(limit)), deadline, cancellationToken).ConfigureAwait(false);
-            if (!kids.IsKnown) { incomplete ??= Unwalked(nodes, me, $"children unreadable ({kids})"); continue; }
-            if (virtualized) incomplete ??= Unwalked(nodes, me, kids.Value!.Count > limit ? $"virtualized: more than {limit} realized items" : "virtualized: only realized items are listed");
+            if (!kids.IsKnown) { incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.Unreadable, null, $"children unreadable ({kids})")); continue; }
+            // A closed menu: its child count, not its items (projection.closed_menus.walk_skip); never the walk's root.
+            if (ProjectionRules.WalkSkips(role.Role, states, root: me == 0, parent: nodes[me].Parent is { } up ? nodes[up].Role.Role : null))
+            {
+                nodes[me] = nodes[me] with { Unwalked = new WalkCut(WalkCut.ClosedMenu, kids.Value!.Count, "a menu nobody opened") };
+                continue;
+            }
+            if (virtualized) incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.Virtualized, null,
+                kids.Value!.Count > limit ? $"more than {limit} realized items" : "only realized items are listed"));
             var children = kids.Value!.Count > limit ? kids.Value.GetRange(0, limit) : kids.Value;
             for (var i = children.Count - 1; i >= 0; i--)
                 stack.Push((children[i], me, depth + 1, role.Role, $"{index}.{i.ToString(CultureInfo.InvariantCulture)}"));
@@ -154,10 +161,10 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
     }
 
     /// <summary>Marks a node whose children the walk did not all read, and returns the reason for the tree's.</summary>
-    private static string Unwalked(List<ObservedNode> nodes, int index, string reason)
+    private static string Unwalked(List<ObservedNode> nodes, int index, WalkCut cut)
     {
-        nodes[index] = nodes[index] with { Unwalked = reason };
-        return reason;
+        nodes[index] = nodes[index] with { Unwalked = cut };
+        return cut.ToString();
     }
 
     internal static int ChildReadLimit(int limit) => limit >= int.MaxValue - 1 ? int.MaxValue : Math.Max(limit, 0) + 1;
