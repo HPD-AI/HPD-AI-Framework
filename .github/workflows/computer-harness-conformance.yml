@@ -196,8 +196,8 @@ jobs:
         run: |
           sleep 5
           qwinsta
-          if qwinsta | grep -i hpdagent | grep -qi active; then echo "FAIL hpdagent's session is still active"; exit 1; fi
-          echo "ok   no active session of hpdagent is left"
+          if qwinsta | grep -qi hpdagent; then echo "FAIL hpdagent still has a session (logged off with the unit, not just disconnected)"; exit 1; fi
+          echo "ok   no session of hpdagent is left"
       - name: Evidence
         if: always()
         shell: pwsh

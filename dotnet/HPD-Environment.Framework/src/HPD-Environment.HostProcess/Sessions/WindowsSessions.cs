@@ -229,8 +229,8 @@ internal static partial class WindowsSessions
 /// The agent account's session, held connected for one execution unit: an RDP client of this user's, on a desktop
 /// of its own that is never shown, logged in to the agent listener on loopback. The session's processes then have
 /// a session of their own (its own WinSta0, interactive desktop and clipboard), drawn and with input, because a
-/// client is connected (a disconnected session has no display to draw to). Disposing it ends the client; the
-/// listener logs a broken connection off (fResetBroken), so the next unit gets a fresh logon.
+/// client is connected (a disconnected session has no display to draw to). Disposing it logs the session off and
+/// then ends the client, so the next unit gets a fresh logon.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsAgentSession : IAsyncDisposable
@@ -322,8 +322,26 @@ internal sealed class WindowsAgentSession : IAsyncDisposable
     public Task<SessionLauncherConnection> StartAsync(SessionStart start, CancellationToken ct) =>
         SessionLauncherConnection.StartOnPipeAsync(Account, Sid, SessionId, start, ct);
 
+    /// <summary>
+    /// Ends the session: the session logs itself off (logoff.exe, through its launcher, as the account: no privilege
+    /// is needed for one's own session), then the client goes. Ending only the client would leave the session
+    /// disconnected: on Server 2025 the listener's fResetBroken and MaxDisconnectionTime were not honoured (CI), and
+    /// the next connection reconnected to the old session.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            // Held until logoff exits or the session takes the launcher with it: closing first would kill logoff.
+            await using var logoff = await StartAsync(new SessionStart([Path.Combine(System.Environment.SystemDirectory, "logoff.exe")], [], null, false, true), deadline.Token).ConfigureAwait(false);
+            await foreach (var _ in logoff.ReadEventsAsync(deadline.Token).ConfigureAwait(false)) { }
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or OperationCanceledException or TimeoutException) { }
+        for (var until = DateTime.UtcNow.AddSeconds(30); DateTime.UtcNow < until; await Task.Delay(500).ConfigureAwait(false))
+            if (WindowsSessions.List().All(s => s.Id != SessionId || s.State is WindowsSessionState.Down or WindowsSessionState.Init)
+                || WindowsSessions.Of(Account) is null)
+                break;
         _client.StopProcessTree();
         try { await _log.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); } catch (TimeoutException) { }
         _client.Dispose();

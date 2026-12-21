@@ -27,8 +27,8 @@ public sealed record WindowsSessionAccountSetupOptions(
 /// <item>A standard local account (never an administrator), in Remote Desktop Users.</item>
 /// <item>A Remote Desktop listener of its own (<see cref="WindowsAgentListener.Name"/>), a copy of RDP-Tcp on another
 /// port, with every redirection refused, above all the clipboard (fDisableClip): with it, rdpclip would join the
-/// agent session's clipboard to the client's, which is the user's. A broken connection logs the session off
-/// (fResetBroken), so a unit's session ends with the unit. No firewall rule opens the port: it serves loopback.</item>
+/// agent session's clipboard to the client's, which is the user's. The unit logs its session off when it ends.
+/// No firewall rule opens the port: it serves loopback.</item>
 /// <item>The launcher and the programs under Program Files, where the account can run them and not change them.</item>
 /// <item>The launcher started at the account's logon, in its session (a scheduled task), admitting only the owner.</item>
 /// <item>Server Manager not opened at logon: it would take the foreground in every agent session.</item>
@@ -98,8 +98,8 @@ public static class WindowsSessionAccountSetup
         s.AppendLine("if (Get-LocalGroupMember -SID 'S-1-5-32-544' | Where-Object { $_.SID.Value -eq $sid }) { throw \"$account is an administrator; an agent account is a standard user\" }");
         s.AppendLine("if (-not (Get-LocalGroupMember -SID 'S-1-5-32-555' | Where-Object { $_.SID.Value -eq $sid })) { Add-LocalGroupMember -SID 'S-1-5-32-555' -Member $account }");
         s.AppendLine();
-        s.AppendLine($"# 2. The agent listener ({WindowsAgentListener.Name}): RDP-Tcp's copy on its own port, every redirection refused, a broken");
-        s.AppendLine("#    connection logged off. No firewall rule opens the port: it serves loopback.");
+        s.AppendLine($"# 2. The agent listener ({WindowsAgentListener.Name}): RDP-Tcp's copy on its own port, every redirection refused; the unit");
+        s.AppendLine("#    logs its session off itself. No firewall rule opens the port: it serves loopback.");
         s.AppendLine("$ts = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server'");
         s.AppendLine($"$key = \"$ts\\WinStations\\{WindowsAgentListener.Name}\"");
         s.AppendLine("Set-ItemProperty -Path $ts -Name fDenyTSConnections -Value 0 -Type DWord");
@@ -137,7 +137,7 @@ public static class WindowsSessionAccountSetup
         return s.ToString();
     }
 
-    /// <summary>The agent listener's values: its port, NLA, every redirection refused, a broken connection logged off.</summary>
+    /// <summary>The agent listener's values: its port, NLA, every redirection refused.</summary>
     public static IReadOnlyList<(string Name, int Value)> ListenerValues(int port) =>
     [
         ("PortNumber", port),
@@ -150,9 +150,11 @@ public static class WindowsSessionAccountSetup
         ("fDisableAudioCapture", 1),
         ("fDisableCam", 1),                 // audio playback
         ("fInheritResetBroken", 0),
-        ("fResetBroken", 1),                // a broken or ended connection logs the session off
+        // Asked for, but not honoured for this listener on Server 2025 (CI: the session stayed disconnected): the
+        // unit logs its session off itself (WindowsAgentSession.DisposeAsync).
+        ("fResetBroken", 1),
         ("fInheritMaxDisconnectionTime", 0),
-        ("MaxDisconnectionTime", 60000),    // and a disconnected one within a minute
+        ("MaxDisconnectionTime", 60000),
         ("fInheritAutoReconnect", 0),
         ("fDisableAutoReconnect", 1),
     ];

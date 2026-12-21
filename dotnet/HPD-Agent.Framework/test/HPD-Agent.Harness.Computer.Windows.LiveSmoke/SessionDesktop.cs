@@ -32,7 +32,7 @@ internal static partial class SessionDesktop
             Isolation = ProcessIsolationPolicy.Default with
             {
                 Mode = ProcessIsolationMode.Disabled,
-                Network = NetworkEgressPolicy.Blocked with { Mode = NetworkEgressMode.Unrestricted },
+                Network = NetworkEgressPolicy.Blocked with { Mode = NetworkEgressMode.Unrestricted, RequireProxyMediation = false },
                 Environment = EnvironmentAccessPolicy.Default with { StripUnlistedVariables = false },
                 Interactive = ProcessInteractivePolicy.Default with { SessionAccount = account },
             },

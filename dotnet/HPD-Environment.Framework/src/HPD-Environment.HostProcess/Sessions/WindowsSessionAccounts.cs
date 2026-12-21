@@ -19,8 +19,7 @@ public static class WindowsSessionAccounts
 
     /// <summary>
     /// Checks an account from the outside and then, when <paramref name="connect"/> is set, from its session: Windows
-    /// Server; the account exists and is not this user; the agent listener is there, with the clipboard refused and
-    /// broken connections logged off; the launcher is installed; this user holds the account's password; an RDP
+    /// Server; the account exists and is not this user; the agent listener is there, with the clipboard refused; the launcher is installed; this user holds the account's password; an RDP
     /// client is found; then a session comes up, its launcher answers, it is not the console's, the owner's profile is
     /// closed to it, and each probe passes.
     /// </summary>
@@ -54,9 +53,6 @@ public static class WindowsSessionAccounts
             checks.Add(WindowsSessions.ListenerValue("fDisableClip") == 1
                 ? new("clipboard not redirected", true, "the listener refuses clipboard redirection")
                 : new("clipboard not redirected", false, "the listener would join the session's clipboard to the client's (the user's)", fix));
-            checks.Add(WindowsSessions.ListenerValue("fResetBroken") == 1
-                ? new("sessions end with their connection", true, "a broken connection logs the session off")
-                : new("sessions end with their connection", false, "a unit's session would outlive it, disconnected", fix));
         }
 
         var launcher = WindowsSessionAccountSetup.InstalledPath("hpd-session-launcher.exe");
