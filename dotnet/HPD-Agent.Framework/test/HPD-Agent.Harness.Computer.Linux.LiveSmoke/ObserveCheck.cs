@@ -11,8 +11,16 @@ internal static class ObserveCheck
     {
         var refs = new RefTable();
         var options = new ObserveOptions(TimeSpan.FromSeconds(15), 400);
-        var windows = await ComputerObserver.RunAsync(a11y, refs, new ObserveWindows(), options, default);
-        var window = windows.Windows?.FirstOrDefault(w => w.Title == FixtureSpec.WindowTitle);
+        // The fixture is a service of the unit: its window may not be up yet when the helper answers.
+        ObserveResult windows;
+        WindowView? window;
+        var until = DateTime.UtcNow.AddSeconds(30);
+        do
+        {
+            windows = await ComputerObserver.RunAsync(a11y, refs, new ObserveWindows(), options, default);
+            window = windows.Windows?.FirstOrDefault(w => w.Title == FixtureSpec.WindowTitle);
+            if (window is null) await Task.Delay(250);
+        } while (window is null && DateTime.UtcNow < until);
         if (window is null) return $"observe windows: no '{FixtureSpec.WindowTitle}' ({windows.Error?.Message ?? string.Join(", ", windows.Windows?.Select(w => w.Title) ?? [])})";
         Console.WriteLine($"  ok   observe windows: {window.Ref} \"{window.Title}\"");
 
