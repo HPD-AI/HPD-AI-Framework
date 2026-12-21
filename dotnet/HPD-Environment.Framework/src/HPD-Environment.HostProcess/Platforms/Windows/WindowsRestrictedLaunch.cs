@@ -226,7 +226,9 @@ internal static partial class WindowsLaunchSecurity
     {
         string user = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value
             ?? throw new InvalidOperationException("The current user has no security identifier.");
-        string policy = $"D:(A;;GA;;;{user})(A;;GA;;;AC)";
+        // AppContainer processes run at low integrity: without a low mandatory label (as WinSta0 has) a new window station
+        // and its desktop are medium, and no-write-up keeps the unit's sandboxed apps from using them.
+        string policy = $"D:(A;;GA;;;{user})(A;;GA;;;AC)S:(ML;;NW;;;LW)";
         if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(policy, 1, out IntPtr stationSecurity, IntPtr.Zero))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not create the unit window station access policy.");
         StationHandle station;
