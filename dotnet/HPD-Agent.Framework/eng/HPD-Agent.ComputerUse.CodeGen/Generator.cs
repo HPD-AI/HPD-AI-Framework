@@ -185,6 +185,7 @@ internal sealed partial class Generator(string schemaDir, string header)
                         case "or": any.AddRange(val.Entries().Select(e => Cond("AttributeEquals", e.Key, Scalar(e.Value)))); break;
                         case "subrole": all.Add(Cond("Subrole", Scalar(val))); break;
                         case "not_settable": all.Add(Cond("AttributeSettable", Scalar(val), null, true)); break;
+                        case "settable": all.Add(Cond("AttributeSettable", Scalar(val))); break;
                         case "computed": case "also": hooks.Add(Scalar(val)); break;
                     }
                 }

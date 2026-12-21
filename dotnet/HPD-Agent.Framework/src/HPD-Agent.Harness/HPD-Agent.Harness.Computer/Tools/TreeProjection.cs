@@ -259,7 +259,7 @@ internal sealed class TreeProjection
             var e = s;
             while (e < shown.Count && N(shown[e].Node).Role.Role == role) e++;
             var length = e - s;
-            if (_fold && length >= ProjectionRules.RunMin && ProjectionRules.RunRoles.Contains(role))
+            if (_fold && length >= ProjectionRules.RunMin && (ProjectionRules.RunRoles.Contains(role) || ProjectionRules.RunCollections.Contains(N(i).Role.Role)))
             {
                 var hidden = new List<(int Node, int Index)>();
                 for (var r = s; r < e; r++)

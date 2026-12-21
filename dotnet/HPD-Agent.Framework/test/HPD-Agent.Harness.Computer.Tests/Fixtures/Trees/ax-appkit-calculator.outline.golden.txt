@@ -1,0 +1,31 @@
+w1 "Calculator"  walked 35 (complete)  shown 30  folded 5  omitted 0 in 0 places
+e1 window "Calculator"
+  e2 group [focused]
+    e3 scrollarea "Edit field"
+      e4 text "‎0"
+    e5 button "Delete"
+    e6 button "All Clear"
+    e7 button "Percent"
+    e8 button "Divide"
+    e9 button "7"
+    e10 button "8"
+    e11 button "9"
+    e12 button "Multiply"
+    e13 button "4"
+    e14 button "5"
+    e15 button "6"
+    e16 button "Subtract"
+    e17 button "1"
+    e18 button "2"
+    e19 button "3"
+    e20 button "Add"
+    e21 button "Change Sign"
+    e22 button "0"
+    e23 button "Point"
+    e24 button "Equals"
+  e25 toolbar
+    e26 button "Show Sidebar" [collapsed]
+    e27 button "Mode" [collapsed]
+  e28 button
+  e29 button [disabled]
+  e30 button

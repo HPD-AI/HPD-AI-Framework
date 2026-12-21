@@ -31,7 +31,13 @@ public static class CensusRun
                 window = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(10)))).Windows
                     .FirstOrDefault(w => !before.Contains(w.Id) && w.Title.IsKnown && !string.IsNullOrEmpty(w.Title.Value));
             }
-            if (window is null) { Console.WriteLine($"CENSUS FAILED: {app} showed no window within 90 s"); return 1; }
+            if (window is null)
+            {
+                Console.WriteLine($"CENSUS FAILED: {app} showed no window within 90 s; windows seen:");
+                foreach (var w in (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(10)))).Windows)
+                    Console.WriteLine($"  {(before.Contains(w.Id) ? "before" : "new   ")} pid {w.ProcessId} {w.Title}");
+                return 1;
+            }
 
             // Settled: two walks a few seconds apart with the same node count (apps fill their trees in after showing).
             ObservedTree tree;

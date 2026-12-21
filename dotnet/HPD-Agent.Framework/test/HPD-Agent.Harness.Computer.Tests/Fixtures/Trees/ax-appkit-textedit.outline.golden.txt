@@ -1,0 +1,45 @@
+w1 "report.rtf"  walked 50 (complete)  shown 44  folded 5  omitted 1 in 1 places
+e1 window "report.rtf"
+  e2 scrollarea
+    e3 textbox [focused] = "Quarterly report Draft for review." (unknown: name)
+    e4 scrollbar [disabled] = "0.18518517911434174"
+    e5 scrollbar [disabled] = "0.615384578704834"
+    e6 group
+      e7 group = "0"
+      e8 group = "8.333333333333334"
+      e9 group = "0"
+      e10 group = "0.5"
+      e11 group = "1"
+      e12 group = "1.5"
+      e13 group = "2"
+      e14 group = "2.5"
+      e15 group = "3"
+      e16 group = "3.5"
+      e17 group = "4"
+      e18 group = "4.5"
+      e19 group = "5"
+      e20 group = "5.5"
+      e21 group = "6"
+  e22 checkbox "bold" = "0"
+  e23 checkbox "italic" = "0"
+  e24 checkbox "underline" = "0"
+  e25 checkbox "strikethrough" = "0"
+  e26 button "text color" = "rgb 0 0 0 1"
+  e27 button "text background color" = "rgb 1 1 1 1"
+  e28 combobox "typeface" = "Helvetica"
+  e29 combobox "style" = "Regular"
+  e30 combobox "font size" [collapsed] = "12"
+    e31 button "font size"
+  e32 checkbox "align left" = "0"
+  e33 checkbox "align center" = "0"
+  e34 checkbox "align right" = "0"
+  e35 checkbox "fully justify" = "0"
+  e36 menubutton "list style"
+  e37 combobox "line spacing" = "1.0"
+  e38 checkbox "highlight" = "0"
+  e39 menubutton "highlight color"
+  e40 button
+  e41 button
+  e42 button
+  e43 menubutton "document actions" [disabled]
+  e44 image "report.rtf"

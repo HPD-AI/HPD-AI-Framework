@@ -103,6 +103,7 @@ internal sealed partial class Generator
         b.AppendLine("    /// <summary>A leaf in its parent's own role repeating the parent's name is an echo too.</summary>");
         b.Append("    public const bool EchoSameRoleAsParent = ").Append(p.Map("echo")!.Flag("same_role_as_parent") ? "true" : "false").AppendLine(";\n");
         b.Append("    public static readonly Role[] RunRoles = ").Append(Roles(runs.Get("roles"), "runs.roles")).AppendLine(";");
+        b.Append("    public static readonly Role[] RunCollections = ").Append(Roles(runs.Get("in_collections"), "runs.in_collections")).AppendLine(";");
         b.Append("    public const int RunMin = ").Append(Num(runs, "min", "runs")).AppendLine(";");
         b.Append("    public const int RunHead = ").Append(Num(runs, "head", "runs")).AppendLine(";");
         b.Append("    public const int RunTail = ").Append(Num(runs, "tail", "runs")).AppendLine(";");

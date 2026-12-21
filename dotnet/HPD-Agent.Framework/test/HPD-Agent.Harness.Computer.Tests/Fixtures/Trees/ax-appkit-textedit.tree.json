@@ -1,0 +1,6947 @@
+{
+  "format": "hpd-tree-capture/1",
+  "app": "textedit",
+  "toolkit": "appkit",
+  "platform": "Ax",
+  "title": "report.rtf",
+  "source": "macos census, CI runner console session",
+  "walk_ms": 225,
+  "window": "ax|3731|1797874049165998|0|treport.rtf",
+  "complete": true,
+  "incomplete_reason": null,
+  "node_count": 50,
+  "nodes": [
+    {
+      "index": 0,
+      "parent": null,
+      "depth": 0,
+      "role": "window",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "report.rtf"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          79,
+          31,
+          627,
+          677
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "ax_identifier": "_NS:34",
+        "index_path": "0",
+        "name": "report.rtf",
+        "role": "AXWindow"
+      },
+      "native_role": "AXWindow",
+      "native_subrole": "AXStandardWindow",
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXRaise"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "known",
+          "false"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "known",
+          "_NS:34"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "known",
+          "false"
+        ],
+        "attribute.AXModal": [
+          "known",
+          "false"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXWindow"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "standard window"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "known",
+          "AXStandardWindow"
+        ],
+        "attribute.AXTitle": [
+          "known",
+          "report.rtf"
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 1,
+      "parent": 0,
+      "depth": 1,
+      "role": "scrollarea",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          79,
+          99,
+          627,
+          609
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "ax_identifier": "_NS:8",
+        "index_path": "0.0",
+        "parent_role": "window",
+        "role": "AXScrollArea"
+      },
+      "native_role": "AXScrollArea",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXScrollLeftByPage",
+          "AXScrollRightByPage",
+          "AXScrollUpByPage",
+          "AXScrollDownByPage"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "known",
+          "_NS:8"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXScrollArea"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "scroll area"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 2,
+      "parent": 1,
+      "depth": 2,
+      "role": "textbox",
+      "variant": "multiline",
+      "matched": true,
+      "present": [
+        "focused"
+      ],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "unknown": "AXError Failure"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          79,
+          131,
+          610,
+          554
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "ax_identifier": "First Text View",
+        "index_path": "0.0.0",
+        "parent_role": "scrollarea",
+        "role": "AXTextArea"
+      },
+      "native_role": "AXTextArea",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXShowMenu"
+        ],
+        "attribute.AXDescription": [
+          "unknown",
+          "AXError Failure"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "true"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "known",
+          "First Text View"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXTextArea"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "text entry area"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "Quarterly report\nDraft for review."
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "Quarterly report\nDraft for review."
+        }
+      }
+    },
+    {
+      "index": 3,
+      "parent": 1,
+      "depth": 2,
+      "role": "scrollbar",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled"
+      ],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          85.5,
+          690,
+          604.5,
+          19
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "ax_identifier": "_NS:24",
+        "index_path": "0.0.1",
+        "parent_role": "scrollarea",
+        "role": "AXScrollBar"
+      },
+      "native_role": "AXScrollBar",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "false"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "known",
+          "_NS:24"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXScrollBar"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "scroll bar"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "0.18518517911434174"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0.18518517911434174"
+        }
+      }
+    },
+    {
+      "index": 4,
+      "parent": 1,
+      "depth": 2,
+      "role": "scrollbar",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled"
+      ],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          688,
+          130,
+          19,
+          562
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "ax_identifier": "_NS:27",
+        "index_path": "0.0.2",
+        "parent_role": "scrollarea",
+        "role": "AXScrollBar"
+      },
+      "native_role": "AXScrollBar",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "false"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "known",
+          "_NS:27"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXScrollBar"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "scroll bar"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "0.615384578704834"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0.615384578704834"
+        }
+      }
+    },
+    {
+      "index": 5,
+      "parent": 1,
+      "depth": 2,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          79,
+          99,
+          627,
+          32
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3",
+        "parent_role": "scrollarea",
+        "role": "AXRuler"
+      },
+      "native_role": "AXRuler",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "known",
+          "8.402777777777779"
+        ],
+        "attribute.AXMinValue": [
+          "known",
+          "-0.06944444444444445"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRuler"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 6,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          80,
+          108,
+          9,
+          6
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.0",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "0"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 7,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          680,
+          108,
+          9,
+          6
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.1",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "8.333333333333334"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "8.333333333333334"
+        }
+      }
+    },
+    {
+      "index": 8,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          80,
+          104,
+          9,
+          10
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.2",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "0"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 9,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          120,
+          105,
+          6,
+          9
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.3",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "0.5"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0.5"
+        }
+      }
+    },
+    {
+      "index": 10,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          156,
+          105,
+          6,
+          9
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.4",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "1"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "1"
+        }
+      }
+    },
+    {
+      "index": 11,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          192,
+          105,
+          6,
+          9
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.5",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "1.5"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "1.5"
+        }
+      }
+    },
+    {
+      "index": 12,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          228,
+          105,
+          6,
+          9
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.6",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "2"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "2"
+        }
+      }
+    },
+    {
+      "index": 13,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          264,
+          105,
+          6,
+          9
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.7",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "2.5"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "2.5"
+        }
+      }
+    },
+    {
+      "index": 14,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          300,
+          105,
+          6,
+          9
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.8",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "3"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "3"
+        }
+      }
+    },
+    {
+      "index": 15,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          336,
+          105,
+          6,
+          9
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.9",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "3.5"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "3.5"
+        }
+      }
+    },
+    {
+      "index": 16,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          372,
+          105,
+          6,
+          9
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.10",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "4"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "4"
+        }
+      }
+    },
+    {
+      "index": 17,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          408,
+          105,
+          6,
+          9
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.11",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "4.5"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "4.5"
+        }
+      }
+    },
+    {
+      "index": 18,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          444,
+          105,
+          6,
+          9
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.12",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "5"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "5"
+        }
+      }
+    },
+    {
+      "index": 19,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          480,
+          105,
+          6,
+          9
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.13",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "5.5"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "5.5"
+        }
+      }
+    },
+    {
+      "index": 20,
+      "parent": 5,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          516,
+          105,
+          6,
+          9
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.0.3.14",
+        "parent_role": "group",
+        "role": "AXRulerMarker"
+      },
+      "native_role": "AXRulerMarker",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXDelete"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXRulerMarker"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "ruler marker"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "6"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "6"
+        }
+      }
+    },
+    {
+      "index": 21,
+      "parent": 0,
+      "depth": 1,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          86,
+          70,
+          85,
+          22
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.1",
+        "parent_role": "window",
+        "role": "AXGroup"
+      },
+      "native_role": "AXGroup",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXGroup"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "group"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 22,
+      "parent": 21,
+      "depth": 2,
+      "role": "checkbox",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "bold"
+      },
+      "description": {
+        "known": "Bold text"
+      },
+      "bounds": {
+        "known": [
+          87,
+          71,
+          20,
+          20
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.1.0",
+        "name": "bold",
+        "parent_role": "group",
+        "role": "AXCheckBox"
+      },
+      "native_role": "AXCheckBox",
+      "native_subrole": "AXSegment",
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "bold"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Bold text"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXCheckBox"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "checkbox"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "known",
+          "AXSegment"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "0"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 23,
+      "parent": 21,
+      "depth": 2,
+      "role": "checkbox",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "italic"
+      },
+      "description": {
+        "known": "Italicize text"
+      },
+      "bounds": {
+        "known": [
+          108,
+          71,
+          20,
+          20
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.1.1",
+        "name": "italic",
+        "parent_role": "group",
+        "role": "AXCheckBox"
+      },
+      "native_role": "AXCheckBox",
+      "native_subrole": "AXSegment",
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "italic"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Italicize text"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXCheckBox"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "checkbox"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "known",
+          "AXSegment"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "0"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 24,
+      "parent": 21,
+      "depth": 2,
+      "role": "checkbox",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "underline"
+      },
+      "description": {
+        "known": "Underline text"
+      },
+      "bounds": {
+        "known": [
+          129,
+          71,
+          20,
+          20
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.1.2",
+        "name": "underline",
+        "parent_role": "group",
+        "role": "AXCheckBox"
+      },
+      "native_role": "AXCheckBox",
+      "native_subrole": "AXSegment",
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "underline"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Underline text"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXCheckBox"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "checkbox"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "known",
+          "AXSegment"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "0"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 25,
+      "parent": 21,
+      "depth": 2,
+      "role": "checkbox",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "strikethrough"
+      },
+      "description": {
+        "known": "Strikethrough text"
+      },
+      "bounds": {
+        "known": [
+          150,
+          71,
+          20,
+          20
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.1.3",
+        "name": "strikethrough",
+        "parent_role": "group",
+        "role": "AXCheckBox"
+      },
+      "native_role": "AXCheckBox",
+      "native_subrole": "AXSegment",
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "strikethrough"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Strikethrough text"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXCheckBox"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "checkbox"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "known",
+          "AXSegment"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "0"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 26,
+      "parent": 0,
+      "depth": 1,
+      "role": "button",
+      "variant": "color",
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "text color"
+      },
+      "description": {
+        "known": "Click to choose the text color"
+      },
+      "bounds": {
+        "known": [
+          174,
+          70,
+          22,
+          22
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.2",
+        "name": "text color",
+        "parent_role": "window",
+        "role": "AXColorWell"
+      },
+      "native_role": "AXColorWell",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress",
+          "Name:Show color panel\nTarget:0x0\nSelector:(null)"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "text color"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Click to choose the text color"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXColorWell"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "color well"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "rgb 0 0 0 1"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "rgb 0 0 0 1"
+        }
+      }
+    },
+    {
+      "index": 27,
+      "parent": 0,
+      "depth": 1,
+      "role": "button",
+      "variant": "color",
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "text background color"
+      },
+      "description": {
+        "known": "Click to choose the text background color"
+      },
+      "bounds": {
+        "known": [
+          199,
+          70,
+          22,
+          22
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.3",
+        "name": "text background color",
+        "parent_role": "window",
+        "role": "AXColorWell"
+      },
+      "native_role": "AXColorWell",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress",
+          "Name:Show color panel\nTarget:0x0\nSelector:(null)"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "text background color"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Click to choose the text background color"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXColorWell"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "color well"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "rgb 1 1 1 1"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "rgb 1 1 1 1"
+        }
+      }
+    },
+    {
+      "index": 28,
+      "parent": 0,
+      "depth": 1,
+      "role": "combobox",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "typeface"
+      },
+      "description": {
+        "known": "Choose the typeface"
+      },
+      "bounds": {
+        "known": [
+          224,
+          70,
+          82,
+          22
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.4",
+        "name": "typeface",
+        "parent_role": "window",
+        "role": "AXPopUpButton"
+      },
+      "native_role": "AXPopUpButton",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXShowMenu",
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "typeface"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Choose the typeface"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXPopUpButton"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "pop up button"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "Helvetica"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "Helvetica"
+        }
+      }
+    },
+    {
+      "index": 29,
+      "parent": 0,
+      "depth": 1,
+      "role": "combobox",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "style"
+      },
+      "description": {
+        "known": "Choose the style"
+      },
+      "bounds": {
+        "known": [
+          309,
+          70,
+          82,
+          22
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.5",
+        "name": "style",
+        "parent_role": "window",
+        "role": "AXPopUpButton"
+      },
+      "native_role": "AXPopUpButton",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXShowMenu",
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "style"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Choose the style"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXPopUpButton"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "pop up button"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "Regular"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "Regular"
+        }
+      }
+    },
+    {
+      "index": 30,
+      "parent": 0,
+      "depth": 1,
+      "role": "combobox",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "collapsed"
+      ],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "font size"
+      },
+      "description": {
+        "known": "Set the font size"
+      },
+      "bounds": {
+        "known": [
+          394,
+          70,
+          52,
+          22
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.6",
+        "name": "font size",
+        "parent_role": "window",
+        "role": "AXComboBox"
+      },
+      "native_role": "AXComboBox",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXShowMenu",
+          "AXConfirm"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "font size"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Set the font size"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXComboBox"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "combo box"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "12"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "12"
+        }
+      }
+    },
+    {
+      "index": 31,
+      "parent": 30,
+      "depth": 2,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "font size"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          422,
+          73,
+          20,
+          15
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.6.0",
+        "name": "font size",
+        "parent_role": "combobox",
+        "role": "AXButton"
+      },
+      "native_role": "AXButton",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "font size"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXButton"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "button"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "known",
+          ""
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 32,
+      "parent": 0,
+      "depth": 1,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          449,
+          70,
+          85,
+          22
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.7",
+        "parent_role": "window",
+        "role": "AXGroup"
+      },
+      "native_role": "AXGroup",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXGroup"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "group"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 33,
+      "parent": 32,
+      "depth": 2,
+      "role": "checkbox",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "align left"
+      },
+      "description": {
+        "known": "Align text to left"
+      },
+      "bounds": {
+        "known": [
+          450,
+          71,
+          20,
+          20
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.7.0",
+        "name": "align left",
+        "parent_role": "group",
+        "role": "AXCheckBox"
+      },
+      "native_role": "AXCheckBox",
+      "native_subrole": "AXSegment",
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "align left"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Align text to left"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXCheckBox"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "checkbox"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "known",
+          "AXSegment"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "0"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 34,
+      "parent": 32,
+      "depth": 2,
+      "role": "checkbox",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "align center"
+      },
+      "description": {
+        "known": "Center text"
+      },
+      "bounds": {
+        "known": [
+          471,
+          71,
+          20,
+          20
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.7.1",
+        "name": "align center",
+        "parent_role": "group",
+        "role": "AXCheckBox"
+      },
+      "native_role": "AXCheckBox",
+      "native_subrole": "AXSegment",
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "align center"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Center text"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXCheckBox"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "checkbox"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "known",
+          "AXSegment"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "0"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 35,
+      "parent": 32,
+      "depth": 2,
+      "role": "checkbox",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "align right"
+      },
+      "description": {
+        "known": "Align text to right"
+      },
+      "bounds": {
+        "known": [
+          492,
+          71,
+          20,
+          20
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.7.2",
+        "name": "align right",
+        "parent_role": "group",
+        "role": "AXCheckBox"
+      },
+      "native_role": "AXCheckBox",
+      "native_subrole": "AXSegment",
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "align right"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Align text to right"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXCheckBox"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "checkbox"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "known",
+          "AXSegment"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "0"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 36,
+      "parent": 32,
+      "depth": 2,
+      "role": "checkbox",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "fully justify"
+      },
+      "description": {
+        "known": "Justify text"
+      },
+      "bounds": {
+        "known": [
+          513,
+          71,
+          20,
+          20
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.7.3",
+        "name": "fully justify",
+        "parent_role": "group",
+        "role": "AXCheckBox"
+      },
+      "native_role": "AXCheckBox",
+      "native_subrole": "AXSegment",
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "fully justify"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Justify text"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXCheckBox"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "checkbox"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "known",
+          "AXSegment"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "0"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 37,
+      "parent": 0,
+      "depth": 1,
+      "role": "menubutton",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "list style"
+      },
+      "description": {
+        "known": "List bullets and numbering"
+      },
+      "bounds": {
+        "known": [
+          537,
+          70,
+          48,
+          22
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.8",
+        "name": "list style",
+        "parent_role": "window",
+        "role": "AXMenuButton"
+      },
+      "native_role": "AXMenuButton",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXShowMenu",
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "list style"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "List bullets and numbering"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXMenuButton"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "menu button"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 38,
+      "parent": 0,
+      "depth": 1,
+      "role": "combobox",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "line spacing"
+      },
+      "description": {
+        "known": "Line and paragraph spacing"
+      },
+      "bounds": {
+        "known": [
+          588,
+          70,
+          53,
+          22
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.9",
+        "name": "line spacing",
+        "parent_role": "window",
+        "role": "AXPopUpButton"
+      },
+      "native_role": "AXPopUpButton",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXShowMenu",
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "line spacing"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Line and paragraph spacing"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXPopUpButton"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "pop up button"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "1.0"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "1.0"
+        }
+      }
+    },
+    {
+      "index": 39,
+      "parent": 0,
+      "depth": 1,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          644,
+          70,
+          43,
+          22
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.10",
+        "parent_role": "window",
+        "role": "AXGroup"
+      },
+      "native_role": "AXGroup",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXGroup"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "group"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 40,
+      "parent": 39,
+      "depth": 2,
+      "role": "checkbox",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "highlight"
+      },
+      "description": {
+        "known": "Highlight text"
+      },
+      "bounds": {
+        "known": [
+          645,
+          71,
+          20,
+          20
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.10.0",
+        "name": "highlight",
+        "parent_role": "group",
+        "role": "AXCheckBox"
+      },
+      "native_role": "AXCheckBox",
+      "native_subrole": "AXSegment",
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "highlight"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Highlight text"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXCheckBox"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "checkbox"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "known",
+          "AXSegment"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "0"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 41,
+      "parent": 39,
+      "depth": 2,
+      "role": "menubutton",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "highlight color"
+      },
+      "description": {
+        "known": "Highlight color"
+      },
+      "bounds": {
+        "known": [
+          666,
+          71,
+          20,
+          20
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.10.1",
+        "name": "highlight color",
+        "parent_role": "group",
+        "role": "AXMenuButton"
+      },
+      "native_role": "AXMenuButton",
+      "native_subrole": "AXSegment",
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress",
+          "AXShowMenu"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "highlight color"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "Highlight color"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXMenuButton"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "menu button"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "known",
+          "AXSegment"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 42,
+      "parent": 0,
+      "depth": 1,
+      "role": "button",
+      "variant": "window_control",
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          87,
+          39,
+          16,
+          16
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.11",
+        "parent_role": "window",
+        "role": "AXButton"
+      },
+      "native_role": "AXButton",
+      "native_subrole": "AXCloseButton",
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXButton"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "close button"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "known",
+          "AXCloseButton"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 43,
+      "parent": 0,
+      "depth": 1,
+      "role": "button",
+      "variant": "window_control",
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "known": "this button also has an action to zoom the window"
+      },
+      "bounds": {
+        "known": [
+          133,
+          39,
+          16,
+          16
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.12",
+        "parent_role": "window",
+        "role": "AXButton"
+      },
+      "native_role": "AXButton",
+      "native_subrole": "AXFullScreenButton",
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress",
+          "AXZoomWindow",
+          "AXShowMenu"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "known",
+          "this button also has an action to zoom the window"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXButton"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "full screen button"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "known",
+          "AXFullScreenButton"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 44,
+      "parent": 43,
+      "depth": 2,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          134,
+          40,
+          14,
+          14
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.12.0",
+        "parent_role": "button",
+        "role": "AXGroup"
+      },
+      "native_role": "AXGroup",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXGroup"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "group"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 45,
+      "parent": 44,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          134,
+          40,
+          14,
+          14
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.12.0.0",
+        "parent_role": "group",
+        "role": "AXGroup"
+      },
+      "native_role": "AXGroup",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXGroup"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "group"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 46,
+      "parent": 0,
+      "depth": 1,
+      "role": "button",
+      "variant": "window_control",
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "absent": "no source answered"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          110,
+          39,
+          16,
+          16
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.13",
+        "parent_role": "window",
+        "role": "AXButton"
+      },
+      "native_role": "AXButton",
+      "native_subrole": "AXMinimizeButton",
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress"
+        ],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXButton"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "minimize button"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "known",
+          "AXMinimizeButton"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 47,
+      "parent": 0,
+      "depth": 1,
+      "role": "menubutton",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled"
+      ],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "document actions"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          244,
+          38,
+          12,
+          18
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.14",
+        "name": "document actions",
+        "parent_role": "window",
+        "role": "AXMenuButton"
+      },
+      "native_role": "AXMenuButton",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "AXPress",
+          "AXShowMenu"
+        ],
+        "attribute.AXDescription": [
+          "known",
+          "document actions"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "false"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXMenuButton"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "menu button"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "known",
+          ""
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 48,
+      "parent": 0,
+      "depth": 1,
+      "role": "image",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "report.rtf"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          160,
+          37,
+          18,
+          18
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.15",
+        "name": "report.rtf",
+        "parent_role": "window",
+        "role": "AXImage"
+      },
+      "native_role": "AXImage",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXImage"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "image"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "known",
+          "report.rtf"
+        ],
+        "attribute.AXValue": [
+          "absent",
+          "not supported"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 49,
+      "parent": 0,
+      "depth": 1,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [
+        "offscreen"
+      ],
+      "name": {
+        "known": "report.rtf"
+      },
+      "description": {
+        "absent": "not supported"
+      },
+      "bounds": {
+        "known": [
+          179,
+          39,
+          66,
+          16
+        ]
+      },
+      "native_id": "",
+      "fields": {
+        "index_path": "0.16",
+        "name": "report.rtf",
+        "parent_role": "window",
+        "role": "AXStaticText"
+      },
+      "native_role": "AXStaticText",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "attribute.AXDescription": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXDisclosing": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXElementBusy": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXEnabled": [
+          "known",
+          "true"
+        ],
+        "attribute.AXExpanded": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXFocused": [
+          "known",
+          "false"
+        ],
+        "attribute.AXFullScreen": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHasPopup": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHelp": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXHidden": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXIdentifier": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXInvalid": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMaxValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinValue": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXMinimized": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXModal": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRequired": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXRole": [
+          "known",
+          "AXStaticText"
+        ],
+        "attribute.AXRoleDescription": [
+          "known",
+          "text"
+        ],
+        "attribute.AXSelected": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXSubrole": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXTitle": [
+          "absent",
+          "not supported"
+        ],
+        "attribute.AXValue": [
+          "known",
+          "report.rtf"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "report.rtf"
+        }
+      }
+    }
+  ]
+}

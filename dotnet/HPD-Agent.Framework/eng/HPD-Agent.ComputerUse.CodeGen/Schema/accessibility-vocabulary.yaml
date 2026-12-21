@@ -68,6 +68,7 @@ rules:
 #          xml_role: [<aria token>...]  (object attribute "xml-roles")
 #          action_name: <name>          (an Action interface action, e.g. "toggle")
 #   ax:    subrole: <AXSubrole>        attribute_settable: <AXAttribute>
+#          (in a state row: settable: <AXAttribute>, the attribute is settable on the element)
 #          attribute_equals: {<AXAttribute>: <value>}
 
 # ---------------------------------------------------------------------------
@@ -614,8 +615,11 @@ states:
   collapsed:
     uia:   { gate: { pattern: ExpandCollapse }, property_equals: { ExpandCollapseExpandCollapseState: Collapsed } }
     atspi: { states: [EXPANDABLE], not_states: [EXPANDED] }
-    ax:
-      - { attribute_equals: { AXExpanded: false }, or: { AXDisclosing: false } }
+    ax:   # AXExpanded = false alone proves nothing: WebKit and Finder answer it for every element (census: Safari, all 224 nodes "collapsed").
+          # An element that can expand has the attribute settable, or is a native popup.
+      - { settable: AXExpanded, attribute_equals: { AXExpanded: false } }
+      - { attribute_equals: { AXExpanded: false }, applies_to_roles: [AXPopUpButton, AXComboBox, AXMenuButton] }
+      - { settable: AXDisclosing, attribute_equals: { AXDisclosing: false } }
       - { attribute_equals: { AXValue: 0 }, applies_to_roles: [AXDisclosureTriangle] }
   hidden:
     uia:   null
@@ -1259,6 +1263,7 @@ projection:
     note: "Census: GTK4 Files nests a cell named like each list cell (cell \"GConf\" > cell \"GConf\"); GTK3 tabs hold a label repeating the tab."
   runs:   # D6: a long run of one collection role shows its head and tail
     roles: [listitem, row, option, treeitem, menuitem, tab, cell]
+    in_collections: [list, listbox, tree, table, grid, menu, tablist]   # any one role repeated directly in these is a run too (census: WebKit's <li> is a plain AXGroup)
     min: 10
     head: 3
     tail: 2
