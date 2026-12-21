@@ -155,6 +155,11 @@ jobs:
         working-directory: ${{ env.OPUS_NATIVE }}
         run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid ${{ matrix.rid }}
 
+      - name: Turn off timer coalescing (macOS)
+        if: runner.os == 'macOS'
+        # As in the suite job: the runner service's background QoS lets macOS batch timer wake-ups by up to 100 ms.
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+
       - name: Build the harness and the TypeScript client
         run: |
           echo "HPD_LIBOPUS_PATH=$GITHUB_WORKSPACE/$OPUS_NATIVE/obj/OpusPack/runtimes/${{ matrix.rid }}/native/${{ matrix.lib }}" >> "$GITHUB_ENV"

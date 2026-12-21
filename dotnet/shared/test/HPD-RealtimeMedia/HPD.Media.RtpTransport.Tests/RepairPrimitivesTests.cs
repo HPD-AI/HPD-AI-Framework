@@ -157,8 +157,14 @@ public sealed class RepairPrimitivesTests
                 item.Raise(i & 3);
             }
         })));
-        await Task.Delay(100);
 
+        // The callback runs on the thread pool: on a small machine the eight raisers can hold every worker past a fixed wait.
+        for (int waited = 0; Volatile.Read(ref runs) == 0 && waited < 5000; waited += 10)
+        {
+            await Task.Delay(10);
+        }
+
+        await Task.Delay(100);
         Assert.Equal(0, Volatile.Read(ref overlaps));
         Assert.True(Volatile.Read(ref runs) >= 1);
     }
