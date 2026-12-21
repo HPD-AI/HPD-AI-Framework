@@ -39,6 +39,7 @@ public sealed class RemoteDesktop : IAsyncDisposable
         _process = process;
         _owner = owner;
         _reader = Task.Run(ReadLoopAsync);
+        Ended = _reader.ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     public IAccessibilityBackend? Accessibility { get; private set; }
@@ -47,6 +48,12 @@ public sealed class RemoteDesktop : IAsyncDisposable
 
     /// <summary>Why the connection ended, when it has.</summary>
     public string? Closed { get; private set; }
+
+    /// <summary>
+    /// Completes when the connection has ended: the helper closed it or exited (its sandbox unit stopped, say), or this
+    /// side disposed it. <see cref="Closed"/> says why. It never faults.
+    /// </summary>
+    public Task Ended { get; }
 
     /// <summary>
     /// Connects over an existing stream pair (a sandbox process's stdout and stdin) and asks what the helper offers.
@@ -145,6 +152,7 @@ public sealed class RemoteDesktop : IAsyncDisposable
         {
             Closed ??= e.Message;
         }
+        Closed ??= "the helper connection ended";
         foreach (var t in _pending.Values) t.TrySetResult((false, new WireOut().Str("the helper connection ended").ToArray()));
     }
 

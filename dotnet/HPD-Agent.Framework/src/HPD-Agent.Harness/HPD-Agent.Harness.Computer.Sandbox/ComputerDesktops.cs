@@ -21,7 +21,8 @@ public sealed record ComputerBindingOptions(
 /// <summary>
 /// The computer harness's connection to each sandbox desktop it works on: the helper (hpd-computer-helper), started
 /// in the sandbox's unit as a desktop client the first time a session's desktop is asked for, then reused by every
-/// turn of that session, and stopped when the agent stops. A run that never asks starts nothing.
+/// turn of that session, and stopped when the agent stops. A run that never asks starts nothing. A session is
+/// forgotten when its helper's connection ends (the session went, or the helper exited); asked again, it gets a new one.
 /// </summary>
 /// <remarks>
 /// <see cref="ComputerToolHarness"/> declares it as its agent resource, so registering the harness is all it takes:
@@ -72,11 +73,13 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_desktops.TryGetValue(session, out task!))
+            // A connection that already ended (the race before Forget runs) is not reused: start a fresh one.
+            if (!_desktops.TryGetValue(session, out task!) || task is { IsCompletedSuccessfully: true, Result.Closed: not null })
             {
                 // Not the caller's token: the start is shared by every later caller of this session.
                 task = _start(session, options, CancellationToken.None);
                 _desktops[session] = task;
+                Watch(session, task);
             }
         }
         try
@@ -91,6 +94,36 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
                     _desktops.Remove(session);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Forgets a session once its helper's connection ends, which it does when the session goes (the helper dies with
+    /// its unit) or the helper exits on its own: the entry, and with it the session, is not kept for the agent's life.
+    /// </summary>
+    private void Watch(ISandboxSession session, Task<RemoteDesktop> task) =>
+        _ = task.ContinueWith(started =>
+        {
+            if (started.IsCompletedSuccessfully)
+                _ = started.Result.Ended.ContinueWith(_ => ForgetAsync(session, task), CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default).Unwrap();
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+    private async Task ForgetAsync(ISandboxSession session, Task<RemoteDesktop> task)
+    {
+        lock (_gate)
+        {
+            // Only this connection's entry: a newer helper for the same session stays.
+            if (!_desktops.TryGetValue(session, out var current) || current != task) return;
+            _desktops.Remove(session);
+        }
+        try { await task.Result.DisposeAsync().ConfigureAwait(false); }
+        catch (Exception) { /* the helper is already gone; disposing only releases this side's handles */ }
+    }
+
+    /// <summary>How many sessions have a helper (started or starting); for tests.</summary>
+    internal int Count
+    {
+        get { lock (_gate) return _desktops.Count; }
     }
 
     public Task AfterStoppedAsync(AfterStoppedContext context, CancellationToken cancellationToken) => StopAllAsync();

@@ -131,6 +131,71 @@ public sealed class SandboxBindingTests
         await desktops.Invoking(d => d.GetAsync(session)).Should().ThrowAsync<ObjectDisposedException>();
     }
 
+    [Fact]
+    public async Task A_session_whose_helper_ends_is_forgotten_and_gets_a_new_helper_when_asked_again()
+    {
+        var helpers = new List<(RemoteDesktop Desktop, System.IO.Pipelines.Pipe Out)>();
+        await using var desktops = new ComputerDesktops(async (_, _, _) =>
+        {
+            var helper = await ExitableHelperAsync();
+            lock (helpers) helpers.Add(helper);
+            return helper.Desktop;
+        });
+        var session = new FakeSession(MacSession);
+        var first = await desktops.GetAsync(session);
+        desktops.Count.Should().Be(1);
+
+        await helpers[0].Out.Writer.CompleteAsync();          // the helper exits (its unit stopped): its stdout closes
+        await first.Ended.WaitAsync(TimeSpan.FromSeconds(5));
+        await WaitUntilAsync(() => desktops.Count == 0);
+        first.Closed.Should().NotBeNull();
+        desktops.IsStarted(session).Should().BeFalse("the entry, and the session with it, is not kept");
+
+        var second = await desktops.GetAsync(session);
+        second.Should().NotBeSameAs(first, "asked again, the session gets a new helper");
+        (await second.Accessibility!.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task An_ended_helper_is_not_handed_out_even_before_it_is_forgotten()
+    {
+        var starts = 0;
+        RemoteDesktop? ended = null;
+        await using var desktops = new ComputerDesktops(async (_, _, _) =>
+        {
+            if (Interlocked.Increment(ref starts) > 1) return (await RemoteTests.ConnectAsync()).Desktop;
+            var helper = await ExitableHelperAsync();
+            return ended = helper.Desktop;
+        });
+        var session = new FakeSession(MacSession);
+        await desktops.GetAsync(session);
+        await ended!.DisposeAsync();                            // Closed is set at once; Forget may not have run yet
+
+        (await desktops.GetAsync(session)).Should().NotBeSameAs(ended);
+        starts.Should().Be(2);
+    }
+
+    /// <summary>A helper over in-memory pipes whose stdout the test can close, as an exiting process would.</summary>
+    private static async Task<(RemoteDesktop Desktop, System.IO.Pipelines.Pipe Out)> ExitableHelperAsync()
+    {
+        var toServer = new System.IO.Pipelines.Pipe();
+        var toClient = new System.IO.Pipelines.Pipe();
+        _ = Task.Run(() => new RemoteDesktopServer(new RemoteTests.FakeA11y(), null, null)
+            .RunAsync(toServer.Reader.AsStream(), toClient.Writer.AsStream()));
+        var desktop = await RemoteDesktop.ConnectAsync(toClient.Reader.AsStream(), toServer.Writer.AsStream(), Deadline.After(TimeSpan.FromSeconds(5)));
+        return (desktop, toClient);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var until = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(5);
+        while (!condition())
+        {
+            if (DateTimeOffset.UtcNow > until) throw new TimeoutException("the condition did not hold within 5 s");
+            await Task.Delay(20);
+        }
+    }
+
     private static readonly ProcessIsolationPolicy MacSession = ProcessIsolationPolicy.Default with
     {
         Mode = ProcessIsolationMode.Isolated,
