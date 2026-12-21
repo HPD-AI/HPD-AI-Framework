@@ -353,20 +353,23 @@ internal sealed partial class ScriptedSipPeer : IAsyncDisposable
                     throw new TimeoutException($"No final response to the INVITE within {answerTimeout.TotalSeconds:0} s.");
                 }
 
-                if (!proceeding && now >= timerB)
+                // Timer A before Timer B: a late wake that finds both due still sends the retransmission that was due first.
+                if (!proceeding && now >= nextRetransmit && nextRetransmit < timerB)
                 {
-                    throw new TimeoutException($"Timer B: no response to the INVITE within 64*T1 ({(64 * options.T1).TotalSeconds:0.#} s).");
-                }
-
-                if (!proceeding && now >= nextRetransmit)
-                {
-                    // Timer A (RFC 3261 section 17.1.1.2): retransmit and double the interval until a response arrives.
+                    // Timer A (RFC 3261 section 17.1.1.2): retransmit and double the interval until a response arrives. The next
+                    // deadline counts from this one's, not from the wake: a clock that wakes late would otherwise add its lateness to
+                    // every interval and push the last retransmission past Timer B.
                     options.Trace?.Invoke(true, invite, target);
                     await SendBytesAsync(bytes, target).ConfigureAwait(false);
                     Interlocked.Increment(ref invitesSent);
                     Interlocked.Increment(ref inviteRetransmissions);
+                    nextRetransmit += interval + interval;
                     interval += interval;
-                    nextRetransmit = now + interval;
+                }
+
+                if (!proceeding && now >= timerB)
+                {
+                    throw new TimeoutException($"Timer B: no response to the INVITE within 64*T1 ({(64 * options.T1).TotalSeconds:0.#} s).");
                 }
 
                 DateTime until = proceeding ? answerDeadline : (nextRetransmit < timerB ? nextRetransmit : timerB);

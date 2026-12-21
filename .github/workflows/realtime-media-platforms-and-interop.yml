@@ -53,6 +53,14 @@ jobs:
           dotnet build "$RM_SOLUTION" -c Release 2>&1 | tee build.log
           grep -E "Warning\(s\)|Error\(s\)" build.log | tail -2
 
+      - name: Turn off timer coalescing
+        # The runner service runs at background QoS, where macOS batches timer wake-ups by up to 100 ms
+        # (kern.timer_coalesce_bg_ns_max); the timer probe measured 20 ms timers firing a median 70-97 ms late. A media
+        # process needs the timers a foreground or real-time process gets, so the suite runs with coalescing off.
+        run: |
+          sudo sysctl -w kern.timer.coalescing_enabled=0
+          sysctl kern.timer.coalescing_enabled
+
       - name: Timer probe and environment (diagnostic)
         shell: bash
         run: |
