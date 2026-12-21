@@ -103,6 +103,56 @@ jobs:
             test-logs/
             aot.log
 
+  chrome-interop:
+    name: Chrome interop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, rid: osx-arm64, lib: libopus.dylib }
+          - { os: ubuntu-24.04, rid: linux-x64, lib: libopus.so }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      HARNESS: dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build libopus
+        working-directory: ${{ env.OPUS_NATIVE }}
+        run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid ${{ matrix.rid }}
+
+      - name: Build the harness and the TypeScript client
+        run: |
+          echo "HPD_LIBOPUS_PATH=$GITHUB_WORKSPACE/$OPUS_NATIVE/obj/OpusPack/runtimes/${{ matrix.rid }}/native/${{ matrix.lib }}" >> "$GITHUB_ENV"
+          dotnet build "$HARNESS" -c Release
+          (cd typescript/hpd-realtime-media-client && npm ci && npm run build)
+          npm install playwright@1.63.0 --prefix "$RUNNER_TEMP/pw"
+
+      - name: Chrome interop (design 12.4)
+        run: |
+          google-chrome --version 2>/dev/null || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version || true
+          PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" node "$HARNESS/ci/chrome-interop.mjs" --channel chrome --out "$RUNNER_TEMP/chrome-interop"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrome-interop-${{ matrix.rid }}
+          path: ${{ runner.temp }}/chrome-interop
+
   linux-interop:
     name: Linux Docker interop (LiveKit, PBX)
     runs-on: ubuntu-24.04
