@@ -56,7 +56,10 @@ public partial class ComputerToolHarness
         _config = config ?? throw new ArgumentNullException(nameof(config));
 
     /// <summary>Reads the desktop: windows, a window's tree, matching elements, an element's properties, text or table cells.</summary>
-    [AIFunction(ReadOnly = true, Replay = ReplayPolicy.Idempotent)]
+    // Synchronous only, every action: a read is bounded by ObserveTimeout and its result is what the next step needs.
+    // Background would make it an operation whose answer arrives as a notification; model choice would wrap every call's
+    // arguments in an invocation envelope. Neither buys anything for a read that returns in milliseconds to seconds.
+    [AIFunction(ReadOnly = true, Replay = ReplayPolicy.Idempotent, InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly)]
     [Description(
         "Reads the apps on the desktop through accessibility; changes nothing. windows lists window refs (w1). To find a " +
         "control, prefer find (role, name, text, state) or a narrowed tree: query, interactive, root (an element ref or " +
