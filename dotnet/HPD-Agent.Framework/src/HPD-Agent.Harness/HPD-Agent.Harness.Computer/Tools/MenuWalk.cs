@@ -135,15 +135,18 @@ internal static class MenuWalk
     private static async Task<IReadOnlyList<ObservedNode>> ItemsAsync(IAccessibilityBackend a11y, Level level, int? pid, HashSet<WindowId> known, Deadline deadline, CancellationToken ct)
     {
         var tree = await a11y.ReadTreeAsync(level.Root.Window, new TreeQuery(MaxNodes: 400, MaxDepth: level.Depth, Root: level.Root), deadline, ct).ConfigureAwait(false);
-        var items = Direct(tree.Nodes).ToList();
+        var items = Direct(tree.Nodes, 0).ToList();
         if (items.Count == 0 && level.Popups && pid is { } p)
         {
             // A menu that opened as a window of the app (a classic Win32 menu, a GTK or Qt context menu).
             foreach (var w in (await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows.Where(w => w.ProcessId == p && !known.Contains(w.Id)))
             {
                 var popup = await a11y.ReadTreeAsync(w.Id, new TreeQuery(MaxNodes: 400, MaxDepth: NativeMenus.LevelDepth + 1), deadline, ct).ConfigureAwait(false);
-                // The window's top node is the menu itself (WinForms names it after its item: "File"), never an item.
-                items.AddRange(Direct(popup.Nodes));
+                // In a menu window the first menu node is the container (WinForms names it after its item: "File"), never an item.
+                var container = -1;
+                for (var c = 0; c < popup.Nodes.Count; c++)
+                    if (NativeMenus.ItemRoles.Contains(popup.Nodes[c].Role.Role)) { container = c; break; }
+                if (container >= 0) items.AddRange(Direct(popup.Nodes, container));
             }
         }
         return items;
@@ -151,15 +154,15 @@ internal static class MenuWalk
 
     private static bool IsItem(ObservedNode n) => NativeMenus.ItemRoles.Contains(n.Role.Role) && n.Name.IsKnown && !string.IsNullOrWhiteSpace(n.Name.Value);
 
-    /// <summary>The items under a walk's root (an opened item, the menu bar, or a menu window) with no named item between.</summary>
-    private static IEnumerable<ObservedNode> Direct(IReadOnlyList<ObservedNode> nodes)
+    /// <summary>The items under <paramref name="root"/> (an opened item, the menu bar, a menu window's menu) with no named item between.</summary>
+    private static IEnumerable<ObservedNode> Direct(IReadOnlyList<ObservedNode> nodes, int root)
     {
-        for (var j = 1; j < nodes.Count; j++)
+        for (var j = root + 1; j < nodes.Count; j++)
         {
             if (!IsItem(nodes[j])) continue;
             var p = nodes[j].Parent;
-            while (p is { } k && k > 0 && k < nodes.Count && !IsItem(nodes[k])) p = nodes[k].Parent;
-            if (p is 0) yield return nodes[j];
+            while (p is { } k && k != root && k >= 0 && k < nodes.Count && !IsItem(nodes[k])) p = nodes[k].Parent;
+            if (p == root) yield return nodes[j];
         }
     }
 

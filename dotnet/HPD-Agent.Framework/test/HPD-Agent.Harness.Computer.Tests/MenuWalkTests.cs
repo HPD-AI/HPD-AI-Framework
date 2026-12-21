@@ -175,10 +175,11 @@ public sealed class MenuWalkTests
             }
             if (popupOf is not null)
             {
-                // The window's top node is a menu named after its item; its items follow.
-                nodes.Add(Node(0, null, 0, Role.Menu, popupOf, "top-" + popupOf, false));
+                // WinForms: the window is a pane holding a menu named after its item; the items are under that menu.
+                nodes.Add(Node(0, null, 0, Role.Group, null, "pane-" + popupOf, false));
+                nodes.Add(Node(1, 0, 1, Role.Menu, popupOf, "top-" + popupOf, false));
                 var container = All.First(a => a.Parent == popupOf).Id;
-                foreach (var child in All.Where(a => a.Parent == container && Shown(a))) Add(child.Id, 0, 1);
+                foreach (var child in All.Where(a => a.Parent == container && Shown(a))) Add(child.Id, 1, 2);
             }
             else Add(root, null, 0);
             return new(new ObservedTree(window, nodes, true, null));
