@@ -35,7 +35,7 @@ public sealed record ComputerBindingOptions(
 public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
 {
     private readonly Func<ISandboxSession, ComputerBindingOptions, CancellationToken, Task<RemoteDesktop>> _start;
-    private readonly Dictionary<ISandboxSession, Task<RemoteDesktop>> _desktops = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ISandboxSession, Task<ComputerSession>> _desktops = new(ReferenceEqualityComparer.Instance);
     private readonly object _gate = new();
     private bool _disposed;
 
@@ -66,20 +66,27 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
     /// The desktop's accessibility, input and capture, starting the helper in the sandbox the first time. Fails with the
     /// reason when the helper cannot start; a later call tries again. <paramref name="options"/> applies to that start.
     /// </summary>
-    public async Task<RemoteDesktop> GetAsync(ISandboxSession session, ComputerBindingOptions? options = null, CancellationToken cancellationToken = default)
+    public async Task<RemoteDesktop> GetAsync(ISandboxSession session, ComputerBindingOptions? options = null, CancellationToken cancellationToken = default) =>
+        (await GetSessionAsync(session, options, cancellationToken).ConfigureAwait(false)).Desktop;
+
+    /// <summary>
+    /// The session's computer state (the helper's connection, the model's refs, the input gate), starting the helper the
+    /// first time, as <see cref="GetAsync"/> does.
+    /// </summary>
+    public async Task<ComputerSession> GetSessionAsync(ISandboxSession session, ComputerBindingOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
         options ??= new ComputerBindingOptions();
         if (options.HelperPath is { } path) ArgumentException.ThrowIfNullOrWhiteSpace(path, nameof(options));
-        Task<RemoteDesktop> task;
+        Task<ComputerSession> task;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             // A connection that already ended (the race before Forget runs) is not reused: start a fresh one.
-            if (!_desktops.TryGetValue(session, out task!) || task is { IsCompletedSuccessfully: true, Result.Closed: not null })
+            if (!_desktops.TryGetValue(session, out task!) || task is { IsCompletedSuccessfully: true, Result.Desktop.Closed: not null })
             {
                 // Not the caller's token: the start is shared by every later caller of this session.
-                task = _start(session, options, CancellationToken.None);
+                task = StartSessionAsync(session, options);
                 _desktops[session] = task;
                 Watch(session, task);
             }
@@ -102,15 +109,18 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
     /// Forgets a session once its helper's connection ends, which it does when the session goes (the helper dies with
     /// its unit) or the helper exits on its own: the entry, and with it the session, is not kept for the agent's life.
     /// </summary>
-    private void Watch(ISandboxSession session, Task<RemoteDesktop> task) =>
+    private async Task<ComputerSession> StartSessionAsync(ISandboxSession session, ComputerBindingOptions options) =>
+        new(await _start(session, options, CancellationToken.None).ConfigureAwait(false));
+
+    private void Watch(ISandboxSession session, Task<ComputerSession> task) =>
         _ = task.ContinueWith(started =>
         {
             if (started.IsCompletedSuccessfully)
-                _ = started.Result.Ended.ContinueWith(_ => ForgetAsync(session, task), CancellationToken.None,
+                _ = started.Result.Desktop.Ended.ContinueWith(_ => ForgetAsync(session, task), CancellationToken.None,
                     TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default).Unwrap();
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
-    private async Task ForgetAsync(ISandboxSession session, Task<RemoteDesktop> task)
+    private async Task ForgetAsync(ISandboxSession session, Task<ComputerSession> task)
     {
         lock (_gate)
         {
@@ -118,7 +128,7 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
             if (!_desktops.TryGetValue(session, out var current) || current != task) return;
             _desktops.Remove(session);
         }
-        try { await task.Result.DisposeAsync().ConfigureAwait(false); }
+        try { await task.Result.Desktop.DisposeAsync().ConfigureAwait(false); }
         catch (Exception) { /* the helper is already gone; disposing only releases this side's handles */ }
     }
 
@@ -138,7 +148,7 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
 
     private async Task StopAllAsync()
     {
-        List<Task<RemoteDesktop>> running;
+        List<Task<ComputerSession>> running;
         lock (_gate)
         {
             running = [.. _desktops.Values];
@@ -148,8 +158,8 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
         {
             try
             {
-                var desktop = await task.ConfigureAwait(false);
-                await desktop.DisposeAsync().ConfigureAwait(false);
+                var started = await task.ConfigureAwait(false);
+                await started.Desktop.DisposeAsync().ConfigureAwait(false);
             }
             catch (Exception)
             {

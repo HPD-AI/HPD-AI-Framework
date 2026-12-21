@@ -2,7 +2,7 @@ using System.ComponentModel;
 using HPD.Agent;
 using HPD.Agent.Middleware;
 using HPD.Agent.Sandbox;
-
+using HPD.Agent.Serialization;
 using HPD.Agent.ToolHarness.Computer.Sandbox;
 
 namespace HPD.Agent.ToolHarness.Computer;
@@ -17,8 +17,16 @@ public sealed partial record ComputerHarnessConfig
     /// <summary>How long the helper may take to answer when it starts.</summary>
     public partial TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>The budget of one Observe call.</summary>
+    public partial TimeSpan ObserveTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Elements a tree read returns when the call does not say (at most 2000).</summary>
+    public partial int TreeMaxNodes { get; init; } = 400;
+
     /// <summary>The binding options these settings describe.</summary>
     public ComputerBindingOptions ToBindingOptions() => new(HelperPath, StartTimeout);
+
+    internal ObserveOptions ToObserveOptions() => new(ObserveTimeout, TreeMaxNodes);
 }
 
 /// <summary>
@@ -29,8 +37,8 @@ public sealed partial record ComputerHarnessConfig
 /// </summary>
 /// <remarks>
 /// The harness brings its own plumbing: <see cref="ComputerDesktops"/>, the agent resource that starts the helper in the
-/// sandbox on first use and stops it with the agent. Its one tool is a stub (<see cref="ComputerStatus"/>) until
-/// the real ones are designed.
+/// sandbox on first use and stops it with the agent. Its functions are building blocks for plans as much as for the
+/// model: one result shape each, refs that last for the session, and evidence kept on every value.
 /// </remarks>
 [ToolHarnessAgentResource(typeof(ComputerDesktops))]
 [Collapse("Contains tools for seeing and driving the apps on the sandbox's desktop.")]
@@ -38,27 +46,47 @@ public partial class ComputerToolHarness
 {
     private readonly IConfig<ComputerHarnessConfig> _config;
 
+    static ComputerToolHarness() => HpdAgentJsonUtilities.RegisterTypeInfoResolver(ComputerToolHarnessJsonContext.Default);
+
     /// <summary>Creates the harness with its bound settings.</summary>
     public ComputerToolHarness(IConfig<ComputerHarnessConfig> config) =>
         _config = config ?? throw new ArgumentNullException(nameof(config));
 
-    /// <summary>
-    /// Stub: says whether the run has a sandbox (and so a desktop) and whether the desktop's helper is running. Starts
-    /// nothing. It stands in for the harness's tools so the harness can be registered and expanded end to end.
-    /// </summary>
-    [AIFunction]
-    [Description("Reports whether this run has a sandbox desktop and whether the computer helper is connected to it. Starts nothing.")]
-    public Task<string> ComputerStatus(FunctionExecutionContext context = null!, CancellationToken cancellationToken = default)
+    /// <summary>Reads the desktop: windows, a window's tree, matching elements, an element's properties, text or table cells.</summary>
+    [AIFunction(ReadOnly = true, Replay = ReplayPolicy.Idempotent)]
+    [Description(
+        "Reads the apps on the desktop through accessibility; changes nothing. Start with action windows for window refs " +
+        "(w1), then tree for a window's elements as an outline of refs (e12), or find for the elements that match. read, " +
+        "text and table read one element live. Refs last for the session; an element that is gone is reported stale.")]
+    public async Task<ObserveResult> Observe(
+        [Description("What to read, chosen by its action.")] ObserveRequest request,
+        FunctionExecutionContext context = null!,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var desktops = context.GetAgentResource<ComputerDesktops>();
-        if (desktops is null)
-            return Task.FromResult("The computer harness's desktop resource is not registered.");
-        if (!context.RuntimeCapabilities.TryGet<ISandboxSession>(out var session))
-            return Task.FromResult("This run has no sandbox, so it has no desktop. The host configures one with WithSandbox(...) and a desktop request.");
-        var helper = _config.For(context).HelperPath ?? "found where the sandbox can reach it";
-        return Task.FromResult(desktops.IsStarted(session)
-            ? $"This run has a sandbox desktop and the computer helper is connected to it (helper: {helper})."
-            : $"This run has a sandbox desktop; the computer helper is not started yet and starts on first use (helper: {helper}).");
+        var settings = _config.For(context);
+        var (session, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
+        if (session is null) return new ObserveResult { Ok = false, Error = error };
+        return await ComputerObserver.RunAsync(session.Desktop.Accessibility, session.Refs, request, settings.ToObserveOptions(), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The run's computer session, or why there is none (no sandbox, no harness resource, the helper did not start).</summary>
+    private static async Task<(ComputerSession? Session, ComputerError? Error)> SessionAsync(FunctionExecutionContext context, ComputerHarnessConfig settings, CancellationToken ct)
+    {
+        if (context.GetAgentResource<ComputerDesktops>() is not { } desktops)
+            return (null, new ComputerError("not_configured", "The computer harness's desktop resource is not registered for this agent."));
+        if (!context.RuntimeCapabilities.TryGet<ISandboxSession>(out var sandbox))
+            return (null, new ComputerError("no_sandbox", "This run has no sandbox, so it has no desktop.",
+                "The host configures one with WithSandbox(...) and a desktop request (SandboxDesktop.WithLinuxDesktop or WithHostDesktop)."));
+        try
+        {
+            return (await desktops.GetSessionAsync(sandbox, settings.ToBindingOptions(), ct).ConfigureAwait(false), null);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return (null, new ComputerError("helper_unavailable", $"The desktop's helper did not start: {e.Message}",
+                "The next call tries again; if it keeps failing, the sandbox's desktop is not ready."));
+        }
     }
 }

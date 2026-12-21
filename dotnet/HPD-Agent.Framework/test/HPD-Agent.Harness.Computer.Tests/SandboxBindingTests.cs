@@ -28,7 +28,8 @@ public sealed class SandboxBindingTests
         resource.ResourceType.Should().Be(typeof(ComputerDesktops));
         resource.Factory().Should().BeOfType<ComputerDesktops>().And.BeAssignableTo<IAgentMiddleware>(
             "the resource joins the agent's pipeline, so the agent's stop reaches it");
-        factory.FunctionDeclarations!.Select(f => f.FunctionName).Should().Contain(nameof(ComputerToolHarness.ComputerStatus), "the stub stands in for the tools");
+        var observe = factory.FunctionDeclarations!.Should().ContainSingle(f => f.FunctionName == nameof(ComputerToolHarness.Observe)).Subject;
+        observe.ActionNames.Should().BeEquivalentTo(["windows", "tree", "find", "read", "text", "table"]);
     }
 
     [Fact]

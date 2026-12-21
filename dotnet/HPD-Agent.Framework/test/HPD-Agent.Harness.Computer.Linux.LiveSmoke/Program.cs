@@ -48,6 +48,7 @@ if (container is not null)
     var desktop = await computer.GetAsync();
     Console.WriteLine($"  (container unit: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}], fixture pid {unit.FixtureProcessId})");
     if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
+    if (await ObserveCheck.RunAsync(desktop.Accessibility) is { } observeFailure) { Console.WriteLine($"LIVE SMOKE FAILED: {observeFailure}"); return 1; }
     return await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, unit.FixtureProcessId, desktop.Input, desktop.Capture).RunAsync(record);
 }
 if (fixture is null) { Console.Error.WriteLine("--fixture is required"); return 2; }
@@ -66,6 +67,7 @@ if (hostDesktop is not null)
     var desktop = await computer.GetAsync();
     Console.WriteLine($"  (host desktop unit: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}], fixture pid {unit.FixtureProcessId})");
     if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
+    if (await ObserveCheck.RunAsync(desktop.Accessibility) is { } observeFailure) { Console.WriteLine($"LIVE SMOKE FAILED: {observeFailure}"); return 1; }
     return await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, unit.FixtureProcessId, desktop.Input, desktop.Capture).RunAsync(record);
 }
 
