@@ -31,4 +31,7 @@
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/SeededLossDatagramPath.cs" Link="Shared/SeededLossDatagramPath.cs" />
+  </ItemGroup>
 </Project>

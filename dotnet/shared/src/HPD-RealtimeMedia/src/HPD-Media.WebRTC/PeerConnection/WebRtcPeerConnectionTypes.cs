@@ -26,6 +26,13 @@ public sealed record WebRtcPeerConnectionOptions
     /// </summary>
     public required Func<DtlsRole, ISecureHandshake> Dtls { get; init; }
 
+    /// <summary>
+    /// Gets a wrapper applied to each selected path as it is installed. Tests only (for example a seeded loss on the path):
+    /// it is in the options so it is in place before the first path is selected,
+    /// and a replacement connection made from the same options has it too.
+    /// </summary>
+    internal Func<IDatagramPath, IDatagramPath>? SelectedPathWrapperForTesting { get; init; }
+
     /// <summary>Gets the SRTP implementation: it turns the keys the handshake exports into packet protectors.</summary>
     public required IWebRtcPacketProtectorFactoryProvider Srtp { get; init; }
 

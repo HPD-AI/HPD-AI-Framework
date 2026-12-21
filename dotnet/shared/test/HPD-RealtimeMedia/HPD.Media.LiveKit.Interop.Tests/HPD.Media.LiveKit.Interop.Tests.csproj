@@ -40,4 +40,7 @@
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-RealtimeMedia.Hosting\HPD-RealtimeMedia.Hosting.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/SeededLossDatagramPath.cs" Link="Shared/SeededLossDatagramPath.cs" />
+  </ItemGroup>
 </Project>
