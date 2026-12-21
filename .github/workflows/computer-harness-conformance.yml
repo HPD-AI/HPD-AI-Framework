@@ -171,7 +171,7 @@ jobs:
         run: |
           /c/msys64/usr/bin/bash.exe -lc 'pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-freerdp'
           ls /c/msys64/ucrt64/bin/ | grep -i freerdp || true
-          client=$(ls /c/msys64/ucrt64/bin/sdl-freerdp3.exe /c/msys64/ucrt64/bin/sdl-freerdp.exe /c/msys64/ucrt64/bin/wfreerdp3.exe /c/msys64/ucrt64/bin/wfreerdp.exe 2>/dev/null | head -1)
+          client=$( { ls /c/msys64/ucrt64/bin/sdl-freerdp3.exe /c/msys64/ucrt64/bin/sdl-freerdp.exe /c/msys64/ucrt64/bin/wfreerdp3.exe /c/msys64/ucrt64/bin/wfreerdp.exe 2>/dev/null || true; } | head -1)
           [ -n "$client" ] || { echo "no FreeRDP client in MSYS2"; exit 1; }
           echo "HPD_RDP_CLIENT=$(cygpath -w "$client")" >> "$GITHUB_ENV"
           "$client" /version || true
