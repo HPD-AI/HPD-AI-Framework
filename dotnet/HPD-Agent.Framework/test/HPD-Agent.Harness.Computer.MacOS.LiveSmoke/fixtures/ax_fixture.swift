@@ -36,6 +36,20 @@ func sized<T: NSView>(_ view: T, width: CGFloat, height: CGFloat? = nil) -> T {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
+// A File menu as the other fixtures have (File > Open, Autosave); AppKit's menu bar belongs to the application.
+let mainMenu = NSMenu()
+let appItem = NSMenuItem()
+appItem.submenu = NSMenu(title: "hpd-ax-fixture")
+mainMenu.addItem(appItem)
+let fileItem = NSMenuItem()
+let fileMenu = NSMenu(title: "File")
+fileMenu.addItem(NSMenuItem(title: "Open", action: nil, keyEquivalent: ""))
+let autosave = NSMenuItem(title: "Autosave", action: nil, keyEquivalent: "")
+autosave.state = .on
+fileMenu.addItem(autosave)
+fileItem.submenu = fileMenu
+mainMenu.addItem(fileItem)
+app.mainMenu = mainMenu
 let handler = Handler()
 let rows = Rows()
 

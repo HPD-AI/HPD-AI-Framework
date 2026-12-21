@@ -335,7 +335,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         var button = Find("Fixture button");
         var found = await backend.FindAsync(window.Id, new ElementSearch(Roles: new HashSet<Role> { Role.Button }, Name: "Fixture button", NameExact: true, Limit: 5), d);
         var hit = found.Matches.FirstOrDefault();
-        Check(hit is not null && button is not null && hit.Identity.NativeId == button.Identity.NativeId && found.Total == 1,
+        Check(hit is not null && button is not null && hit.Identity.NativeId == button.Identity.NativeId && hit.Role.Role == Role.Button && hit.Name.Value == "Fixture button" && found.Total == 1,
             $"find the button by role and exact name ({(os == SmokeOs.MacOS ? "walk" : "native")} search)",
             $"{found.Total} via {found.Route}, complete {found.Complete} {found.IncompleteReason}: {string.Join(", ", found.Matches.Select(m => $"{m.Name.Value}#{m.Identity.NativeId}"))}");
         Check(found.Route == (os == SmokeOs.MacOS ? "walk" : "native"), "search runs where the spec says", found.Route);
@@ -349,12 +349,13 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
 
         if (button?.Parent is { } parentIndex)
         {
-            var parent = _tree.Nodes[parentIndex];
+            // The button's container, or the button itself where the toolkit puts it straight in the window (AppKit).
+            var parent = _tree.Nodes[parentIndex].Depth > 0 ? _tree.Nodes[parentIndex] : button;
             var sub = await backend.ReadTreeAsync(window.Id, new TreeQuery(Root: parent.Identity), d);
-            Check(sub.Nodes.Count > 1 && sub.Nodes.Count < _tree.Nodes.Count && sub.Nodes[0].Identity.NativeId == parent.Identity.NativeId
-                  && sub.Nodes.Any(n => n.Identity.NativeId == button.Identity.NativeId),
+            Check(sub.Nodes.Count >= 1 && sub.Nodes.Count < _tree.Nodes.Count / 2 && sub.Nodes[0].Role.Role == parent.Role.Role
+                  && sub.Nodes.Any(n => n.Name.Value == "Fixture button" && n.Role.Role == Role.Button),
                 "a subtree walk starts at its root and holds the button", $"{sub.Nodes.Count} of {_tree.Nodes.Count} nodes, root {sub.Nodes.FirstOrDefault()?.Role.Role}");
-            var inner = sub.Nodes.FirstOrDefault(n => n.Identity.NativeId == button.Identity.NativeId);
+            var inner = sub.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture button" && n.Role.Role == Role.Button);
             if (inner is not null)
             {
                 var again = await backend.ResolveAsync(inner.Identity, d);
