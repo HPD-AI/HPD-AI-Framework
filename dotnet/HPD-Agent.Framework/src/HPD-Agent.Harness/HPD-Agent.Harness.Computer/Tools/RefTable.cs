@@ -10,6 +10,7 @@ internal sealed class RefTable
 {
     private readonly Dictionary<string, string> _windowRefs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, WindowId> _windows = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ElementIdentity> _windowRoots = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _elementRefs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ElementIdentity> _elements = new(StringComparer.Ordinal);
     private readonly Queue<string> _order = new();
@@ -64,6 +65,27 @@ internal sealed class RefTable
     {
         lock (_gate) return _windows.TryGetValue(reference ?? "", out window);
     }
+
+    /// <summary>
+    /// Records the window's root element: the first node of its accessibility walk (window-vocabulary.yaml
+    /// rules.window_identity). A window step acts through it, and it is re-resolved live before every action.
+    /// </summary>
+    public void WindowRoot(WindowId window, ElementIdentity root)
+    {
+        lock (_gate)
+        {
+            if (_windowRefs.TryGetValue(window.Value, out var r)) _windowRoots[r] = root;
+        }
+    }
+
+    /// <summary>The window's root element identity, when a walk of the window has been seen.</summary>
+    public bool TryWindowRoot(string? reference, out ElementIdentity root)
+    {
+        lock (_gate) return _windowRoots.TryGetValue(reference ?? "", out root!);
+    }
+
+    /// <summary>The window ref an element's identity belongs to, issuing one if the window is new.</summary>
+    public string WindowOf(ElementIdentity identity) => Window(identity.Window);
 
     public bool TryElement(string? reference, out ElementIdentity identity) => LookUp(reference, out identity) == RefLookup.Found;
 

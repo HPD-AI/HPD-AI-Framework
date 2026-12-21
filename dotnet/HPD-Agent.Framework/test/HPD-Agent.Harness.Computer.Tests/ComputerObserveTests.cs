@@ -376,3 +376,20 @@ public sealed class ComputerObserveTests
                 value is { } v ? new Dictionary<Property, Evidence<string>> { [Property.Value] = v } : new Dictionary<Property, Evidence<string>>());
     }
 }
+
+public class WindowRootRefTests
+{
+    [Fact]
+    public void A_window_ref_keeps_its_root_elements_identity()
+    {
+        var refs = new RefTable();
+        var w = refs.Window(new WindowId("win-1"));
+        refs.TryWindowRoot(w, out _).Should().BeFalse("no walk of the window has been seen");
+        var root = new ElementIdentity(new WindowId("win-1"), "root", new Dictionary<string, string> { ["index_path"] = "0" });
+        refs.WindowRoot(new WindowId("win-1"), root);
+        refs.TryWindowRoot(w, out var got).Should().BeTrue();
+        got.Should().Be(root);
+        refs.WindowRoot(new WindowId("unseen"), root); // a window with no ref is not given one by this
+        refs.TryWindow("w2", out _).Should().BeFalse();
+    }
+}

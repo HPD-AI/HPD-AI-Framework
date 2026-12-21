@@ -1,0 +1,113 @@
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer.Tests;
+
+/// <summary>Typing modes and outcomes (physical-vocabulary.yaml text.modes, text.outcomes) against a fake field.</summary>
+public class TextTypingTests
+{
+    private sealed class Field(string value, bool secure = false) : IAccessibilityBackend, IInputBackend
+    {
+        public string Value = value;
+        public Func<string, string>? Transform; // what the app makes of typed text (autocorrect, a dropped tail)
+        public bool SetValueWorks = true;
+        public LiveElement Element { get; } = new RemoteTests.FakeElement(new ElementIdentity(new WindowId("w"), "f", new Dictionary<string, string>()));
+
+        public IReadOnlyList<InputRoute> AvailableRoutes => [];
+        public ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken ct = default)
+        {
+            var t = ((TextInput)request).Text;
+            Value += Transform?.Invoke(t) ?? t;
+            return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", []));
+        }
+
+        public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) =>
+            new(new Dictionary<Property, Evidence<string>> { [Property.Value] = secure ? Evidence<string>.Absent(TextOperations.SecureReason) : Evidence<string>.Known(Value) });
+
+        public ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken ct = default)
+        {
+            if (request.Action != AccessibleAction.SetValue || !SetValueWorks) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "fake"));
+            Value = request.Value ?? "";
+            return new(new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, "fake.set_value", [new("readback", "set")]));
+        }
+
+        public AccessibilityPlatform Platform => AccessibilityPlatform.Atspi;
+        public BackendCapabilities Capabilities { get; } = new(new HashSet<AccessibleAction>(), new HashSet<string>());
+        public ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<Evidence<ObservedNode>> MenuBarAsync(WindowId window, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default) =>
+            new(Evidence<TextAnswer>.Absent("no text interface"));
+        public ValueTask DisposeAsync() => default;
+    }
+
+    private static ValueTask<Outcome> Type(Field f, string text, TypingMode mode = TypingMode.Insert) =>
+        TextTyping.TypeAsync(f, f, f.Element, new WindowId("w"), text, Effect.FocusSteal, Deadline.After(TimeSpan.FromSeconds(5)), mode: mode);
+
+    [Fact]
+    public async Task Insert_is_confirmed_when_the_field_holds_the_text()
+    {
+        var f = new Field("hello");
+        var o = await Type(f, " world");
+        (o.Typing, o.Effect, o.Count).Should().Be((TypingOutcome.Confirmed, ActionEffect.Confirmed, new PartialCount(6, 6)));
+    }
+
+    [Fact]
+    public async Task Replace_empties_the_field_first_and_compares_the_whole_value()
+    {
+        var f = new Field("old text");
+        var o = await Type(f, "new");
+        o.Typing.Should().Be(TypingOutcome.Confirmed, "insert finds the text inside the value");
+        f.Value = "old text";
+        var r = await Type(f, "new", TypingMode.Replace);
+        f.Value.Should().Be("new");
+        (r.Typing, r.Effect).Should().Be((TypingOutcome.Confirmed, ActionEffect.Confirmed));
+    }
+
+    [Fact]
+    public async Task A_dropped_tail_is_partial_with_the_count_that_arrived()
+    {
+        var f = new Field("") { Transform = t => t[..3] };
+        var o = await Type(f, "abcdef");
+        (o.Typing, o.Effect, o.Count, o.Refusal).Should().Be((TypingOutcome.Partial, ActionEffect.Partial, new PartialCount(3, 6), RefusalCode.TextDropped));
+    }
+
+    [Fact]
+    public async Task Autocorrect_is_contradicted_and_never_retyped()
+    {
+        var f = new Field("I said ") { Transform = _ => "the" };
+        var o = await Type(f, "teh");
+        o.Typing.Should().Be(TypingOutcome.Contradicted, "\"the\" is not a prefix of \"teh\": the app changed it");
+        o.Hint.Should().Contain("Do not retype");
+        f.Value.Should().Be("I said the", "typing ran once");
+    }
+
+    [Fact]
+    public void Typing_in_the_middle_of_a_field_is_found_by_the_difference()
+    {
+        TextTyping.Inserted("hello world", "hello brave world").Should().Be("brave ");
+        TextTyping.Inserted("ab", "ab").Should().BeEmpty();
+        TextTyping.Inserted("", "é✓").Should().Be("é✓");
+    }
+
+    [Fact]
+    public async Task A_secure_field_is_never_read_back()
+    {
+        var f = new Field("", secure: true);
+        var o = await Type(f, "s3cret");
+        (o.Typing, o.Effect).Should().Be((TypingOutcome.Unverifiable, ActionEffect.Unverifiable));
+        o.Evidence.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Replace_refuses_when_the_field_can_neither_be_set_nor_selected()
+    {
+        var f = new Field("keep me") { SetValueWorks = false };
+        var o = await Type(f, "x", TypingMode.Replace);
+        (o.Delivery, o.Refusal).Should().Be((Delivery.NotDelivered, RefusalCode.ActionUnsupported));
+        f.Value.Should().Be("keep me");
+    }
+}

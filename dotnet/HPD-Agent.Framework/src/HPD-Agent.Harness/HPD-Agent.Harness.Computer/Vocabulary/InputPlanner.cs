@@ -131,32 +131,100 @@ public static class InputPlanner
 /// </summary>
 public static class TextTyping
 {
+    /// <param name="mode">
+    /// <see cref="TypingMode.Insert"/> types at the caret and looks for the text in the new value;
+    /// <see cref="TypingMode.Replace"/> empties the field first (set_value, else selecting everything so the typing
+    /// replaces it) and compares the whole value (physical-vocabulary.yaml text.modes).
+    /// </param>
     public static async ValueTask<Outcome> TypeAsync(IInputBackend input, IAccessibilityBackend accessibility, LiveElement field, WindowId window, string text,
-        Effect allowed, Deadline deadline, CancellationToken ct = default)
+        Effect allowed, Deadline deadline, CancellationToken ct = default, TypingMode mode = TypingMode.Insert)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(accessibility);
         ArgumentException.ThrowIfNullOrEmpty(text);
-        var before = (await accessibility.ReadPropertiesAsync(field, [Property.Value], deadline, ct).ConfigureAwait(false))[Property.Value];
+        var before = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
+        var secure = before.IsAbsent && before.Reason == TextOperations.SecureReason;
+        var cleared = false;
+        if (mode == TypingMode.Replace && !(before.IsKnown && before.Value!.Length == 0))
+        {
+            if (await ClearAsync(accessibility, field, before, deadline, ct).ConfigureAwait(false) is { } refused) return refused;
+            cleared = true;
+            if (!secure) before = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
+        }
         var sent = await input.SendAsync(new TextInput(text) { Field = field.Identity }, window, allowed, deadline, ct).ConfigureAwait(false);
-        if (sent.Delivery == Delivery.NotDelivered) return sent;
-        if (before.IsAbsent && before.Reason == "secure: never read")
-            return sent with { Effect = ActionEffect.Unverifiable, Hint = "Secure field: the value is never read back." };
-        var after = (await accessibility.ReadPropertiesAsync(field, [Property.Value], deadline, ct).ConfigureAwait(false))[Property.Value];
-        if (!after.IsKnown) return sent with { Effect = ActionEffect.Unverifiable, Hint = $"field unreadable after typing ({after.Reason})" };
-        if (after.Value!.Contains(text, StringComparison.Ordinal) && (!before.IsKnown || after.Value != before.Value))
+        // A refusal after the field was emptied is not "nothing happened": the old content is gone.
+        if (sent.Delivery == Delivery.NotDelivered)
+            return cleared ? sent with { Hint = $"{sent.Hint} The field was emptied first and nothing was typed.".Trim() } : sent;
+        if (secure)
+            return sent with { Effect = ActionEffect.Unverifiable, Typing = TypingOutcome.Unverifiable, Hint = "Secure field: the value is never read back." };
+        var after = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
+        if (!after.IsKnown)
+            return sent with { Effect = ActionEffect.Unverifiable, Typing = TypingOutcome.Unverifiable, Hint = $"field unreadable after typing ({after.Reason})" };
+        var total = TextUnits.CodePoints(text);
+        // What the typing put there: the replaced value, or the middle that differs between before and after (the caret
+        // can be anywhere). Without a reading from before, insert can only look for the text in the value.
+        var inserted = mode == TypingMode.Replace ? after.Value! : before.IsKnown ? Inserted(before.Value!, after.Value!) : null;
+        var holds = inserted is null ? after.Value!.Contains(text, StringComparison.Ordinal) : inserted == text;
+        if (holds)
             return sent with
             {
                 Delivery = Delivery.DeliveredVerified,
                 Effect = ActionEffect.Confirmed,
-                Evidence = [new EvidenceItem("field_readback", $"the field holds the {TextUnits.CodePoints(text)} typed code points")],
+                Typing = TypingOutcome.Confirmed,
+                Count = new PartialCount(total, total),
+                Evidence = [new EvidenceItem("field_readback", $"the field holds the {total} typed code points")],
                 Hint = null,
             };
-        var arrived = 0;
-        for (var n = text.Length; n > 0; n--)
-            if (after.Value.Contains(text[..n], StringComparison.Ordinal) && (!before.IsKnown || !before.Value!.Contains(text[..n], StringComparison.Ordinal))) { arrived = TextUnits.CodePoints(text[..n]); break; }
-        return arrived == 0
-            ? sent with { Effect = ActionEffect.SuspectedNoop, Hint = "the field does not show the typed text; observe before retrying" }
-            : sent with { Effect = ActionEffect.Partial, Refusal = RefusalCode.TextDropped, Hint = $"{arrived} of {TextUnits.CodePoints(text)} code points arrived" };
+        if (inserted is null || inserted.Length == 0)
+            return sent with { Effect = ActionEffect.SuspectedNoop, Hint = "the field does not show the typed text; observe before retrying" };
+        // Only part arrived: what was inserted is the start of the text.
+        if (text.StartsWith(inserted, StringComparison.Ordinal))
+        {
+            var arrived = TextUnits.CodePoints(inserted);
+            return sent with
+            {
+                Effect = ActionEffect.Partial, Typing = TypingOutcome.Partial, Count = new PartialCount(arrived, total),
+                Refusal = RefusalCode.TextDropped, Hint = $"{arrived} of {total} code points arrived",
+            };
+        }
+        // The field changed to something else than typed (autocorrect, autocomplete, an input mask): reported, never retyped.
+        return sent with
+        {
+            Delivery = Delivery.DeliveredVerified, Effect = ActionEffect.Partial, Typing = TypingOutcome.Contradicted,
+            Evidence = [new EvidenceItem("field_readback", $"the field shows \"{TextUnits.Slice(inserted, 0, 200)}\" where the text was typed")],
+            Hint = "The field shows other text than typed (autocorrect, autocomplete or an input mask). Do not retype; read the field and decide.",
+        };
+    }
+
+    /// <summary>The part of <paramref name="after"/> that is not in <paramref name="before"/>: after less their common prefix and suffix.</summary>
+    internal static string Inserted(string before, string after)
+    {
+        var prefix = 0;
+        while (prefix < before.Length && prefix < after.Length && before[prefix] == after[prefix]) prefix++;
+        var suffix = 0;
+        while (suffix < before.Length - prefix && suffix < after.Length - prefix && before[^(suffix + 1)] == after[^(suffix + 1)]) suffix++;
+        // Never split a surrogate pair at either edge.
+        if (prefix > 0 && prefix < after.Length && char.IsLowSurrogate(after[prefix])) prefix--;
+        return after.Substring(prefix, after.Length - prefix - suffix);
+    }
+
+    private static async ValueTask<Evidence<string>> ValueAsync(IAccessibilityBackend a11y, LiveElement field, Deadline d, CancellationToken ct) =>
+        (await a11y.ReadPropertiesAsync(field, [Property.Value], d, ct).ConfigureAwait(false))[Property.Value];
+
+    /// <summary>Empties the field for a replace, or leaves its content selected so typing replaces it; a refusal when neither works.</summary>
+    private static async ValueTask<Outcome?> ClearAsync(IAccessibilityBackend a11y, LiveElement field, Evidence<string> before, Deadline d, CancellationToken ct)
+    {
+        var set = await a11y.PerformAsync(field, new AccessibleActionRequest(AccessibleAction.SetValue, ""), d, ct).ConfigureAwait(false);
+        if (set.Delivery == Delivery.DeliveryUncertain) return set;
+        if (set.Effect == ActionEffect.Confirmed) return null;
+        // A secure field's set_value cannot be read back: delivered is as much as there is.
+        if (set.Delivery != Delivery.NotDelivered && before.IsAbsent && before.Reason == TextOperations.SecureReason) return null;
+        if (before.IsKnown)
+        {
+            var all = TextUnits.CodePoints(before.Value!);
+            var selected = await a11y.TextAsync(field, TextOperation.SelectRange, new TextTarget(0, all), d, ct).ConfigureAwait(false);
+            if (selected.IsKnown) return null;
+        }
+        return Outcome.Refused(RefusalCode.ActionUnsupported, "text.replace", "The field's content can neither be set nor selected, so it cannot be replaced; nothing typed. Type with mode insert, or select the text with keys first.");
     }
 }

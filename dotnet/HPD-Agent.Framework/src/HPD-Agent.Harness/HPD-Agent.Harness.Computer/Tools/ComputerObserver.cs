@@ -66,6 +66,8 @@ internal static class ComputerObserver
         // A narrowed read walks what the cap allows and keeps the part asked for; the walk itself is the window's.
         var tree = await ReadTreeAsync(a11y, window, narrowed ? MaxTreeNodes : limit, deadline, ct).ConfigureAwait(false);
         var nodes = tree.Nodes;
+        // The window's root element: what window steps act through (Act; rules.window_identity).
+        if (nodes is [{ Parent: null, Depth: 0 } first, ..]) refs.WindowRoot(window, first.Identity);
 
         // The root: an element ref found in this walk, or the focused element.
         int? root = null;
