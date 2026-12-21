@@ -116,6 +116,10 @@ internal static partial class WebRtcLog
         Message = "WebRTC call {CallId}: ICE consent expired; the call fails.")]
     public static partial void ConsentExpired(ILogger logger, string callId);
 
+    [LoggerMessage(EventId = 5064, EventName = "WebRtcCallCircuitBreakerStopped", Level = LogLevel.Warning,
+        Message = "WebRTC call {CallId}: the circuit breaker stopped the media; the call fails.")]
+    public static partial void MediaCongested(ILogger logger, string callId);
+
     [LoggerMessage(EventId = 5059, EventName = "WebRtcIceRestartStarted", Level = LogLevel.Information,
         Message = "WebRTC call {CallId}: the peer restarted ICE; audio stays on the old path until the new one connects.")]
     public static partial void IceRestartStarted(ILogger logger, string callId);

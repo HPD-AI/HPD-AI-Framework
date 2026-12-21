@@ -194,7 +194,6 @@ internal sealed class RtpTransportMetrics
 
     private static readonly KeyValuePair<string, object?>[] BreakerReasonTags =
     [
-        new("hpd.rtp.circuit_breaker.reason", "none"),
         new("hpd.rtp.circuit_breaker.reason", "rtcp_timeout"),
         new("hpd.rtp.circuit_breaker.reason", "media_timeout"),
         new("hpd.rtp.circuit_breaker.reason", "congestion")
@@ -308,5 +307,5 @@ internal sealed class RtpTransportMetrics
     /// <summary>Gets the tag of a feedback mechanism that is not <see cref="RtpFeedbackMechanism.None"/>.</summary>
     public static KeyValuePair<string, object?> FeedbackTag(RtpFeedbackMechanism mechanism) => FeedbackTags[(int)mechanism - 1];
 
-    public static KeyValuePair<string, object?> BreakerReasonTag(HPD.Media.Congestion.CircuitBreakerReason reason) => BreakerReasonTags[(int)reason];
+    public static KeyValuePair<string, object?> BreakerReasonTag(HPD.Media.Congestion.CircuitBreakerReason reason) => BreakerReasonTags[(int)reason - 1];
 }

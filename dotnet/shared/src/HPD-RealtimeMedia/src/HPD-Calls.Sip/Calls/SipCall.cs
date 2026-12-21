@@ -1128,8 +1128,10 @@ public sealed partial class SipCall : RtpCall
 
     /// <inheritdoc />
     /// <remarks>
-    /// A media timeout ends the call with BYE <c>Reason: Q.850;cause=102</c> and <see cref="CallFailure.MediaTimeout"/>; the circuit breaker's stop ends it with <c>Q.850;cause=42</c> and <see cref="CallFailure.MediaCongested"/>,
-    /// unless either side holds the call (then it is suspended, and restarted when the hold ends). An expired SRTP key renews
+    /// A media timeout ends the call with BYE <c>Reason: Q.850;cause=102</c> and <see cref="CallFailure.MediaTimeout"/>, unless either side holds the call
+    /// (then it is suspended, and restarted when the hold ends). The circuit breaker's stop ends it with <c>Q.850;cause=42</c> and <see cref="CallFailure.MediaCongested"/>
+    /// whether or not the call is held: a hold silences RTP, not RTCP (RFC 8083), so the breaker cannot trip from the hold's silence, and a trip during one
+    /// (the peer's RTCP stopped) means the peer is gone. An expired SRTP key renews
     /// the SDES keys and re-INVITEs, from outside the session's executor.
     /// </remarks>
     protected override void OnTransportAlert(RtpTransportAlert alert)

@@ -146,6 +146,51 @@ public sealed class CongestionLifecycleTests
         Assert.DoesNotContain(logs.Logs, static log => log.Level >= LogLevel.Warning);
     }
 
+    [Fact]
+    public async Task TheBreakerStopAlert_IsInvokedOncePerStop_NotInsideTheStop_AndHoldsNoTransportLock()
+    {
+        int alerts = 0;
+        int callerThread = Environment.CurrentManagedThreadId;
+        int stopping = 0;
+        bool inline = false;
+        var heard = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RtpTransport? transport = null;
+        transport = RtpTransport.Create(TransportKit.Options(new FakePath(), TimeProvider.System, configure: o => o with
+        {
+            Alert = alert =>
+            {
+                Assert.Equal(RtpTransportAlert.CircuitBreaker, alert);
+                inline = Volatile.Read(ref stopping) != 0 && Environment.CurrentManagedThreadId == callerThread;
+                Interlocked.Increment(ref alerts);
+
+                // Another thread takes the locks the stop was made under (the bandwidth gate through Bandwidth and CircuitBreakerTrip, the sender registry
+                // through AddSender): were one still held by this callback's thread, it would wait for it.
+                bool free = Task.Run(() =>
+                {
+                    _ = transport!.Bandwidth;
+                    _ = transport.CircuitBreakerTrip;
+                    transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Wire.LocalSsrc });
+                }).Wait(TimeSpan.FromSeconds(5));
+                heard.TrySetResult(free);
+            }
+        }));
+        await using RtpTransport owned = transport;
+
+        Volatile.Write(ref stopping, 1);
+        transport.StopForTesting(CircuitBreakerReason.MediaTimeout, TimeSpan.FromSeconds(15));
+        transport.StopForTesting(CircuitBreakerReason.RtcpTimeout, TimeSpan.FromSeconds(30));
+        Volatile.Write(ref stopping, 0);
+
+        Assert.True(await heard.Task.WaitAsync(TimeSpan.FromSeconds(10)), "the alert ran with a transport lock held");
+        await Task.Delay(200);
+        Assert.Equal(1, Volatile.Read(ref alerts));
+        Assert.False(inline, "the alert ran inside the stop, on the thread that made it");
+        RtpCircuitBreakerTrip trip = Assert.NotNull(transport.CircuitBreakerTrip);
+        Assert.Equal(CircuitBreakerReason.MediaTimeout, trip.Reason);
+        Assert.Equal(TimeSpan.FromSeconds(15), trip.TriggeringInterval);
+        Assert.True(transport.RtpStopped);
+    }
+
     private sealed class CountingObserver(Action heard) : IRtpSenderObserver
     {
         public void SendingStopping()

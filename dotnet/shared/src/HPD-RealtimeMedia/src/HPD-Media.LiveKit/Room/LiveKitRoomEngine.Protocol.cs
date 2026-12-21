@@ -307,7 +307,7 @@ internal sealed partial class LiveKitRoomEngine
                 break;
             case WebRtcPeerConnectionEventKind.Connected or WebRtcPeerConnectionEventKind.Reconnected or WebRtcPeerConnectionEventKind.Disconnected
                 or WebRtcPeerConnectionEventKind.Failed or WebRtcPeerConnectionEventKind.IceRestartCompleted or WebRtcPeerConnectionEventKind.IceRestartFailed
-                or WebRtcPeerConnectionEventKind.RemoteClosed:
+                or WebRtcPeerConnectionEventKind.RemoteClosed or WebRtcPeerConnectionEventKind.CircuitBreakerStopped:
                 await OnMediaEventAsync(next).ConfigureAwait(false);
                 break;
         }
