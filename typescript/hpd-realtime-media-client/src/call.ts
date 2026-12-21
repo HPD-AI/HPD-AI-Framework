@@ -37,6 +37,12 @@ export interface RealtimeCallOptions extends SignalingOptions {
   createPeerConnection?: (configuration: RTCConfiguration) => RTCPeerConnection;
   /** Opens the microphone; for tests and non-browser runtimes. */
   getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
+  /**
+   * `true` (default) hangs up when the page goes away (`pagehide`: the tab closes, the page navigates or reloads), so
+   * the server ends the call at once instead of when ICE consent lapses seconds later. The hang-up is sent with
+   * `keepalive` and the connection closes without waiting for the reply. `false` leaves the page lifecycle to you.
+   */
+  closeOnPageHide?: boolean;
 }
 
 /** Call quality from the browser's `getStats()`. */
@@ -94,11 +100,16 @@ export class RealtimeCall {
   private closed = false;
   private closing: Promise<void> | null = null;
   private remote: MediaStream | null = null;
+  private released = false;
+  private readonly onPageHide = (): void => this.closeForPageHide();
 
   private constructor(options: RealtimeCallOptions) {
     this.options = options;
     this.reconnect = options.reconnect === false ? null : { ...DefaultReconnect, ...options.reconnect };
     this.attemptsLeft = this.reconnect?.attempts ?? 0;
+    if (options.closeOnPageHide !== false) {
+      globalThis.addEventListener?.('pagehide', this.onPageHide);
+    }
   }
 
   /** Opens the microphone (unless told not to), sends the offer, and applies the answer. */
@@ -244,7 +255,8 @@ export class RealtimeCall {
    * page unload), then closes the connection, stops a microphone this call opened, and removes its
    * audio element. The hang-up is best effort: a call the server no longer has, or a request that
    * cannot be sent, does not stop the close, and `close()` never rejects because of it. `close()`
-   * waits at most two seconds for the server's reply.
+   * waits at most two seconds for the server's reply. Unless `closeOnPageHide` is `false`, the page going away
+   * (`pagehide`) closes the call the same way, without waiting for the reply.
    */
   close(): Promise<void> {
     this.closing ??= this.runClose();
@@ -255,6 +267,26 @@ export class RealtimeCall {
     this.closed = true;
     this.clearDisconnectedTimer();
     await this.sendHangUp();
+    this.release();
+  }
+
+  /** The page is going away: nothing after this handler is sure to run, so hang up and release now. */
+  private closeForPageHide(): void {
+    if (!this.closing) {
+      this.closed = true;
+      this.clearDisconnectedTimer();
+      void this.sendHangUp();
+      this.closing = Promise.resolve();
+    }
+    this.release();
+  }
+
+  private release(): void {
+    if (this.released) {
+      return;
+    }
+    this.released = true;
+    globalThis.removeEventListener?.('pagehide', this.onPageHide);
     this.pc?.close();
     if (this.ownsLocalStream) {
       this.localStream?.getTracks().forEach(track => track.stop());

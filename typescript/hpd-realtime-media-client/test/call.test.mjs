@@ -344,3 +344,69 @@ test('sendDtmf turns a browser refusal into dtmf_unavailable', async () => {
 
   await assert.rejects(call.sendDtmf('1'), error => error instanceof RealtimeMediaError && error.reason === 'dtmf_unavailable');
 });
+
+/** A window stand-in: the page lifecycle events the call listens to. */
+function fakePage() {
+  const page = new EventTarget();
+  const previous = { add: globalThis.addEventListener, remove: globalThis.removeEventListener };
+  globalThis.addEventListener = page.addEventListener.bind(page);
+  globalThis.removeEventListener = page.removeEventListener.bind(page);
+  let listeners = 0;
+  const add = globalThis.addEventListener;
+  const remove = globalThis.removeEventListener;
+  globalThis.addEventListener = (type, handler) => { if (type === 'pagehide') listeners++; add(type, handler); };
+  globalThis.removeEventListener = (type, handler) => { if (type === 'pagehide') listeners--; remove(type, handler); };
+  return {
+    hide: () => page.dispatchEvent(new Event('pagehide')),
+    get listeners() { return listeners; },
+    restore: () => { globalThis.addEventListener = previous.add; globalThis.removeEventListener = previous.remove; },
+  };
+}
+
+test('the page going away hangs up with keepalive and closes the connection at once, without waiting for the reply', async () => {
+  const page = fakePage();
+  try {
+    let answered = false;
+    const server = fakeServer(request => request.method === 'POST'
+      ? { body: { type: 'answer', sdp: 'v=0\r\n', pc_id: 'pc_gone' } }
+      : new Promise(resolve => setTimeout(() => { answered = true; resolve({ status: 204 }); }, 500)));
+    const call = await RealtimeCall.connect(options(server));
+    assert.equal(page.listeners, 1);
+
+    page.hide();
+
+    // Synchronously: nothing after a pagehide handler is sure to run.
+    assert.equal(pcs()[0].closed, true);
+    assert.equal(call.state, 'closed');
+    assert.equal(answered, false, 'the close does not wait for the reply');
+    assert.equal(page.listeners, 0, 'the listener is removed');
+    await tick();
+    const deletes = server.requests.filter(request => request.method === 'DELETE');
+    assert.deepEqual([deletes.length, deletes[0].body, deletes[0].keepalive], [1, { pc_id: 'pc_gone' }, true]);
+
+    await call.close();
+    page.hide();
+    await tick();
+    assert.equal(server.requests.filter(request => request.method === 'DELETE').length, 1, 'nothing more is sent');
+  } finally {
+    page.restore();
+  }
+});
+
+test('close removes the pagehide listener, and closeOnPageHide false never adds one', async () => {
+  const page = fakePage();
+  try {
+    const call = await RealtimeCall.connect(options(answeringServer()));
+    assert.equal(page.listeners, 1);
+    await call.close();
+    assert.equal(page.listeners, 0);
+
+    const manual = await RealtimeCall.connect(options(answeringServer(), { closeOnPageHide: false }));
+    assert.equal(page.listeners, 0);
+    page.hide();
+    assert.equal(pcs()[1].closed, false);
+    await manual.close();
+  } finally {
+    page.restore();
+  }
+});

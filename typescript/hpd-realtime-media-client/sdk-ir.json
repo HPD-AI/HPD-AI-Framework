@@ -1,6 +1,6 @@
 {
   "irVersion": "1.0",
-  "generatorVersion": "0.2.1",
+  "generatorVersion": "0.2.2",
   "sourceOpenApiSha256": "sha256:a475b748fb2d735b7cdd46ddc43d59c46a2452201268edc6f594b242ea1e59ef",
   "api": {
     "title": "HPD Realtime Media signaling",

@@ -11,7 +11,7 @@ with Playwright and checks, each with its measured numbers (JSON and Markdown su
 | `a` | `Bandwidth.FeedbackMechanism` is `TransportCc`, the state left `NoFeedback`, HPD received and sent feedback, the target is a measurement. |
 | `b` | Chrome's `getStats` candidate pair reports `availableOutgoingBitrate` (its send-side estimator has HPD's feedback). |
 | `c` | SNR at least 30 dB with 5% seeded random loss on SRTP and SRTCP in both directions (harness `--loss`, `POST /loss`). Runs on an "HPD offers" call, the only one whose path the harness can wrap before ICE selects it. |
-| `d` | closing the tab ends the HPD call within 1 s with end `RemoteHungUp` (DTLS close). The page closes its peer connection on `pagehide` (`?pagehide=1`); the bare tab close is measured as information. |
+| `d` | closing the tab ends the HPD call within 1 s with end `RemoteHungUp` (DTLS close). The TypeScript client hangs up on `pagehide` (`closeOnPageHide`, on by default); a page with its own `RTCPeerConnection` and no handler is measured as information (it ends by ICE consent). |
 
 ## Run
 

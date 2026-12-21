@@ -410,9 +410,6 @@ async function pollStats() {
   try { state.hpd = await (await fetch('/status')).json(); } catch { }
   render();
 }
-// ?pagehide=1: close the peer connection when the page goes away, as an application would; ci/chrome-interop.mjs uses it to check
-// that HPD sees the DTLS close of a closing tab. Without it a closed tab leaves the call to ICE consent.
-if (new URLSearchParams(location.search).get('pagehide') === '1') addEventListener('pagehide', () => pc?.close());
 render();
 </script>
 </body>

@@ -31,8 +31,8 @@ is closed, only receives, or negotiated no telephone-event. The signaling operat
 are generated from the `3.1.0` contract; `RealtimeCall` is the
 hand-written runtime.
 
-- Generator: `0.2.1`
+- Generator: `0.2.2`
 - IR: `1.0`
 - OpenAPI SHA-256: `sha256:a475b748fb2d735b7cdd46ddc43d59c46a2452201268edc6f594b242ea1e59ef`
-- IR SHA-256: `sha256:328dd571746f537398f61986ba6f0a35cc9c8b2b3bba1c49c3906f0fe76b65ba`
+- IR SHA-256: `sha256:3519ba2e398ed0847eedde971a153be6fd0a555e726c0060b0fbc94a59eb1a0b`
 - Reasons: `offer_rejected`, `answer_rejected`, `no_common_codec`, `ice_failed`, `dtls_failed`, `renegotiation_rejected`, `invalid_state`, `unknown_call`, `busy`, `invalid_request`, `media_timeout`, `remote_busy`, `no_answer`, `declined`, `not_found`, `unreachable`, `authentication_failed`, `not_acceptable`, `connection_lost`, `media_not_supported`, `media_congested`

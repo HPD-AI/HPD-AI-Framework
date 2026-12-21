@@ -204,10 +204,10 @@ async function main() {
         { opusPayload: verdict.opus, opusFeedback: audio?.feedback[verdict.opus], extmap: audio?.extmap, differences: verdict.findings }, verdict.failures.join('; ') || undefined);
     }
 
-    // The call: Chrome offers through the TypeScript client. ?pagehide=1 makes the page close its peer connection when it goes away.
+    // The call: Chrome offers through the TypeScript client, which hangs up on pagehide by itself (closeOnPageHide).
     const page = await context.newPage();
     page.on('pageerror', e => console.log('page error:', String(e).slice(0, 200)));
-    await page.goto(base + '?pagehide=1');
+    await page.goto(base);
     await page.click('#start');
     const connected = await waitConnected(page, port);
     const first = await status(port);
@@ -268,7 +268,7 @@ async function main() {
     record('b', "Chrome's getStats shows its send-side BWE fed by HPD's transport-cc feedback", typeof available === 'number' && available > 0, bFields,
       typeof available === 'number' ? 'candidate-pair availableOutgoingBitrate is reported only once the send-side estimator has feedback; Chrome exposes no transport-cc packet counter in getStats' : 'availableOutgoingBitrate absent from the selected candidate pair');
 
-    // d. closing the tab ends the call within 1 s as a remote hang-up (the page closes its peer connection on pagehide, as an app does).
+    // d. closing the tab ends the call within 1 s as a remote hang-up: the TypeScript client's own pagehide handler hangs up and closes.
     await sleep(300);
     const before = await status(port);
     const t0 = performance.now();
@@ -301,14 +301,14 @@ async function main() {
       'repair is Opus in-band FEC and concealment: Chrome negotiates no NACK for Opus');
     await fetch(`${base}loss?rate=0`, { method: 'POST' });
 
-    // Informational: a tab closed with no page-side teardown. Chromium destroys the renderer without closing the peer connection, so no DTLS
-    // close reaches HPD and the call ends by ICE consent instead.
+    // Informational: a page with its own RTCPeerConnection (not the client) and no pagehide handler. Chromium destroys the renderer without
+    // closing the peer connection, so no DTLS close reaches HPD and the call ends by ICE consent instead.
     await sleep(300);
     const t1 = performance.now();
     await pageB.close({ runBeforeUnload: false });
     const bare = await until(async () => { const s = await status(port); return s.state !== 'Connected' ? s : null; }, 15000, 50);
     info.bareTabClose = { stateAfter: bare?.state, end: bare?.end, elapsedMs: round(performance.now() - t1) };
-    console.log('INFO  bare tab close (no pagehide handler):', JSON.stringify(info.bareTabClose));
+    console.log('INFO  bare tab close (raw RTCPeerConnection, no pagehide handler):', JSON.stringify(info.bareTabClose));
   } finally {
     await browser.close().catch(() => {});
   }
