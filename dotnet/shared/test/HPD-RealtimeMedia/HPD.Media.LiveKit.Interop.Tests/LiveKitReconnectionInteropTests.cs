@@ -229,25 +229,30 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
             return (LiveKitCall)call;
         }
 
-        /// <summary>Records the call's states from now on.</summary>
+        /// <summary>Records every state the call takes from now on.</summary>
+        /// <remarks>
+        /// It reads the call's state changes rather than sampling <see cref="Call.State"/>: on a fast host a resume passes
+        /// through <see cref="CallState.Disconnected"/> in a few milliseconds, between two samples.
+        /// </remarks>
         public ConcurrentQueue<CallState> WatchCallStates(LiveKitCall call)
         {
             var states = new ConcurrentQueue<CallState>();
+            IAsyncEnumerator<CallState> changes = call.ReadStateChangesAsync().GetAsyncEnumerator();
 
-            // The state now, before the caller goes on: sampled inside the task it could already be the next one.
-            CallState last = call.State;
+            // The first read subscribes and returns the current state, which is not a change; it completes at once.
+            if (!changes.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+            {
+                return states;
+            }
+
             _ = Task.Run(async () =>
             {
-                while (call.End is null)
+                await using (changes)
                 {
-                    CallState now = call.State;
-                    if (now != last)
+                    while (await changes.MoveNextAsync())
                     {
-                        states.Enqueue(now);
-                        last = now;
+                        states.Enqueue(changes.Current);
                     }
-
-                    await Task.Delay(5);
                 }
             });
             return states;
