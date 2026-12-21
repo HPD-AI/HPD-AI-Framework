@@ -153,6 +153,14 @@ public class CaptureFunctionTests
     }
 
     [Fact]
+    public void A_model_known_to_take_no_images_is_refused_and_an_undescribed_one_is_not()
+    {
+        ComputerToolHarness.WithoutImages("blind", ["text"])!.Error!.Code.Should().Be("images_unsupported");
+        ComputerToolHarness.WithoutImages("sighted", ["text", "image"]).Should().BeNull();
+        ComputerToolHarness.WithoutImages("undescribed", null).Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_display_capture_names_the_display()
     {
         var (desk, _, _, _) = await OpenAsync();

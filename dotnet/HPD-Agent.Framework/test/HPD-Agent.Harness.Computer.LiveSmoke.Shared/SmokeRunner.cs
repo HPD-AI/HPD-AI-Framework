@@ -406,29 +406,6 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
     }
 
     /// <summary>
-    /// macOS: whether a physical click still lands (the checkbox flips, and flips back), said after each group of Act steps.
-    /// A step that leaves a menu tracking or a modifier held shows as the first probe that does not flip.
-    /// </summary>
-    private async Task ProbeClickAsync(ComputerDesk desk, string w, string after)
-    {
-        if (os != SmokeOs.MacOS || capture is null || input is null) return;
-        async Task<ElementView?> Box() => (await desk.ObserveAsync(new ObserveFind(w, Role: "checkbox", Name: "Fixture checkbox"))).Matches?.FirstOrDefault();
-        var results = new List<string>();
-        for (var i = 0; i < 2; i++)
-        {
-            var box = await Box();
-            var shot = await desk.CaptureAsync(new CaptureRequest(Window: w, SettleMs: 0));
-            if (box?.Bounds is not { } b || shot.Capture is not { } c) { results.Add($"not probed ({shot.Error?.Code})"); break; }
-            var at = new ActPoint { Capture = c.Id, X = (b.X + 8 - c.Native.Bounds.X) / c.Native.ScaleX, Y = (b.Y + b.Height / 2 - c.Native.Bounds.Y) / c.Native.ScaleY };
-            var r = await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActClick { At = at }], Changes = false });
-            await Task.Delay(400);
-            var now = (await Box())?.States.Contains("checked");
-            results.Add(now == !box.States.Contains("checked") ? "flips" : $"NO FLIP {r.Steps.FirstOrDefault()?.Error?.Code}");
-        }
-        Console.WriteLine($"  info click probe after {after}: {string.Join(", ", results)}");
-    }
-
-    /// <summary>
     /// Act over the live desktop: a batch with query targets, typing read back, a wait and changes; the stop rule on a
     /// target that is not there (nothing sent); ambiguity refused with candidates; keys aimed at an element.
     /// </summary>
@@ -476,7 +453,6 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
 
         var replay = await desk.ActAsync(new ActRequest { Window = w, Steps = steps }, "smoke-1");
         Check(replay.Replayed == true, "act: the same call again is replayed, not re-run");
-        await ProbeClickAsync(desk, w, "the typed batch");
 
         var stopped = Show("stop", await desk.ActAsync(new ActRequest
         {
@@ -499,7 +475,6 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         }));
         Check(commit.Steps.FirstOrDefault()?.Committed == "committed", "act: setValue ends the edit and the field keeps the value (committed)",
             $"{commit.Steps.FirstOrDefault()?.Committed} via {commit.Steps.FirstOrDefault()?.Route}: {string.Join("; ", commit.Steps.FirstOrDefault()?.Evidence?.Select(e => e.Detail) ?? [])}");
-        await ProbeClickAsync(desk, w, "setValue with commit");
 
         // The clipboard: Act's setClipboard, read back through Observe clipboard (a hidden Windows desktop shares the user's: refused).
         if (windows is not null)
@@ -529,7 +504,6 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         }));
         Check(menu.Ok, "act: menu paths run, one level and two levels deep, proven by what they changed",
             menu.Steps.FirstOrDefault(s => s.Error is not null)?.Error?.Message);
-        await ProbeClickAsync(desk, w, "the menu paths that ran");
         if (!menu.Ok)
         {
             // What the menu looks like when File is open: its subtree and any new windows, for the next fix.
@@ -550,11 +524,9 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         }
         var disabled = Show("menu disabled", await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActMenu { Path = ["File", "Disabled item"] }] }));
         Check(disabled.Steps.FirstOrDefault()?.Error?.Code == "menu_item_disabled", "act: a disabled menu item is refused", disabled.Steps.FirstOrDefault()?.Error?.Message);
-        await ProbeClickAsync(desk, w, "the disabled menu item");
         var missing = Show("menu missing", await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActMenu { Path = ["File", "No such item"] }] }));
         Check(missing.Steps.FirstOrDefault()?.Error is { Code: "menu_item_not_found" } nf && nf.Message.Contains("\"Open\"", StringComparison.Ordinal) && !nf.Message.Contains("may still be open", StringComparison.Ordinal),
             "act: a missing label lists the items there and closes the menu", missing.Steps.FirstOrDefault()?.Error?.Message);
-        await ProbeClickAsync(desk, w, "the missing menu item");
 
         var settle = Show("settle", await desk.ActAsync(new ActRequest
         {

@@ -178,6 +178,11 @@ public partial class ComputerToolHarness
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
+        // A model that takes no images is refused before anything is captured: providers accept the image without an error,
+        // and the model then describes a picture it never saw. A model nothing describes is given the benefit of the doubt.
+        var model = await context.GetModelAsync(HPD.Agent.Providers.ProviderClientFamily.Chat, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (WithoutImages(model?.Key.ModelName, model?.Capabilities?.InputModalities) is { } blind)
+            return await ContentAsync(blind, static image => new ValueTask<AIContent>(image)).ConfigureAwait(false);
         var settings = _config.For(context);
         var (session, _, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
         var result = session is null
@@ -187,6 +192,14 @@ public partial class ComputerToolHarness
         // few screenshots are sent (ToolOutputSettings.MaxModelMedia).
         return await ContentAsync(result, image => context.Outputs.OffloadAsync(image, cancellationToken)).ConfigureAwait(false);
     }
+
+    /// <summary>The refusal for a model known not to take images (images_unsupported); null when it does, or when nothing says.</summary>
+    internal static CaptureResult? WithoutImages(string? model, IReadOnlyList<string>? inputs) =>
+        inputs is null || inputs.Contains("image", StringComparer.OrdinalIgnoreCase)
+            ? null
+            : CaptureResult.Fail(Vocabulary.RefusalInfo.Token(Vocabulary.RefusalCode.ImagesUnsupported),
+                $"The model '{model}' takes {(inputs.Count == 0 ? "no images" : string.Join(", ", inputs) + " only")}: it would not see the screenshot.",
+                "Do not capture again. Observe reads the same windows as text: tree, find, read and table.");
 
     /// <summary>A capture result as the model gets it: the JSON, then the image (through <paramref name="offload"/>) when there is one.</summary>
     internal static async ValueTask<IReadOnlyList<AIContent>> ContentAsync(CaptureResult result, Func<DataContent, ValueTask<AIContent>> offload)
