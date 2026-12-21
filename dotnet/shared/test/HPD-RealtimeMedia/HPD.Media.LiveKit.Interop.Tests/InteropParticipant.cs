@@ -27,7 +27,12 @@ internal sealed class InteropParticipant : IAsyncDisposable
             ClockRate = 48000,
             Channels = 2,
             PayloadType = 111,
-            SdpFmtpLine = "minptime=10;useinbandfec=1"
+            SdpFmtpLine = "minptime=10;useinbandfec=1",
+
+            // A codec offers generic NACK only when it lists it (WebRtcPeerConnectionOptions.Codecs): without it the offer has no
+            // a=rtcp-fb line, the server can only answer what was offered, so neither side's buffer creates a NACK queue (livekit
+            // pkg/sfu/buffer: the queue exists only for a negotiated nack) and no NACK flows in either direction.
+            RtcpFeedback = [RtpRtcpFeedback.Nack]
         }
     ];
 

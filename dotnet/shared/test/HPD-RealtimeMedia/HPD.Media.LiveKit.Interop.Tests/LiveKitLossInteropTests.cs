@@ -47,6 +47,7 @@ public sealed class LiveKitLossInteropTests(LiveKitServerFixture server, ITestOu
             $"feedback mechanism {bandwidth?.FeedbackMechanism}, state {bandwidth?.State}");
 
         Assert.True(path.OutboundDropped > 0, "The loss dropped nothing.");
+        Assert.Contains(RtpRtcpFeedback.Nack, aliceTrack.Transceiver.Negotiation!.Codec!.RtcpFeedback); // The server's answer kept the offered nack.
         Assert.True(sent.NacksReceived > 0, "The SFU sent no NACK.");
         Assert.True(sent.RetransmittedPackets > 0, "Nothing was retransmitted for the SFU's NACKs.");
         Assert.NotNull(bandwidth);
@@ -80,6 +81,7 @@ public sealed class LiveKitLossInteropTests(LiveKitServerFixture server, ITestOu
             $"received {received.PacketsReceived}, lost at the end {received.PacketsLost}; feedback mechanism {bandwidth?.FeedbackMechanism}");
 
         Assert.True(path.InboundDropped > 0, "The loss dropped nothing.");
+        Assert.Contains(RtpRtcpFeedback.Nack, aliceAtBob.Transceiver.Negotiation!.Codec!.RtcpFeedback); // The server's answer kept the offered nack.
         Assert.True(received.NacksSent > 0, "The room sent no NACK.");
 
         // LiveKit audio has no RTX: the SFU resends a lost packet as itself. The packets that came back are the ones the
