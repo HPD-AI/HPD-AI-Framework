@@ -15,11 +15,11 @@ internal static class SwayIpc
 {
     private const int RunCommand = 0, GetOutputs = 3, GetTree = 4;
 
-    public static bool Available => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SWAYSOCK"));
+    public static bool Available => !string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("SWAYSOCK"));
 
     private static string? Request(int type, string payload)
     {
-        var path = Environment.GetEnvironmentVariable("SWAYSOCK");
+        var path = System.Environment.GetEnvironmentVariable("SWAYSOCK");
         if (string.IsNullOrEmpty(path)) return null;
         try
         {

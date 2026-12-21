@@ -117,12 +117,12 @@ finally
 /// <summary>The computer harness's resource as an agent built with the harness holds it, over a sandbox session the smoke made itself.</summary>
 internal sealed class ComputerBinding(HPD.Agent.Sandbox.ISandboxSession session) : IAsyncDisposable
 {
-    private readonly HPD.Agent.ToolHarness.Computer.Sandbox.ComputerDesktops _desktops = new();
+    private readonly HPD.Agent.ToolHarness.Computer.ComputerDesktops _desktops = new();
 
     public static ComputerBinding For(HPD.Agent.Sandbox.ISandboxSession session) => new(session);
 
     public Task<HPD.Agent.ToolHarness.Computer.Remote.RemoteDesktop> GetAsync() => _desktops.GetAsync(session,
-        new HPD.Agent.ToolHarness.Computer.Sandbox.ComputerBindingOptions(StartTimeout: TimeSpan.FromSeconds(20), Diagnostics: line => Console.Error.Write(line)));
+        new HPD.Agent.ToolHarness.Computer.ComputerBindingOptions(StartTimeout: TimeSpan.FromSeconds(20), Diagnostics: line => Console.Error.Write(line)));
 
     public ValueTask DisposeAsync() => _desktops.DisposeAsync(); // stops the helper
 }

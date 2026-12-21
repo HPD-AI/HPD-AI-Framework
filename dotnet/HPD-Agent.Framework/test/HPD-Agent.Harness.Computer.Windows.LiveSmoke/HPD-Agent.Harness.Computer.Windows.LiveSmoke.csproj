@@ -18,9 +18,8 @@
     <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Windows/HPD-Agent.Harness.Computer.Windows.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Windows.GraphicsCapture/HPD-Agent.Harness.Computer.Windows.GraphicsCapture.csproj" />
-    <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Sandbox/HPD-Agent.Harness.Computer.Sandbox.csproj" />
     <ProjectReference Include="../../../HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj" />
   </ItemGroup>
   <ItemGroup>

@@ -3,7 +3,9 @@ using HPD.Agent.Sandbox;
 using HPD.Agent.Sandbox.Desktop;
 using HPD.Agent.ToolHarness.Computer.Remote;
 
-namespace HPD.Agent.ToolHarness.Computer.Sandbox;
+using HPD.Agent.ToolHarness.Computer.Sandbox;
+
+namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>How the computer harness reaches a sandbox desktop's apps.</summary>
 /// <param name="HelperPath">hpd-computer-helper as the sandbox's processes see it; null to find it

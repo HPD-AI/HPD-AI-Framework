@@ -7,7 +7,7 @@ namespace HPD.Agent.ToolHarness.Computer.Sandbox;
 
 /// <summary>
 /// Where hpd-computer-helper is, as a sandbox's processes see it, when the host does not say
-/// (<see cref="ComputerBindingOptions.HelperPath"/> null). The helper must be reachable from inside the sandbox:
+/// (<see cref="HPD.Agent.ToolHarness.Computer.ComputerBindingOptions.HelperPath"/> null). The helper must be reachable from inside the sandbox:
 /// <list type="bullet">
 /// <item>A container desktop: the desktop image carries it (<see cref="SandboxDesktop.HelperPath"/>).</item>
 /// <item>A macOS agent account (<see cref="ProcessInteractivePolicy.SessionAccount"/>): the copy

@@ -1,28 +1,70 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Computer harness: the platform-neutral lower layer (interfaces, evidence model,
-    vocabulary and the resolvers that apply the generated native rule tables).
-    Vocabulary/Generated is produced by eng/HPD-Agent.ComputerUse.CodeGen from the
-    pinned specs; it is plain C# (no YAML or reflection at runtime).
+    The computer harness, in one project like the coding harness:
+      ComputerToolHarness and its plumbing (Sandbox/): the harness an agent registers, the agent resource that starts
+        the helper in the sandbox, and where the helper is found.
+      Abstractions/, Vocabulary/: the platform-neutral layer (interfaces, evidence model, the cross-OS vocabulary and
+        the resolvers over its generated rule tables). Vocabulary/Generated is produced by
+        eng/HPD-Agent.ComputerUse.CodeGen from the pinned specs: plain C#, no YAML or reflection at runtime.
+      Linux/, Windows/, MacOS/: the OS backends (AT-SPI2 over Tmds.DBus, UI Automation over CsWin32 COM bindings, AX
+        over [LibraryImport]). They build on any OS and run only on their own.
+      Remote/: the backends across a process boundary (hpd-computer-helper's stdin and stdout).
+    Native AOT compatible throughout. Separate projects only where they must be: the helper is an executable, and
+    Windows Graphics Capture needs a Windows target framework.
   -->
   <PropertyGroup>
+    <HpdAgentEventPrecompileRequireAnalyzer>false</HpdAgentEventPrecompileRequireAnalyzer>
     <IsPackable>true</IsPackable>
     <!-- Inherits TargetFrameworks from Directory.Build.props: net11.0;net10.0 -->
     <RootNamespace>HPD.Agent.ToolHarness.Computer</RootNamespace>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
+    <CsWin32RunAsBuildTask>true</CsWin32RunAsBuildTask>
     <PackageId>HPD-Agent.ToolHarness.Computer</PackageId>
-    <Description>Computer harness lower layer for HPD-Agent: platform-neutral accessibility, input and capture interfaces with a generated cross-OS vocabulary (UI Automation, AT-SPI2, macOS AX).</Description>
-    <PackageTags>ai;agent;computer-use;accessibility;uia;atspi;toolharness;hpd-agent</PackageTags>
+    <Description>Computer tools for HPD-Agent: see and drive the apps on a sandbox's desktop through accessibility (UI Automation, AT-SPI2, macOS AX), input and capture, with a generated cross-OS vocabulary.</Description>
+    <PackageTags>ai;agent;computer-use;accessibility;uia;atspi;ax;sandbox;toolharness;hpd-agent</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
+    <PackageReference Include="Tmds.DBus.Generator" Version="0.95.3" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.382" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- D-Bus proxies from the pinned at-spi2-core interface XML (Linux/Atspi/Xml/UPSTREAM.md). -->
+    <AdditionalFiles Include="Linux/Atspi/Xml/*.xml" GenerateDBusTypes="true" DBusGeneratorMode="Proxy"
+                     Namespace="HPD.Agent.ToolHarness.Computer.Linux.Atspi.Bindings" Visibility="internal" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../HPD-Agent/HPD-Agent.csproj" />
+    <ProjectReference Include="../../HPD-Agent.Sandbox.Desktop/HPD-Agent.Sandbox.Desktop.csproj" />
+    <ProjectReference Include="../../HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!--
+    The helper travels with the package when a release has built it: helpers/<rid>/hpd-computer-helper[.exe]
+    (Native AOT, one per runtime) is packed as runtimes/<rid>/native/, which NuGet copies next to the app, where
+    HelperLocator looks. Without the folder the package carries none, and the helper is named or found elsewhere.
+  -->
+  <PropertyGroup>
+    <HelperBinariesDirectory Condition="'$(HelperBinariesDirectory)' == ''">$(MSBuildThisFileDirectory)helpers</HelperBinariesDirectory>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(HelperBinariesDirectory)')">
+    <None Include="$(HelperBinariesDirectory)/**/hpd-computer-helper;$(HelperBinariesDirectory)/**/hpd-computer-helper.exe"
+          Pack="true" PackagePath="runtimes/%(RecursiveDir)native/" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Tests" />
-    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Linux" />
-    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Windows" />
-    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.MacOS" />
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Linux.LiveSmoke" />
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Windows.LiveSmoke" />
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.MacOS.LiveSmoke" />
   </ItemGroup>
 
 </Project>

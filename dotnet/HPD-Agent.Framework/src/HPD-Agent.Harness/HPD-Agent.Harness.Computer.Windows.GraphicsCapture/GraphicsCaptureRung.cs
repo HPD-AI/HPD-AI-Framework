@@ -66,7 +66,7 @@ public sealed class GraphicsCaptureRung : IWindowsCaptureRung
                 while (frame is null && DateTime.UtcNow < until)
                 {
                     frame = pool.TryGetNextFrame();
-                    if (frame is null) Thread.Sleep(10);
+                    if (frame is null) System.Threading.Thread.Sleep(10);
                 }
                 if (frame is null) return Evidence<(RawFrame, Rect)>.Unknown("no frame within 2 s");
                 using (frame)

@@ -92,9 +92,9 @@ internal sealed unsafe class WaylandClient : IDisposable
     /// <summary>Connects to $WAYLAND_DISPLAY (relative to $XDG_RUNTIME_DIR unless absolute) and reads the registry; null when there is no compositor.</summary>
     public static WaylandClient? Connect()
     {
-        var display = Environment.GetEnvironmentVariable("WAYLAND_DISPLAY");
+        var display = System.Environment.GetEnvironmentVariable("WAYLAND_DISPLAY");
         if (string.IsNullOrEmpty(display)) return null;
-        var path = display.StartsWith('/') ? display : Path.Combine(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") ?? "", display);
+        var path = display.StartsWith('/') ? display : Path.Combine(System.Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") ?? "", display);
         var fd = Libc.socket(Libc.AfUnix, Libc.SockStream | Libc.SockCloexec, 0);
         if (fd < 0) return null;
         var addr = new byte[110]; // struct sockaddr_un

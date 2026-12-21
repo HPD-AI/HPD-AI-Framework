@@ -2,8 +2,12 @@
 
   <!--
     hpd-computer-helper: the OS backends of this machine (AT-SPI/X11/Wayland, UI Automation, AX) served over stdin and
-    stdout (HPD-Agent.Harness.Computer.Remote). Run inside a sandbox unit next to the desktop it drives; the agent
-    starts it as a process and talks to it as RemoteDesktop. Publish Native AOT per runtime (-r linux-x64 ...).
+    stdout (Remote/). Run inside a sandbox unit next to the desktop it drives; the agent starts it as a process and
+    talks to it as RemoteDesktop. Publish Native AOT per runtime (-r linux-x64 ...).
+
+    It compiles the harness's lower-layer folders itself rather than referencing HPD-Agent.Harness.Computer: that
+    project is the agent-side harness and references HPD-Agent, which the helper never runs and which trimming cannot
+    take back out (28 MB instead of 5 MB). The sources are the harness's; this project only builds them into an exe.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -14,13 +18,24 @@
     <IsPackable>false</IsPackable>
     <IsAotCompatible>true</IsAotCompatible>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
+    <CsWin32RunAsBuildTask>true</CsWin32RunAsBuildTask>
+    <Harness>../HPD-Agent.Harness.Computer</Harness>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../HPD-Agent.Harness.Computer.Remote/HPD-Agent.Harness.Computer.Remote.csproj" />
-    <ProjectReference Include="../HPD-Agent.Harness.Computer.Linux/HPD-Agent.Harness.Computer.Linux.csproj" />
-    <ProjectReference Include="../HPD-Agent.Harness.Computer.Windows/HPD-Agent.Harness.Computer.Windows.csproj" />
-    <ProjectReference Include="../HPD-Agent.Harness.Computer.MacOS/HPD-Agent.Harness.Computer.MacOS.csproj" />
+    <Compile Include="$(Harness)/Abstractions/**/*.cs;$(Harness)/Vocabulary/**/*.cs;$(Harness)/Remote/**/*.cs;$(Harness)/Linux/**/*.cs;$(Harness)/Windows/**/*.cs;$(Harness)/MacOS/**/*.cs"
+             Exclude="$(Harness)/obj/**;$(Harness)/bin/**" LinkBase="Harness" />
+    <AdditionalFiles Include="$(Harness)/NativeMethods.txt" />
+    <AdditionalFiles Include="$(Harness)/Linux/Atspi/Xml/*.xml" GenerateDBusTypes="true" DBusGeneratorMode="Proxy"
+                     Namespace="HPD.Agent.ToolHarness.Computer.Linux.Atspi.Bindings" Visibility="internal" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
+    <PackageReference Include="Tmds.DBus.Generator" Version="0.95.3" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.382" PrivateAssets="all" />
   </ItemGroup>
 
 </Project>

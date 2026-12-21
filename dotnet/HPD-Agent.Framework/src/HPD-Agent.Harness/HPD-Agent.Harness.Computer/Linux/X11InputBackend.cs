@@ -40,7 +40,7 @@ public sealed class X11InputBackend : IInputBackend
     /// <param name="ledger">The capture backend's ledger; without it pointer input is refused.</param>
     public static unsafe X11InputBackend? TryOpen(CaptureLedger? ledger = null)
     {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))) return null;
+        if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("DISPLAY"))) return null;
         nint d;
         try { d = Xlib.XOpenDisplay(null); }
         catch (DllNotFoundException) { return null; }
@@ -158,7 +158,7 @@ public sealed class X11InputBackend : IInputBackend
                 Xlib.XSetInputFocus(_display, window, Xlib.RevertToParent, 0);
                 Xlib.XSync(_display, 0);
                 var until = DateTime.UtcNow + TimeSpan.FromMilliseconds(750); // spec timing.foreground_activation_ms total
-                while (!HasFocus(window) && DateTime.UtcNow < until) Thread.Sleep(25);
+                while (!HasFocus(window) && DateTime.UtcNow < until) System.Threading.Thread.Sleep(25);
                 if (!HasFocus(window)) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "the window did not take the input focus");
             }
             switch (request)
@@ -237,9 +237,9 @@ public sealed class X11InputBackend : IInputBackend
                 for (var i = 0; i < c.Count; i++)
                 {
                     Press(Button(c.Button), true);
-                    Thread.Sleep(10); // spec timing.click_hold_ms
+                    System.Threading.Thread.Sleep(10); // spec timing.click_hold_ms
                     Press(Button(c.Button), false);
-                    if (i + 1 < c.Count) Thread.Sleep(50); // press-to-press well under 300 ms (spec pointer.multi_click.linux_x11)
+                    if (i + 1 < c.Count) System.Threading.Thread.Sleep(50); // press-to-press well under 300 ms (spec pointer.multi_click.linux_x11)
                 }
                 for (var i = mods.Count - 1; i >= 0; i--) Key(mods[i], false);
                 return Delivered(route, $"clicked {c.Count}x at {at.X:0.#},{at.Y:0.#}");
@@ -258,11 +258,11 @@ public sealed class X11InputBackend : IInputBackend
                 var path = PointerPlan.Interpolate(mapped, d.Duration, out var step);
                 Move(path[0]);
                 Press(Button(d.Button), true);
-                Thread.Sleep(PointerPlan.PickupMs);
-                try { foreach (var p in path.Skip(1)) { Move(p); Thread.Sleep(step); } }
+                System.Threading.Thread.Sleep(PointerPlan.PickupMs);
+                try { foreach (var p in path.Skip(1)) { Move(p); System.Threading.Thread.Sleep(step); } }
                 finally
                 {
-                    Thread.Sleep(150); // spec pointer.drag.params.drop_dwell_ms, linux
+                    System.Threading.Thread.Sleep(150); // spec pointer.drag.params.drop_dwell_ms, linux
                     Press(Button(d.Button), false);
                 }
                 return Delivered(route, $"dragged through {mapped.Count} points in {path.Count - 1} steps");
@@ -276,7 +276,7 @@ public sealed class X11InputBackend : IInputBackend
     {
         Xlib.XTestFakeMotionEvent(_display, -1, (int)Math.Round(p.X), (int)Math.Round(p.Y), 0);
         Xlib.XSync(_display, 0);
-        Thread.Sleep(KeyGap);
+        System.Threading.Thread.Sleep(KeyGap);
     }
 
     private void Press(uint button, bool down)
@@ -289,7 +289,7 @@ public sealed class X11InputBackend : IInputBackend
     {
         Press(button, true);
         Press(button, false);
-        Thread.Sleep(KeyGap);
+        System.Threading.Thread.Sleep(KeyGap);
     }
 
     private static Outcome Delivered(string route, string what) =>
@@ -333,7 +333,7 @@ public sealed class X11InputBackend : IInputBackend
             var syms = stackalloc nuint[2] { sym, sym };
             Xlib.XChangeKeyboardMapping(_display, c, 2, syms, 1);
             Xlib.XSync(_display, 0);
-            Thread.Sleep(20); // let clients see the MappingNotify before the key (spec: remap, settle, restore)
+            System.Threading.Thread.Sleep(20); // let clients see the MappingNotify before the key (spec: remap, settle, restore)
             return ((byte)c, false, (byte)c);
         }
         return (0, false, 0);
@@ -342,7 +342,7 @@ public sealed class X11InputBackend : IInputBackend
     private unsafe void Restore(byte borrowed)
     {
         if (borrowed == 0) return;
-        Thread.Sleep(20);
+        System.Threading.Thread.Sleep(20);
         var none = stackalloc nuint[2] { 0, 0 };
         Xlib.XChangeKeyboardMapping(_display, borrowed, 2, none, 1);
         Xlib.XSync(_display, 0);
@@ -361,7 +361,7 @@ public sealed class X11InputBackend : IInputBackend
     {
         Xlib.XTestFakeKeyEvent(_display, code, down ? 1 : 0, 0);
         Xlib.XSync(_display, 0);
-        Thread.Sleep(KeyGap);
+        System.Threading.Thread.Sleep(KeyGap);
     }
 
     /// <summary>Whether the X input focus is the window or inside it.</summary>

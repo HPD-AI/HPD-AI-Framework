@@ -40,7 +40,7 @@ public sealed partial class AxBackend
         private readonly Dictionary<string, List<EventKind>> _byNotification = byNotification;
         private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly List<(nint Observer, CFRef App, List<string> Notifications)> _observers = [];
-        private Thread? _thread;
+        private System.Threading.Thread? _thread;
         private nint _runLoop;
         private GCHandle _self;
 
@@ -53,7 +53,7 @@ public sealed partial class AxBackend
         public async Task StartAsync(Deadline deadline)
         {
             _self = GCHandle.Alloc(this);
-            _thread = new Thread(Run) { IsBackground = true, Name = "hpd-ax-observer" };
+            _thread = new System.Threading.Thread(Run) { IsBackground = true, Name = "hpd-ax-observer" };
             _thread.Start();
             await _ready.Task.WaitAsync(deadline.Remaining).ConfigureAwait(false);
         }

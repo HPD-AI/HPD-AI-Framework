@@ -43,7 +43,7 @@ public sealed class Win32InputBackend : IInputBackend
         if (target is null || !TryHwnd(target.Value, out var pid, out var hwnd)) return Outcome.Refused(RefusalCode.ForegroundUnavailable, where, "input needs a UIA window id");
         // UIPI drops input and posted messages from a lower integrity level alike: check before any rung.
         if (Integrity(pid) is var theirs && theirs < 0) return Outcome.Refused(RefusalCode.UipiBlocked, where, "the target's integrity level cannot be read");
-        if (theirs > Integrity(Environment.ProcessId)) return Outcome.Refused(RefusalCode.UipiBlocked, where);
+        if (theirs > Integrity(System.Environment.ProcessId)) return Outcome.Refused(RefusalCode.UipiBlocked, where);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {

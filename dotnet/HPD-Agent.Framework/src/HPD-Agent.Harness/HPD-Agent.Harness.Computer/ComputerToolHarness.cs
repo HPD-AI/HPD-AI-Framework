@@ -3,7 +3,9 @@ using HPD.Agent;
 using HPD.Agent.Middleware;
 using HPD.Agent.Sandbox;
 
-namespace HPD.Agent.ToolHarness.Computer.Sandbox;
+using HPD.Agent.ToolHarness.Computer.Sandbox;
+
+namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>Settings of the computer harness.</summary>
 [AgentConfig(Section = "computer")]

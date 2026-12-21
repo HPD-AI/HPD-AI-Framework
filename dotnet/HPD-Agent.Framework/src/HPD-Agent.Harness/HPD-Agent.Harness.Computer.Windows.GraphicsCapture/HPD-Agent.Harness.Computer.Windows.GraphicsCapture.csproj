@@ -27,7 +27,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../HPD-Agent.Harness.Computer.Windows/HPD-Agent.Harness.Computer.Windows.csproj" />
+    <ProjectReference Include="../HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj" />
   </ItemGroup>
 
 </Project>

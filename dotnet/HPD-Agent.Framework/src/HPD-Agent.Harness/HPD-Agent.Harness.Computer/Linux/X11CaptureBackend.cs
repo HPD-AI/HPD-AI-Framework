@@ -30,7 +30,7 @@ public sealed class X11CaptureBackend : ICaptureBackend, IWindowFrames
     /// <summary>Opens the X display (DISPLAY); null when there is none.</summary>
     public static X11CaptureBackend? TryOpen(CaptureLedger? ledger = null)
     {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))) return null;
+        if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("DISPLAY"))) return null;
         nint d;
         try { d = Xlib.XOpenDisplay(null); }
         catch (DllNotFoundException) { return null; }

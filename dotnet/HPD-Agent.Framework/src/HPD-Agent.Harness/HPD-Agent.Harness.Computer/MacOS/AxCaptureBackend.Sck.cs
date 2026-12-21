@@ -15,7 +15,7 @@ public sealed partial class AxCaptureBackend
 
     private static readonly bool SckAvailable = LoadSck();
 
-    private static readonly bool Trace = Environment.GetEnvironmentVariable("HPD_SCK_TRACE") is not null;
+    private static readonly bool Trace = System.Environment.GetEnvironmentVariable("HPD_SCK_TRACE") is not null;
 
     private static void Step(string what)
     {

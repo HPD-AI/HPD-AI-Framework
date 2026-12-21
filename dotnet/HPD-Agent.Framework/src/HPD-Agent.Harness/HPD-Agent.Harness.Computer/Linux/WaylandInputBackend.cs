@@ -77,7 +77,7 @@ public sealed class WaylandInputBackend : IInputBackend
             if ((allowed & Effect.FocusSteal) == 0) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "the target window does not have keyboard focus; focus_steal is not allowed");
             SwayIpc.Focus(pid);
             var until = DateTime.UtcNow + TimeSpan.FromMilliseconds(750);
-            while (SwayIpc.Window(pid) is not { Focused: true } && DateTime.UtcNow < until) Thread.Sleep(25);
+            while (SwayIpc.Window(pid) is not { Focused: true } && DateTime.UtcNow < until) System.Threading.Thread.Sleep(25);
             if (SwayIpc.Window(pid) is not { Focused: true }) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "the window did not take keyboard focus");
         }
         switch (request)
@@ -177,12 +177,12 @@ public sealed class WaylandInputBackend : IInputBackend
     private void Key(int xkbKeycode, bool down)
     {
         _c.Send(_keyboard, 1, new WireWriter().Uint(Now()).Uint((uint)(xkbKeycode - 8)).Uint(down ? 1u : 0u)); // key(time, evdev key, state)
-        Thread.Sleep(KeyGap);
+        System.Threading.Thread.Sleep(KeyGap);
     }
 
     private void Modifiers(uint depressed) => _c.Send(_keyboard, 2, new WireWriter().Uint(depressed).Uint(0).Uint(0).Uint(0));
 
-    private static uint Now() => unchecked((uint)Environment.TickCount64);
+    private static uint Now() => unchecked((uint)System.Environment.TickCount64);
 
     // ---------------------------------------------------------------- pointer
 
@@ -214,9 +214,9 @@ public sealed class WaylandInputBackend : IInputBackend
                 for (var i = 0; i < c.Count; i++)
                 {
                     Press(Button(c.Button), true);
-                    Thread.Sleep(10);
+                    System.Threading.Thread.Sleep(10);
                     Press(Button(c.Button), false);
-                    if (i + 1 < c.Count) Thread.Sleep(50);
+                    if (i + 1 < c.Count) System.Threading.Thread.Sleep(50);
                 }
                 return Delivered(route, $"clicked {c.Count}x at {at.X:0.#},{at.Y:0.#}");
             }
@@ -242,9 +242,9 @@ public sealed class WaylandInputBackend : IInputBackend
                 Press(Button(d.Button), true);
                 try
                 {
-                    Thread.Sleep(PointerPlan.PickupMs);
-                    foreach (var p in path.Skip(1)) { Move(p); Frame(); Thread.Sleep(step); }
-                    Thread.Sleep(150);
+                    System.Threading.Thread.Sleep(PointerPlan.PickupMs);
+                    foreach (var p in path.Skip(1)) { Move(p); Frame(); System.Threading.Thread.Sleep(step); }
+                    System.Threading.Thread.Sleep(150);
                 }
                 finally { Press(Button(d.Button), false); }
                 return Delivered(route, $"dragged through {mapped.Count} points in {path.Count - 1} steps");
