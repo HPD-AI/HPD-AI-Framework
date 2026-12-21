@@ -105,6 +105,11 @@ internal sealed record NormalizedToolResult(
                     textParts.Add(json.Json.GetRawText());
                     content.Add(new ClientTools.JsonContent(json.Json.Clone()));
                     break;
+                case NormalizedAIContentPart { Content: Microsoft.Extensions.AI.TextContent aiText }:
+                    // Text beside media (a screenshot's description) is part of the result: keep it in the journal's parts.
+                    textParts.Add(aiText.Text);
+                    content.Add(new ClientTools.TextContent(aiText.Text));
+                    break;
                 case NormalizedAIContentPart ai:
                     var converted = ToPayload(ai.Content);
                     textParts.Add(ToolResultText.FromResult(converted.Content));
@@ -207,6 +212,15 @@ internal sealed record NormalizedToolResult(
                 Filename: data.Name);
             return new ToolResultPayload(
                 Text: binary.Filename ?? binary.MimeType,
+                Content: [binary],
+                ResultType: content.GetType().FullName);
+        }
+        if (content is Middleware.StoredContentReferenceContent stored)
+        {
+            // Stored media (FunctionContentOutputs.OffloadAsync): the journal keeps the session's content id, never the bytes.
+            var binary = new ClientTools.BinaryContent(stored.MediaType, Id: stored.Address.ContentId, Filename: stored.Name);
+            return new ToolResultPayload(
+                Text: stored.Name ?? stored.MediaType,
                 Content: [binary],
                 ResultType: content.GetType().FullName);
         }

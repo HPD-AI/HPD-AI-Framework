@@ -188,7 +188,7 @@ public sealed partial class FunctionExecutionContext : IConfigContext
         _agentResources = hookContext.Base.AgentResources;
         _operationCommitGate = request.OperationCommitGate;
         _contentRetrievalBudget = request.ExecutionContext?.ContentRetrievalBudget ?? new();
-        _outputs = new FunctionContentOutputs();
+        _outputs = new FunctionContentOutputs(hookContext.ContentStore, hookContext.SessionId, hookContext.ThreadId, request.CallId, request.FunctionName);
         _threadForkedFrom = hookContext.Thread?.ForkedFrom;
         _saidOutput = hookContext.Base.SaidOutput;
         Channel = hookContext.Channel;

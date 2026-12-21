@@ -183,14 +183,17 @@ public partial class ComputerToolHarness
         var result = session is null
             ? new CaptureResult { Ok = false, Error = error }
             : await ComputerCapturer.RunAsync(session.Desktop.Accessibility, session.Desktop.Capture, session.Observed, request, settings.ObserveTimeout, cancellationToken).ConfigureAwait(false);
-        return Content(result);
+        // The image is stored (the thread keeps a reference) and given to the provider at each request; only the newest
+        // few screenshots are sent (ToolOutputSettings.MaxModelMedia).
+        return await ContentAsync(result, image => context.Outputs.OffloadAsync(image, cancellationToken)).ConfigureAwait(false);
     }
 
-    /// <summary>A capture result as the model gets it: the JSON, then the image when there is one.</summary>
-    internal static IReadOnlyList<AIContent> Content(CaptureResult result)
+    /// <summary>A capture result as the model gets it: the JSON, then the image (through <paramref name="offload"/>) when there is one.</summary>
+    internal static async ValueTask<IReadOnlyList<AIContent>> ContentAsync(CaptureResult result, Func<DataContent, ValueTask<AIContent>> offload)
     {
         var json = new TextContent(JsonSerializer.Serialize(result, ComputerToolHarnessJsonContext.Default.CaptureResult));
-        return result.Ok && result.Capture is { } c ? [json, new DataContent(result.Image, c.MediaType)] : [json];
+        if (!result.Ok || result.Capture is not { } c) return [json];
+        return [json, await offload(new DataContent(result.Image, c.MediaType) { Name = c.Id }).ConfigureAwait(false)];
     }
 
     /// <summary>The run's computer session, or why there is none (no sandbox, no harness resource, the helper did not start).</summary>

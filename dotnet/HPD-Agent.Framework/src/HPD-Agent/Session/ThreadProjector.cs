@@ -214,7 +214,7 @@ internal static class ThreadProjector
                 GetMessage(messages, messageOrder, messageId, ChatRole.Tool)
                     .SetMessageTurnId(data.MessageTurnId)
                     .Contents.Add(FunctionResultOutcomes.Stamp(
-                        new FunctionResultContent(data.CallId, ToResultObject(data.Result)),
+                        new FunctionResultContent(data.CallId, ToResultObject(data.Result, thread.SessionId)),
                         new FunctionInvocationOutcome(data.Disposition, data.DispositionReasonCode)));
                 thread.LastActivity = evt.Timestamp.UtcDateTime;
                 break;
@@ -431,14 +431,14 @@ internal static class ThreadProjector
             StringComparer.Ordinal);
     }
 
-    private static object? ToResultObject(ToolResultPayload payload)
+    private static object? ToResultObject(ToolResultPayload payload, string sessionId)
     {
         if (payload.Json is { } json)
             return json.Clone();
 
         if (payload.Content is { Count: > 0 } content &&
             content.Any(part => part is ClientTools.BinaryContent { Data: not null } binary &&
-                binary.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)))
+                binary.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) || IsStored(part)))
         {
             var parts = new List<AIContent>(content.Count);
             foreach (var part in content)
@@ -447,6 +447,11 @@ internal static class ThreadProjector
                 {
                     case ClientTools.TextContent text:
                         parts.Add(new TextContent(text.Text));
+                        break;
+                    case ClientTools.BinaryContent stored when IsStored(stored):
+                        // Stored media: the session's content id, materialized for the provider at each request.
+                        parts.Add(new Middleware.StoredContentReferenceContent(
+                            ContentAddress.Create(ContentScope.Create(sessionId), stored.Id!), stored.MimeType, stored.Filename));
                         break;
                     case ClientTools.BinaryContent { Data: not null } binary
                         when binary.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase):
@@ -472,6 +477,10 @@ internal static class ThreadProjector
 
         return payload.Text;
     }
+
+    /// <summary>A content-store reference: an id and no bytes or URL (see ToolResultNormalizer's stored media).</summary>
+    private static bool IsStored(ClientTools.IToolResultContent part) =>
+        part is ClientTools.BinaryContent { Data: null, Url: null, Id: { Length: > 0 } };
 
     private sealed class MessageProjection
     {

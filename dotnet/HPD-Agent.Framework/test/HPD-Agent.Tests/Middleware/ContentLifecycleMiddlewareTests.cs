@@ -465,6 +465,63 @@ public class ContentLifecycleMaterializationTests
     }
 
     [Fact]
+    public async Task OffloadAsync_StoresToolMediaAndReturnsTheReference_OrTheContentWithoutAStore()
+    {
+        var store = new InMemoryContentStore();
+        var outputs = new FunctionContentOutputs(store, "test-session", "main", "call-7", "Capture");
+        var bytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 1, 2, 3 };
+        var reference = Assert.IsType<StoredContentReferenceContent>(
+            await outputs.OffloadAsync(new DataContent(bytes, "image/png") { Name = "cap-1" }));
+        Assert.Equal("image/png", reference.MediaType);
+        Assert.Equal("cap-1", reference.Name);
+        Assert.Equal(bytes, await store.ReadBytesAsync(reference.Address));
+        var info = await store.StatAsync(reference.Address);
+        Assert.Equal("tool-media", info!.Tags!["kind"]);
+        Assert.Equal("main", info.Tags["thread-id"]);
+        Assert.Equal("call-7", info.Tags["call-id"]);
+
+        var inline = new DataContent(bytes, "image/png");
+        Assert.Same(inline, await new FunctionContentOutputs().OffloadAsync(inline));
+    }
+
+    [Fact]
+    public async Task BeforeIterationAsync_MaterializesStoredMediaInToolResults_AndSendsOnlyTheNewest()
+    {
+        var store = new InMemoryContentStore();
+        var session = new SessionModel("test-session");
+        var outputs = new FunctionContentOutputs(store, session.Id, "main", "call-1", "Capture");
+        var parts = new List<AIContent> { new TextContent("{\"ok\":true}") };
+        for (byte i = 0; i < 5; i++) parts.Add(await outputs.OffloadAsync(new DataContent(new byte[] { 0x89, i }, "image/png") { Name = $"cap-{i}" }));
+        var result = new FunctionResultContent("call-1", parts) { AdditionalProperties = new() { ["kept"] = "yes" } };
+        var message = new ChatMessage(ChatRole.Tool, [result]);
+        using var capture = new EventCapture();
+        var runConfig = new AgentRunConfig { ToolOutputs = new ToolOutputSettings { MaxModelMedia = 2 } };
+        var context = CreateBeforeIterationContext(session, message, capture.Coordinator, runConfig);
+
+        await new ContentLifecycleMiddleware(store).BeforeIterationAsync(context, CancellationToken.None);
+
+        var resolved = Assert.IsType<FunctionResultContent>(Assert.Single(context.Messages[0].Contents));
+        Assert.Equal("yes", resolved.AdditionalProperties!["kept"]);
+        var sent = Assert.IsAssignableFrom<IEnumerable<AIContent>>(resolved.Result).ToArray();
+        Assert.IsType<TextContent>(sent[0]);
+        // 5 media with a window of 2: 2 + (5 - 2) % 2 = 3 newest sent, the 2 oldest as notes.
+        Assert.Contains("not sent again", Assert.IsType<TextContent>(sent[1]).Text);
+        Assert.Contains("not sent again", Assert.IsType<TextContent>(sent[2]).Text);
+        Assert.Equal(new byte[] { 0x89, 2 }, Assert.IsType<DataContent>(sent[3]).Data.ToArray());
+        Assert.Equal(new byte[] { 0x89, 4 }, Assert.IsType<DataContent>(sent[5]).Data.ToArray());
+    }
+
+    [Theory]
+    [InlineData(1, 3, 1)]
+    [InlineData(3, 3, 3)]
+    [InlineData(4, 3, 4)]
+    [InlineData(5, 3, 5)]
+    [InlineData(6, 3, 3)]
+    [InlineData(7, 3, 4)]
+    public void The_media_window_moves_a_window_at_a_time(int total, int window, int kept) =>
+        Assert.Equal(kept, ContentLifecycleMiddleware.Kept(total, window));
+
+    [Fact]
     public async Task RoundTrip_Upload_Then_Resolve()
     {
         var contentStore = new InMemoryContentStore();

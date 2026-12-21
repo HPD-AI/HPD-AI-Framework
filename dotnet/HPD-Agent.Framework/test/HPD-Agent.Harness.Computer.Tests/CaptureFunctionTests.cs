@@ -57,7 +57,7 @@ public class CaptureFunctionTests
         r.Capture.Id.Should().StartWith($"cap-{screen.Ledger.Generation}-");
         r.Capture.Parent.Should().BeNull();
         r.Image.Length.Should().BeGreaterThan(0);
-        var content = ComputerToolHarness.Content(r);
+        var content = await ComputerToolHarness.ContentAsync(r, d => new ValueTask<AIContent>(d));
         content.Should().HaveCount(2);
         content[0].Should().BeOfType<TextContent>().Which.Text.Should().Contain($"\"id\":\"{r.Capture.Id}\"");
         content[1].Should().BeOfType<DataContent>().Which.MediaType.Should().Be(r.Capture.MediaType);
@@ -130,7 +130,7 @@ public class CaptureFunctionTests
         var r = await desk.CaptureAsync(new CaptureRequest(Window: w));
         r.Error!.Code.Should().Be("window_minimized");
         r.Error.Message.Should().Be(RefusalInfo.Meaning(RefusalCode.WindowMinimized));
-        ComputerToolHarness.Content(r).Should().ContainSingle().Which.Should().BeOfType<TextContent>();
+        (await ComputerToolHarness.ContentAsync(r, d => new ValueTask<AIContent>(d))).Should().ContainSingle().Which.Should().BeOfType<TextContent>();
     }
 
     [Theory]

@@ -118,6 +118,12 @@ public sealed partial record ToolOutputSettings
     /// <summary>Gets retrieval limits. A run that sets this replaces the whole record; its members are never layered one by one.</summary>
     [RunConfig(Combine.Replace)] public partial ContentRetrievalLimits RetrievalLimits { get; init; } = new();
     /// <summary>
+    /// Gets how many stored media from tool results (<see cref="FunctionContentOutputs.OffloadAsync"/>) are sent to the model:
+    /// the newest ones, from this many up to twice as many less one, so the set sent changes in steps and the provider's
+    /// prompt cache holds. Older ones are sent as a one-line note naming their content id. Default 3.
+    /// </summary>
+    [RunConfig(Combine.Replace)] public partial int MaxModelMedia { get; init; } = 3;
+    /// <summary>
     /// Gets whether the model sees each tool's result shape. When on, each tool's description ends with a
     /// <c>Returns:</c> line giving its result shape (<c>Returns: unknown</c> when it declares none). Unset (null) means on when the agent uses
     /// ToolGraph (<see cref="AgentConfig.ToolGraph"/>), otherwise off. In a run, an unset member keeps the agent's setting while an
@@ -130,6 +136,8 @@ public sealed partial record ToolOutputSettings
         var errors = new List<string>();
         if (MaxInlineResultBytes is <= 0)
             errors.Add($"{path}.MaxInlineResultBytes must be positive.");
+        if (MaxModelMedia <= 0)
+            errors.Add($"{path}.MaxModelMedia must be positive.");
         if (!Enum.IsDefined(FailureMode))
             errors.Add($"{path}.FailureMode is invalid.");
         if (RetrievalLimits is null)
@@ -257,6 +265,47 @@ public sealed class ContentCapturePart : IAsyncDisposable
 /// <summary>Creates tool-output captures without exposing content-store internals to tool bodies.</summary>
 public sealed class FunctionContentOutputs
 {
+    private readonly IContentStore? _store;
+    private readonly string? _sessionId;
+    private readonly string? _threadId;
+    private readonly string? _callId;
+    private readonly string? _functionName;
+
+    /// <summary>Outputs with no content store: <see cref="OffloadAsync"/> returns content unchanged.</summary>
+    public FunctionContentOutputs() { }
+
+    internal FunctionContentOutputs(IContentStore? store, string? sessionId, string? threadId, string? callId, string? functionName) =>
+        (_store, _sessionId, _threadId, _callId, _functionName) = (store, sessionId, threadId, callId, functionName);
+
+    /// <summary>
+    /// Stores media (an image, audio, a document) so the model receives it as itself while its bytes stay out of the
+    /// thread: return the reference this gives in place of the content. The thread and its journal keep only the
+    /// reference; each request materializes it for the provider (a read URI, a hosted file, or the bytes), and only the
+    /// newest stored media are sent (<see cref="ToolOutputSettings.MaxModelMedia"/>). With no content store or session
+    /// the content is returned unchanged and travels inline, as before.
+    /// </summary>
+    /// <param name="content">The media to store.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    public async ValueTask<Microsoft.Extensions.AI.AIContent> OffloadAsync(
+        Microsoft.Extensions.AI.DataContent content,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        if (_store is null || string.IsNullOrWhiteSpace(_sessionId) || string.IsNullOrWhiteSpace(_threadId) || content.Data.Length == 0)
+            return content;
+        var mediaType = content.MediaType ?? "application/octet-stream";
+        var tags = new Dictionary<string, string> { ["kind"] = "tool-media", ["thread-id"] = _threadId };
+        if (_callId is not null) tags["call-id"] = _callId;
+        if (_functionName is not null) tags["function"] = _functionName;
+        var info = await _store.WriteBytesAsync(
+            ContentScope.Create(_sessionId),
+            content.Data.ToArray(),
+            new ContentMetadata { ContentType = mediaType, Name = content.Name, Origin = ContentSource.Agent, Tags = tags },
+            new ContentWriteOptions { Mode = ContentWriteMode.Create },
+            cancellationToken).ConfigureAwait(false);
+        return new Middleware.StoredContentReferenceContent(info.Address, mediaType, content.Name);
+    }
+
     /// <summary>Creates one named buffered or streamed output part.</summary>
     /// <param name="name">The stable part name.</param>
     /// <param name="mediaType">The media type of the captured bytes.</param>
