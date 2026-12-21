@@ -17,8 +17,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// display check expects the honest refusal instead.
 /// </param>
 public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int fixtureProcessId, IInputBackend? input = null, ICaptureBackend? capture = null,
-    bool hiddenDesktop = false, IWindowSystem? windows = null, Func<IWindowSystem?>? anotherApp = null,
-    Func<IReadOnlyList<int>>? raisedLayers = null)
+    bool hiddenDesktop = false, IWindowSystem? windows = null, Func<IWindowSystem?>? anotherApp = null)
 {
     private readonly List<string> _failures = [];
     private ObservedTree _tree = null!;
@@ -612,47 +611,42 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             var m = (await desk.ObserveAsync(new ObserveFind(w, Role: "checkbox", Name: "Fixture checkbox"))).Matches?.FirstOrDefault();
             return new(m?.States?.Contains("checked"), m?.Bounds);
         }
+        var said = "";
         async Task<bool> LandsAsync()
         {
             var before = await BoxAsync();
             var shot = (await desk.CaptureAsync(new CaptureRequest(Window: w, SettleMs: 0))).Capture;
             if (before.Bounds is not { } b || shot is null) return false;
             var at = new ActPoint { Capture = shot.Id, X = (b.X + b.Width / 2 - shot.Native.Bounds.X) / shot.Native.ScaleX, Y = (b.Y + b.Height / 2 - shot.Native.Bounds.Y) / shot.Native.ScaleY };
-            await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActClick { At = at }] });
+            var r = await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActClick { At = at }] });
+            var step = r.Steps.FirstOrDefault();
+            said = $"box {before.Checked} at {b}; {step?.Effect}/{step?.Delivery} {step?.Error?.Code}{r.Error?.Code} {step?.Error?.Message}{r.Error?.Message}";
             for (var i = 0; i < 10; i++, await Task.Delay(100)) if ((await BoxAsync()).Checked != before.Checked) return true;
             return false;
         }
-        Task MenuAsync() => desk.ActAsync(new ActRequest { Window = w, Steps = [new ActMenu { Path = ["File", "No such item"] }] });
 
         var lands = await LandsAsync();
         Check(lands, "act: a click after a menu was opened and closed lands");
-        if (lands || input is null || raisedLayers is null) return;
+        if (lands) return;
 
-        // How long after the menu closed a click is lost, and when the menu's window is gone. The point is planned before the menu opens.
-        foreach (var delay in new[] { 0, 1000, 100, 0, 250, 500, 0 })
+        // The steps before it again, one more each time: which of them makes the next click miss.
+        Console.WriteLine($"  info click: lost; {said}");
+        async Task TryAsync(string after, params ActStep[] steps)
         {
-            var before = await BoxAsync();
-            var shot = (await desk.CaptureAsync(new CaptureRequest(Window: w, SettleMs: 0))).Capture;
-            if (before.Bounds is not { } b || shot is null) { Console.WriteLine("  info click after menu: no box or capture"); continue; }
-            var at = new ScreenPoint((b.X + b.Width / 2 - shot.Native.Bounds.X) / shot.Native.ScaleX, (b.Y + b.Height / 2 - shot.Native.Bounds.Y) / shot.Native.ScaleY, shot.Id);
-            await MenuAsync();
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            var seen = new List<string>();
-            using var stop = new CancellationTokenSource();
-            var watch = Task.Run(async () =>
-            {
-                for (string? last = null; !stop.IsCancellationRequested; await Task.Delay(5))
-                    if (string.Join(",", raisedLayers()) is var now && now != last) seen.Add($"{clock.ElapsedMilliseconds} ms [{last = now}]");
-            });
-            await Task.Delay(delay);
-            var clicked = clock.ElapsedMilliseconds;
-            var sent = await input.SendAsync(new ClickInput(at), window.Id, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(5)));
-            long? landed = null;
-            for (var i = 0; i < 30 && landed is null; i++, await Task.Delay(100)) if ((await BoxAsync()).Checked != before.Checked) landed = clock.ElapsedMilliseconds;
-            stop.Cancel();
-            await watch;
-            Console.WriteLine($"  info click {clicked} ms after the menu: {(landed is { } l ? $"landed (read at {l} ms)" : "lost")}; {sent.Effect} {sent.Refusal} {sent.Hint}; raised windows {string.Join(", ", seen)}");
+            foreach (var step in steps) await desk.ActAsync(new ActRequest { Window = w, Steps = [step] });
+            var ok = await LandsAsync();
+            Console.WriteLine($"  info click after {after}: {(ok ? "landed" : "lost")}; {said}");
         }
+        ActStep Menu(params string[] path) => new ActMenu { Path = path };
+        ActStep Commit(string text) => new ActSetValue { Find = new ActQuery { Role = "textbox", Name = "Fixture entry" }, Value = text };
+        await TryAsync("nothing");
+        await TryAsync("a missing item", Menu("File", "No such item"));
+        await TryAsync("a disabled item", Menu("File", "Disabled item"));
+        await TryAsync("a run item", Menu("File", "Open"));
+        await TryAsync("a run item two levels deep", Menu("File", "Recent", "Report.txt"));
+        await TryAsync("a run item, then a missing one", Menu("File", "Recent", "Report.txt"), Menu("File", "No such item"));
+        await TryAsync("a committed value", Commit("again"));
+        await TryAsync("a committed value, a run item, a missing one", Commit("once more"), Menu("File", "Open"), Menu("File", "Recent", "Report.txt"), Menu("File", "Disabled item"), Menu("File", "No such item"));
     }
 
     private readonly record struct CheckState(bool? Checked, RectView? Bounds);

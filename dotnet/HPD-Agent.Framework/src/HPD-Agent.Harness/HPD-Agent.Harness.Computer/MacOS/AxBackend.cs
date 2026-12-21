@@ -65,24 +65,6 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
 
     // ---------------------------------------------------------------- windows
 
-    /// <summary>The layers above the normal one in which a process has windows on screen: an open menu is at kCGPopUpMenuWindowLevel (101).</summary>
-    internal static IReadOnlyList<int> RaisedLayers(int pid)
-    {
-        var info = CG.CGWindowListCopyWindowInfo(CG.OnScreenOnly | CG.ExcludeDesktopElements, 0);
-        if (info == 0) return [];
-        using var list = CFRef.Own(info);
-        var layers = new List<int>();
-        var n = CF.CFArrayGetCount(info);
-        for (nint i = 0; i < n; i++)
-        {
-            var dict = CF.CFArrayGetValueAtIndex(info, i);
-            if (AxCall.Render(CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowOwnerPID"))) is { IsKnown: true } owner && owner.Value == pid.ToString(CultureInfo.InvariantCulture)
-                && AxCall.Render(CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowLayer"))) is { IsKnown: true } layer
-                && int.TryParse(layer.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var at) && at > 0) layers.Add(at);
-        }
-        return layers;
-    }
-
     /// <summary>Process ids that own an on-screen window in the normal layer (CGWindowList).</summary>
     private static List<int> WindowOwners()
     {

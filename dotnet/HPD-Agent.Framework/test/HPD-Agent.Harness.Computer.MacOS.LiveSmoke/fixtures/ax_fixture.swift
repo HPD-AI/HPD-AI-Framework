@@ -171,5 +171,11 @@ stack.addArrangedSubview(items)
 
 window.contentView = stack
 window.makeKeyAndOrderFront(nil)
+// The mouse presses this app is given, for a click that does not land: where, on what, and whether the window could take it.
+NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+    let hit = event.window?.contentView?.superview?.hitTest(event.locationInWindow)
+    FileHandle.standardError.write("  fixture: \(event.type == .leftMouseDown ? "down" : "up") #\(event.clickCount) at \(event.locationInWindow) on \(hit.map { String(describing: type(of: $0)) } ?? "nothing") key=\(event.window?.isKeyWindow ?? false) active=\(NSApp.isActive)\n".data(using: .utf8)!)
+    return event
+}
 app.activate(ignoringOtherApps: true)
 app.run()

@@ -981,9 +981,9 @@ actions:
     atspi: { route: [] }
     ax:    { route: [{ set_attribute: { AXFullScreen: false }, repeat: { every_ms: 400, for_ms: 3000 }, verify: true, when: [{ attribute_equals: { AXFullScreen: true } }, { attribute_settable: AXFullScreen }],
                        note: "macOS maximize is full screen (states.maximized): restoring leaves it" },
-                     { set_attribute: { AXMinimized: false }, when: [{ attribute_settable: AXMinimized }] }] }
+                     { set_attribute: { AXMinimized: false }, repeat: { every_ms: 400, for_ms: 3000 }, when: [{ attribute_settable: AXMinimized }] }] }
     # repeat: macOS answers success to a full-screen change sent while the window still animates into or out of its Space, and
-    # drops it (live AX run). Setting the state again until it reads back is safe; only a set_attribute step may repeat.
+    # drops it (live AX run); restoring a window that is still minimizing was dropped the same way. Setting the state again until it reads back is safe; only a set_attribute step may repeat.
     # Restored = neither minimized nor maximized (a proof of 'not minimized' alone confirmed a window still full screen: live AX run).
     readback: { proof: state_absent, states: [minimized, maximized] }
 
