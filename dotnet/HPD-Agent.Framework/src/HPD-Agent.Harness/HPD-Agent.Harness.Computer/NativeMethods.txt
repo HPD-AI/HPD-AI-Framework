@@ -155,3 +155,8 @@ GetProcessWindowStation
 GetThreadDesktop
 GetUserObjectInformation
 USER_OBJECT_INFORMATION_INDEX
+GetTopWindow
+GetWindow
+GET_WINDOW_CMD
+GetWindowText
+IsWindowVisible

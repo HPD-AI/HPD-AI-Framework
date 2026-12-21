@@ -45,7 +45,27 @@ internal sealed class Win32Clipboard : IDisposable
         return !string.Equals(station, "WinSta0", StringComparison.OrdinalIgnoreCase) || string.Equals(desktop, "Default", StringComparison.OrdinalIgnoreCase);
     }
 
-    private unsafe static string? Name(HANDLE h)
+    /// <summary>The helper's window station and desktop, and the top-level windows on that desktop: a startup diagnostic.</summary>
+    public static unsafe string Describe()
+    {
+        var station = Name((HANDLE)(nint)PInvoke.GetProcessWindowStation().Value) ?? "?";
+        var desktop = Name((HANDLE)(nint)PInvoke.GetThreadDesktop(PInvoke.GetCurrentThreadId()).Value) ?? "?";
+        var titles = new List<string>();
+        var count = 0;
+        var title = stackalloc char[128];
+        for (var w = PInvoke.GetTopWindow(default); !w.IsNull && count < 500; w = PInvoke.GetWindow(w, GET_WINDOW_CMD.GW_HWNDNEXT))
+        {
+            count++;
+            if (!PInvoke.IsWindowVisible(w)) continue;
+            var n = PInvoke.GetWindowText(w, title, 128);
+            uint pid;
+            PInvoke.GetWindowThreadProcessId(w, &pid);
+            if (titles.Count < 12) titles.Add($"\"{new string(title, 0, n)}\" pid {pid}");
+        }
+        return $"{station}\\{desktop}: {count} top-level windows; visible: {string.Join(", ", titles)}";
+    }
+
+    private static unsafe string? Name(HANDLE h)
     {
         if (h.IsNull) return null;
         var buf = stackalloc char[256];

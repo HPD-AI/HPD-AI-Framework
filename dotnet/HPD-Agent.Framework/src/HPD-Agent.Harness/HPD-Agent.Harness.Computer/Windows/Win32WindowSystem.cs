@@ -30,6 +30,9 @@ public sealed class Win32WindowSystem : IWindowSystem
 
     public IReadOnlySet<string> Requirements { get; }
 
+    /// <summary>Where the helper runs (window station, desktop) and what windows that desktop holds: for diagnostics.</summary>
+    public static string Describe() => Win32Clipboard.Describe();
+
     public ValueTask<ClipboardRead> ReadClipboardAsync(string route, Deadline deadline, CancellationToken cancellationToken = default)
     {
         if (route != WindowRouteIds.Win32ClipboardRead) return new(ClipboardRead.Not(WindowAttempt.NotApplicable()));

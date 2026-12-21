@@ -40,7 +40,14 @@ internal static partial class HostDesktop
         for (var until = DateTime.UtcNow.AddSeconds(30); window is null && DateTime.UtcNow < until; await Task.Delay(250))
             window = (await desktop.Accessibility.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows
                 .FirstOrDefault(w => w.Title.IsKnown && w.Title.Value == FixtureSpec.WindowTitle);
-        if (window is null) { Console.WriteLine("LIVE SMOKE FAILED: the fixture's window never appeared on the unit's desktop"); return 1; }
+        if (window is null)
+        {
+            var seen = await desktop.Accessibility.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)));
+            Console.WriteLine($"  the helper's UI Automation lists {seen.Windows.Count} window(s): {string.Join(", ", seen.Windows.Select(w => $"\"{w.Title.ValueOr("?")}\" pid {w.ProcessId}"))}; complete {seen.Complete} {string.Join("; ", seen.Issues)}");
+            foreach (var service in session.Services!.Services) Console.WriteLine($"  service {service.Name}: {service.State}");
+            Console.WriteLine("LIVE SMOKE FAILED: the fixture's window never appeared on the unit's desktop");
+            return 1;
+        }
         Console.WriteLine($"  (windows desktop unit: input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}], fixture pid {window.ProcessId})");
 
         // The helper carries Windows.Graphics.Capture (published for win-*): where this machine supports it, the helper
