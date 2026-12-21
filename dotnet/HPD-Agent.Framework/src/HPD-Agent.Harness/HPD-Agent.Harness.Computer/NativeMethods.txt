@@ -160,3 +160,7 @@ GetWindow
 GET_WINDOW_CMD
 GetWindowText
 IsWindowVisible
+GetWindowLong
+WINDOW_LONG_PTR_INDEX
+GetDesktopWindow
+WINDOW_STYLE

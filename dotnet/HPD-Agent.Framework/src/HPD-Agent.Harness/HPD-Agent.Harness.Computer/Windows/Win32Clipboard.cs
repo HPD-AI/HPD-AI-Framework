@@ -59,9 +59,12 @@ internal sealed class Win32Clipboard : IDisposable
             var n = PInvoke.GetWindowText(w, title, 128);
             uint pid;
             PInvoke.GetWindowThreadProcessId(w, &pid);
-            if (titles.Count < 12) titles.Add($"\"{new string(title, 0, n)}\" pid {pid}{(PInvoke.IsWindowVisible(w) ? " visible" : "")}");
+            var style = (uint)PInvoke.GetWindowLong(w, WINDOW_LONG_PTR_INDEX.GWL_STYLE);
+            if (titles.Count < 12) titles.Add($"\"{new string(title, 0, n)}\" pid {pid}{(PInvoke.IsWindowVisible(w) ? " visible" : "")}{((style & (uint)WINDOW_STYLE.WS_VISIBLE) != 0 ? " WS_VISIBLE" : "")}");
         }
-        return $"{station}\\{desktop}: {count} top-level windows: {string.Join(", ", titles)}; helper pid {System.Environment.ProcessId}";
+        var root = PInvoke.GetDesktopWindow();
+        var rootStyle = (uint)PInvoke.GetWindowLong(root, WINDOW_LONG_PTR_INDEX.GWL_STYLE);
+        return $"{station}\\{desktop} (desktop window {(PInvoke.IsWindowVisible(root) ? "visible" : "not visible")}, style {rootStyle:X8}, user interactive {System.Environment.UserInteractive}): {count} top-level windows: {string.Join(", ", titles)}; helper pid {System.Environment.ProcessId}";
     }
 
     private static unsafe string? Name(HANDLE h)
