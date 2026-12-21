@@ -199,6 +199,49 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
         if (!OperatingSystem.IsWindows())
             return report;
 
+        // A Windows agent session: the account's session launcher starts, relays, stops and cleans up the processes;
+        // they are not confined there yet, so nothing that needs the AppContainer is claimed.
+        if (policy.Interactive.SessionAccount is not null)
+        {
+            bool server = HPD.Environment.HostProcess.Sessions.WindowsSessionAccounts.IsServer();
+            var launched = new HashSet<CapabilityId>
+            {
+                StandardSandboxEnvironmentCapabilities.ProcessExecution,
+                StandardSandboxEnvironmentCapabilities.ProcessOutput,
+                StandardSandboxEnvironmentCapabilities.ProcessCancellation,
+                StandardSandboxEnvironmentCapabilities.SessionCleanup,
+                StandardSandboxEnvironmentCapabilities.StandardInput,
+                StandardSandboxEnvironmentCapabilities.Services,
+            };
+            var confined = new HashSet<CapabilityId>
+            {
+                StandardSandboxEnvironmentCapabilities.FilesystemReadRestrictions,
+                StandardSandboxEnvironmentCapabilities.FilesystemWriteRestrictions,
+                StandardSandboxEnvironmentCapabilities.SymlinkHandling,
+                StandardSandboxEnvironmentCapabilities.NetworkBlock,
+                StandardSandboxEnvironmentCapabilities.EnvironmentFiltering,
+            };
+            return report with
+            {
+                Capabilities = report.Capabilities.Select(fact =>
+                    launched.Contains(fact.Id) ? fact with
+                    {
+                        State = server && !hasWorkspaceBindings ? CapabilityState.Supported : CapabilityState.Unsupported,
+                        Detail = server
+                            ? hasWorkspaceBindings
+                                ? "Workspaces are not yet bound into a Windows agent session."
+                                : "The agent account's session launcher starts, relays and stops the processes in its session."
+                            : "Agent sessions need Windows Server.",
+                    }
+                    : confined.Contains(fact.Id) ? fact with
+                    {
+                        State = CapabilityState.Unsupported,
+                        Detail = "Processes in a Windows agent session are not confined yet (AppContainer there is the next step).",
+                    }
+                    : fact).ToArray(),
+            };
+        }
+
         bool supported = !hasWorkspaceBindings &&
             WindowsProcessIsolationBackend.CanUseAppContainer(SandboxIsolationCompiler.Compile(policy)) &&
             policy.Mode != ProcessIsolationMode.Disabled;

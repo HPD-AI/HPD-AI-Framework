@@ -27,9 +27,13 @@ internal static partial class SessionDesktop
 
         var request = new SandboxSessionRequest
         {
+            // What the session gives today, said honestly: no confinement, so neither a blocked network nor a filtered
+            // environment is asked for (the provider would refuse them there).
             Isolation = ProcessIsolationPolicy.Default with
             {
                 Mode = ProcessIsolationMode.Disabled,
+                Network = NetworkEgressPolicy.Blocked with { Mode = NetworkEgressMode.Unrestricted },
+                Environment = EnvironmentAccessPolicy.Default with { StripUnlistedVariables = false },
                 Interactive = ProcessInteractivePolicy.Default with { SessionAccount = account },
             },
             Unit = new SandboxUnitRequest
