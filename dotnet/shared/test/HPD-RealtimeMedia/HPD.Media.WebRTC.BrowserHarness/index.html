@@ -56,6 +56,7 @@ let call = null;   // browser offers: the client owns the peer connection
 let pc = null;     // the peer connection either way, for the pair and ufrag readout
 let ctx = null;
 let outgoing = null;
+let remoteStream = null; // the played stream of an "HPD offers" call
 let dtmfAnalyser = null; // a fast, unsmoothed analyser on the played audio, for the DTMF scenario
 
 function render() { document.getElementById('status').textContent = JSON.stringify(state, null, 2); }
@@ -234,6 +235,34 @@ function toneSnr(samples, rate, hz) {
   return { snr: present.length ? Math.round(present[Math.floor(present.length / 2)] * 10) / 10 : null, windows: present.length, amplitude: loudest };
 }
 
+// For the automated run (ci/chrome-interop.mjs): the median SNR of a tone in the raw remote audio over durationMs, the same
+// measurement the SIP scenario uses, plus the packet counters the browser saw meanwhile.
+window.hpdHarness = {
+  async measureTone(hz, durationMs) {
+    const remote = call ? (call.remoteAudio ?? await new Promise(resolve => call.on('track', resolve))) : remoteStream;
+    const tap = await startRawCapture(remote);
+    tap.take();
+    const lostBefore = await inboundLost();
+    await sleep(durationMs);
+    const samples = tap.take();
+    tap.stop();
+    const fit = toneSnr(samples, ctx.sampleRate, hz);
+    return { snrDb: fit.snr, windows: fit.windows, seconds: Math.round(samples.length / ctx.sampleRate * 10) / 10, browserLost: (await inboundLost()) - lostBefore };
+  },
+  closePeerConnection() { pc.close(); },
+  async stats() {
+    const out = { candidatePair: null, transport: null, inbound: null, outbound: null, codecs: [] };
+    (await pc.getStats()).forEach(report => {
+      if (report.type === 'candidate-pair' && report.nominated !== false && report.state === 'succeeded') out.candidatePair = { ...report };
+      if (report.type === 'transport') out.transport = { ...report };
+      if (report.type === 'inbound-rtp' && report.kind === 'audio') out.inbound = { ...report };
+      if (report.type === 'outbound-rtp' && report.kind === 'audio') out.outbound = { ...report };
+      if (report.type === 'codec') out.codecs.push(report.mimeType);
+    });
+    return out;
+  }
+};
+
 async function sipStatus() { return (await fetch('/sip/status')).json(); }
 
 async function runSipBridgeScenario() {
@@ -314,6 +343,7 @@ async function startHpdOffers() {
   pc.ontrack = event => {
     const stream = event.streams[0] || new MediaStream([event.track]);
     document.getElementById('remote').srcObject = stream;
+    remoteStream = stream;
     analyse(stream);
   };
   const offer = await fetch('/hpd-offer');
@@ -380,6 +410,9 @@ async function pollStats() {
   try { state.hpd = await (await fetch('/status')).json(); } catch { }
   render();
 }
+// ?pagehide=1: close the peer connection when the page goes away, as an application would; ci/chrome-interop.mjs uses it to check
+// that HPD sees the DTLS close of a closing tab. Without it a closed tab leaves the call to ICE consent.
+if (new URLSearchParams(location.search).get('pagehide') === '1') addEventListener('pagehide', () => pc?.close());
 render();
 </script>
 </body>
