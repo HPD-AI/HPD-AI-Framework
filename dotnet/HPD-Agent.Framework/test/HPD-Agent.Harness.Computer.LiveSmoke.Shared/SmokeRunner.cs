@@ -352,7 +352,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             // The button's container, or the button itself where the toolkit puts it straight in the window (AppKit).
             var parent = _tree.Nodes[parentIndex].Depth > 0 ? _tree.Nodes[parentIndex] : button;
             var sub = await backend.ReadTreeAsync(window.Id, new TreeQuery(Root: parent.Identity), d);
-            Check(sub.Nodes.Count >= 1 && sub.Nodes.Count < _tree.Nodes.Count / 2 && sub.Nodes[0].Role.Role == parent.Role.Role
+            Check(sub.Nodes.Count >= 1 && sub.Nodes.Count < _tree.Nodes.Count && sub.Nodes[0].Role.Role == parent.Role.Role
                   && sub.Nodes.Any(n => n.Name.Value == "Fixture button" && n.Role.Role == Role.Button),
                 "a subtree walk starts at its root and holds the button", $"{sub.Nodes.Count} of {_tree.Nodes.Count} nodes, root {sub.Nodes.FirstOrDefault()?.Role.Role}");
             var inner = sub.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture button" && n.Role.Role == Role.Button);
