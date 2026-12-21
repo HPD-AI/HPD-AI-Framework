@@ -33,6 +33,12 @@ internal sealed class TransactionClock : TimeProvider
     /// <summary>Gets the number of timers armed.</summary>
     public int ArmedTimers => armed.Count;
 
+    /// <summary>
+    /// Gets or sets how much later than due every timer fires: a clock that coalesces or delays wake-ups, as macOS and busy
+    /// thread pools do. Zero fires exactly on time.
+    /// </summary>
+    public TimeSpan TimerLateness { get; set; }
+
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var timer = new ClockTimer(this, callback, state);
@@ -70,7 +76,7 @@ internal sealed class TransactionClock : TimeProvider
 
     private void Schedule(ClockTimer timer, long due)
     {
-        queue.Enqueue((timer, timer.Generation), (due, sequence++));
+        queue.Enqueue((timer, timer.Generation), (due + TimerLateness.Ticks, sequence++));
         armed.Add(timer);
     }
 

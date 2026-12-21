@@ -494,7 +494,7 @@ internal sealed class SipServerTransaction : ISipServerTransaction, ISipTimerOwn
                 if (state == SipServerTransactionState.Completed && lastBytes is { } finalBytes)
                 {
                     retransmissions++;
-                    retransmitSlot.Arm(KindG, timers.NextCapped(slot.Duration));
+                    retransmitSlot.ArmNext(KindG, timers.NextCapped(slot.Duration));
                     Interlocked.Increment(ref layer.Statistics.RetransmissionsSent);
                     return () => _ = layer.SendResponseBytesAsync(route, finalBytes, retry: true);
                 }
