@@ -58,4 +58,20 @@ public interface IWindowSystem : IAsyncDisposable
     ValueTask<WindowAttempt> RunAsync(string route, WindowId window, WindowRequest request, Deadline deadline, CancellationToken cancellationToken = default);
 
     ValueTask<WindowState> ReadAsync(WindowId window, Deadline deadline, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads the clipboard's text through one clipboard route. Text is Known (empty when nothing is on the clipboard),
+    /// Absent when the clipboard holds no text, Unknown when it could not be read; the attempt says whether the route ran.
+    /// </summary>
+    ValueTask<ClipboardRead> ReadClipboardAsync(string route, Deadline deadline, CancellationToken cancellationToken = default);
+
+    /// <summary>Puts text on the clipboard through one clipboard route; the executor reads it back.</summary>
+    ValueTask<WindowAttempt> WriteClipboardAsync(string route, string text, Deadline deadline, CancellationToken cancellationToken = default);
+}
+
+/// <summary>One clipboard read: whether the route ran, the text, and the clipboard's change counter where the OS keeps one.</summary>
+public sealed record ClipboardRead(WindowAttempt Attempt, Evidence<string> Text, Evidence<long> ChangeCount)
+{
+    public static ClipboardRead Not(WindowAttempt attempt) =>
+        new(attempt, Evidence<string>.Unknown(attempt.Detail), Evidence<long>.Unknown(attempt.Detail));
 }

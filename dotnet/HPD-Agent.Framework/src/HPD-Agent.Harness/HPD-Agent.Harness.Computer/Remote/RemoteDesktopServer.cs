@@ -102,6 +102,26 @@ public sealed class RemoteDesktopServer
                 if (attempt.Refusal is { } code) o.Int((int)code);
                 break;
             }
+            case Op.ClipboardRead:
+            {
+                if (_windows is null) throw new NotSupportedException("no window system");
+                var routeId = r.Str();
+                var read = await _windows.ReadClipboardAsync(routeId, r.Deadline(), ct).ConfigureAwait(false);
+                o.Int((int)read.Attempt.Kind).NStr(read.Attempt.Detail).Bool(read.Attempt.Refusal.HasValue);
+                if (read.Attempt.Refusal is { } code) o.Int((int)code);
+                o.Ev(read.Text, (w, v) => w.Str(v)).Ev(read.ChangeCount, (w, v) => w.Long(v));
+                break;
+            }
+            case Op.ClipboardWrite:
+            {
+                if (_windows is null) throw new NotSupportedException("no window system");
+                var routeId = r.Str();
+                var text = r.Str();
+                var attempt = await _windows.WriteClipboardAsync(routeId, text, r.Deadline(), ct).ConfigureAwait(false);
+                o.Int((int)attempt.Kind).NStr(attempt.Detail).Bool(attempt.Refusal.HasValue);
+                if (attempt.Refusal is { } code) o.Int((int)code);
+                break;
+            }
             case Op.WindowRead:
             {
                 if (_windows is null) throw new NotSupportedException("no window system");

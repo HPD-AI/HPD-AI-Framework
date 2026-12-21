@@ -367,6 +367,28 @@ internal sealed class RemoteWindowSystem(RemoteDesktop d, WindowSystem system, I
         return new WindowAttempt(kind, detail, code);
     }
 
+    public async ValueTask<ClipboardRead> ReadClipboardAsync(string route, Deadline deadline, CancellationToken ct = default)
+    {
+        var r = await d.CallAsync(Op.ClipboardRead, new WireOut().Str(route).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        if (r is null) return ClipboardRead.Not(WindowAttempt.Uncertain("the computer helper did not answer"));
+        var attempt = Attempt(r);
+        return new ClipboardRead(attempt, r.Ev(x => x.Str()), r.Ev(x => x.Long()));
+    }
+
+    public async ValueTask<WindowAttempt> WriteClipboardAsync(string route, string text, Deadline deadline, CancellationToken ct = default)
+    {
+        var r = await d.CallAsync(Op.ClipboardWrite, new WireOut().Str(route).Str(text).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        return r is null ? WindowAttempt.Uncertain("the computer helper did not answer") : Attempt(r);
+    }
+
+    private static WindowAttempt Attempt(WireIn r)
+    {
+        var kind = (WindowAttemptKind)r.Int();
+        var detail = r.NStr();
+        RefusalCode? code = r.Bool() ? (RefusalCode)r.Int() : null;
+        return new WindowAttempt(kind, detail, code);
+    }
+
     public async ValueTask<WindowState> ReadAsync(WindowId window, Deadline deadline, CancellationToken ct = default)
     {
         var r = await d.CallAsync(Op.WindowRead, new WireOut().Window(window).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);

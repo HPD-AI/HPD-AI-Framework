@@ -40,6 +40,22 @@ public class WindowOperationsTests
                 ? new WindowState(Evidence.True, Evidence<bool>.Known(Minimized), Evidence<bool>.Known(Maximized), Evidence<Rect>.Known(Frame), Evidence<bool>.Known(Foreground))
                 : WindowState.Gone("closed"));
 
+        public string Clipboard = "";
+        public bool ClipboardIgnoresWrites;
+
+        public ValueTask<ClipboardRead> ReadClipboardAsync(string route, Deadline deadline, CancellationToken ct = default)
+        {
+            Ran.Add(route);
+            return new(new ClipboardRead(WindowAttempt.Sent(), Evidence<string>.Known(Clipboard), Evidence<long>.Absent()));
+        }
+
+        public ValueTask<WindowAttempt> WriteClipboardAsync(string route, string text, Deadline deadline, CancellationToken ct = default)
+        {
+            Ran.Add(route);
+            if (!ClipboardIgnoresWrites) Clipboard = text;
+            return new(WindowAttempt.Sent());
+        }
+
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
@@ -137,6 +153,41 @@ public class WindowOperationsTests
     }
 
     [Fact]
+    public async Task A_clipboard_write_is_verified_by_reading_it_back()
+    {
+        var w = new FakeWindows(WindowSystem.LinuxX11, "own_window");
+        var o = await ClipboardOperations.WriteAsync(WindowSystem.LinuxX11, w, "héllo ✓", Effect.ClipboardWrite, D);
+        (o.Delivery, o.Effect).Should().Be((Delivery.DeliveredVerified, ActionEffect.Confirmed));
+        w.Ran.Should().Equal(["x11_selection_own", "x11_selection_read"]);
+        (await ClipboardOperations.ReadAsync(WindowSystem.LinuxX11, w, Effect.ClipboardRead, D)).Text.Value.Should().Be("héllo ✓");
+    }
+
+    [Fact]
+    public async Task Reading_the_clipboard_needs_the_policy_to_allow_it()
+    {
+        var w = new FakeWindows(WindowSystem.LinuxX11, "own_window");
+        (await ClipboardOperations.ReadAsync(WindowSystem.LinuxX11, w, Effect.None, D)).Refusal.Should().Be(RefusalCode.PolicyDenied);
+        w.Ran.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_windows_unit_sharing_the_users_window_station_refuses_the_clipboard()
+    {
+        var w = new FakeWindows(WindowSystem.Windows, "own_window"); // no window_station_private
+        var o = await ClipboardOperations.WriteAsync(WindowSystem.Windows, w, "x", Effect.ClipboardWrite, D);
+        o.Refusal.Should().Be(RefusalCode.ClipboardShared);
+        w.Ran.Should().BeEmpty("nothing reaches the user's clipboard");
+    }
+
+    [Fact]
+    public async Task A_write_another_app_replaced_is_not_confirmed()
+    {
+        var w = new FakeWindows(WindowSystem.MacOS) { ClipboardIgnoresWrites = true, Clipboard = "theirs" };
+        var o = await ClipboardOperations.WriteAsync(WindowSystem.MacOS, w, "mine", Effect.ClipboardWrite, D);
+        (o.Delivery, o.Effect).Should().Be((Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop));
+    }
+
+    [Fact]
     public async Task Effects_the_policy_does_not_allow_are_refused_before_anything_is_sent()
     {
         var w = new FakeWindows(WindowSystem.Windows);
@@ -212,7 +263,7 @@ public class WindowRouteCoverageTests
     {
         var (built, notBuilt) = Of(system);
         var spec = WindowCatalog.All
-            .Where(r => r.System == system && WindowCatalog.Kind(r.Subject) == WindowSubjectKind.Operation && r.Subject != WindowSubject.Open)
+            .Where(r => r.System == system && WindowCatalog.Kind(r.Subject) is WindowSubjectKind.Operation or WindowSubjectKind.Clipboard && r.Subject != WindowSubject.Open)
             .Where(r => !r.Accessibility && r.PhysicalRoute is null && r.Unsupported == UnsupportedCause.None)
             .Select(r => r.Route!).ToHashSet(StringComparer.Ordinal);
         spec.Except(built).Except(notBuilt.Keys).Should().BeEmpty("a spec route must be built or declared not built");

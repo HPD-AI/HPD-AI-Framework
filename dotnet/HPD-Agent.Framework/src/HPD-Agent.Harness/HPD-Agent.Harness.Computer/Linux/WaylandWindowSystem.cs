@@ -44,7 +44,10 @@ public sealed class WaylandWindowSystem : IWindowSystem
         c.On(manager, OnManager);
         c.Roundtrip(TimeSpan.FromSeconds(2));
         c.Roundtrip(TimeSpan.FromSeconds(2)); // the toplevels' first done events
-        Requirements = new HashSet<string>(StringComparer.Ordinal) { WindowRequirements.WlrForeignToplevel };
+        _clipboard = WaylandClipboard.TryOpen();
+        Requirements = _clipboard is null
+            ? new HashSet<string>(StringComparer.Ordinal) { WindowRequirements.WlrForeignToplevel }
+            : new HashSet<string>(StringComparer.Ordinal) { WindowRequirements.WlrForeignToplevel, WindowRequirements.DataControl };
     }
 
     /// <summary>Null when there is no compositor or it does not offer foreign toplevel management.</summary>
@@ -56,7 +59,25 @@ public sealed class WaylandWindowSystem : IWindowSystem
         return new WaylandWindowSystem(c, a11y);
     }
 
+    private readonly WaylandClipboard? _clipboard;
+
     public WindowSystem System => WindowSystem.LinuxWayland;
+
+    public async ValueTask<ClipboardRead> ReadClipboardAsync(string route, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (route != WindowRouteIds.DataControlRead || _clipboard is null) return ClipboardRead.Not(WindowAttempt.NotApplicable());
+        var budget = TimeSpan.FromMilliseconds(WindowTiming.ClipboardMs) < deadline.Remaining ? TimeSpan.FromMilliseconds(WindowTiming.ClipboardMs) : deadline.Remaining;
+        var text = await _clipboard.ReadAsync(budget, cancellationToken).ConfigureAwait(false);
+        return new ClipboardRead(WindowAttempt.Sent("data control receive"), text, Evidence<long>.Absent("Wayland keeps no change counter"));
+    }
+
+    public async ValueTask<WindowAttempt> WriteClipboardAsync(string route, string text, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (route != WindowRouteIds.DataControlWrite || _clipboard is null) return WindowAttempt.NotApplicable();
+        return await _clipboard.WriteAsync(text, cancellationToken).ConfigureAwait(false)
+            ? WindowAttempt.Sent("data control set_selection")
+            : WindowAttempt.Uncertain("the compositor ended the connection");
+    }
 
     public IReadOnlySet<string> Requirements { get; }
 
@@ -64,6 +85,7 @@ public sealed class WaylandWindowSystem : IWindowSystem
     internal static readonly IReadOnlySet<string> Built = new HashSet<string>(StringComparer.Ordinal)
     {
         WindowRouteIds.WlrActivate, WindowRouteIds.WlrClose, WindowRouteIds.WlrMinimize, WindowRouteIds.WlrMaximize, WindowRouteIds.WlrRestore,
+        WindowRouteIds.DataControlRead, WindowRouteIds.DataControlWrite,
     };
 
     /// <summary>Spec routes not built yet, and why: KWin's protocol has no compositor in CI to prove it on.</summary>
@@ -72,6 +94,8 @@ public sealed class WaylandWindowSystem : IWindowSystem
         [WindowRouteIds.PlasmaActivate] = "KWin only; unproven", [WindowRouteIds.PlasmaClose] = "KWin only; unproven",
         [WindowRouteIds.PlasmaMinimize] = "KWin only; unproven", [WindowRouteIds.PlasmaMaximize] = "KWin only; unproven",
         [WindowRouteIds.PlasmaRestore] = "KWin only; unproven",
+        [WindowRouteIds.PortalClipboardRead] = "GNOME's portal clipboard: needs a granted RemoteDesktop session",
+        [WindowRouteIds.PortalClipboardWrite] = "GNOME's portal clipboard: needs a granted RemoteDesktop session",
     };
 
     public async ValueTask<WindowAttempt> RunAsync(string route, WindowId window, WindowRequest request, Deadline deadline, CancellationToken cancellationToken = default)
@@ -196,7 +220,7 @@ public sealed class WaylandWindowSystem : IWindowSystem
     {
         lock (_gate)
         {
-            if (!_disposed) { _c.Dispose(); _disposed = true; }
+            if (!_disposed) { _clipboard?.Dispose(); _c.Dispose(); _disposed = true; }
         }
         return ValueTask.CompletedTask;
     }

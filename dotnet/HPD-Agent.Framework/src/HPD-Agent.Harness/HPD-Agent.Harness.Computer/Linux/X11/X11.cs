@@ -28,6 +28,16 @@ internal static unsafe partial class Xlib
     [LibraryImport(Lib)] public static partial int XSetInputFocus(nint display, nuint focus, int revertTo, nuint time);
     [LibraryImport(Lib)] public static partial int XRaiseWindow(nint display, nuint w);
     [LibraryImport(Lib)] public static partial int XMapRaised(nint display, nuint w);
+    [LibraryImport(Lib)] public static partial nuint XCreateSimpleWindow(nint display, nuint parent, int x, int y, uint width, uint height, uint borderWidth, nuint border, nuint background);
+    [LibraryImport(Lib)] public static partial int XDestroyWindow(nint display, nuint w);
+    [LibraryImport(Lib)] public static partial int XSetSelectionOwner(nint display, nuint selection, nuint owner, nuint time);
+    [LibraryImport(Lib)] public static partial nuint XGetSelectionOwner(nint display, nuint selection);
+    [LibraryImport(Lib)] public static partial int XConvertSelection(nint display, nuint selection, nuint target, nuint property, nuint requestor, nuint time);
+    [LibraryImport(Lib)] public static partial int XChangeProperty(nint display, nuint w, nuint property, nuint type, int format, int mode, byte* data, int count);
+    [LibraryImport(Lib)] public static partial int XNextEvent(nint display, byte* ev);
+    [LibraryImport(Lib)] public static partial int XPending(nint display);
+    [LibraryImport(Lib)] public static partial int XConnectionNumber(nint display);
+    [LibraryImport(Lib)] public static partial int XFlush(nint display);
     [LibraryImport(Lib)] public static partial nint XSetErrorHandler(delegate* unmanaged<nint, nint, int> handler);
 
     /// <summary>

@@ -17,7 +17,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// display check expects the honest refusal instead.
 /// </param>
 public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int fixtureProcessId, IInputBackend? input = null, ICaptureBackend? capture = null,
-    bool hiddenDesktop = false, IWindowSystem? windows = null)
+    bool hiddenDesktop = false, IWindowSystem? windows = null, Func<IWindowSystem?>? anotherApp = null)
 {
     private readonly List<string> _failures = [];
     private ObservedTree _tree = null!;
@@ -367,7 +367,32 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         var activate = await Op(WindowSubject.Activate);
         // A desktop that is never shown may decline the foreground: that is foreground_denied, never a false success.
         Check(activate.Effect == ActionEffect.Confirmed || (hiddenDesktop && activate.Refusal == RefusalCode.ForegroundDenied), "window layer: activate, read back", Show(activate));
+        await ClipboardAsync(system);
         Expect(await Op(WindowSubject.Close), "window layer: close asks the window to close; it is gone");
+    }
+
+    /// <summary>
+    /// The clipboard: a write read back, then a read. A Windows desktop unit that shares the user's window station refuses
+    /// both (clipboard_shared) rather than touch the user's clipboard.
+    /// </summary>
+    private async Task ClipboardAsync(WindowSystem system)
+    {
+        var text = $"hpd clipboard é✓ {Guid.NewGuid():N}";
+        var allowed = InputRouteCatalog.Allowed("headed") | Effect.ClipboardRead | Effect.ClipboardWrite;
+        var wrote = await ClipboardOperations.WriteAsync(system, windows, text, allowed, Deadline.After(TimeSpan.FromSeconds(10)));
+        var shared = windows is not null && !windows.Requirements.Contains(WindowRequirements.WindowStationPrivate) && system == WindowSystem.Windows;
+        var show = $"{wrote.Effect}/{wrote.Delivery} via {wrote.Route}{(wrote.Refusal is { } r ? " " + RefusalInfo.Token(r) : "")}: {string.Join("; ", wrote.Evidence.Select(e => e.Detail))} {wrote.Hint}";
+        if (shared) { Check(wrote.Refusal == RefusalCode.ClipboardShared, "clipboard: refused where the window station is the user's (clipboard_shared)", show); return; }
+        Check(wrote.Effect == ActionEffect.Confirmed, "clipboard: write text, read back", show);
+        var read = await ClipboardOperations.ReadAsync(system, windows, allowed, Deadline.After(TimeSpan.FromSeconds(10)));
+        Check(read.Text.IsKnown && read.Text.Value == text, "clipboard: read the text", $"{read.Text} via {read.Route}");
+        // Another client reads what the helper owns: the owner's answer path (X11 SelectionRequest, Wayland send).
+        if (anotherApp?.Invoke() is { } other)
+            await using (other)
+            {
+                var theirs = await ClipboardOperations.ReadAsync(system, other, allowed, Deadline.After(TimeSpan.FromSeconds(10)));
+                Check(theirs.Text.IsKnown && theirs.Text.Value == text, "clipboard: another client reads the text the helper put there", $"{theirs.Text} via {theirs.Route}");
+            }
     }
 
     /// <summary>The lower layer's newer calls: app name, search, subtree walks, the focused element and the menu bar.</summary>

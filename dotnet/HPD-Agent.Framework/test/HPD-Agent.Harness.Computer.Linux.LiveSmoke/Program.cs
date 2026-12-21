@@ -91,7 +91,7 @@ try
         if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
         return wayland
             ? await new WaylandSmoke(desktop.Accessibility, app.Id, desktop.Input, desktop.Capture, desktop.Windows).RunAsync()
-            : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app.Id, desktop.Input, desktop.Capture, windows: desktop.Windows).RunAsync(record);
+            : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app.Id, desktop.Input, desktop.Capture, windows: desktop.Windows, anotherApp: () => X11WindowSystem.TryOpen()).RunAsync(record);
     }
     if (remote is not null)
     {
@@ -102,7 +102,7 @@ try
         if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
         return wayland
             ? await new WaylandSmoke(desktop.Accessibility, app.Id, desktop.Input, desktop.Capture, desktop.Windows).RunAsync()
-            : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app.Id, desktop.Input, desktop.Capture, windows: desktop.Windows).RunAsync(record);
+            : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app.Id, desktop.Input, desktop.Capture, windows: desktop.Windows, anotherApp: () => X11WindowSystem.TryOpen()).RunAsync(record);
     }
     if (wayland)
     {
@@ -116,7 +116,7 @@ try
     await using var input = X11InputBackend.TryOpen(capture?.Ledger);
     await using var backend = await AtspiBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)), frames: capture);
     await using var windows = X11WindowSystem.TryOpen(backend);
-    return await new SmokeRunner(SmokeOs.Linux, backend, app.Id, input, capture, windows: windows).RunAsync(record);
+    return await new SmokeRunner(SmokeOs.Linux, backend, app.Id, input, capture, windows: windows, anotherApp: () => X11WindowSystem.TryOpen()).RunAsync(record);
 }
 finally
 {

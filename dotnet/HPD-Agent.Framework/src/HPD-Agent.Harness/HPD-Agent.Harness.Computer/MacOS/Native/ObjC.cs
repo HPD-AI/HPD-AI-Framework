@@ -43,6 +43,9 @@ internal static unsafe class ObjC
     public static uint SendUInt32(nint self, string sel) => ((delegate* unmanaged<nint, nint, uint>)MsgSend)(self, Sel(sel));
     public static nuint SendNUIntResult(nint self, string sel) => ((delegate* unmanaged<nint, nint, nuint>)MsgSend)(self, Sel(sel));
 
+    [DllImport(Lib, EntryPoint = "objc_autoreleasePoolPush")] public static extern nint PoolPush();
+    [DllImport(Lib, EntryPoint = "objc_autoreleasePoolPop")] public static extern void PoolPop(nint pool);
+
     public static nint Retain(nint o) => o == 0 ? 0 : Send(o, "retain");
     public static void Release(nint o) { if (o != 0) Send(o, "release"); }
 

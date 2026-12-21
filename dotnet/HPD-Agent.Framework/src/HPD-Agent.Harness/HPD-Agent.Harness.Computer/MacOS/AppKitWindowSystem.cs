@@ -20,7 +20,57 @@ public sealed class AppKitWindowSystem : IWindowSystem
         MacPermissions.Accessibility ? new HashSet<string>(StringComparer.Ordinal) { WindowRequirements.TccAccessibility } : new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>The spec routes this backend runs; a unit test checks them against the generated ladders.</summary>
-    internal static readonly IReadOnlySet<string> Built = new HashSet<string>(StringComparer.Ordinal) { WindowRouteIds.AppkitActivate };
+    internal static readonly IReadOnlySet<string> Built = new HashSet<string>(StringComparer.Ordinal)
+    {
+        WindowRouteIds.AppkitActivate, WindowRouteIds.AppkitPasteboardRead, WindowRouteIds.AppkitPasteboardWrite,
+    };
+
+    // ---------------------------------------------------------------- clipboard (NSPasteboard)
+
+    private const nint Utf8Encoding = 4; // NSUTF8StringEncoding
+    private static unsafe nint ReadExport(nint p) => *(nint*)p;
+
+    private static readonly Lazy<nint> PasteboardTypeString = new(() =>
+        ReadExport(global::System.Runtime.InteropServices.NativeLibrary.GetExport(
+            global::System.Runtime.InteropServices.NativeLibrary.Load("/System/Library/Frameworks/AppKit.framework/AppKit"), "NSPasteboardTypeString")));
+
+    public unsafe ValueTask<ClipboardRead> ReadClipboardAsync(string route, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (route != WindowRouteIds.AppkitPasteboardRead) return new(ClipboardRead.Not(WindowAttempt.NotApplicable()));
+        var pool = ObjC.PoolPush();
+        try
+        {
+            var board = ObjC.Send(ObjC.Class("NSPasteboard"), "generalPasteboard");
+            var count = (long)ObjC.Send(board, "changeCount");
+            var str = ObjC.Send(board, "stringForType:", PasteboardTypeString.Value);
+            var text = str == 0
+                ? (ObjC.Send(board, "types") is var types && types != 0 && ObjC.Send(types, "count") != 0
+                    ? Evidence<string>.Absent("the clipboard holds no text")
+                    : Evidence<string>.Known(""))
+                : Evidence<string>.Known(global::System.Runtime.InteropServices.Marshal.PtrToStringUTF8(ObjC.Send(str, "UTF8String")) ?? "");
+            return new(new ClipboardRead(WindowAttempt.Sent("NSPasteboard stringForType"), text, Evidence<long>.Known(count)));
+        }
+        finally { ObjC.PoolPop(pool); }
+    }
+
+    public unsafe ValueTask<WindowAttempt> WriteClipboardAsync(string route, string text, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (route != WindowRouteIds.AppkitPasteboardWrite) return new(WindowAttempt.NotApplicable());
+        var pool = ObjC.PoolPush();
+        try
+        {
+            var bytes = global::System.Text.Encoding.UTF8.GetBytes(text);
+            nint str;
+            fixed (byte* p = bytes)
+                str = ObjC.Send(ObjC.Send(ObjC.Class("NSString"), "alloc"), "initWithBytes:length:encoding:", (nint)p, bytes.Length, Utf8Encoding);
+            var board = ObjC.Send(ObjC.Class("NSPasteboard"), "generalPasteboard");
+            ObjC.Send(board, "clearContents");
+            var ok = ObjC.Send(board, "setString:forType:", str, PasteboardTypeString.Value) != 0;
+            ObjC.Release(str);
+            return new(ok ? WindowAttempt.Sent("NSPasteboard setString") : WindowAttempt.Refuse(RefusalCode.ClipboardBusy, "The pasteboard refused the text."));
+        }
+        finally { ObjC.PoolPop(pool); }
+    }
 
     public async ValueTask<WindowAttempt> RunAsync(string route, WindowId window, WindowRequest request, Deadline deadline, CancellationToken cancellationToken = default)
     {

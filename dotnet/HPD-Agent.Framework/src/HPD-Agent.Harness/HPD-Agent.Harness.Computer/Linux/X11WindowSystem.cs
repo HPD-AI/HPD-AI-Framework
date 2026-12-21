@@ -39,8 +39,12 @@ public sealed class X11WindowSystem : IWindowSystem
             requirements.Add(WindowRequirements.EwmhWindowManager);
             foreach (var a in Atoms(_root, Atom("_NET_SUPPORTED"))) _supported.Add(a);
         }
+        _clipboard = X11Clipboard.TryOpen();
+        if (_clipboard is not null) requirements.Add(WindowRequirements.OwnWindow);
         Requirements = requirements;
     }
+
+    private readonly X11Clipboard? _clipboard;
 
     /// <param name="a11y">The accessibility backend, to tell a process's windows apart by the accessible window's name.</param>
     public static X11WindowSystem? TryOpen(IAccessibilityBackend? a11y = null)
@@ -61,6 +65,7 @@ public sealed class X11WindowSystem : IWindowSystem
     {
         WindowRouteIds.EwmhActiveWindow, WindowRouteIds.X11CoreFocus, WindowRouteIds.EwmhClose, WindowRouteIds.IcccmDelete, WindowRouteIds.IcccmIconify,
         WindowRouteIds.EwmhMaximize, WindowRouteIds.EwmhRestore, WindowRouteIds.EwmhMoveresize, WindowRouteIds.X11Configure,
+        WindowRouteIds.X11SelectionRead, WindowRouteIds.X11SelectionOwn,
     };
 
     // ---------------------------------------------------------------- routes
@@ -128,6 +133,24 @@ public sealed class X11WindowSystem : IWindowSystem
                     return WindowAttempt.NotApplicable();
             }
         }
+    }
+
+    // ---------------------------------------------------------------- clipboard
+
+    public async ValueTask<ClipboardRead> ReadClipboardAsync(string route, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (route != WindowRouteIds.X11SelectionRead || _clipboard is null) return ClipboardRead.Not(WindowAttempt.NotApplicable());
+        var budget = TimeSpan.FromMilliseconds(WindowTiming.ClipboardMs) < deadline.Remaining ? TimeSpan.FromMilliseconds(WindowTiming.ClipboardMs) : deadline.Remaining;
+        var text = await _clipboard.ReadAsync(budget, cancellationToken).ConfigureAwait(false);
+        return new ClipboardRead(WindowAttempt.Sent("ConvertSelection CLIPBOARD UTF8_STRING"), text, Evidence<long>.Absent("X11 keeps no change counter"));
+    }
+
+    public async ValueTask<WindowAttempt> WriteClipboardAsync(string route, string text, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (route != WindowRouteIds.X11SelectionOwn || _clipboard is null) return WindowAttempt.NotApplicable();
+        return await _clipboard.WriteAsync(text, cancellationToken).ConfigureAwait(false)
+            ? WindowAttempt.Sent("SetSelectionOwner CLIPBOARD")
+            : WindowAttempt.Refuse(RefusalCode.ClipboardBusy, "The X server did not make the helper the clipboard's owner.");
     }
 
     // ---------------------------------------------------------------- read-back
@@ -284,7 +307,7 @@ public sealed class X11WindowSystem : IWindowSystem
     {
         lock (_gate)
         {
-            if (!_disposed) { Xlib.XCloseDisplay(_display); _disposed = true; }
+            if (!_disposed) { _clipboard?.Dispose(); Xlib.XCloseDisplay(_display); _disposed = true; }
         }
         return ValueTask.CompletedTask;
     }

@@ -26,6 +26,8 @@ internal enum Op : ushort
     MenuBar = 15,
     WindowRun = 16,
     WindowRead = 17,
+    ClipboardRead = 18,
+    ClipboardWrite = 19,
 }
 
 /// <summary>

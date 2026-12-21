@@ -107,6 +107,17 @@ internal sealed class WaylandSmoke(IAccessibilityBackend backend, int fixturePro
             Console.WriteLine($"  info window layer {WindowCatalog.Token(s)}: {Show(await Op(s))}");
         var place = await Op(WindowSubject.MoveResize, new Rect(10, 10, 800, 600));
         Check(place.Refusal == RefusalCode.ActionUnsupported, "window layer: Wayland cannot place another client's window (refused)", Show(place));
+        var allowed = InputRouteCatalog.Allowed("headed") | Effect.ClipboardRead | Effect.ClipboardWrite;
+        var text = $"hpd wayland clipboard é✓ {Guid.NewGuid():N}";
+        var wrote = await ClipboardOperations.WriteAsync(WindowSystem.LinuxWayland, windows, text, allowed, Deadline.After(TimeSpan.FromSeconds(10)));
+        Check(wrote.Effect == ActionEffect.Confirmed, "clipboard: write through data control, read back", Show(wrote));
+        var read = await ClipboardOperations.ReadAsync(WindowSystem.LinuxWayland, windows, allowed, Deadline.After(TimeSpan.FromSeconds(10)));
+        Check(read.Text.IsKnown && read.Text.Value == text, "clipboard: read the text", $"{read.Text} via {read.Route}");
+        await using (var other = WaylandWindowSystem.TryOpen())
+        {
+            var theirs = await ClipboardOperations.ReadAsync(WindowSystem.LinuxWayland, other, allowed, Deadline.After(TimeSpan.FromSeconds(10)));
+            Check(theirs.Text.IsKnown && theirs.Text.Value == text, "clipboard: another client reads the text the helper put there", $"{theirs.Text} via {theirs.Route}");
+        }
         var close = await Op(WindowSubject.Close);
         Check(close.Effect == ActionEffect.Confirmed, "window layer: close through the foreign toplevel; the window is gone", Show(close));
     }

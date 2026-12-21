@@ -18,13 +18,44 @@ public sealed class Win32WindowSystem : IWindowSystem
 {
     public WindowSystem System => WindowSystem.Windows;
 
-    public IReadOnlySet<string> Requirements { get; } = new HashSet<string>(StringComparer.Ordinal);
+    private readonly Win32Clipboard _clipboard = new();
+
+    public Win32WindowSystem()
+    {
+        var requirements = new HashSet<string>(StringComparer.Ordinal);
+        if (_clipboard.Window != 0) requirements.Add(WindowRequirements.OwnWindow);
+        if (Win32Clipboard.IsSessionsOwn()) requirements.Add(WindowRequirements.WindowStationPrivate);
+        Requirements = requirements;
+    }
+
+    public IReadOnlySet<string> Requirements { get; }
+
+    public ValueTask<ClipboardRead> ReadClipboardAsync(string route, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (route != WindowRouteIds.Win32ClipboardRead) return new(ClipboardRead.Not(WindowAttempt.NotApplicable()));
+        var (text, sequence, busy) = _clipboard.Read(Budget(deadline));
+        return new(busy
+            ? ClipboardRead.Not(WindowAttempt.Refuse(RefusalCode.ClipboardBusy, "Another app holds the clipboard; try again shortly."))
+            : new ClipboardRead(WindowAttempt.Sent("OpenClipboard CF_UNICODETEXT"), text, sequence));
+    }
+
+    public ValueTask<WindowAttempt> WriteClipboardAsync(string route, string text, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (route != WindowRouteIds.Win32ClipboardWrite) return new(WindowAttempt.NotApplicable());
+        var failed = _clipboard.Write(text, Budget(deadline), out var busy);
+        return new(failed is null ? WindowAttempt.Sent("SetClipboardData CF_UNICODETEXT")
+            : busy ? WindowAttempt.Refuse(RefusalCode.ClipboardBusy, failed) : WindowAttempt.Refuse(RefusalCode.ActionUnsupported, failed));
+    }
+
+    private static TimeSpan Budget(Deadline d) =>
+        TimeSpan.FromMilliseconds(WindowTiming.ClipboardMs) < d.Remaining ? TimeSpan.FromMilliseconds(WindowTiming.ClipboardMs) : d.Remaining;
 
     /// <summary>The spec routes this backend runs; a unit test checks them against the generated ladders.</summary>
     internal static readonly IReadOnlySet<string> Built = new HashSet<string>(StringComparer.Ordinal)
     {
         WindowRouteIds.Win32Foreground, WindowRouteIds.Win32AttachInput, WindowRouteIds.Win32WmClose, WindowRouteIds.Win32ShowMinimize,
         WindowRouteIds.Win32ShowMaximize, WindowRouteIds.Win32ShowRestore, WindowRouteIds.Win32SetWindowPos,
+        WindowRouteIds.Win32ClipboardRead, WindowRouteIds.Win32ClipboardWrite,
     };
 
     public ValueTask<WindowAttempt> RunAsync(string route, WindowId window, WindowRequest request, Deadline deadline, CancellationToken cancellationToken = default)
@@ -121,5 +152,9 @@ public sealed class Win32WindowSystem : IWindowSystem
         return (dwm.left - rect.left, dwm.top - rect.top, rect.right - dwm.right, rect.bottom - dwm.bottom);
     }
 
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public ValueTask DisposeAsync()
+    {
+        _clipboard.Dispose();
+        return ValueTask.CompletedTask;
+    }
 }
