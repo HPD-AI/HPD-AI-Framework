@@ -17,7 +17,8 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// display check expects the honest refusal instead.
 /// </param>
 public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int fixtureProcessId, IInputBackend? input = null, ICaptureBackend? capture = null,
-    bool hiddenDesktop = false, IWindowSystem? windows = null, Func<IWindowSystem?>? anotherApp = null)
+    bool hiddenDesktop = false, IWindowSystem? windows = null, Func<IWindowSystem?>? anotherApp = null,
+    Func<IReadOnlyList<int>>? raisedLayers = null)
 {
     private readonly List<string> _failures = [];
     private ObservedTree _tree = null!;
@@ -625,38 +626,33 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
 
         var lands = await LandsAsync();
         Check(lands, "act: a click after a menu was opened and closed lands");
-        if (lands) return;
-        var said = new List<string> { $"again {await LandsAsync()}", $"and again {await LandsAsync()}" };
-        await MenuAsync(); await Task.Delay(3000);
-        said.Add($"menu, 3 s, click {await LandsAsync()}, again {await LandsAsync()}");
-        await MenuAsync();
-        var state = windows is null ? null : await windows.ReadAsync(window.Id, Deadline.After(TimeSpan.FromSeconds(5)));
-        said.Add($"after menu the window is foreground {state?.Foreground}");
-        if (input is not null)
+        if (lands || input is null || raisedLayers is null) return;
+
+        // How long after the menu closed a click is lost, and when the menu's window is gone. The point is planned before the menu opens.
+        foreach (var delay in new[] { 0, 1000, 100, 0, 250, 500, 0 })
         {
+            var before = await BoxAsync();
             var shot = (await desk.CaptureAsync(new CaptureRequest(Window: w, SettleMs: 0))).Capture;
-            if (shot is not null) await input.SendAsync(new HoverInput(new ScreenPoint(shot.Width - 40, shot.Height - 40, shot.Id)), window.Id, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(5)));
-            await Task.Delay(500);
-            said.Add($"menu, pointer moved, click {await LandsAsync()}, again {await LandsAsync()}");
+            if (before.Bounds is not { } b || shot is null) { Console.WriteLine("  info click after menu: no box or capture"); continue; }
+            var at = new ScreenPoint((b.X + b.Width / 2 - shot.Native.Bounds.X) / shot.Native.ScaleX, (b.Y + b.Height / 2 - shot.Native.Bounds.Y) / shot.Native.ScaleY, shot.Id);
             await MenuAsync();
-            KeyInfo.Parse("escape", out var escape, out _, out _);
-            await input.SendAsync(new KeyChordInput([], escape), window.Id, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(5)));
-            await Task.Delay(500);
-            said.Add($"menu, Escape, click {await LandsAsync()}, again {await LandsAsync()}");
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var seen = new List<string>();
+            using var stop = new CancellationTokenSource();
+            var watch = Task.Run(async () =>
+            {
+                for (string? last = null; !stop.IsCancellationRequested; await Task.Delay(5))
+                    if (string.Join(",", raisedLayers()) is var now && now != last) seen.Add($"{clock.ElapsedMilliseconds} ms [{last = now}]");
+            });
+            await Task.Delay(delay);
+            var clicked = clock.ElapsedMilliseconds;
+            var sent = await input.SendAsync(new ClickInput(at), window.Id, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(5)));
+            long? landed = null;
+            for (var i = 0; i < 30 && landed is null; i++, await Task.Delay(100)) if ((await BoxAsync()).Checked != before.Checked) landed = clock.ElapsedMilliseconds;
+            stop.Cancel();
+            await watch;
+            Console.WriteLine($"  info click {clicked} ms after the menu: {(landed is { } l ? $"landed (read at {l} ms)" : "lost")}; {sent.Effect} {sent.Refusal} {sent.Hint}; raised windows {string.Join(", ", seen)}");
         }
-        // Without the walk's own close: opened, then left by Escape alone.
-        var bar = await backend.MenuBarAsync(window.Id, Deadline.After(TimeSpan.FromSeconds(5)));
-        var file = bar.IsKnown ? (await backend.ReadTreeAsync(window.Id, new TreeQuery(MaxDepth: 1, Root: bar.Value!.Identity), Deadline.After(TimeSpan.FromSeconds(10)))).Nodes.FirstOrDefault(n => n.Name.ValueOr("") == "File") : null;
-        if (file is not null && input is not null && (await backend.ResolveAsync(file.Identity, Deadline.After(TimeSpan.FromSeconds(5)))).Value is { } live)
-        {
-            await backend.PerformAsync(live, new AccessibleActionRequest(AccessibleAction.Press), Deadline.After(TimeSpan.FromSeconds(5)));
-            await Task.Delay(500);
-            KeyInfo.Parse("escape", out var escape, out _, out _);
-            await input.SendAsync(new KeyChordInput([], escape), window.Id, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(5)));
-            await Task.Delay(500);
-            said.Add($"opened, Escape only, click {await LandsAsync()}, again {await LandsAsync()}");
-        }
-        Console.WriteLine($"  info click after menu: {string.Join("; ", said)}");
     }
 
     private readonly record struct CheckState(bool? Checked, RectView? Bounds);
