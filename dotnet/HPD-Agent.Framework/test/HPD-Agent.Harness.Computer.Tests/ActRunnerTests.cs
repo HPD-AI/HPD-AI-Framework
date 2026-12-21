@@ -23,6 +23,61 @@ public sealed class ActRunnerTests
     private static Task<ActResult> Run(ActHost host, string? key = null, string? window = "w1", params ActStep[] steps) =>
         ActRunner.RunAsync(host, new ActRequest { Window = window, Steps = steps }, key, default);
 
+    /// <summary>A capture backend that only keeps a ledger: pointer steps validate against it.</summary>
+    private sealed class Ledgered : ICaptureBackend
+    {
+        public IReadOnlyList<InputRoute> AvailableRoutes { get; } = [];
+        public CaptureLedger Ledger { get; } = new();
+        public ValueTask<CaptureShot> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken ct = default) =>
+            new(CaptureShot.Refused(RefusalCode.CaptureUnavailable));
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private static async Task<(Desk Desk, ActHost Host, string Capture)> StartWithCaptureAsync()
+    {
+        var (desk, host) = await StartAsync();
+        var capture = new Ledgered();
+        var id = capture.Ledger.Register(200, 100, new Rect(0, 0, 400, 200), Desk.Main);
+        return (desk, host with { Capture = capture }, id);
+    }
+
+    [Fact]
+    public async Task Pointer_steps_are_checked_against_the_ledger_before_any_input()
+    {
+        var (desk, host, id) = await StartWithCaptureAsync();
+        (await Run(host, null, "w1", new ActClick { At = new ActPoint { Capture = "cap-000000-9", X = 1, Y = 1 } })).Error!.Code.Should().Be("capture_expired");
+        (await Run(host, null, "w1", new ActClick { At = new ActPoint { Capture = id, X = 200, Y = 1 } })).Error!.Code.Should().Be("invalid_argument", "x = width is outside: never clamped");
+        (await Run(host, null, "w1", new ActClick { At = new ActPoint { Capture = id, X = 1, Y = 1 }, Count = 4 })).Error!.Code.Should().Be("invalid_argument");
+        (await Run(host, null, "w1", new ActClick { At = new ActPoint { Capture = id, X = 1, Y = 1 }, Button = "thumb" })).Error!.Code.Should().Be("invalid_argument");
+        (await Run(host, null, "w1", new ActDrag { Path = [new ActPoint { Capture = id, X = 1, Y = 1 }] })).Error!.Code.Should().Be("invalid_argument");
+        (await Run(host, null, "w1", new ActScrollAt { At = new ActPoint { Capture = id, X = 1, Y = 1 } })).Error!.Code.Should().Be("invalid_argument", "a scroll of nothing");
+        desk.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_click_goes_to_the_captured_window_with_its_image_point_and_does_not_stop_the_batch()
+    {
+        var (desk, host, id) = await StartWithCaptureAsync();
+        var r = await Run(host, null, "w1",
+            new ActClick { At = new ActPoint { Capture = id, X = 10, Y = 20 }, Modifiers = ["shift"] },
+            new ActDrag { Path = [new ActPoint { Capture = id, X = 1, Y = 1 }, new ActPoint { Capture = id, X = 50, Y = 50 }] });
+        r.Ok.Should().BeTrue(r.Error?.Message);
+        desk.Sent.Should().Equal($"click:10,20/{id}@{Desk.Main.Value}", $"drag:2@{Desk.Main.Value}");
+    }
+
+    [Fact]
+    public async Task A_capture_is_stale_once_an_earlier_step_proved_a_change_in_its_window()
+    {
+        var (desk, host, id) = await StartWithCaptureAsync();
+        var r = await Run(host, null, "w1",
+            new ActSetValue { Target = "e3", Value = "Q4 report" },
+            new ActClick { At = new ActPoint { Capture = id, X = 10, Y = 20 } });
+        r.Ok.Should().BeFalse();
+        r.StoppedAt.Should().Be(1);
+        r.Steps[1].Error!.Code.Should().Be("layout_changed");
+        desk.Sent.Should().NotContain(x => x.StartsWith("click:", StringComparison.Ordinal), "the click planned before the change is not sent");
+    }
+
     [Fact]
     public async Task A_batch_that_fails_validation_sends_nothing_and_names_the_step()
     {
@@ -456,6 +511,12 @@ public sealed class ActRunnerTests
                 case TextInput t:
                     Values[t.Field!.NativeId] = Values.GetValueOrDefault(t.Field.NativeId, "") + (Transform?.Invoke(t.Text) ?? t.Text);
                     Sent.Add($"text@{t.Field.NativeId}");
+                    break;
+                case ClickInput c:
+                    Sent.Add($"click:{c.Point.X},{c.Point.Y}/{c.Point.CaptureId}@{target?.Value}");
+                    break;
+                case DragInput d:
+                    Sent.Add($"drag:{d.Path.Count}@{target?.Value}");
                     break;
                 case KeyChordInput k:
                     Sent.Add($"keys:{KeyInfo.Token(k.Key)}@{k.Field?.NativeId}");

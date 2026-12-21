@@ -146,9 +146,9 @@ public sealed record ActMenu : ActElementStep
 /// <summary>A point planned on a capture.</summary>
 public sealed record ActPoint
 {
-    [Description("The capture id the point was read from.")] public required string Capture { get; init; }
-    public required double X { get; init; }
-    public required double Y { get; init; }
+    [Description("The capture id the point was read from, e.g. \"cap-7f3a12-4\".")] public required string Capture { get; init; }
+    [Description("In that image's pixels, from its left edge.")] public required double X { get; init; }
+    [Description("In that image's pixels, from its top edge.")] public required double Y { get; init; }
 }
 
 [Description("Clicks at a point of a capture.")]
@@ -171,10 +171,9 @@ public sealed record ActScrollAt : ActStep
 [Description("Drags along points of one capture.")]
 public sealed record ActDrag : ActStep
 {
-    public required IReadOnlyList<ActPoint> Path { get; init; }
-    public string? Button { get; init; }
-    public int? DurationMs { get; init; }
-    public IReadOnlyList<string>? Modifiers { get; init; }
+    [Description("2 or more points of one capture, from the press to the release.")] public required IReadOnlyList<ActPoint> Path { get; init; }
+    [Description("left (default), right, middle, back or forward.")] public string? Button { get; init; }
+    [Description("How long the drag takes (default 300 ms).")] public int? DurationMs { get; init; }
 }
 
 [Description("Moves the pointer to a point of a capture and leaves it there.")]

@@ -44,7 +44,7 @@ public sealed class ComputerDesk
 
     /// <summary>Runs one Act batch, as the tool does. A <paramref name="callId"/> seen before returns its stored result.</summary>
     public Task<ActResult> ActAsync(ActRequest request, string? callId = null, CancellationToken cancellationToken = default) =>
-        ActRunner.RunAsync(new ActHost(_a11y, _input, _windows, _observed, _act, new ActSettings(_allowed, _apps, null, _options)),
+        ActRunner.RunAsync(new ActHost(_a11y, _input, _windows, _observed, _act, new ActSettings(_allowed, _apps, null, _options), _capture),
             request, callId, cancellationToken);
 
     /// <summary>Takes one capture, as the tool does; the image is in <see cref="CaptureResult.Image"/>.</summary>

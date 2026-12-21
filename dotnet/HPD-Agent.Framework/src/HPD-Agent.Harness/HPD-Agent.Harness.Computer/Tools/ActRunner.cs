@@ -4,7 +4,8 @@ using HPD.Environment.Contracts;
 namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>What one Act call runs against: the session's backends, refs and state, and the host's settings.</summary>
-internal sealed record ActHost(IAccessibilityBackend A11y, IInputBackend? Input, IWindowSystem? Windows, ObserveState Observed, ActState State, ActSettings Settings);
+/// <param name="Capture">The desktop's capture backend: its ledger validates pointer steps' capture ids before any input.</param>
+internal sealed record ActHost(IAccessibilityBackend A11y, IInputBackend? Input, IWindowSystem? Windows, ObserveState Observed, ActState State, ActSettings Settings, ICaptureBackend? Capture = null);
 
 /// <param name="Allowed">The input effects steps may have (clipboard effects stay off until permissions exist).</param>
 /// <param name="Start">Starts a declared app's command in the sandbox's unit; null when there is none.</param>
@@ -65,7 +66,7 @@ internal static class ActRunner
     // ------------------------------------------------------------------ validation
 
     /// <summary>A step after validation: its kind and what was parsed from it.</summary>
-    internal sealed record Planned(ActStep Step, string Kind, ParsedQuery? Query, KeyChordInput? Chord = null, TypingMode Mode = TypingMode.Insert, AccessibleAction? Action = null, WindowSubject? Subject = null);
+    internal sealed record Planned(ActStep Step, string Kind, ParsedQuery? Query, KeyChordInput? Chord = null, TypingMode Mode = TypingMode.Insert, AccessibleAction? Action = null, WindowSubject? Subject = null, InputRequest? Pointer = null);
 
     private sealed record Invalid(int? Index, ComputerError Error);
 
@@ -154,9 +155,11 @@ internal static class ActRunner
                 if (menu.Path is not { Count: >= 1 and <= 8 } || menu.Path.Any(string.IsNullOrWhiteSpace)) return new("invalid_argument", "menu needs 1 to 8 labels.");
                 break;
             case ActClick or ActScrollAt or ActDrag or ActHover:
-                // A point names the capture it was planned on; this session has taken none.
-                return new(RefusalInfo.Token(RefusalCode.CaptureRequired), "A pointer step needs a point from a capture, and this session has none.",
-                    "Use an element step (press, select, scroll, ...) with a ref or a query instead.");
+            {
+                if (PlanPointer(host, step, out var pointer) is { } bad) return bad;
+                planned = new(step, kind, query, Pointer: pointer);
+                return null;
+            }
             case ActPlace place when place.Width <= 0 || place.Height <= 0:
                 return new("invalid_argument", "place needs a positive width and height.");
             case ActOpen open:
@@ -175,6 +178,85 @@ internal static class ActRunner
                 break;
         }
         planned = new(step, kind, query, Action: ActionOf(step), Subject: SubjectOf(step));
+        return null;
+    }
+
+    /// <summary>
+    /// A pointer step as input, checked before anything is sent: every point names a capture this session's ledger knows
+    /// (capture_expired), a drag's points name one capture, and every point is inside its image (never clamped). The
+    /// window under the points and whether it moved are checked again by the input backend just before sending.
+    /// </summary>
+    private static ComputerError? PlanPointer(ActHost host, ActStep step, out InputRequest? pointer)
+    {
+        pointer = null;
+        if (host.Capture is null)
+            return new(RefusalInfo.Token(RefusalCode.CaptureRequired), "A pointer step needs a point from a capture, and this desktop has no capture backend.",
+                "Use an element step (press, select, scroll, ...) with a ref or a query instead.");
+        var points = step switch
+        {
+            ActClick c => [c.At],
+            ActScrollAt s => [s.At],
+            ActHover h => [h.At],
+            ActDrag d => d.Path ?? [],
+            _ => (IReadOnlyList<ActPoint>)[],
+        };
+        if (points.Count == 0 || points.Any(p => p is null)) return new("invalid_argument", "A pointer step needs a point: at: {capture, x, y}.");
+        if (step is ActDrag && points.Count < 2) return new("invalid_argument", "drag needs a path of at least 2 points.");
+        var id = points[0].Capture;
+        if (points.Any(p => p.Capture != id)) return new("invalid_argument", "All points of a step name one capture.", "Plan a drag on one capture.");
+        if (!host.Capture.Ledger.TryGet(id, out var width, out var height, out _, out _))
+            return new(RefusalInfo.Token(RefusalCode.CaptureExpired), $"capture {id} is unknown here (expired, or from an earlier computer helper).", "Capture again and plan the point on the new capture.");
+        if (points.FirstOrDefault(p => p.X < 0 || p.Y < 0 || p.X >= width || p.Y >= height) is { } outside)
+            return new("invalid_argument", $"The point {outside.X},{outside.Y} is outside the {width}x{height} image of {id}; points are never clamped.");
+        var at = points.Select(p => new ScreenPoint(p.X, p.Y, id)).ToList();
+        switch (step)
+        {
+            case ActClick c:
+            {
+                if (ParseButton(c.Button, out var button) is { } badButton) return badButton;
+                if (c.Count is < 1 or > 3) return new("invalid_argument", "count is 1 to 3.");
+                if (ParseModifiers(c.Modifiers, out var modifiers) is { } badModifiers) return badModifiers;
+                pointer = new ClickInput(at[0], button, c.Count, modifiers);
+                return null;
+            }
+            case ActScrollAt s:
+                if (Math.Abs(s.Dx) > PointerPlan.MaxNotches || Math.Abs(s.Dy) > PointerPlan.MaxNotches) return new("invalid_argument", $"dx and dy are at most {PointerPlan.MaxNotches} notches either way.");
+                if (s.Dx == 0 && s.Dy == 0) return new("invalid_argument", "scrollAt needs dx or dy.");
+                pointer = new ScrollInput(at[0], s.Dx, s.Dy);
+                return null;
+            case ActDrag d:
+            {
+                if (ParseButton(d.Button, out var button) is { } badButton) return badButton;
+                if (d.DurationMs is < 1 or > PointerPlan.MaxDragMs) return new("invalid_argument", $"durationMs is 1 to {PointerPlan.MaxDragMs}.");
+                pointer = new DragInput(at, button, d.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms) : null);
+                return null;
+            }
+            default:
+                pointer = new HoverInput(at[0]);
+                return null;
+        }
+    }
+
+    private static ComputerError? ParseButton(string? token, out PointerButton button)
+    {
+        button = PointerButton.Left;
+        if (token is null) return null;
+        if (Enum.TryParse(token, ignoreCase: true, out button) && !int.TryParse(token, out _)) return null;
+        return new("invalid_argument", $"'{token}' is not a button: left, right, middle, back or forward.");
+    }
+
+    private static ComputerError? ParseModifiers(IReadOnlyList<string>? tokens, out IReadOnlyList<Modifier>? modifiers)
+    {
+        modifiers = null;
+        if (tokens is not { Count: > 0 }) return null;
+        var list = new List<Modifier>();
+        foreach (var t in tokens)
+        {
+            if (KeyInfo.Parse(t, out _, out var m, out _) != KeyParseResult.Modifier)
+                return new("invalid_argument", $"'{t}' is not a modifier: ctrl, shift, alt, meta or primary.");
+            list.Add(m);
+        }
+        modifiers = list;
         return null;
     }
 
@@ -218,6 +300,8 @@ internal static class ActRunner
     {
         private readonly RefTable _refs = host.Observed.Refs;
         private readonly HashSet<WindowId> _touched = [];
+        /// <summary>Windows where a step of this batch proved a change: captures of them taken before the batch are stale.</summary>
+        private readonly HashSet<WindowId> _changed = [];
         private WindowId? _current;
         private ChangeFeed? _feed;
         private readonly Dictionary<WindowId, string?> _apps = [];
@@ -248,6 +332,7 @@ internal static class ActRunner
                     run = await StepAsync(p, ct).ConfigureAwait(false);
                 if (run.Window is { } w) { _touched.Add(w); }
                 var o = run.Outcome;
+                if (run.Window is { } changed && o.Delivery != Delivery.NotDelivered && o.Effect == ActionEffect.Confirmed) _changed.Add(changed);
                 if (o.Delivery != Delivery.NotDelivered)
                 {
                     emitted = true;
@@ -286,6 +371,7 @@ internal static class ActRunner
             {
                 case ActType t: return await TypeAsync(t, p, ct).ConfigureAwait(false);
                 case ActKeys k: return await KeysAsync(k, p, ct).ConfigureAwait(false);
+                case ActClick or ActScrollAt or ActDrag or ActHover: return await PointerAsync(p).ConfigureAwait(false);
                 case ActSelectText s:
                 {
                     var (live, id, fail) = await TargetAsync(s, p, "selectText", ct).ConfigureAwait(false);
@@ -374,6 +460,31 @@ internal static class ActRunner
             if (o.Typing == TypingOutcome.Confirmed && await Commits.ValueAsync(host.A11y, live, deadline, ct).ConfigureAwait(false) is { IsKnown: true } after)
                 typed = (id, after.Value!);
             return new(o, ReadbackProof.ValueEquals, _refs.Element(id), id.Window) { Typed = typed };
+        }
+
+        /// <summary>
+        /// A pointer step through its capture: sent to the captured window (the batch's current one for a display capture).
+        /// A capture is no longer good once an earlier step of this batch proved a change in its window: the content may
+        /// have moved inside a window that did not (Capture.Proposal.md D8). The input backend maps the point and refuses
+        /// it when the window moved (layout_changed).
+        /// </summary>
+        private async Task<StepRun> PointerAsync(Planned p)
+        {
+            if (host.Input is null) return new(Outcome.Refused(RefusalCode.ActionUnsupported, p.Kind, "This desktop's helper offers no input backend."));
+            var request = p.Pointer!;
+            var capture = request switch
+            {
+                ClickInput c => c.Point.CaptureId,
+                ScrollInput s => s.Point.CaptureId,
+                HoverInput h => h.Point.CaptureId,
+                DragInput d => d.Path[0].CaptureId,
+                _ => throw new InvalidOperationException(request.GetType().Name),
+            };
+            var window = host.Capture!.Ledger.WindowOf(capture) ?? _current;
+            if (window is { } w && _changed.Contains(w))
+                return new(Outcome.Refused(RefusalCode.LayoutChanged, p.Kind, $"an earlier step of this batch changed the window since {capture}; capture again"), Window: window);
+            var o = await host.Input.SendAsync(request, window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            return new(o, ReadbackProof.None, null, window);
         }
 
         private async Task<StepRun> KeysAsync(ActKeys step, Planned p, CancellationToken ct)

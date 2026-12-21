@@ -365,6 +365,33 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
                 && Math.Abs(zb.X - want.X) <= 2 && Math.Abs(zb.Y - want.Y) <= 2 && zoom.Capture.Native.ScaleX <= c.Native.ScaleX,
             "capture: a zoom is its own capture over the parent's box, at no less detail",
             zoom.Ok ? $"{zb} from ({want.X:0.#},{want.Y:0.#}); scale {zoom.Capture!.Native.ScaleX:0.###} vs {c.Native.ScaleX:0.###}" : $"{zoom.Error!.Code}: {zoom.Error.Message}");
+
+        // Act's pointer step through the capture: the checkbox's centre planned in image pixels, clicked, read back by Observe;
+        // a second click from the same capture flips it back (a capture serves more than one step).
+        if (input is null) return;
+        async Task<bool?> Checked() => (await desk.ObserveAsync(new ObserveFind(w, Role: "checkbox", Name: "Fixture checkbox"))).Matches?.FirstOrDefault()?.States?.Contains("checked");
+        var box = (await desk.ObserveAsync(new ObserveFind(w, Role: "checkbox", Name: "Fixture checkbox"))).Matches?.FirstOrDefault()?.Bounds;
+        if (box is null) { Check(false, "capture: the checkbox has bounds"); return; }
+        var fresh = (await desk.CaptureAsync(new CaptureRequest(Window: w, SettleMs: 300))).Capture!;
+        var point = new ActPoint
+        {
+            Capture = fresh.Id,
+            X = (box.X + box.Width / 2 - fresh.Native.Bounds.X) / fresh.Native.ScaleX,
+            Y = (box.Y + box.Height / 2 - fresh.Native.Bounds.Y) / fresh.Native.ScaleY,
+        };
+        var before = await Checked();
+        async Task<bool?> After(bool? not) // the toolkit flips the state asynchronously: poll briefly for it
+        {
+            for (var i = 0; i < 10; i++) { var v = await Checked(); if (v != not) return v; await Task.Delay(100); }
+            return await Checked();
+        }
+        var first = await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActClick { At = point }] });
+        var flipped = await After(before);
+        var second = await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActClick { At = point }] });
+        var back = await After(flipped);
+        Check(first.Steps.FirstOrDefault()?.Delivery is "delivered_unverified" or "delivered_verified" && before is not null && flipped == !before && back == before,
+            "act: a click planned on a capture lands, and the capture serves a second click",
+            $"{before} -> {flipped} -> {back}; {first.Steps.FirstOrDefault()?.Route} {first.Steps.FirstOrDefault()?.Error?.Code} {second.Steps.FirstOrDefault()?.Error?.Code}");
     }
 
     /// <summary>
