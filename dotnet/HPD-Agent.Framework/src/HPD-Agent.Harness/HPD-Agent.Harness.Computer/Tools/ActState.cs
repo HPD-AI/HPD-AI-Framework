@@ -15,12 +15,17 @@ internal sealed class ActState
     private long _lastInputTicks = DateTimeOffset.MinValue.UtcTicks;
 
     /// <param name="subscribe">Starts the session's change subscription (every app, every kind), or null when the desktop has no events.</param>
-    public ActState(Func<CancellationToken, ValueTask<ChangeFeed?>>? subscribe = null) => _subscribe = subscribe;
+    /// <param name="replay">The replay store, when it outlives this state (its own by default).</param>
+    public ActState(Func<CancellationToken, ValueTask<ChangeFeed?>>? subscribe = null, ReplayStore? replay = null)
+    {
+        _subscribe = subscribe;
+        Replay = replay ?? new ReplayStore();
+    }
 
     /// <summary>Held for the whole of one Act call: a batch runs without another call's input in between.</summary>
     public SemaphoreSlim Input { get; } = new(1, 1);
 
-    public ReplayStore Replay { get; } = new();
+    public ReplayStore Replay { get; }
 
     /// <summary>When the last input of this session was sent: what a settle wait counts changes from.</summary>
     public DateTimeOffset LastInput

@@ -78,6 +78,9 @@ if (hostDesktop is not null)
     Console.WriteLine($"  (host desktop unit: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}], fixture pid {unit.FixtureProcessId})");
     if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
     if (await ObserveCheck.RunAsync(desktop.Accessibility) is { } observeFailure) { Console.WriteLine($"LIVE SMOKE FAILED: {observeFailure}"); return 1; }
+    if (await computer.RestartAsync(unit.FixtureProcessId) is { } restartFailure) { Console.WriteLine($"LIVE SMOKE FAILED: {restartFailure}"); return 1; }
+    desktop = await computer.GetAsync();
+    if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the new helper offers no accessibility backend"); return 1; }
     var code = await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, unit.FixtureProcessId, desktop.Input, desktop.Capture, windows: desktop.Windows).RunAsync(record);
     var open = await OpenCheck.RunAsync(unit.Session, desktop.Accessibility, [python, Path.GetFullPath(fixture)]);
     return code != 0 ? code : open;
@@ -159,8 +162,11 @@ internal sealed class ComputerBinding(HPD.Agent.Sandbox.ISandboxSession session)
 
     public static ComputerBinding For(HPD.Agent.Sandbox.ISandboxSession session) => new(session);
 
-    public Task<HPD.Agent.ToolHarness.Computer.Remote.RemoteDesktop> GetAsync() => _desktops.GetAsync(session,
-        new HPD.Agent.ToolHarness.Computer.ComputerBindingOptions(StartTimeout: TimeSpan.FromSeconds(20), Diagnostics: line => Console.Error.Write(line)));
+    private static readonly HPD.Agent.ToolHarness.Computer.ComputerBindingOptions Options = new(StartTimeout: TimeSpan.FromSeconds(20), Diagnostics: line => Console.Error.Write(line));
+
+    public Task<HPD.Agent.ToolHarness.Computer.Remote.RemoteDesktop> GetAsync() => _desktops.GetAsync(session, Options);
+
+    public Task<string?> RestartAsync(int pid) => RestartCheck.RunAsync(_desktops, session, Options, pid);
 
     public ValueTask DisposeAsync() => _desktops.DisposeAsync(); // stops the helper
 }

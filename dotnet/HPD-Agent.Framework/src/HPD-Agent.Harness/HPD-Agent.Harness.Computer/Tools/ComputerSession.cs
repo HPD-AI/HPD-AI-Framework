@@ -5,18 +5,32 @@ using HPD.Environment.Contracts;
 namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>
-/// What the computer tools keep for one sandbox session: the helper's connection, the refs handed to the model, and the
-/// gate that keeps one call's input from interleaving with another's. One per sandbox session, held by
-/// <see cref="ComputerDesktops"/> for as long as the helper runs.
+/// What outlives a helper: the refs the model holds (with the trees they came from) and the results of calls that already
+/// ran. One per sandbox session. A new helper continues with it: an earlier ref is looked up again by its element's
+/// identity, as every ref is before use, and a call delivered again after the restart does not run twice.
+/// </summary>
+internal sealed class DesktopMemory(RefNumbers? numbers = null)
+{
+    public ObserveState Observed { get; } = new() { Refs = new RefTable(numbers) };
+
+    public ReplayStore Replay { get; } = new();
+}
+
+/// <summary>
+/// What the computer tools keep for one helper of a sandbox session: the helper's connection, the refs handed to the model, and the
+/// gate that keeps one call's input from interleaving with another's. Held by
+/// <see cref="ComputerDesktops"/> for as long as the helper runs; the refs and replays are the sandbox session's
+/// (<see cref="DesktopMemory"/>) and pass to its next helper.
 /// </summary>
 public sealed class ComputerSession
 {
-    internal ComputerSession(RemoteDesktop desktop)
+    internal ComputerSession(RemoteDesktop desktop, DesktopMemory memory)
     {
+        Observed = memory.Observed;
         Desktop = desktop;
         Act = new ActState(desktop.Accessibility is IAccessibilityEvents events
             ? async ct => (await events.SubscribeAsync(null, new HashSet<EventKind>(EventInfo.All), Deadline.After(TimeSpan.FromSeconds(10)), ct).ConfigureAwait(false)).Feed
-            : null)
+            : null, memory.Replay)
         { Opened = Opened };
     }
 
@@ -24,7 +38,7 @@ public sealed class ComputerSession
     public RemoteDesktop Desktop { get; }
 
     /// <summary>The short refs (<c>w1</c>, <c>e12</c>) the model sees, and the last tree delivered for each view.</summary>
-    internal ObserveState Observed { get; } = new();
+    internal ObserveState Observed { get; }
 
     internal RefTable Refs => Observed.Refs;
 

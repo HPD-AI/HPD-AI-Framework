@@ -28,7 +28,7 @@ internal static class WaitEngine
         {
             var found = refs.LookUp(r.Ref, out _);
             if (found == RefLookup.Unknown) return new("unknown_ref", $"'{r.Ref}' is not an element ref of this session.");
-            if (found == RefLookup.Expired) return new("stale_element", $"{r.Ref} has expired: this session has seen many elements since.", "Observe again for a current ref.");
+            if (found == RefLookup.Expired) return new("stale_element", RefTable.ExpiredMessage(r.Ref), "Observe again for a current ref.");
             if (r.State is null && r.ValueContains is null) return new("invalid_argument", "ref needs a state or valueContains.");
             if (r.State is { } st && !StateInfo.TryParse(st, out _)) return new("invalid_argument", $"'{st}' is not a state.");
         }

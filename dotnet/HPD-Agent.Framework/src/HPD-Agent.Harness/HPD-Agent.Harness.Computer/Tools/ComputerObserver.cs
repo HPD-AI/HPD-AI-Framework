@@ -575,7 +575,7 @@ internal static class ComputerObserver
             what == "window" ? "Use a window ref from the windows action, e.g. \"w1\"." : "Use an element ref from a tree or find result, e.g. \"e12\".");
 
     private static ObserveResult MissingRef(string reference, RefLookup found) => found == RefLookup.Expired
-        ? ObserveResult.Fail("stale_element", $"{reference} has expired: this session has seen many elements since.", "Observe again for a current ref.")
+        ? ObserveResult.Fail("stale_element", RefTable.ExpiredMessage(reference), "Observe again for a current ref.")
         : UnknownRef(reference, "element");
 
     private static string Key(ElementIdentity identity) => Seen.KeyOf(identity);

@@ -8,8 +8,10 @@ namespace HPD.Agent.ToolHarness.Computer;
 /// re-resolves the identity behind it against the live element first (lessons ledger E3), so an element that is gone is
 /// refused, never acted on by position. Bounded: past <see cref="Capacity"/> the oldest element refs expire.
 /// </summary>
-internal sealed class RefTable
+/// <param name="numbers">The sequence its refs are numbered from; tables that share one never give the same ref (its own by default).</param>
+internal sealed class RefTable(RefNumbers? numbers = null)
 {
+    private readonly RefNumbers _numbers = numbers ?? new RefNumbers();
     private readonly Dictionary<string, string> _windowRefs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, WindowId> _windows = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ElementIdentity> _windowRoots = new(StringComparer.Ordinal);
@@ -17,7 +19,6 @@ internal sealed class RefTable
     private readonly Dictionary<string, ElementIdentity> _elements = new(StringComparer.Ordinal);
     private readonly Queue<string> _order = new();
     private readonly object _gate = new();
-    private long _nextWindow, _nextElement;
 
     public int Capacity { get; init; } = 8192;
 
@@ -26,7 +27,7 @@ internal sealed class RefTable
         lock (_gate)
         {
             if (_windowRefs.TryGetValue(window.Value, out var known)) return known;
-            var r = "w" + (++_nextWindow).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var r = "w" + _numbers.NextWindow().ToString(System.Globalization.CultureInfo.InvariantCulture);
             _windowRefs[window.Value] = r;
             _windows[r] = window;
             return r;
@@ -43,7 +44,7 @@ internal sealed class RefTable
                 _elements[known] = identity; // the newest identity evidence for the same element
                 return known;
             }
-            var r = "e" + (++_nextElement).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var r = "e" + _numbers.NextElement().ToString(System.Globalization.CultureInfo.InvariantCulture);
             _elementRefs[key] = r;
             _elements[r] = identity;
             _order.Enqueue(r);
@@ -63,7 +64,7 @@ internal sealed class RefTable
     public string Preview(ElementIdentity identity)
     {
         lock (_gate)
-            return _elementRefs.TryGetValue(Key(identity), out var known) ? known : "e" + (_nextElement + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return _elementRefs.TryGetValue(Key(identity), out var known) ? known : "e" + (_numbers.Elements + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public bool TryWindow(string? reference, out WindowId window)
@@ -95,21 +96,41 @@ internal sealed class RefTable
     public bool TryElement(string? reference, out ElementIdentity identity) => LookUp(reference, out identity) == RefLookup.Found;
 
     /// <summary>
-    /// The identity behind an element ref, or why there is none: <see cref="RefLookup.Expired"/> for a ref this session
-    /// issued that has since aged out (observe again), <see cref="RefLookup.Unknown"/> for one it never issued.
+    /// The identity behind an element ref, or why there is none: <see cref="RefLookup.Expired"/> for a ref that was
+    /// issued and is no longer known here (aged out, or from an earlier desktop: observe again),
+    /// <see cref="RefLookup.Unknown"/> for one never issued.
     /// </summary>
     public RefLookup LookUp(string? reference, out ElementIdentity identity)
     {
         lock (_gate)
         {
             if (_elements.TryGetValue(reference ?? "", out identity!)) return RefLookup.Found;
-            return reference is ['e', .. var digits] && long.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= _nextElement
+            return reference is ['e', .. var digits] && long.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= _numbers.Elements
                 ? RefLookup.Expired
                 : RefLookup.Unknown;
         }
     }
 
+    /// <summary>What the model is told about a ref that is <see cref="RefLookup.Expired"/>.</summary>
+    public static string ExpiredMessage(string reference) => $"{reference} has expired: many elements were seen since, or it is from an earlier desktop.";
+
     private static string Key(ElementIdentity identity) => identity.Key;
+}
+
+/// <summary>
+/// The numbers refs are made from, never given twice. The desktops of one agent share one: a ref the model still holds from
+/// a desktop that is gone is then refused, never read as another element of the new one.
+/// </summary>
+internal sealed class RefNumbers
+{
+    private long _windows, _elements;
+
+    /// <summary>The highest element number given.</summary>
+    public long Elements => Interlocked.Read(ref _elements);
+
+    public long NextWindow() => Interlocked.Increment(ref _windows);
+
+    public long NextElement() => Interlocked.Increment(ref _elements);
 }
 
 internal enum RefLookup { Found, Expired, Unknown }

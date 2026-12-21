@@ -159,6 +159,35 @@ public sealed class SandboxBindingTests
     }
 
     [Fact]
+    public async Task A_new_helper_keeps_the_sessions_refs_and_replays_and_no_desktop_reuses_a_number()
+    {
+        await using var desktops = new ComputerDesktops(async (_, _, _) => (await ExitableHelperAsync()).Desktop);
+        ElementIdentity Element(string native) => new(new WindowId("w"), native, new Dictionary<string, string>());
+        var session = new FakeSession(MacSession);
+        var first = await desktops.GetSessionAsync(session);
+        var (w1, e1) = (first.Refs.Window(new WindowId("w")), first.Refs.Element(Element("save")));
+        var done = new ActResult { Ok = true, Completed = 1, Total = 1, NotAttempted = 0, InputEmitted = true, Steps = [] };
+        first.Act.Replay.Keep("call-1", done);
+        await first.Desktop.DisposeAsync();
+
+        var second = await desktops.GetSessionAsync(session);
+        second.Should().NotBeSameAs(first);
+        second.Refs.TryWindow(w1, out var window).Should().BeTrue();
+        window.Should().Be(new WindowId("w"));
+        second.Refs.LookUp(e1, out var save).Should().Be(RefLookup.Found);
+        save.NativeId.Should().Be("save", "the ref still names what the model saw");
+        second.Refs.Element(Element("delete")).Should().NotBe(e1);
+        second.Act.Replay.Find("call-1", out var kept).Should().Be(ReplayLookup.Stored, "a call delivered again after the restart must not run twice");
+        kept.Should().BeSameAs(done);
+
+        var other = await desktops.GetSessionAsync(new FakeSession(MacSession));
+        other.Refs.LookUp(e1, out _).Should().Be(RefLookup.Expired, "a ref of another desktop is refused, not read as one of this one");
+        other.Refs.TryWindow(w1, out _).Should().BeFalse();
+        other.Refs.Element(Element("delete")).Should().NotBe(e1);
+        other.Refs.Window(new WindowId("w")).Should().NotBe(w1);
+    }
+
+    [Fact]
     public async Task An_ended_helper_is_not_handed_out_even_before_it_is_forgotten()
     {
         var starts = 0;

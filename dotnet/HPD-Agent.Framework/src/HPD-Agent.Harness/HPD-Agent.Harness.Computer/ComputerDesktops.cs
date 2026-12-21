@@ -24,7 +24,8 @@ public sealed record ComputerBindingOptions(
 /// The computer harness's connection to each sandbox desktop it works on: the helper (hpd-computer-helper), started
 /// in the sandbox's unit as a desktop client the first time a session's desktop is asked for, then reused by every
 /// turn of that session, and stopped when the agent stops. A run that never asks starts nothing. A session is
-/// forgotten when its helper's connection ends (the session went, or the helper exited); asked again, it gets a new one.
+/// forgotten when its helper's connection ends (the session went, or the helper exited); asked again, it gets a new one, which keeps
+/// the refs and replays of the last (<see cref="DesktopMemory"/>). Ref numbers are never reused by any desktop of the agent.
 /// </summary>
 /// <remarks>
 /// <see cref="ComputerToolHarness"/> declares it as its agent resource, so registering the harness is all it takes:
@@ -36,6 +37,9 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
 {
     private readonly Func<ISandboxSession, ComputerBindingOptions, CancellationToken, Task<RemoteDesktop>> _start;
     private readonly Dictionary<ISandboxSession, Task<ComputerSession>> _desktops = new(ReferenceEqualityComparer.Instance);
+    /// <summary>Kept with the sandbox session, not with its helper; gone when the sandbox session is.</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ISandboxSession, DesktopMemory> _memories = new();
+    private readonly RefNumbers _numbers = new();
     private readonly object _gate = new();
     private bool _disposed;
 
@@ -110,7 +114,7 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
     /// its unit) or the helper exits on its own: the entry, and with it the session, is not kept for the agent's life.
     /// </summary>
     private async Task<ComputerSession> StartSessionAsync(ISandboxSession session, ComputerBindingOptions options) =>
-        new(await _start(session, options, CancellationToken.None).ConfigureAwait(false));
+        new(await _start(session, options, CancellationToken.None).ConfigureAwait(false), _memories.GetValue(session, _ => new DesktopMemory(_numbers)));
 
     private void Watch(ISandboxSession session, Task<ComputerSession> task) =>
         _ = task.ContinueWith(started =>

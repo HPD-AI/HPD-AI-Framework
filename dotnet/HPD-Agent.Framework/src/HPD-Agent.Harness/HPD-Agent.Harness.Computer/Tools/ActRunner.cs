@@ -110,7 +110,7 @@ internal static class ActRunner
             {
                 var found = refs.LookUp(r, out _);
                 if (found == RefLookup.Unknown) return new("unknown_ref", $"'{r}' is not an element ref of this session.", "Use a ref from Observe tree or find, e.g. \"e12\".");
-                if (found == RefLookup.Expired) return new("stale_element", $"{r} has expired: this session has seen many elements since.", "Observe again for a current ref.");
+                if (found == RefLookup.Expired) return new("stale_element", RefTable.ExpiredMessage(r), "Observe again for a current ref.");
             }
             if (element.Find is { } f && ActTargets.Parse(f, refs, out query) is { } bad) return bad;
         }

@@ -45,7 +45,7 @@ internal static class ComputerCapturer
         {
             var found = refs.LookUp(elementRef, out var identity);
             if (found == RefLookup.Expired)
-                return CaptureResult.Fail("stale_element", $"{elementRef} has expired: this session has seen many elements since.", "Observe again for a current ref.");
+                return CaptureResult.Fail("stale_element", RefTable.ExpiredMessage(elementRef), "Observe again for a current ref.");
             if (found != RefLookup.Found) return UnknownRef(elementRef, "element");
             if (a11y is null) return CaptureResult.Fail("no_accessibility", "The desktop's helper offers no accessibility backend to find the element.");
             // The element as it is now: its bounds are read live, never taken from an old tree.
