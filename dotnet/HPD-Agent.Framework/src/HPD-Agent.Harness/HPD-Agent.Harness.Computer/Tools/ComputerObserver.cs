@@ -99,8 +99,8 @@ internal static class ComputerObserver
         // Elements are compared and remembered by identity; a ref is issued only for an element a line delivers.
         var keptSet = kept.ToHashSet();
         var current = new List<Seen>(shownCount);
-        // Two nodes reporting one identity (AX can, for a window and a child named like it) cannot be told apart when
-        // found again for input: the first is shown and gets the ref, the other is left out.
+        // Two nodes reporting one identity cannot be told apart when found again for input: the first is shown and gets
+        // the ref, the other is left out.
         var seenKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var i in kept.Take(shownCount))
         {
@@ -452,5 +452,5 @@ internal sealed record Seen(
         (ParentIdentity is null ? "" : KeyOf(ParentIdentity)) == (other.ParentIdentity is null ? "" : KeyOf(other.ParentIdentity)) &&
         States.SequenceEqual(other.States) && (Unknown ?? []).SequenceEqual(other.Unknown ?? []);
 
-    public static string KeyOf(ElementIdentity identity) => identity.Window.Value + "\u0001" + identity.NativeId;
+    public static string KeyOf(ElementIdentity identity) => identity.Key;
 }

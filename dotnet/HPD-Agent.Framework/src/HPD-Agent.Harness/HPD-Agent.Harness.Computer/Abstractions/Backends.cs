@@ -73,7 +73,17 @@ public sealed record WindowInventory(IReadOnlyList<WindowInfo> Windows, bool Com
 /// The identity evidence needed to find an element again before acting on it.
 /// Values and bounds are never identity (lessons ledger E3).
 /// </summary>
-public sealed record ElementIdentity(WindowId Window, string NativeId, IReadOnlyDictionary<string, string> Fields);
+public sealed record ElementIdentity(WindowId Window, string NativeId, IReadOnlyDictionary<string, string> Fields)
+{
+    /// <summary>
+    /// One string per element, for refs and baselines: the window and the native id where the OS gives one (AT-SPI's
+    /// object path, UIA's runtime id). AX gives none, so there every field the backend finds the element again by
+    /// (index path, role, name, identifier) is the key: what tells two elements apart for input tells them apart here.
+    /// </summary>
+    public string Key => NativeId.Length > 0
+        ? Window.Value + "\u0001" + NativeId
+        : Window.Value + "\u0002" + string.Join("\u0001", Fields.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => f.Key + "=" + f.Value));
+}
 
 /// <summary>One element of an observed tree, in the canonical vocabulary, with its native facts kept for diagnostics.</summary>
 public sealed record ObservedNode(

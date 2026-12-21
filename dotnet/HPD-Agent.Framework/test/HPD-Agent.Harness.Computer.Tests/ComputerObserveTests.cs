@@ -257,6 +257,18 @@ public sealed class ComputerObserveTests
     }
 
     [Fact]
+    public void Elements_without_a_native_id_are_told_apart_by_their_identity_fields()
+    {
+        var refs = new RefTable();
+        var w = new WindowId("ax|1|0|tFixture");
+        ElementIdentity Ax(string path, string name) => new(w, "", new Dictionary<string, string> { ["index_path"] = path, ["name"] = name });
+        var a = refs.Element(Ax("0.1", "Save"));
+        var b = refs.Element(Ax("0.2", "Cancel"));
+        a.Should().NotBe(b, "AX gives no native id; its index path and name tell elements apart");
+        refs.Element(Ax("0.1", "Save")).Should().Be(a, "the same element keeps its ref");
+    }
+
+    [Fact]
     public async Task Two_nodes_with_one_identity_are_shown_once()
     {
         var (a11y, state) = (new Desk(), new ObserveState());

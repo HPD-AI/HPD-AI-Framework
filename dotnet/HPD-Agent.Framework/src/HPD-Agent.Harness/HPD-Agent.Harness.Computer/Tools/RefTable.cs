@@ -104,7 +104,7 @@ internal sealed class RefTable
         }
     }
 
-    private static string Key(ElementIdentity identity) => identity.Window.Value + "\u0001" + identity.NativeId;
+    private static string Key(ElementIdentity identity) => identity.Key;
 }
 
 internal enum RefLookup { Found, Expired, Unknown }
