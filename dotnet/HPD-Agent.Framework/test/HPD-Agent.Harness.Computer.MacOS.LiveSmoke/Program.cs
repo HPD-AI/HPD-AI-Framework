@@ -22,6 +22,13 @@ internal static class Main
 {
     public static async Task<int> RunAsync(string[] args)
     {
+        // Census: a real app's walk saved as a tree capture (CensusRun).
+        //   hpd-computer-macos-smoke --census <app> <toolkit> <out-dir> -- <command...>
+        if (args is ["--census", var app, var toolkit, var outDir, "--", .. var command] && command.Length > 0)
+        {
+            await using var censusBackend = AxBackend.Connect();
+            return await CensusRun.RunAsync(censusBackend, "macos census, CI runner console session", app, toolkit, outDir, command);
+        }
         string? fixture = null, record = null, hostHelper = null, account = null, outside = null;
         string[]? remote = null;
         for (var i = 0; i < args.Length && remote is null; i++)

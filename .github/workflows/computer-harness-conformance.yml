@@ -370,6 +370,89 @@ jobs:
             ${{ runner.temp }}/ax-dump-host-desktop.json
           if-no-files-found: ignore
 
+  # ---- tree census (TreeDistillation.Proposal.md section 6): real apps on each OS's runner saved as tree captures,
+  # downloaded and committed under HPD-Agent.Harness.Computer.Tests/Fixtures/Trees for the replay tests.
+  census-linux:
+    name: Census (Linux, AT-SPI; Chrome, Firefox)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[census]')
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "11.0.x" }
+      - name: Install headless accessible desktop
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb dbus-x11 at-spi2-core openbox
+          which google-chrome firefox || true
+      - name: Capture
+        run: |
+          dotnet build test/HPD-Agent.Harness.Computer.Linux.LiveSmoke -c Release
+          S=test/HPD-Agent.Harness.Computer.Linux.LiveSmoke
+          BIN="$PWD/$S/bin/Release/net11.0/HPD-Agent.Harness.Computer.Linux.LiveSmoke"
+          OUT="$RUNNER_TEMP/trees"; PAGE="file://$PWD/test/HPD-Agent.Harness.Computer.LiveSmoke.Shared/census/page.html"
+          run() { timeout --kill-after=10 300 "$S/linux-a11y-session.sh" "$BIN" --census "$@" || echo "census failed: $1"; pkill -f "Xvfb :99" || true; pkill openbox || true; sleep 1; }
+          run chrome chromium "$OUT" --openbox -- google-chrome --force-renderer-accessibility --no-first-run --no-default-browser-check --password-store=basic --user-data-dir="$RUNNER_TEMP/chrome" "$PAGE"
+          GNOME_ACCESSIBILITY=1 run firefox gecko "$OUT" --openbox -- firefox --new-instance --profile "$(mktemp -d)" "$PAGE"
+          ls -la "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: trees-linux, path: "${{ runner.temp }}/trees", if-no-files-found: warn }
+
+  census-windows:
+    name: Census (Windows, UIA; Notepad, Explorer, Edge, Chrome)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[census]')
+    runs-on: windows-latest
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "11.0.x" }
+      - name: Capture
+        run: |
+          dotnet build test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release
+          BIN="$PWD/test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/bin/Release/net11.0-windows10.0.19041.0/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe"
+          OUT="$(cygpath -w "$RUNNER_TEMP/trees")"; PAGE="file:///$(cygpath -m "$PWD/test/HPD-Agent.Harness.Computer.LiveSmoke.Shared/census/page.html")"
+          run() { timeout 300 "$BIN" --census "$@" || echo "census failed: $1"; sleep 2; }
+          run notepad win32 "$OUT" -- notepad.exe
+          run explorer win32 "$OUT" -- explorer.exe "C:\\Windows"
+          run edge chromium "$OUT" -- "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --force-renderer-accessibility --no-first-run --user-data-dir="$(cygpath -w "$RUNNER_TEMP/edge")" "$PAGE"
+          run chrome chromium "$OUT" -- "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --force-renderer-accessibility --no-first-run --no-default-browser-check --user-data-dir="$(cygpath -w "$RUNNER_TEMP/chrome")" "$PAGE"
+          ls -la "$RUNNER_TEMP/trees"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: trees-windows, path: "${{ runner.temp }}/trees", if-no-files-found: warn }
+
+  census-macos:
+    name: Census (macOS, AX; TextEdit, Finder, Calculator, Safari, Chrome)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[census]')
+    runs-on: macos-latest
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
+    env:
+      SMOKE: test/HPD-Agent.Harness.Computer.MacOS.LiveSmoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "11.0.x" }
+      - name: Capture
+        run: |
+          dotnet build "$SMOKE" -c Release
+          BIN="$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke"
+          "$SMOKE/macos-grant-accessibility.sh" "$BIN"
+          OUT="$RUNNER_TEMP/trees"; PAGE="$PWD/test/HPD-Agent.Harness.Computer.LiveSmoke.Shared/census/page.html"
+          printf '{\\rtf1\\ansi Quarterly report\\par Draft for review.}' > "$RUNNER_TEMP/report.rtf"
+          run() { timeout 300 "$BIN" --census "$@" || echo "census failed: $1"; sleep 2; }
+          run textedit appkit "$OUT" -- open -a TextEdit "$RUNNER_TEMP/report.rtf"
+          run finder appkit "$OUT" -- open /Applications
+          run calculator appkit "$OUT" -- open -a Calculator
+          run safari webkit "$OUT" -- open -a Safari "$PAGE"
+          run chrome chromium "$OUT" -- open -na "Google Chrome" --args --force-renderer-accessibility --no-first-run --no-default-browser-check --user-data-dir="$RUNNER_TEMP/chrome" "file://$PAGE"
+          ls -la "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: trees-macos, path: "${{ runner.temp }}/trees", if-no-files-found: warn }
+
   vocabulary:
     name: Vocabulary (validate + regenerate OS constants)
     if: github.event_name == 'workflow_dispatch'

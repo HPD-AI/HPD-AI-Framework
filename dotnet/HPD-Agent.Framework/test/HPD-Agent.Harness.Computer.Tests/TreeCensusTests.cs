@@ -24,8 +24,8 @@ public sealed class TreeCensusTests(ITestOutputHelper output)
 
     private static async Task<(ObserveState State, CaptureBackend Desk, string Window)> OpenAsync(string file)
     {
-        var (_, tree) = TreeCapture.Load(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Trees", file));
-        var desk = new CaptureBackend(tree);
+        var (header, tree) = TreeCapture.Load(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Trees", file));
+        var desk = new CaptureBackend(tree, header.Platform);
         var state = new ObserveState();
         await ComputerObserver.RunAsync(desk, state, new ObserveWindows(), new ObserveOptions(TimeSpan.FromSeconds(30)), default);
         return (state, desk, state.Refs.Window(tree.Window));

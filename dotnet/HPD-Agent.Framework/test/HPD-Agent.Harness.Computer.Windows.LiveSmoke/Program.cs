@@ -21,6 +21,13 @@ internal static class Main
 
     public static async Task<int> RunAsync(string[] args)
     {
+        // Census: a real app's walk saved as a tree capture (CensusRun).
+        //   hpd-computer-windows-smoke --census <app> <toolkit> <out-dir> -- <command...>
+        if (args is ["--census", var app, var toolkit, var outDir, "--", .. var command] && command.Length > 0)
+        {
+            await using var censusBackend = await UiaBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
+            return await CensusRun.RunAsync(censusBackend, "windows census, CI runner desktop", app, toolkit, outDir, command);
+        }
         string? fixture = null, record = null, hostDesktop = null, sessionAccount = null;
         for (var i = 0; i < args.Length; i++)
             switch (args[i])
