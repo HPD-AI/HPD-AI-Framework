@@ -17,22 +17,27 @@ public abstract record ObserveRequest;
 [AIFunctionAction("windows")]
 public sealed record ObserveWindows : ObserveRequest;
 
-/// <summary>A window's accessibility tree, as an outline of refs.</summary>
+/// <summary>A window's accessibility tree, as an outline of refs; narrowed to a subtree, a filter or what changed.</summary>
 [AIFunctionAction("tree")]
 public sealed record ObserveTree(
     [property: Description("Window ref from the windows action, e.g. \"w1\".")] string Window,
-    [property: Description("Most elements to read (default from settings, at most 2000). A larger window is cut off and says so.")] int? MaxNodes = null)
+    [property: Description("Read only the subtree under this element ref (e.g. \"e12\"), or \"focused\" for the subtree of the element that has keyboard focus.")] string? Root = null,
+    [property: Description("Keep only elements whose name, value or description contains this text (case-insensitive), with their ancestors for context.")] string? Query = null,
+    [property: Description("Keep only interactive elements (buttons, fields, links, menu items, ...), with their ancestors.")] bool Interactive = false,
+    [property: Description("Levels below the root to include (default all).")] int? MaxDepth = null,
+    [property: Description("Most elements to return (default from settings, at most 2000). The outline is also cut at a character budget; both say so when they cut.")] int? MaxNodes = null,
+    [property: Description("Return only what changed since this session's last tree read of the same window with the same root and filters: added, changed and removed elements.")] bool Changes = false)
     : ObserveRequest;
 
 /// <summary>Elements of a window that match, as structured rows.</summary>
 [AIFunctionAction("find")]
 public sealed record ObserveFind(
     [property: Description("Window ref, e.g. \"w1\".")] string Window,
-    [property: Description("Role to match, e.g. \"button\", \"textbox\", \"checkbox\".")] string? Role = null,
+    [property: Description("Role to match: button, textbox, checkbox, radio, combobox, link, menuitem, tab, listitem, treeitem, cell, slider, spinbutton, window, dialog, ...")] string? Role = null,
     [property: Description("Text the element's name contains (case-insensitive).")] string? Name = null,
     [property: Description("Text the name, value or description contains (case-insensitive).")] string? Text = null,
-    [property: Description("A state the element must have, e.g. \"focused\", \"checked\", \"disabled\".")] string? State = null,
-    [property: Description("Most matches to return (default 20, at most 100).")] int Limit = 20)
+    [property: Description("A state the element must have: focused, checked, selected, expanded, collapsed, pressed, disabled, readonly, required, invalid, ...")] string? State = null,
+    [property: Description("Most matches to return (default 20, at most 100). total counts every match among the elements read.")] int Limit = 20)
     : ObserveRequest;
 
 /// <summary>Properties of one element, read live.</summary>
@@ -54,8 +59,8 @@ public sealed record ObserveText(
 public sealed record ObserveTable(
     [property: Description("Element ref of a table or grid.")] string Ref,
     [property: Description("cell_at, column_headers, row_headers, visible_rows or selected_rows.")] string Operation,
-    [property: Description("0-based row, for cell_at.")] int Row = 0,
-    [property: Description("0-based column, for cell_at.")] int Column = 0)
+    [property: Description("0-based row; required for cell_at.")] int? Row = null,
+    [property: Description("0-based column; required for cell_at.")] int? Column = null)
     : ObserveRequest;
 
 /// <summary>
@@ -118,20 +123,36 @@ public sealed record ElementView(
     IReadOnlyList<string>? Unknown);
 
 /// <summary>
-/// A window's tree: an outline to read (one line per element: ref, role, name, states, value), and the elements as
-/// structured rows, which are stored aside (a content reference) when tool outputs are offloaded.
+/// A window's tree: an outline to read (one line per element: ref, role, name, states, value), and the same elements as
+/// structured rows, which are stored aside (a content reference) when tool outputs are offloaded. With
+/// <c>changes</c>, the outline and rows hold only what changed: <c>+</c> added, <c>~</c> changed, <c>-</c> removed.
 /// </summary>
 public sealed record TreeView
 {
     public required string Window { get; init; }
-    /// <summary>False when the walk was cut short; elements it did not reach are unknown, not absent.</summary>
+    /// <summary>The root asked for (an element ref, or the focused element's ref), when the read was rooted.</summary>
+    public string? Root { get; init; }
+    /// <summary>False when the native walk was cut short; elements it did not reach are unknown, not absent.</summary>
     public required bool Complete { get; init; }
     public string? IncompleteReason { get; init; }
+    /// <summary>Elements that matched the root and filters.</summary>
     public required int Count { get; init; }
+    /// <summary>Elements in the outline and rows; fewer than <see cref="Count"/> when the node or character budget cut it.</summary>
+    public required int Shown { get; init; }
+    public bool Truncated { get; init; }
     public required string Outline { get; init; }
     [Offload]
     public required IReadOnlyList<ElementView> Elements { get; init; }
+    /// <summary>With <c>changes</c>: what changed since the last read of the same view.</summary>
+    public TreeChanges? Changes { get; init; }
 }
+
+/// <summary>
+/// What changed since the last read of the same view. <see cref="Baseline"/> is <c>none</c> when there was no earlier
+/// read to compare with (the whole tree is then returned). Removed elements are listed only when both reads were
+/// complete and not cut; otherwise <see cref="RemovedKnown"/> is false and a missing element proves nothing.
+/// </summary>
+public sealed record TreeChanges(string Baseline, IReadOnlyList<string> Added, IReadOnlyList<string> Changed, IReadOnlyList<string> Removed, bool RemovedKnown);
 
 /// <summary>A property read: <c>known</c> with its value, <c>absent</c> (the element has none) or <c>unknown</c> (the read failed).</summary>
 public sealed record PropertyView(string Name, string Kind, string? Value, string? Reason);
@@ -145,4 +166,5 @@ public sealed record TextView(string Text, int Start, int Total, int? Next);
     WriteIndented = false)]
 [JsonSerializable(typeof(ObserveResult))]
 [JsonSerializable(typeof(ComputerError))]
+[JsonSerializable(typeof(TreeChanges))]
 internal sealed partial class ComputerToolHarnessJsonContext : JsonSerializerContext;

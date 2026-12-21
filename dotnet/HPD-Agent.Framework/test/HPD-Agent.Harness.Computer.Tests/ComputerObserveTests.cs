@@ -12,7 +12,7 @@ public sealed class ComputerObserveTests
     [Fact]
     public async Task Windows_get_refs_and_list_what_their_app_did_not_answer()
     {
-        var (a11y, refs) = (new Desk(), new RefTable());
+        var (a11y, refs) = (new Desk(), new ObserveState());
         var result = await ComputerObserver.RunAsync(a11y, refs, new ObserveWindows(), Options, default);
 
         result.Ok.Should().BeTrue();
@@ -29,7 +29,7 @@ public sealed class ComputerObserveTests
     [Fact]
     public async Task A_tree_is_an_outline_of_refs_with_evidence_and_the_same_refs_every_time()
     {
-        var (a11y, refs) = (new Desk(), new RefTable());
+        var (a11y, refs) = (new Desk(), new ObserveState());
         await ComputerObserver.RunAsync(a11y, refs, new ObserveWindows(), Options, default);
         var first = (await ComputerObserver.RunAsync(a11y, refs, new ObserveTree("w1"), Options, default)).Tree!;
 
@@ -52,7 +52,7 @@ public sealed class ComputerObserveTests
     [Fact]
     public async Task Find_matches_role_state_and_text_and_counts_what_the_limit_cut()
     {
-        var (a11y, refs) = (new Desk(), new RefTable());
+        var (a11y, refs) = (new Desk(), new ObserveState());
         await ComputerObserver.RunAsync(a11y, refs, new ObserveWindows(), Options, default);
 
         var buttons = await ComputerObserver.RunAsync(a11y, refs, new ObserveFind("w1", Role: "button", Limit: 1), Options, default);
@@ -72,7 +72,7 @@ public sealed class ComputerObserveTests
     [Fact]
     public async Task Read_resolves_the_ref_live_and_keeps_each_property_evidence()
     {
-        var (a11y, refs) = (new Desk(), new RefTable());
+        var (a11y, refs) = (new Desk(), new ObserveState());
         await ComputerObserver.RunAsync(a11y, refs, new ObserveWindows(), Options, default);
         await ComputerObserver.RunAsync(a11y, refs, new ObserveTree("w1"), Options, default);
 
@@ -96,7 +96,7 @@ public sealed class ComputerObserveTests
     [Fact]
     public async Task Unknown_refs_are_refused_with_what_to_use()
     {
-        var (a11y, refs) = (new Desk(), new RefTable());
+        var (a11y, refs) = (new Desk(), new ObserveState());
         var tree = await ComputerObserver.RunAsync(a11y, refs, new ObserveTree("w9"), Options, default);
         tree.Error!.Code.Should().Be("unknown_ref");
         tree.Error.Hint.Should().Contain("windows action");
@@ -106,7 +106,7 @@ public sealed class ComputerObserveTests
     [Fact]
     public async Task Text_pages_and_tables_read_through_the_element()
     {
-        var (a11y, refs) = (new Desk(), new RefTable());
+        var (a11y, refs) = (new Desk(), new ObserveState());
         await ComputerObserver.RunAsync(a11y, refs, new ObserveWindows(), Options, default);
         await ComputerObserver.RunAsync(a11y, refs, new ObserveTree("w1"), Options, default);
 
@@ -121,7 +121,7 @@ public sealed class ComputerObserveTests
     [Fact]
     public async Task Without_accessibility_the_result_says_so()
     {
-        var result = await ComputerObserver.RunAsync(null, new RefTable(), new ObserveWindows(), Options, default);
+        var result = await ComputerObserver.RunAsync(null, new ObserveState(), new ObserveWindows(), Options, default);
         result.Ok.Should().BeFalse();
         result.Error!.Code.Should().Be("no_accessibility");
     }
@@ -146,6 +146,124 @@ public sealed class ComputerObserveTests
         var result = new ObserveResult { Ok = true, Windows = [new WindowView("w1", "T", 1, null, true, null)], Complete = true };
         var json = JsonSerializer.Serialize(result, ComputerToolHarnessJsonContext.Default.ObserveResult);
         json.Should().Be("{\"ok\":true,\"windows\":[{\"ref\":\"w1\",\"title\":\"T\",\"processId\":1,\"focused\":true}],\"complete\":true}");
+    }
+
+    [Fact]
+    public async Task A_rooted_tree_shows_only_the_subtree_and_focused_finds_the_focus()
+    {
+        var (a11y, state) = (new Desk(), new ObserveState());
+        await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
+
+        var focused = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Root: "focused"), Options, default)).Tree!;
+        focused.Outline.Should().Be("e1 button \"Save\" [focused]\n");
+        focused.Root.Should().Be("e1");
+        focused.Elements.Single().Parent.Should().BeNull("the root's parent is outside the read");
+
+        var shallow = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", MaxDepth: 0), Options, default)).Tree!;
+        shallow.Outline.Should().Be("e2 window \"Report - Editor\"\n");
+
+        var rooted = await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Root: "e2", MaxDepth: 1, Query: "title"), Options, default);
+        rooted.Tree!.Outline.Should().Be("e2 window \"Report - Editor\"\n  e3 textbox \"Title\" = \"Q3 report\"\n", "a match comes with its ancestors");
+    }
+
+    [Fact]
+    public async Task Interactive_keeps_the_controls_with_their_ancestors()
+    {
+        var (a11y, state) = (new Desk(), new ObserveState());
+        await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
+        var tree = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Interactive: true), Options, default)).Tree!;
+        tree.Elements.Select(e => e.Role).Should().Equal("window", "button", "textbox", "textbox", "button");
+        a11y.Nodes.Add(Desk.Node(5, 0, 1, Role.Text, "Status: saved"));
+        (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Interactive: true), Options, default))
+            .Tree!.Outline.Should().NotContain("Status", "static text is not a control");
+    }
+
+    [Fact]
+    public async Task The_outline_is_cut_at_its_character_budget_and_says_how_to_narrow()
+    {
+        var (a11y, state) = (new Desk(), new ObserveState());
+        await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
+        var tree = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1"), Options with { OutlineMaxChars = 60 }, default)).Tree!;
+
+        tree.Truncated.Should().BeTrue();
+        tree.Count.Should().Be(5);
+        tree.Shown.Should().Be(2);
+        tree.Elements.Should().HaveCount(2, "the rows are the lines the outline shows");
+        tree.Outline.Should().EndWith("[truncated: showing 2 of 5; narrow with root, query, interactive or maxDepth]\n");
+        state.Refs.LookUp("e3", out _).Should().Be(RefLookup.Unknown, "no ref is issued for an element the cut left out");
+    }
+
+    [Fact]
+    public async Task Changes_return_only_what_was_added_changed_or_removed()
+    {
+        var (a11y, state) = (new Desk(), new ObserveState());
+        await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
+        var first = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Changes: true), Options, default)).Tree!;
+        first.Changes!.Baseline.Should().Be("none");
+        first.Shown.Should().Be(5, "with no baseline the whole tree comes back");
+
+        a11y.Nodes[2] = Desk.Node(2, 0, 1, Role.TextBox, "Title", value: Evidence<string>.Known("Q4 report"));
+        a11y.Nodes.RemoveAt(3);
+        a11y.Nodes.Add(Desk.Node(5, 0, 1, Role.Dialog, "Saved"));
+        a11y.Nodes[1] = Desk.Node(1, 0, 1, Role.Button, "Save", present: [State.Focused]) with { Bounds = Evidence<Rect>.Known(new Rect(500, 500, 10, 10)) };
+
+        var second = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Changes: true), Options, default)).Tree!;
+        second.Changes.Should().BeEquivalentTo(new TreeChanges("used", ["e6"], ["e3"], ["e4"], true));
+        second.Outline.Should().Be(
+            "~ e3 textbox \"Title\" = \"Q4 report\"\n" +
+            "+ e6 dialog \"Saved\"\n" +
+            "- e4 textbox \"Password\" [secure]\n", "in document order, removals last; a moved button is not a change");
+        second.Elements.Select(e => e.Ref).Should().Equal("e3", "e6");
+
+        (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Changes: true), Options, default))
+            .Tree!.Outline.Should().BeEmpty("nothing changed since the last read");
+    }
+
+    [Fact]
+    public async Task Removals_are_not_claimed_when_a_read_was_incomplete()
+    {
+        var (a11y, state) = (new Desk(), new ObserveState());
+        await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
+        await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1"), Options, default);
+        a11y.Nodes.RemoveAt(4);
+        a11y.Complete = false;
+        var tree = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Changes: true), Options, default)).Tree!;
+        tree.Changes!.Removed.Should().BeEmpty();
+        tree.Changes.RemovedKnown.Should().BeFalse("an element missing from a cut-short walk is unknown, not gone");
+    }
+
+    [Fact]
+    public async Task Find_issues_refs_only_for_what_it_returns()
+    {
+        var (a11y, state) = (new Desk(), new ObserveState());
+        await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
+        var found = await ComputerObserver.RunAsync(a11y, state, new ObserveFind("w1", Role: "button", Limit: 1), Options, default);
+        found.Matches!.Single().Ref.Should().Be("e2");
+        found.Matches![0].Parent.Should().Be("e1");
+        state.Refs.LookUp("e3", out _).Should().Be(RefLookup.Unknown, "the elements find walked past got no refs");
+    }
+
+    [Fact]
+    public async Task A_ref_that_aged_out_is_stale_not_unknown()
+    {
+        var (a11y, state) = (new Desk(), new ObserveState { Refs = new RefTable { Capacity = 2 } });
+        await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
+        await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1"), Options, default);
+
+        var old = await ComputerObserver.RunAsync(a11y, state, new ObserveRead("e1"), Options, default);
+        old.Error!.Code.Should().Be("stale_element");
+        old.Error.Message.Should().Contain("expired");
+        (await ComputerObserver.RunAsync(a11y, state, new ObserveRead("e99"), Options, default)).Error!.Code.Should().Be("unknown_ref");
+    }
+
+    [Fact]
+    public async Task Cell_at_needs_a_row_and_a_column()
+    {
+        var (a11y, state) = (new Desk(), new ObserveState());
+        await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
+        await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1"), Options, default);
+        (await ComputerObserver.RunAsync(a11y, state, new ObserveTable("e1", "cell_at"), Options, default)).Error!.Code.Should().Be("invalid_argument");
+        (await ComputerObserver.RunAsync(a11y, state, new ObserveTable("e1", "column_headers"), Options, default)).Ok.Should().BeTrue();
     }
 
     [Fact]
@@ -196,15 +314,20 @@ public sealed class ComputerObserveTests
             new(new WindowInventory([new WindowInfo(Window, 7, Evidence<string>.Known("Report - Editor"), Evidence<Rect>.Unknown("busy"), Evidence.True)],
                 false, ["org.example.Frozen did not answer"]));
 
+        /// <summary>The window's elements, in walk order; a test edits them between reads.</summary>
+        public List<ObservedNode> Nodes { get; } =
+        [
+            Node(0, null, 0, Role.Window, "Report - Editor"),
+            Node(1, 0, 1, Role.Button, "Save", present: [State.Focused]),
+            Node(2, 0, 1, Role.TextBox, "Title", value: Evidence<string>.Known("Q3 report")),
+            Node(3, 0, 1, Role.TextBox, "Password", present: [State.Secure], value: Evidence<string>.Absent("secure: never read")),
+            Node(4, 0, 1, Role.Button, null, unknown: [State.Disabled]),
+        ];
+
+        public bool Complete { get; set; } = true;
+
         public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default) =>
-            new(new ObservedTree(window,
-            [
-                Node(0, null, 0, Role.Window, "Report - Editor"),
-                Node(1, 0, 1, Role.Button, "Save", present: [State.Focused]),
-                Node(2, 0, 1, Role.TextBox, "Title", value: Evidence<string>.Known("Q3 report")),
-                Node(3, 0, 1, Role.TextBox, "Password", present: [State.Secure], value: Evidence<string>.Absent("secure: never read")),
-                Node(4, 0, 1, Role.Button, null, unknown: [State.Disabled]),
-            ], true, null));
+            new(new ObservedTree(window, Nodes.Take(query.MaxNodes).ToList(), Complete && Nodes.Count <= query.MaxNodes, Nodes.Count > query.MaxNodes ? "node limit" : Complete ? null : "timeout"));
 
         public ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken ct = default)
         {
@@ -235,7 +358,7 @@ public sealed class ComputerObserveTests
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-        private static ObservedNode Node(int index, int? parent, int depth, Role role, string? name,
+        internal static ObservedNode Node(int index, int? parent, int depth, Role role, string? name,
             State[]? present = null, State[]? unknown = null, Evidence<string>? value = null) =>
             new(index, parent, depth, new RoleResolution(role, null, true, false, false),
                 new StateResolution(new HashSet<State>(present ?? []), new HashSet<State>(unknown ?? []), new HashSet<State>()),

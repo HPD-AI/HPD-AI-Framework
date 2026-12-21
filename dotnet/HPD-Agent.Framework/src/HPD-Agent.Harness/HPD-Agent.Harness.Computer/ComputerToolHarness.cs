@@ -23,10 +23,13 @@ public sealed partial record ComputerHarnessConfig
     /// <summary>Elements a tree read returns when the call does not say (at most 2000).</summary>
     public partial int TreeMaxNodes { get; init; } = 400;
 
+    /// <summary>The character budget of a tree's outline; past it the outline is cut on a line boundary and says so.</summary>
+    public partial int OutlineMaxChars { get; init; } = 24_000;
+
     /// <summary>The binding options these settings describe.</summary>
     public ComputerBindingOptions ToBindingOptions() => new(HelperPath, StartTimeout);
 
-    internal ObserveOptions ToObserveOptions() => new(ObserveTimeout, TreeMaxNodes);
+    internal ObserveOptions ToObserveOptions() => new(ObserveTimeout, TreeMaxNodes, OutlineMaxChars);
 }
 
 /// <summary>
@@ -55,9 +58,12 @@ public partial class ComputerToolHarness
     /// <summary>Reads the desktop: windows, a window's tree, matching elements, an element's properties, text or table cells.</summary>
     [AIFunction(ReadOnly = true, Replay = ReplayPolicy.Idempotent)]
     [Description(
-        "Reads the apps on the desktop through accessibility; changes nothing. Start with action windows for window refs " +
-        "(w1), then tree for a window's elements as an outline of refs (e12), or find for the elements that match. read, " +
-        "text and table read one element live. Refs last for the session; an element that is gone is reported stale.")]
+        "Reads the apps on the desktop through accessibility; changes nothing. windows lists window refs (w1). To find a " +
+        "control, prefer find (role, name, text, state) or a narrowed tree: query, interactive, root (an element ref or " +
+        "\"focused\") and maxDepth keep the answer small; widen only when the target is missing. After the desktop " +
+        "changes, tree with changes: true returns only what was added, changed or removed. read, text and table read one " +
+        "element live. Refs (e12) last for the session; an element that is gone, or a ref that has aged out, is reported " +
+        "stale. A value that could not be read is listed under unknown, never shown as empty.")]
     public async Task<ObserveResult> Observe(
         [Description("What to read, chosen by its action.")] ObserveRequest request,
         FunctionExecutionContext context = null!,
@@ -68,7 +74,7 @@ public partial class ComputerToolHarness
         var settings = _config.For(context);
         var (session, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
         if (session is null) return new ObserveResult { Ok = false, Error = error };
-        return await ComputerObserver.RunAsync(session.Desktop.Accessibility, session.Refs, request, settings.ToObserveOptions(), cancellationToken).ConfigureAwait(false);
+        return await ComputerObserver.RunAsync(session.Desktop.Accessibility, session.Observed, request, settings.ToObserveOptions(), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The run's computer session, or why there is none (no sandbox, no harness resource, the helper did not start).</summary>

@@ -9,7 +9,7 @@ internal static class ObserveCheck
 {
     public static async Task<string?> RunAsync(IAccessibilityBackend a11y)
     {
-        var refs = new RefTable();
+        var refs = new ObserveState();
         var options = new ObserveOptions(TimeSpan.FromSeconds(15), 400);
         // The fixture is a service of the unit: its window may not be up yet when the helper answers.
         ObserveResult windows;
@@ -37,6 +37,15 @@ internal static class ObserveCheck
         var read = await ComputerObserver.RunAsync(a11y, refs, new ObserveRead(button.Ref, ["name"]), options, default);
         if (read.Properties is not [{ Kind: "known", Value: "Fixture button" }]) return $"observe read: {read.Error?.Message ?? string.Join(", ", read.Properties?.Select(p => $"{p.Name}={p.Kind}:{p.Value}") ?? [])}";
         Console.WriteLine($"  ok   observe read: {button.Ref} resolved live, name known");
+
+        var narrowed = await ComputerObserver.RunAsync(a11y, refs, new ObserveTree(window.Ref, Query: "Fixture button"), options, default);
+        if (narrowed.Tree is not { } n || !n.Elements.Any(e => e.Ref == button.Ref) || n.Shown >= t.Shown)
+            return $"observe tree query: expected a smaller tree with {button.Ref} ({narrowed.Error?.Message ?? $"{narrowed.Tree?.Shown} of {t.Shown}"})";
+        Console.WriteLine($"  ok   observe tree query: {n.Shown} elements (of {t.Shown}), {button.Ref} with its ancestors");
+
+        var changes = await ComputerObserver.RunAsync(a11y, refs, new ObserveTree(window.Ref, Changes: true), options, default);
+        if (changes.Tree?.Changes is not { Baseline: "used" } c) return $"observe tree changes: no baseline used ({changes.Error?.Message ?? changes.Tree?.Changes?.Baseline})";
+        Console.WriteLine($"  ok   observe tree changes: {c.Added.Count} added, {c.Changed.Count} changed, {c.Removed.Count} removed (removals known: {c.RemovedKnown}), {changes.Tree.Outline.Length} chars");
         return null;
     }
 }

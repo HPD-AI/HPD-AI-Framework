@@ -14,8 +14,10 @@ public sealed class ComputerSession
     /// <summary>The desktop's accessibility, input and capture, through the helper.</summary>
     public RemoteDesktop Desktop { get; }
 
-    /// <summary>The short refs (<c>w1</c>, <c>e12</c>) the model sees, mapped to the identities behind them.</summary>
-    internal RefTable Refs { get; } = new();
+    /// <summary>The short refs (<c>w1</c>, <c>e12</c>) the model sees, and the last tree delivered for each view.</summary>
+    internal ObserveState Observed { get; } = new();
+
+    internal RefTable Refs => Observed.Refs;
 
     /// <summary>Held for the whole of one call that sends input: a batch of steps runs without another call's input in between.</summary>
     internal SemaphoreSlim Input { get; } = new(1, 1);

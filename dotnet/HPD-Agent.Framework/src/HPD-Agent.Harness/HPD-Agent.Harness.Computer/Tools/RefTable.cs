@@ -53,15 +53,69 @@ internal sealed class RefTable
         }
     }
 
+    /// <summary>The ref <see cref="Element"/> would return for <paramref name="identity"/> now, without issuing one.</summary>
+    public string Preview(ElementIdentity identity)
+    {
+        lock (_gate)
+            return _elementRefs.TryGetValue(Key(identity), out var known) ? known : "e" + (_nextElement + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     public bool TryWindow(string? reference, out WindowId window)
     {
         lock (_gate) return _windows.TryGetValue(reference ?? "", out window);
     }
 
-    public bool TryElement(string? reference, out ElementIdentity identity)
+    public bool TryElement(string? reference, out ElementIdentity identity) => LookUp(reference, out identity) == RefLookup.Found;
+
+    /// <summary>
+    /// The identity behind an element ref, or why there is none: <see cref="RefLookup.Expired"/> for a ref this session
+    /// issued that has since aged out (observe again), <see cref="RefLookup.Unknown"/> for one it never issued.
+    /// </summary>
+    public RefLookup LookUp(string? reference, out ElementIdentity identity)
     {
-        lock (_gate) return _elements.TryGetValue(reference ?? "", out identity!);
+        lock (_gate)
+        {
+            if (_elements.TryGetValue(reference ?? "", out identity!)) return RefLookup.Found;
+            return reference is ['e', .. var digits] && long.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= _nextElement
+                ? RefLookup.Expired
+                : RefLookup.Unknown;
+        }
     }
 
     private static string Key(ElementIdentity identity) => identity.Window.Value + "\u0001" + identity.NativeId;
 }
+
+internal enum RefLookup { Found, Expired, Unknown }
+
+/// <summary>
+/// What Observe keeps for a session: the refs, and the last tree delivered for each view (window, root and filters) so a
+/// later read can return only what changed.
+/// </summary>
+internal sealed class ObserveState
+{
+    private readonly OrderedDictionary<string, TreeBaseline> _baselines = new(StringComparer.Ordinal);
+    private readonly object _gate = new();
+
+    public RefTable Refs { get; init; } = new();
+
+    /// <summary>Views remembered; past this the oldest is forgotten (a later read of it returns the whole tree).</summary>
+    public int BaselineCapacity { get; init; } = 64;
+
+    public TreeBaseline? Baseline(string view)
+    {
+        lock (_gate) return _baselines.GetValueOrDefault(view);
+    }
+
+    public void Remember(string view, TreeBaseline baseline)
+    {
+        lock (_gate)
+        {
+            _baselines.Remove(view);
+            _baselines.Add(view, baseline);
+            while (_baselines.Count > BaselineCapacity) _baselines.RemoveAt(0);
+        }
+    }
+}
+
+/// <summary>The elements a tree read saw, by identity, and whether that read saw everything it was asked for.</summary>
+internal sealed record TreeBaseline(IReadOnlyDictionary<string, Seen> Elements, bool Whole);

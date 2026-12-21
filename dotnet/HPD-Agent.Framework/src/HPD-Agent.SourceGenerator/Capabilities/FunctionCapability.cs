@@ -145,7 +145,7 @@ internal class FunctionCapability : BaseCapability
         var nameCode = $"\"{FunctionName}\"";
         var descriptionCode = HasDynamicDescription
             ? $"Resolve{Name}Description(context)"
-            : $"\"{Description}\"";
+            : $"\"{Escape(Description)}\"";
 
         var relevantParams = Parameters.Where(p => p.IsModelFacing).ToList();
 
@@ -292,13 +292,13 @@ $@"({asyncKeyword} (arguments, functionContext, cancellationToken) =>
                 Name);
             options.AppendLine("                    [FunctionCollapseMetadata.AdditionalPropertiesKey] = new global::HPD.Agent.FunctionCollapseMetadata");
             options.AppendLine("                    {");
-            options.AppendLine($"                        OwnerHarnessIdentity = @\"{Escape(ownerIdentity)}\",");
-            options.AppendLine($"                        DeclarationMemberName = @\"{Escape(Name)}\",");
-            options.AppendLine($"                        TargetCapabilityId = CapabilityId.Create(@\"{Escape(targetId)}\"),");
-            options.AppendLine($"                        TargetName = @\"{Escape(FunctionName)}\",");
-            options.AppendLine($"                        ActivationCapabilityId = CapabilityId.Create(@\"{Escape(activationId)}\"),");
-            options.AppendLine($"                        ActivationName = @\"{Escape(activationName ?? string.Empty)}\",");
-            options.AppendLine($"                        Description = @\"{Escape(collapse.Description ?? string.Empty)}\",");
+            options.AppendLine($"                        OwnerHarnessIdentity = \"{Escape(ownerIdentity)}\",");
+            options.AppendLine($"                        DeclarationMemberName = \"{Escape(Name)}\",");
+            options.AppendLine($"                        TargetCapabilityId = CapabilityId.Create(\"{Escape(targetId)}\"),");
+            options.AppendLine($"                        TargetName = \"{Escape(FunctionName)}\",");
+            options.AppendLine($"                        ActivationCapabilityId = CapabilityId.Create(\"{Escape(activationId)}\"),");
+            options.AppendLine($"                        ActivationName = \"{Escape(activationName ?? string.Empty)}\",");
+            options.AppendLine($"                        Description = \"{Escape(collapse.Description ?? string.Empty)}\",");
             options.AppendLine($"                        FunctionResult = {Literal(collapse.FunctionResult)},");
             options.AppendLine($"                        SystemPrompt = {Literal(collapse.SystemPrompt)}");
             options.AppendLine("                    },");
@@ -515,7 +515,7 @@ $@"HPDAIFunctionFactory.Create(
     }
 
     private static string Escape(string value) =>
-        value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        value.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
 
     private static string GetDeclaredResultType(string returnType)
     {
