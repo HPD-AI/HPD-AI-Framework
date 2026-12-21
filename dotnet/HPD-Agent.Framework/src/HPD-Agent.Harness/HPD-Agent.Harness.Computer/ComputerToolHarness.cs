@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.ComponentModel;
 using HPD.Agent;
 using HPD.Agent.Middleware;
@@ -26,6 +27,12 @@ public sealed partial record ComputerHarnessConfig
     /// <summary>The character budget of a tree's outline; past it the outline is cut on a line boundary and says so.</summary>
     public partial int OutlineMaxChars { get; init; } = 24_000;
 
+    /// <summary>
+    /// The apps the agent may open on the desktop, by name (Act's open). Only these start; the model names one and
+    /// never supplies a command. Empty: open is refused (app_not_declared).
+    /// </summary>
+    public partial ImmutableArray<DesktopApp> Apps { get; init; } = [];
+
     /// <summary>The binding options these settings describe.</summary>
     public ComputerBindingOptions ToBindingOptions() => new(HelperPath, StartTimeout);
 
@@ -49,7 +56,6 @@ public partial class ComputerToolHarness
 {
     private readonly IConfig<ComputerHarnessConfig> _config;
 
-    static ComputerToolHarness() => HpdAgentJsonUtilities.RegisterTypeInfoResolver(ComputerToolHarnessJsonContext.Default);
 
     /// <summary>Creates the harness with its bound settings.</summary>
     public ComputerToolHarness(IConfig<ComputerHarnessConfig> config) =>
@@ -98,4 +104,16 @@ public partial class ComputerToolHarness
                 "The next call tries again; if it keeps failing, the sandbox's desktop is not ready."));
         }
     }
+}
+
+/// <summary>
+/// Registers the harness's JSON contracts when the assembly loads: tool results, and its settings records
+/// (<see cref="DesktopApp"/>), which a configuration can read before any harness type is touched.
+/// </summary>
+internal static class ComputerHarnessModule
+{
+#pragma warning disable CA2255 // a library registering its own source-generated JSON contracts on load is the intended use
+    [System.Runtime.CompilerServices.ModuleInitializer]
+#pragma warning restore CA2255
+    internal static void Register() => HpdAgentJsonUtilities.RegisterTypeInfoResolver(ComputerToolHarnessJsonContext.Default);
 }

@@ -1,4 +1,5 @@
 using HPD.Agent.ToolHarness.Computer.Remote;
+using HPD.Environment.Contracts;
 
 namespace HPD.Agent.ToolHarness.Computer;
 
@@ -21,4 +22,23 @@ public sealed class ComputerSession
 
     /// <summary>Held for the whole of one call that sends input: a batch of steps runs without another call's input in between.</summary>
     internal SemaphoreSlim Input { get; } = new(1, 1);
+
+    private readonly List<IProcessInvocationHandle> _opened = [];
+
+    /// <summary>Apps the agent opened (Act's open): they stop with the session.</summary>
+    internal void Opened(IProcessInvocationHandle process)
+    {
+        lock (_opened) _opened.Add(process);
+    }
+
+    internal async ValueTask StopOpenedAsync()
+    {
+        IProcessInvocationHandle[] all;
+        lock (_opened) { all = [.. _opened]; _opened.Clear(); }
+        foreach (var p in all)
+        {
+            try { await p.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception) { /* the unit already stopped it */ }
+        }
+    }
 }

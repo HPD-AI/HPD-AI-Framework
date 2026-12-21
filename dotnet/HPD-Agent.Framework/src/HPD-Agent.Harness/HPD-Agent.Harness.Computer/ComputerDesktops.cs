@@ -128,7 +128,7 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
             if (!_desktops.TryGetValue(session, out var current) || current != task) return;
             _desktops.Remove(session);
         }
-        try { await task.Result.Desktop.DisposeAsync().ConfigureAwait(false); }
+        try { await task.Result.StopOpenedAsync().ConfigureAwait(false); await task.Result.Desktop.DisposeAsync().ConfigureAwait(false); }
         catch (Exception) { /* the helper is already gone; disposing only releases this side's handles */ }
     }
 
@@ -159,6 +159,7 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
             try
             {
                 var started = await task.ConfigureAwait(false);
+                await started.StopOpenedAsync().ConfigureAwait(false);
                 await started.Desktop.DisposeAsync().ConfigureAwait(false);
             }
             catch (Exception)

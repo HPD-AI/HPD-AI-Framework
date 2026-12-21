@@ -270,3 +270,75 @@ public class WindowRouteCoverageTests
         built.Except(spec).Should().BeEmpty("a backend must not run a route the spec does not name");
     }
 }
+
+/// <summary>open: only a declared app starts, and a new window proves it.</summary>
+public class DesktopAppsTests
+{
+    private sealed class FakeProcess : HPD.Environment.Contracts.IProcessInvocationHandle
+    {
+        public HPD.Environment.Contracts.TargetHandle<HPD.Environment.Contracts.ProcessInvocation> Handle => throw new NotSupportedException();
+        public HPD.Environment.Contracts.ResourceRef<HPD.Environment.Contracts.ProcessInvocation>? Resource => null;
+        public HPD.Environment.Contracts.ProcessInvocationSpec Spec => throw new NotSupportedException();
+        public ValueTask WriteStdinAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default) => default;
+        public ValueTask CloseStdinAsync(CancellationToken cancellationToken = default) => default;
+        public ValueTask SignalAsync(HPD.Environment.Contracts.ProcessSignal signal, CancellationToken cancellationToken = default) => default;
+        public ValueTask StopAsync(HPD.Environment.Contracts.ProcessStopRequest request, CancellationToken cancellationToken = default) => default;
+        public ValueTask ResizeTerminalAsync(HPD.Environment.Contracts.TerminalSpec size, CancellationToken cancellationToken = default) => default;
+        public ValueTask<HPD.Environment.Contracts.ProcessInvocationResult> WaitAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public async IAsyncEnumerable<HPD.Environment.Contracts.ProcessOutputChunk> ReadOutputAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default) { await Task.CompletedTask; yield break; }
+        public ValueTask DisposeAsync() => default;
+    }
+
+    /// <summary>A desktop whose window list grows when an app starts.</summary>
+    private sealed class Windows : IAccessibilityBackend
+    {
+        public List<WindowInfo> Listed { get; } = [Window("w0", "Existing")];
+        public static WindowInfo Window(string id, string title) =>
+            new(new WindowId(id), 1, Evidence<string>.Known(title), Evidence<Rect>.Unknown(), Evidence.True, Evidence<string>.Known("app"));
+        public AccessibilityPlatform Platform => AccessibilityPlatform.Atspi;
+        public BackendCapabilities Capabilities { get; } = new(new HashSet<AccessibleAction>(), new HashSet<string>());
+        public ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default) => new(new WindowInventory([.. Listed], true, []));
+        public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<Evidence<ObservedNode>> MenuBarAsync(WindowId window, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask DisposeAsync() => default;
+    }
+
+    private static readonly DesktopApp[] Declared = [new("Editor", ["/usr/bin/gedit"])];
+    private static Deadline D => Deadline.After(TimeSpan.FromSeconds(10));
+
+    [Fact]
+    public async Task A_declared_app_opens_and_its_new_window_proves_it()
+    {
+        var desk = new Windows();
+        IReadOnlyList<string>? started = null;
+        var opened = await DesktopApps.OpenAsync((cmd, _) => { started = cmd; desk.Listed.Add(Windows.Window("w1", "Untitled")); return new(new FakeProcess()); },
+            desk, Declared, "editor", Effect.FocusSteal, D);
+        started.Should().Equal("/usr/bin/gedit");
+        (opened.Outcome.Delivery, opened.Outcome.Effect).Should().Be((Delivery.DeliveredVerified, ActionEffect.Confirmed));
+        opened.Window!.Id.Value.Should().Be("w1");
+        opened.Process.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task An_undeclared_app_is_refused_and_nothing_starts()
+    {
+        var started = false;
+        var opened = await DesktopApps.OpenAsync((_, _) => { started = true; return new(new FakeProcess()); }, new Windows(), Declared, "bash", Effect.FocusSteal, D);
+        opened.Outcome.Refusal.Should().Be(RefusalCode.AppNotDeclared);
+        opened.Outcome.Hint.Should().Contain("Editor");
+        started.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Open_takes_the_foreground_so_the_policy_must_allow_it()
+    {
+        (await DesktopApps.OpenAsync((_, _) => new(new FakeProcess()), new Windows(), Declared, "Editor", Effect.None, D)).Outcome.Refusal.Should().Be(RefusalCode.PolicyDenied);
+    }
+}

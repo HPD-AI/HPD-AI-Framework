@@ -357,9 +357,13 @@ refusals:
   clipboard_busy:         { meaning: "Another app holds the clipboard; try again shortly.", hpd: true }
   clipboard_shared:       { meaning: "The desktop's clipboard is the user's (a Windows desktop unit shares the user's window station); nothing read or written.", hpd: true }
   focus_unknown:          { meaning: "The platform cannot say what has focus right now; nothing tracked and nothing found.", hpd: true }
+  app_not_declared:       { meaning: "The app is not one the host declared for this desktop; nothing started. The declared apps are listed.", hpd: true }
 
 timing:
   activate_ms:     { default: 750, source: "HCU: 250 ms direct, 750 ms total before foreground_denied." }
   close_ms:        { default: 3000, note: "How long a closing window may take before close_pending or unverified." }
   state_change_ms: { default: 1000, note: "Minimize, maximize, restore and move/resize read-back budget (compositor animations)." }
+  open_ms:
+    default: 15000
+    note: "How long a declared app may take to show its first window before open is delivered_unverified."
   clipboard_ms:    { default: 1000, note: "OpenClipboard retries, selection transfers." }

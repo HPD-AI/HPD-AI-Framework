@@ -381,6 +381,9 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         var allowed = InputRouteCatalog.Allowed("headed") | Effect.ClipboardRead | Effect.ClipboardWrite;
         var wrote = await ClipboardOperations.WriteAsync(system, windows, text, allowed, Deadline.After(TimeSpan.FromSeconds(10)));
         var shared = windows is not null && !windows.Requirements.Contains(WindowRequirements.WindowStationPrivate) && system == WindowSystem.Windows;
+        // A Windows desktop unit has a window station of its own, so its clipboard is not the user's.
+        if (hiddenDesktop && system == WindowSystem.Windows)
+            Check(!shared, "the Windows desktop unit has a window station of its own (a private clipboard)", string.Join(", ", windows?.Requirements ?? new HashSet<string>()));
         var show = $"{wrote.Effect}/{wrote.Delivery} via {wrote.Route}{(wrote.Refusal is { } r ? " " + RefusalInfo.Token(r) : "")}: {string.Join("; ", wrote.Evidence.Select(e => e.Detail))} {wrote.Hint}";
         if (shared) { Check(wrote.Refusal == RefusalCode.ClipboardShared, "clipboard: refused where the window station is the user's (clipboard_shared)", show); return; }
         Check(wrote.Effect == ActionEffect.Confirmed, "clipboard: write text, read back", show);

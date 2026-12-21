@@ -70,7 +70,9 @@ if (hostDesktop is not null)
     Console.WriteLine($"  (host desktop unit: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}], fixture pid {unit.FixtureProcessId})");
     if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
     if (await ObserveCheck.RunAsync(desktop.Accessibility) is { } observeFailure) { Console.WriteLine($"LIVE SMOKE FAILED: {observeFailure}"); return 1; }
-    return await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, unit.FixtureProcessId, desktop.Input, desktop.Capture, windows: desktop.Windows).RunAsync(record);
+    var code = await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, unit.FixtureProcessId, desktop.Input, desktop.Capture, windows: desktop.Windows).RunAsync(record);
+    var open = await OpenCheck.RunAsync(unit.Session, desktop.Accessibility, [python, Path.GetFullPath(fixture)]);
+    return code != 0 ? code : open;
 }
 
 // An EWMH window manager on the smoke's own display, for the window layer's managed routes.

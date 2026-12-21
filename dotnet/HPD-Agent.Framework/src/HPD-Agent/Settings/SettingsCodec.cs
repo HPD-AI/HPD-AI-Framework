@@ -80,17 +80,22 @@ public static class SettingsCodecs
 
     /// <summary>
     /// A record read and written by System.Text.Json through the agent configuration context (<c>[SettingsJson]</c> records: polymorphic
-    /// triggers, strategies and client settings the strict member reader cannot walk). A run that sets the member replaces it as a unit.
-    /// Unknown members and a wrong shape are refused with the member's path.
+    /// triggers, strategies and client settings the strict member reader cannot walk), or, for a record of another assembly, through the
+    /// source-generated context that assembly registered (<see cref="Serialization.HpdAgentJsonUtilities.RegisterTypeInfoResolver"/>).
+    /// A run that sets the member replaces it as a unit. Unknown members and a wrong shape are refused with the member's path.
     /// </summary>
     public static SettingsCodec<V> Json<V>() where V : class => new(
         (e, path) =>
         {
-            try { return JsonSerializer.Deserialize(e, (System.Text.Json.Serialization.Metadata.JsonTypeInfo<V>)HPDJsonContext.Default.GetTypeInfo(typeof(V))!) ?? throw Invalid(path); }
+            try { return JsonSerializer.Deserialize(e, TypeInfo<V>()) ?? throw Invalid(path); }
             catch (JsonException exception) { throw Settings.Error("override_invalid_value", path, $"{path}: {exception.Message}"); }
         },
-        (w, v) => JsonSerializer.Serialize(w, v, (System.Text.Json.Serialization.Metadata.JsonTypeInfo<V>)HPDJsonContext.Default.GetTypeInfo(typeof(V))!),
+        (w, v) => JsonSerializer.Serialize(w, v, TypeInfo<V>()),
         () => new JsonObject { ["type"] = "object" }, typeof(V));
+
+    private static System.Text.Json.Serialization.Metadata.JsonTypeInfo<V> TypeInfo<V>() =>
+        (System.Text.Json.Serialization.Metadata.JsonTypeInfo<V>)(HPDJsonContext.Default.GetTypeInfo(typeof(V))
+            ?? Serialization.HpdAgentJsonUtilities.DefaultOptions.GetTypeInfo(typeof(V)));
 
     /// <summary>A string-to-string map written as a JSON object; any other value shape is refused with the entry's path.</summary>
     public static SettingsCodec<ImmutableDictionary<string, string>?> StringMap { get; } = new(

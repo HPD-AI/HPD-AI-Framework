@@ -253,3 +253,25 @@ public sealed class SandboxBindingTests
         public IAsyncEnumerable<ProcessOutputChunk> ReadOutputAsync(TargetHandle<ProcessInvocation> process, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }
+
+/// <summary>The apps a host lets the agent open come from its configuration, as data the model never supplies.</summary>
+public class DesktopAppSettingsTests
+{
+    [Fact]
+    public void Declared_apps_read_from_configuration_json()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""{ "apps": [ { "name": "Editor", "command": ["/usr/bin/gedit", "--new-window"] } ] }""");
+        var config = HPD.Agent.Settings.FromJson<ComputerHarnessConfig>(doc.RootElement);
+        config.Apps.Should().ContainSingle();
+        config.Apps[0].Name.Should().Be("Editor");
+        config.Apps[0].Command.Should().Equal("/usr/bin/gedit", "--new-window");
+    }
+
+    [Fact]
+    public void An_unknown_member_of_an_app_is_refused()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""{ "apps": [ { "name": "x", "command": ["/bin/true"], "shell": "rm -rf /" } ] }""");
+        var read = () => HPD.Agent.Settings.FromJson<ComputerHarnessConfig>(doc.RootElement);
+        read.Should().Throw<Exception>();
+    }
+}

@@ -167,4 +167,5 @@ public sealed record TextView(string Text, int Start, int Total, int? Next);
 [JsonSerializable(typeof(ObserveResult))]
 [JsonSerializable(typeof(ComputerError))]
 [JsonSerializable(typeof(TreeChanges))]
+[JsonSerializable(typeof(DesktopApp))]
 internal sealed partial class ComputerToolHarnessJsonContext : JsonSerializerContext;
