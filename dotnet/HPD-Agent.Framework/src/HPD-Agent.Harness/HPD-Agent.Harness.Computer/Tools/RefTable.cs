@@ -173,4 +173,6 @@ internal sealed class ObserveState
 }
 
 /// <summary>The elements a tree read saw, by identity, and whether that read saw everything it was asked for.</summary>
-internal sealed record TreeBaseline(IReadOnlyDictionary<string, Seen> Elements, bool Whole);
+/// <param name="Stopped">The walk stopped before the end (node budget, deadline): nothing missing from it is known gone.</param>
+/// <param name="Cuts">Keys of the elements whose children the walk did not read: what is under them is unknown.</param>
+internal sealed record TreeBaseline(IReadOnlyDictionary<string, Seen> Elements, bool Stopped, IReadOnlySet<string> Cuts);

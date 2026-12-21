@@ -317,8 +317,8 @@ public sealed record TypingView(string Outcome, int? Arrived, int? Of);
 
 public sealed record ActWindows(IReadOnlyList<string> Opened, IReadOnlyList<string> Closed, string? Focused, bool ClosedKnown);
 
-/// <summary>What changed in one window since its tree was last read: the outline marks <c>+</c> added, <c>~</c> changed, <c>-</c> removed.</summary>
-public sealed record WindowChanges(string Window, string Outline, IReadOnlyList<string> Added, IReadOnlyList<string> Changed, IReadOnlyList<string> Removed, bool RemovedKnown, bool Truncated);
+/// <summary>What changed in one window since its tree was last read: the outline (<c>+</c> added, <c>~</c> changed, <c>-</c> removed) and the sets.</summary>
+public sealed record WindowChanges(string Window, string Outline, TreeChanges Changes, bool Truncated);
 
 /// <summary>A read to run next: the function and its request.</summary>
 public sealed record ActNext(string Call, ObserveRequest Request);

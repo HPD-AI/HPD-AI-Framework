@@ -618,7 +618,7 @@ internal static class ActRunner
                 if (host.Observed.LastTree(reference) is not { } last) continue;
                 var read = await ComputerObserver.RunAsync(host.A11y, host.Observed, last with { Changes = true }, host.Settings.Observe, ct).ConfigureAwait(false);
                 if (read.Tree is not { Changes: { Baseline: "used" } diff } tree) continue;
-                changes.Add(new WindowChanges(reference, tree.Outline, diff.Added, diff.Changed, diff.Removed, diff.RemovedKnown, tree.Truncated));
+                changes.Add(new WindowChanges(reference, tree.Outline, diff, tree.Truncated));
                 var added = diff.Added.ToHashSet(StringComparer.Ordinal);
                 surfaces.AddRange(tree.Elements.Where(e => added.Contains(e.Ref) && RoleInfo.TryParse(e.Role, out var role) && RoleInfo.Kind(role) == RoleKind.Surface));
             }

@@ -374,8 +374,8 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             var value = await desk.ObserveAsync(new ObserveRead(typed?.Target ?? "", ["value"]));
             Check(value.Properties?.FirstOrDefault()?.Value == "act text", "act: the field holds only the typed text", value.Properties?.FirstOrDefault()?.Value);
         }
-        Check(batch.Changes is { Count: > 0 } && batch.Changes[0].Changed.Count > 0, "act: changes against the tree last read",
-            batch.Changes is { Count: > 0 } c ? $"{c[0].Changed.Count} changed, {c[0].Added.Count} added" : "none");
+        Check(batch.Changes is { Count: > 0 } && batch.Changes[0].Changes.Changed.Count > 0, "act: changes against the tree last read",
+            batch.Changes is { Count: > 0 } c ? $"{c[0].Changes.Changed.Count} changed, {c[0].Changes.Added.Count} added" : "none");
 
         var replay = await desk.ActAsync(new ActRequest { Window = w, Steps = steps }, "smoke-1");
         Check(replay.Replayed == true, "act: the same call again is replayed, not re-run");

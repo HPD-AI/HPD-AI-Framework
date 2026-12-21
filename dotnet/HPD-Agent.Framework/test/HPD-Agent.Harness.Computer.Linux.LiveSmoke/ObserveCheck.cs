@@ -45,7 +45,7 @@ internal static class ObserveCheck
 
         var changes = await ComputerObserver.RunAsync(a11y, refs, new ObserveTree(window.Ref, Changes: true), options, default);
         if (changes.Tree?.Changes is not { Baseline: "used" } c) return $"observe tree changes: no baseline used ({changes.Error?.Message ?? changes.Tree?.Changes?.Baseline})";
-        Console.WriteLine($"  ok   observe tree changes: {c.Added.Count} added, {c.Changed.Count} changed, {c.Removed.Count} removed (removals known: {c.RemovedKnown}), {changes.Tree.Outline.Length} chars");
+        Console.WriteLine($"  ok   observe tree changes: {c.Added.Count} added, {c.Changed.Count} changed, {c.Removed.Count} removed (removals: {c.Removals}), {changes.Tree.Outline.Length} chars");
         return null;
     }
 }

@@ -119,6 +119,21 @@ public sealed class TreeCensusTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Captures))]
+    public async Task Reading_again_with_nothing_done_or_with_folding_flipped_changes_nothing(string file)
+    {
+        var (state, desk, w) = await OpenAsync(file);
+        await ComputerObserver.RunAsync(desk, state, new ObserveTree(w), Default, default);
+        var again = (await ComputerObserver.RunAsync(desk, state, new ObserveTree(w, Changes: true), Default, default)).Tree!.Changes!;
+        var flipped = (await ComputerObserver.RunAsync(desk, state, new ObserveTree(w, Changes: true, Fold: false), Default, default)).Tree!.Changes!;
+        foreach (var c in new[] { again, flipped })
+        {
+            c.Baseline.Should().Be("used");
+            (c.Added.Count + c.Changed.Count + c.Removed.Count).Should().Be(0, "a spurious change would send a model chasing nothing");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Captures))]
     public async Task The_default_read_fits_its_budget_and_rows_match_lines(string file)
     {
         var (state, desk, w) = await OpenAsync(file);

@@ -189,11 +189,17 @@ public sealed record TreeView
 public sealed record OmissionView(string Kind, string At, int Count, string Detail, ObserveRequest Next);
 
 /// <summary>
-/// What changed since the last read of the same view. <see cref="Baseline"/> is <c>none</c> when there was no earlier
-/// read to compare with (the whole tree is then returned). Removed elements are listed only when both reads were
-/// complete and not cut; otherwise <see cref="RemovedKnown"/> is false and a missing element proves nothing.
+/// What changed since the last read of the same view, on real elements: refs of what was added, changed and removed.
+/// <see cref="Baseline"/> is <c>none</c> when there was no earlier read (the whole tree is returned). <see cref="Form"/> is
+/// <c>changes</c>, or <c>full</c> when so much changed that the whole outline came back. A removal is claimed only where
+/// neither read was cut above it: <see cref="Removals"/> is <c>all</c>, <c>partial</c> (what is under
+/// <see cref="UnknownUnder"/> is unknown) or <c>none</c> (a walk stopped early: a missing element proves nothing).
 /// </summary>
-public sealed record TreeChanges(string Baseline, IReadOnlyList<string> Added, IReadOnlyList<string> Changed, IReadOnlyList<string> Removed, bool RemovedKnown);
+public sealed record TreeChanges(string Baseline, string Form, IReadOnlyList<string> Added, IReadOnlyList<string> Changed, IReadOnlyList<string> Removed,
+    string Removals, IReadOnlyList<string> UnknownUnder)
+{
+    internal static TreeChanges NoBaseline { get; } = new("none", "full", [], [], [], "none", []);
+}
 
 /// <summary>A property read: <c>known</c> with its value, <c>absent</c> (the element has none) or <c>unknown</c> (the read failed).</summary>
 public sealed record PropertyView(string Name, string Kind, string? Value, string? Reason);

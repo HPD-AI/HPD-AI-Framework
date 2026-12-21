@@ -214,12 +214,12 @@ public sealed class ComputerObserveTests
         a11y.Nodes[1] = Desk.Node(1, 0, 1, Role.Button, "Save", present: [State.Focused]) with { Bounds = Evidence<Rect>.Known(new Rect(500, 500, 10, 10)) };
 
         var second = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Changes: true), Options, default)).Tree!;
-        second.Changes.Should().BeEquivalentTo(new TreeChanges("used", ["e6"], ["e3"], ["e4"], true));
+        second.Changes.Should().BeEquivalentTo(new TreeChanges("used", "changes", ["e6"], ["e3"], ["e4"], "all", []));
         second.Outline.Should().Be(
-            "~ e3 textbox \"Title\" = \"Q4 report\"\n" +
             "+ e6 dialog \"Saved\"\n" +
-            "- e4 textbox \"Password\" [secure]\n", "in document order, removals last; a moved button is not a change");
-        second.Elements.Select(e => e.Ref).Should().Equal("e3", "e6");
+            "~ e3 textbox \"Title\" = \"Q4 report\"\n" +
+            "- e4 textbox \"Password\" [secure]\n", "a surface that opened first, then what changed, removals last; a moved button is not a change");
+        second.Elements.Select(e => e.Ref).Should().Equal("e6", "e3");
 
         (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Changes: true), Options, default))
             .Tree!.Outline.Should().BeEmpty("nothing changed since the last read");
@@ -235,7 +235,44 @@ public sealed class ComputerObserveTests
         a11y.Complete = false;
         var tree = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Changes: true), Options, default)).Tree!;
         tree.Changes!.Removed.Should().BeEmpty();
-        tree.Changes.RemovedKnown.Should().BeFalse("an element missing from a cut-short walk is unknown, not gone");
+        tree.Changes.Removals.Should().Be("none", "an element missing from a cut-short walk is unknown, not gone");
+    }
+
+    [Fact]
+    public async Task Removals_are_claimed_region_by_region()
+    {
+        var (a11y, state) = (new Desk(), new ObserveState());
+        a11y.Nodes.Add(Desk.Node(5, 0, 1, Role.Group, "Panel"));
+        a11y.Nodes.Add(Desk.Node(6, 5, 2, Role.Button, "Inner"));
+        await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
+        var before = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1"), Options, default)).Tree!;
+        var panel = before.Elements.Single(e => e.Name == "Panel").Ref;
+        var unnamed = before.Elements.Single(e => e.Role == "button" && e.Name is null).Ref;
+
+        // The panel's children were not read this time; the unnamed button elsewhere is gone.
+        a11y.Nodes.RemoveAt(6);
+        a11y.Nodes[5] = a11y.Nodes[5] with { Unwalked = "children unreadable (timeout)" };
+        a11y.Nodes.RemoveAt(4);
+        a11y.Complete = false;
+        var tree = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Changes: true), Options, default)).Tree!;
+        tree.Changes!.Removed.Should().Equal([unnamed], "it was outside any cut: it is gone");
+        tree.Changes.Removals.Should().Be("partial");
+        tree.Changes.UnknownUnder.Should().Equal([panel], "what was under the panel is unknown: Inner is not claimed removed");
+    }
+
+    [Fact]
+    public async Task A_presentation_change_is_never_a_change()
+    {
+        async Task<TreeChanges> Read(bool fold)
+        {
+            var (a11y, state) = (new Desk(), new ObserveState());
+            a11y.Nodes.Add(Desk.Node(5, 0, 1, Role.Group, null) with { Name = Evidence<string>.Known("") });
+            await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
+            await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1"), Options, default);
+            a11y.Nodes[2] = Desk.Node(2, 0, 1, Role.TextBox, "Title", value: Evidence<string>.Known("Q4 report"));
+            return (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Changes: true, Fold: fold), Options, default)).Tree!.Changes!;
+        }
+        (await Read(fold: false)).Should().BeEquivalentTo(await Read(fold: true), "changes compare the view, never the presentation");
     }
 
     [Fact]

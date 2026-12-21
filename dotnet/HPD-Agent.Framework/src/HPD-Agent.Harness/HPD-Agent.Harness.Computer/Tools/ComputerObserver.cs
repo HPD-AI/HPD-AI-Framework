@@ -112,16 +112,25 @@ internal static class ComputerObserver
         // ---- the baseline for changes: the view's real elements, each with its semantic parent
         var current = new List<Seen>();
         for (var i = 0; i < nodes.Count; i++)
-            if (inView[i] && !shape.Foldable[i])
-                current.Add(Seen.Of(nodes[i], i == root ? null : shape.SemanticParent(i) is { } sp ? nodes[sp].Identity : null));
+        {
+            if (!inView[i] || shape.Foldable[i]) continue;
+            var ancestors = new List<string>();
+            for (var a = shape.SemanticParent(i); a is { } k; a = shape.SemanticParent(k)) ancestors.Add(nodes[k].Identity.Key);
+            var underCut = false;
+            for (var a = nodes[i].Parent; a is { } k && !underCut; a = nodes[k].Parent) underCut = nodes[k].Unwalked is not null;
+            current.Add(Seen.Of(nodes[i], i == root ? null : shape.SemanticParent(i) is { } sp ? nodes[sp].Identity : null, ancestors, underCut));
+        }
+        // A walk that stopped early, or was cut somewhere it does not say: nothing missing from it is known gone.
+        var stopped = !tree.Complete && (tree.IncompleteReason is "max_nodes" or "deadline" || !nodes.Any(n => n.Unwalked is not null));
+        var cuts = nodes.Where(n => n.Unwalked is not null).Select(n => n.Identity.Key).ToHashSet(StringComparer.Ordinal);
         var viewKey = string.Join('\u0001', request.Window, request.Root ?? "", request.Query ?? "", request.Interactive ? "i" : "",
             request.MaxDepth?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", request.From?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "");
         var baseline = request.Changes ? state.Baseline(viewKey) : null;
-        state.Remember(viewKey, new TreeBaseline(current.ToDictionary(e => e.Key, StringComparer.Ordinal), tree.Complete));
+        state.Remember(viewKey, new TreeBaseline(current.ToDictionary(e => e.Key, StringComparer.Ordinal), stopped, cuts));
 
         var result = baseline is null
             ? Present(shape, root, inView, depthCut, request, tree, state, options)
-            : ChangesView(baseline, current, request, tree, state, options);
+            : ChangesView(baseline, current, stopped, cuts, request, tree, state, options, () => Present(shape, root, inView, depthCut, request, tree, state, options));
         state.Gave(result.Elements.Select(e => e.Ref));
         return new ObserveResult { Ok = true, Tree = result };
     }
@@ -238,46 +247,83 @@ internal static class ComputerObserver
             Elements = delivered,
             Omissions = omissions,
             // Asked for changes with nothing to compare with: the whole view, and it says so.
-            Changes = request.Changes ? new TreeChanges("none", [], [], [], false) : null,
+            Changes = request.Changes ? TreeChanges.NoBaseline : null,
         };
     }
 
-    /// <summary>What changed in the view since its baseline: added, changed and removed real elements.</summary>
-    private static TreeView ChangesView(TreeBaseline baseline, List<Seen> current, ObserveTree request, ObservedTree tree, ObserveState state, ObserveOptions options)
+    /// <summary>
+    /// What changed in the view since its baseline (TreeDistillation.Proposal.md 5.5), on real elements and their semantic
+    /// parents, so a wrapper appearing or a fold is never a change. Lines come by kind: surfaces that opened, focus that
+    /// moved, states and values that changed, what was added (each new subtree as an overview two levels deep, with
+    /// counts), what was removed. A removal is claimed only where neither walk was cut above it; elsewhere it is unknown.
+    /// When the changes would be most of the outline, the whole outline comes back instead, with the sets.
+    /// </summary>
+    private static TreeView ChangesView(TreeBaseline baseline, List<Seen> current, bool stopped, IReadOnlySet<string> cuts, ObserveTree request,
+        ObservedTree tree, ObserveState state, ObserveOptions options, Func<TreeView> full)
     {
         var refs = state.Refs;
-        var now = current.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
-        var lines = new List<(char Mark, Seen Element)>();
-        foreach (var e in current)
+        var now = current.ToDictionary(e => e.Key, StringComparer.Ordinal);
+        var added = current.Where(e => !baseline.Elements.ContainsKey(e.Key)).ToList();
+        var changed = current.Where(e => baseline.Elements.TryGetValue(e.Key, out var before) && !before.SameAs(e)).ToList();
+        var gone = baseline.Elements.Values.Where(b => !now.ContainsKey(b.Key)).ToList();
+
+        // Removals by region: not when either walk stopped early, nor under a container either walk did not read.
+        var claimed = new List<Seen>();
+        var unknownUnder = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var g in gone)
         {
-            if (!baseline.Elements.TryGetValue(e.Key, out var before)) lines.Add(('+', e));
-            else if (!before.SameAs(e)) lines.Add(('~', e));
+            var cutAbove = stopped || baseline.Stopped || g.UnderCut || g.Ancestors.FirstOrDefault(a => cuts.Contains(a) || baseline.Cuts.Contains(a)) is not null;
+            if (!cutAbove) { claimed.Add(g); continue; }
+            if (g.Ancestors.FirstOrDefault(a => cuts.Contains(a) && now.ContainsKey(a)) is { } container) unknownUnder.Add(container);
         }
-        var removedKnown = tree.Complete && baseline.Whole;
-        if (removedKnown)
-            foreach (var gone in baseline.Elements.Values.Where(b => !now.Contains(b.Key))) lines.Add(('-', gone));
+        var removals = gone.Count == claimed.Count ? "all" : claimed.Count > 0 ? "partial" : "none";
+
+        // Lines by kind. An added element under another added element is part of that one's overview.
+        var addedKeys = added.Select(a => a.Key).ToHashSet(StringComparer.Ordinal);
+        var addedRoots = added.Where(a => a.Ancestors.Count == 0 || !addedKeys.Contains(a.Ancestors[0])).ToList();
+        var lines = new List<(string Text, Seen? Element, char Mark)>();
+        void Add(char mark, Seen e, int indent, string suffix = "") =>
+            lines.Add((new string(' ', 2 * indent) + mark + " " + Line(e.ViewAs(refs.Preview(e.Identity))) + suffix, e, mark));
+        foreach (var e in addedRoots.Where(e => e.Surface)) Overview(e);
+        foreach (var e in changed.Where(e => e.Focused != baseline.Elements[e.Key].Focused)) Add('~', e, 0);
+        foreach (var e in changed.Where(e => e.Focused == baseline.Elements[e.Key].Focused)) Add('~', e, 0);
+        foreach (var e in addedRoots.Where(e => !e.Surface)) Overview(e);
+        foreach (var e in claimed) Add('-', e, 0);
+        void Overview(Seen root)
+        {
+            // The new subtree: its root, and what was added under it two levels deep; deeper parts are counted.
+            var under = added.Where(a => a.Ancestors.Contains(root.Key)).ToList();
+            static int Level(Seen a, string key) { for (var k = 0; k < a.Ancestors.Count; k++) if (a.Ancestors[k] == key) return k; return -1; }
+            var deep = under.Count(a => Level(a, root.Key) >= 2);
+            Add('+', root, 0, deep > 0 ? $" (+{deep} inside)" : "");
+            foreach (var a in under.Where(a => Level(a, root.Key) is 0 or 1)) Add('+', a, Level(a, root.Key) + 1);
+        }
+
         var sb = new StringBuilder();
         var delivered = new List<ElementView>();
-        List<string> added = [], changed = [], removed = [];
+        var shownRemoved = new List<string>();
         var cut = false;
-        foreach (var (mark, e) in lines)
+        foreach (var (text, e, mark) in lines)
         {
-            var line = mark + " " + Line(e.ViewAs(refs.Preview(e.Identity))) + "\n";
-            if (sb.Length + line.Length > options.OutlineMaxChars && sb.Length > 0)
+            if (sb.Length + text.Length + 1 > options.OutlineMaxChars && sb.Length > 0)
             {
-                sb.Append($"… {lines.Count - delivered.Count - removed.Count} more changes not shown (over the character budget) [{Call(request with { Changes = false }, refs)}]\n");
+                var rest = lines.Count - delivered.Count - shownRemoved.Count;
+                sb.Append($"… {rest} more changes not shown (over the character budget) [{Call(request with { Changes = false }, refs)}]\n");
                 cut = true;
                 break;
             }
-            var view = e.View(refs);
-            sb.Append(line);
-            switch (mark)
-            {
-                case '+': added.Add(view.Ref); delivered.Add(view); break;
-                case '~': changed.Add(view.Ref); delivered.Add(view); break;
-                default: removed.Add(view.Ref); break;
-            }
+            var view = e!.View(refs);
+            sb.Append(text).Append('\n');
+            if (mark == '-') shownRemoved.Add(view.Ref);
+            else delivered.Add(view);
         }
+        var sets = new TreeChanges("used", "changes", added.Select(a => refs.Element(a.Identity)).ToList(), changed.Select(c => refs.Element(c.Identity)).ToList(),
+            claimed.Select(c => refs.Element(c.Identity)).ToList(), removals, unknownUnder.Select(k => refs.Element(now[k].Identity)).ToList());
+
+        // Most of the window changed: the whole outline reads better than a list of changes.
+        var whole = full();
+        if (sb.Length > whole.Outline.Length * 6 / 10)
+            return whole with { Changes = sets with { Form = "full" } };
         return new TreeView
         {
             Window = request.Window,
@@ -293,7 +339,7 @@ internal static class ComputerObserver
             Outline = sb.ToString(),
             Elements = delivered,
             Omissions = [],
-            Changes = new TreeChanges("used", added, changed, removed, removedKnown && !cut),
+            Changes = sets,
         };
     }
 
@@ -302,7 +348,7 @@ internal static class ComputerObserver
         Window = request.Window, Root = null, Complete = tree.Complete, IncompleteReason = tree.IncompleteReason,
         Walked = 0, Viewed = 0, Shown = 0, Folded = 0, Omitted = 0, Truncated = false,
         Outline = $"{request.Window}  walked 0 ({(tree.Complete ? "complete" : "incomplete: " + tree.IncompleteReason)})\n", Elements = [], Omissions = [],
-        Changes = request.Changes ? new TreeChanges("none", [], [], [], false) : null,
+        Changes = request.Changes ? TreeChanges.NoBaseline : null,
     };
 
     /// <summary>A read as the outline names it: <c>tree root=e20 from=3</c>.</summary>
@@ -561,6 +607,8 @@ internal sealed record Seen(
     string Key,
     ElementIdentity Identity,
     ElementIdentity? ParentIdentity,
+    IReadOnlyList<string> Ancestors,
+    bool UnderCut,
     string Role,
     string? Name,
     string? Value,
@@ -570,11 +618,18 @@ internal sealed record Seen(
     RectView? Bounds,
     int Depth)
 {
-    public static Seen Of(ObservedNode n, ElementIdentity? parent)
+    /// <param name="parent">The semantic parent (the nearest ancestor that is not a wrapper): what a change of place compares.</param>
+    /// <param name="ancestors">The keys of the semantic ancestors, nearest first: where a removal is claimed by region.</param>
+    /// <param name="underCut">An ancestor's children were not all read in this walk.</param>
+    public static Seen Of(ObservedNode n, ElementIdentity? parent, IReadOnlyList<string> ancestors, bool underCut)
     {
         var v = ComputerObserver.ElementOf(n, "", null);
-        return new Seen(KeyOf(n.Identity), n.Identity, parent, v.Role, v.Name, v.Value, v.Description, v.States, v.Unknown, v.Bounds, n.Depth);
+        return new Seen(KeyOf(n.Identity), n.Identity, parent, ancestors, underCut, v.Role, v.Name, v.Value, v.Description, v.States, v.Unknown, v.Bounds, n.Depth);
     }
+
+    public bool Focused => States.Contains("focused");
+
+    public bool Surface => RoleInfo.TryParse(Role, out var r) && RoleInfo.Kind(r) == RoleKind.Surface;
 
     /// <summary>The element as it would be shown under <paramref name="reference"/>, issuing nothing (to measure a line).</summary>
     public ElementView ViewAs(string reference) => new(reference, Role, Name, Value, Description, States, Bounds, null, Depth, Unknown);
