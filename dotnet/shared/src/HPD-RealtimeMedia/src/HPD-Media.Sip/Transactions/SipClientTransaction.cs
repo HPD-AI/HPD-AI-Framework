@@ -717,7 +717,7 @@ internal sealed class SipClientTransaction : ISipClientTransaction
                 if (attempt.State == SipClientTransactionState.Calling && attempt.Bytes is { } invite)
                 {
                     attempt.Retransmissions++;
-                    attempt.RetransmitSlot.Arm(KindA, timers.NextTimerA(slot.Duration));
+                    attempt.RetransmitSlot.ArmNext(KindA, timers.NextTimerA(slot.Duration));
                     after = Retransmit(attempt, invite);
                 }
 
@@ -727,7 +727,7 @@ internal sealed class SipClientTransaction : ISipClientTransaction
                 if (attempt.State is SipClientTransactionState.Trying or SipClientTransactionState.Proceeding && attempt.Bytes is { } request)
                 {
                     attempt.Retransmissions++;
-                    attempt.RetransmitSlot.Arm(KindE, attempt.State == SipClientTransactionState.Proceeding ? timers.T2 : timers.NextCapped(slot.Duration));
+                    attempt.RetransmitSlot.ArmNext(KindE, attempt.State == SipClientTransactionState.Proceeding ? timers.T2 : timers.NextCapped(slot.Duration));
                     after = Retransmit(attempt, request);
                 }
 

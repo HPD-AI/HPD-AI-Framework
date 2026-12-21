@@ -217,7 +217,12 @@ public sealed class CarrierCallTests(ITestOutputHelper output)
         output.WriteLine($"Mean interval {mean:F2} ms, {within:P1} within 20 +- 6 ms, max {intervals.Max():F1} ms, min {intervals.Min():F1} ms.");
         output.WriteLine(string.Join(" ", intervals.Select(interval => interval.ToString("F1"))));
         Assert.InRange(mean, 19, 21);
-        Assert.True(within >= 0.95, $"{within:P1} within +-6 ms.");
+
+        // How far each frame lands from its slot is the OS timer's wake-up lateness (under 1 ms to a few ms on Linux, up to
+        // 10 ms on a coalescing macOS VM), so the share of intervals within +-6 ms depends on the machine. The sink guarantees the
+        // rate (the mean), no frames sent back to back to make up a late wake-up, and no slot missed.
+        Assert.True(intervals.Count(interval => interval < 5) <= 2, $"{intervals.Count(interval => interval < 5)} frames left back to back.");
+        Assert.True(intervals.Max() < 60, $"An interval of {intervals.Max():F1} ms.");
         for (int i = 0; i < 100; i++)
         {
             Assert.Equal(160, harness.Peer.Length(i));

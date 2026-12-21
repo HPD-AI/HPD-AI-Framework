@@ -1640,6 +1640,25 @@ internal sealed class SipTimerSlot
         timer.Change(due, Timeout.InfiniteTimeSpan);
     }
 
+    /// <summary>
+    /// Arms the next retransmission of a doubling or capped series from inside the callback of the one that just fired (under the
+    /// owner's lock). The interval counts from when the fired timer was due, not from when the clock ran it: a clock that wakes timers
+    /// late (coalescing, a busy pool) would otherwise add its lateness to every interval, and the series would drift past RFC 3261
+    /// figures 5 and 6 (Timer A's seventh send at 63 T1 against Timer B at 64 T1). A wake more than one interval late fires the next
+    /// retransmission at once, once, and the series counts on from there: it never fires several back to back.
+    /// </summary>
+    public void ArmNext(int timerKind, TimeSpan due)
+    {
+        long interval = ToTimestamp(due);
+        long previousDeadline = armedAt + ToTimestamp(duration);
+        long now = time.GetTimestamp();
+        kind = timerKind;
+        armedAt = Math.Max(previousDeadline, now - interval);
+        duration = due;
+        timer ??= time.CreateTimer(static state => ((SipTimerSlot)state!).OnTimer(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        timer.Change(TimeSpan.FromTicks(Math.Max(0, due.Ticks - time.GetElapsedTime(armedAt, now).Ticks)), Timeout.InfiniteTimeSpan);
+    }
+
     /// <summary>Stops the slot (under the owner's lock).</summary>
     public void Stop()
     {
@@ -1657,6 +1676,8 @@ internal sealed class SipTimerSlot
         timer?.Dispose();
         timer = null;
     }
+
+    private long ToTimestamp(TimeSpan span) => (long)(span.Ticks * ((double)time.TimestampFrequency / TimeSpan.TicksPerSecond));
 
     private void OnTimer()
     {
