@@ -43,7 +43,16 @@ try
     else if (OperatingSystem.IsWindowsVersionAtLeast(10))
     {
         a11y = await UiaBackend.ConnectAsync(deadline);
+#if WINDOWS
+        // Windows.Graphics.Capture first (published for win-*): a window's own pixels, covered or GPU-drawn. It
+        // answers for itself whether it works here; GDI is next when it does not.
+        IWindowsCaptureRung[] rungs = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041)
+            ? [new HPD.Agent.ToolHarness.Computer.Windows.GraphicsCapture.GraphicsCaptureRung()]
+            : [];
+        capture = new Win32CaptureBackend(rungs: rungs);
+#else
         capture = new Win32CaptureBackend();
+#endif
         keys = new Win32InputBackend(capture.Ledger);
     }
     else if (OperatingSystem.IsMacOS())

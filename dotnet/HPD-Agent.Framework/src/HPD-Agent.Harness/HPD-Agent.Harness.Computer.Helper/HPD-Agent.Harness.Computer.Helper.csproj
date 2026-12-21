@@ -13,6 +13,13 @@
     <OutputType>Exe</OutputType>
     <TargetFrameworks></TargetFrameworks>
     <TargetFramework>net11.0</TargetFramework>
+    <!--
+      Published for Windows (-r win-*), the helper targets the Windows framework, so it can carry Windows.Graphics.Capture
+      (a WinRT API): a window's own pixels, covered or GPU-drawn, where GDI gives black or stale frames.
+    -->
+    <HelperForWindows Condition="$(RuntimeIdentifier.StartsWith('win'))">true</HelperForWindows>
+    <TargetFramework Condition="'$(HelperForWindows)' == 'true'">net11.0-windows10.0.19041.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>hpd-computer-helper</AssemblyName>
     <RootNamespace>HPD.Agent.ToolHarness.Computer.Helper</RootNamespace>
     <IsPackable>false</IsPackable>
@@ -26,10 +33,15 @@
 
   <ItemGroup>
     <Compile Include="$(Harness)/Abstractions/**/*.cs;$(Harness)/Vocabulary/**/*.cs;$(Harness)/Remote/**/*.cs;$(Harness)/Linux/**/*.cs;$(Harness)/Windows/**/*.cs;$(Harness)/MacOS/**/*.cs"
-             Exclude="$(Harness)/obj/**;$(Harness)/bin/**" LinkBase="Harness" />
+             Exclude="$(Harness)/obj/**;$(Harness)/bin/**;$(Harness)/Windows/GraphicsCapture/**" LinkBase="Harness" />
     <AdditionalFiles Include="$(Harness)/NativeMethods.txt" />
     <AdditionalFiles Include="$(Harness)/Linux/Atspi/Xml/*.xml" GenerateDBusTypes="true" DBusGeneratorMode="Proxy"
                      Namespace="HPD.Agent.ToolHarness.Computer.Linux.Atspi.Bindings" Visibility="internal" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(HelperForWindows)' == 'true'">
+    <Compile Include="$(Harness)/Windows/GraphicsCapture/*.cs" LinkBase="Harness/Windows/GraphicsCapture" />
+    <AdditionalFiles Include="$(Harness)/Windows/GraphicsCapture/GraphicsCapture.NativeMethods.txt" />
   </ItemGroup>
 
   <ItemGroup>

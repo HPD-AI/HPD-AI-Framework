@@ -43,6 +43,19 @@ internal static partial class HostDesktop
         if (window is null) { Console.WriteLine("LIVE SMOKE FAILED: the fixture's window never appeared on the unit's desktop"); return 1; }
         Console.WriteLine($"  (windows desktop unit: input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}], fixture pid {window.ProcessId})");
 
+        // The helper carries Windows.Graphics.Capture (published for win-*): where this machine supports it, the helper
+        // offers it ahead of GDI. Which route a capture then takes on a desktop that is never shown is reported, not
+        // required: the rung answers for itself and GDI is next.
+        var wgcHere = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041) && new HPD.Agent.ToolHarness.Computer.Windows.GraphicsCapture.GraphicsCaptureRung().Available;
+        var wgcOffered = desktop.Capture?.AvailableRoutes.Any(r => r.Id == "win_wgc") == true;
+        Console.WriteLine($"  {(wgcOffered || !wgcHere ? "ok  " : "FAIL")} the helper offers Windows.Graphics.Capture where it is supported [supported: {(wgcHere ? "yes" : "no")}, offered: {(wgcOffered ? "yes" : "no")}]");
+        if (wgcHere && !wgcOffered) { Console.WriteLine("LIVE SMOKE FAILED: the helper was built without Windows.Graphics.Capture"); return 1; }
+        if (desktop.Capture is not null)
+        {
+            var shot = await desktop.Capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window.Id), TimeSpan.Zero, Deadline.After(TimeSpan.FromSeconds(10)));
+            Console.WriteLine($"  (a window capture through the helper: {(shot.IsKnown ? $"route {shot.Value!.Route}, {shot.Value.Width}x{shot.Value.Height}" : shot.ToString())})");
+        }
+
         // Isolation: the window is not on the user's desktop, and the fixture runs in an AppContainer.
         var onUserDesktop = FindWindowW(null, FixtureSpec.WindowTitle) != 0;
         Console.WriteLine($"  {(onUserDesktop ? "FAIL" : "ok  ")} the fixture's window is not on the user's desktop");
