@@ -18,7 +18,7 @@
 # desktop. Every native token is checked against the OS metadata snapshots in
 # ./os-constants/ by validate_vocabulary.py.
 
-version: 0.3.0
+version: 0.4.0
 
 sources:
   uia:   { metadata: Microsoft.Windows.SDK.Win32Metadata 71.0.52-preview, namespace: Windows.Win32.UI.Accessibility }
@@ -46,6 +46,15 @@ rules:
     Conditions may test patterns, interfaces, states, attributes and toolkit-level
     class names. They may never test application names, executables, bundle ids,
     window titles or layouts.
+  timeouts: >
+    A native call that timed out (UIA_E_TIMEOUT, an AT-SPI D-Bus timeout, AX CannotComplete) is
+    Unknown for a read. For an action it is delivery_uncertain when the request had been sent
+    and not_delivered when it had not (physical-vocabulary.yaml rules.uncertain_after_send):
+    never delivered_unverified.
+  surfaces: >
+    A surface an action opens is reported by role: an element whose role has kind `surface`
+    (dialog, alertdialog, sheet, popover, menu, tooltip) appearing in a window is a surface; a
+    new top-level window is a window. Results list both (Act.Proposal.md, section 6).
   naming: >
     Canonical tokens follow WAI-ARIA role names where ARIA has one, because models
     already know that vocabulary. Desktop-only concepts (window, menubutton,
@@ -892,7 +901,7 @@ actions:
     readback: { proof: state_absent, state: offscreen }
   show_menu:
     aliases: [context_menu]
-    uia:   { route: [], note: "no UIA pattern; needs physical right-click (other layer)" }
+    uia:   { route: [{ method: IUIAutomationElement3.ShowContextMenu, note: "Windows 8 and later; an element method, not a pattern. The menu opens as a surface" }] }
     atspi: { route: [{ interface: Action, call: DoAction, action_name: [menu, "show menu"], verify: true }] }
     ax:    { route: [{ action: AXShowMenu }] }
     readback: { proof: none, note: "a menu surface opening is observed on the window, not the element" }
@@ -1142,6 +1151,46 @@ window_ops:
   # restore_window and close_window (see actions), with routes, preconditions and read-back.
   # Hung windows are refused before input on Windows (IsHungAppWindow); AT-SPI and AX calls are
   # bounded by their call timeouts.
+
+# ---------------------------------------------------------------------------
+# Tree walks, search and menus: how each OS reaches elements below a window.
+# ---------------------------------------------------------------------------
+tree:
+  rules:
+    - "A walk can start at any element, not only a window: the subtree of a root (Observe tree root, Act query targets, waits on part of a window). Depth and node limits apply from the root."
+    - "A root that is gone is Unknown(stale), never an empty subtree."
+  walk:
+    uia:   { method: [IUIAutomation.get_ControlViewWalker, IUIAutomationTreeWalker.GetFirstChildElementBuildCache, IUIAutomationTreeWalker.GetNextSiblingElementBuildCache], note: "the control view, with the walk's properties cached per element" }
+    atspi: { member: [Accessible.GetChildren, Accessible.ChildCount], note: "GetChildren in one call where the toolkit implements it; GetChildAtIndex otherwise" }
+    ax:    { attribute: AXChildren }
+
+search:
+  rules:
+    - "Search runs inside the app where the OS offers it, and in the helper over a walk where it does not; the agent never receives the elements that did not match."
+    - "Name and text filters are case-insensitive contains, and exact when asked; an exact match ranks before a contains match (CUA run_steps)."
+    - "A search over a cut-short walk reports its total as a lower bound."
+  native:
+    uia:   { method: [IUIAutomationElement.FindAllBuildCache, IUIAutomation.CreatePropertyCondition, IUIAutomation.CreateAndCondition], matches: [role, name, state], note: "control type and Name as property conditions; text and value filters run on the results" }
+    atspi: { member: Collection.GetMatches, matches: [role, state], gate: { interface: Collection }, note: "the match rule takes roles, states and interfaces, not names: name and text filters run on the results. Toolkits without Collection fall back to the walk" }
+    ax:    { route: [], note: "AX has no general search: the helper filters a walk" }
+
+menus:
+  rules:
+    - "A menu path names labels from the menu bar down, 1 to 8 levels. Each level is opened through accessibility and waited for; a missing label closes what was opened and refuses with the labels present (menu_item_not_found). Never pixels (CUA invoke_menu)."
+    - "A label matches exactly, then ignoring a trailing ellipsis (… or ...) and mnemonic markers (_ and &)."
+  item_roles: [menuitem, menu]
+  bar:
+    uia:   { from: window, child_control_type: MenuBar }
+    atspi: { from: window, child_role: MENU_BAR }
+    ax:    { from: application, attribute: AXMenuBar, note: "the menu bar belongs to the application element (AXUIElementCreateApplication), not to a window: a window walk never reaches it" }
+  open:
+    uia:   { pattern: ExpandCollapse, call: Expand, leaf: { pattern: Invoke, call: Invoke } }
+    atspi: { interface: Action, call: DoAction, note: "the item's first action (click) opens its submenu or activates a leaf" }
+    ax:    { action: AXPress, note: "AXPress on a menu bar item opens its AXMenu; on a leaf it activates it" }
+  close:
+    uia:   { pattern: ExpandCollapse, call: Collapse }
+    atspi: { note: "Escape to the menu's window (physical key)" }
+    ax:    { action: AXCancel }
 
 # ---------------------------------------------------------------------------
 # Events. They drive wait/settle; they are never a source of data.

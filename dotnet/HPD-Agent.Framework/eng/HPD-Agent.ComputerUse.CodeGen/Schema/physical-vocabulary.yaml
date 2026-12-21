@@ -23,15 +23,20 @@
 #   CUA     trycua/cua libs/cua-driver     rust/crates/platform-*/src/input, routes.rs, cua-driver-testkit CaseSpec
 # `hpd:` marks an HPD decision where the references disagree; `verify: true` an unproven entry.
 
-version: 0.1.0
+version: 0.2.0
 
 rules:
   delivery_evidence: >
     A synthetic input API's return value is never evidence of delivery. SendInput
     reports success when UIPI blocks it (AD A9-3); a Wayland virtual-pointer click
     after absolute motion lands 1-2 times in 10 without a sync roundtrip (AD P3-15..20).
-    Results are not_delivered | delivered_unverified | delivered_verified, and only
-    an independent read-back makes `verified`.
+    Results are not_delivered | delivery_uncertain | delivered_unverified | delivered_verified
+    (see `results`), and only an independent read-back makes `verified`.
+  uncertain_after_send: >
+    A deadline spent, a disconnect, or a native timeout after the request was sent is
+    delivery_uncertain: the input may have landed. Before the request was sent it is
+    not_delivered. Never report a timeout as delivered_unverified (AD json-output: a deadline
+    spent after the write was sent is delivery_uncertain).
   validate_before_focus: >
     Parse and validate every key, button and coordinate before taking focus or
     emitting anything: taking focus already interrupts the user (HCU ax_actions.py).
@@ -177,6 +182,15 @@ text:
     - "Enter and Tab inside text are real key presses only when the intent is a key; as characters they are text (HCU input method notes)."
     - "Secure fields: never echo the value in results; readback is unverifiable."
     - "Never use the clipboard implicitly; the paste route declares clipboard_write and restores the previous clipboard (HCU pasteboard snapshot)."
+    - "A field that shows other text than typed (autocorrect, autocomplete, input masks) is `contradicted`: reported with what the field holds, never retyped (AD typing details.typing)."
+  modes:
+    insert:  "At the caret (default). The read-back looks for the typed text in the field's new value."
+    replace: "The field's whole content becomes the text: select all (or set_value when the field takes it), then type. The read-back compares the whole value."
+  outcomes:
+    confirmed:    "The field holds the typed text."
+    partial:      "Only part arrived; `arrived` and `of` count code points. Refusal text_dropped."
+    contradicted: "The field changed, but to something else than typed. Not retried."
+    unverifiable: "Secure field, or the field cannot be read back."
   per_os:
     windows: { preferred: win_sendinput_unicode, alt: [win_wm_char_edit], note: "KEYEVENTF_UNICODE carries one UTF-16 unit; a surrogate pair is two events and round-trips (AD A4-1)." }
     macos:   { preferred: mac_cgevent_unicode_pid, alt: [mac_paste] }
@@ -215,6 +229,12 @@ pointer:
       - "Interpolate linearly; re-check the target window's place before every motion and stop with the button released if it moved (CUA niri)."
       - "An AppKit drag-and-drop session cannot be delivered in the background (CUA drag_and_drop_session)."
   hold: "Standalone button/key down and up are refused until a long-lived owner can guarantee the release (AD requires_daemon_owned_transaction)."
+  move:
+    note: "Pointer motion with no button (hover). Served by the routes of kind pointer; a route that cannot move without a click refuses. The visible effect is cursor_move."
+    windows: { win32_const: MOUSEEVENTF_MOVE }
+    macos:   { cg: kCGEventMouseMoved }
+    linux_x11: { xtest: XTest.FakeInput, note: "MotionNotify" }
+    linux_wayland: { wayland: [zwlr_virtual_pointer_v1.motion_absolute, zwlr_virtual_pointer_v1.motion] }
 
 # ---------------------------------------------------------------------------
 # Coordinate spaces
@@ -664,6 +684,56 @@ policies:
   note: "A denied effect refuses before dispatch with policy_denied, naming the effect."
 
 # ---------------------------------------------------------------------------
+# Result vocabulary: what every input outcome reports, model-facing and plan-facing.
+# ---------------------------------------------------------------------------
+results:
+  delivery:
+    not_delivered:        "Nothing was sent (refused before dispatch, or the state was already as asked)."
+    delivery_uncertain:   "Sent, and the call did not finish: it may have landed."
+    delivered_unverified: "Sent; nothing independent confirms it arrived."
+    delivered_verified:   "Sent, and an independent read-back confirms it arrived."
+  effect:
+    confirmed:      "A read-back shows the requested effect (including: it was already so)."
+    partial:        "Part was delivered; the outcome says how much."
+    unverifiable:   "Delivered, but nothing can confirm the effect."
+    suspected_noop: "The readable state did not change. Not proof that nothing happened."
+    refused:        "Deliberately not delivered; the refusal code says why."
+  retry:
+    rule: "safe only when delivery is not_delivered; any other delivery is unsafe, and an uncertain one is never repeated before the state is read (AD disposition.retry)."
+    values: [safe, unsafe]
+  committed:
+    rule: "For set_value and typing: whether the value survived focus leaving the control. Many fields revert on blur (CUA committed)."
+    values: [committed, not_committed, unproven]
+
+# ---------------------------------------------------------------------------
+# The Act batch (Computer Harness/Proposal/Act.Proposal.md): limits and the stop rule as data.
+# Sequencing, waits and resolution are hand-written; these are their contract.
+# ---------------------------------------------------------------------------
+act:
+  limits: { max_steps: 64, max_batch_ms: 60000, max_text_chars: 20000, source: "HCU, CUA and AD all cap batches at 64 steps and 60 s; HCU caps text at 20000" }
+  stop_rule:
+    continue_effects: [confirmed, unverifiable]
+    stop_effects: [partial, refused]
+    stop_deliveries: [delivery_uncertain]
+    suspected_noop:
+      stops_when_readback: [state_flips, state_present, state_absent, value_equals, value_increases, value_decreases, window_absent, bounds_match]
+      otherwise: continue_with_warning
+      note: "A no-op stops the batch only for a step whose read-back proves a state change. No reference stops on every no-op (CUA: advisory; HCU: reported, continues)."
+    also_stops: [wait_timeout, window_changed, focus_unproven, layout_changed, ambiguous_target, stale_element, no_change]
+  replay: { keep_ms: 600000, key: function_call_id, after_eviction: replay_unknown, source: "HCU request_replay.go (10 min)" }
+  query_target: { appear_wait_ms: 3000, max_appear_wait_ms: 10000, exact_name_first: true, source: "CUA run_steps" }
+  wait:
+    default_timeout_ms: 5000
+    max_timeout_ms: 60000
+    poll_ms: 100
+    stable_samples: 2
+    baseline: previous_step_sent
+    settle_quiet_ms: 400
+    settle_no_change: fails
+    settle_still_changing: passes_with_note
+    source: "HCU ax_wait (5 s default, 60 s max, settle semantics); CUA verify_state stable_samples 2; events.settle.quiet_ms 400 in the accessibility spec"
+
+# ---------------------------------------------------------------------------
 # Refusal vocabulary (model-facing), mapped to what the references emit.
 # ---------------------------------------------------------------------------
 refusals:
@@ -684,10 +754,18 @@ refusals:
   layout_changed:         { meaning: "The window under a coordinate changed since its capture; nothing sent, fresh capture attached.", from: { HCU: gui_frame_stale, CUA: [capture_generation_mismatch, px_frame_mismatch] } }
   text_dropped:           { meaning: "Typed text did not fully arrive; the confirmed length is reported.", from: { AD: TEXT_DROPPED, CUA: type_text_incomplete } }
   screen_locked:          { meaning: "The session is locked.", from: { CUA: screen_locked } }
-  input_busy:             { meaning: "A previous call's input is still finishing.", from: { CUA: input_busy } }
+  input_busy:             { meaning: "Another call holds the session's input, or a previous call's input is still finishing; try again.", from: { CUA: input_busy } }
   text_not_found:         { meaning: "The text to select is not in the element; nothing sent.", from: { HCU: text_not_found } }
   text_ambiguous:         { meaning: "The text occurs more than once; give a longer, unique piece. Nothing sent.", from: { HCU: text_not_unique } }
   secure_text:            { meaning: "The element is a secure field: its text is never read, so it cannot be searched or proven.", hpd: true }
+  delivery_uncertain:     { meaning: "The input was sent and the call did not finish; it may have landed. Read state before sending anything else.", from: { AD: delivery_uncertain } }
+  window_changed:         { meaning: "The window the batch was acting on changed (another took focus, or it closed); the rest of the batch was not sent.", from: { HCU: window_changed } }
+  ambiguous_target:       { meaning: "A query matched more than one element; the candidates are listed. Nothing sent.", from: { AD: AMBIGUOUS_TARGET, CUA: run_steps } }
+  menu_item_not_found:    { meaning: "A menu path label is not at that level; the labels present are listed. Menus left closed.", from: { CUA: invoke_menu } }
+  capture_required:       { meaning: "A pointer step needs a capture id from Capture; none was given or Capture is not available. Nothing sent.", hpd: true }
+  replay_unknown:         { meaning: "This call was seen before and its result is gone; its input may have run. Observe first.", from: { HCU: request_replay } }
+  no_change:              { meaning: "A settle wait saw nothing change after the previous step.", from: { HCU: settle } }
+  wait_timeout:           { meaning: "A wait's condition did not hold within its timeout; the steps after it were not sent.", from: { HCU: wait_timeout } }
 
 # ---------------------------------------------------------------------------
 # Timing defaults (tunable; measured reasons where the reference gives one)

@@ -1,0 +1,354 @@
+# HPD Computer Harness - window and focus vocabulary (DRAFT v0.1)
+#
+# The third layer, next to accessibility (accessibility-vocabulary.yaml: elements, their roles, states,
+# properties and semantic actions) and physical input (physical-vocabulary.yaml: keys, pointer, capture,
+# routes). This one covers what neither reaches: top-level windows as the window system sees them
+# (activate, close, minimize, maximize, restore, move and resize, which one is in front), keyboard focus
+# as a question ("what has focus now?"), pointer hover, and the clipboard.
+#
+# Why a separate layer: the accessibility spec maps semantic actions to accessibility APIs only, and
+# marked everything else "other layer" (UIA raise: "SetForegroundWindow is the other layer"; AT-SPI
+# close_window and minimize_window: "window manager ... other layer"). That layer is this file. Where an
+# accessibility route already does an operation (UIA WindowPattern, AX AXRaise / AXMinimized), the route
+# here names it and comes first; this file adds the window-system routes after it.
+#
+# Every native token is a typed key checked by validate_window.py against os-constants/window/
+# (extract_window_constants.sh) and, for AT-SPI, AX and CoreGraphics, against the accessibility and
+# physical snapshots:
+#   win32 / win32_const     Windows   (Win32 metadata via tools/winmd-dump)
+#   uia_method              Windows   UI Automation COM methods, Interface.Method
+#   x11_request / x11_atom  Linux X11 (xcb-proto core and XFixes requests; predefined, EWMH and ICCCM atoms)
+#   wayland / dbus          Linux Wayland (protocol XML, interface.request) and portal D-Bus
+#   atspi_member            Linux AT-SPI2 (at-spi2-core D-Bus XML, Interface.Member)
+#   ax_attr / ax_action / ax_function / appkit / cg   macOS (HIServices, AppKit, CoreGraphics headers)
+#   physical_route          a route id of physical-vocabulary.yaml (hover reuses the pointer routes)
+# `verify: true` marks an entry no live desktop has proved yet; `cause:` on an unsupported route says
+# why: `os` (the platform has no way), `compositor` (only some Wayland compositors offer one) or
+# `not_built` (the OS has one; HPD has not built it).
+#
+# Seeded from the references: HCU (microsoft/Hybrid-Computer-Use native/), AD (vercel-labs/agent-desktop
+# crates/{windows,linux,macos}), CUA (trycua/cua libs/cua-driver), and the specs themselves: EWMH
+# (freedesktop wm-spec 1.5), ICCCM 2.0, the Wayland protocol XML, the Win32 and AppKit documentation.
+
+version: 0.2.0
+
+rules:
+  readback: >
+    Every operation names the read-back that proves it. A window-system call that returns success has
+    not changed anything yet: window managers and compositors apply requests asynchronously and may
+    refuse them silently. A write is delivered_verified only after its read-back shows the new state,
+    delivered_unverified when the read-back cannot tell, and uncertain when a deadline ran out after
+    the request was sent.
+  never_destroy: >
+    Close asks the window to close; it never destroys it or kills its process (no DestroyWindow, no
+    XKillClient, no terminate). An app may refuse or ask to save first, which is close_pending, not a
+    failure.
+  foreground_is_rationed: >
+    Every OS limits who may take the foreground (Windows foreground lock, macOS activation policy,
+    X11 focus-stealing prevention, Wayland activation tokens). An activation that the OS declines is
+    foreground_denied with nothing retried blindly; the caller decides whether a physical-input route
+    (a click on the window) is acceptable instead.
+  one_window_system: >
+    Routes are chosen by the session's window system, not by the OS name: X11 and Wayland differ more
+    than Windows and macOS do. A Wayland route names its protocol, and the route is available only
+    when the compositor advertises that global.
+  private_session_clipboard: >
+    The clipboard is the session's, not the desktop's. An agent's private desktop has a private
+    clipboard only where the session is private: a Linux desktop unit (its own X server or compositor)
+    and a macOS agent account (its own login session) do; a Windows desktop unit does not, because the
+    clipboard belongs to the window station and the unit's desktop is created in the user's
+    (WindowsRestrictedLaunch: CreateDesktopW in the current window station). There, clipboard reads
+    and writes reach the user's clipboard and are refused as clipboard_shared unless the unit gets a
+    window station of its own.
+  dirty_not_data: "As in the accessibility layer: a window-system event (state changed, focus moved) is a dirty bit; read the state again."
+  window_identity: >
+    A window is named by its root element's identity (the first node of its accessibility walk),
+    the same identity the accessibility layer resolves before every action. Each route maps that
+    identity to its native handle (HWND, X11 window id, Wayland toplevel handle, AX window
+    element) when it runs; a window whose identity no longer resolves is stale, never guessed by
+    title.
+
+effects:
+  focus_steal:     "Takes the foreground or keyboard focus (as in physical-vocabulary.yaml)."
+  cursor_move:     "Moves the visible pointer (as in physical-vocabulary.yaml)."
+  clipboard_write: "Replaces the clipboard's content (as in physical-vocabulary.yaml)."
+  clipboard_read:  "Reads the clipboard, which may hold content another app or the user put there."
+
+requirements:
+  ewmh_window_manager:  "An EWMH window manager runs: _NET_SUPPORTING_WM_CHECK names a live window and _NET_SUPPORTED lists the atom the route sends. A desktop unit without a window manager has none."
+  wlr_foreign_toplevel: "The compositor advertises zwlr_foreign_toplevel_manager_v1 (wlroots compositors such as Sway; also some others)."
+  plasma_windows:       "The compositor advertises org_kde_plasma_window_management (KWin)."
+  data_control:         "The compositor advertises ext_data_control_manager_v1 or zwlr_data_control_manager_v1."
+  portal_session:       "A RemoteDesktop portal session with clipboard access was granted (consent prompt)."
+  own_window:           "The helper owns a (hidden) window: Win32 clipboard calls and X11 selection transfers need one."
+  window_station_private: "The Windows desktop unit has a window station of its own (see private_session_clipboard)."
+  tcc_accessibility:    "macOS Accessibility permission (as in physical-vocabulary.yaml)."
+
+# ---------------------------------------------------------------------------
+# Window operations. The window is the accessibility layer's WindowId; each backend maps it to its
+# native handle (HWND, X11 window id, Wayland toplevel handle, AX window element + pid).
+# ---------------------------------------------------------------------------
+operations:
+  activate:
+    meaning: "Bring the window to the front and give it keyboard focus."
+    effects: [focus_steal]
+    readback: { proof: foreground_is_target, via: foreground }
+    windows:
+      - { route: uia_set_focus, uia_method: IUIAutomationElement.SetFocus,
+          note: "Accessibility first: focusing the window element also activates it when the foreground lock allows." }
+      - { route: win32_foreground, win32: [SetForegroundWindow, GetForegroundWindow, ShowWindowAsync], win32_const: [SW_RESTORE],
+          note: "Restores a minimized window first. Succeeds only when the foreground lock permits (the caller's process owns the foreground or received the last input)." }
+      - { route: win32_attach_input, win32: [AttachThreadInput, GetWindowThreadProcessId, SetForegroundWindow, BringWindowToTop],
+          note: "Attaches to the foreground thread's input queue for the call, then detaches. The documented way around the lock for a process that already has input; HCU's fallback (250 ms direct, 750 ms total)." }
+    linux_x11:
+      - { route: ewmh_active_window, requires: [ewmh_window_manager], x11_request: [SendEvent, GetProperty], x11_atom: [_NET_ACTIVE_WINDOW, _NET_SUPPORTED],
+          note: "A client message to the root window with source indication 2 (pager), which window managers honour over focus-stealing prevention." }
+      - { route: x11_core_focus, x11_request: [ConfigureWindow, SetInputFocus, GetInputFocus],
+          note: "Without a window manager: raise in the stacking order and set input focus directly. With a window manager this fights it; used only when _NET_SUPPORTING_WM_CHECK is absent." }
+    linux_wayland:
+      - { route: wlr_activate, requires: [wlr_foreign_toplevel], wayland: [zwlr_foreign_toplevel_handle_v1.activate, zwlr_foreign_toplevel_handle_v1.state],
+          note: "Needs a wl_seat; the activated state arrives as a state event." }
+      - { route: plasma_activate, requires: [plasma_windows], wayland: [org_kde_plasma_window.set_state, org_kde_plasma_window.state_changed],
+          note: "Sets the active state flag.", verify: true }
+      - { unsupported: true, cause: compositor,
+          note: "GNOME Shell offers no protocol to activate another client's window; xdg_activation_v1 only lets an app hand its own token to a window it launches." }
+    macos:
+      - { route: ax_raise, ax_action: AXRaise, ax_attr: [AXMain, AXFocused], requires: [tcc_accessibility],
+          note: "Raises the window within its app; does not activate the app." }
+      - { route: appkit_activate, appkit: [NSRunningApplication.runningApplicationWithProcessIdentifier, NSRunningApplication.activateWithOptions, NSApplicationActivateIgnoringOtherApps],
+          note: "Activates the app, then AXRaise puts the window first. Newer macOS versions deprecate ignoring other apps in favour of cooperative activation.", verify: true }
+
+  close:
+    meaning: "Ask the window to close, as its close button would."
+    effects: []
+    readback: { proof: window_gone, via: window_list, pending: close_pending,
+                note: "Gone from the listing within the deadline: verified. Still there with a new sheet or dialog (save prompt): close_pending, and the dialog is in the result. Still there with nothing new: delivered_unverified." }
+    windows:
+      - { route: uia_window_close, uia_method: IUIAutomationWindowPattern.Close }
+      - { route: win32_wm_close, win32: [PostMessageW, IsHungAppWindow], win32_const: [WM_CLOSE],
+          note: "Posted, not sent: a modal loop in the app cannot block the caller. A hung window is refused first." }
+    linux_x11:
+      - { route: ewmh_close, requires: [ewmh_window_manager], x11_request: SendEvent, x11_atom: [_NET_CLOSE_WINDOW, _NET_SUPPORTED] }
+      - { route: icccm_delete, x11_request: [GetProperty, SendEvent], x11_atom: [WM_PROTOCOLS, WM_DELETE_WINDOW],
+          note: "Only when the window lists WM_DELETE_WINDOW in WM_PROTOCOLS; without it there is no polite close, and the operation is refused rather than killing the client." }
+    linux_wayland:
+      - { route: wlr_close, requires: [wlr_foreign_toplevel], wayland: [zwlr_foreign_toplevel_handle_v1.close, zwlr_foreign_toplevel_handle_v1.closed] }
+      - { route: plasma_close, requires: [plasma_windows], wayland: org_kde_plasma_window.close, verify: true }
+      - { route: key_chord_close, physical_route: [wl_virtual_keyboard, libei_portal],
+          note: "Fallback where no protocol exists: the app's close shortcut on the focused window (primary+w or alt+f4, app-dependent); a key route's own refusals apply.", verify: true }
+    macos:
+      - { route: ax_close_button, ax_attr: AXCloseButton, ax_action: AXPress, requires: [tcc_accessibility] }
+
+  minimize:
+    meaning: "Minimize (iconify) the window."
+    effects: []
+    readback: { proof: state_present, state: minimized }
+    windows:
+      - { route: uia_minimize, uia_method: IUIAutomationWindowPattern.SetWindowVisualState }
+      - { route: win32_show_minimize, win32: [ShowWindowAsync, IsIconic], win32_const: [SW_MINIMIZE],
+          note: "Async: a hung app does not block the caller. Read back with IsIconic." }
+    linux_x11:
+      - { route: icccm_iconify, requires: [ewmh_window_manager], x11_request: [SendEvent, GetProperty], x11_atom: [WM_CHANGE_STATE, WM_STATE, _NET_WM_STATE, _NET_WM_STATE_HIDDEN],
+          note: "ICCCM WM_CHANGE_STATE with IconicState; read back WM_STATE (IconicState) or _NET_WM_STATE_HIDDEN." }
+      - { unsupported: true, cause: os, note: "Without a window manager there is no minimized state: unmapping hides a window with no way for anyone but the caller to bring it back. Refused." }
+    linux_wayland:
+      - { route: wlr_minimize, requires: [wlr_foreign_toplevel], wayland: [zwlr_foreign_toplevel_handle_v1.set_minimized, zwlr_foreign_toplevel_handle_v1.state] }
+      - { route: plasma_minimize, requires: [plasma_windows], wayland: org_kde_plasma_window.set_state, verify: true }
+      - { unsupported: true, cause: compositor, note: "GNOME Shell: no protocol." }
+    macos:
+      - { route: ax_minimized, ax_attr: AXMinimized, ax_function: AXUIElementSetAttributeValue, requires: [tcc_accessibility] }
+
+  maximize:
+    meaning: "Maximize the window (fill the work area). macOS has no maximize: the green button zooms or enters full screen."
+    effects: []
+    readback: { proof: state_present, state: maximized }
+    windows:
+      - { route: uia_maximize, uia_method: IUIAutomationWindowPattern.SetWindowVisualState }
+      - { route: win32_show_maximize, win32: [ShowWindowAsync, IsZoomed], win32_const: [SW_MAXIMIZE] }
+    linux_x11:
+      - { route: ewmh_maximize, requires: [ewmh_window_manager], x11_request: [SendEvent, GetProperty],
+          x11_atom: [_NET_WM_STATE, _NET_WM_STATE_MAXIMIZED_VERT, _NET_WM_STATE_MAXIMIZED_HORZ, _NET_SUPPORTED],
+          note: "_NET_WM_STATE_ADD with both atoms in one message." }
+      - { unsupported: true, cause: os, note: "Without a window manager there is no maximized state; move_resize to the screen's size is the honest alternative." }
+    linux_wayland:
+      - { route: wlr_maximize, requires: [wlr_foreign_toplevel], wayland: [zwlr_foreign_toplevel_handle_v1.set_maximized, zwlr_foreign_toplevel_handle_v1.state] }
+      - { route: plasma_maximize, requires: [plasma_windows], wayland: org_kde_plasma_window.set_state, verify: true }
+      - { unsupported: true, cause: compositor, note: "GNOME Shell: no protocol." }
+    macos:
+      - { route: ax_zoom_button, ax_attr: AXZoomButton, ax_action: AXPress, requires: [tcc_accessibility],
+          note: "Zoom, the nearest macOS has: the app decides the zoomed size. Read back as the frame filling the screen's visible area; reported as zoomed, not maximized.", verify: true }
+
+  restore:
+    meaning: "Undo minimize or maximize."
+    effects: []
+    readback: { proof: state_absent, states: [minimized, maximized] }
+    windows:
+      - { route: uia_restore, uia_method: IUIAutomationWindowPattern.SetWindowVisualState }
+      - { route: win32_show_restore, win32: [ShowWindowAsync, GetWindowPlacement], win32_const: [SW_RESTORE] }
+    linux_x11:
+      - { route: ewmh_restore, requires: [ewmh_window_manager], x11_request: [SendEvent, MapWindow, GetProperty],
+          x11_atom: [_NET_WM_STATE, _NET_WM_STATE_MAXIMIZED_VERT, _NET_WM_STATE_MAXIMIZED_HORZ, _NET_WM_STATE_HIDDEN, _NET_ACTIVE_WINDOW],
+          note: "_NET_WM_STATE_REMOVE for maximized; mapping (or _NET_ACTIVE_WINDOW) brings an iconified window back." }
+    linux_wayland:
+      - { route: wlr_restore, requires: [wlr_foreign_toplevel], wayland: [zwlr_foreign_toplevel_handle_v1.unset_minimized, zwlr_foreign_toplevel_handle_v1.unset_maximized] }
+      - { route: plasma_restore, requires: [plasma_windows], wayland: org_kde_plasma_window.set_state, verify: true }
+      - { unsupported: true, cause: compositor, note: "GNOME Shell: no protocol." }
+    macos:
+      - { route: ax_unminimize, ax_attr: AXMinimized, ax_function: AXUIElementSetAttributeValue, requires: [tcc_accessibility],
+          note: "Un-zoom is a second press of the zoom button." }
+
+  move_resize:
+    meaning: "Place the window at a position and size. Complements the accessibility move_window / resize_window where those are ignored (AT-SPI Component.SetExtents often is)."
+    effects: []
+    readback: { proof: placement, tolerance: { windows_px: 8, linux_px: 2, macos_points: 2 },
+                note: "The visible frame: DWM extended frame bounds on Windows, frame extents added on X11." }
+    windows:
+      - { route: uia_transform, uia_method: [IUIAutomationTransformPattern.Move, IUIAutomationTransformPattern.Resize] }
+      - { route: win32_set_window_pos, win32: [SetWindowPos, GetWindowRect, IsHungAppWindow], win32_const: [SWP_NOACTIVATE, SWP_NOZORDER, SWP_ASYNCWINDOWPOS],
+          note: "Never activates. Async positioning so a hung app does not block." }
+    linux_x11:
+      - { route: ewmh_moveresize, requires: [ewmh_window_manager], x11_request: [SendEvent, GetProperty], x11_atom: [_NET_MOVERESIZE_WINDOW, _NET_FRAME_EXTENTS, _NET_SUPPORTED] }
+      - { route: x11_configure, x11_request: ConfigureWindow, note: "Without a window manager the request applies directly." }
+    linux_wayland:
+      - { unsupported: true, cause: os,
+          note: "No Wayland protocol lets a client place another client's window; zwlr_foreign_toplevel_handle_v1.set_rectangle only hints where a minimize animation goes. Compositor-specific IPC (Sway, KWin scripting) is outside this spec." }
+    macos:
+      - { route: ax_position_size, ax_attr: [AXPosition, AXSize], ax_function: AXUIElementSetAttributeValue, requires: [tcc_accessibility] }
+
+  open:
+    meaning: "Start an app the host declared on the desktop, by its declared name (Act.Proposal.md, section 5.6). Not a command line: running arbitrary programs is the coding harness's job."
+    effects: [focus_steal]
+    readback: { proof: window_appears, via: window_list, note: "A window of the started app's process appears within the deadline: verified. The app started but showed no window: delivered_unverified." }
+    windows:       [{ route: desktop_service, note: "The desktop request declares the app; it is started in the sandbox's unit as the desktop's other apps are (SandboxDesktopProcesses.StartAppAsync)." }]
+    linux_x11:     [{ route: desktop_service, note: "As on Windows." }]
+    linux_wayland: [{ route: desktop_service, note: "As on Windows." }]
+    macos:         [{ route: desktop_service, note: "As on Windows; in a macOS agent account it starts in that account's session." }]
+
+# ---------------------------------------------------------------------------
+# Queries: reads with no effect on the desktop.
+# ---------------------------------------------------------------------------
+queries:
+  foreground:
+    meaning: "Which window is in front and active."
+    windows:
+      - { route: win32_foreground_window, win32: [GetForegroundWindow, GetAncestor], win32_const: [GA_ROOT] }
+    linux_x11:
+      - { route: ewmh_active_window_read, requires: [ewmh_window_manager], x11_request: GetProperty, x11_atom: _NET_ACTIVE_WINDOW }
+      - { route: x11_input_focus, x11_request: GetInputFocus, note: "Without a window manager: the focus window, walked up to its top-level." }
+    linux_wayland:
+      - { route: wlr_state_activated, requires: [wlr_foreign_toplevel], wayland: zwlr_foreign_toplevel_handle_v1.state, note: "Kept from state events since the manager was bound." }
+      - { route: plasma_state_active, requires: [plasma_windows], wayland: org_kde_plasma_window.state_changed, verify: true }
+      - { route: atspi_window_activate, atspi_member: Accessible.GetState,
+          note: "Any compositor: the accessibility layer's window_activated events and the ACTIVE state. Reported with the accessibility layer's own evidence." }
+    macos:
+      - { route: appkit_frontmost, appkit: [NSWorkspace.sharedWorkspace, NSWorkspace.frontmostApplication],
+          ax_attr: [AXFocusedApplication, AXFocusedWindow], ax_function: AXUIElementCreateSystemWide }
+
+  window_app:
+    meaning: "The application a window belongs to, by name, for window listings and for open's read-back."
+    windows:
+      - { route: win32_process_image, win32: [GetWindowThreadProcessId, OpenProcess, QueryFullProcessImageNameW],
+          note: "The executable's file name without its extension; the process is opened for limited query only." }
+    linux_x11:
+      - { route: atspi_application_name, atspi_member: [Accessible.GetApplication, Accessible.Name], note: "The accessible application's name (what the toolkit registered)." }
+      - { route: x11_wm_class, x11_request: GetProperty, x11_atom: [WM_CLASS, _NET_WM_PID], note: "When the window has no accessible application: the ICCCM class, then the process." }
+    linux_wayland:
+      - { route: atspi_application_name, atspi_member: [Accessible.GetApplication, Accessible.Name] }
+      - { route: wlr_app_id, requires: [wlr_foreign_toplevel], wayland: zwlr_foreign_toplevel_handle_v1.app_id }
+    macos:
+      - { route: appkit_running_application, appkit: [NSRunningApplication.runningApplicationWithProcessIdentifier, NSRunningApplication.localizedName, NSRunningApplication.bundleIdentifier] }
+
+  focused_element:
+    meaning: "The element that has keyboard focus now: where typed text without a target goes."
+    result: "An accessibility element (its identity, so it can be acted on) and its window; unknown when the platform cannot say."
+    windows:
+      - { route: uia_focused, uia_method: IUIAutomation.GetFocusedElement }
+      - { route: win32_gui_thread, win32: [GetGUIThreadInfo, GetForegroundWindow, GetWindowThreadProcessId],
+          note: "For windows UIA does not reach: the focused HWND of the foreground thread, mapped to an element through IUIAutomation.ElementFromHandle.", uia_method: IUIAutomation.ElementFromHandle }
+    linux_x11: &atspi_focus
+      - { route: atspi_focus_tracked, atspi_member: Accessible.GetState,
+          note: "AT-SPI has no 'get focus' call; screen readers follow focus events. The accessibility layer's focus_changed subscription (from the first call of a session) keeps the last focused element, checked against its FOCUSED state before it is returned." }
+      - { route: atspi_focus_search, atspi_member: [Collection.GetMatches, Accessible.GetState],
+          note: "When nothing was tracked: search the active window for the FOCUSED state through Collection (one call, matched in the app). Toolkits without Collection are walked." }
+    linux_wayland: *atspi_focus
+    macos:
+      - { route: ax_focused, ax_attr: AXFocusedUIElement, ax_function: AXUIElementCreateSystemWide, requires: [tcc_accessibility] }
+    cause_note: "Linux is the one platform where this is partly an OS limit (no query); the tracked route makes the answer as good as the events are."
+
+# ---------------------------------------------------------------------------
+# Pointer hover: move the pointer without a button. It reuses the physical layer's pointer routes and
+# its coordinate rules (a point names the capture it was planned on; layout_changed refuses).
+# ---------------------------------------------------------------------------
+hover:
+  meaning: "Move the pointer to a point and leave it there, so hover menus and tooltips open."
+  effects: [cursor_move]
+  readback: { proof: none, note: "The pointer position is read back where the route allows (GetCursorPos, QueryPointer); what the hover opened is observed through window_opened, menu_opened or tooltip_shown events, not proven by the move." }
+  routes:
+    windows:       [{ physical_route: win_sendinput }, { physical_route: win_postmessage, win32_const: WM_MOUSEMOVE, note: "Background; many apps track hover through TrackMouseEvent on real input only, so tooltips may not open.", verify: true }]
+    linux_x11:     [{ physical_route: x11_xtest, x11_request: QueryPointer }]
+    linux_wayland: [{ physical_route: wl_virtual_pointer }, { physical_route: libei_portal }]
+    macos:         [{ physical_route: mac_cgevent_hid, cg: kCGEventMouseMoved }]
+  rules:
+    - "Hover holds still: the pointer stays until the next pointer input. A later step that needs the hover to persist must not move the pointer."
+    - "Background hover is unreliable by nature: report delivered_unverified unless an event shows what opened."
+
+# ---------------------------------------------------------------------------
+# Clipboard: plain text only in v0.1 (UTF-8 / UTF-16 by platform). Rich formats and files later.
+# ---------------------------------------------------------------------------
+clipboard:
+  rules:
+    - "A write is read back: verified when a read returns the written text and the change counter moved."
+    - "Never put text from a secure field on the clipboard; the accessibility layer never reads it in the first place."
+    - "An X11 or Wayland clipboard write lasts only while its owner runs. The helper owns it for the session; when the helper stops, the content is gone unless a clipboard manager took it."
+  read_text:
+    effects: [clipboard_read]
+    windows:
+      - { route: win32_clipboard_read, requires: [own_window, window_station_private],
+          win32: [OpenClipboard, GetClipboardData, GlobalLock, GlobalUnlock, CloseClipboard, GetClipboardSequenceNumber], win32_const: CF_UNICODETEXT,
+          note: "OpenClipboard fails while another app holds it: retry for a short budget, then clipboard_busy." }
+    linux_x11:
+      - { route: x11_selection_read, requires: [own_window], x11_request: [ConvertSelection, GetProperty, GetSelectionOwner], x11_atom: [CLIPBOARD, UTF8_STRING, TARGETS, INCR],
+          note: "Convert CLIPBOARD to UTF8_STRING onto the helper's window and wait for SelectionNotify; INCR for large content. No owner: empty, not unknown." }
+    linux_wayland:
+      - { route: data_control_read, requires: [data_control],
+          wayland: [ext_data_control_manager_v1.get_data_device, ext_data_control_device_v1.selection, ext_data_control_offer_v1.receive, zwlr_data_control_manager_v1.get_data_device] }
+      - { route: portal_clipboard_read, requires: [portal_session], dbus: [org.freedesktop.portal.Clipboard.RequestClipboard, org.freedesktop.portal.Clipboard.SelectionRead],
+          note: "GNOME: the only route, and only inside a granted RemoteDesktop session." }
+      - { unsupported: true, cause: os, note: "The core wl_data_device delivers the selection only to the client with keyboard focus; a helper never has it." }
+    macos:
+      - { route: appkit_pasteboard_read, appkit: [NSPasteboard.generalPasteboard, NSPasteboard.stringForType, NSPasteboard.changeCount, NSPasteboardTypeString],
+          note: "Newer macOS versions can ask the user before an app reads the pasteboard programmatically.", verify: true }
+  write_text:
+    effects: [clipboard_write]
+    windows:
+      - { route: win32_clipboard_write, requires: [own_window, window_station_private],
+          win32: [OpenClipboard, EmptyClipboard, GlobalAlloc, GlobalLock, GlobalUnlock, SetClipboardData, CloseClipboard, GetClipboardSequenceNumber],
+          win32_const: [CF_UNICODETEXT, GMEM_MOVEABLE] }
+    linux_x11:
+      - { route: x11_selection_own, requires: [own_window], x11_request: [SetSelectionOwner, GetSelectionOwner, SendEvent, XFixes.SelectSelectionInput], x11_atom: [CLIPBOARD, UTF8_STRING, TARGETS],
+          note: "Own CLIPBOARD and answer SelectionRequest for TARGETS and UTF8_STRING until another client takes it (XFixes reports that)." }
+    linux_wayland:
+      - { route: data_control_write, requires: [data_control],
+          wayland: [ext_data_control_manager_v1.create_data_source, ext_data_control_source_v1.offer, ext_data_control_source_v1.send, ext_data_control_device_v1.set_selection] }
+      - { route: portal_clipboard_write, requires: [portal_session], dbus: [org.freedesktop.portal.Clipboard.SetSelection, org.freedesktop.portal.Clipboard.SelectionWrite, org.freedesktop.portal.Clipboard.SelectionWriteDone] }
+    macos:
+      - { route: appkit_pasteboard_write, appkit: [NSPasteboard.generalPasteboard, NSPasteboard.clearContents, NSPasteboard.setString, NSPasteboard.changeCount, NSPasteboardTypeString] }
+
+# ---------------------------------------------------------------------------
+# Refusals this layer adds to physical-vocabulary.yaml's vocabulary.
+# ---------------------------------------------------------------------------
+refusals:
+  foreground_denied:      { meaning: "The OS declined to bring the window forward; nothing was retried.", from: { CUA: foreground_unavailable } }
+  compositor_unsupported: { meaning: "This Wayland compositor offers no protocol for the operation; nothing sent.", hpd: true }
+  no_window_manager:      { meaning: "The desktop has no window manager, so the window has no such state; nothing sent.", hpd: true }
+  close_pending:          { meaning: "The window was asked to close and is waiting on a dialog (a save prompt); the dialog is in the result.", from: { AD: dialog_pending } }
+  close_unsupported:      { meaning: "The window offers no polite close (no WM_DELETE_WINDOW); it is never killed instead.", hpd: true }
+  clipboard_busy:         { meaning: "Another app holds the clipboard; try again shortly.", hpd: true }
+  clipboard_shared:       { meaning: "The desktop's clipboard is the user's (a Windows desktop unit shares the user's window station); nothing read or written.", hpd: true }
+  focus_unknown:          { meaning: "The platform cannot say what has focus right now; nothing tracked and nothing found.", hpd: true }
+
+timing:
+  activate_ms:     { default: 750, source: "HCU: 250 ms direct, 750 ms total before foreground_denied." }
+  close_ms:        { default: 3000, note: "How long a closing window may take before close_pending or unverified." }
+  state_change_ms: { default: 1000, note: "Minimize, maximize, restore and move/resize read-back budget (compositor animations)." }
+  clipboard_ms:    { default: 1000, note: "OpenClipboard retries, selection transfers." }

@@ -30,7 +30,7 @@ internal enum Op : ushort
 internal static class Frames
 {
     public const int MaxFrame = 64 * 1024 * 1024;
-    public const uint Version = 1;
+    public const uint Version = 2;
 
     public static async Task WriteAsync(Stream s, SemaphoreSlim gate, FrameKind kind, uint id, Op op, byte[] payload, CancellationToken ct)
     {

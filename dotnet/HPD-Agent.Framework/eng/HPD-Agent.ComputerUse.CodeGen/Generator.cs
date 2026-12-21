@@ -10,7 +10,7 @@ namespace HPD.Agent.ComputerUse.CodeGen;
 /// matrix. Everything emitted is plain data (switches and arrays) so the
 /// harness stays trimmable and Native AOT compatible.
 /// </summary>
-internal sealed class Generator(string schemaDir, string header)
+internal sealed partial class Generator(string schemaDir, string header)
 {
     private const string PublicNs = "HPD.Agent.ToolHarness.Computer.Vocabulary";
     private const string NativeNs = "HPD.Agent.ToolHarness.Computer.Vocabulary.Native";
@@ -19,6 +19,7 @@ internal sealed class Generator(string schemaDir, string header)
 
     private readonly YamlMappingNode _a11y = Yaml.Load(Path.Combine(schemaDir, "accessibility-vocabulary.yaml"));
     private readonly YamlMappingNode _phys = Yaml.Load(Path.Combine(schemaDir, "physical-vocabulary.yaml"));
+    private readonly YamlMappingNode _window = Yaml.Load(Path.Combine(schemaDir, "window-vocabulary.yaml"));
 
     public Dictionary<string, string> Generate()
     {
@@ -50,6 +51,10 @@ internal sealed class Generator(string schemaDir, string header)
             ["PhysicalVocabulary.g.cs"] = PhysicalVocabulary(keys, modifiers),
             ["NativeKeyCodes.g.cs"] = KeyCodes(keys, modifiers),
             ["InputRoutes.g.cs"] = InputRoutes(routes),
+            ["ResultVocabulary.g.cs"] = ResultVocabulary(),
+            ["ActRules.g.cs"] = ActVocabulary(),
+            ["NativeMenus.g.cs"] = MenusAndSearch(),
+            ["WindowVocabulary.g.cs"] = WindowVocabulary(),
             ["ComputerVocabularyMatrix.g.md"] = Matrix(roles, actions, keys, routes),
         };
     }
@@ -610,6 +615,7 @@ internal sealed class Generator(string schemaDir, string header)
     {
         var uiaProps = new SortedSet<string>(StringComparer.Ordinal);
         var uiaPatterns = new SortedSet<string>(StringComparer.Ordinal);
+        var uiaMethods = new SortedSet<string>(StringComparer.Ordinal);
         void FromConditions(IEnumerable<YamlNode> conds)
         {
             foreach (var c in conds)
@@ -635,6 +641,7 @@ internal sealed class Generator(string schemaDir, string header)
                 foreach (var step in blk.Get("route").Items())
                 {
                     if (step.Str("pattern") is { } pat) uiaPatterns.Add(pat);
+                    if (step.Str("method") is { } method) uiaMethods.Add(method);
                     FromConditions(step.Get("when").Items());
                 }
         foreach (var (_, v) in properties)
@@ -644,23 +651,37 @@ internal sealed class Generator(string schemaDir, string header)
                 if (src.Get("gate")?.Str("pattern") is { } gp) uiaPatterns.Add(gp);
             }
 
+        foreach (var m in _a11y.Map("tree")!.Map("walk")!.Get("uia")!.List("method")) uiaMethods.Add(m);
+        foreach (var m in _a11y.Map("search")!.Map("native")!.Get("uia")!.List("method")) uiaMethods.Add(m);
+        foreach (var os in new[] { "open", "close" })
+            if (_a11y.Map("menus")!.Map(os)!.Get("uia") is { } mu) { if (mu.Str("pattern") is { } mp) uiaPatterns.Add(mp); if (mu.Get("leaf")?.Str("pattern") is { } lp) uiaPatterns.Add(lp); }
+        foreach (var s in WindowSubjects())
+            foreach (var r in s.Routes?.Get("windows").Items() ?? [])
+                foreach (var m in r.List("uia_method")) uiaMethods.Add(m);
+
         var b = Begin(NativeNs);
         b.AppendLine("/// <summary>Native tokens the generated tables name, per OS.</summary>");
         b.AppendLine("internal static class NativeReferences\n{");
         b.AppendLine("    /// <summary>UIA property names (UIA_{name}PropertyId) the rules and property sources read.</summary>");
         b.Append("    public static readonly string[] UiaProperties = ").Append(Arr(uiaProps)).AppendLine(";\n");
         b.AppendLine("    /// <summary>UIA patterns the rules, routes and property gates test (UIA_Is{name}PatternAvailablePropertyId).</summary>");
-        b.Append("    public static readonly string[] UiaPatterns = ").Append(Arr(uiaPatterns)).AppendLine(";\n}");
+        b.Append("    public static readonly string[] UiaPatterns = ").Append(Arr(uiaPatterns)).AppendLine(";\n");
+        b.AppendLine("    /// <summary>UIA methods (Interface.Method) the routes, walk, search and window layer call.</summary>");
+        b.Append("    public static readonly string[] UiaMethods = ").Append(Arr(uiaMethods)).AppendLine(";\n}");
         return b.ToString();
     }
+
+    // "method" is an element method that is not a pattern (UIA IUIAutomationElement3.ShowContextMenu).
+    private static readonly string[] Mechanisms = ["pattern", "interface", "action", "set_attribute", "parent_interface", "parent_set_attribute", "element_call", "win32", "method"];
+
+    private static bool HasMechanism(YamlNode s) => Mechanisms.Any(m => s.Get(m) is not null);
 
     private static string Step(YamlNode s)
     {
         // A step acts through one mechanism, optionally on a child of the element (child_role / child_subrole):
         // { child_subrole: AXCloseButton, action: AXPress } presses the close button, not the window.
-        string[] mechanisms = ["pattern", "interface", "action", "set_attribute", "parent_interface", "parent_set_attribute", "element_call", "win32"];
         var child = s.Str("child_role") is { } cr ? "role:" + cr : s.Str("child_subrole") is { } cs ? "subrole:" + cs : null;
-        var mech = mechanisms.FirstOrDefault(m => s.Get(m) is not null) ?? throw new InvalidOperationException("A route step needs a mechanism.");
+        var mech = Mechanisms.FirstOrDefault(m => s.Get(m) is not null) ?? throw new InvalidOperationException("A route step needs a mechanism.");
         var node = s.Get(mech);
         string target; var args = new List<string>();
         if (node is YamlMappingNode m) { var e = m.Entries().First(); target = e.Key; args.Add(Scalar(e.Value)); }
@@ -889,7 +910,10 @@ internal sealed class Generator(string schemaDir, string header)
     {
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>Side effects a physical route can have; the permission layer allows or refuses them per call.</summary>");
-        b.AppendLine("[Flags]\npublic enum Effect\n{\n    None = 0,\n    FocusSteal = 1,\n    CursorMove = 2,\n    ClipboardWrite = 4,\n}\n");
+        b.AppendLine("[Flags]\npublic enum Effect\n{\n    None = 0,");
+        var bit = 1;
+        foreach (var e in EffectTokens()) { b.Append("    ").Append(Pascal(e)).Append(" = ").Append(bit.ToString(CultureInfo.InvariantCulture)).AppendLine(","); bit <<= 1; }
+        b.AppendLine("}\n");
         b.AppendLine("/// <summary>One input or capture route, as declared in the physical vocabulary.</summary>");
         b.AppendLine("public sealed record InputRoute(string Id, string Os, string? DisplayServer, IReadOnlyList<string> Kinds, string? Mechanism, Effect Effects, IReadOnlyList<string> Requires, bool Background, string? Evidence, bool IsPrivate, bool Unproven, IReadOnlyList<string> Compositors);\n");
         b.AppendLine("public static partial class InputRouteCatalog\n{");
@@ -917,14 +941,15 @@ internal sealed class Generator(string schemaDir, string header)
 
         b.AppendLine("/// <summary>Model-facing refusal codes.</summary>");
         b.AppendLine("public enum RefusalCode\n{");
-        foreach (var (k, v) in _phys.Map("refusals").Entries()) b.Append("    /// <summary>").Append(Xml(v.Str("meaning") ?? "")).AppendLine("</summary>").Append("    ").Append(Pascal(k)).AppendLine(",");
+        var refusals = Refusals();
+        foreach (var (k, meaning) in refusals) b.Append("    /// <summary>").Append(Xml(meaning)).AppendLine("</summary>").Append("    ").Append(Pascal(k)).AppendLine(",");
         b.AppendLine("}\n");
         b.AppendLine("public static partial class RefusalInfo\n{");
         b.AppendLine("    public static string Token(RefusalCode code) => code switch\n    {");
-        foreach (var (k, _) in _phys.Map("refusals").Entries()) b.Append("        RefusalCode.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
+        foreach (var (k, _) in refusals) b.Append("        RefusalCode.").Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
         b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(code)),\n    };\n");
         b.AppendLine("    public static string Meaning(RefusalCode code) => code switch\n    {");
-        foreach (var (k, v) in _phys.Map("refusals").Entries()) b.Append("        RefusalCode.").Append(Pascal(k)).Append(" => ").Append(Q(v.Str("meaning") ?? "")).AppendLine(",");
+        foreach (var (k, meaning) in refusals) b.Append("        RefusalCode.").Append(Pascal(k)).Append(" => ").Append(Q(meaning)).AppendLine(",");
         b.AppendLine("        _ => \"\",\n    };\n}\n");
 
         b.AppendLine("/// <summary>Shortcuts refused unless explicitly authorized, per OS (modifier+key tokens).</summary>");
@@ -974,6 +999,7 @@ internal sealed class Generator(string schemaDir, string header)
              .Append(string.Join(", ", r.List("kind"))).Append(" | ").Append(string.Join(", ", r.List("effects")).DefaultIfEmptyText("none")).Append(" | ")
              .Append(string.Join(", ", r.List("requires")).DefaultIfEmptyText("—")).Append(" | ").Append(r.Flag("background") ? "yes" : "no").Append(" | ")
              .Append(r.Flag("private") ? "private SPI" : "").Append(r.Flag("verify") ? " unproven" : "").AppendLine(" |");
+        WindowMatrix(b);
         return b.ToString();
     }
 

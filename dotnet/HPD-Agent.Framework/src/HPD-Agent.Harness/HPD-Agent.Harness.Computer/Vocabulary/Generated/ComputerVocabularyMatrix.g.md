@@ -94,7 +94,7 @@ Generated from the pinned vocabularies. A count is the number of native rules or
 | `decrement` | 1 | 1 | 1 |
 | `scroll` | 2 | 1 | 2 |
 | `scroll_into_view` | 2 | 1 | 1 |
-| `show_menu` | — | 1 | 1 |
+| `show_menu` | 1 | 1 | 1 |
 | `confirm` | — | — | 1 |
 | `cancel` | — | — | 1 |
 | `raise` | — | — | 1 |
@@ -156,3 +156,31 @@ Generated from the pinned vocabularies. A count is the number of native rules or
 | `kwin_screenshot2` | linux/wayland | capture | none | opt_in | no |  |
 | `hyprland_toplevel_export` | linux/wayland | capture | none | — | no |  unproven |
 | `portal_screenshot` | linux/wayland | capture | none | portal_consent | no |  |
+
+## Window layer
+
+Routes per window system; `✗` is unsupported (`os` or `compositor`).
+
+| Subject | Windows | Linux X11 | Linux Wayland | macOS |
+|---|---|---|---|---|
+| `activate` | uia_set_focus, win32_foreground, win32_attach_input | ewmh_active_window, x11_core_focus | wlr_activate, plasma_activate*, ✗ compositor | ax_raise, appkit_activate* |
+| `close` | uia_window_close, win32_wm_close | ewmh_close, icccm_delete | wlr_close, plasma_close*, key_chord_close* | ax_close_button |
+| `minimize` | uia_minimize, win32_show_minimize | icccm_iconify, ✗ os | wlr_minimize, plasma_minimize*, ✗ compositor | ax_minimized |
+| `maximize` | uia_maximize, win32_show_maximize | ewmh_maximize, ✗ os | wlr_maximize, plasma_maximize*, ✗ compositor | ax_zoom_button* |
+| `restore` | uia_restore, win32_show_restore | ewmh_restore | wlr_restore, plasma_restore*, ✗ compositor | ax_unminimize |
+| `move_resize` | uia_transform, win32_set_window_pos | ewmh_moveresize, x11_configure | ✗ os | ax_position_size |
+| `open` | desktop_service | desktop_service | desktop_service | desktop_service |
+| `foreground` | win32_foreground_window | ewmh_active_window_read, x11_input_focus | wlr_state_activated, plasma_state_active*, atspi_window_activate | appkit_frontmost |
+| `window_app` | win32_process_image | atspi_application_name, x11_wm_class | atspi_application_name, wlr_app_id | appkit_running_application |
+| `focused_element` | uia_focused, win32_gui_thread | atspi_focus_tracked, atspi_focus_search | atspi_focus_tracked, atspi_focus_search | ax_focused |
+| `clipboard_read_text` | win32_clipboard_read | x11_selection_read | data_control_read, portal_clipboard_read, ✗ os | appkit_pasteboard_read* |
+| `clipboard_write_text` | win32_clipboard_write | x11_selection_own | data_control_write, portal_clipboard_write | appkit_pasteboard_write |
+| `hover` | win_sendinput, win_postmessage* | x11_xtest | wl_virtual_pointer, libei_portal | mac_cgevent_hid |
+
+## Search and menus
+
+| | UIA | AT-SPI | AX |
+|---|---|---|---|
+| native search | role, name, state | role, state | walk |
+| menu bar | window | window | application |
+| menu close | accessibility | key | accessibility |

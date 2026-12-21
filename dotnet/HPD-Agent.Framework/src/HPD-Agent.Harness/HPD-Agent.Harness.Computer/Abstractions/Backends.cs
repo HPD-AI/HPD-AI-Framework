@@ -13,33 +13,6 @@ public readonly record struct Deadline(DateTimeOffset At)
     public bool Expired => Remaining == TimeSpan.Zero;
 }
 
-/// <summary>Whether input reached the application (lessons ledger C3: an API return value is never proof).</summary>
-public enum Delivery
-{
-    NotDelivered,
-    DeliveredUnverified,
-    DeliveredVerified,
-}
-
-/// <summary>What an action is known to have done.</summary>
-public enum ActionEffect
-{
-    /// <summary>A read-back shows the requested effect.</summary>
-    Confirmed,
-
-    /// <summary>Only part was delivered; the outcome says how much.</summary>
-    Partial,
-
-    /// <summary>Delivered, but nothing can confirm the effect.</summary>
-    Unverifiable,
-
-    /// <summary>The readable state did not change; not proof that nothing happened.</summary>
-    SuspectedNoop,
-
-    /// <summary>Deliberately not delivered.</summary>
-    Refused,
-}
-
 /// <summary>One fact an outcome rests on (a value read back, a window that opened).</summary>
 public sealed record EvidenceItem(string Kind, string Detail);
 

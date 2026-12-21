@@ -1,0 +1,319 @@
+using System.Globalization;
+using System.Text;
+using YamlDotNet.RepresentationModel;
+
+namespace HPD.Agent.ComputerUse.CodeGen;
+
+/// <summary>
+/// Outcomes, the Act runner's rules, menus, search and the window layer: what
+/// physical-vocabulary.yaml (results, text, act), accessibility-vocabulary.yaml
+/// (tree, search, menus) and window-vocabulary.yaml declare.
+/// </summary>
+internal sealed partial class Generator
+{
+    private static readonly string[] WindowSystems = ["windows", "linux_x11", "linux_wayland", "macos"];
+
+    // Native tokens a window-layer route names, as "kind:token" (the kinds the window validator checks).
+    private static readonly string[] WindowNativeKinds =
+        ["win32", "win32_const", "uia_method", "x11_request", "x11_atom", "wayland", "dbus", "atspi_member", "appkit", "ax_attr", "ax_action", "ax_function", "cg"];
+
+    // ---------------------------------------------------------------- results
+
+    private string ResultVocabulary()
+    {
+        var results = _phys.Map("results")!;
+        var text = _phys.Map("text")!;
+        var b = Begin(PublicNs);
+        Enum(b, "Delivery", "Whether input reached the application. An API's return value is never proof (physical-vocabulary.yaml rules.delivery_evidence).", results.Map("delivery")!.Entries().Select(e => (e.Key, Scalar(e.Value))));
+        Enum(b, "ActionEffect", "What an action is known to have done.", results.Map("effect")!.Entries().Select(e => (e.Key, Scalar(e.Value))));
+        Enum(b, "RetrySafety", results.Map("retry")!.Str("rule")!, results.Map("retry")!.List("values").Select(v => (v, "")));
+        Enum(b, "CommitState", results.Map("committed")!.Str("rule")!, results.Map("committed")!.List("values").Select(v => (v, "")));
+        Enum(b, "TypingMode", "Where typed text goes.", text.Map("modes")!.Entries().Select(e => (e.Key, Scalar(e.Value))));
+        Enum(b, "TypingOutcome", "What a read-back found after typing.", text.Map("outcomes")!.Entries().Select(e => (e.Key, Scalar(e.Value))));
+
+        b.AppendLine("public static partial class ResultInfo\n{");
+        Tokens(b, "Delivery", results.Map("delivery")!.Entries().Select(e => e.Key));
+        Tokens(b, "ActionEffect", results.Map("effect")!.Entries().Select(e => e.Key));
+        Tokens(b, "RetrySafety", results.Map("retry")!.List("values"));
+        Tokens(b, "CommitState", results.Map("committed")!.List("values"));
+        Tokens(b, "TypingMode", text.Map("modes")!.Entries().Select(e => e.Key));
+        Tokens(b, "TypingOutcome", text.Map("outcomes")!.Entries().Select(e => e.Key));
+        var safe = results.Map("retry")!.List("values")[0];
+        b.AppendLine("    /// <summary>The retry rule: safe only when nothing was delivered.</summary>");
+        b.Append("    public static RetrySafety Retry(Delivery delivery) => delivery == Delivery.NotDelivered ? RetrySafety.").Append(Pascal(safe)).Append(" : RetrySafety.")
+         .Append(Pascal(results.Map("retry")!.List("values")[1])).AppendLine(";\n}");
+        return b.ToString();
+    }
+
+    private static void Enum(StringBuilder b, string name, string summary, IEnumerable<(string Key, string Doc)> members)
+    {
+        b.Append("/// <summary>").Append(Xml(summary.Trim())).AppendLine("</summary>");
+        b.Append("public enum ").Append(name).AppendLine("\n{");
+        foreach (var (k, doc) in members)
+        {
+            if (doc.Length > 0) b.Append("    /// <summary>").Append(Xml(doc.Trim())).AppendLine("</summary>");
+            b.Append("    ").Append(Pascal(k)).AppendLine(",");
+        }
+        b.AppendLine("}\n");
+    }
+
+    private static void Tokens(StringBuilder b, string type, IEnumerable<string> keys)
+    {
+        b.Append("    public static string Token(").Append(type).AppendLine(" value) => value switch\n    {");
+        foreach (var k in keys) b.Append("        ").Append(type).Append('.').Append(Pascal(k)).Append(" => ").Append(Q(k)).AppendLine(",");
+        b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(value)),\n    };\n");
+    }
+
+    // ---------------------------------------------------------------- act
+
+    private string ActVocabulary()
+    {
+        var act = _phys.Map("act")!;
+        var limits = act.Map("limits")!;
+        var stop = act.Map("stop_rule")!;
+        var noop = stop.Map("suspected_noop")!;
+        var replay = act.Map("replay")!;
+        var query = act.Map("query_target")!;
+        var wait = act.Map("wait")!;
+        var b = Begin(PublicNs);
+        b.AppendLine("/// <summary>The Act batch runner's limits and stop rule (physical-vocabulary.yaml <c>act</c>).</summary>");
+        b.AppendLine("public static partial class ActRules\n{");
+        b.Append("    public const int MaxSteps = ").Append(Int(limits, "max_steps")).AppendLine(";");
+        b.Append("    public const int MaxBatchMs = ").Append(Int(limits, "max_batch_ms")).AppendLine(";");
+        b.Append("    public const int MaxTextChars = ").Append(Int(limits, "max_text_chars")).AppendLine(";\n");
+
+        b.AppendLine("    /// <summary>Whether a step's effect stops the batch. A suspected no-op stops only when the step's read-back proves a state change.</summary>");
+        b.AppendLine("    public static bool Stops(Delivery delivery, ActionEffect effect, ReadbackProof proof) => delivery switch\n    {");
+        foreach (var d in stop.List("stop_deliveries")) b.Append("        Delivery.").Append(Pascal(d)).AppendLine(" => true,");
+        b.AppendLine("        _ => effect switch\n        {");
+        foreach (var e in stop.List("continue_effects")) b.Append("            ActionEffect.").Append(Pascal(e)).AppendLine(" => false,");
+        foreach (var e in stop.List("stop_effects")) b.Append("            ActionEffect.").Append(Pascal(e)).AppendLine(" => true,");
+        b.AppendLine("            ActionEffect.SuspectedNoop => NoopStops(proof),");
+        b.AppendLine("            _ => true,\n        },\n    };\n");
+        b.AppendLine("    /// <summary>A suspected no-op that does not stop the batch continues with a warning.</summary>");
+        b.AppendLine("    public static bool NoopStops(ReadbackProof proof) => proof switch\n    {");
+        foreach (var p in noop.List("stops_when_readback")) b.Append("        ReadbackProof.").Append(Pascal(p)).AppendLine(" => true,");
+        b.AppendLine("        _ => false,\n    };\n");
+        b.AppendLine("    /// <summary>Refusals that stop the batch wherever they occur.</summary>");
+        b.AppendLine("    public static bool Stops(RefusalCode refusal) => refusal switch\n    {");
+        foreach (var r in stop.List("also_stops")) b.Append("        RefusalCode.").Append(Pascal(r)).AppendLine(" => true,");
+        b.AppendLine("        _ => false,\n    };\n");
+
+        b.AppendLine("    /// <summary>How long a step's result is kept for replay, keyed by the function call id.</summary>");
+        b.Append("    public const int ReplayKeepMs = ").Append(Int(replay, "keep_ms")).AppendLine(";");
+        b.Append("    public const RefusalCode ReplayAfterEviction = RefusalCode.").Append(Pascal(replay.Str("after_eviction")!)).AppendLine(";\n");
+
+        b.AppendLine("    /// <summary>A query target waits this long for its element to appear.</summary>");
+        b.Append("    public const int QueryAppearWaitMs = ").Append(Int(query, "appear_wait_ms")).AppendLine(";");
+        b.Append("    public const int QueryMaxAppearWaitMs = ").Append(Int(query, "max_appear_wait_ms")).AppendLine(";");
+        b.Append("    public const bool QueryExactNameFirst = ").Append(query.Flag("exact_name_first") ? "true" : "false").AppendLine(";\n");
+
+        b.Append("    public const int WaitDefaultTimeoutMs = ").Append(Int(wait, "default_timeout_ms")).AppendLine(";");
+        b.Append("    public const int WaitMaxTimeoutMs = ").Append(Int(wait, "max_timeout_ms")).AppendLine(";");
+        b.Append("    public const int WaitPollMs = ").Append(Int(wait, "poll_ms")).AppendLine(";");
+        b.Append("    public const int WaitStableSamples = ").Append(Int(wait, "stable_samples")).AppendLine(";");
+        b.Append("    public const int WaitSettleQuietMs = ").Append(Int(wait, "settle_quiet_ms")).AppendLine(";");
+        b.AppendLine("    /// <summary>A settle wait that saw no change at all fails; one still changing at the deadline passes with a note.</summary>");
+        b.Append("    public const bool SettleNoChangeFails = ").Append(wait.Str("settle_no_change") == "fails" ? "true" : "false").AppendLine(";");
+        b.Append("    public const bool SettleStillChangingPasses = ").Append(wait.Str("settle_still_changing") == "passes_with_note" ? "true" : "false").AppendLine(";\n}");
+        return b.ToString();
+    }
+
+    private static string Int(YamlNode n, string key) =>
+        int.Parse(n.Str(key) ?? throw new InvalidOperationException($"Missing '{key}'."), CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture);
+
+    // ---------------------------------------------------------------- menus and search
+
+    private string MenusAndSearch()
+    {
+        var menus = _a11y.Map("menus")!;
+        var search = _a11y.Map("search")!.Map("native")!;
+        var b = Begin(NativeNs, "using HPD.Agent.ToolHarness.Computer.Vocabulary;");
+        b.AppendLine("/// <summary>Where a menu bar is found: on the window or the application element, as a child of a native role or through an attribute.</summary>");
+        b.AppendLine("internal sealed record MenuBarSource(AccessibilityPlatform Platform, string From, string Kind, string Token);\n");
+        b.AppendLine("/// <summary>How each platform opens, activates and closes a menu item. A null step has no accessibility route (a physical key instead).</summary>");
+        b.AppendLine("internal sealed record MenuSteps(AccessibilityPlatform Platform, ActionStep? Open, ActionStep? Leaf, ActionStep? Close);\n");
+        b.AppendLine("/// <summary>Native search: which filters run inside the app; the rest run over the results. No methods means the helper filters a walk.</summary>");
+        b.AppendLine("internal sealed record NativeSearch(AccessibilityPlatform Platform, string[] Methods, string[] Matches, string? GateInterface);\n");
+        b.AppendLine("internal static class NativeMenus\n{");
+        b.Append("    public static readonly Role[] ItemRoles = [").Append(string.Join(", ", menus.List("item_roles").Select(r => "Role." + Pascal(r)))).AppendLine("];\n");
+        b.AppendLine("    public static readonly MenuBarSource[] Bars =\n    [");
+        for (var i = 0; i < AxOs.Length; i++)
+            if (menus.Map("bar")!.Get(AxOs[i]) is YamlMappingNode bar)
+            {
+                var (kind, token) = bar.Entries().First(e => e.Key is not ("from" or "note"));
+                b.Append("        new(AccessibilityPlatform.").Append(PlatformName[i]).Append(", ").Append(Q(bar.Str("from")!)).Append(", ").Append(Q(kind)).Append(", ").Append(Q(Scalar(token))).AppendLine("),");
+            }
+        b.AppendLine("    ];\n");
+        b.AppendLine("    public static readonly MenuSteps[] Steps =\n    [");
+        for (var i = 0; i < AxOs.Length; i++)
+        {
+            var open = menus.Map("open")!.Get(AxOs[i]);
+            var close = menus.Map("close")!.Get(AxOs[i]);
+            b.Append("        new(AccessibilityPlatform.").Append(PlatformName[i]).Append(", ").Append(OptStep(open)).Append(", ")
+             .Append(OptStep(open?.Get("leaf") ?? open)).Append(", ").Append(OptStep(close)).AppendLine("),");
+        }
+        b.AppendLine("    ];\n}\n");
+        b.AppendLine("internal static class NativeSearches\n{");
+        b.AppendLine("    public static readonly NativeSearch[] All =\n    [");
+        for (var i = 0; i < AxOs.Length; i++)
+            if (search.Get(AxOs[i]) is YamlMappingNode s)
+            {
+                var methods = s.List("method").Concat(s.List("member"));
+                b.Append("        new(AccessibilityPlatform.").Append(PlatformName[i]).Append(", ").Append(Arr(methods)).Append(", ").Append(Arr(s.List("matches"))).Append(", ")
+                 .Append(s.Get("gate")?.Str("interface") is { } gi ? Q(gi) : "null").AppendLine("),");
+            }
+        b.AppendLine("    ];\n}");
+        return b.ToString();
+    }
+
+    private static string OptStep(YamlNode? n) => n is YamlMappingNode m && HasMechanism(m) ? Step(m) : "null";
+
+    // ---------------------------------------------------------------- window layer
+
+    private sealed record Subject(string Token, string Kind, YamlNode Node, YamlNode? Routes);
+
+    private List<Subject> WindowSubjects()
+    {
+        var list = new List<Subject>();
+        foreach (var (k, v) in _window.Map("operations")!.Entries()) list.Add(new(k, "operation", v, v));
+        foreach (var (k, v) in _window.Map("queries")!.Entries()) list.Add(new(k, "query", v, v));
+        foreach (var (k, v) in _window.Map("clipboard")!.Entries().Where(e => e.Key != "rules")) list.Add(new("clipboard_" + k, "clipboard", v, v));
+        var hover = _window.Map("hover")!;
+        list.Add(new("hover", "hover", hover, hover.Get("routes")));
+        return list;
+    }
+
+    private string WindowVocabulary()
+    {
+        var subjects = WindowSubjects();
+        var b = Begin(PublicNs);
+        b.AppendLine("/// <summary>The window system a session runs on: routes are chosen by it, not by the OS name.</summary>");
+        b.AppendLine("public enum WindowSystem\n{");
+        foreach (var s in WindowSystems) b.Append("    ").Append(SystemMember(s)).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("/// <summary>Window operations, queries, clipboard and hover (window-vocabulary.yaml).</summary>");
+        b.AppendLine("public enum WindowSubject\n{");
+        foreach (var s in subjects) b.Append("    /// <summary>").Append(Xml(s.Node.Str("meaning") ?? s.Kind)).AppendLine("</summary>").Append("    ").Append(Pascal(s.Token)).AppendLine(",");
+        b.AppendLine("}\n");
+        var proofs = subjects.Select(s => s.Node.Get("readback")?.Str("proof")).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        b.AppendLine("/// <summary>How a window-layer write is proven.</summary>");
+        b.AppendLine("public enum WindowProof\n{");
+        foreach (var p in proofs) b.Append("    ").Append(Pascal(p)).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("/// <summary>Why a route is unsupported: the OS has no such thing, or this compositor offers no protocol.</summary>");
+        b.AppendLine("public enum UnsupportedCause\n{\n    None,\n    Os,\n    Compositor,\n}\n");
+        b.AppendLine("/// <summary>One window-layer route. <paramref name=\"Native\"/> lists the native calls as <c>kind:token</c>.</summary>");
+        b.AppendLine("public sealed record WindowRoute(WindowSubject Subject, WindowSystem System, string? Route, string? PhysicalRoute, IReadOnlyList<string> Requires, IReadOnlyList<string> Native, UnsupportedCause Unsupported, bool Unproven);\n");
+        b.AppendLine("public static partial class WindowCatalog\n{");
+        b.AppendLine("    public static string Token(WindowSubject subject) => subject switch\n    {");
+        foreach (var s in subjects) b.Append("        WindowSubject.").Append(Pascal(s.Token)).Append(" => ").Append(Q(s.Token)).AppendLine(",");
+        b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(subject)),\n    };\n");
+        b.AppendLine("    /// <summary>Side effects the subject has on every route.</summary>");
+        b.AppendLine("    public static Effect Effects(WindowSubject subject) => subject switch\n    {");
+        foreach (var s in subjects.Where(s => s.Node.List("effects").Count > 0))
+            b.Append("        WindowSubject.").Append(Pascal(s.Token)).Append(" => ").Append(string.Join(" | ", s.Node.List("effects").Select(e => "Effect." + Pascal(e)))).AppendLine(",");
+        b.AppendLine("        _ => Effect.None,\n    };\n");
+        b.AppendLine("    public static WindowProof? Proof(WindowSubject subject) => subject switch\n    {");
+        foreach (var s in subjects.Where(s => s.Node.Get("readback")?.Str("proof") is not null))
+            b.Append("        WindowSubject.").Append(Pascal(s.Token)).Append(" => WindowProof.").Append(Pascal(s.Node.Get("readback")!.Str("proof")!)).AppendLine(",");
+        b.AppendLine("        _ => null,\n    };\n");
+        b.AppendLine("    /// <summary>Every route, in ladder order per subject and window system: try in order, first available wins.</summary>");
+        b.AppendLine("    public static IReadOnlyList<WindowRoute> All { get; } =\n    [");
+        foreach (var s in subjects)
+            foreach (var sys in WindowSystems)
+                foreach (var r in s.Routes?.Get(sys).Items() ?? [])
+                {
+                    var native = WindowNativeKinds.SelectMany(k => r.List(k).Select(t => k + ":" + t));
+                    var cause = !r.Flag("unsupported") ? "None" : r.Str("cause") switch
+                    {
+                        "os" => "Os",
+                        "compositor" => "Compositor",
+                        var c => throw new InvalidOperationException($"Unknown unsupported cause '{c}' on {s.Token}/{sys}."),
+                    };
+                    b.Append("        new(WindowSubject.").Append(Pascal(s.Token)).Append(", WindowSystem.").Append(SystemMember(sys)).Append(", ")
+                     .Append(r.Str("route") is { } id ? Q(id) : "null").Append(", ").Append(r.Str("physical_route") is { } pr ? Q(pr) : "null").Append(", ")
+                     .Append(Arr(r.List("requires"))).Append(", ").Append(Arr(native)).Append(", UnsupportedCause.").Append(cause).Append(", ")
+                     .Append(r.Flag("verify") ? "true" : "false").AppendLine("),");
+                }
+        b.AppendLine("    ];\n");
+        b.AppendLine("    public static IEnumerable<WindowRoute> Ladder(WindowSubject subject, WindowSystem system) =>");
+        b.AppendLine("        All.Where(r => r.Subject == subject && r.System == system);\n");
+        b.AppendLine("    /// <summary>Platform requirements a route can name.</summary>");
+        b.AppendLine("    public static string Requirement(string token) => token switch\n    {");
+        foreach (var (k, v) in _window.Map("requirements")!.Entries()) b.Append("        ").Append(Q(k)).Append(" => ").Append(Q(Scalar(v))).AppendLine(",");
+        b.AppendLine("        _ => \"\",\n    };\n}\n");
+        b.AppendLine("/// <summary>Read-back budgets for window-layer writes, in milliseconds.</summary>");
+        b.AppendLine("public static partial class WindowTiming\n{");
+        foreach (var (k, v) in _window.Map("timing")!.Entries())
+            b.Append("    public const int ").Append(Pascal(k)).Append(" = ").Append(Int(v, "default")).AppendLine(";");
+        b.AppendLine("}");
+        return b.ToString();
+    }
+
+    private static string SystemMember(string system) => system switch
+    {
+        "windows" => "Windows",
+        "linux_x11" => "LinuxX11",
+        "linux_wayland" => "LinuxWayland",
+        "macos" => "MacOS",
+        _ => throw new InvalidOperationException($"Unknown window system '{system}'."),
+    };
+
+    // ---------------------------------------------------------------- effects and refusals across specs
+
+    /// <summary>Effect tokens: the window spec's declared map, then any a physical route names that it lacks.</summary>
+    private List<string> EffectTokens()
+    {
+        var list = _window.Map("effects")!.Entries().Select(e => e.Key).ToList();
+        foreach (var (_, r) in _phys.Map("routes")!.Entries().Where(e => e.Key != "ladders"))
+            foreach (var e in r.List("effects"))
+                if (!list.Contains(e)) list.Add(e);
+        return list;
+    }
+
+    /// <summary>Refusals from the physical spec, then the window spec's; a code declared twice is an error.</summary>
+    private List<(string Key, string Meaning)> Refusals()
+    {
+        var list = new List<(string, string)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var spec in new[] { _phys, _window })
+            foreach (var (k, v) in spec.Map("refusals")!.Entries())
+            {
+                if (!seen.Add(k)) throw new InvalidOperationException($"Refusal '{k}' is declared in more than one spec.");
+                list.Add((k, v.Str("meaning") ?? ""));
+            }
+        return list;
+    }
+
+    private void WindowMatrix(StringBuilder b)
+    {
+        b.AppendLine("\n## Window layer\n\nRoutes per window system; `✗` is unsupported (`os` or `compositor`).\n\n| Subject | Windows | Linux X11 | Linux Wayland | macOS |\n|---|---|---|---|---|");
+        foreach (var s in WindowSubjects())
+        {
+            b.Append("| `").Append(s.Token).Append("` |");
+            foreach (var sys in WindowSystems)
+            {
+                var routes = s.Routes?.Get(sys).Items().ToList() ?? [];
+                var cells = routes.Select(r => r.Flag("unsupported") ? "✗ " + r.Str("cause") : (r.Str("route") ?? r.Str("physical_route")) + (r.Flag("verify") ? "*" : ""));
+                b.Append(' ').Append(routes.Count == 0 ? "—" : string.Join(", ", cells)).Append(" |");
+            }
+            b.AppendLine();
+        }
+        var search = _a11y.Map("search")!.Map("native")!;
+        var menus = _a11y.Map("menus")!;
+        b.AppendLine("\n## Search and menus\n\n| | UIA | AT-SPI | AX |\n|---|---|---|---|");
+        b.Append("| native search |");
+        foreach (var os in AxOs)
+        {
+            var s = search.Get(os);
+            var m = s is null ? [] : s.List("method").Concat(s.List("member")).ToList();
+            b.Append(' ').Append(m.Count == 0 ? "walk" : string.Join(", ", s!.List("matches"))).Append(" |");
+        }
+        b.Append("\n| menu bar |");
+        foreach (var os in AxOs) b.Append(' ').Append(menus.Map("bar")!.Get(os)?.Str("from") ?? "—").Append(" |");
+        b.Append("\n| menu close |");
+        foreach (var os in AxOs) b.Append(' ').Append(menus.Map("close")!.Get(os) is YamlMappingNode c && HasMechanism(c) ? "accessibility" : "key").Append(" |");
+        b.AppendLine();
+    }
+}
