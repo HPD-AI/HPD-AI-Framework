@@ -33,6 +33,11 @@
 version: 0.2.0
 
 rules:
+  accessibility_action: >
+    A route that calls only accessibility APIs (uia_method, ax_attr, ax_action, ax_function, atspi_member) runs as
+    the accessibility layer's action named by the operation's accessibility_action, on the window's root element:
+    the same route ladder and refusals as that action in accessibility-vocabulary.yaml. move_resize runs two
+    actions, the move first.
   readback: >
     Every operation names the read-back that proves it. A window-system call that returns success has
     not changed anything yet: window managers and compositors apply requests asynchronously and may
@@ -91,6 +96,7 @@ requirements:
 operations:
   activate:
     meaning: "Bring the window to the front and give it keyboard focus."
+    accessibility_action: raise
     effects: [focus_steal]
     readback: { proof: foreground_is_target, via: foreground }
     windows:
@@ -120,6 +126,7 @@ operations:
 
   close:
     meaning: "Ask the window to close, as its close button would."
+    accessibility_action: close_window
     effects: []
     readback: { proof: window_gone, via: window_list, pending: close_pending,
                 note: "Gone from the listing within the deadline: verified. Still there with a new sheet or dialog (save prompt): close_pending, and the dialog is in the result. Still there with nothing new: delivered_unverified." }
@@ -141,6 +148,7 @@ operations:
 
   minimize:
     meaning: "Minimize (iconify) the window."
+    accessibility_action: minimize_window
     effects: []
     readback: { proof: state_present, state: minimized }
     windows:
@@ -160,6 +168,7 @@ operations:
 
   maximize:
     meaning: "Maximize the window (fill the work area). macOS has no maximize: the green button zooms or enters full screen."
+    accessibility_action: maximize_window
     effects: []
     readback: { proof: state_present, state: maximized }
     windows:
@@ -180,6 +189,7 @@ operations:
 
   restore:
     meaning: "Undo minimize or maximize."
+    accessibility_action: restore_window
     effects: []
     readback: { proof: state_absent, states: [minimized, maximized] }
     windows:
@@ -199,6 +209,7 @@ operations:
 
   move_resize:
     meaning: "Place the window at a position and size. Complements the accessibility move_window / resize_window where those are ignored (AT-SPI Component.SetExtents often is)."
+    accessibility_action: [move_window, resize_window]
     effects: []
     readback: { proof: placement, tolerance: { windows_px: 8, linux_px: 2, macos_points: 2 },
                 note: "The visible frame: DWM extended frame bounds on Windows, frame extents added on X11." }

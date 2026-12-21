@@ -206,7 +206,12 @@ internal sealed partial class Generator
         b.AppendLine("/// <summary>One window-layer route. <paramref name=\"Native\"/> lists the native calls as <c>kind:token</c>.</summary>");
         b.AppendLine("/// <param name=\"Accessibility\">The route calls only accessibility APIs (UIA, AX, AT-SPI): it runs as the accessibility layer's action on the window's root element.</param>");
         b.AppendLine("public sealed record WindowRoute(WindowSubject Subject, WindowSystem System, string? Route, string? PhysicalRoute, IReadOnlyList<string> Requires, IReadOnlyList<string> Native, UnsupportedCause Unsupported, bool Unproven, bool Accessibility);\n");
+        b.AppendLine("/// <summary>Which part of the window spec a subject is from.</summary>");
+        b.AppendLine("public enum WindowSubjectKind\n{\n    Operation,\n    Query,\n    Clipboard,\n    Hover,\n}\n");
         b.AppendLine("public static partial class WindowCatalog\n{");
+        b.AppendLine("    public static WindowSubjectKind Kind(WindowSubject subject) => subject switch\n    {");
+        foreach (var s in subjects) b.Append("        WindowSubject.").Append(Pascal(s.Token)).Append(" => WindowSubjectKind.").Append(Pascal(s.Kind)).AppendLine(",");
+        b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(subject)),\n    };\n");
         b.AppendLine("    public static string Token(WindowSubject subject) => subject switch\n    {");
         foreach (var s in subjects) b.Append("        WindowSubject.").Append(Pascal(s.Token)).Append(" => ").Append(Q(s.Token)).AppendLine(",");
         b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(subject)),\n    };\n");
@@ -252,6 +257,40 @@ internal sealed partial class Generator
         b.AppendLine("    public static string Requirement(string token) => token switch\n    {");
         foreach (var (k, v) in _window.Map("requirements")!.Entries()) b.Append("        ").Append(Q(k)).Append(" => ").Append(Q(Scalar(v))).AppendLine(",");
         b.AppendLine("        _ => \"\",\n    };\n}\n");
+        var routeIds = subjects.SelectMany(s => WindowSystems.SelectMany(sys => s.Routes?.Get(sys).Items() ?? []))
+            .Select(r => r.Str("route")).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        b.AppendLine("/// <summary>Every window-layer route id the spec names: backends switch on these, never on a string they typed.</summary>");
+        b.AppendLine("public static class WindowRouteIds\n{");
+        foreach (var id in routeIds) b.Append("    public const string ").Append(Pascal(id)).Append(" = ").Append(Q(id)).AppendLine(";");
+        b.AppendLine("}\n");
+        b.AppendLine("/// <summary>The requirement tokens a window-layer route can name.</summary>");
+        b.AppendLine("public static class WindowRequirements\n{");
+        foreach (var (k, _) in _window.Map("requirements")!.Entries()) b.Append("    public const string ").Append(Pascal(k)).Append(" = ").Append(Q(k)).AppendLine(";");
+        b.AppendLine("}\n");
+
+        var stateTokens = subjects.SelectMany(s => s.Node.Get("readback") is { } rb ? rb.List("state").Concat(rb.List("states")) : []).Distinct(StringComparer.Ordinal).ToList();
+        b.AppendLine("/// <summary>Window states a read-back names.</summary>");
+        b.AppendLine("public enum WindowStateName\n{");
+        foreach (var t in stateTokens) b.Append("    ").Append(Pascal(t)).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("/// <summary>An operation's read-back: what proves it, and the states the proof names.</summary>");
+        b.AppendLine("public sealed record WindowReadback(WindowProof Proof, IReadOnlyList<WindowStateName> States);\n");
+        b.AppendLine("public static partial class WindowCatalog\n{");
+        b.AppendLine("    /// <summary>The read-back of each operation (window-vocabulary.yaml operations.*.readback).</summary>");
+        b.AppendLine("    public static WindowReadback? Readback(WindowSubject subject) => subject switch\n    {");
+        foreach (var s in subjects.Where(s => s.Node.Get("readback")?.Str("proof") is not null))
+        {
+            var rb = s.Node.Get("readback")!;
+            var states = rb.List("state").Concat(rb.List("states")).Select(t => "WindowStateName." + Pascal(t));
+            b.Append("        WindowSubject.").Append(Pascal(s.Token)).Append(" => new(WindowProof.").Append(Pascal(rb.Str("proof")!)).Append(", [")
+             .Append(string.Join(", ", states)).AppendLine("]),");
+        }
+        b.AppendLine("        _ => null,\n    };\n");
+        b.AppendLine("    /// <summary>The accessibility actions an operation's accessibility routes run, in order (rules.accessibility_action).</summary>");
+        b.AppendLine("    public static IReadOnlyList<AccessibleAction> AccessibilityActions(WindowSubject subject) => subject switch\n    {");
+        foreach (var s in subjects.Where(s => s.Node.List("accessibility_action").Count > 0))
+            b.Append("        WindowSubject.").Append(Pascal(s.Token)).Append(" => [").Append(string.Join(", ", s.Node.List("accessibility_action").Select(a => "AccessibleAction." + Pascal(a)))).AppendLine("],");
+        b.AppendLine("        _ => [],\n    };\n}\n");
         b.AppendLine("/// <summary>Read-back budgets for window-layer writes, in milliseconds.</summary>");
         b.AppendLine("public static partial class WindowTiming\n{");
         foreach (var (k, v) in _window.Map("timing")!.Entries())

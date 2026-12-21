@@ -24,7 +24,7 @@ namespace HPD.Agent.ToolHarness.Computer.Windows;
 public sealed class Win32InputBackend : IInputBackend
 {
     private const string Platform = "windows";
-    private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { "win_sendinput", "win_sendinput_unicode", "win_wm_char_edit", "win_postmessage" };
+    private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { InputRouteIds.WinSendinput, InputRouteIds.WinSendinputUnicode, InputRouteIds.WinWmCharEdit, InputRouteIds.WinPostmessage };
     private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(4); // spec timing.key_gap_ms, CUA_windows
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CaptureLedger? _ledger;
@@ -49,8 +49,8 @@ public sealed class Win32InputBackend : IInputBackend
         {
             return await InputPlanner.RunAsync(Platform, kind, allowed, AvailableRoutes, async r => r.Id switch
             {
-                "win_wm_char_edit" => request is TextInput t ? WmChar(hwnd, t.Text, t.Field, r.Id, deadline) : InputPlanner.Skip("text only"),
-                "win_postmessage" => await PostAsync(hwnd, request, r.Id, cancellationToken).ConfigureAwait(false),
+                InputRouteIds.WinWmCharEdit => request is TextInput t ? WmChar(hwnd, t.Text, t.Field, r.Id, deadline) : InputPlanner.Skip("text only"),
+                InputRouteIds.WinPostmessage => await PostAsync(hwnd, request, r.Id, cancellationToken).ConfigureAwait(false),
                 _ => await GlobalAsync(request, hwnd, r.Id, allowed, deadline, cancellationToken).ConfigureAwait(false),
             }).ConfigureAwait(false);
         }

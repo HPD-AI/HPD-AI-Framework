@@ -18,7 +18,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 public sealed class AxInputBackend : IInputBackend
 {
     private const string Platform = "macos";
-    private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { "mac_cgevent_hid", "mac_cgevent_unicode_pid", "mac_cgevent_pid" };
+    private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { InputRouteIds.MacCgeventHid, InputRouteIds.MacCgeventUnicodePid, InputRouteIds.MacCgeventPid };
     private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(8); // spec timing.key_gap_ms, CUA_mac
     private const int ChunkUnits = 64; // spec text.rules: HCU macOS chunk size
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -45,13 +45,13 @@ public sealed class AxInputBackend : IInputBackend
             {
                 switch (r.Id)
                 {
-                    case "mac_cgevent_hid":
+                    case InputRouteIds.MacCgeventHid:
                         if (!await FrontmostAsync(pid, allowed, cancellationToken).ConfigureAwait(false))
                             return Outcome.Refused(RefusalCode.ForegroundUnavailable, r.Id, (allowed & Effect.FocusSteal) == 0 ? "the app is not frontmost; focus_steal is not allowed" : "the app did not come to the front");
                         return request is KeyChordInput k
                             ? await ChordAsync(k, r.Id, cancellationToken).ConfigureAwait(false)
                             : await PointerAsync(request, r.Id, cancellationToken).ConfigureAwait(false);
-                    case "mac_cgevent_pid":
+                    case InputRouteIds.MacCgeventPid:
                     {
                         // Keys only: AppKit ignores public post-to-pid clicks (spec mac_cgevent_pid notes, live run).
                         if (request is not KeyChordInput key) return InputPlanner.Skip("AppKit ignores clicks posted to a process");

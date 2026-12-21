@@ -36,7 +36,7 @@ public sealed class X11WindowSystem : IWindowSystem
         var requirements = new HashSet<string>(StringComparer.Ordinal);
         if (WindowManagerRuns())
         {
-            requirements.Add("ewmh_window_manager");
+            requirements.Add(WindowRequirements.EwmhWindowManager);
             foreach (var a in Atoms(_root, Atom("_NET_SUPPORTED"))) _supported.Add(a);
         }
         Requirements = requirements;
@@ -56,6 +56,13 @@ public sealed class X11WindowSystem : IWindowSystem
 
     public IReadOnlySet<string> Requirements { get; }
 
+    /// <summary>The spec routes this backend runs; a unit test checks them against the generated ladders.</summary>
+    internal static readonly IReadOnlySet<string> Built = new HashSet<string>(StringComparer.Ordinal)
+    {
+        WindowRouteIds.EwmhActiveWindow, WindowRouteIds.X11CoreFocus, WindowRouteIds.EwmhClose, WindowRouteIds.IcccmDelete, WindowRouteIds.IcccmIconify,
+        WindowRouteIds.EwmhMaximize, WindowRouteIds.EwmhRestore, WindowRouteIds.EwmhMoveresize, WindowRouteIds.X11Configure,
+    };
+
     // ---------------------------------------------------------------- routes
 
     public async ValueTask<WindowAttempt> RunAsync(string route, WindowId window, WindowRequest request, Deadline deadline, CancellationToken cancellationToken = default)
@@ -67,21 +74,21 @@ public sealed class X11WindowSystem : IWindowSystem
             ObjectDisposedException.ThrowIf(_disposed, this);
             var client = Client(window, title);
             if (client == 0) return WindowAttempt.NotApplicable("no X window for it");
-            var managed = Requirements.Contains("ewmh_window_manager");
+            var managed = Requirements.Contains(WindowRequirements.EwmhWindowManager);
             switch (route)
             {
-                case "ewmh_active_window" when managed && Supports("_NET_ACTIVE_WINDOW"):
+                case WindowRouteIds.EwmhActiveWindow when managed && Supports("_NET_ACTIVE_WINDOW"):
                     Message(client, "_NET_ACTIVE_WINDOW", SourcePager, 0, 0);
                     return WindowAttempt.Sent("_NET_ACTIVE_WINDOW");
-                case "x11_core_focus" when !managed:
+                case WindowRouteIds.X11CoreFocus when !managed:
                     Xlib.XMapRaised(_display, client);
                     Xlib.XSetInputFocus(_display, client, Xlib.RevertToParent, 0);
                     Xlib.XSync(_display, 0);
                     return WindowAttempt.Sent("raised and focused");
-                case "ewmh_close" when managed && Supports("_NET_CLOSE_WINDOW"):
+                case WindowRouteIds.EwmhClose when managed && Supports("_NET_CLOSE_WINDOW"):
                     Message(client, "_NET_CLOSE_WINDOW", 0, SourcePager);
                     return WindowAttempt.Sent("_NET_CLOSE_WINDOW");
-                case "icccm_delete":
+                case WindowRouteIds.IcccmDelete:
                 {
                     // Only a window that lists WM_DELETE_WINDOW can be asked; it is never killed instead (rules.never_destroy).
                     var delete = Atom("WM_DELETE_WINDOW");
@@ -89,20 +96,20 @@ public sealed class X11WindowSystem : IWindowSystem
                     Message(client, "WM_PROTOCOLS", (long)delete, 0, target: client, mask: 0);
                     return WindowAttempt.Sent("WM_DELETE_WINDOW");
                 }
-                case "icccm_iconify" when managed:
+                case WindowRouteIds.IcccmIconify when managed:
                     Message(client, "WM_CHANGE_STATE", IconicState);
                     return WindowAttempt.Sent("WM_CHANGE_STATE IconicState");
-                case "ewmh_maximize" when managed && Supports("_NET_WM_STATE_MAXIMIZED_VERT"):
+                case WindowRouteIds.EwmhMaximize when managed && Supports("_NET_WM_STATE_MAXIMIZED_VERT"):
                     Message(client, "_NET_WM_STATE", StateAdd, (long)Atom("_NET_WM_STATE_MAXIMIZED_VERT"), (long)Atom("_NET_WM_STATE_MAXIMIZED_HORZ"), SourcePager);
                     return WindowAttempt.Sent("_NET_WM_STATE add maximized");
-                case "ewmh_restore" when managed:
+                case WindowRouteIds.EwmhRestore when managed:
                 {
                     // Un-maximize, and bring an iconified window back by activating it (EWMH: a pager maps it).
                     Message(client, "_NET_WM_STATE", StateRemove, (long)Atom("_NET_WM_STATE_MAXIMIZED_VERT"), (long)Atom("_NET_WM_STATE_MAXIMIZED_HORZ"), SourcePager);
                     if (Iconic(client) is true) Message(client, "_NET_ACTIVE_WINDOW", SourcePager, 0, 0);
                     return WindowAttempt.Sent("_NET_WM_STATE remove maximized");
                 }
-                case "ewmh_moveresize" when managed && Supports("_NET_MOVERESIZE_WINDOW") && request.Placement is { } frame:
+                case WindowRouteIds.EwmhMoveresize when managed && Supports("_NET_MOVERESIZE_WINDOW") && request.Placement is { } frame:
                 {
                     // The request places the frame's top-left (NorthWest gravity) and sizes the client: take the
                     // decorations (_NET_FRAME_EXTENTS) off the requested frame.
@@ -113,7 +120,7 @@ public sealed class X11WindowSystem : IWindowSystem
                         Math.Max(1, (long)Math.Round(frame.Width) - ext.l - ext.r), Math.Max(1, (long)Math.Round(frame.Height) - ext.t - ext.b));
                     return WindowAttempt.Sent("_NET_MOVERESIZE_WINDOW");
                 }
-                case "x11_configure" when !managed && request.Placement is { } p:
+                case WindowRouteIds.X11Configure when !managed && request.Placement is { } p:
                     Xlib.XMoveResizeWindow(_display, client, (int)Math.Round(p.X), (int)Math.Round(p.Y), (uint)Math.Max(1, Math.Round(p.Width)), (uint)Math.Max(1, Math.Round(p.Height)));
                     Xlib.XSync(_display, 0);
                     return WindowAttempt.Sent("ConfigureWindow");
@@ -133,7 +140,7 @@ public sealed class X11WindowSystem : IWindowSystem
             ObjectDisposedException.ThrowIf(_disposed, this);
             var client = Client(window, title);
             if (client == 0) return WindowState.Gone("no X window for it");
-            var managed = Requirements.Contains("ewmh_window_manager");
+            var managed = Requirements.Contains(WindowRequirements.EwmhWindowManager);
             var noWm = Evidence<bool>.Absent("no window manager: windows have no such state");
             var states = managed ? Atoms(client, Atom("_NET_WM_STATE")) : [];
             var minimized = managed
@@ -150,7 +157,7 @@ public sealed class X11WindowSystem : IWindowSystem
     /// <summary>The active window: _NET_ACTIVE_WINDOW with a window manager, the input focus otherwise.</summary>
     private unsafe nuint? Active()
     {
-        if (Requirements.Contains("ewmh_window_manager"))
+        if (Requirements.Contains(WindowRequirements.EwmhWindowManager))
             return Atoms(_root, Atom("_NET_ACTIVE_WINDOW")) is [var a and not 0, ..] ? a : null;
         nuint focus;
         int revert;

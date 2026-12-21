@@ -88,8 +88,7 @@ public static class WindowOperations
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No {system} route for {token} applies to this window; nothing sent.");
     }
 
-    private static bool IsOperation(WindowSubject s) => s is WindowSubject.Activate or WindowSubject.Close or WindowSubject.Minimize or WindowSubject.Maximize
-        or WindowSubject.Restore or WindowSubject.MoveResize;
+    private static bool IsOperation(WindowSubject s) => WindowCatalog.Kind(s) == WindowSubjectKind.Operation;
 
     private static RefusalCode Unsupported(WindowSystem system, UnsupportedCause cause) => cause switch
     {
@@ -105,26 +104,24 @@ public static class WindowOperations
         return tree.Nodes.Count > 0 ? tree.Nodes[0].Identity : null;
     }
 
+    /// <summary>The operation's accessibility actions (generated from rules.accessibility_action), in order, on the root element.</summary>
     private static async Task<Outcome> AccessibilityRungAsync(IAccessibilityBackend a11y, ElementIdentity root, WindowRequest request, Deadline deadline, CancellationToken ct)
     {
         var live = await a11y.ResolveAsync(root, deadline, ct).ConfigureAwait(false);
         if (!live.IsKnown) return Outcome.Refused(RefusalCode.StaleElement, "accessibility", live.Reason);
-        if (request.Operation == WindowSubject.MoveResize)
+        Outcome? last = null;
+        foreach (var action in WindowCatalog.AccessibilityActions(request.Operation))
         {
-            var p = request.Placement!.Value;
-            var moved = await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(AccessibleAction.MoveWindow, Pair(p.X, p.Y)), deadline, ct).ConfigureAwait(false);
-            if (moved.Delivery is Delivery.NotDelivered or Delivery.DeliveryUncertain) return moved;
-            return await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(AccessibleAction.ResizeWindow, Pair(p.Width, p.Height)), deadline, ct).ConfigureAwait(false);
+            var value = (action, request.Placement) switch
+            {
+                (AccessibleAction.MoveWindow, { } p) => Pair(p.X, p.Y),
+                (AccessibleAction.ResizeWindow, { } p) => Pair(p.Width, p.Height),
+                _ => null,
+            };
+            last = await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(action, value), deadline, ct).ConfigureAwait(false);
+            if (last.Delivery is Delivery.NotDelivered or Delivery.DeliveryUncertain && last.Effect != ActionEffect.Confirmed) return last;
         }
-        var action = request.Operation switch
-        {
-            WindowSubject.Activate => AccessibleAction.Raise,
-            WindowSubject.Close => AccessibleAction.CloseWindow,
-            WindowSubject.Minimize => AccessibleAction.MinimizeWindow,
-            WindowSubject.Maximize => AccessibleAction.MaximizeWindow,
-            _ => AccessibleAction.RestoreWindow,
-        };
-        return await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(action), deadline, ct).ConfigureAwait(false);
+        return last ?? Outcome.Refused(RefusalCode.ActionUnsupported, "accessibility", "The operation names no accessibility action.");
     }
 
     private static string Pair(double a, double b) =>
@@ -149,18 +146,28 @@ public static class WindowOperations
         }
     }
 
-    /// <summary>The proof of the operation's read-back, when it holds (window-vocabulary.yaml operations.*.readback).</summary>
-    internal static string? Holds(WindowSystem system, WindowSubject subject, WindowRequest request, WindowState s) => subject switch
+    /// <summary>The proof of the operation's read-back, when it holds (generated from window-vocabulary.yaml operations.*.readback).</summary>
+    internal static string? Holds(WindowSystem system, WindowSubject subject, WindowRequest request, WindowState s)
     {
-        // In front and not minimized: Windows keeps a minimized window as the foreground window.
-        WindowSubject.Activate => s.Foreground.IsTrue() && !s.Minimized.IsTrue() ? "the window is in front" : null,
-        WindowSubject.Close => s.Exists.IsKnown && !s.Exists.Value ? "the window is gone" : null,
-        WindowSubject.Minimize => s.Minimized.IsTrue() ? "minimized" : null,
-        WindowSubject.Maximize => s.Maximized.IsTrue() ? "maximized" : null,
-        WindowSubject.Restore => s.Minimized.IsFalse() && s.Maximized.IsFalse() ? "neither minimized nor maximized" : null,
-        WindowSubject.MoveResize when request.Placement is { } want && s.Frame.IsKnown && Near(s.Frame.Value, want, WindowCatalog.PlacementTolerance(system))
-            => string.Create(CultureInfo.InvariantCulture, $"frame {s.Frame.Value.X:0},{s.Frame.Value.Y:0} {s.Frame.Value.Width:0}x{s.Frame.Value.Height:0}"),
-        _ => null,
+        if (WindowCatalog.Readback(subject) is not { } rb) return null;
+        return rb.Proof switch
+        {
+            // In front and not minimized: Windows keeps a minimized window as the foreground window.
+            WindowProof.ForegroundIsTarget => s.Foreground.IsTrue() && !s.Minimized.IsTrue() ? "the window is in front" : null,
+            WindowProof.WindowGone => s.Exists.IsKnown && !s.Exists.Value ? "the window is gone" : null,
+            WindowProof.StatePresent => rb.States.All(n => StateOf(s, n).IsTrue()) ? string.Join(", ", rb.States).ToLowerInvariant() : null,
+            WindowProof.StateAbsent => rb.States.All(n => StateOf(s, n).IsFalse()) ? "not " + string.Join(" nor ", rb.States).ToLowerInvariant() : null,
+            WindowProof.Placement when request.Placement is { } want && s.Frame.IsKnown && Near(s.Frame.Value, want, WindowCatalog.PlacementTolerance(system))
+                => string.Create(CultureInfo.InvariantCulture, $"frame {s.Frame.Value.X:0},{s.Frame.Value.Y:0} {s.Frame.Value.Width:0}x{s.Frame.Value.Height:0}"),
+            _ => null,
+        };
+    }
+
+    private static Evidence<bool> StateOf(WindowState s, WindowStateName name) => name switch
+    {
+        WindowStateName.Minimized => s.Minimized,
+        WindowStateName.Maximized => s.Maximized,
+        _ => Evidence<bool>.Unknown($"no {name} state"),
     };
 
     private static bool Near(Rect got, Rect want, double tolerance) =>

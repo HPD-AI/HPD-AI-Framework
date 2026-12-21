@@ -55,6 +55,7 @@ internal sealed partial class Generator(string schemaDir, string header)
             ["ActRules.g.cs"] = ActVocabulary(),
             ["NativeMenus.g.cs"] = MenusAndSearch(),
             ["WindowVocabulary.g.cs"] = WindowVocabulary(),
+            ["WaylandProtocol.g.cs"] = WaylandProtocol(),
             ["ComputerVocabularyMatrix.g.md"] = Matrix(roles, actions, keys, routes),
         };
     }
@@ -939,6 +940,10 @@ internal sealed partial class Generator(string schemaDir, string header)
             b.Append("        ").Append(Q(p)).Append(" => ").Append(string.Join(" | ", v.List("allows").Select(e => "Effect." + Pascal(e)).DefaultIfEmpty("Effect.None"))).AppendLine(",");
         b.AppendLine("        _ => Effect.None,\n    };\n}\n");
 
+        b.AppendLine("/// <summary>Every input and capture route id: backends name routes through these.</summary>");
+        b.AppendLine("public static class InputRouteIds\n{");
+        foreach (var (id, _) in routes) b.Append("    public const string ").Append(Pascal(id)).Append(" = ").Append(Q(id)).AppendLine(";");
+        b.AppendLine("}\n");
         b.AppendLine("/// <summary>Model-facing refusal codes.</summary>");
         b.AppendLine("public enum RefusalCode\n{");
         var refusals = Refusals();

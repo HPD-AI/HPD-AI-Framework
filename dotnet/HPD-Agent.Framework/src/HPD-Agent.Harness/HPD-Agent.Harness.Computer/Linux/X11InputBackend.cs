@@ -16,7 +16,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 public sealed class X11InputBackend : IInputBackend
 {
     private const string Platform = "linux_x11";
-    private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { "x11_xtest", "x11_xtest_keymap", "x11_xsendevent" };
+    private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { InputRouteIds.X11Xtest, InputRouteIds.X11XtestKeymap, InputRouteIds.X11Xsendevent };
     private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(10); // spec timing.key_gap_ms, CUA_x11
 
     private readonly object _gate = new();
@@ -64,7 +64,7 @@ public sealed class X11InputBackend : IInputBackend
         if (target is null) return Outcome.Refused(RefusalCode.ForegroundUnavailable, where, "input needs the target window");
         if (!X11Windows.TryPid(target.Value, out var pid)) return Outcome.Refused(RefusalCode.StaleElement, where, "not an AT-SPI window id");
         return await InputPlanner.RunAsync(Platform, kind, allowed, AvailableRoutes, route => new ValueTask<Outcome>(
-            Task.Run(() => route.Id == "x11_xsendevent" ? SendEvent(request, pid, route.Id) : Send(request, pid, route.Id, allowed, deadline), cancellationToken)
+            Task.Run(() => route.Id == InputRouteIds.X11Xsendevent ? SendEvent(request, pid, route.Id) : Send(request, pid, route.Id, allowed, deadline), cancellationToken)
                 .WaitAsync(deadline.Remaining, cancellationToken))).ConfigureAwait(false);
     }
 

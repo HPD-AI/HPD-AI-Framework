@@ -3,6 +3,7 @@ using HPD.Agent.ToolHarness.Computer.Linux.Wayland;
 using HPD.Agent.ToolHarness.Computer.Linux.X11;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
 using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
+using W = HPD.Agent.ToolHarness.Computer.Vocabulary.Native.WaylandProtocol;
 
 namespace HPD.Agent.ToolHarness.Computer.Linux;
 
@@ -30,7 +31,7 @@ public sealed class WaylandInputBackend : IInputBackend
         _keyboard = keyboard;
         _pointer = pointer;
         _ledger = ledger;
-        AvailableRoutes = InputRouteCatalog.All.Where(r => (r.Id == "wl_virtual_keyboard" && keyboard != 0) || (r.Id == "wl_virtual_pointer" && pointer != 0)).ToList();
+        AvailableRoutes = InputRouteCatalog.All.Where(r => (r.Id == InputRouteIds.WlVirtualKeyboard && keyboard != 0) || (r.Id == InputRouteIds.WlVirtualPointer && pointer != 0)).ToList();
     }
 
     public IReadOnlyList<InputRoute> AvailableRoutes { get; }
@@ -40,12 +41,12 @@ public sealed class WaylandInputBackend : IInputBackend
     {
         var c = WaylandClient.Connect();
         if (c is null) return null;
-        var seat = c.Bind("wl_seat", 1);
-        var kbm = c.Bind("zwp_virtual_keyboard_manager_v1", 1);
-        var ptm = c.Bind("zwlr_virtual_pointer_manager_v1", 1);
+        var seat = c.Bind(W.WlSeat.Name, 1);
+        var kbm = c.Bind(W.ZwpVirtualKeyboardManagerV1.Name, 1);
+        var ptm = c.Bind(W.ZwlrVirtualPointerManagerV1.Name, 1);
         uint kb = 0, pt = 0;
-        if (seat != 0 && kbm != 0) { kb = c.NewId(); c.Send(kbm, 0, new WireWriter().Object(seat).Uint(kb)); }     // create_virtual_keyboard
-        if (seat != 0 && ptm != 0) { pt = c.NewId(); c.Send(ptm, 0, new WireWriter().Object(seat).Uint(pt)); }     // create_virtual_pointer
+        if (seat != 0 && kbm != 0) { kb = c.NewId(); c.Send(kbm, W.ZwpVirtualKeyboardManagerV1.Request.CreateVirtualKeyboard, new WireWriter().Object(seat).Uint(kb)); }
+        if (seat != 0 && ptm != 0) { pt = c.NewId(); c.Send(ptm, W.ZwlrVirtualPointerManagerV1.Request.CreateVirtualPointer, new WireWriter().Object(seat).Uint(pt)); }
         if ((kb == 0 && pt == 0) || !c.Roundtrip(TimeSpan.FromSeconds(3))) { c.Dispose(); return null; }
         return new WaylandInputBackend(c, kb, pt, ledger);
     }
@@ -61,7 +62,7 @@ public sealed class WaylandInputBackend : IInputBackend
         return await InputPlanner.RunAsync(Platform, kind, allowed, AvailableRoutes, r => new ValueTask<Outcome>(Task.Run(() =>
         {
             lock (_gate)
-                return r.Id == "wl_virtual_pointer" ? Pointer(request, pid, r.Id) : Keys(request, pid, r.Id, allowed, deadline);
+                return r.Id == InputRouteIds.WlVirtualPointer ? Pointer(request, pid, r.Id) : Keys(request, pid, r.Id, allowed, deadline);
         }, cancellationToken))).ConfigureAwait(false);
     }
 
@@ -168,7 +169,7 @@ public sealed class WaylandInputBackend : IInputBackend
                     if (n <= 0) throw new IOException($"write failed (errno {Libc.Errno})");
                     off += (int)n;
                 }
-            _c.Send(_keyboard, 0, new WireWriter().Uint(1).Fd(fd).Uint((uint)bytes.Length));
+            _c.Send(_keyboard, W.ZwpVirtualKeyboardV1.Request.Keymap, new WireWriter().Uint(W.WlKeyboard.KeymapFormat.XkbV1).Fd(fd).Uint((uint)bytes.Length));
             _c.Roundtrip(TimeSpan.FromSeconds(2));
         }
         finally { Libc.close(fd); }
@@ -176,11 +177,11 @@ public sealed class WaylandInputBackend : IInputBackend
 
     private void Key(int xkbKeycode, bool down)
     {
-        _c.Send(_keyboard, 1, new WireWriter().Uint(Now()).Uint((uint)(xkbKeycode - 8)).Uint(down ? 1u : 0u)); // key(time, evdev key, state)
+        _c.Send(_keyboard, W.ZwpVirtualKeyboardV1.Request.Key, new WireWriter().Uint(Now()).Uint((uint)(xkbKeycode - 8)).Uint(down ? W.WlKeyboard.KeyState.Pressed : W.WlKeyboard.KeyState.Released)); // time, evdev key, state
         System.Threading.Thread.Sleep(KeyGap);
     }
 
-    private void Modifiers(uint depressed) => _c.Send(_keyboard, 2, new WireWriter().Uint(depressed).Uint(0).Uint(0).Uint(0));
+    private void Modifiers(uint depressed) => _c.Send(_keyboard, W.ZwpVirtualKeyboardV1.Request.Modifiers, new WireWriter().Uint(depressed).Uint(0).Uint(0).Uint(0));
 
     private static uint Now() => unchecked((uint)System.Environment.TickCount64);
 
@@ -199,9 +200,9 @@ public sealed class WaylandInputBackend : IInputBackend
         var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, _ => SwayIpc.Window(pid)?.Content);
         if (refusal is not null) return refusal;
         void Move((double X, double Y) p) =>
-            _c.Send(_pointer, 1, new WireWriter().Uint(Now()).Uint((uint)Math.Round(p.X - layout.X)).Uint((uint)Math.Round(p.Y - layout.Y)).Uint((uint)layout.Width).Uint((uint)layout.Height)); // motion_absolute
-        void Frame() => _c.Send(_pointer, 4, new WireWriter());
-        void Press(uint button, bool down) { _c.Send(_pointer, 2, new WireWriter().Uint(Now()).Uint(button).Uint(down ? 1u : 0u)); Frame(); }
+            _c.Send(_pointer, W.ZwlrVirtualPointerV1.Request.MotionAbsolute, new WireWriter().Uint(Now()).Uint((uint)Math.Round(p.X - layout.X)).Uint((uint)Math.Round(p.Y - layout.Y)).Uint((uint)layout.Width).Uint((uint)layout.Height)); // motion_absolute
+        void Frame() => _c.Send(_pointer, W.ZwlrVirtualPointerV1.Request.Frame, new WireWriter());
+        void Press(uint button, bool down) { _c.Send(_pointer, W.ZwlrVirtualPointerV1.Request.Button, new WireWriter().Uint(Now()).Uint(button).Uint(down ? W.WlPointer.ButtonState.Pressed : W.WlPointer.ButtonState.Released)); Frame(); }
         var at = mapped![0];
         switch (request)
         {
@@ -225,11 +226,11 @@ public sealed class WaylandInputBackend : IInputBackend
                 if (Math.Abs(s.NotchesX) > PointerPlan.MaxNotches || Math.Abs(s.NotchesY) > PointerPlan.MaxNotches) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "1 to 50 notches");
                 Move(at); Frame();
                 // axis_source(wheel) then axis_discrete(time, axis, value, discrete): 15 units a notch, as libinput reports.
-                foreach (var (axis, notches) in new[] { (0u, s.NotchesY), (1u, s.NotchesX) })
+                foreach (var (axis, notches) in new[] { (W.WlPointer.Axis.VerticalScroll, s.NotchesY), (W.WlPointer.Axis.HorizontalScroll, s.NotchesX) })
                 {
                     if (notches == 0) continue;
-                    _c.Send(_pointer, 5, new WireWriter().Uint(0));
-                    _c.Send(_pointer, 7, new WireWriter().Uint(Now()).Uint(axis).Fixed(15.0 * notches).Int(notches));
+                    _c.Send(_pointer, W.ZwlrVirtualPointerV1.Request.AxisSource, new WireWriter().Uint(W.WlPointer.AxisSource.Wheel));
+                    _c.Send(_pointer, W.ZwlrVirtualPointerV1.Request.AxisDiscrete, new WireWriter().Uint(Now()).Uint(axis).Fixed(15.0 * notches).Int(notches));
                     Frame();
                 }
                 return Delivered(route, $"scrolled {s.NotchesX},{s.NotchesY} notches at {at.X:0.#},{at.Y:0.#}");

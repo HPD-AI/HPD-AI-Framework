@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using W = HPD.Agent.ToolHarness.Computer.Vocabulary.Native.WaylandProtocol;
 
 namespace HPD.Agent.ToolHarness.Computer.Linux.Wayland;
 
@@ -108,7 +109,7 @@ internal sealed unsafe class WaylandClient : IDisposable
         c._handlers[Display] = c.OnDisplay;
         var registry = c.NewId();
         c.On(registry, c.OnRegistry);
-        c.Send(Display, 1, new WireWriter().Uint(registry)); // wl_display.get_registry
+        c.Send(Display, W.WlDisplay.Request.GetRegistry, new WireWriter().Uint(registry));
         c._registry = registry;
         return c.Roundtrip(TimeSpan.FromSeconds(3)) ? c : null;
     }
@@ -127,7 +128,7 @@ internal sealed unsafe class WaylandClient : IDisposable
             {
                 var id = NewId();
                 // wl_registry.bind(name, new_id: interface string, version, id)
-                Send(_registry, 0, new WireWriter().Uint(g.Name).String(iface).Uint(Math.Min(version, g.Version)).Uint(id));
+                Send(_registry, W.WlRegistry.Request.Bind, new WireWriter().Uint(g.Name).String(iface).Uint(Math.Min(version, g.Version)).Uint(id));
                 return id;
             }
         return 0;
@@ -164,7 +165,7 @@ internal sealed unsafe class WaylandClient : IDisposable
         var done = false;
         var cb = NewId();
         On(cb, (ushort _, ref WireReader _) => done = true);
-        Send(Display, 0, new WireWriter().Uint(cb)); // wl_display.sync
+        Send(Display, W.WlDisplay.Request.Sync, new WireWriter().Uint(cb));
         var until = DateTime.UtcNow + timeout;
         while (!done && Error is null)
         {
@@ -219,7 +220,7 @@ internal sealed unsafe class WaylandClient : IDisposable
 
     private void OnDisplay(ushort opcode, ref WireReader r)
     {
-        if (opcode == 0) // error(object_id, code, message)
+        if (opcode == W.WlDisplay.Event.Error) // object_id, code, message
         {
             var obj = r.Uint();
             var code = r.Uint();
@@ -229,8 +230,8 @@ internal sealed unsafe class WaylandClient : IDisposable
 
     private void OnRegistry(ushort opcode, ref WireReader r)
     {
-        if (opcode == 0) Globals.Add((r.Uint(), r.String(), r.Uint())); // global(name, interface, version)
-        else if (opcode == 1) { var name = r.Uint(); Globals.RemoveAll(g => g.Name == name); }
+        if (opcode == W.WlRegistry.Event.Global) Globals.Add((r.Uint(), r.String(), r.Uint())); // name, interface, version
+        else if (opcode == W.WlRegistry.Event.GlobalRemove) { var name = r.Uint(); Globals.RemoveAll(g => g.Name == name); }
     }
 
     public void Dispose() => Libc.close(_fd);

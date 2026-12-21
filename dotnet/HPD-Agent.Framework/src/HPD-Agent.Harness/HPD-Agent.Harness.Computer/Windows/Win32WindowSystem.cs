@@ -20,6 +20,13 @@ public sealed class Win32WindowSystem : IWindowSystem
 
     public IReadOnlySet<string> Requirements { get; } = new HashSet<string>(StringComparer.Ordinal);
 
+    /// <summary>The spec routes this backend runs; a unit test checks them against the generated ladders.</summary>
+    internal static readonly IReadOnlySet<string> Built = new HashSet<string>(StringComparer.Ordinal)
+    {
+        WindowRouteIds.Win32Foreground, WindowRouteIds.Win32AttachInput, WindowRouteIds.Win32WmClose, WindowRouteIds.Win32ShowMinimize,
+        WindowRouteIds.Win32ShowMaximize, WindowRouteIds.Win32ShowRestore, WindowRouteIds.Win32SetWindowPos,
+    };
+
     public ValueTask<WindowAttempt> RunAsync(string route, WindowId window, WindowRequest request, Deadline deadline, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -28,27 +35,27 @@ public sealed class Win32WindowSystem : IWindowSystem
         if (PInvoke.IsHungAppWindow(h)) return new(WindowAttempt.Refuse(RefusalCode.InputBusy, "The window is not responding; nothing was sent."));
         switch (route)
         {
-            case "win32_foreground":
+            case WindowRouteIds.Win32Foreground:
                 if (PInvoke.IsIconic(h)) PInvoke.ShowWindowAsync(h, SHOW_WINDOW_CMD.SW_RESTORE);
                 return new(PInvoke.SetForegroundWindow(h) ? WindowAttempt.Sent("SetForegroundWindow") : WindowAttempt.Sent("SetForegroundWindow declined"));
-            case "win32_attach_input":
+            case WindowRouteIds.Win32AttachInput:
                 AttachAndActivate(h);
                 return new(WindowAttempt.Sent("AttachThreadInput + SetForegroundWindow"));
-            case "win32_wm_close":
+            case WindowRouteIds.Win32WmClose:
                 // Posted, never sent: a modal loop in the app cannot block the caller (spec operations.close.windows).
                 return new(PInvoke.PostMessage(h, PInvoke.WM_CLOSE, default, default)
                     ? WindowAttempt.Sent("WM_CLOSE posted")
                     : WindowAttempt.Refuse(RefusalCode.ActionUnsupported, "The message could not be posted."));
-            case "win32_show_minimize":
+            case WindowRouteIds.Win32ShowMinimize:
                 PInvoke.ShowWindowAsync(h, SHOW_WINDOW_CMD.SW_MINIMIZE);
                 return new(WindowAttempt.Sent("SW_MINIMIZE"));
-            case "win32_show_maximize":
+            case WindowRouteIds.Win32ShowMaximize:
                 PInvoke.ShowWindowAsync(h, SHOW_WINDOW_CMD.SW_MAXIMIZE);
                 return new(WindowAttempt.Sent("SW_MAXIMIZE"));
-            case "win32_show_restore":
+            case WindowRouteIds.Win32ShowRestore:
                 PInvoke.ShowWindowAsync(h, SHOW_WINDOW_CMD.SW_RESTORE);
                 return new(WindowAttempt.Sent("SW_RESTORE"));
-            case "win32_set_window_pos" when request.Placement is { } frame:
+            case WindowRouteIds.Win32SetWindowPos when request.Placement is { } frame:
             {
                 // The request names the visible frame; the window rect also holds DWM's invisible resize borders.
                 var (left, top, right, bottom) = Borders(h);

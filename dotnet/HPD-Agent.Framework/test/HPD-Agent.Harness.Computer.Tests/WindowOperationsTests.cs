@@ -190,3 +190,32 @@ public class WindowOperationsTests
         await server;
     }
 }
+
+/// <summary>Every window-system route the spec names is built by its backend or listed as not built, and nothing else is.</summary>
+public class WindowRouteCoverageTests
+{
+    public static TheoryData<WindowSystem> Systems => new() { WindowSystem.Windows, WindowSystem.LinuxX11, WindowSystem.LinuxWayland, WindowSystem.MacOS };
+
+    private static (IReadOnlySet<string> Built, IReadOnlyDictionary<string, string> NotBuilt) Of(WindowSystem system) => system switch
+    {
+#pragma warning disable CA1416 // static route tables, read on any OS
+        WindowSystem.Windows => (Windows.Win32WindowSystem.Built, new Dictionary<string, string>()),
+        WindowSystem.MacOS => (MacOS.AppKitWindowSystem.Built, new Dictionary<string, string>()),
+#pragma warning restore CA1416
+        WindowSystem.LinuxX11 => (Linux.X11WindowSystem.Built, new Dictionary<string, string>()),
+        _ => (Linux.WaylandWindowSystem.Built, Linux.WaylandWindowSystem.NotBuilt),
+    };
+
+    [Theory]
+    [MemberData(nameof(Systems))]
+    public void Every_operation_route_is_built_or_declared_not_built(WindowSystem system)
+    {
+        var (built, notBuilt) = Of(system);
+        var spec = WindowCatalog.All
+            .Where(r => r.System == system && WindowCatalog.Kind(r.Subject) == WindowSubjectKind.Operation && r.Subject != WindowSubject.Open)
+            .Where(r => !r.Accessibility && r.PhysicalRoute is null && r.Unsupported == UnsupportedCause.None)
+            .Select(r => r.Route!).ToHashSet(StringComparer.Ordinal);
+        spec.Except(built).Except(notBuilt.Keys).Should().BeEmpty("a spec route must be built or declared not built");
+        built.Except(spec).Should().BeEmpty("a backend must not run a route the spec does not name");
+    }
+}

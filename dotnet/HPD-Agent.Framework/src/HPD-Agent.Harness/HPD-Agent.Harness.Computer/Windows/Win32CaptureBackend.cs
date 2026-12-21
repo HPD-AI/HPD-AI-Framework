@@ -51,7 +51,7 @@ public sealed class Win32CaptureBackend : ICaptureBackend
     {
         Ledger = ledger ?? new CaptureLedger();
         _rungs = (rungs ?? []).Where(r => r.Available).ToList();
-        AvailableRoutes = InputRouteCatalog.All.Where(r => _rungs.Any(g => g.RouteId == r.Id) || r.Id is "win_printwindow" or "win_bitblt").ToList();
+        AvailableRoutes = InputRouteCatalog.All.Where(r => _rungs.Any(g => g.RouteId == r.Id) || r.Id is InputRouteIds.WinPrintwindow or InputRouteIds.WinBitblt).ToList();
     }
 
     public CaptureLedger Ledger { get; }
@@ -84,7 +84,7 @@ public sealed class Win32CaptureBackend : ICaptureBackend
         var h = hwnd;
         var b = bounds;
         // The first rung that answers is kept for the whole settle (its pixels and bounds stay comparable).
-        var route = h != 0 ? "win_printwindow" : "win_bitblt";
+        var route = h != 0 ? InputRouteIds.WinPrintwindow : InputRouteIds.WinBitblt;
         var pixels = bounds;
         var reasons = new List<string>();
         IWindowsCaptureRung? chosen = null;

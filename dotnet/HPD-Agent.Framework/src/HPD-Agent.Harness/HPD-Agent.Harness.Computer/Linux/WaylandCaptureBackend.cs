@@ -1,6 +1,7 @@
 using HPD.Agent.ToolHarness.Computer.Linux.Wayland;
 using HPD.Agent.ToolHarness.Computer.Linux.X11;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
+using W = HPD.Agent.ToolHarness.Computer.Vocabulary.Native.WaylandProtocol;
 
 namespace HPD.Agent.ToolHarness.Computer.Linux;
 
@@ -25,7 +26,7 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
 
     public CaptureLedger Ledger { get; }
 
-    public IReadOnlyList<InputRoute> AvailableRoutes { get; } = InputRouteCatalog.All.Where(r => r.Id == "wl_wlr_screencopy").ToList();
+    public IReadOnlyList<InputRoute> AvailableRoutes { get; } = InputRouteCatalog.All.Where(r => r.Id == InputRouteIds.WlWlrScreencopy).ToList();
 
     /// <summary>Connects to $WAYLAND_DISPLAY; null without a compositor or without wlr-screencopy.</summary>
     public static WaylandCaptureBackend? TryOpen(CaptureLedger? ledger = null)
@@ -33,9 +34,9 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
         var c = WaylandClient.Connect();
         if (c is null) return null;
         if (!c.Has("zwlr_screencopy_manager_v1") || !c.Has("wl_shm") || !c.Has("wl_output")) { c.Dispose(); return null; }
-        var shm = c.Bind("wl_shm", 1);
-        var sc = c.Bind("zwlr_screencopy_manager_v1", 3);
-        var output = c.Bind("wl_output", 1); // the first output (headless and single-monitor sessions)
+        var shm = c.Bind(W.WlShm.Name, 1);
+        var sc = c.Bind(W.ZwlrScreencopyManagerV1.Name, 3);
+        var output = c.Bind(W.WlOutput.Name, 1); // the first output (headless and single-monitor sessions)
         if (!c.Roundtrip(TimeSpan.FromSeconds(3))) { c.Dispose(); return null; }
         return new WaylandCaptureBackend(c, shm, sc, output, ledger ?? new CaptureLedger());
     }
@@ -65,7 +66,7 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
         var settled = await CaptureCore.SettleAsync(() => { lock (_gate) return Copy(region); }, settle, deadline, cancellationToken).ConfigureAwait(false);
         if (!settled.IsKnown) return settled.IsAbsent ? Evidence<CapturedImage>.Absent(settled.Reason) : Evidence<CapturedImage>.Unknown(settled.Reason);
         if (pid != 0 && SwayIpc.Window(pid)?.Content != bounds) return Evidence<CapturedImage>.Unknown("the window moved during the capture; bytes discarded");
-        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: "wl_wlr_screencopy");
+        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: InputRouteIds.WlWlrScreencopy);
     }
 
     /// <summary>One screencopy frame of the output (or a region of it, output-relative logical coordinates).</summary>
@@ -73,21 +74,21 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
     {
         var frame = _c.NewId();
         if (region is { } r)
-            _c.Send(_screencopy, 1, new WireWriter().Uint(frame).Int(0).Object(_output).Int((int)r.X).Int((int)r.Y).Int((int)r.Width).Int((int)r.Height)); // capture_output_region
+            _c.Send(_screencopy, W.ZwlrScreencopyManagerV1.Request.CaptureOutputRegion, new WireWriter().Uint(frame).Int(0).Object(_output).Int((int)r.X).Int((int)r.Y).Int((int)r.Width).Int((int)r.Height)); // capture_output_region
         else
-            _c.Send(_screencopy, 0, new WireWriter().Uint(frame).Int(0).Object(_output)); // capture_output
+            _c.Send(_screencopy, W.ZwlrScreencopyManagerV1.Request.CaptureOutput, new WireWriter().Uint(frame).Int(0).Object(_output)); // capture_output
         uint format = 0, width = 0, height = 0, stride = 0, flags = 0;
         bool haveBuffer = false, bufferDone = false, ready = false, failed = false;
         _c.On(frame, (ushort op, ref WireReader a) =>
         {
             switch (op)
             {
-                case 0: // buffer(format, width, height, stride): the shm offer
+                case W.ZwlrScreencopyFrameV1.Event.Buffer: // format, width, height, stride: the shm offer
                     format = a.Uint(); width = a.Uint(); height = a.Uint(); stride = a.Uint(); haveBuffer = true; break;
-                case 1: flags = a.Uint(); break;   // flags (1 = y_invert)
-                case 2: ready = true; break;        // ready
-                case 3: failed = true; break;       // failed
-                case 6: bufferDone = true; break;   // buffer_done (v3: every buffer type announced)
+                case W.ZwlrScreencopyFrameV1.Event.Flags: flags = a.Uint(); break;
+                case W.ZwlrScreencopyFrameV1.Event.Ready: ready = true; break;
+                case W.ZwlrScreencopyFrameV1.Event.Failed: failed = true; break;
+                case W.ZwlrScreencopyFrameV1.Event.BufferDone: bufferDone = true; break; // v3: every buffer type announced
             }
         });
         try
@@ -108,19 +109,19 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
                 try
                 {
                     var pool = _c.NewId();
-                    _c.Send(_shm, 0, new WireWriter().Uint(pool).Fd(fd).Int(size));                                         // wl_shm.create_pool
+                    _c.Send(_shm, W.WlShm.Request.CreatePool, new WireWriter().Uint(pool).Fd(fd).Int(size));                                         // wl_shm.create_pool
                     var buffer = _c.NewId();
-                    _c.Send(pool, 0, new WireWriter().Uint(buffer).Int(0).Int((int)width).Int((int)height).Int((int)stride).Uint(format)); // create_buffer
-                    _c.Send(pool, 1, new WireWriter());                                                                       // pool.destroy
-                    _c.Send(frame, 0, new WireWriter().Object(buffer));                                                       // frame.copy
+                    _c.Send(pool, W.WlShmPool.Request.CreateBuffer, new WireWriter().Uint(buffer).Int(0).Int((int)width).Int((int)height).Int((int)stride).Uint(format)); // create_buffer
+                    _c.Send(pool, W.WlShmPool.Request.Destroy, new WireWriter());                                                                       // pool.destroy
+                    _c.Send(frame, W.ZwlrScreencopyFrameV1.Request.Copy, new WireWriter().Object(buffer));                                                       // frame.copy
                     while (!ready && !failed && DateTime.UtcNow < until && _c.Error is null) _c.Dispatch(50);
-                    _c.Send(buffer, 0, new WireWriter());                                                                     // wl_buffer.destroy
+                    _c.Send(buffer, W.WlBuffer.Request.Destroy, new WireWriter());                                                                     // wl_buffer.destroy
                     if (!ready) return Evidence<RawFrame>.Unknown(failed ? "screencopy failed" : _c.Error ?? "no frame within 3 s");
                     int w = (int)width, h = (int)height;
                     var bgra = new byte[w * h * 4];
                     for (var y = 0; y < h; y++)
                     {
-                        var src = (flags & 1) != 0 ? h - 1 - y : y; // y_invert
+                        var src = (flags & W.ZwlrScreencopyFrameV1.Flags.YInvert) != 0 ? h - 1 - y : y;
                         new ReadOnlySpan<byte>((byte*)map + src * stride, w * 4).CopyTo(bgra.AsSpan(y * w * 4));
                     }
                     for (var i = 3; i < bgra.Length; i += 4) bgra[i] = 255;
@@ -132,7 +133,7 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
         }
         finally
         {
-            _c.Send(frame, 1, new WireWriter()); // frame.destroy
+            _c.Send(frame, W.ZwlrScreencopyFrameV1.Request.Destroy, new WireWriter()); // frame.destroy
         }
     }
 

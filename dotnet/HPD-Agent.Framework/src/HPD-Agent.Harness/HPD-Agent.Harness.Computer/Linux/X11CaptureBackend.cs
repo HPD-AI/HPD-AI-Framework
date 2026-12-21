@@ -25,7 +25,7 @@ public sealed class X11CaptureBackend : ICaptureBackend, IWindowFrames
 
     public CaptureLedger Ledger { get; }
 
-    public IReadOnlyList<InputRoute> AvailableRoutes { get; } = InputRouteCatalog.All.Where(r => r.Id == "x11_getimage").ToList();
+    public IReadOnlyList<InputRoute> AvailableRoutes { get; } = InputRouteCatalog.All.Where(r => r.Id == InputRouteIds.X11Getimage).ToList();
 
     /// <summary>Opens the X display (DISPLAY); null when there is none.</summary>
     public static X11CaptureBackend? TryOpen(CaptureLedger? ledger = null)
@@ -70,7 +70,7 @@ public sealed class X11CaptureBackend : ICaptureBackend, IWindowFrames
                 if (X11Windows.Find(_display, int.Parse(target.Window!.Value.Value.Split('|')[1], System.Globalization.CultureInfo.InvariantCulture)) != window
                     || !X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out var after) || Clip(after, Root() ?? after) != bounds)
                     return Evidence<CapturedImage>.Unknown("the window changed during the capture; bytes discarded");
-        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: "x11_getimage");
+        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: InputRouteIds.X11Getimage);
     }
 
     /// <inheritdoc />

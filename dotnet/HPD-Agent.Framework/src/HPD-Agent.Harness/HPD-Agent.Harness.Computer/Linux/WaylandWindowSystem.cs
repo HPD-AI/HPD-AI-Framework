@@ -1,6 +1,8 @@
 using HPD.Agent.ToolHarness.Computer.Linux.Wayland;
 using HPD.Agent.ToolHarness.Computer.Linux.X11;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
+using W = HPD.Agent.ToolHarness.Computer.Vocabulary.Native.WaylandProtocol;
+using H = HPD.Agent.ToolHarness.Computer.Vocabulary.Native.WaylandProtocol.ZwlrForeignToplevelHandleV1;
 
 namespace HPD.Agent.ToolHarness.Computer.Linux;
 
@@ -14,10 +16,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// </summary>
 public sealed class WaylandWindowSystem : IWindowSystem
 {
-    private const string Manager = "zwlr_foreign_toplevel_manager_v1";
-    // zwlr_foreign_toplevel_handle_v1 requests and state values (wlr-foreign-toplevel-management-unstable-v1.xml).
-    private const ushort SetMaximized = 0, UnsetMaximized = 1, SetMinimized = 2, UnsetMinimized = 3, Activate = 4, Close = 5;
-    private const uint StateMaximized = 0, StateMinimized = 1, StateActivated = 2;
+    private const string Manager = W.ZwlrForeignToplevelManagerV1.Name;
 
     private readonly WaylandClient _c;
     private readonly IAccessibilityBackend? _a11y;
@@ -40,12 +39,12 @@ public sealed class WaylandWindowSystem : IWindowSystem
     {
         _c = c;
         _a11y = a11y;
-        _seat = c.Bind("wl_seat", 1);
+        _seat = c.Bind(W.WlSeat.Name, 1);
         var manager = c.Bind(Manager, 3);
         c.On(manager, OnManager);
         c.Roundtrip(TimeSpan.FromSeconds(2));
         c.Roundtrip(TimeSpan.FromSeconds(2)); // the toplevels' first done events
-        Requirements = new HashSet<string>(StringComparer.Ordinal) { "wlr_foreign_toplevel" };
+        Requirements = new HashSet<string>(StringComparer.Ordinal) { WindowRequirements.WlrForeignToplevel };
     }
 
     /// <summary>Null when there is no compositor or it does not offer foreign toplevel management.</summary>
@@ -61,6 +60,20 @@ public sealed class WaylandWindowSystem : IWindowSystem
 
     public IReadOnlySet<string> Requirements { get; }
 
+    /// <summary>The spec routes this backend runs; a unit test checks them against the generated ladders.</summary>
+    internal static readonly IReadOnlySet<string> Built = new HashSet<string>(StringComparer.Ordinal)
+    {
+        WindowRouteIds.WlrActivate, WindowRouteIds.WlrClose, WindowRouteIds.WlrMinimize, WindowRouteIds.WlrMaximize, WindowRouteIds.WlrRestore,
+    };
+
+    /// <summary>Spec routes not built yet, and why: KWin's protocol has no compositor in CI to prove it on.</summary>
+    internal static readonly IReadOnlyDictionary<string, string> NotBuilt = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [WindowRouteIds.PlasmaActivate] = "KWin only; unproven", [WindowRouteIds.PlasmaClose] = "KWin only; unproven",
+        [WindowRouteIds.PlasmaMinimize] = "KWin only; unproven", [WindowRouteIds.PlasmaMaximize] = "KWin only; unproven",
+        [WindowRouteIds.PlasmaRestore] = "KWin only; unproven",
+    };
+
     public async ValueTask<WindowAttempt> RunAsync(string route, WindowId window, WindowRequest request, Deadline deadline, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -73,22 +86,22 @@ public sealed class WaylandWindowSystem : IWindowSystem
             var top = _toplevels[handle];
             switch (route)
             {
-                case "wlr_activate":
+                case WindowRouteIds.WlrActivate:
                     if (_seat == 0) return WindowAttempt.NotApplicable("no wl_seat");
-                    _c.Send(handle, Activate, new WireWriter().Object(_seat));
+                    _c.Send(handle, H.Request.Activate, new WireWriter().Object(_seat));
                     break;
-                case "wlr_close":
-                    _c.Send(handle, Close, new WireWriter());
+                case WindowRouteIds.WlrClose:
+                    _c.Send(handle, H.Request.Close, new WireWriter());
                     break;
-                case "wlr_minimize":
-                    _c.Send(handle, SetMinimized, new WireWriter());
+                case WindowRouteIds.WlrMinimize:
+                    _c.Send(handle, H.Request.SetMinimized, new WireWriter());
                     break;
-                case "wlr_maximize":
-                    _c.Send(handle, SetMaximized, new WireWriter());
+                case WindowRouteIds.WlrMaximize:
+                    _c.Send(handle, H.Request.SetMaximized, new WireWriter());
                     break;
-                case "wlr_restore":
-                    if (top.State.Contains(StateMinimized)) _c.Send(handle, UnsetMinimized, new WireWriter());
-                    if (top.State.Contains(StateMaximized)) _c.Send(handle, UnsetMaximized, new WireWriter());
+                case WindowRouteIds.WlrRestore:
+                    if (top.State.Contains(H.State.Minimized)) _c.Send(handle, H.Request.UnsetMinimized, new WireWriter());
+                    if (top.State.Contains(H.State.Maximized)) _c.Send(handle, H.Request.UnsetMaximized, new WireWriter());
                     break;
                 default:
                     return WindowAttempt.NotApplicable();
@@ -112,8 +125,8 @@ public sealed class WaylandWindowSystem : IWindowSystem
             var frame = X11Windows.TryPid(window, out var pid) && SwayIpc.Window(pid) is { } sway
                 ? Evidence<Rect>.Known(sway.Content)
                 : Evidence<Rect>.Unknown("Wayland gives clients no window geometry");
-            return new WindowState(Evidence.True, Evidence<bool>.Known(s.Contains(StateMinimized)), Evidence<bool>.Known(s.Contains(StateMaximized)), frame,
-                Evidence<bool>.Known(s.Contains(StateActivated)));
+            return new WindowState(Evidence.True, Evidence<bool>.Known(s.Contains(H.State.Minimized)), Evidence<bool>.Known(s.Contains(H.State.Maximized)), frame,
+                Evidence<bool>.Known(s.Contains(H.State.Activated)));
         }
     }
 
@@ -147,7 +160,7 @@ public sealed class WaylandWindowSystem : IWindowSystem
 
     private void OnManager(ushort opcode, ref WireReader r)
     {
-        if (opcode != 0) return; // toplevel(new_id); finished is opcode 1
+        if (opcode != W.ZwlrForeignToplevelManagerV1.Event.Toplevel) return;
         var id = r.Uint();
         _toplevels[id] = new Toplevel();
         _c.On(id, (ushort op, ref WireReader a) => OnHandle(id, op, ref a));
@@ -158,9 +171,9 @@ public sealed class WaylandWindowSystem : IWindowSystem
         if (!_toplevels.TryGetValue(id, out var t)) return;
         switch (opcode)
         {
-            case 0: t.PendingTitle = r.String(); break;
-            case 1: t.PendingAppId = r.String(); break;
-            case 4:
+            case H.Event.Title: t.PendingTitle = r.String(); break;
+            case H.Event.AppId: t.PendingAppId = r.String(); break;
+            case H.Event.State:
             {
                 var bytes = r.Array();
                 var state = new HashSet<uint>();
@@ -168,14 +181,14 @@ public sealed class WaylandWindowSystem : IWindowSystem
                 t.PendingState = state;
                 break;
             }
-            case 5: // done: apply what was pending
+            case H.Event.Done: // apply what was pending
                 if (t.PendingTitle is not null) t.Title = t.PendingTitle;
                 if (t.PendingAppId is not null) t.AppId = t.PendingAppId;
                 if (t.PendingState is not null) t.State = t.PendingState;
                 t.PendingTitle = t.PendingAppId = null;
                 t.PendingState = null;
                 break;
-            case 6: t.Closed = true; break;
+            case H.Event.Closed: t.Closed = true; break;
         }
     }
 

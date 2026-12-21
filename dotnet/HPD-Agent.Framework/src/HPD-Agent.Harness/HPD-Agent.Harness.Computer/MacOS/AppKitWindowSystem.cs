@@ -17,11 +17,14 @@ public sealed class AppKitWindowSystem : IWindowSystem
     public WindowSystem System => WindowSystem.MacOS;
 
     public IReadOnlySet<string> Requirements { get; } =
-        MacPermissions.Accessibility ? new HashSet<string>(StringComparer.Ordinal) { "tcc_accessibility" } : new HashSet<string>(StringComparer.Ordinal);
+        MacPermissions.Accessibility ? new HashSet<string>(StringComparer.Ordinal) { WindowRequirements.TccAccessibility } : new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>The spec routes this backend runs; a unit test checks them against the generated ladders.</summary>
+    internal static readonly IReadOnlySet<string> Built = new HashSet<string>(StringComparer.Ordinal) { WindowRouteIds.AppkitActivate };
 
     public async ValueTask<WindowAttempt> RunAsync(string route, WindowId window, WindowRequest request, Deadline deadline, CancellationToken cancellationToken = default)
     {
-        if (route != "appkit_activate") return WindowAttempt.NotApplicable();
+        if (route != WindowRouteIds.AppkitActivate) return WindowAttempt.NotApplicable();
         if (!AxBackend.TryDecodeWindow(window, out var pid, out var start, out _) || LibC.ProcessStart(pid) != start) return WindowAttempt.NotApplicable("the window's process is gone");
         var sent = await AxCall.Run(() =>
         {

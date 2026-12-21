@@ -10,6 +10,8 @@ mkdir -p "$DEST"
 cp "$SRC/accessibility-vocabulary.yaml" "$SRC/physical-vocabulary.yaml" "$SRC/window-vocabulary.yaml" "$DEST/"
 cp "$SRC/os-constants/atspi_role_numbers.txt" "$SRC/os-constants/atspi_state_numbers.txt" "$SRC/os-constants/uia_heading_levels.txt" "$SRC/os-constants/uia_legacy_state_bits.txt" "$SRC/os-constants/uia_property_enums.txt" "$DEST/"
 for f in win32_virtual_keys x11_keysyms linux_evdev_codes macos_virtual_keys; do cp "$SRC/os-constants/physical/$f.txt" "$DEST/"; done
+# The Wayland protocols the harness speaks: opcodes and enums are generated from them (WaylandProtocol.g.cs).
+cp "$SRC"/os-constants/wayland-xml/*.xml "$DEST/"
 COMMIT=$(git -C "$SRC" rev-parse HEAD 2>/dev/null || echo unknown)
 {
   echo "# source HPD-AI/HPD-Agent-InternalDocs@$COMMIT"

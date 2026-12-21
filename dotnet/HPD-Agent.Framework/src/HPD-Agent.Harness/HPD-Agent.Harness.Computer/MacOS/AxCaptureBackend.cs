@@ -21,7 +21,7 @@ public sealed partial class AxCaptureBackend : ICaptureBackend
     public CaptureLedger Ledger { get; }
 
     public IReadOnlyList<InputRoute> AvailableRoutes { get; } = InputRouteCatalog.All
-        .Where(r => (r.Id == "mac_sck" && SckAvailable) || (r.Id == "mac_screencapture_cli" && File.Exists("/usr/sbin/screencapture"))).ToList();
+        .Where(r => (r.Id == InputRouteIds.MacSck && SckAvailable) || (r.Id == InputRouteIds.MacScreencaptureCli && File.Exists("/usr/sbin/screencapture"))).ToList();
 
     public async ValueTask<Evidence<CapturedImage>> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default)
     {
@@ -52,17 +52,17 @@ public sealed partial class AxCaptureBackend : ICaptureBackend
                 break;
         }
         // A window goes to ScreenCaptureKit first; the rung that answers the probe serves the whole settle.
-        var route = "mac_screencapture_cli";
+        var route = InputRouteIds.MacScreencaptureCli;
         string? sckWhy = null;
         if (windowNumber != 0)
         {
             var probe = Sck(windowNumber, bounds);
-            if (probe.IsKnown) route = "mac_sck";
+            if (probe.IsKnown) route = InputRouteIds.MacSck;
             else sckWhy = probe.Reason;
         }
         var wn = windowNumber;
         var frameNow = bounds;
-        var settled = await CaptureCore.SettleAsync(() => route == "mac_sck" ? Sck(wn, frameNow) : Shoot(args, deadline), settle, deadline, cancellationToken).ConfigureAwait(false);
+        var settled = await CaptureCore.SettleAsync(() => route == InputRouteIds.MacSck ? Sck(wn, frameNow) : Shoot(args, deadline), settle, deadline, cancellationToken).ConfigureAwait(false);
         if (!settled.IsKnown && sckWhy is not null) settled = Evidence<(RawFrame, bool)>.Unknown($"{settled.Reason} (mac_sck: {sckWhy})");
         if (!settled.IsKnown && windowNumber != 0) settled = Evidence<(RawFrame, bool)>.Unknown($"{settled.Reason} (window {windowNumber.ToString(CultureInfo.InvariantCulture)}, frame {bounds})");
         if (!settled.IsKnown) return settled.IsAbsent ? Evidence<CapturedImage>.Absent(settled.Reason) : Evidence<CapturedImage>.Unknown(settled.Reason);
