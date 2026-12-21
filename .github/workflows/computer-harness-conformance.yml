@@ -51,6 +51,7 @@ env:
 jobs:
   framework-linux:
     name: Framework (Linux, AT-SPI backend, GTK fixture)
+    timeout-minutes: 45
     runs-on: ubuntu-24.04
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
     steps:
@@ -114,6 +115,7 @@ jobs:
 
   framework-windows:
     name: Framework (Windows, UIA backend, WinForms fixture)
+    timeout-minutes: 45
     runs-on: windows-latest
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
     steps:
@@ -225,6 +227,7 @@ jobs:
 
   framework-macos:
     name: Framework (macOS, AX backend, AppKit fixture)
+    timeout-minutes: 45  # a hung smoke (macOS, a use after free) held a runner for over two hours
     # Only by hand or for a push whose commit message contains [macos] (macOS minutes cost 10x).
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')
     runs-on: macos-latest
@@ -374,6 +377,7 @@ jobs:
   # downloaded and committed under HPD-Agent.Harness.Computer.Tests/Fixtures/Trees for the replay tests.
   census-linux:
     name: Census (Linux, AT-SPI; Chrome, Firefox)
+    timeout-minutes: 45
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[census]')
     runs-on: ubuntu-24.04
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
@@ -402,6 +406,7 @@ jobs:
 
   census-windows:
     name: Census (Windows, UIA; Notepad, Explorer, Edge, Chrome)
+    timeout-minutes: 45
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[census]')
     runs-on: windows-latest
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
@@ -426,6 +431,7 @@ jobs:
 
   census-macos:
     name: Census (macOS, AX; TextEdit, Finder, Calculator, Safari, Chrome)
+    timeout-minutes: 45  # a hung smoke (macOS, a use after free) held a runner for over two hours
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[census]')
     runs-on: macos-latest
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
