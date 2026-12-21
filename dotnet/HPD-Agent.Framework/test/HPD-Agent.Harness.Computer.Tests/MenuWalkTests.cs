@@ -112,6 +112,18 @@ public sealed class MenuWalkTests
     }
 
     [Fact]
+    public async Task A_closed_submenus_items_listed_under_it_belong_to_it_not_to_the_level()
+    {
+        var desk = new Menus(AccessibilityPlatform.Atspi) { GtkSubmenus = true };
+        var observed = new ObserveState();
+        var host = new ActHost(desk, desk, null, observed, new ActState(),
+            new ActSettings(ActSettings.DefaultAllowed, [], null, Options) { AppearWait = TimeSpan.FromMilliseconds(300) });
+        await ComputerObserver.RunAsync(desk, observed, new ObserveWindows(), Options, default);
+        (await Menu(host, "File", "Recent", "Report.txt")).Ok.Should().BeTrue();
+        (await Menu(host, "File", "Report.txt")).Steps[0].Error!.Code.Should().Be("menu_item_not_found");
+    }
+
+    [Fact]
     public async Task A_window_without_a_menu_bar_is_refused_before_anything_is_sent()
     {
         var (desk, host) = await StartAsync();
@@ -131,6 +143,8 @@ public sealed class MenuWalkTests
         public bool Popups;
         /// <summary>The menu under an opened item is named after it (UIA's view of a WinForms dropdown).</summary>
         public bool NamedDropdowns;
+        /// <summary>A closed submenu's items are listed under its item, with no container (GTK on AT-SPI).</summary>
+        public bool GtkSubmenus;
         private readonly HashSet<string> _open = [];
 
         // (id, parent id, role, name, disabled)
@@ -167,6 +181,7 @@ public sealed class MenuWalkTests
         /// <summary>A submenu's items exist only while it is open (GTK builds them lazily).</summary>
         private bool Shown((string Id, string? Parent, Role Role, string? Name, bool Disabled) n)
         {
+            if (GtkSubmenus) return true;
             for (var p = n.Parent; p is not null; p = All.First(a => a.Id == p).Parent)
                 if (All.First(a => a.Id == p) is { Role: Role.Menu, Name: not null } item && !_open.Contains(item.Id)) return false;
             return true;
@@ -187,7 +202,13 @@ public sealed class MenuWalkTests
                 if (depth >= query.MaxDepth) return;
                 // With popups, an opened item's menu is in its own window, not under it.
                 if (Popups && n.Role == Role.Menu && n.Name is not null && depth > 0 || Popups && n.Role == Role.Menu && n.Name is not null && popupOf is null && depth == 0 && id != "win") return;
-                foreach (var child in All.Where(a => a.Parent == id && Shown(a))) Add(child.Id, index, depth + 1);
+                foreach (var child in All.Where(a => a.Parent == id && Shown(a)))
+                {
+                    // GTK: no container between an item and its submenu's items.
+                    if (GtkSubmenus && child.Role == Role.Menu && child.Name is null)
+                        foreach (var grandchild in All.Where(a => a.Parent == child.Id)) Add(grandchild.Id, index, depth + 1);
+                    else Add(child.Id, index, depth + 1);
+                }
             }
             if (popupOf is not null)
             {

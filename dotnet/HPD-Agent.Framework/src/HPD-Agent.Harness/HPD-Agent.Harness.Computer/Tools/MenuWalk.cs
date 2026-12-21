@@ -154,16 +154,19 @@ internal static class MenuWalk
 
     /// <summary>
     /// The items under <paramref name="root"/> (an opened item, the menu bar, a menu window's menu) with no item between.
-    /// An item is a named menu node; a menu node with children in the walk is the menu that holds them, named or not
-    /// (UIA names a WinForms dropdown after its item; AppKit's AXMenu; GTK's popup). Within level_depth a closed
-    /// submenu's items are not reached, so a submenu item still counts as an item.
+    /// An item is a named menu node, except an item's dropdown: a menu node that is the only child of its parent and is
+    /// unnamed or named like it (UIA names a WinForms dropdown after its item, "File"; AppKit's AXMenu; GTK's popup).
+    /// GTK lists a closed submenu's items under its item, so a submenu item with children is still an item, and its
+    /// children belong to it, not to this level.
     /// </summary>
     private static IEnumerable<ObservedNode> Direct(IReadOnlyList<ObservedNode> nodes, int root)
     {
-        var parents = new HashSet<int>();
-        foreach (var n in nodes) if (n.Parent is { } q) parents.Add(q);
-        bool IsItem(int i) => NativeMenus.ItemRoles.Contains(nodes[i].Role.Role) && nodes[i].Name.IsKnown && !string.IsNullOrWhiteSpace(nodes[i].Name.Value)
-                              && !(nodes[i].Role.Role == Role.Menu && parents.Contains(i));
+        var children = new Dictionary<int, int>();
+        foreach (var n in nodes) if (n.Parent is { } q) children[q] = children.GetValueOrDefault(q) + 1;
+        string Name(int i) => nodes[i].Name.IsKnown ? nodes[i].Name.Value?.Trim() ?? "" : "";
+        bool Dropdown(int i) => nodes[i].Role.Role == Role.Menu && nodes[i].Parent is { } p && children.GetValueOrDefault(p) == 1
+                                && (Name(i).Length == 0 || string.Equals(Name(i), Name(p), StringComparison.OrdinalIgnoreCase));
+        bool IsItem(int i) => NativeMenus.ItemRoles.Contains(nodes[i].Role.Role) && Name(i).Length > 0 && !Dropdown(i);
         for (var j = root + 1; j < nodes.Count; j++)
         {
             if (!IsItem(j)) continue;
