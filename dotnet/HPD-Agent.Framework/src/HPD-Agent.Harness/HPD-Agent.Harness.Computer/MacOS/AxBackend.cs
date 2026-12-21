@@ -236,7 +236,10 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         return AxCall.Copy(app.Ptr, "AXFocusedUIElement");
     }
 
-    /// <summary>States of one element, its application's focus read for it.</summary>
+    /// <summary>
+    /// States of one element, its application's focus read for it. The element (<paramref name="f"/>'s
+    /// <see cref="AxNodeFacts.Element"/>) must still be alive: this asks AX about it.
+    /// </summary>
     private static StateResolution States(Role role, AxNodeFacts f, Evidence<Rect> window)
     {
         var focus = AppFocus(f.Element.Ptr);

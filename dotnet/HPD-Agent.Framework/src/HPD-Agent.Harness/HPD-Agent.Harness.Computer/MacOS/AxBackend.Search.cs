@@ -19,16 +19,19 @@ public sealed partial class AxBackend
     {
         if (!TryDecodeWindow(window, out var pid, out var start, out _)) return Evidence<ObservedNode>.Absent("not an AX window id");
         if (LibC.ProcessStart(pid) != start) return Evidence<ObservedNode>.Absent("stale: the window's process exited or was restarted");
+        // States are read while the element is alive: they ask AX about it (its application's focus).
         var read = await AxCall.Run(() =>
         {
             var bar = MenuBar(pid);
-            if (bar.IsKnown) { using var b = bar.Value!; return Evidence<AxNodeFacts>.Known(AxNodeFacts.Read(b, null)); }
-            return bar.IsAbsent ? Evidence<AxNodeFacts>.Absent(bar.Reason) : Evidence<AxNodeFacts>.Unknown(bar.Reason);
+            if (!bar.IsKnown) return bar.IsAbsent ? Evidence<(AxNodeFacts, RoleResolution, StateResolution)>.Absent(bar.Reason) : Evidence<(AxNodeFacts, RoleResolution, StateResolution)>.Unknown(bar.Reason);
+            using var b = bar.Value!;
+            var facts = AxNodeFacts.Read(b, null);
+            var r = RoleResolver.Resolve(AccessibilityPlatform.Ax, facts);
+            return Evidence<(AxNodeFacts, RoleResolution, StateResolution)>.Known((facts, r, States(r.Role, facts, Evidence<Rect>.Unknown("menu bar"))));
         }, deadline, cancellationToken).ConfigureAwait(false);
         if (!read.IsKnown) return read.IsAbsent ? Evidence<ObservedNode>.Absent("the application has no menu bar") : Evidence<ObservedNode>.Unknown(read.Reason);
-        var f = read.Value!;
-        var role = RoleResolver.Resolve(AccessibilityPlatform.Ax, f);
-        return Evidence<ObservedNode>.Known(new ObservedNode(0, null, 0, role, States(role.Role, f, Evidence<Rect>.Unknown("menu bar")), f.Name, f.Description, f.Bounds,
+        var (f, role, states) = read.Value;
+        return Evidence<ObservedNode>.Known(new ObservedNode(0, null, 0, role, states, f.Name, f.Description, f.Bounds,
             Identity(window, f, MenuBarPath), f.NativeRole, f.NativeSubrole, Detail(f), NoProperties));
     }
 
@@ -67,16 +70,16 @@ public sealed partial class AxBackend
     /// <summary>The focused element of the focused application (AXFocusedUIElement on the system-wide element).</summary>
     public async ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken cancellationToken = default)
     {
-        var read = await AxCall.Run(() => Evidence<(AxNodeFacts, string, WindowId)?>.Known(Focused()), deadline, cancellationToken).ConfigureAwait(false);
+        var read = await AxCall.Run(() => Evidence<(AxNodeFacts, RoleResolution, StateResolution, string, WindowId)?>.Known(Focused()), deadline, cancellationToken).ConfigureAwait(false);
         if (!read.IsKnown) return Evidence<ObservedNode>.Unknown(read.Reason);
         if (read.Value is not { } found) return Evidence<ObservedNode>.Unknown("nothing reports focus, or its window is not known");
-        var (f, path, window) = found;
-        var role = RoleResolver.Resolve(AccessibilityPlatform.Ax, f);
-        return Evidence<ObservedNode>.Known(new ObservedNode(0, null, 0, role, States(role.Role, f, Evidence<Rect>.Unknown("not read")), f.Name, f.Description, f.Bounds,
+        var (f, role, states, path, window) = found;
+        return Evidence<ObservedNode>.Known(new ObservedNode(0, null, 0, role, states, f.Name, f.Description, f.Bounds,
             Identity(window, f, path), f.NativeRole, f.NativeSubrole, Detail(f), NoProperties));
     }
 
-    private static unsafe (AxNodeFacts, string, WindowId)? Focused()
+    /// <summary>The focused element's facts, role and states (read while it is alive), its index path and its window.</summary>
+    private static unsafe (AxNodeFacts, RoleResolution, StateResolution, string, WindowId)? Focused()
     {
         using var system = CFRef.Own(AX.AXUIElementCreateSystemWide());
         AX.AXUIElementSetMessagingTimeout(system.Ptr, AxCall.MessagingTimeoutSeconds);
@@ -108,7 +111,10 @@ public sealed partial class AxBackend
             {
                 current.Dispose();
                 parts.Reverse();
-                return (AxNodeFacts.Read(el, null), "0" + string.Concat(parts.Select(p => "." + p.ToString(CultureInfo.InvariantCulture))), id);
+                var facts = AxNodeFacts.Read(el, null);
+                var role = RoleResolver.Resolve(AccessibilityPlatform.Ax, facts);
+                return (facts, role, States(role.Role, facts, Evidence<Rect>.Unknown("not read")),
+                    "0" + string.Concat(parts.Select(p => "." + p.ToString(CultureInfo.InvariantCulture))), id);
             }
             var parent = AxCall.Copy(current.Ptr, "AXParent");
             if (!parent.IsKnown) { current.Dispose(); return null; }
