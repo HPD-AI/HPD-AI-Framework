@@ -115,7 +115,7 @@ public sealed class AxInputBackend : IInputBackend
                 MouseEvent(CG.MouseMoved, at, CG.ButtonLeft, 0, 0, pid, window);
                 // Line units, one per notch; positive wheel1 scrolls up (spec pointer.scroll.macos, unproven: measure per app).
                 using var ev = CFRef.Own(CG.CGEventCreateScrollWheelEvent2(0, CG.ScrollUnitLine, 2, -s.NotchesY, -s.NotchesX, 0));
-                if (!ev.IsInvalid) Post(ev.Ptr, pid);
+                if (!ev.IsInvalid) { CG.CGEventSetFlags(ev.Ptr, 0); Post(ev.Ptr, pid); } // no inherited modifiers: shift turns the wheel sideways
                 return Delivered(route, $"scrolled {s.NotchesX},{s.NotchesY} notches at {at.X:0.#},{at.Y:0.#}");
             }
             case HoverInput:
@@ -164,7 +164,9 @@ public sealed class AxInputBackend : IInputBackend
             CG.CGEventSetIntegerValueField(ev.Ptr, 91, window);
             CG.CGEventSetIntegerValueField(ev.Ptr, 92, window);
         }
-        if (flags != 0) CG.CGEventSetFlags(ev.Ptr, flags);
+        // Always, also when there are none: a new event starts with the modifiers held now, from the keyboard and every other
+        // event source (Apple, CGEnableEventStateCombining), and a click that inherits control is a right click.
+        CG.CGEventSetFlags(ev.Ptr, flags);
         Post(ev.Ptr, pid);
     }
 
