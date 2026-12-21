@@ -171,7 +171,11 @@ jobs:
         run: |
           /c/msys64/usr/bin/bash.exe -lc 'pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-freerdp'
           ls /c/msys64/ucrt64/bin/ | grep -i freerdp || true
-          client=$( { ls /c/msys64/ucrt64/bin/wfreerdp.exe /c/msys64/ucrt64/bin/wfreerdp3.exe /c/msys64/ucrt64/bin/sdl-freerdp3.exe /c/msys64/ucrt64/bin/sdl-freerdp.exe 2>/dev/null || true; } | head -1)
+          # In this order (ls would sort them): sdl-freerdp is the client the agent session was proven with.
+          client=""
+          for name in sdl-freerdp sdl-freerdp3 wfreerdp wfreerdp3; do
+            [ -f "/c/msys64/ucrt64/bin/$name.exe" ] && { client="/c/msys64/ucrt64/bin/$name.exe"; break; }
+          done
           [ -n "$client" ] || { echo "no FreeRDP client in MSYS2"; exit 1; }
           echo "HPD_RDP_CLIENT=$(cygpath -w "$client")" >> "$GITHUB_ENV"
           "$client" --version || true

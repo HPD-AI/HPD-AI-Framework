@@ -86,16 +86,16 @@ internal static partial class WindowsSessions
     }
 
     /// <summary>
-    /// The RDP client: <c>HPD_RDP_CLIENT</c>, else FreeRDP in the install directory, else on PATH (wfreerdp,
-    /// then sdl-freerdp). Windows' own client (mstsc) is not used: it refuses a loopback address on the default
+    /// The RDP client: <c>HPD_RDP_CLIENT</c>, else FreeRDP in the install directory, else on PATH (sdl-freerdp,
+    /// then wfreerdp). Windows' own client (mstsc) is not used: it refuses a loopback address on the default
     /// port on Windows 11 and Server 2025, always shows a window, and asks its questions in dialogs.
     /// </summary>
     public static string? RdpClient()
     {
         if (System.Environment.GetEnvironmentVariable("HPD_RDP_CLIENT") is { Length: > 0 } configured)
             return File.Exists(configured) ? configured : null;
-        // wfreerdp first: a plain Win32 (GDI) window, which needs nothing of a GPU on a desktop that is never shown.
-        string[] names = ["wfreerdp.exe", "wfreerdp3.exe", "sdl-freerdp3.exe", "sdl-freerdp.exe"];
+        // sdl-freerdp first: the client the agent session was proven with on CI (FreeRDP 3.34, on a hidden desktop).
+        string[] names = ["sdl-freerdp.exe", "sdl-freerdp3.exe", "wfreerdp.exe", "wfreerdp3.exe"];
         var installed = Path.Combine(WindowsSessionAccountSetup.DefaultInstallDirectory, "freerdp");
         foreach (var name in names)
             if (Path.Combine(installed, name) is var p && File.Exists(p)) return p;
