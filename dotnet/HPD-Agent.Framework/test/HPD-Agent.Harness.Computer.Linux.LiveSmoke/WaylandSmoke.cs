@@ -69,6 +69,11 @@ internal sealed class WaylandSmoke(IAccessibilityBackend backend, int fixturePro
         // the window's compositor rectangle plus its AT-SPI extents.
         var noPolicy = await input.SendAsync(new ClickInput(new ScreenPoint(1, 1, shot.IsKnown ? shot.Value!.CaptureId : "cap-0")), window.Id, headless, Deadline.After(TimeSpan.FromSeconds(5)));
         Check(noPolicy.Refusal == RefusalCode.PolicyDenied, "a headless click is refused: the virtual pointer moves the cursor", noPolicy.Hint);
+        if (shot.IsKnown)
+        {
+            var hover = await input.SendAsync(new HoverInput(new ScreenPoint(shot.Value!.Width / 2.0, shot.Value.Height / 2.0, shot.Value.CaptureId)), window.Id, headed, Deadline.After(TimeSpan.FromSeconds(10)));
+            Check(hover.Delivery == Delivery.DeliveredUnverified, "hover moves the virtual pointer (delivered, unverified)", $"{hover.Delivery} via {hover.Route}: {hover.Hint}");
+        }
         tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
         var box = tree.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox);
         if (box is null || !box.Bounds.IsKnown || !shot.IsKnown || sway is null) Check(false, "click the checkbox through a capture", $"box {box?.Bounds}");

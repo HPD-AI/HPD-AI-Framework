@@ -114,10 +114,12 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             }, deadline, cancellationToken).ConfigureAwait(false);
             if (!read.IsKnown) { issues.Add($"pid {pid.ToString(CultureInfo.InvariantCulture)}: {read}"); continue; }
             var start = LibC.ProcessStart(pid);
+            // The running application's name: the application element's title (window-vocabulary.yaml queries.window_app.macos).
+            var app = await AxCall.Run(() => { using var a = App(pid); return AxCall.CopyText(a.Ptr, "AXTitle"); }, deadline, cancellationToken).ConfigureAwait(false);
             for (var i = 0; i < read.Value!.Count; i++)
             {
                 var f = read.Value[i];
-                windows.Add(new WindowInfo(EncodeWindow(pid, start, i, f.Name.IsKnown ? f.Name.Value : null), pid, f.Name, f.Bounds, f.Attr("AXMain").Map(v => v == "true")));
+                windows.Add(new WindowInfo(EncodeWindow(pid, start, i, f.Name.IsKnown ? f.Name.Value : null), pid, f.Name, f.Bounds, f.Attr("AXMain").Map(v => v == "true"), app));
             }
         }
         return new WindowInventory(windows, issues.Count == 0, issues);
@@ -136,7 +138,21 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         string? incomplete = null;
         Evidence<Rect> windowBounds = Evidence<Rect>.Unknown("not read");
         var stack = new Stack<(CFRef El, int? Parent, int Depth, Role? ParentRole, string Index)>();
-        stack.Push((root.Value!, null, 0, null, "0"));
+        if (query.Root is { } subtree)
+        {
+            // A subtree: from the root's index path (the window's, or "m" for the application's menu bar). A root that is gone
+            // is unknown, never an empty subtree.
+            if (subtree.Window != window || !subtree.Fields.TryGetValue("index_path", out var rootPath)) return new ObservedTree(window, [], false, TreeQuery.StaleRoot);
+            var start0 = await AxCall.Run(() =>
+            {
+                windowBounds = AxNodeFacts.Read(root.Value!, null).Bounds;
+                return ElementAtPath(root.Value!, pid, rootPath);
+            }, deadline, cancellationToken).ConfigureAwait(false);
+            if (!start0.IsKnown) return new ObservedTree(window, [], false, start0.IsAbsent ? TreeQuery.StaleRoot : $"root: {start0}");
+            var rootParent = subtree.Fields.TryGetValue("parent_role", out var prt) && RoleInfo.TryParse(prt, out var prr) ? prr : (Role?)null;
+            stack.Push((start0.Value!, null, 0, rootParent, rootPath));
+        }
+        else stack.Push((root.Value!, null, 0, null, "0"));
         while (stack.Count > 0)
         {
             if (nodes.Count >= query.MaxNodes) { incomplete = "max_nodes"; break; }
@@ -149,7 +165,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             }, deadline, cancellationToken).ConfigureAwait(false);
             if (!read.IsKnown) { incomplete ??= $"element unreadable ({read})"; continue; }
             var (facts, kids) = read.Value;
-            if (depth == 0) windowBounds = facts.Bounds;
+            if (depth == 0 && query.Root is null) windowBounds = facts.Bounds;
             var role = RoleResolver.Resolve(AccessibilityPlatform.Ax, facts);
             var me = nodes.Count;
             var props = query.Properties is { Count: > 0 } wanted
@@ -247,15 +263,10 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             var w = WindowAt(identity.Window);
             if (!w.IsKnown) return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Absent(w.Reason);
             var windowBounds = AxNodeFacts.Read(w.Value!, null).Bounds;
-            var el = w.Value!;
-            foreach (var part in path.Split('.').Skip(1))
-            {
-                var kids = AxNodeFacts.Children(el.Ptr);
-                var i = int.Parse(part, CultureInfo.InvariantCulture);
-                if (!kids.IsKnown) return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Unknown(kids.Reason);
-                if (i >= kids.Value!.Count) return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Absent("gone");
-                el = kids.Value[i];
-            }
+            var at = ElementAtPath(w.Value!, pid, path);
+            if (at.IsAbsent) return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Absent(at.Reason);
+            if (!at.IsKnown) return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Unknown(at.Reason);
+            var el = at.Value!;
             var parentRole = identity.Fields.TryGetValue("parent_role", out var pr) && RoleInfo.TryParse(pr, out var role) ? role : (Role?)null;
             return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Known((AxNodeFacts.Read(el, parentRole), w.Value!, windowBounds));
         }, deadline, cancellationToken).ConfigureAwait(false);
@@ -305,13 +316,16 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             var stepRoute = $"{route}:{how}";
             var result = await AxCall.Run(() => Evidence<AXError>.Known(act()), deadline, cancellationToken).ConfigureAwait(false);
             if (!result.IsKnown)
-                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: $"The call did not complete ({result.Reason}); read the element before retrying.");
+                return Outcome.Uncertain(stepRoute, result.Reason);
             switch (result.Value)
             {
                 case AXError.Success:
                     break;
                 case AXError.ActionUnsupported or AXError.AttributeUnsupported or AXError.IllegalArgument or AXError.NotImplemented:
                     return Outcome.Refused(RefusalCode.ActionUnsupported, stepRoute, $"The app refused the call ({result.Value}); nothing changed.");
+                case AXError.CannotComplete:
+                    // The messaging timeout passed after the request was sent (accessibility-vocabulary.yaml rules.timeouts).
+                    return Outcome.Uncertain(stepRoute, "the app did not answer in time (AXError.CannotComplete)");
                 default:
                     return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: $"The call returned {result.Value}; read the element before retrying.");
             }

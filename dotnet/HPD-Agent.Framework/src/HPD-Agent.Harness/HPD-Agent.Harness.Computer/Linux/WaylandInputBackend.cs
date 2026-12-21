@@ -195,7 +195,7 @@ public sealed class WaylandInputBackend : IInputBackend
     {
         if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
         if (SwayIpc.Layout() is not { } layout) return InputPlanner.Skip("the output layout cannot be read without compositor IPC (sway)");
-        var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, _ => (IReadOnlyList<ScreenPoint>)[] };
+        var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, HoverInput h => [h.Point], _ => (IReadOnlyList<ScreenPoint>)[] };
         var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, _ => SwayIpc.Window(pid)?.Content);
         if (refusal is not null) return refusal;
         void Move((double X, double Y) p) =>
@@ -234,6 +234,10 @@ public sealed class WaylandInputBackend : IInputBackend
                 }
                 return Delivered(route, $"scrolled {s.NotchesX},{s.NotchesY} notches at {at.X:0.#},{at.Y:0.#}");
             }
+            case HoverInput:
+                Move(at); Frame();
+                _c.Roundtrip(TimeSpan.FromSeconds(2));
+                return PointerPlan.Hovered(route, at);
             case DragInput d:
             {
                 var path = PointerPlan.Interpolate(mapped, d.Duration, out var step);

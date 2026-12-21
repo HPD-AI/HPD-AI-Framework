@@ -163,7 +163,7 @@ public sealed class X11InputBackend : IInputBackend
             }
             switch (request)
             {
-                case ClickInput or ScrollInput or DragInput:
+                case ClickInput or ScrollInput or DragInput or HoverInput:
                     return Pointer(request, route);
                 case KeyChordInput chord:
                 {
@@ -219,7 +219,7 @@ public sealed class X11InputBackend : IInputBackend
     private Outcome Pointer(InputRequest request, string route)
     {
         if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
-        var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, _ => (IReadOnlyList<ScreenPoint>)[] };
+        var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, HoverInput h => [h.Point], _ => (IReadOnlyList<ScreenPoint>)[] };
         var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, w => X11Windows.TryPid(w, out var pid) && X11Windows.Find(_display, pid) is var x && x != 0 && X11Windows.TryBounds(_display, X11Windows.Frame(_display, x), out var b) ? b : null);
         if (refusal is not null) return refusal;
         var at = mapped![0];
@@ -253,6 +253,9 @@ public sealed class X11InputBackend : IInputBackend
                 for (var i = 0; i < Math.Abs(s.NotchesX); i++) Click(s.NotchesX > 0 ? 7u : 6u);
                 return Delivered(route, $"scrolled {s.NotchesX},{s.NotchesY} notches at {at.X:0.#},{at.Y:0.#}");
             }
+            case HoverInput:
+                Move(at);
+                return PointerPlan.Hovered(route, at);
             case DragInput d:
             {
                 var path = PointerPlan.Interpolate(mapped, d.Duration, out var step);

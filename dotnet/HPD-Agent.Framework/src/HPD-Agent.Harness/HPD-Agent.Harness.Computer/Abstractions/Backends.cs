@@ -16,20 +16,40 @@ public readonly record struct Deadline(DateTimeOffset At)
 /// <summary>One fact an outcome rests on (a value read back, a window that opened).</summary>
 public sealed record EvidenceItem(string Kind, string Detail);
 
+/// <summary>How much of a partial input arrived, in the request's own unit (code points for text, events for keys).</summary>
+public readonly record struct PartialCount(int Arrived, int Of);
+
 /// <summary>
 /// The result of one action or input. <see cref="Effect"/> is <see cref="ActionEffect.Confirmed"/>
 /// only with at least one <see cref="Evidence"/> item (lessons ledger C2).
 /// </summary>
+/// <param name="Count">For <see cref="ActionEffect.Partial"/>: how much arrived.</param>
+/// <param name="Committed">For set_value and typing: whether the value survived focus leaving the control, when checked.</param>
+/// <param name="Typing">For typed text: what the field's read-back found.</param>
 public sealed record Outcome(
     Delivery Delivery,
     ActionEffect Effect,
     string Route,
     IReadOnlyList<EvidenceItem> Evidence,
     RefusalCode? Refusal = null,
-    string? Hint = null)
+    string? Hint = null,
+    PartialCount? Count = null,
+    CommitState? Committed = null,
+    TypingOutcome? Typing = null)
 {
+    /// <summary>Safe only when nothing was delivered (physical-vocabulary.yaml results.retry).</summary>
+    public RetrySafety Retry => ResultInfo.Retry(Delivery);
+
     public static Outcome Refused(RefusalCode code, string route, string? hint = null) =>
         new(Delivery.NotDelivered, ActionEffect.Refused, route, [], code, hint ?? RefusalInfo.Meaning(code));
+
+    /// <summary>
+    /// The request was sent and the call did not finish (a timeout, a disconnect): the input may have landed
+    /// (physical-vocabulary.yaml rules.uncertain_after_send). Never reported as delivered.
+    /// </summary>
+    public static Outcome Uncertain(string route, string? reason) =>
+        new(Delivery.DeliveryUncertain, ActionEffect.Unverifiable, route, [], RefusalCode.DeliveryUncertain,
+            $"The call did not complete ({reason ?? "no answer"}); the input may have landed. Read the target before sending anything else.");
 }
 
 // ---------------------------------------------------------------- accessibility
@@ -39,7 +59,8 @@ public readonly record struct WindowId(string Value);
 
 public readonly record struct Rect(double X, double Y, double Width, double Height);
 
-public sealed record WindowInfo(WindowId Id, int ProcessId, Evidence<string> Title, Evidence<Rect> Bounds, Evidence<bool> Focused);
+/// <param name="App">The application's name (the process image on Windows, the accessible application on Linux, the running application on macOS).</param>
+public sealed record WindowInfo(WindowId Id, int ProcessId, Evidence<string> Title, Evidence<Rect> Bounds, Evidence<bool> Focused, Evidence<string> App);
 
 /// <summary>
 /// The windows found. When an application does not answer, its windows are missing and
@@ -75,7 +96,38 @@ public sealed record ObservedNode(
 /// A container that manages its descendants (virtualized) is walked only when it reports at most this
 /// many children; above it the walk stops there and the tree is incomplete.
 /// </param>
-public sealed record TreeQuery(int MaxNodes = 2000, int MaxDepth = 40, int MaxManagedChildren = VirtualizationInfo.MaxProbe, IReadOnlySet<Property>? Properties = null);
+/// <param name="Root">
+/// Walk the subtree of this element instead of the whole window; depth and node limits count from it. A root that
+/// cannot be found again gives an empty, incomplete tree with reason <see cref="TreeQuery.StaleRoot"/>: unknown, not empty.
+/// </param>
+public sealed record TreeQuery(int MaxNodes = 2000, int MaxDepth = 40, int MaxManagedChildren = VirtualizationInfo.MaxProbe, IReadOnlySet<Property>? Properties = null, ElementIdentity? Root = null)
+{
+    /// <summary>The incomplete reason of a tree whose root is gone.</summary>
+    public const string StaleRoot = "stale_element";
+}
+
+/// <summary>
+/// A search for elements, inside the app where the OS offers it (UIA FindAll, AT-SPI Collection) and over a walk where it
+/// does not (accessibility-vocabulary.yaml <c>search</c>). Every filter given must match.
+/// </summary>
+/// <param name="Name">Case-insensitive contains, or exact with <paramref name="NameExact"/>; exact matches rank first either way.</param>
+/// <param name="Limit">At most this many matches are returned; <see cref="SearchResult.Total"/> counts them all.</param>
+/// <param name="MaxNodes">The walk's node budget where the search runs over a walk.</param>
+public sealed record ElementSearch(
+    ElementIdentity? Root = null,
+    IReadOnlySet<Role>? Roles = null,
+    string? Name = null,
+    bool NameExact = false,
+    IReadOnlySet<State>? States = null,
+    int Limit = 20,
+    int MaxNodes = 2000,
+    IReadOnlySet<Property>? Properties = null);
+
+/// <summary>
+/// The elements a search found, best first. When <see cref="Complete"/> is false the search was cut short and
+/// <see cref="Total"/> is a lower bound. <see cref="Route"/> says where it ran: <c>native</c> or <c>walk</c>.
+/// </summary>
+public sealed record SearchResult(WindowId Window, IReadOnlyList<ObservedNode> Matches, int Total, bool Complete, string? IncompleteReason, string Route);
 
 /// <summary>
 /// An observed window tree. <see cref="Complete"/> is false when the walk was cut short;
@@ -109,6 +161,18 @@ public interface IAccessibilityBackend : IAsyncDisposable
     ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken cancellationToken = default);
 
     ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken cancellationToken = default);
+
+    /// <summary>Finds elements of a window, or of a subtree (<see cref="ElementSearch.Root"/>), through the OS's search where it has one.</summary>
+    ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken cancellationToken = default);
+
+    /// <summary>The element that has keyboard focus now, with its window in its identity. Unknown when the platform cannot say.</summary>
+    ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The window's menu bar, as a root to walk (<see cref="TreeQuery.Root"/>). On macOS it is the application's, outside every
+    /// window walk. Absent when the window has none.
+    /// </summary>
+    ValueTask<Evidence<ObservedNode>> MenuBarAsync(WindowId window, Deadline deadline, CancellationToken cancellationToken = default);
 
     /// <summary>Finds the element again from its identity, live, immediately before input. Unknown or Absent: stale.</summary>
     ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken cancellationToken = default);
@@ -171,6 +235,9 @@ public sealed record TextInput(string Text) : InputRequest
 public sealed record ClickInput(ScreenPoint Point, PointerButton Button = PointerButton.Left, int Count = 1, IReadOnlyList<Modifier>? Modifiers = null) : InputRequest;
 
 public sealed record ScrollInput(ScreenPoint Point, int NotchesX, int NotchesY) : InputRequest;
+
+/// <summary>Moves the pointer to a point and leaves it there, so hover menus and tooltips open (physical-vocabulary.yaml pointer.move).</summary>
+public sealed record HoverInput(ScreenPoint Point) : InputRequest;
 
 public sealed record DragInput(IReadOnlyList<ScreenPoint> Path, PointerButton Button = PointerButton.Left, TimeSpan? Duration = null) : InputRequest;
 

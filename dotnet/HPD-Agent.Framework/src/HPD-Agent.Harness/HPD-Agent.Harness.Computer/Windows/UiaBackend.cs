@@ -99,7 +99,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             var pid = f.Number("ProcessId");
             if (hwnd == 0 || !pid.IsKnown) { issues.Add($"top-level element without a window handle or process id ({f.Name})"); continue; }
             var start = ProcessStart((int)pid.Value);
-            windows.Add(new WindowInfo(EncodeWindow((int)pid.Value, start, hwnd), (int)pid.Value, f.Name, f.Bounds, Evidence<bool>.Known(hwnd == foreground)));
+            windows.Add(new WindowInfo(EncodeWindow((int)pid.Value, start, hwnd), (int)pid.Value, f.Name, f.Bounds, Evidence<bool>.Known(hwnd == foreground), ProcessName((int)pid.Value)));
         }
         return new WindowInventory(windows, issues.Count == 0, issues);
     }
@@ -113,13 +113,17 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         if (ProcessStart(pid) != start)
             return new ObservedTree(window, [], false, "the window's process exited or was restarted");
 
-        var rootRead = await UiaCall.Run(() => _automation.ElementFromHandleBuildCache(new HWND(hwnd), _cache), deadline, cancellationToken).ConfigureAwait(false);
+        // A subtree starts at the root's index path; a root that is gone is unknown, never an empty subtree.
+        var rootRead = await UiaCall.Run(() => query.Root is { } r ? RootElement(window, hwnd, r) : _automation.ElementFromHandleBuildCache(new HWND(hwnd), _cache), deadline, cancellationToken).ConfigureAwait(false);
+        if (query.Root is not null && (rootRead.IsAbsent || rootRead is { IsKnown: true, Value: null })) return new ObservedTree(window, [], false, TreeQuery.StaleRoot);
         if (!rootRead.IsKnown) return new ObservedTree(window, [], false, $"window: {rootRead}");
+        var rootIndex = query.Root is { } q && q.Fields.TryGetValue("index_path", out var ri) ? ri : "0";
+        Role? rootParentRole = query.Root is { } qr && qr.Fields.TryGetValue("parent_role", out var prt) && RoleInfo.TryParse(prt, out var prr) ? prr : null;
 
         var nodes = new List<ObservedNode>();
         string? incomplete = null;
         var stack = new Stack<(IUIAutomationElement El, int? Parent, int Depth, Role? ParentRole, string Index)>();
-        stack.Push((rootRead.Value!, null, 0, null, "0"));
+        stack.Push((rootRead.Value!, null, 0, rootParentRole, rootIndex));
         while (stack.Count > 0)
         {
             if (nodes.Count >= query.MaxNodes) { incomplete = "max_nodes"; break; }
@@ -315,7 +319,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             if (delivered.IsAbsent && delivered.Reason is "not supported" or "invalid operation" or "not enabled")
                 return Outcome.Refused(RefusalCode.ActionUnsupported, stepRoute, $"The provider refused the call ({delivered.Reason}); nothing changed.");
             if (!delivered.IsKnown)
-                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: $"The call did not complete ({delivered.Reason}); read the element before retrying.");
+                return Outcome.Uncertain(stepRoute, delivered.Reason);
             return await VerifyAsync(el, request, stepRoute, before, deadline, cancellationToken, verify).ConfigureAwait(false);
         }
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No UIA route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}.");
@@ -329,6 +333,9 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         if (step.Child is not null) return null; // a step on a child must never run on the element itself
         if (!step.AppliesTo(el.Role.Role, f)) return null; // role limits and preconditions (spec when:)
         if (step.Mechanism == "element_call" && step.Target == "SetFocus") return ("SetFocus", e.SetFocus);
+        // An element method that is not a pattern (spec actions.show_menu.uia: IUIAutomationElement3.ShowContextMenu, Windows 8+).
+        if (step.Mechanism == "method" && step.Target == "IUIAutomationElement3.ShowContextMenu")
+            return e is IUIAutomationElement3 e3 ? ("ShowContextMenu", e3.ShowContextMenu) : null;
         if (step.Mechanism == "win32" && step.Target == "SetWindowPos")
         {
             // Placement without activation (spec move_window / resize_window): flags come from the spec.

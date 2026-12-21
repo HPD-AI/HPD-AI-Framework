@@ -311,7 +311,7 @@ public sealed class ComputerObserveTests
         public BackendCapabilities Capabilities { get; } = new(new HashSet<AccessibleAction>(), new HashSet<string>());
 
         public ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default) =>
-            new(new WindowInventory([new WindowInfo(Window, 7, Evidence<string>.Known("Report - Editor"), Evidence<Rect>.Unknown("busy"), Evidence.True)],
+            new(new WindowInventory([new WindowInfo(Window, 7, Evidence<string>.Known("Report - Editor"), Evidence<Rect>.Unknown("busy"), Evidence.True, Evidence<string>.Known("Editor"))],
                 false, ["org.example.Frozen did not answer"]));
 
         /// <summary>The window's elements, in walk order; a test edits them between reads.</summary>
@@ -328,6 +328,13 @@ public sealed class ComputerObserveTests
 
         public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default) =>
             new(new ObservedTree(window, Nodes.Take(query.MaxNodes).ToList(), Complete && Nodes.Count <= query.MaxNodes, Nodes.Count > query.MaxNodes ? "node limit" : Complete ? null : "timeout"));
+
+        public ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken ct = default) =>
+            ElementSearchRunner.WalkAsync(this, window, search, deadline, ct);
+
+        public ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Unknown("not in this fake"));
+
+        public ValueTask<Evidence<ObservedNode>> MenuBarAsync(WindowId window, Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Absent("no menu bar"));
 
         public ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken ct = default)
         {

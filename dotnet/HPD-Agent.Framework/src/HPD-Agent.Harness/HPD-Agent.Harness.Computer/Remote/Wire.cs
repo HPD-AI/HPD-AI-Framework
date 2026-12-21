@@ -21,6 +21,9 @@ internal enum Op : ushort
     Unsubscribe = 10,
     SendInput = 11,
     Capture = 12,
+    Find = 13,
+    Focused = 14,
+    MenuBar = 15,
 }
 
 /// <summary>
@@ -125,8 +128,22 @@ internal sealed class WireOut
         Int((int)o.Delivery).Int((int)o.Effect).Str(o.Route).List(o.Evidence, (w, e) => w.Str(e.Kind).Str(e.Detail));
         Bool(o.Refusal.HasValue);
         if (o.Refusal is { } r) Int((int)r);
-        return NStr(o.Hint);
+        NStr(o.Hint).Bool(o.Count.HasValue);
+        if (o.Count is { } c) Int(c.Arrived).Int(c.Of);
+        Bool(o.Committed.HasValue);
+        if (o.Committed is { } cs) Int((int)cs);
+        Bool(o.Typing.HasValue);
+        if (o.Typing is { } t) Int((int)t);
+        return this;
     }
+
+    public WireOut Search(ElementSearch s) =>
+        NIdentity(s.Root).Bool(s.Roles is not null).List(s.Roles?.ToArray() ?? [], (o, x) => o.Int((int)x)).NStr(s.Name).Bool(s.NameExact)
+            .Bool(s.States is not null).List(s.States?.ToArray() ?? [], (o, x) => o.Int((int)x)).Int(s.Limit).Int(s.MaxNodes)
+            .Bool(s.Properties is not null).List(s.Properties?.ToArray() ?? [], (o, x) => o.Int((int)x));
+
+    public WireOut SearchResult(SearchResult r) =>
+        Window(r.Window).List(r.Matches, (o, n) => o.Node(n)).Int(r.Total).Bool(r.Complete).NStr(r.IncompleteReason).Str(r.Route);
 
     public WireOut States(StateResolution s) =>
         List(s.Present.ToArray(), (o, x) => o.Int((int)x)).List(s.Unknown.ToArray(), (o, x) => o.Int((int)x)).List(s.Hooks.ToArray(), (o, x) => o.Int((int)x));
@@ -155,6 +172,7 @@ internal sealed class WireOut
             case TextInput t: Byte(2).Str(t.Text).NIdentity(t.Field); break;
             case ClickInput c: Byte(3).Point(c.Point).Int((int)c.Button).Int(c.Count).List(c.Modifiers ?? [], (o, m) => o.Int((int)m)); break;
             case ScrollInput s: Byte(4).Point(s.Point).Int(s.NotchesX).Int(s.NotchesY); break;
+            case HoverInput h: Byte(6).Point(h.Point); break;
             case DragInput d:
                 Byte(5).List(d.Path, (o, p) => o.Point(p)).Int((int)d.Button).Bool(d.Duration.HasValue);
                 if (d.Duration is { } dur) Ms(dur);
@@ -214,7 +232,34 @@ internal sealed class WireIn(byte[] data)
         var route = Str();
         var evidence = List(r => new EvidenceItem(r.Str(), r.Str()));
         RefusalCode? refusal = Bool() ? (RefusalCode)Int() : null;
-        return new Outcome(delivery, effect, route, evidence, refusal, NStr());
+        var hint = NStr();
+        PartialCount? count = Bool() ? new PartialCount(Int(), Int()) : null;
+        CommitState? committed = Bool() ? (CommitState)Int() : null;
+        TypingOutcome? typing = Bool() ? (TypingOutcome)Int() : null;
+        return new Outcome(delivery, effect, route, evidence, refusal, hint, count, committed, typing);
+    }
+
+    public ElementSearch Search()
+    {
+        var root = NIdentity();
+        var hasRoles = Bool();
+        var roles = List(r => (Role)r.Int()).ToHashSet();
+        var name = NStr();
+        var exact = Bool();
+        var hasStates = Bool();
+        var states = List(r => (State)r.Int()).ToHashSet();
+        var limit = Int();
+        var maxNodes = Int();
+        var hasProps = Bool();
+        var props = List(r => (Property)r.Int()).ToHashSet();
+        return new ElementSearch(root, hasRoles ? roles : null, name, exact, hasStates ? states : null, limit, maxNodes, hasProps ? props : null);
+    }
+
+    public SearchResult SearchResult()
+    {
+        var window = Window();
+        var matches = List(r => r.Node());
+        return new SearchResult(window, matches, Int(), Bool(), NStr(), Str());
     }
 
     public StateResolution States() =>
@@ -248,6 +293,7 @@ internal sealed class WireIn(byte[] data)
         2 => new TextInput(Str()) { Field = NIdentity() },
         3 => new ClickInput(Point(), (PointerButton)Int(), Int(), List(r => (Modifier)r.Int())),
         4 => new ScrollInput(Point(), Int(), Int()),
+        6 => new HoverInput(Point()),
         5 => DragOf(this),
         var k => throw new InvalidDataException($"unknown input kind {k}"),
     };

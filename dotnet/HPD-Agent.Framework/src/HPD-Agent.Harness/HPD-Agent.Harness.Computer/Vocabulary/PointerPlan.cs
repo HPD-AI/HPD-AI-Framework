@@ -39,6 +39,14 @@ public static class PointerPlan
     }
 
     /// <summary>The interpolated path of a drag: the given points joined linearly, one step per 16 ms.</summary>
+    /// <summary>
+    /// A hover's outcome: the pointer moved and stays until the next pointer input. What it opened is observed, not proven by
+    /// the move (window-vocabulary.yaml hover.readback).
+    /// </summary>
+    public static Outcome Hovered(string route, (double X, double Y) at) =>
+        new(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [],
+            Hint: $"pointer moved to {at.X:0.#},{at.Y:0.#} and left there; observe what the hover opened");
+
     public static List<(double X, double Y)> Interpolate(IReadOnlyList<(double X, double Y)> path, TimeSpan? duration, out TimeSpan stepDelay)
     {
         ArgumentNullException.ThrowIfNull(path);

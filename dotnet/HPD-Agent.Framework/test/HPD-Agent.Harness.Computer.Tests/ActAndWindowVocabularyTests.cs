@@ -72,3 +72,30 @@ public class ActAndWindowVocabularyTests
         NativeReferences.UiaMethods.Should().Contain(["IUIAutomationElement3.ShowContextMenu", "IUIAutomationElement.FindAllBuildCache", "IUIAutomation.GetFocusedElement"]);
     }
 }
+
+public class ElementSearchRunnerTests
+{
+    private static ObservedNode N(string? name, Role role, params State[] states) => new(0, 0, 1, new RoleResolution(role, null, true, false, false),
+        new StateResolution(states.ToHashSet(), new HashSet<State>(), new HashSet<State>()), name is null ? Evidence<string>.Unknown() : Evidence<string>.Known(name),
+        Evidence<string>.Absent(), Evidence<Rect>.Absent(), new ElementIdentity(new WindowId("w"), name ?? "?", new Dictionary<string, string>()), null, null,
+        new Dictionary<string, IReadOnlyList<string>>(), new Dictionary<Property, Evidence<string>>());
+
+    [Fact]
+    public void Exact_names_rank_first_and_the_total_counts_every_match()
+    {
+        var nodes = new[] { N("Save as…", Role.Button), N("Save", Role.Button), N("Saved", Role.Text), N(null, Role.Button) };
+        var r = ElementSearchRunner.Select(new WindowId("w"), nodes, new ElementSearch(Roles: new HashSet<Role> { Role.Button }, Name: "save", Limit: 1), true, null, "walk");
+        r.Total.Should().Be(2);
+        r.Matches.Should().ContainSingle().Which.Name.Value.Should().Be("Save");
+        r.Matches[0].Parent.Should().BeNull("a match is not placed in a tree");
+    }
+
+    [Fact]
+    public void Exact_search_and_states_must_all_hold()
+    {
+        var nodes = new[] { N("Save", Role.Button, State.Disabled), N("save", Role.Button), N("Save all", Role.Button) };
+        var r = ElementSearchRunner.Select(new WindowId("w"), nodes, new ElementSearch(Name: "Save", NameExact: true, States: new HashSet<State> { State.Disabled }), false, "max_nodes", "walk");
+        r.Matches.Should().ContainSingle().Which.States.Present.Should().Contain(State.Disabled);
+        r.Complete.Should().BeFalse();
+    }
+}

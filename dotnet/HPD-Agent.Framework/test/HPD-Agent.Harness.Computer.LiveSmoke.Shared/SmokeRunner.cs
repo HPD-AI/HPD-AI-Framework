@@ -149,6 +149,8 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         // Toolkits add or drop transient elements between walks (AppKit), so compare the reads, not the counts.
         Check(withProps.Nodes.Count > 1 && withProps.Nodes.All(n => n.Properties.Count == 2), "tree walk reads requested properties for every node", $"{withProps.Nodes.Count} nodes");
 
+        await LowerLayerAsync(window);
+
         // ---- events: dirty bits from the generated event table, and the settle wait
         IChangeSubscription? changes = null;
         if (backend is IAccessibilityEvents events)
@@ -300,6 +302,17 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
                 var got = click.Delivery == Delivery.NotDelivered ? Token(click) : now == !was ? "flips" : $"no flip ({was} -> {now})";
                 Check(got == ps.Expect, ps.What, $"{got}; {click.Effect} via {click.Route}: {click.Hint}");
             }
+
+            // A hover moves the pointer and leaves it there; what it opened is observed, never proven by the move.
+            var hd = Deadline.After(TimeSpan.FromSeconds(15));
+            var hshot = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window.Id), TimeSpan.Zero, hd);
+            if (hshot.IsKnown)
+            {
+                var hover = await input.SendAsync(new HoverInput(new ScreenPoint(hshot.Value!.Width / 2.0, hshot.Value.Height / 2.0, hshot.Value.CaptureId)), window.Id, InputRouteCatalog.Allowed("headed"), hd);
+                Check(hover.Delivery == Delivery.DeliveredUnverified || (hiddenDesktop && hover.Delivery == Delivery.NotDelivered && hover.Refusal is not null),
+                    "hover moves the pointer (delivered, unverified)", $"{hover.Delivery}/{Token(hover)} via {hover.Route}: {hover.Hint}");
+            }
+            else Check(false, "hover moves the pointer (delivered, unverified)", $"capture {hshot}");
         }
 
         // ---- a changed name is stale
@@ -311,6 +324,67 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         }
         else Check(false, "changed name resolves as stale", "button not observed");
         return Finish();
+    }
+
+    /// <summary>The lower layer's newer calls: app name, search, subtree walks, the focused element and the menu bar.</summary>
+    private async Task LowerLayerAsync(WindowInfo window)
+    {
+        var d = Deadline.After(TimeSpan.FromSeconds(30));
+        Check(window.App is { IsKnown: true, Value.Length: > 0 }, "the window names its app", window.App.ToString());
+
+        var button = Find("Fixture button");
+        var found = await backend.FindAsync(window.Id, new ElementSearch(Roles: new HashSet<Role> { Role.Button }, Name: "Fixture button", NameExact: true, Limit: 5), d);
+        var hit = found.Matches.FirstOrDefault();
+        Check(hit is not null && button is not null && hit.Identity.NativeId == button.Identity.NativeId && found.Total == 1,
+            $"find the button by role and exact name ({(os == SmokeOs.MacOS ? "walk" : "native")} search)",
+            $"{found.Total} via {found.Route}, complete {found.Complete} {found.IncompleteReason}: {string.Join(", ", found.Matches.Select(m => $"{m.Name.Value}#{m.Identity.NativeId}"))}");
+        Check(found.Route == (os == SmokeOs.MacOS ? "walk" : "native"), "search runs where the spec says", found.Route);
+        if (hit is not null)
+        {
+            var live = await backend.ResolveAsync(hit.Identity, d);
+            Check(live.IsKnown, "a search result resolves again", live.ToString());
+        }
+        var contains = await backend.FindAsync(window.Id, new ElementSearch(Name: "fixture", Limit: 3), d);
+        Check(contains.Matches.Count == 3 && contains.Total > 3, "a contains search is capped and counts every match", $"{contains.Matches.Count} of {contains.Total}");
+
+        if (button?.Parent is { } parentIndex)
+        {
+            var parent = _tree.Nodes[parentIndex];
+            var sub = await backend.ReadTreeAsync(window.Id, new TreeQuery(Root: parent.Identity), d);
+            Check(sub.Nodes.Count > 1 && sub.Nodes.Count < _tree.Nodes.Count && sub.Nodes[0].Identity.NativeId == parent.Identity.NativeId
+                  && sub.Nodes.Any(n => n.Identity.NativeId == button.Identity.NativeId),
+                "a subtree walk starts at its root and holds the button", $"{sub.Nodes.Count} of {_tree.Nodes.Count} nodes, root {sub.Nodes.FirstOrDefault()?.Role.Role}");
+            var inner = sub.Nodes.FirstOrDefault(n => n.Identity.NativeId == button.Identity.NativeId);
+            if (inner is not null)
+            {
+                var again = await backend.ResolveAsync(inner.Identity, d);
+                Check(again.IsKnown, "an element from a subtree walk resolves again", again.ToString());
+            }
+        }
+        else Check(false, "a subtree walk starts at its root and holds the button", "the button has no parent in the tree");
+        var gone = new ElementIdentity(window.Id, os == SmokeOs.Linux ? ":1.99999|/org/a11y/atspi/accessible/99999999" : "",
+            new Dictionary<string, string> { ["index_path"] = "0.999" });
+        var staleTree = await backend.ReadTreeAsync(window.Id, new TreeQuery(Root: gone), d);
+        Check(staleTree.Nodes.Count == 0 && !staleTree.Complete && staleTree.IncompleteReason == TreeQuery.StaleRoot,
+            "a subtree whose root is gone is unknown, not empty", $"{staleTree.Nodes.Count} nodes, {staleTree.IncompleteReason}");
+
+        var bar = await backend.MenuBarAsync(window.Id, d);
+        Check(bar.IsKnown, "the menu bar is found", bar.IsKnown ? $"{bar.Value!.NativeRole} -> {RoleInfo.Token(bar.Value.Role.Role)}" : bar.ToString());
+        if (bar.IsKnown)
+        {
+            var menus = await backend.ReadTreeAsync(window.Id, new TreeQuery(MaxDepth: 2, Root: bar.Value!.Identity), d);
+            Check(menus.Nodes.Any(n => n.Name.Value == "File"), "the menu bar holds the File menu",
+                string.Join(", ", menus.Nodes.Take(8).Select(n => $"{RoleInfo.Token(n.Role.Role)} {n.Name}")));
+        }
+
+        // Focus is the desktop's: report it, and when it is known it must resolve.
+        var focused = await backend.FocusedAsync(d);
+        Console.WriteLine($"  info focused element: {(focused.IsKnown ? $"{RoleInfo.Token(focused.Value!.Role.Role)} \"{focused.Value.Name.Value}\" in {focused.Value.Identity.Window.Value}" : focused.ToString())}");
+        if (focused.IsKnown)
+        {
+            var live = await backend.ResolveAsync(focused.Value!.Identity, d);
+            Check(live.IsKnown, "the focused element resolves", live.ToString());
+        }
     }
 
     private async Task<Outcome> Do(string name, AccessibleAction action, string? value)

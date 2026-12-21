@@ -189,7 +189,7 @@ internal class RemoteAccessibilityBackend(RemoteDesktop d, AccessibilityPlatform
     {
         var r = await Desktop.CallAsync(Op.ListWindows, new WireOut().Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
         if (r is null) return new WindowInventory([], false, [NoAnswer]);
-        var windows = r.List(x => new WindowInfo(x.Window(), x.Int(), x.Ev(y => y.Str()), x.Ev(y => y.Rect()), x.Ev(y => y.Bool())));
+        var windows = r.List(x => new WindowInfo(x.Window(), x.Int(), x.Ev(y => y.Str()), x.Ev(y => y.Rect()), x.Ev(y => y.Bool()), x.Ev(y => y.Str())));
         return new WindowInventory(windows, r.Bool(), r.List(x => x.Str()));
     }
 
@@ -197,9 +197,28 @@ internal class RemoteAccessibilityBackend(RemoteDesktop d, AccessibilityPlatform
     {
         var o = new WireOut().Window(window).Int(query.MaxNodes).Int(query.MaxDepth).Int(query.MaxManagedChildren).Bool(query.Properties is not null);
         if (query.Properties is { } props) o.List(props.ToArray(), (w, p) => w.Int((int)p));
+        o.NIdentity(query.Root);
         var r = await Desktop.CallAsync(Op.ReadTree, o.Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
         if (r is null) return new ObservedTree(window, [], false, NoAnswer);
         return new ObservedTree(r.Window(), r.List(x => x.Node()), r.Bool(), r.NStr());
+    }
+
+    public async ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken ct = default)
+    {
+        var r = await Desktop.CallAsync(Op.Find, new WireOut().Window(window).Search(search).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        return r?.SearchResult() ?? new SearchResult(window, [], 0, false, NoAnswer, "remote");
+    }
+
+    public async ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default)
+    {
+        var r = await Desktop.CallAsync(Op.Focused, new WireOut().Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        return r?.Ev(x => x.Node()) ?? Evidence<ObservedNode>.Unknown(NoAnswer);
+    }
+
+    public async ValueTask<Evidence<ObservedNode>> MenuBarAsync(WindowId window, Deadline deadline, CancellationToken ct = default)
+    {
+        var r = await Desktop.CallAsync(Op.MenuBar, new WireOut().Window(window).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        return r?.Ev(x => x.Node()) ?? Evidence<ObservedNode>.Unknown(NoAnswer);
     }
 
     public async ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken ct = default)
@@ -220,8 +239,8 @@ internal class RemoteAccessibilityBackend(RemoteDesktop d, AccessibilityPlatform
     {
         var o = Element(element).Int((int)request.Action).NStr(request.Value).Deadline(deadline);
         var r = await Desktop.CallAsync(Op.Perform, o.ToArray(), deadline, ct).ConfigureAwait(false);
-        // Sent but unanswered: the action may have happened. Unverifiable, never "not delivered".
-        return r?.Outcome() ?? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "remote.perform", [], Hint: $"{NoAnswer}; the action may have run: observe before retrying");
+        // Sent but unanswered: the action may have happened. Uncertain, never "not delivered" and never "delivered".
+        return r?.Outcome() ?? Outcome.Uncertain("remote.perform", NoAnswer);
     }
 
     public async ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default)
@@ -293,8 +312,7 @@ internal sealed class RemoteInputBackend(RemoteDesktop d, IReadOnlyList<InputRou
     {
         var o = new WireOut().Input(request).NWindow(target).Int((int)allowed).Deadline(deadline);
         var r = await d.CallAsync(Op.SendInput, o.ToArray(), deadline, ct).ConfigureAwait(false);
-        return r?.Outcome() ?? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "remote.input", [],
-            Hint: "the computer helper did not answer; the input may have been sent: observe before retrying");
+        return r?.Outcome() ?? Outcome.Uncertain("remote.input", "the computer helper did not answer");
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

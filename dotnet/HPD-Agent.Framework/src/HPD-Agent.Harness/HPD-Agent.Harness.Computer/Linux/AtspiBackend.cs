@@ -86,11 +86,14 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             var tops = await AtspiCall.Run(new Accessible(_a11y, bus, path).GetChildrenAsync, deadline, cancellationToken).ConfigureAwait(false);
             if (!pid.IsKnown || !tops.IsKnown) { issues.Add($"{bus}: pid {pid}, windows {tops}"); continue; }
             var start = ProcessStart((int)pid.Value);
+            // The application's accessible names the app (window-vocabulary.yaml queries.window_app, linux).
+            var app = (await AtspiCall.Run(new Accessible(_a11y, bus, path).GetNameAsync, deadline, cancellationToken).ConfigureAwait(false))
+                is { IsKnown: true, Value.Length: > 0 } named ? named : Evidence<string>.Absent("the application has no accessible name");
             foreach (var (wbus, wpath) in tops.Value!)
             {
                 var f = await AtspiNodeFacts.ReadAsync(_a11y, wbus, wpath, null, children: false, deadline, cancellationToken).ConfigureAwait(false);
                 windows.Add(new WindowInfo(EncodeWindow((int)pid.Value, start, wbus, wpath), (int)pid.Value, f.Name, f.Bounds,
-                    f.States.Map(s => s.Contains("ACTIVE"))));
+                    f.States.Map(s => s.Contains("ACTIVE")), app));
             }
         }
         return new WindowInventory(windows, issues.Count == 0, issues);
@@ -108,7 +111,16 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var nodes = new List<ObservedNode>();
         string? incomplete = null;
         var stack = new Stack<(string Bus, ObjectPath Path, int? Parent, int Depth, Role? ParentRole, string Index)>();
-        stack.Push((bus, new ObjectPath(path), null, 0, null, "0"));
+        if (query.Root is { } root)
+        {
+            // A subtree: the walk starts at the root element; a root that is gone is unknown, never an empty subtree.
+            if (root.Window != window || !TrySplit(root.NativeId, out var rootBus, out var rootPath))
+                return new ObservedTree(window, [], false, TreeQuery.StaleRoot);
+            var probe = await AtspiNodeFacts.ReadAsync(_a11y, rootBus, rootPath, null, children: false, deadline, cancellationToken).ConfigureAwait(false);
+            if (probe.NativeRole is null) return new ObservedTree(window, [], false, TreeQuery.StaleRoot);
+            stack.Push((rootBus, rootPath, null, 0, RecordedParentRole(root), root.Fields.TryGetValue("index_path", out var at) ? at : "r"));
+        }
+        else stack.Push((bus, new ObjectPath(path), null, 0, null, "0"));
         while (stack.Count > 0)
         {
             if (nodes.Count >= query.MaxNodes) { incomplete = "max_nodes"; break; }
@@ -271,7 +283,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             var (delivered, how) = attempt.Value;
             var stepRoute = $"{route}:{step.Target}.{how}";
             if (!delivered.IsKnown)
-                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: $"The call did not complete ({delivered.Reason}); read the element before retrying.");
+                return Outcome.Uncertain(stepRoute, delivered.Reason);
             if (!delivered.Value)
                 return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: "The toolkit reported that the action failed; read the element before retrying.");
             return await Readback.VerifyAsync(request, stepRoute, before,

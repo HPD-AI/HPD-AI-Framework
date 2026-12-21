@@ -66,7 +66,7 @@ public sealed class Win32InputBackend : IInputBackend
                 return InputPlanner.Skip((allowed & Effect.FocusSteal) == 0 ? "the target is not foreground; focus_steal is not allowed" : "the window did not come to the foreground");
             return request switch
             {
-                ClickInput or ScrollInput or DragInput => await PointerAsync(request, route, cancellationToken).ConfigureAwait(false),
+                ClickInput or ScrollInput or DragInput or HoverInput => await PointerAsync(request, route, cancellationToken).ConfigureAwait(false),
                 KeyChordInput c => await ChordAsync(c, route, cancellationToken).ConfigureAwait(false),
                 TextInput t => await TextAsync(t.Text, route, deadline, cancellationToken).ConfigureAwait(false),
                 _ => Outcome.Refused(RefusalCode.ActionUnsupported, route),
@@ -207,7 +207,7 @@ public sealed class Win32InputBackend : IInputBackend
     private async Task<Outcome> PointerAsync(InputRequest request, string route, CancellationToken ct)
     {
         if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
-        var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, _ => (IReadOnlyList<ScreenPoint>)[] };
+        var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, HoverInput h => [h.Point], _ => (IReadOnlyList<ScreenPoint>)[] };
         var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, w => TryHwnd(w, out _, out var h) && PInvoke.GetWindowRect(new HWND(h), out var r) ? new Rect(r.left, r.top, r.right - r.left, r.bottom - r.top) : null);
         if (refusal is not null) return refusal;
         var at = mapped![0];
@@ -233,6 +233,9 @@ public sealed class Win32InputBackend : IInputBackend
                 for (var i = mods.Count - 1; i >= 0; i--) Key(mods[i].Vk, mods[i].Ext, down: false);
                 return Delivered(route, $"clicked {c.Count}x at {at.X:0.#},{at.Y:0.#}");
             }
+            case HoverInput:
+                Mouse(at, MOUSE_EVENT_FLAGS.MOUSEEVENTF_MOVE);
+                return PointerPlan.Hovered(route, at);
             case ScrollInput s:
             {
                 if (Math.Abs(s.NotchesX) > PointerPlan.MaxNotches || Math.Abs(s.NotchesY) > PointerPlan.MaxNotches) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "1 to 50 notches");

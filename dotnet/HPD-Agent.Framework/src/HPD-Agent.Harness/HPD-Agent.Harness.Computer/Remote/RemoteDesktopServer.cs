@@ -91,16 +91,34 @@ public sealed class RemoteDesktopServer
             case Op.ListWindows:
             {
                 var inv = await A11y.ListWindowsAsync(r.Deadline(), ct).ConfigureAwait(false);
-                o.List(inv.Windows, (w, x) => w.Window(x.Id).Int(x.ProcessId).Ev(x.Title, (w2, v) => w2.Str(v)).Ev(x.Bounds, (w2, v) => w2.Rect(v)).Ev(x.Focused, (w2, v) => w2.Bool(v)));
+                o.List(inv.Windows, (w, x) => w.Window(x.Id).Int(x.ProcessId).Ev(x.Title, (w2, v) => w2.Str(v)).Ev(x.Bounds, (w2, v) => w2.Rect(v)).Ev(x.Focused, (w2, v) => w2.Bool(v)).Ev(x.App, (w2, v) => w2.Str(v)));
                 o.Bool(inv.Complete).List(inv.Issues, (w, s) => w.Str(s));
                 break;
             }
             case Op.ReadTree:
             {
                 var window = r.Window();
-                var query = new TreeQuery(r.Int(), r.Int(), r.Int(), r.Bool() ? r.List(x => (Property)x.Int()).ToHashSet() : null);
+                var (maxNodes, maxDepth, maxManaged) = (r.Int(), r.Int(), r.Int());
+                var props = r.Bool() ? r.List(x => (Property)x.Int()).ToHashSet() : null;
+                var query = new TreeQuery(maxNodes, maxDepth, maxManaged, props, r.NIdentity());
                 var tree = await A11y.ReadTreeAsync(window, query, r.Deadline(), ct).ConfigureAwait(false);
                 o.Window(tree.Window).List(tree.Nodes, (w, n) => w.Node(n)).Bool(tree.Complete).NStr(tree.IncompleteReason);
+                break;
+            }
+            case Op.Find:
+            {
+                var window = r.Window();
+                var search = r.Search();
+                o.SearchResult(await A11y.FindAsync(window, search, r.Deadline(), ct).ConfigureAwait(false));
+                break;
+            }
+            case Op.Focused:
+                o.Ev(await A11y.FocusedAsync(r.Deadline(), ct).ConfigureAwait(false), (w, n) => w.Node(n));
+                break;
+            case Op.MenuBar:
+            {
+                var window = r.Window();
+                o.Ev(await A11y.MenuBarAsync(window, r.Deadline(), ct).ConfigureAwait(false), (w, n) => w.Node(n));
                 break;
             }
             case Op.Resolve:

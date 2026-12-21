@@ -16,10 +16,23 @@ public class RemoteTests
         public BackendCapabilities Capabilities { get; } = new(new HashSet<AccessibleAction> { AccessibleAction.Press }, new HashSet<string> { "fake" });
 
         public ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default) =>
-            new(new WindowInventory([new WindowInfo(new WindowId("w1"), 42, Evidence<string>.Known("Title"), Evidence<Rect>.Unknown("busy"), Evidence.True)], true, []));
+            new(new WindowInventory([new WindowInfo(new WindowId("w1"), 42, Evidence<string>.Known("Title"), Evidence<Rect>.Unknown("busy"), Evidence.True, Evidence<string>.Known("gedit"))], true, []));
 
-        public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default) =>
-            new(new ObservedTree(window, [Node()], true, null));
+        public TreeQuery? LastQuery;
+
+        public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default)
+        {
+            LastQuery = query;
+            return new(new ObservedTree(window, [Node()], true, null));
+        }
+
+        public ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken ct = default) =>
+            new(ElementSearchRunner.Select(window, [Node(), Node() with { Name = Evidence<string>.Known("OK all") }], search, false, "max_nodes", "native"));
+
+        public ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Known(Node()));
+
+        public ValueTask<Evidence<ObservedNode>> MenuBarAsync(WindowId window, Deadline deadline, CancellationToken ct = default) =>
+            new(Evidence<ObservedNode>.Absent("the window has no menu bar"));
 
         public ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken ct = default)
         {
@@ -30,7 +43,9 @@ public class RemoteTests
         public ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken ct = default) =>
             request.Action == AccessibleAction.Toggle
                 ? throw new InvalidOperationException("boom")
-                : new(new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, "fake.press", [new EvidenceItem("k", element.Identity.NativeId)]));
+                : request.Action == AccessibleAction.SetValue
+                    ? new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Partial, "fake.type", [], RefusalCode.TextDropped, "h", new PartialCount(3, 5), CommitState.Unproven, TypingOutcome.Partial))
+                    : new(new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, "fake.press", [new EvidenceItem("k", element.Identity.NativeId)]));
 
         public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) =>
             new(properties.ToDictionary(p => p, p => p == Property.Value ? Evidence<string>.Absent("secure: never read") : Evidence<string>.Known("v")));
@@ -129,8 +144,36 @@ public class RemoteTests
         var inv = await d.Accessibility.ListWindowsAsync(Deadline.After(TimeSpan.FromMilliseconds(200)));
         inv.Complete.Should().BeFalse();
         var o = await d.Accessibility.PerformAsync(el, new AccessibleActionRequest(AccessibleAction.Press), Deadline.After(TimeSpan.FromMilliseconds(200)));
-        o.Delivery.Should().NotBe(Delivery.NotDelivered, "an unanswered action may have run");
+        o.Delivery.Should().Be(Delivery.DeliveryUncertain, "an unanswered action may have run, and nothing confirms it did");
         o.Effect.Should().Be(ActionEffect.Unverifiable);
+        o.Refusal.Should().Be(RefusalCode.DeliveryUncertain);
+        o.Retry.Should().Be(RetrySafety.Unsafe);
+    }
+
+    [Fact]
+    public async Task Search_focus_menu_bar_roots_app_names_and_outcome_details_cross_the_wire()
+    {
+        var (d, _, _, a11y) = await ConnectAsync();
+        await using var _d = d;
+        var deadline = Deadline.After(TimeSpan.FromSeconds(5));
+        (await d.Accessibility!.ListWindowsAsync(deadline)).Windows.Single().App.Value.Should().Be("gedit");
+
+        var root = Node().Identity;
+        await d.Accessibility.ReadTreeAsync(new WindowId("w1"), new TreeQuery(MaxNodes: 7, Root: root), deadline);
+        a11y.LastQuery!.Root.Should().BeEquivalentTo(root);
+        a11y.LastQuery.MaxNodes.Should().Be(7);
+
+        var found = await d.Accessibility.FindAsync(new WindowId("w1"), new ElementSearch(Roles: new HashSet<Role> { Role.Button }, Name: "ok all", Limit: 5), deadline);
+        found.Route.Should().Be("native");
+        found.Complete.Should().BeFalse();
+        found.Matches.Should().ContainSingle().Which.Name.Value.Should().Be("OK all");
+
+        (await d.Accessibility.FocusedAsync(deadline)).Value!.Identity.NativeId.Should().Be("n1");
+        (await d.Accessibility.MenuBarAsync(new WindowId("w1"), deadline)).Reason.Should().Be("the window has no menu bar");
+
+        var el = (await d.Accessibility.ResolveAsync(root, deadline)).Value!;
+        var typed = await d.Accessibility.PerformAsync(el, new AccessibleActionRequest(AccessibleAction.SetValue, "hello"), deadline);
+        (typed.Count, typed.Committed, typed.Typing, typed.Refusal).Should().Be((new PartialCount(3, 5), CommitState.Unproven, TypingOutcome.Partial, RefusalCode.TextDropped));
     }
 
     // The field an input is meant for travels with it, so the helper can post to it where nothing holds focus.

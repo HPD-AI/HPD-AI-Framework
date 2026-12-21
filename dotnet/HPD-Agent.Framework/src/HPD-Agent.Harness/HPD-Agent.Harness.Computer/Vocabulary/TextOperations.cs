@@ -219,7 +219,7 @@ public static class TextOperations
         var sent = await backend.TextAsync(element, write, target, deadline, ct).ConfigureAwait(false);
         if (sent.IsAbsent) return sent.Reason == SecureReason ? Outcome.Refused(RefusalCode.SecureText, token) : Outcome.Refused(RefusalCode.ActionUnsupported, token, sent.Reason);
         var route = sent.IsKnown ? $"{token}:{sent.Value!.Route}" : token;
-        if (!sent.IsKnown) return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"the write's result is unknown ({sent.Reason}); read before retrying");
+        if (!sent.IsKnown) return Outcome.Uncertain(route, sent.Reason);
         var proof = TextOperationInfo.Proof(write) ?? throw new InvalidOperationException($"{token} has no proof operation.");
         var back = await backend.TextAsync(element, proof, default, deadline, ct).ConfigureAwait(false);
         if (!back.IsKnown) return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"read-back unavailable ({back.Reason})");
