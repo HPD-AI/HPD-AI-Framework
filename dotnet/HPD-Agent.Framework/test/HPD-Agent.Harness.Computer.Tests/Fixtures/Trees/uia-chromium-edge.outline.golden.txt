@@ -61,6 +61,6 @@ e1 window "HPD census page - Profile 1 - Microsoft​ Edge" [focused] (not walke
     e59 tablist "Tab bar"
       e60 menubutton "Search tabs" [collapsed]
       e61 tablist [multiselectable]
-        e62 tab "HPD census page - Memory usage - 24.0 MB" [selected]
+        e62 tab "HPD census page - Memory usage - 21.8 MB" [selected]
           e63 button "Close tab"
       e64 button "New Tab"

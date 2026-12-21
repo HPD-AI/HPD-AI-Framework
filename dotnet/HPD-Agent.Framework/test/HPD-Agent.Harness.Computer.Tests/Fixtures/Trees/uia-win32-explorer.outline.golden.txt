@@ -1,4 +1,4 @@
-w1 "Windows - File Explorer"  walked 183 (incomplete: virtualized: only realized items are listed)  shown 108  folded 3  omitted 32 in 19 places
+w1 "Windows - File Explorer"  walked 182 (incomplete: virtualized: only realized items are listed)  shown 107  folded 3  omitted 32 in 19 places
 e1 window "Windows - File Explorer"
   e2 group "Windows"
     e3 status "Status bar" [readonly]
@@ -20,92 +20,91 @@ e1 window "Windows - File Explorer"
           e19 treeitem "Start of Quick Access - Desktop (pinned)"
           … 5 more treeitem 4-8 [tree root=e16 from=3]
           e20 treeitem "This PC" [collapsed, selected]
-          e21 treeitem "Temp (D:)" [collapsed]
-          e22 treeitem "Network" [collapsed]
-          e23 treeitem "Linux" [collapsed]
-    e24 group "Shell Folder View"
-      e25 listbox "Items View" [multiselectable, readonly] (not walked: only realized items are listed)
-        e26 scrollbar "Horizontal" = "0"
-          e27 button "Column left"
-          e28 handle "Position"
-          e29 button "Page right"
-          e30 button "Column right"
-        e31 scrollbar "Vertical" = "0"
-          e32 button "Line up"
-          e33 handle "Position"
-          e34 button "Page down"
-          e35 button "Line down"
-        e36 group "Header" [readonly]
-          e37 menubutton "Name" [collapsed, readonly]
-            e38 button "Filter dropdown" [readonly]
-          e39 menubutton "Date modified" [collapsed, readonly]
-            e40 button "Filter dropdown" [readonly]
-          e41 menubutton "Type" [collapsed, readonly]
-            e42 button "Filter dropdown" [readonly]
-          e43 menubutton "Size" [collapsed, readonly]
-            e44 button "Filter dropdown" [readonly]
-        e45 option "ADFS" [focused]
-          e46 textbox "Name" = "ADFS"
-          e47 textbox "Date modified" [readonly] = "‎4/‎1/‎2024 ‏‎8:12 AM"
-          e48 textbox "Type" [readonly] = "File folder"
-          e49 textbox "Size" [readonly]
-        e50 option "AppCompat"
-          e51 textbox "Name" = "AppCompat"
-          e52 textbox "Date modified" [readonly] = "‎12/‎13/‎2026 ‏‎9:09 PM"
-          e53 textbox "Type" [readonly] = "File folder"
-          e54 textbox "Size" [readonly]
-        e55 option "apppatch"
-          e56 textbox "Name" = "apppatch"
-          e57 textbox "Date modified" [readonly] = "‎12/‎13/‎2026 ‏‎10:08 PM"
-          e58 textbox "Type" [readonly] = "File folder"
-          e59 textbox "Size" [readonly]
-        … 10 more option 7-16 [tree root=e25 from=6]
-        e60 option "diagnostics"
-          e61 textbox "Name" = "diagnostics"
-          e62 textbox "Date modified" [readonly] = "‎4/‎1/‎2024 ‏‎8:12 AM"
-          e63 textbox "Type" [readonly] = "File folder"
-          e64 textbox "Size" [readonly]
-        e65 option "DiagTrack" [offscreen]
-          e66 textbox "Name" [offscreen] = "DiagTrack"
-          e67 textbox "Date modified" [offscreen, readonly] = "‎12/‎9/‎2026 ‏‎8:23 PM"
-          e68 textbox "Type" [offscreen, readonly] = "File folder"
-          e69 textbox "Size" [offscreen, readonly]
-  e70 group [focused]
-    e71 tablist
-      e72 listbox
-        e73 tab "Windows" [selected]
-          e74 button "Close Tab"
-      e75 button "Add New Tab"
-    e76 toolbar [collapsed]
-      e77 button "Back" [disabled]
-      e78 button "Forward" [disabled]
-      e79 button "Up to "Windows (C:)" (Alt + Up Arrow)"
-      e80 button "Refresh "Windows" (F5)"
-    e81 group
-      e82 textbox "Address Bar"
-    e83 menubutton "This PC" [collapsed]
-    e84 group
-      e85 menubutton "This PC" [collapsed]
-      e86 menubutton "Windows (C:)" [collapsed]
-      e87 menubutton "Windows" [collapsed]
-    e88 group
-      e89 textbox " Search Windows"
-    e90 toolbar [collapsed]
-      e91 menubutton "New" [collapsed]
-      e92 button "Cut" [disabled]
-      e93 button "Copy" [disabled]
-      e94 button "Paste" [disabled]
-      e95 button "Rename" [disabled]
-      e96 button "Share" [disabled]
-      e97 button "Delete" [disabled]
-      e98 menubutton "Sort" [collapsed]
-      e99 menubutton "View" [collapsed]
-      e100 button "More options"
-    e101 toolbar [collapsed]
-      e102 button "Details"
-  e103 group [offscreen] = "Windows - File Explorer"
-    e104 menubar "System"
-      e105 menuitem "System" [collapsed, haspopup]
-    e106 button "Minimize"
-    e107 button "Maximize"
-    e108 button "Close"
+          e21 treeitem "Network" [collapsed]
+          e22 treeitem "Linux" [collapsed]
+    e23 group "Shell Folder View"
+      e24 listbox "Items View" [multiselectable, readonly] (not walked: only realized items are listed)
+        e25 scrollbar "Horizontal" = "0"
+          e26 button "Column left"
+          e27 handle "Position"
+          e28 button "Page right"
+          e29 button "Column right"
+        e30 scrollbar "Vertical" = "0"
+          e31 button "Line up"
+          e32 handle "Position"
+          e33 button "Page down"
+          e34 button "Line down"
+        e35 group "Header" [readonly]
+          e36 menubutton "Name" [collapsed, readonly]
+            e37 button "Filter dropdown" [readonly]
+          e38 menubutton "Date modified" [collapsed, readonly]
+            e39 button "Filter dropdown" [readonly]
+          e40 menubutton "Type" [collapsed, readonly]
+            e41 button "Filter dropdown" [readonly]
+          e42 menubutton "Size" [collapsed, readonly]
+            e43 button "Filter dropdown" [readonly]
+        e44 option "ADFS" [focused]
+          e45 textbox "Name" = "ADFS"
+          e46 textbox "Date modified" [readonly] = "‎4/‎1/‎2024 ‏‎8:12 AM"
+          e47 textbox "Type" [readonly] = "File folder"
+          e48 textbox "Size" [readonly]
+        e49 option "AppCompat"
+          e50 textbox "Name" = "AppCompat"
+          e51 textbox "Date modified" [readonly] = "‎12/‎13/‎2026 ‏‎9:09 PM"
+          e52 textbox "Type" [readonly] = "File folder"
+          e53 textbox "Size" [readonly]
+        e54 option "apppatch"
+          e55 textbox "Name" = "apppatch"
+          e56 textbox "Date modified" [readonly] = "‎12/‎13/‎2026 ‏‎10:08 PM"
+          e57 textbox "Type" [readonly] = "File folder"
+          e58 textbox "Size" [readonly]
+        … 10 more option 7-16 [tree root=e24 from=6]
+        e59 option "diagnostics"
+          e60 textbox "Name" = "diagnostics"
+          e61 textbox "Date modified" [readonly] = "‎4/‎1/‎2024 ‏‎8:12 AM"
+          e62 textbox "Type" [readonly] = "File folder"
+          e63 textbox "Size" [readonly]
+        e64 option "DiagTrack" [offscreen]
+          e65 textbox "Name" [offscreen] = "DiagTrack"
+          e66 textbox "Date modified" [offscreen, readonly] = "‎12/‎9/‎2026 ‏‎8:23 PM"
+          e67 textbox "Type" [offscreen, readonly] = "File folder"
+          e68 textbox "Size" [offscreen, readonly]
+  e69 group [focused]
+    e70 tablist
+      e71 listbox
+        e72 tab "Windows" [selected]
+          e73 button "Close Tab"
+      e74 button "Add New Tab"
+    e75 toolbar [collapsed]
+      e76 button "Back" [disabled]
+      e77 button "Forward" [disabled]
+      e78 button "Up to "Windows (C:)" (Alt + Up Arrow)"
+      e79 button "Refresh "Windows" (F5)"
+    e80 group
+      e81 textbox "Address Bar"
+    e82 menubutton "This PC" [collapsed]
+    e83 group
+      e84 menubutton "This PC" [collapsed]
+      e85 menubutton "Windows (C:)" [collapsed]
+      e86 menubutton "Windows" [collapsed]
+    e87 group
+      e88 textbox " Search Windows"
+    e89 toolbar [collapsed]
+      e90 menubutton "New" [collapsed]
+      e91 button "Cut" [disabled]
+      e92 button "Copy" [disabled]
+      e93 button "Paste" [disabled]
+      e94 button "Rename" [disabled]
+      e95 button "Share" [disabled]
+      e96 button "Delete" [disabled]
+      e97 menubutton "Sort" [collapsed]
+      e98 menubutton "View" [collapsed]
+      e99 button "More options"
+    e100 toolbar [collapsed]
+      e101 button "Details"
+  e102 group [offscreen] = "Windows - File Explorer"
+    e103 menubar "System"
+      e104 menuitem "System" [collapsed, haspopup]
+    e105 button "Minimize"
+    e106 button "Maximize"
+    e107 button "Close"

@@ -574,7 +574,7 @@ states:
   focused:
     uia:   { property_true: HasKeyboardFocus }
     atspi: { state: FOCUSED }
-    ax:    { attribute_equals: { AXFocused: true } }
+    ax:    { computed: "the application's AXFocusedUIElement is this element", note: "AXFocused alone is not the focus: AppKit's view-based table cells answer true while their table has focus (census: Finder's sidebar, 23 cells focused at once)" }
   secure:
     note: "Read side withholds value; action side never echoes the value."
     uia:   { property_true: IsPassword }
@@ -1125,6 +1125,7 @@ virtualization:
   # A container is virtualized when any of its OS's conditions holds (the same condition forms as role
   # rules). A virtualized container's children are read only up to max_probe, and the tree says so.
   max_probe: 1200
+  collections: [list, listbox, tree, table, grid]   # only these virtualize (census: Chromium's top window on UIA offers ItemContainer, so a whole Edge window read as only realized items)
   detect:
     uia:   [{ pattern: ItemContainer, note: "container offers ItemContainer; unbuilt items offer VirtualizedItem" }]
     atspi: [{ state: MANAGES_DESCENDANTS, note: "read ChildCount before GetChildren: a Calc sheet reports ~1.07 billion; a GTK 3 tree view reports its rows and can be walked under the bound" }]

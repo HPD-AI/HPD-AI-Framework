@@ -5,8 +5,8 @@
   "platform": "Ax",
   "title": "Untitled",
   "source": "macos census, CI runner console session",
-  "walk_ms": 427,
-  "window": "ax|4995|1797874106420824|0|tUntitled",
+  "walk_ms": 458,
+  "window": "ax|5190|1797875055700274|0|tUntitled",
   "complete": true,
   "incomplete_reason": null,
   "node_count": 224,
@@ -39,7 +39,7 @@
       },
       "native_id": "",
       "fields": {
-        "ax_identifier": "SafariWindow?IsSecure=false\u0026UUID=E7A5748C-D6EE-4082-B4F7-523CBA75CD90",
+        "ax_identifier": "SafariWindow?IsSecure=false\u0026UUID=5A1DAEDB-A916-41F0-B1DF-F1EF32747B7B",
         "index_path": "0",
         "name": "HPD census page",
         "role": "AXWindow"
@@ -93,7 +93,7 @@
         ],
         "attribute.AXIdentifier": [
           "known",
-          "SafariWindow?IsSecure=false\u0026UUID=E7A5748C-D6EE-4082-B4F7-523CBA75CD90"
+          "SafariWindow?IsSecure=false\u0026UUID=5A1DAEDB-A916-41F0-B1DF-F1EF32747B7B"
         ],
         "attribute.AXInvalid": [
           "absent",
@@ -450,7 +450,7 @@
       },
       "native_id": "",
       "fields": {
-        "ax_identifier": "BrowserView?IsPageLoaded=true\u0026WebViewProcessID=5010",
+        "ax_identifier": "BrowserView?IsPageLoaded=true\u0026WebViewProcessID=5271",
         "index_path": "0.0.0.0",
         "parent_role": "tablist",
         "role": "AXGroup"
@@ -502,7 +502,7 @@
         ],
         "attribute.AXIdentifier": [
           "known",
-          "BrowserView?IsPageLoaded=true\u0026WebViewProcessID=5010"
+          "BrowserView?IsPageLoaded=true\u0026WebViewProcessID=5271"
         ],
         "attribute.AXInvalid": [
           "absent",
@@ -702,9 +702,7 @@
       "role": "scrollarea",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -843,9 +841,7 @@
       "role": "webarea",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -985,9 +981,7 @@
       "role": "banner",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -1126,9 +1120,7 @@
       "role": "navigation",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -1268,9 +1260,7 @@
       "role": "link",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -1411,9 +1401,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -1553,9 +1541,7 @@
       "role": "link",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -1696,9 +1682,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -1838,9 +1822,7 @@
       "role": "link",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -1981,9 +1963,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -2123,9 +2103,7 @@
       "role": "main",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -2264,9 +2242,7 @@
       "role": "heading",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -2406,9 +2382,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -2548,9 +2522,7 @@
       "role": "form",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -2690,9 +2662,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -2831,9 +2801,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -2973,9 +2941,7 @@
       "role": "textbox",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -3116,9 +3082,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -3257,9 +3221,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -3542,9 +3504,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -3684,8 +3644,7 @@
       "variant": null,
       "matched": true,
       "present": [
-        "checked",
-        "collapsed"
+        "checked"
       ],
       "unknown": [],
       "hooks": [
@@ -3827,9 +3786,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -3969,9 +3926,7 @@
       "role": "button",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -4112,9 +4067,7 @@
       "role": "button",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -4255,9 +4208,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -4397,9 +4348,7 @@
       "role": "list",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -4538,9 +4487,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -4679,9 +4626,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -4820,9 +4765,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -4962,9 +4905,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -5103,9 +5044,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -5244,9 +5183,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -5386,9 +5323,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -5527,9 +5462,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -5668,9 +5601,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -5810,9 +5741,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -5951,9 +5880,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -6092,9 +6019,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -6234,9 +6159,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -6375,9 +6298,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -6516,9 +6437,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -6658,9 +6577,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -6799,9 +6716,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -6940,9 +6855,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -7082,9 +6995,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -7223,9 +7134,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -7364,9 +7273,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -7506,9 +7413,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -7647,9 +7552,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -7788,9 +7691,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -7930,9 +7831,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -8071,9 +7970,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -8212,9 +8109,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -8354,9 +8249,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -8495,9 +8388,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -8636,9 +8527,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -8778,9 +8667,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -8919,9 +8806,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -9060,9 +8945,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -9202,9 +9085,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -9343,9 +9224,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -9484,9 +9363,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -9626,9 +9503,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -9767,9 +9642,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -9908,9 +9781,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -10050,9 +9921,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -10191,9 +10060,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -10332,9 +10199,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -10474,9 +10339,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -10615,9 +10478,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -10756,9 +10617,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -10898,9 +10757,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -11039,9 +10896,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -11180,9 +11035,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -11322,9 +11175,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -11463,9 +11314,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -11604,9 +11453,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -11746,9 +11593,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -11887,9 +11732,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -12028,9 +11871,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -12170,9 +12011,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -12311,9 +12150,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -12452,9 +12289,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -12594,9 +12429,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -12735,9 +12568,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -12876,9 +12707,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -13018,9 +12847,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -13159,9 +12986,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -13300,9 +13125,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -13442,9 +13265,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -13583,9 +13404,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -13724,9 +13543,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -13866,9 +13683,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -14007,9 +13822,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -14148,9 +13961,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -14290,9 +14101,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -14431,9 +14240,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -14572,9 +14379,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -14714,9 +14519,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -14855,9 +14658,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -14996,9 +14797,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -15138,9 +14937,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -15279,9 +15076,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -15420,9 +15215,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -15562,9 +15355,7 @@
       "role": "group",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -15703,9 +15494,7 @@
       "role": "unknown",
       "variant": null,
       "matched": false,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -15844,9 +15633,7 @@
       "role": "text",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -15987,7 +15774,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -16129,7 +15915,6 @@
       "variant": null,
       "matched": false,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -16271,7 +16056,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -16414,7 +16198,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -16556,7 +16339,6 @@
       "variant": null,
       "matched": false,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -16698,7 +16480,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -16841,7 +16622,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -16983,7 +16763,6 @@
       "variant": null,
       "matched": false,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -17125,7 +16904,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -17268,7 +17046,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -17410,7 +17187,6 @@
       "variant": null,
       "matched": false,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -17552,7 +17328,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -17695,7 +17470,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -17837,7 +17611,6 @@
       "variant": null,
       "matched": false,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -17979,7 +17752,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -18122,7 +17894,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -18264,7 +18035,6 @@
       "variant": null,
       "matched": false,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -18406,7 +18176,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -18549,7 +18318,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -18691,7 +18459,6 @@
       "variant": null,
       "matched": false,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -18833,7 +18600,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -18976,7 +18742,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -19118,7 +18883,6 @@
       "variant": null,
       "matched": false,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -19260,7 +19024,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -19403,7 +19166,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -19545,7 +19307,6 @@
       "variant": null,
       "matched": false,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -19687,7 +19448,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -19830,7 +19590,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -19972,7 +19731,6 @@
       "variant": null,
       "matched": false,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -20114,7 +19872,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -20257,7 +20014,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -20399,7 +20155,6 @@
       "variant": null,
       "matched": false,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -20541,7 +20296,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -20684,7 +20438,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -20826,7 +20579,6 @@
       "variant": null,
       "matched": false,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -20968,7 +20720,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -21111,7 +20862,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -21253,7 +21003,6 @@
       "variant": null,
       "matched": false,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -21395,7 +21144,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -21538,7 +21286,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -21681,7 +21428,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -21823,7 +21569,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -21965,7 +21710,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -22108,7 +21852,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -22250,7 +21993,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -22393,7 +22135,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -22535,7 +22276,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -22677,7 +22417,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -22820,7 +22559,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -22962,7 +22700,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -23105,7 +22842,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -23247,7 +22983,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -23389,7 +23124,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -23532,7 +23266,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -23674,7 +23407,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -23817,7 +23549,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -23959,7 +23690,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -24101,7 +23831,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -24244,7 +23973,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -24386,7 +24114,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -24529,7 +24256,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -24671,7 +24397,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -24813,7 +24538,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -24956,7 +24680,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -25098,7 +24821,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -25241,7 +24963,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -25383,7 +25104,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -25526,7 +25246,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -25668,7 +25387,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -25811,7 +25529,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -25953,7 +25670,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -26095,7 +25811,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -26238,7 +25953,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -26380,7 +26094,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -26523,7 +26236,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -26665,7 +26377,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -26808,7 +26519,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -26950,7 +26660,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -27093,7 +26802,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -27235,7 +26943,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -27377,7 +27084,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -27520,7 +27226,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -27662,7 +27367,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -27805,7 +27509,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -27947,7 +27650,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -28090,7 +27792,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -28234,7 +27935,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -28377,7 +28077,6 @@
       "variant": null,
       "matched": true,
       "present": [
-        "collapsed",
         "offscreen"
       ],
       "unknown": [],
@@ -28519,9 +28218,7 @@
       "role": "scrollbar",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"

@@ -140,7 +140,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
 
             if (depth + 1 > query.MaxDepth) { incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.MaxDepth, null, "the walk's depth limit")); continue; }
             // A virtualizing container lists only realized items: what is missing is unknown, not absent (lessons ledger E4).
-            var virtualized = !Virtualization.Detect(AccessibilityPlatform.Uia, f).IsFalse();
+            var virtualized = !Virtualization.Detect(AccessibilityPlatform.Uia, role.Role, f).IsFalse();
             // Read one past the limit to tell "exactly at the limit" from "more"; never overflow (int.MaxValue + 1 read nothing).
             var limit = virtualized ? query.MaxManagedChildren : query.MaxNodes;
             var kids = await UiaCall.Run(() => Children(el, ChildReadLimit(limit)), deadline, cancellationToken).ConfigureAwait(false);

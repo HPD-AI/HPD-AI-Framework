@@ -5,8 +5,8 @@
   "platform": "Uia",
   "title": "Untitled - Notepad",
   "source": "windows census, CI runner desktop",
-  "walk_ms": 30,
-  "window": "uia|4780|134423466384539288|A00A4",
+  "walk_ms": 39,
+  "window": "uia|5728|134423486824415600|5007A",
   "complete": true,
   "incomplete_reason": null,
   "node_count": 27,
@@ -29,17 +29,17 @@
       },
       "bounds": {
         "known": [
-          104,
-          104,
+          78,
+          78,
           768,
           519
         ]
       },
-      "native_id": "42.655524",
+      "native_id": "42.327802",
       "fields": {
         "index_path": "0",
         "name": "Untitled - Notepad",
-        "native_window": "a00a4",
+        "native_window": "5007a",
         "role": "Window"
       },
       "native_role": "Window",
@@ -145,11 +145,11 @@
         ],
         "property.NativeWindowHandle": [
           "known",
-          "655524"
+          "327802"
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -234,18 +234,18 @@
       },
       "bounds": {
         "known": [
-          112,
-          155,
+          86,
+          129,
           752,
           437
         ]
       },
-      "native_id": "42.327878",
+      "native_id": "42.196964",
       "fields": {
         "automation_id": "15",
         "index_path": "0.0",
         "name": "Text Editor",
-        "native_window": "500c6",
+        "native_window": "30164",
         "parent_role": "window",
         "role": "Document"
       },
@@ -353,11 +353,11 @@
         ],
         "property.NativeWindowHandle": [
           "known",
-          "327878"
+          "196964"
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -442,13 +442,13 @@
       },
       "bounds": {
         "known": [
-          847,
-          155,
+          821,
+          129,
           17,
           420
         ]
       },
-      "native_id": "42.327878.3.-2147483647.327878.-5.0",
+      "native_id": "42.196964.3.-2147483647.196964.-5.0",
       "fields": {
         "automation_id": "NonClientVerticalScrollBar",
         "index_path": "0.0.0",
@@ -562,7 +562,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "known",
@@ -647,13 +647,13 @@
       },
       "bounds": {
         "known": [
-          847,
-          155,
+          821,
+          129,
           17,
           17
         ]
       },
-      "native_id": "42.327878.3.-2147483647.327878.-5.1",
+      "native_id": "42.196964.3.-2147483647.196964.-5.1",
       "fields": {
         "automation_id": "UpButton",
         "index_path": "0.0.0.0",
@@ -767,7 +767,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -852,13 +852,13 @@
       },
       "bounds": {
         "known": [
-          847,
-          558,
+          821,
+          532,
           17,
           17
         ]
       },
-      "native_id": "42.327878.3.-2147483647.327878.-5.5",
+      "native_id": "42.196964.3.-2147483647.196964.-5.5",
       "fields": {
         "automation_id": "DownButton",
         "index_path": "0.0.0.1",
@@ -972,7 +972,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -1057,13 +1057,13 @@
       },
       "bounds": {
         "known": [
-          112,
-          575,
+          86,
+          549,
           735,
           17
         ]
       },
-      "native_id": "42.327878.3.-2147483647.327878.-6.0",
+      "native_id": "42.196964.3.-2147483647.196964.-6.0",
       "fields": {
         "automation_id": "NonClientHorizontalScrollBar",
         "index_path": "0.0.1",
@@ -1177,7 +1177,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "known",
@@ -1262,13 +1262,13 @@
       },
       "bounds": {
         "known": [
-          112,
-          575,
+          86,
+          549,
           17,
           17
         ]
       },
-      "native_id": "42.327878.3.-2147483647.327878.-6.1",
+      "native_id": "42.196964.3.-2147483647.196964.-6.1",
       "fields": {
         "automation_id": "UpButton",
         "index_path": "0.0.1.0",
@@ -1382,7 +1382,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -1467,13 +1467,13 @@
       },
       "bounds": {
         "known": [
-          830,
-          575,
+          804,
+          549,
           17,
           17
         ]
       },
-      "native_id": "42.327878.3.-2147483647.327878.-6.5",
+      "native_id": "42.196964.3.-2147483647.196964.-6.5",
       "fields": {
         "automation_id": "DownButton",
         "index_path": "0.0.1.1",
@@ -1587,7 +1587,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -1672,13 +1672,13 @@
       },
       "bounds": {
         "known": [
-          847,
-          575,
+          821,
+          549,
           17,
           17
         ]
       },
-      "native_id": "42.327878.3.-2147483647.327878.-7.0",
+      "native_id": "42.196964.3.-2147483647.196964.-7.0",
       "fields": {
         "index_path": "0.0.2",
         "parent_role": "textbox",
@@ -1789,7 +1789,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -1872,18 +1872,18 @@
       },
       "bounds": {
         "known": [
-          112,
-          592,
+          86,
+          566,
           752,
           23
         ]
       },
-      "native_id": "42.393326",
+      "native_id": "42.196778",
       "fields": {
         "automation_id": "1025",
         "index_path": "0.1",
         "name": "Status Bar",
-        "native_window": "6006e",
+        "native_window": "300aa",
         "parent_role": "window",
         "role": "StatusBar"
       },
@@ -1988,11 +1988,11 @@
         ],
         "property.NativeWindowHandle": [
           "known",
-          "393326"
+          "196778"
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -2075,13 +2075,13 @@
       },
       "bounds": {
         "known": [
-          112,
-          594,
+          86,
+          568,
           322,
           21
         ]
       },
-      "native_id": "42.393326.4.-2147483647.393326.-4.1",
+      "native_id": "42.196778.4.-2147483647.196778.-4.1",
       "fields": {
         "index_path": "0.1.0",
         "parent_role": "status",
@@ -2192,7 +2192,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -2275,13 +2275,13 @@
       },
       "bounds": {
         "known": [
-          436,
-          594,
+          410,
+          568,
           138,
           21
         ]
       },
-      "native_id": "42.393326.4.-2147483647.393326.-4.2",
+      "native_id": "42.196778.4.-2147483647.196778.-4.2",
       "fields": {
         "index_path": "0.1.1",
         "name": "  Ln 1, Col 1",
@@ -2393,7 +2393,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -2476,13 +2476,13 @@
       },
       "bounds": {
         "known": [
-          576,
-          594,
+          550,
+          568,
           48,
           21
         ]
       },
-      "native_id": "42.393326.4.-2147483647.393326.-4.3",
+      "native_id": "42.196778.4.-2147483647.196778.-4.3",
       "fields": {
         "index_path": "0.1.2",
         "name": " 100%",
@@ -2594,7 +2594,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -2677,13 +2677,13 @@
       },
       "bounds": {
         "known": [
-          626,
-          594,
+          600,
+          568,
           118,
           21
         ]
       },
-      "native_id": "42.393326.4.-2147483647.393326.-4.4",
+      "native_id": "42.196778.4.-2147483647.196778.-4.4",
       "fields": {
         "index_path": "0.1.3",
         "name": " Windows (CRLF)",
@@ -2795,7 +2795,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -2878,13 +2878,13 @@
       },
       "bounds": {
         "known": [
-          746,
-          594,
+          720,
+          568,
           102,
           21
         ]
       },
-      "native_id": "42.393326.4.-2147483647.393326.-4.5",
+      "native_id": "42.196778.4.-2147483647.196778.-4.5",
       "fields": {
         "index_path": "0.1.4",
         "name": " UTF-8",
@@ -2996,7 +2996,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -3079,13 +3079,13 @@
       },
       "bounds": {
         "known": [
-          128,
-          107,
+          102,
+          81,
           736,
           28
         ]
       },
-      "native_id": "42.655524.3.-2147483647.655524.-2.0",
+      "native_id": "42.327802.3.-2147483647.327802.-2.0",
       "fields": {
         "automation_id": "TitleBar",
         "index_path": "0.2",
@@ -3198,7 +3198,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -3281,13 +3281,13 @@
       },
       "bounds": {
         "known": [
-          112,
-          112,
+          86,
+          86,
           22,
           22
         ]
       },
-      "native_id": "42.655524.3.-2147483646.4780.65811.0",
+      "native_id": "42.327802.3.-2147483646.5728.65761.0",
       "fields": {
         "automation_id": "SystemMenuBar",
         "index_path": "0.2.0",
@@ -3400,7 +3400,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -3486,13 +3486,13 @@
       },
       "bounds": {
         "known": [
-          112,
-          112,
+          86,
+          86,
           22,
           22
         ]
       },
-      "native_id": "42.655524.3.-2147483646.4780.65811.1",
+      "native_id": "42.327802.3.-2147483646.5728.65761.1",
       "fields": {
         "index_path": "0.2.0.0",
         "name": "System",
@@ -3606,7 +3606,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -3689,13 +3689,13 @@
       },
       "bounds": {
         "known": [
-          725,
-          105,
+          699,
+          79,
           47,
           30
         ]
       },
-      "native_id": "42.655524.3.-2147483647.655524.-2.2",
+      "native_id": "42.327802.3.-2147483647.327802.-2.2",
       "fields": {
         "automation_id": "Minimize-Restore",
         "index_path": "0.2.1",
@@ -3809,7 +3809,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -3892,13 +3892,13 @@
       },
       "bounds": {
         "known": [
-          772,
-          105,
+          746,
+          79,
           46,
           30
         ]
       },
-      "native_id": "42.655524.3.-2147483647.655524.-2.3",
+      "native_id": "42.327802.3.-2147483647.327802.-2.3",
       "fields": {
         "automation_id": "Maximize-Restore",
         "index_path": "0.2.2",
@@ -4012,7 +4012,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -4095,13 +4095,13 @@
       },
       "bounds": {
         "known": [
-          818,
-          105,
+          792,
+          79,
           47,
           30
         ]
       },
-      "native_id": "42.655524.3.-2147483647.655524.-2.5",
+      "native_id": "42.327802.3.-2147483647.327802.-2.5",
       "fields": {
         "automation_id": "Close",
         "index_path": "0.2.3",
@@ -4215,7 +4215,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -4298,13 +4298,13 @@
       },
       "bounds": {
         "known": [
-          112,
-          135,
+          86,
+          109,
           752,
           19
         ]
       },
-      "native_id": "42.655524.3.-2147483646.4780.262381.0",
+      "native_id": "42.327802.3.-2147483646.5728.524803.0",
       "fields": {
         "automation_id": "MenuBar",
         "index_path": "0.3",
@@ -4417,7 +4417,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -4503,13 +4503,13 @@
       },
       "bounds": {
         "known": [
-          112,
-          135,
+          86,
+          109,
           32,
           19
         ]
       },
-      "native_id": "42.655524.3.-2147483646.4780.262381.1",
+      "native_id": "42.327802.3.-2147483646.5728.524803.1",
       "fields": {
         "index_path": "0.3.0",
         "name": "File",
@@ -4623,7 +4623,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -4709,13 +4709,13 @@
       },
       "bounds": {
         "known": [
-          144,
-          135,
+          118,
+          109,
           34,
           19
         ]
       },
-      "native_id": "42.655524.3.-2147483646.4780.262381.2",
+      "native_id": "42.327802.3.-2147483646.5728.524803.2",
       "fields": {
         "index_path": "0.3.1",
         "name": "Edit",
@@ -4829,7 +4829,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -4915,13 +4915,13 @@
       },
       "bounds": {
         "known": [
-          178,
-          135,
+          152,
+          109,
           52,
           19
         ]
       },
-      "native_id": "42.655524.3.-2147483646.4780.262381.3",
+      "native_id": "42.327802.3.-2147483646.5728.524803.3",
       "fields": {
         "index_path": "0.3.2",
         "name": "Format",
@@ -5035,7 +5035,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -5121,13 +5121,13 @@
       },
       "bounds": {
         "known": [
-          230,
-          135,
+          204,
+          109,
           39,
           19
         ]
       },
-      "native_id": "42.655524.3.-2147483646.4780.262381.4",
+      "native_id": "42.327802.3.-2147483646.5728.524803.4",
       "fields": {
         "index_path": "0.3.3",
         "name": "View",
@@ -5241,7 +5241,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",
@@ -5327,13 +5327,13 @@
       },
       "bounds": {
         "known": [
-          269,
-          135,
+          243,
+          109,
           39,
           19
         ]
       },
-      "native_id": "42.655524.3.-2147483646.4780.262381.5",
+      "native_id": "42.327802.3.-2147483646.5728.524803.5",
       "fields": {
         "index_path": "0.3.4",
         "name": "Help",
@@ -5447,7 +5447,7 @@
         ],
         "property.ProcessId": [
           "known",
-          "4780"
+          "5728"
         ],
         "property.RangeValueMaximum": [
           "absent",

@@ -5,8 +5,8 @@
   "platform": "Ax",
   "title": "Calculator",
   "source": "macos census, CI runner console session",
-  "walk_ms": 128,
-  "window": "ax|4691|1797874090065831|0|tCalculator",
+  "walk_ms": 134,
+  "window": "ax|4598|1797875039386353|0|tCalculator",
   "complete": true,
   "incomplete_reason": null,
   "node_count": 35,
@@ -3924,9 +3924,7 @@
       "role": "button",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"
@@ -4070,9 +4068,7 @@
       "role": "button",
       "variant": null,
       "matched": true,
-      "present": [
-        "collapsed"
-      ],
+      "present": [],
       "unknown": [],
       "hooks": [
         "offscreen"

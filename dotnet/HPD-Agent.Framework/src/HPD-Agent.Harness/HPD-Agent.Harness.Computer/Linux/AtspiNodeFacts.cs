@@ -55,7 +55,7 @@ internal sealed class AtspiNodeFacts : INativeFacts
         if (f.Implements("Component"))
             f.Bounds = (await AtspiCall.Run(() => new Component(c, bus, path).GetExtentsAsync(0), d, ct).ConfigureAwait(false)) // 0 = ATSPI_COORD_TYPE_SCREEN
                 .Map(e => new Rect(e.Item1, e.Item2, e.Item3, e.Item4));
-        if (children && !Virtualization.Detect(AccessibilityPlatform.Atspi, f).IsFalse())
+        if (children && !Virtualization.Detect(AccessibilityPlatform.Atspi, null, f).IsFalse())
         {
             // Never enumerate a container that manages its descendants without asking its size first
             // (vocabulary virtualization.rules; a Calc sheet reports ~1.07 billion). Small ones are walked.

@@ -137,6 +137,9 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         var nodes = new List<ObservedNode>();
         string? incomplete = null;
         Evidence<Rect> windowBounds = Evidence<Rect>.Unknown("not read");
+        // The application's focused element, read once: each node is compared with it (states.focused.ax).
+        var focus = await AxCall.Run(() => AppFocus(root.Value!.Ptr), deadline, cancellationToken).ConfigureAwait(false);
+        using var focusRef = focus.IsKnown ? focus.Value : null;
         var stack = new Stack<(CFRef El, int? Parent, int Depth, Role? ParentRole, string Index)>();
         if (query.Root is { } subtree)
         {
@@ -171,7 +174,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             var props = query.Properties is { Count: > 0 } wanted
                 ? await ReadPropertiesAsync(facts, wanted, deadline, cancellationToken).ConfigureAwait(false)
                 : NoProperties;
-            nodes.Add(new ObservedNode(me, parent, depth, role, States(role.Role, facts, windowBounds), facts.Name, facts.Description, facts.Bounds,
+            nodes.Add(new ObservedNode(me, parent, depth, role, States(role.Role, facts, windowBounds, focus), facts.Name, facts.Description, facts.Bounds,
                 Identity(window, facts, ix), facts.NativeRole, facts.NativeSubrole, Detail(facts), props));
 
             if (!kids.IsKnown) { incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.Unreadable, null, $"children unreadable ({kids})")); continue; }
@@ -185,7 +188,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             }
             if (depth + 1 > query.MaxDepth) { incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.MaxDepth, children.Count, "the walk's depth limit")); continue; }
             // A virtualized container's children are read only up to the generated bound (spec virtualization).
-            if (children.Count > query.MaxManagedChildren && !Virtualization.Detect(AccessibilityPlatform.Ax, facts).IsFalse())
+            if (children.Count > query.MaxManagedChildren && !Virtualization.Detect(AccessibilityPlatform.Ax, role.Role, facts).IsFalse())
             {
                 incomplete ??= Unwalked(nodes, me, new WalkCut(WalkCut.Virtualized, children.Count, $"more than {query.MaxManagedChildren} children"));
                 children = children.GetRange(0, query.MaxManagedChildren);
@@ -224,13 +227,39 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         return pick is not null ? Evidence<CFRef>.Known(pick) : Evidence<CFRef>.Absent($"gone (no window titled {title} among {list.Count}: {seen})");
     }
 
-    /// <summary>Generated rules, then the spec's hand-written AX hook: offscreen = outside the window's bounds.</summary>
+    /// <summary>The element the application reports focused: what AX focus means (states.focused.ax).</summary>
+    private static unsafe Evidence<CFRef> AppFocus(nint anyElement)
+    {
+        int pid;
+        if (AX.AXUIElementGetPid(anyElement, &pid) != AXError.Success) return Evidence<CFRef>.Unknown("the element's process is unreadable");
+        using var app = App(pid);
+        return AxCall.Copy(app.Ptr, "AXFocusedUIElement");
+    }
+
+    /// <summary>States of one element, its application's focus read for it.</summary>
     private static StateResolution States(Role role, AxNodeFacts f, Evidence<Rect> window)
     {
+        var focus = AppFocus(f.Element.Ptr);
+        try { return States(role, f, window, focus); }
+        finally { if (focus.IsKnown) focus.Value!.Dispose(); }
+    }
+
+    /// <summary>
+    /// Generated rules, then the spec's hand-written AX hooks: offscreen = outside the window's bounds; focused = the
+    /// application's focused element (<paramref name="focus"/>, read once per walk).
+    /// </summary>
+    private static StateResolution States(Role role, AxNodeFacts f, Evidence<Rect> window, Evidence<CFRef> focus)
+    {
         var s = StateResolver.Resolve(AccessibilityPlatform.Ax, role, f);
-        if (!s.Hooks.Contains(State.Offscreen)) return s;
+        if (!s.Hooks.Contains(State.Offscreen) && !s.Hooks.Contains(State.Focused)) return s;
         var present = new HashSet<State>(s.Present);
         var unknown = new HashSet<State>(s.Unknown);
+        if (s.Hooks.Contains(State.Focused))
+        {
+            if (focus.IsKnown) { if (CF.CFEqual(focus.Value!.Ptr, f.Element.Ptr) != 0) present.Add(State.Focused); }
+            else if (!focus.IsAbsent) unknown.Add(State.Focused); // no focused element: nothing is focused
+        }
+        if (!s.Hooks.Contains(State.Offscreen)) { unknown.ExceptWith(present); return new StateResolution(present, unknown, s.Hooks); }
         if (f.Bounds.IsKnown && window.IsKnown)
         {
             var b = f.Bounds.Value;

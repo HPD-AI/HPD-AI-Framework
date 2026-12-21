@@ -2,84 +2,84 @@ w1 "Applications"  walked 182 (complete)  shown 173  folded 5  omitted 4 in 4 pl
 e1 window "Applications" (unknown: value)
   e2 scrollarea
     e3 tree "sidebar" (unknown: value)
-      e4 treeitem [collapsed]
+      e4 treeitem
         e5 cell [focused]
           e6 text "Recents"
           e7 image "clock"
-      e8 treeitem [collapsed]
+      e8 treeitem
         e9 cell [focused]
           e10 text "Shared"
           e11 image "Shared Folder"
       e12 treeitem [expanded]
         e13 cell [focused]
           e14 text "Favorites"
-      e15 treeitem [collapsed, selected]
+      e15 treeitem [selected]
         e16 cell [focused, selected]
           e17 text "Applications"
-      e18 treeitem [collapsed]
+      e18 treeitem
         e19 cell [focused]
           e20 text "Desktop"
-      e21 treeitem [collapsed]
+      e21 treeitem
         e22 cell [focused]
           e23 text "Documents"
           e24 image "document"
-      e25 treeitem [collapsed]
+      e25 treeitem
         e26 cell [focused]
           e27 text "Downloads"
           e28 image "Arrow Down Circle"
       e29 treeitem [expanded]
         e30 cell [focused]
           e31 text "Locations"
-      e32 treeitem [collapsed]
+      e32 treeitem
         e33 cell [focused]
           e34 text "iCloud Drive"
           e35 image "iCloud"
-      e36 treeitem [collapsed]
+      e36 treeitem
         e37 cell [focused]
           e38 text "runner"
           e39 image "home"
-      e40 treeitem [collapsed]
+      e40 treeitem
         e41 cell [focused]
           e42 text "Macintosh HD"
-      e43 treeitem [collapsed]
+      e43 treeitem
         e44 cell [focused]
           e45 text "AirDrop"
-      e46 treeitem [collapsed, offscreen]
+      e46 treeitem [offscreen]
         e47 cell [focused, offscreen]
           e48 text "Trash" [offscreen]
           e49 image "trash" [offscreen]
       e50 treeitem [expanded, offscreen]
         e51 cell [focused, offscreen]
           e52 text "Tags" [offscreen]
-      e53 treeitem [collapsed, offscreen]
+      e53 treeitem [offscreen]
         e54 cell [focused, offscreen]
           e55 text "Red" [offscreen]
           e56 image [offscreen]
-      e57 treeitem [collapsed, offscreen]
+      e57 treeitem [offscreen]
         e58 cell [focused, offscreen]
           e59 text "Orange" [offscreen]
           e60 image [offscreen]
-      e61 treeitem [collapsed, offscreen]
+      e61 treeitem [offscreen]
         e62 cell [focused, offscreen]
           e63 text "Yellow" [offscreen]
           e64 image [offscreen]
-      e65 treeitem [collapsed, offscreen]
+      e65 treeitem [offscreen]
         e66 cell [focused, offscreen]
           e67 text "Green" [offscreen]
           e68 image [offscreen]
-      e69 treeitem [collapsed, offscreen]
+      e69 treeitem [offscreen]
         e70 cell [focused, offscreen]
           e71 text "Blue" [offscreen]
           e72 image [offscreen]
-      e73 treeitem [collapsed, offscreen]
+      e73 treeitem [offscreen]
         e74 cell [focused, offscreen]
           e75 text "Purple" [offscreen]
           e76 image [offscreen]
-      e77 treeitem [collapsed, offscreen]
+      e77 treeitem [offscreen]
         e78 cell [focused, offscreen]
           e79 text "Gray" [offscreen]
           e80 image [offscreen]
-      e81 treeitem [collapsed, offscreen]
+      e81 treeitem [offscreen]
         e82 cell [focused, offscreen]
           e83 text "All Tags…" [offscreen]
           e84 image [offscreen]
@@ -90,57 +90,57 @@ e1 window "Applications" (unknown: value)
       e89 button
       e90 button
       e91 button
-  e92 splitter [collapsed, disabled] = "185"
+  e92 splitter [disabled] = "185"
   e93 scrollarea
     e94 listbox "icon view" [focused]
-      e95 list [collapsed, disabled]
-        e96 group [collapsed, disabled]
+      e95 list [disabled]
+        e96 group [disabled]
           e97 image "App Store"
-        e98 group [collapsed, disabled]
+        e98 group [disabled]
           e99 image "Apps"
-        e100 group [collapsed, disabled]
+        e100 group [disabled]
           e101 image "Automator"
-        e102 group [collapsed, disabled]
+        e102 group [disabled]
           e103 image "Books"
-        e104 group [collapsed, disabled]
+        e104 group [disabled]
           e105 image "Calculator"
-        e106 group [collapsed, disabled]
+        e106 group [disabled]
           e107 image "Calendar"
-        e108 group [collapsed, disabled]
+        e108 group [disabled]
           e109 image "Chess"
-        e110 group [collapsed, disabled]
+        e110 group [disabled]
           e111 image "Clock"
-        e112 group [collapsed, disabled]
+        e112 group [disabled]
           e113 image "Contacts"
-        e114 group [collapsed, disabled]
+        e114 group [disabled]
           e115 image "Dictionary"
-        e116 group [collapsed, disabled]
+        e116 group [disabled]
           e117 image "FaceTime"
-        e118 group [collapsed, disabled]
+        e118 group [disabled]
           e119 image "Find My"
-        e120 group [collapsed, disabled]
+        e120 group [disabled]
           e121 image "Firefox"
-        e122 group [collapsed, disabled]
+        e122 group [disabled]
           e123 image "Font Book"
-        e124 group [collapsed, disabled]
+        e124 group [disabled]
           e125 image "Freeform"
-        e126 group [collapsed, disabled]
+        e126 group [disabled]
           e127 image "Games"
-        e128 group [collapsed, disabled]
+        e128 group [disabled]
           e129 image "Google Chrome"
-        e130 group [collapsed, disabled]
+        e130 group [disabled]
           e131 image "Google Chrome for Testing"
-        e132 group [collapsed, disabled]
+        e132 group [disabled]
           e133 image "Home"
-        e134 group [collapsed, disabled]
+        e134 group [disabled]
           e135 image "Image Capture"
-        e136 group [collapsed, disabled]
+        e136 group [disabled]
           e137 image "iPhone Mirroring"
-        e138 group [collapsed, disabled]
+        e138 group [disabled]
           e139 image "Journal"
-        e140 group [collapsed, disabled]
+        e140 group [disabled]
           e141 image "Mail"
-        e142 group [collapsed, disabled]
+        e142 group [disabled]
           e143 image "Maps"
     e144 scrollbar = "0"
       e145 handle = "0"
@@ -149,7 +149,7 @@ e1 window "Applications" (unknown: value)
       e148 button
       e149 button
   e150 unknown [offscreen]
-    e151 text "72 items, 102.75 GB available" [offscreen]
+    e151 text "72 items, 102.92 GB available" [offscreen]
     e152 slider "resize icon" [offscreen] = "24"
       e153 handle [offscreen] = "24"
   e154 toolbar

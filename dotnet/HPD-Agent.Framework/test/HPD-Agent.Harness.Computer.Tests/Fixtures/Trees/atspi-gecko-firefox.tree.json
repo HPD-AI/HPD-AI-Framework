@@ -5,8 +5,8 @@
   "platform": "Atspi",
   "title": "Mozilla Firefox",
   "source": "linux census, Xvfb \u002B openbox",
-  "walk_ms": 841,
-  "window": "atspi|4807|65914|:1.2|/org/a11y/atspi/accessible/1",
+  "walk_ms": 808,
+  "window": "atspi|4784|34815|:1.2|/org/a11y/atspi/accessible/1",
   "complete": true,
   "incomplete_reason": null,
   "node_count": 924,
@@ -55363,7 +55363,7 @@
       "unknown": [],
       "hooks": [],
       "name": {
-        "known": "Temu"
+        "known": "Macy\u0027s"
       },
       "description": {
         "known": ""
@@ -55379,7 +55379,7 @@
       "native_id": ":1.2|/org/a11y/atspi/accessible/896",
       "fields": {
         "index_path": "0.29.2.0.0.0.0.2.2.0.2.0",
-        "name": "Temu",
+        "name": "Macy\u0027s",
         "parent_role": "group",
         "role": "LINK"
       },
@@ -55537,7 +55537,7 @@
       },
       "properties": {
         "value": {
-          "known": "Temu"
+          "known": "Macy\u0027s"
         }
       }
     },
@@ -55556,7 +55556,7 @@
       "unknown": [],
       "hooks": [],
       "name": {
-        "known": "Open context menu for Temu"
+        "known": "Open context menu for Macy\u0027s"
       },
       "description": {
         "known": "Open menu"
@@ -55572,7 +55572,7 @@
       "native_id": ":1.2|/org/a11y/atspi/accessible/897",
       "fields": {
         "index_path": "0.29.2.0.0.0.0.2.2.0.2.1",
-        "name": "Open context menu for Temu",
+        "name": "Open context menu for Macy\u0027s",
         "parent_role": "group",
         "role": "BUTTON"
       },

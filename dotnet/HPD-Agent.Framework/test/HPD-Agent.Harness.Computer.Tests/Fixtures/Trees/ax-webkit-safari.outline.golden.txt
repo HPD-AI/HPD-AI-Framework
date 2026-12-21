@@ -1,215 +1,102 @@
-w1 "HPD census page"  walked 224 (complete)  shown 214  folded 9  omitted 1 in 1 places
+w1 "HPD census page"  walked 224 (complete)  shown 100  folded 14  omitted 40 in 6 places
 e1 window "HPD census page"
   e2 tablist
-    e3 scrollarea [collapsed]
-      e4 webarea "HPD census page" [collapsed]
-        e5 banner [collapsed]
-          e6 navigation "Main" [collapsed]
-            e7 link "Overview" [collapsed]
-              e8 text "Overview" [collapsed]
-            e9 link "Reports" [collapsed]
-              e10 text "Reports" [collapsed]
-            e11 link "Settings" [collapsed]
-              e12 text "Settings" [collapsed]
-        e13 main [collapsed]
-          e14 heading "Quarterly report" [collapsed] = "1"
-            e15 text "Quarterly report" [collapsed]
-          e16 form "Filter" [collapsed]
-            e17 group [collapsed]
-              e18 text "Name " [collapsed]
-              e19 textbox "Name" [collapsed] = "Q3"
-            e20 group [collapsed]
-              e21 text "Region " [collapsed]
-              e22 combobox "Region" [collapsed] = "South"
-            e23 group [collapsed]
-              e24 checkbox "Include drafts" [checked, collapsed] = "1"
-              e25 text " Include drafts" [collapsed]
-            e26 button "Apply" [collapsed]
-            e27 button "Reset" [collapsed]
-          e28 group "Items" [collapsed]
-            e29 list [collapsed]
-              e30 group [collapsed] = "Item 1"
-                e31 unknown [collapsed] = "•"
-                e32 text "Item 1" [collapsed]
-              e33 group [collapsed] = "Item 2"
-                e34 unknown [collapsed] = "•"
-                e35 text "Item 2" [collapsed]
-              e36 group [collapsed] = "Item 3"
-                e37 unknown [collapsed] = "•"
-                e38 text "Item 3" [collapsed]
-              e39 group [collapsed] = "Item 4"
-                e40 unknown [collapsed] = "•"
-                e41 text "Item 4" [collapsed]
-              e42 group [collapsed] = "Item 5"
-                e43 unknown [collapsed] = "•"
-                e44 text "Item 5" [collapsed]
-              e45 group [collapsed] = "Item 6"
-                e46 unknown [collapsed] = "•"
-                e47 text "Item 6" [collapsed]
-              e48 group [collapsed] = "Item 7"
-                e49 unknown [collapsed] = "•"
-                e50 text "Item 7" [collapsed]
-              e51 group [collapsed] = "Item 8"
-                e52 unknown [collapsed] = "•"
-                e53 text "Item 8" [collapsed]
-              e54 group [collapsed] = "Item 9"
-                e55 unknown [collapsed] = "•"
-                e56 text "Item 9" [collapsed]
-              e57 group [collapsed] = "Item 10"
-                e58 unknown [collapsed] = "•"
-                e59 text "Item 10" [collapsed]
-              e60 group [collapsed] = "Item 11"
-                e61 unknown [collapsed] = "•"
-                e62 text "Item 11" [collapsed]
-              e63 group [collapsed] = "Item 12"
-                e64 unknown [collapsed] = "•"
-                e65 text "Item 12" [collapsed]
-              e66 group [collapsed] = "Item 13"
-                e67 unknown [collapsed] = "•"
-                e68 text "Item 13" [collapsed]
-              e69 group [collapsed] = "Item 14"
-                e70 unknown [collapsed] = "•"
-                e71 text "Item 14" [collapsed]
-              e72 group [collapsed] = "Item 15"
-                e73 unknown [collapsed] = "•"
-                e74 text "Item 15" [collapsed]
-              e75 group [collapsed] = "Item 16"
-                e76 unknown [collapsed] = "•"
-                e77 text "Item 16" [collapsed]
-              e78 group [collapsed] = "Item 17"
-                e79 unknown [collapsed] = "•"
-                e80 text "Item 17" [collapsed]
-              e81 group [collapsed] = "Item 18"
-                e82 unknown [collapsed] = "•"
-                e83 text "Item 18" [collapsed]
-              e84 group [collapsed] = "Item 19"
-                e85 unknown [collapsed] = "•"
-                e86 text "Item 19" [collapsed]
-              e87 group [collapsed] = "Item 20"
-                e88 unknown [collapsed] = "•"
-                e89 text "Item 20" [collapsed]
-              e90 group [collapsed] = "Item 21"
-                e91 unknown [collapsed] = "•"
-                e92 text "Item 21" [collapsed]
-              e93 group [collapsed] = "Item 22"
-                e94 unknown [collapsed] = "•"
-                e95 text "Item 22" [collapsed]
-              e96 group [collapsed] = "Item 23"
-                e97 unknown [collapsed] = "•"
-                e98 text "Item 23" [collapsed]
-              e99 group [collapsed] = "Item 24"
-                e100 unknown [collapsed] = "•"
-                e101 text "Item 24" [collapsed]
-              e102 group [collapsed] = "Item 25"
-                e103 unknown [collapsed] = "•"
-                e104 text "Item 25" [collapsed]
-              e105 group [collapsed] = "Item 26"
-                e106 unknown [collapsed] = "•"
-                e107 text "Item 26" [collapsed]
-              e108 group [collapsed] = "Item 27"
-                e109 unknown [collapsed] = "•"
-                e110 text "Item 27" [collapsed]
-              e111 group [collapsed, offscreen] = "Item 28"
-                e112 unknown [collapsed, offscreen] = "•"
-                e113 text "Item 28" [collapsed, offscreen]
-              e114 group [collapsed, offscreen] = "Item 29"
-                e115 unknown [collapsed, offscreen] = "•"
-                e116 text "Item 29" [collapsed, offscreen]
-              e117 group [collapsed, offscreen] = "Item 30"
-                e118 unknown [collapsed, offscreen] = "•"
-                e119 text "Item 30" [collapsed, offscreen]
-              e120 group [collapsed, offscreen] = "Item 31"
-                e121 unknown [collapsed, offscreen] = "•"
-                e122 text "Item 31" [collapsed, offscreen]
-              e123 group [collapsed, offscreen] = "Item 32"
-                e124 unknown [collapsed, offscreen] = "•"
-                e125 text "Item 32" [collapsed, offscreen]
-              e126 group [collapsed, offscreen] = "Item 33"
-                e127 unknown [collapsed, offscreen] = "•"
-                e128 text "Item 33" [collapsed, offscreen]
-              e129 group [collapsed, offscreen] = "Item 34"
-                e130 unknown [collapsed, offscreen] = "•"
-                e131 text "Item 34" [collapsed, offscreen]
-              e132 group [collapsed, offscreen] = "Item 35"
-                e133 unknown [collapsed, offscreen] = "•"
-                e134 text "Item 35" [collapsed, offscreen]
-              e135 group [collapsed, offscreen] = "Item 36"
-                e136 unknown [collapsed, offscreen] = "•"
-                e137 text "Item 36" [collapsed, offscreen]
-              e138 group [collapsed, offscreen] = "Item 37"
-                e139 unknown [collapsed, offscreen] = "•"
-                e140 text "Item 37" [collapsed, offscreen]
-              e141 group [collapsed, offscreen] = "Item 38"
-                e142 unknown [collapsed, offscreen] = "•"
-                e143 text "Item 38" [collapsed, offscreen]
-              e144 group [collapsed, offscreen] = "Item 39"
-                e145 unknown [collapsed, offscreen] = "•"
-                e146 text "Item 39" [collapsed, offscreen]
-              e147 group [collapsed, offscreen] = "Item 40"
-                e148 unknown [collapsed, offscreen] = "•"
-                e149 text "Item 40" [collapsed, offscreen]
-          e150 table "Totals" [collapsed, offscreen]
-            e151 row [collapsed, offscreen]
-              e152 cell [collapsed, offscreen]
-                e153 text "Month" [collapsed, offscreen]
-              e154 cell [collapsed, offscreen]
-                e155 text "Total" [collapsed, offscreen]
-            e156 row [collapsed, offscreen]
-              e157 cell [collapsed, offscreen]
-                e158 text "July" [collapsed, offscreen]
-              e159 cell [collapsed, offscreen]
-                e160 text "120" [collapsed, offscreen]
-            e161 row [collapsed, offscreen]
-              e162 cell [collapsed, offscreen]
-                e163 text "August" [collapsed, offscreen]
-              e164 cell [collapsed, offscreen]
-                e165 text "140" [collapsed, offscreen]
-            e166 row [collapsed, offscreen]
-              e167 cell [collapsed, offscreen]
-                e168 text "September" [collapsed, offscreen]
-              e169 cell [collapsed, offscreen]
-                e170 text "160" [collapsed, offscreen]
-            e171 columnheader [collapsed, offscreen]
-              e172 cell [collapsed, offscreen]
-                e173 text "Month" [collapsed, offscreen]
-              e174 cell [collapsed, offscreen]
-                e175 text "July" [collapsed, offscreen]
-              e176 cell [collapsed, offscreen]
-                e177 text "August" [collapsed, offscreen]
-              e178 cell [collapsed, offscreen]
-                e179 text "September" [collapsed, offscreen]
-            e180 columnheader [collapsed, offscreen]
-              e181 cell [collapsed, offscreen]
-                e182 text "Total" [collapsed, offscreen]
-              e183 cell [collapsed, offscreen]
-                e184 text "120" [collapsed, offscreen]
-              e185 cell [collapsed, offscreen]
-                e186 text "140" [collapsed, offscreen]
-              e187 cell [collapsed, offscreen]
-                e188 text "160" [collapsed, offscreen]
-            e189 group [collapsed, offscreen]
-              e190 cell [collapsed, offscreen]
-                e191 text "Month" [collapsed, offscreen]
-              e192 cell [collapsed, offscreen]
-                e193 text "Total" [collapsed, offscreen]
-          e194 group [collapsed, offscreen]
-            e195 text "Questions? " [collapsed, offscreen]
-            e196 link "Read the help" [collapsed, offscreen]
-              e197 text "Read the help" [collapsed, offscreen]
-            e198 text "." [collapsed, offscreen]
-      e199 scrollbar [collapsed] = "0"
-  e200 toolbar
-    e201 button "show sidebar"
-    e202 menubutton "Tab Group picker"
-    e203 button "Go back" [disabled]
-    e204 button "Go forward" [disabled]
-    e205 button "Page Menu"
-    e206 button "Add page to Reading List" [disabled]
-    e207 textbox "smart search field" = "file:///Users/runner/work/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Fr…"
-    e208 button "Reload this page"
-    e209 button "Share"
-    e210 button "New Tab"
-    e211 button "Tab Overview"
-  e212 button
-  e213 button
-  e214 button
+    e3 scrollarea
+      e4 webarea "HPD census page"
+        e5 banner
+          e6 navigation "Main"
+            e7 link "Overview"
+            e8 link "Reports"
+            e9 link "Settings"
+        e10 main
+          e11 heading "Quarterly report" = "1"
+          e12 form "Filter"
+            e13 text "Name "
+            e14 textbox "Name" = "Q3"
+            e15 text "Region "
+            e16 combobox "Region" [collapsed] = "South"
+            e17 checkbox "Include drafts" [checked] = "1"
+            e18 text " Include drafts"
+            e19 button "Apply"
+            e20 button "Reset"
+          e21 group "Items"
+            e22 list
+              e23 group = "Item 1"
+                e24 unknown = "•"
+                e25 text "Item 1"
+              e26 group = "Item 2"
+                e27 unknown = "•"
+                e28 text "Item 2"
+              e29 group = "Item 3"
+                e30 unknown = "•"
+                e31 text "Item 3"
+              … 35 more group 4-38 [tree root=e22 from=3]
+              e32 group [offscreen] = "Item 39"
+                e33 unknown [offscreen] = "•"
+                e34 text "Item 39" [offscreen]
+              e35 group [offscreen] = "Item 40"
+                e36 unknown [offscreen] = "•"
+                e37 text "Item 40" [offscreen]
+          e38 table "Totals" [offscreen]
+            e39 row [offscreen]
+              e40 cell [offscreen]
+                e41 text "Month" [offscreen]
+              e42 cell [offscreen]
+                e43 text "Total" [offscreen]
+            e44 row [offscreen]
+              e45 cell [offscreen]
+                e46 text "July" [offscreen]
+              e47 cell [offscreen]
+                e48 text "120" [offscreen]
+            e49 row [offscreen]
+              e50 cell [offscreen]
+                e51 text "August" [offscreen]
+              e52 cell [offscreen]
+                e53 text "140" [offscreen]
+            e54 row [offscreen]
+              e55 cell [offscreen]
+                e56 text "September" [offscreen]
+              e57 cell [offscreen]
+                e58 text "160" [offscreen]
+            e59 columnheader [offscreen]
+              e60 cell [offscreen]
+                e61 text "Month" [offscreen]
+              e62 cell [offscreen]
+                e63 text "July" [offscreen]
+              e64 cell [offscreen]
+                e65 text "August" [offscreen]
+              e66 cell [offscreen]
+                e67 text "September" [offscreen]
+            e68 columnheader [offscreen]
+              e69 cell [offscreen]
+                e70 text "Total" [offscreen]
+              e71 cell [offscreen]
+                e72 text "120" [offscreen]
+              e73 cell [offscreen]
+                e74 text "140" [offscreen]
+              e75 cell [offscreen]
+                e76 text "160" [offscreen]
+            e77 cell [offscreen]
+              e78 text "Month" [offscreen]
+            e79 cell [offscreen]
+              e80 text "Total" [offscreen]
+          e81 text "Questions? " [offscreen]
+          e82 link "Read the help" [offscreen]
+            e83 text "Read the help" [offscreen]
+          e84 text "." [offscreen]
+      e85 scrollbar = "0"
+  e86 toolbar
+    e87 button "show sidebar"
+    e88 menubutton "Tab Group picker"
+    e89 button "Go back" [disabled]
+    e90 button "Go forward" [disabled]
+    e91 button "Page Menu"
+    e92 button "Add page to Reading List" [disabled]
+    e93 textbox "smart search field" = "file:///Users/runner/work/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Fr…"
+    e94 button "Reload this page"
+    e95 button "Share"
+    e96 button "New Tab"
+    e97 button "Tab Overview"
+  e98 button
+  e99 button
+  e100 button

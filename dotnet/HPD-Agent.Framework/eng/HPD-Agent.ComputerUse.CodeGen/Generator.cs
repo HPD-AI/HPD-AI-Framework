@@ -537,7 +537,11 @@ internal sealed partial class Generator(string schemaDir, string header)
         b.AppendLine("/// <summary>Bounds on virtualized containers (spec <c>virtualization</c>).</summary>");
         b.AppendLine("public static partial class VirtualizationInfo\n{");
         b.AppendLine("    /// <summary>The most children read from a virtualized container (spec <c>max_probe</c>).</summary>");
-        b.Append("    public const int MaxProbe = ").Append(probe.ToString(CultureInfo.InvariantCulture)).AppendLine(";\n}\n");
+        b.Append("    public const int MaxProbe = ").Append(probe.ToString(CultureInfo.InvariantCulture)).AppendLine(";\n");
+        var collections = v.List("collections");
+        if (collections.Count == 0) throw new InvalidOperationException("virtualization.collections missing.");
+        b.AppendLine("    /// <summary>The roles that can be virtualized (spec <c>collections</c>): detection is never asked of any other.</summary>");
+        b.Append("    public static readonly Role[] Collections = [").Append(string.Join(", ", collections.Select(r => "Role." + Pascal(r)))).AppendLine("];\n}\n");
         b.AppendLine("/// <summary>Per-OS conditions that mark a container virtualized; any one holding is enough.</summary>");
         b.AppendLine("internal static class NativeVirtualization\n{");
         b.AppendLine("    public static NativeCondition[] Detect(AccessibilityPlatform platform) => platform switch\n    {");

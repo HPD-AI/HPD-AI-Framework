@@ -146,9 +146,12 @@ internal static class Condition
 /// </summary>
 public static class Virtualization
 {
-    public static Evidence<bool> Detect(AccessibilityPlatform platform, INativeFacts facts)
+    /// <param name="role">The container's canonical role: only <see cref="VirtualizationInfo.Collections"/> are virtualized.
+    /// Null where facts are read before roles (AT-SPI reads ChildCount first): then the conditions alone decide.</param>
+    public static Evidence<bool> Detect(AccessibilityPlatform platform, Role? role, INativeFacts facts)
     {
         ArgumentNullException.ThrowIfNull(facts);
+        if (role is { } r && Array.IndexOf(VirtualizationInfo.Collections, r) < 0) return Evidence<bool>.Known(false);
         string? unknown = null;
         foreach (var c in NativeVirtualization.Detect(platform))
         {
