@@ -1,0 +1,186 @@
+name: HPD-RealtimeMedia platforms and interop
+
+# The checks a developer container cannot run: the full RealtimeMedia suite and the native AOT smoke on macOS (arm64),
+# and the Docker interop suites (LiveKit server v1.14.1 with LiveKit SIP v1.29.0; Asterisk, FreeSWITCH and Kamailio) on Linux.
+# GitHub's macOS runners have no Docker, so the interop suites run on Linux.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'hpd/realtime-media-**'
+    paths:
+      - 'dotnet/shared/src/HPD-RealtimeMedia/**'
+      - 'dotnet/shared/test/HPD-RealtimeMedia/**'
+      - '.github/workflows/realtime-media-platforms-and-interop.yml'
+
+concurrency:
+  group: realtime-media-platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  RM_SOLUTION: dotnet/shared/src/HPD-RealtimeMedia/HPD-RealtimeMedia.slnx
+  RM_TESTS: dotnet/shared/test/HPD-RealtimeMedia
+  OPUS_NATIVE: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native
+
+jobs:
+  macos-suite:
+    name: macOS arm64 suite and AOT smoke
+    runs-on: macos-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Build libopus
+        working-directory: ${{ env.OPUS_NATIVE }}
+        run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid osx-arm64
+
+      - name: Build (Release)
+        run: |
+          echo "HPD_LIBOPUS_PATH=$GITHUB_WORKSPACE/$OPUS_NATIVE/obj/OpusPack/runtimes/osx-arm64/native/libopus.dylib" >> "$GITHUB_ENV"
+          dotnet build "$RM_SOLUTION" -c Release 2>&1 | tee build.log
+          grep -E "Warning\(s\)|Error\(s\)" build.log | tail -2
+
+      - name: Test every project (Release, net11.0 and net10.0)
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p test-logs
+          failed=0
+          for csproj in "$RM_TESTS"/*/*.csproj; do
+            name=$(basename "$csproj" .csproj)
+            case "$name" in
+              HPD.Media.AotSmoke.App|HPD.Media.WebRTC.BrowserHarness|HPD.Media.Congestion.Simulation|HPD.Media.LiveKit.Interop.Tests) continue ;;
+            esac
+            for tfm in net11.0 net10.0; do
+              assembly=$(sed -n 's:.*<AssemblyName>\(.*\)</AssemblyName>.*:\1:p' "$csproj" | head -1)
+              if [ ! -f "$(dirname "$csproj")/bin/Release/$tfm/${assembly:-$name}.dll" ]; then
+                echo "$name $tfm: not built for $tfm" | tee -a summary.txt
+                continue
+              fi
+              dotnet test "$csproj" -c Release -f "$tfm" --no-build --blame-hang-timeout 30m > "test-logs/$name.$tfm.log" 2>&1
+              rc=$?
+              line=$(grep -E "Passed!|Failed!" "test-logs/$name.$tfm.log" | tail -1)
+              echo "$name $tfm rc=$rc $line" | tee -a summary.txt
+              if [ $rc -ne 0 ]; then
+                failed=1
+                grep -E "^\s+Failed [A-Za-z]" "test-logs/$name.$tfm.log" | tee -a summary.txt
+              fi
+            done
+          done
+          echo "## macOS arm64 suite" >> "$GITHUB_STEP_SUMMARY"
+          sed 's/^/    /' summary.txt >> "$GITHUB_STEP_SUMMARY"
+          exit $failed
+
+      - name: Native AOT smoke (osx-arm64)
+        if: always()
+        run: |
+          dotnet publish "$RM_TESTS/HPD.Media.AotSmoke.App" -c Release -r osx-arm64 -f net10.0 -p:PublishAot=true -o aot 2>&1 | tee aot.log
+          if grep -E "warning (IL|AOT)[0-9]+" aot.log; then echo "::error::AOT warnings"; exit 1; fi
+          ./aot/HPD.Media.AotSmoke.App
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-logs
+          path: |
+            build.log
+            summary.txt
+            test-logs/
+            aot.log
+
+  linux-interop:
+    name: Linux Docker interop (LiveKit, PBX)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Build libopus
+        working-directory: ${{ env.OPUS_NATIVE }}
+        run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid linux-x64
+
+      - name: Build (Release)
+        run: |
+          echo "HPD_LIBOPUS_PATH=$GITHUB_WORKSPACE/$OPUS_NATIVE/obj/OpusPack/runtimes/linux-x64/native/libopus.so" >> "$GITHUB_ENV"
+          dotnet build "$RM_SOLUTION" -c Release 2>&1 | tee build.log
+          grep -E "Warning\(s\)|Error\(s\)" build.log | tail -2
+
+      - name: LiveKit interop (server v1.14.1, SIP v1.29.0)
+        id: livekit
+        continue-on-error: true
+        run: |
+          mkdir -p test-logs
+          dotnet test "$RM_TESTS/HPD.Media.LiveKit.Interop.Tests" -c Release -f net10.0 --no-build \
+            --logger "trx;LogFileName=livekit.trx" --results-directory test-logs 2>&1 | tee test-logs/livekit.log
+          grep -E "Passed!|Failed!" test-logs/livekit.log | tail -1 >> "$GITHUB_STEP_SUMMARY"
+          ! grep -q "Skipped" test-logs/livekit.log || grep -E "^\s+Skipped" test-logs/livekit.log | head -20
+          grep -q "Passed!" test-logs/livekit.log
+
+      - name: Start the PBXs
+        working-directory: ${{ env.RM_TESTS }}/HPD.Calls.Sip.Tests/Interop/pbx
+        run: |
+          ./make-certs.sh
+          docker compose up -d
+          sleep 20
+          docker compose ps
+
+      - name: PBX interop
+        id: pbx
+        continue-on-error: true
+        shell: bash
+        env:
+          HPD_PBX_EXPECT_NAT: '0'
+        run: |
+          set -uo pipefail
+          mkdir -p test-logs
+          failed=0
+          for pbx in asterisk freeswitch kamailio; do
+            HPD_PBX=$pbx dotnet test "$RM_TESTS/HPD.Calls.Sip.Tests" -c Release -f net10.0 --no-build --filter Category=Pbx \
+              > "test-logs/pbx-$pbx.log" 2>&1 || failed=1
+            line=$(grep -E "Passed!|Failed!" "test-logs/pbx-$pbx.log" | tail -1)
+            echo "PBX $pbx: $line" | tee -a "$GITHUB_STEP_SUMMARY"
+            grep -E "^\s+(Failed|Skipped) [A-Za-z]" "test-logs/pbx-$pbx.log" | head -40
+          done
+          exit $failed
+
+      - name: Container logs
+        if: always()
+        working-directory: ${{ env.RM_TESTS }}/HPD.Calls.Sip.Tests/Interop/pbx
+        run: docker compose logs --no-color > "$GITHUB_WORKSPACE/test-logs/pbx-containers.log" 2>&1 || true
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-interop-logs
+          path: |
+            build.log
+            test-logs/
+            ${{ env.RM_TESTS }}/HPD.Media.LiveKit.Interop.Tests/bin/Release/net10.0/livekit-*.log
+
+      - name: Fail on interop failures
+        if: steps.livekit.outcome == 'failure' || steps.pbx.outcome == 'failure'
+        run: |
+          echo "LiveKit: ${{ steps.livekit.outcome }}, PBX: ${{ steps.pbx.outcome }}"
+          exit 1
