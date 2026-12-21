@@ -24,6 +24,8 @@ internal enum Op : ushort
     Find = 13,
     Focused = 14,
     MenuBar = 15,
+    WindowRun = 16,
+    WindowRead = 17,
 }
 
 /// <summary>
@@ -162,6 +164,9 @@ internal sealed class WireOut
     public WireOut Properties(IReadOnlyDictionary<Property, Evidence<string>> p) =>
         List(p.ToArray(), (o, kv) => o.Int((int)kv.Key).Ev(kv.Value, (o2, v) => o2.Str(v)));
 
+    public WireOut WindowState(WindowState s) =>
+        Ev(s.Exists, (o, v) => o.Bool(v)).Ev(s.Minimized, (o, v) => o.Bool(v)).Ev(s.Maximized, (o, v) => o.Bool(v)).Ev(s.Frame, (o, v) => o.Rect(v)).Ev(s.Foreground, (o, v) => o.Bool(v));
+
     public WireOut Point(ScreenPoint p) => Double(p.X).Double(p.Y).Str(p.CaptureId);
 
     public WireOut Input(InputRequest r)
@@ -284,6 +289,9 @@ internal sealed class WireIn(byte[] data)
 
     public IReadOnlyDictionary<Property, Evidence<string>> Properties() =>
         List(r => ((Property)r.Int(), r.Ev(r2 => r2.Str()))).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+
+    public WindowState WindowState() =>
+        new(Ev(r => r.Bool()), Ev(r => r.Bool()), Ev(r => r.Bool()), Ev(r => r.Rect()), Ev(r => r.Bool()));
 
     public ScreenPoint Point() => new(Double(), Double(), Str());
 

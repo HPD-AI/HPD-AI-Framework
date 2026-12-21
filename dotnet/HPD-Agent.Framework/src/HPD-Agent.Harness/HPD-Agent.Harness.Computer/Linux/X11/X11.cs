@@ -27,6 +27,23 @@ internal static unsafe partial class Xlib
     [LibraryImport(Lib)] public static partial int XGetInputFocus(nint display, nuint* focus, int* revertTo);
     [LibraryImport(Lib)] public static partial int XSetInputFocus(nint display, nuint focus, int revertTo, nuint time);
     [LibraryImport(Lib)] public static partial int XRaiseWindow(nint display, nuint w);
+    [LibraryImport(Lib)] public static partial int XMapRaised(nint display, nuint w);
+    [LibraryImport(Lib)] public static partial nint XSetErrorHandler(delegate* unmanaged<nint, nint, int> handler);
+
+    /// <summary>
+    /// Xlib's default error handler exits the process; a window that vanishes between two requests (BadWindow) must not
+    /// end the helper. Installed once; every caller reads the result of its own requests instead.
+    /// </summary>
+    public static void IgnoreErrors()
+    {
+        if (Interlocked.Exchange(ref s_errorsIgnored, 1) == 0) XSetErrorHandler(&OnError);
+    }
+
+    private static int s_errorsIgnored;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly]
+    private static int OnError(nint display, nint error) => 0;
+    [LibraryImport(Lib)] public static partial int XMoveResizeWindow(nint display, nuint w, int x, int y, uint width, uint height);
     [LibraryImport(Lib)] public static partial byte XKeysymToKeycode(nint display, nuint keysym);
     [LibraryImport(Lib)] public static partial nuint* XGetKeyboardMapping(nint display, byte firstKeycode, int count, int* keysymsPerKeycode);
     [LibraryImport(Lib)] public static partial int XChangeKeyboardMapping(nint display, int firstKeycode, int keysymsPerKeycode, nuint* keysyms, int numCodes);

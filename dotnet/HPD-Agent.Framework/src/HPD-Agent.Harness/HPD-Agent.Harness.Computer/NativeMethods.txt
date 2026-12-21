@@ -124,3 +124,9 @@ TextUnit
 QueryFullProcessImageName
 PROCESS_NAME_FORMAT
 GET_ANCESTOR_FLAGS
+ShowWindowAsync
+SHOW_WINDOW_CMD
+IsZoomed
+DwmGetWindowAttribute
+DWMWINDOWATTRIBUTE
+WM_CLOSE

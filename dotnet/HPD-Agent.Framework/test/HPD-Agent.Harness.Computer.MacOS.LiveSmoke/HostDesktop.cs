@@ -69,7 +69,7 @@ internal static partial class HostDesktop
         }
         if (failures > 0) { Console.WriteLine("LIVE SMOKE FAILED: the macOS host desktop is not isolated"); return 1; }
 
-        return await new SmokeRunner(SmokeOs.MacOS, desktop.Accessibility, window.ProcessId, desktop.Input, desktop.Capture).RunAsync(record);
+        return await new SmokeRunner(SmokeOs.MacOS, desktop.Accessibility, window.ProcessId, desktop.Input, desktop.Capture, windows: desktop.Windows).RunAsync(record);
     }
 
     private static async Task<(int? Exit, string Output)> ShAsync(ISandboxSession session, string script)

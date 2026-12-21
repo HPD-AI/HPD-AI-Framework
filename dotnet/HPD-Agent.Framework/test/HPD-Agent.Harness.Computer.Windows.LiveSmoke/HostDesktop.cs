@@ -63,7 +63,7 @@ internal static partial class HostDesktop
         Console.WriteLine($"  {(appContainer == true ? "ok  " : "FAIL")} the fixture runs in an AppContainer [{(appContainer is null ? "unknown" : appContainer.Value ? "yes" : "no")}]");
         if (onUserDesktop || appContainer != true) { Console.WriteLine("LIVE SMOKE FAILED: the Windows desktop unit is not isolated"); return 1; }
 
-        return await new SmokeRunner(SmokeOs.Windows, desktop.Accessibility, window.ProcessId, desktop.Input, desktop.Capture, hiddenDesktop: true).RunAsync(record);
+        return await new SmokeRunner(SmokeOs.Windows, desktop.Accessibility, window.ProcessId, desktop.Input, desktop.Capture, hiddenDesktop: true, windows: desktop.Windows).RunAsync(record);
     }
 
     private static bool? IsAppContainer(int pid)

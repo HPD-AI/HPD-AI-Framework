@@ -1,0 +1,61 @@
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer;
+
+/// <summary>One window-layer operation (window-vocabulary.yaml <c>operations</c>). <see cref="Placement"/> is for move_resize.</summary>
+public sealed record WindowRequest(WindowSubject Operation, Rect? Placement = null);
+
+/// <summary>
+/// A window as the window system sees it, read for every operation's read-back. Each field is evidence: a window manager
+/// that cannot say whether a window is minimized answers Unknown, never false.
+/// </summary>
+/// <param name="Frame">The visible frame, decorations included (DWM extended frame bounds, the X11 frame window, the AX frame).</param>
+public sealed record WindowState(Evidence<bool> Exists, Evidence<bool> Minimized, Evidence<bool> Maximized, Evidence<Rect> Frame, Evidence<bool> Foreground)
+{
+    public static WindowState Gone(string reason) =>
+        new(Evidence<bool>.Known(false), Evidence<bool>.Unknown(reason), Evidence<bool>.Unknown(reason), Evidence<Rect>.Unknown(reason), Evidence<bool>.Known(false));
+}
+
+/// <summary>What running one route did.</summary>
+public enum WindowAttemptKind
+{
+    /// <summary>The route does not apply to this window here (not built, a requirement is missing, no such handle): try the next.</summary>
+    NotApplicable,
+
+    /// <summary>The request was sent; the read-back decides what it did.</summary>
+    Sent,
+
+    /// <summary>Refused before anything was sent.</summary>
+    Refused,
+
+    /// <summary>Sent, and the call did not finish.</summary>
+    Uncertain,
+}
+
+public sealed record WindowAttempt(WindowAttemptKind Kind, string? Detail = null, RefusalCode? Refusal = null)
+{
+    public static WindowAttempt NotApplicable(string? why = null) => new(WindowAttemptKind.NotApplicable, why);
+    public static WindowAttempt Sent(string? what = null) => new(WindowAttemptKind.Sent, what);
+    public static WindowAttempt Refuse(RefusalCode code, string? why = null) => new(WindowAttemptKind.Refused, why, code);
+    public static WindowAttempt Uncertain(string? why = null) => new(WindowAttemptKind.Uncertain, why);
+}
+
+/// <summary>
+/// The window system of one session (window-vocabulary.yaml): Win32, X11 with or without a window manager, a Wayland
+/// compositor, or AppKit. It runs the routes that are not accessibility routes and reads windows back. Windows are the
+/// accessibility layer's <see cref="WindowId"/>s; the backend maps each to its native handle when it runs, and a window
+/// it cannot map is <see cref="WindowAttemptKind.NotApplicable"/> or gone, never guessed. The ladder, the accessibility
+/// rungs and the read-back rules are shared (<see cref="WindowOperations"/>).
+/// </summary>
+public interface IWindowSystem : IAsyncDisposable
+{
+    WindowSystem System { get; }
+
+    /// <summary>The requirement tokens that hold in this session (<c>ewmh_window_manager</c>, <c>wlr_foreign_toplevel</c>, ...).</summary>
+    IReadOnlySet<string> Requirements { get; }
+
+    /// <summary>Runs one route of the generated ladder on a window.</summary>
+    ValueTask<WindowAttempt> RunAsync(string route, WindowId window, WindowRequest request, Deadline deadline, CancellationToken cancellationToken = default);
+
+    ValueTask<WindowState> ReadAsync(WindowId window, Deadline deadline, CancellationToken cancellationToken = default);
+}

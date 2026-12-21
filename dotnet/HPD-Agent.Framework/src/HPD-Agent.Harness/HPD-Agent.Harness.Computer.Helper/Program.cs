@@ -21,6 +21,7 @@ Console.SetOut(Console.Error);
 IAccessibilityBackend? a11y = null;
 IInputBackend? keys = null;
 ICaptureBackend? capture = null;
+IWindowSystem? windows = null;
 try
 {
     var deadline = Deadline.After(TimeSpan.FromSeconds(15));
@@ -39,6 +40,7 @@ try
             keys = X11InputBackend.TryOpen(capture?.Ledger);
         }
         a11y = await AtspiBackend.ConnectAsync(deadline, frames: capture as IWindowFrames);
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))) windows = X11WindowSystem.TryOpen(a11y);
     }
     else if (OperatingSystem.IsWindowsVersionAtLeast(10))
     {
@@ -54,17 +56,20 @@ try
         capture = new Win32CaptureBackend();
 #endif
         keys = new Win32InputBackend(capture.Ledger);
+        windows = new Win32WindowSystem();
     }
     else if (OperatingSystem.IsMacOS())
     {
         a11y = AxBackend.Connect();
         capture = new AxCaptureBackend();
         keys = new AxInputBackend(capture.Ledger);
+        windows = new AppKitWindowSystem();
         var onConsole = AxInputBackend.OnConsole();
         Console.Error.WriteLine($"hpd-computer-helper: session on console: {(onConsole is null ? "unknown" : onConsole.Value ? "yes" : "no")}");
     }
     Console.Error.WriteLine($"hpd-computer-helper: accessibility {a11y?.Platform.ToString() ?? "none"}, input [{string.Join(", ", keys?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", capture?.AvailableRoutes.Select(r => r.Id) ?? [])}]");
-    await new RemoteDesktopServer(a11y, keys, capture).RunAsync(input, output);
+    Console.Error.WriteLine($"hpd-computer-helper: window system {windows?.System.ToString() ?? "none"} [{string.Join(", ", windows?.Requirements ?? new HashSet<string>())}]");
+    await new RemoteDesktopServer(a11y, keys, capture, windows).RunAsync(input, output);
     return 0;
 }
 catch (Exception e)
@@ -74,6 +79,7 @@ catch (Exception e)
 }
 finally
 {
+    if (windows is not null) await windows.DisposeAsync();
     if (keys is not null) await keys.DisposeAsync();
     if (capture is not null) await capture.DisposeAsync();
     if (a11y is not null) await a11y.DisposeAsync();

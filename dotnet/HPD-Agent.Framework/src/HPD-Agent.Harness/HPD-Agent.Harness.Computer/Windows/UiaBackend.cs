@@ -495,7 +495,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
     private static WindowId EncodeWindow(int pid, long start, nint hwnd) =>
         new(string.Join('|', "uia", pid.ToString(CultureInfo.InvariantCulture), start.ToString(CultureInfo.InvariantCulture), ((long)hwnd).ToString("X", CultureInfo.InvariantCulture)));
 
-    private static bool TryDecodeWindow(WindowId id, out int pid, out long start, out nint hwnd)
+    internal static bool TryDecodeWindow(WindowId id, out int pid, out long start, out nint hwnd)
     {
         pid = 0; start = 0; hwnd = 0;
         var p = id.Value.Split('|');

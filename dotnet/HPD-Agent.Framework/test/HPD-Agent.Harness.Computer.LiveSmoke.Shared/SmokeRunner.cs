@@ -17,7 +17,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// display check expects the honest refusal instead.
 /// </param>
 public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int fixtureProcessId, IInputBackend? input = null, ICaptureBackend? capture = null,
-    bool hiddenDesktop = false)
+    bool hiddenDesktop = false, IWindowSystem? windows = null)
 {
     private readonly List<string> _failures = [];
     private ObservedTree _tree = null!;
@@ -323,7 +323,46 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             Check(stale.IsAbsent && (stale.Reason ?? "").StartsWith("stale", StringComparison.Ordinal), "changed name resolves as stale", stale.ToString());
         }
         else Check(false, "changed name resolves as stale", "button not observed");
+        await WindowLayerAsync(window);
         return Finish();
+    }
+
+    /// <summary>
+    /// The window layer through the shared executor: minimize, restore, maximize, restore, place, activate, and last close
+    /// (the fixture's end). What each answers depends on the window system: X11 without a window manager has no minimized
+    /// or maximized state and refuses them.
+    /// </summary>
+    private async Task WindowLayerAsync(WindowInfo window)
+    {
+        if (windows is null) { Console.WriteLine("  info no window system backend: window layer not checked"); return; }
+        var system = windows.System;
+        var stateless = system == WindowSystem.LinuxX11 && !windows.Requirements.Contains("ewmh_window_manager");
+        Console.WriteLine($"  info window system {system} [{string.Join(", ", windows.Requirements)}]");
+        async Task<Outcome> Op(WindowSubject s, Rect? at = null) =>
+            await WindowOperations.RunAsync(system, windows, backend, window.Id, new WindowRequest(s, at), InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(20)));
+        string Show(Outcome o) => $"{o.Effect}/{o.Delivery} via {o.Route}{(o.Refusal is { } r ? " " + RefusalInfo.Token(r) : "")}: {string.Join("; ", o.Evidence.Select(e => e.Detail))} {o.Hint}";
+        void Expect(Outcome o, string what, bool refusedWithoutWm = false)
+        {
+            if (stateless && refusedWithoutWm) Check(o.Refusal == RefusalCode.NoWindowManager, $"{what}: refused without a window manager", Show(o));
+            else Check(o.Effect == ActionEffect.Confirmed, what, Show(o));
+        }
+
+        Expect(await Op(WindowSubject.Minimize), "window layer: minimize, read back", refusedWithoutWm: true);
+        Expect(await Op(WindowSubject.Restore), "window layer: restore a minimized window");
+        if (os != SmokeOs.MacOS) // macOS has no maximize; the zoom route is unproven (spec verify)
+        {
+            Expect(await Op(WindowSubject.Maximize), "window layer: maximize, read back", refusedWithoutWm: true);
+            Expect(await Op(WindowSubject.Restore), "window layer: restore a maximized window");
+        }
+        // Larger than the fixture's natural size: toolkits enforce a minimum from their content (GTK keeps 780x660).
+        var place = os == SmokeOs.MacOS ? new Rect(120, 60, 820, 680) : new Rect(120, 90, 840, 700);
+        Expect(await Op(WindowSubject.MoveResize, place), "window layer: place the frame, read back");
+        // Minimized first, so the activation has something to do: it must bring the window back to the front.
+        if (!stateless && os != SmokeOs.MacOS) Expect(await Op(WindowSubject.Minimize), "window layer: minimize again before activating");
+        var activate = await Op(WindowSubject.Activate);
+        // A desktop that is never shown may decline the foreground: that is foreground_denied, never a false success.
+        Check(activate.Effect == ActionEffect.Confirmed || (hiddenDesktop && activate.Refusal == RefusalCode.ForegroundDenied), "window layer: activate, read back", Show(activate));
+        Expect(await Op(WindowSubject.Close), "window layer: close asks the window to close; it is gone");
     }
 
     /// <summary>The lower layer's newer calls: app name, search, subtree walks, the focused element and the menu bar.</summary>

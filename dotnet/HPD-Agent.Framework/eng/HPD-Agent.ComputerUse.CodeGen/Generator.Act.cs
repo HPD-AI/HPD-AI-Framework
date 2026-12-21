@@ -204,7 +204,8 @@ internal sealed partial class Generator
         b.AppendLine("/// <summary>Why a route is unsupported: the OS has no such thing, or this compositor offers no protocol.</summary>");
         b.AppendLine("public enum UnsupportedCause\n{\n    None,\n    Os,\n    Compositor,\n}\n");
         b.AppendLine("/// <summary>One window-layer route. <paramref name=\"Native\"/> lists the native calls as <c>kind:token</c>.</summary>");
-        b.AppendLine("public sealed record WindowRoute(WindowSubject Subject, WindowSystem System, string? Route, string? PhysicalRoute, IReadOnlyList<string> Requires, IReadOnlyList<string> Native, UnsupportedCause Unsupported, bool Unproven);\n");
+        b.AppendLine("/// <param name=\"Accessibility\">The route calls only accessibility APIs (UIA, AX, AT-SPI): it runs as the accessibility layer's action on the window's root element.</param>");
+        b.AppendLine("public sealed record WindowRoute(WindowSubject Subject, WindowSystem System, string? Route, string? PhysicalRoute, IReadOnlyList<string> Requires, IReadOnlyList<string> Native, UnsupportedCause Unsupported, bool Unproven, bool Accessibility);\n");
         b.AppendLine("public static partial class WindowCatalog\n{");
         b.AppendLine("    public static string Token(WindowSubject subject) => subject switch\n    {");
         foreach (var s in subjects) b.Append("        WindowSubject.").Append(Pascal(s.Token)).Append(" => ").Append(Q(s.Token)).AppendLine(",");
@@ -231,14 +232,22 @@ internal sealed partial class Generator
                         "compositor" => "Compositor",
                         var c => throw new InvalidOperationException($"Unknown unsupported cause '{c}' on {s.Token}/{sys}."),
                     };
+                    var kinds = WindowNativeKinds.Where(k => r.List(k).Count > 0).ToList();
+                    var accessibility = kinds.Count > 0 && kinds.All(k => k is "uia_method" or "ax_attr" or "ax_action" or "ax_function" or "atspi_member");
                     b.Append("        new(WindowSubject.").Append(Pascal(s.Token)).Append(", WindowSystem.").Append(SystemMember(sys)).Append(", ")
-                     .Append(r.Str("route") is { } id ? Q(id) : "null").Append(", ").Append(r.Str("physical_route") is { } pr ? Q(pr) : "null").Append(", ")
+                     .Append(r.Str("route") is { } id ? Q(id) : "null").Append(", ").Append(r.List("physical_route") is [var pr, ..] ? Q(pr) : "null").Append(", ")
                      .Append(Arr(r.List("requires"))).Append(", ").Append(Arr(native)).Append(", UnsupportedCause.").Append(cause).Append(", ")
-                     .Append(r.Flag("verify") ? "true" : "false").AppendLine("),");
+                     .Append(r.Flag("verify") ? "true" : "false").Append(", ").Append(accessibility ? "true" : "false").AppendLine("),");
                 }
         b.AppendLine("    ];\n");
         b.AppendLine("    public static IEnumerable<WindowRoute> Ladder(WindowSubject subject, WindowSystem system) =>");
         b.AppendLine("        All.Where(r => r.Subject == subject && r.System == system);\n");
+        var tol = _window.Map("operations")!.Map("move_resize")!.Map("readback")!.Map("tolerance")!;
+        b.AppendLine("    /// <summary>How far a placement read-back may differ from the request (pixels, or points on macOS).</summary>");
+        b.AppendLine("    public static double PlacementTolerance(WindowSystem system) => system switch\n    {");
+        b.Append("        WindowSystem.Windows => ").Append(Int(tol, "windows_px")).AppendLine(",");
+        b.Append("        WindowSystem.MacOS => ").Append(Int(tol, "macos_points")).AppendLine(",");
+        b.Append("        _ => ").Append(Int(tol, "linux_px")).AppendLine(",\n    };\n");
         b.AppendLine("    /// <summary>Platform requirements a route can name.</summary>");
         b.AppendLine("    public static string Requirement(string token) => token switch\n    {");
         foreach (var (k, v) in _window.Map("requirements")!.Entries()) b.Append("        ").Append(Q(k)).Append(" => ").Append(Q(Scalar(v))).AppendLine(",");

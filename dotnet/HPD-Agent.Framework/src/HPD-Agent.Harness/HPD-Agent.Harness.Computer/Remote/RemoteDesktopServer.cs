@@ -15,6 +15,7 @@ public sealed class RemoteDesktopServer
     private readonly IAccessibilityBackend? _a11y;
     private readonly IInputBackend? _input;
     private readonly ICaptureBackend? _capture;
+    private readonly IWindowSystem? _windows;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly object _gate = new();
     private readonly Dictionary<long, LiveElement> _handles = [];
@@ -23,8 +24,9 @@ public sealed class RemoteDesktopServer
     private long _nextHandle;
     private uint _nextSubscription;
 
-    public RemoteDesktopServer(IAccessibilityBackend? accessibility, IInputBackend? input, ICaptureBackend? capture)
+    public RemoteDesktopServer(IAccessibilityBackend? accessibility, IInputBackend? input, ICaptureBackend? capture, IWindowSystem? windows = null)
     {
+        _windows = windows;
         _a11y = accessibility;
         _input = input;
         _capture = capture;
@@ -87,7 +89,26 @@ public sealed class RemoteDesktopServer
                 o.List(_input?.AvailableRoutes.Select(x => x.Id).ToArray() ?? [], (w, x) => w.Str(x));
                 o.List(_capture?.AvailableRoutes.Select(x => x.Id).ToArray() ?? [], (w, x) => w.Str(x));
                 o.Bool(_a11y is IAccessibilityEvents);
+                o.Bool(_windows is not null).Int((int)(_windows?.System ?? 0)).List(_windows?.Requirements.ToArray() ?? [], (w, x) => w.Str(x));
                 break;
+            case Op.WindowRun:
+            {
+                if (_windows is null) throw new NotSupportedException("no window system");
+                var routeId = r.Str();
+                var window = r.Window();
+                var request = new WindowRequest((WindowSubject)r.Int(), r.Bool() ? r.Rect() : null);
+                var attempt = await _windows.RunAsync(routeId, window, request, r.Deadline(), ct).ConfigureAwait(false);
+                o.Int((int)attempt.Kind).NStr(attempt.Detail).Bool(attempt.Refusal.HasValue);
+                if (attempt.Refusal is { } code) o.Int((int)code);
+                break;
+            }
+            case Op.WindowRead:
+            {
+                if (_windows is null) throw new NotSupportedException("no window system");
+                var window = r.Window();
+                o.WindowState(await _windows.ReadAsync(window, r.Deadline(), ct).ConfigureAwait(false));
+                break;
+            }
             case Op.ListWindows:
             {
                 var inv = await A11y.ListWindowsAsync(r.Deadline(), ct).ConfigureAwait(false);

@@ -45,6 +45,7 @@ public sealed class RemoteDesktop : IAsyncDisposable
     public IAccessibilityBackend? Accessibility { get; private set; }
     public IInputBackend? Input { get; private set; }
     public ICaptureBackend? Capture { get; private set; }
+    public IWindowSystem? Windows { get; private set; }
 
     /// <summary>Why the connection ended, when it has.</summary>
     public string? Closed { get; private set; }
@@ -87,11 +88,15 @@ public sealed class RemoteDesktop : IAsyncDisposable
         var inputRoutes = r.List(x => x.Str());
         var captureRoutes = r.List(x => x.Str());
         var events = r.Bool();
+        bool hasWindows = r.Bool();
+        var system = (WindowSystem)r.Int();
+        var requirements = r.List(x => x.Str()).ToHashSet(StringComparer.Ordinal);
         if (hasA11y) d.Accessibility = events
             ? new RemoteAccessibilityEventsBackend(d, (AccessibilityPlatform)platform, new BackendCapabilities(actions, notes))
             : new RemoteAccessibilityBackend(d, (AccessibilityPlatform)platform, new BackendCapabilities(actions, notes));
         if (hasInput) d.Input = new RemoteInputBackend(d, Routes(inputRoutes));
         if (hasCapture) d.Capture = new RemoteCaptureBackend(d, Routes(captureRoutes));
+        if (hasWindows) d.Windows = new RemoteWindowSystem(d, system, requirements);
         return d;
     }
 
@@ -340,6 +345,37 @@ internal sealed class RemoteCaptureBackend(RemoteDesktop d, IReadOnlyList<InputR
             Ledger.Adopt(c.CaptureId, c.Width, c.Height, c.NativeBounds, window, windowRect);
             return c;
         });
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+internal sealed class RemoteWindowSystem(RemoteDesktop d, WindowSystem system, IReadOnlySet<string> requirements) : IWindowSystem
+{
+    public WindowSystem System { get; } = system;
+    public IReadOnlySet<string> Requirements { get; } = requirements;
+
+    public async ValueTask<WindowAttempt> RunAsync(string route, WindowId window, WindowRequest request, Deadline deadline, CancellationToken ct = default)
+    {
+        var o = new WireOut().Str(route).Window(window).Int((int)request.Operation).Bool(request.Placement.HasValue);
+        if (request.Placement is { } p) o.Rect(p);
+        var r = await d.CallAsync(Op.WindowRun, o.Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        if (r is null) return WindowAttempt.Uncertain("the computer helper did not answer");
+        var kind = (WindowAttemptKind)r.Int();
+        var detail = r.NStr();
+        RefusalCode? code = r.Bool() ? (RefusalCode)r.Int() : null;
+        return new WindowAttempt(kind, detail, code);
+    }
+
+    public async ValueTask<WindowState> ReadAsync(WindowId window, Deadline deadline, CancellationToken ct = default)
+    {
+        var r = await d.CallAsync(Op.WindowRead, new WireOut().Window(window).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        if (r is null)
+        {
+            var u = "the computer helper did not answer";
+            return new WindowState(Evidence<bool>.Unknown(u), Evidence<bool>.Unknown(u), Evidence<bool>.Unknown(u), Evidence<Rect>.Unknown(u), Evidence<bool>.Unknown(u));
+        }
+        return r.WindowState();
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

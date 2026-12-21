@@ -1,0 +1,118 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Dwm;
+using Windows.Win32.UI.WindowsAndMessaging;
+
+namespace HPD.Agent.ToolHarness.Computer.Windows;
+
+/// <summary>
+/// The Win32 window system (window-vocabulary.yaml, <c>windows</c>): the routes after the UI Automation ones. A window is
+/// the UIA window id (its HWND and process generation). Nothing here waits on the window's thread: messages are posted
+/// and show/position calls are asynchronous, so a hung app cannot block the helper; a hung window is refused first.
+/// </summary>
+[SupportedOSPlatform("windows10.0")]
+public sealed class Win32WindowSystem : IWindowSystem
+{
+    public WindowSystem System => WindowSystem.Windows;
+
+    public IReadOnlySet<string> Requirements { get; } = new HashSet<string>(StringComparer.Ordinal);
+
+    public ValueTask<WindowAttempt> RunAsync(string route, WindowId window, WindowRequest request, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!Handle(window, out var hwnd)) return new(WindowAttempt.NotApplicable("not a live UIA window"));
+        var h = new HWND(hwnd);
+        if (PInvoke.IsHungAppWindow(h)) return new(WindowAttempt.Refuse(RefusalCode.InputBusy, "The window is not responding; nothing was sent."));
+        switch (route)
+        {
+            case "win32_foreground":
+                if (PInvoke.IsIconic(h)) PInvoke.ShowWindowAsync(h, SHOW_WINDOW_CMD.SW_RESTORE);
+                return new(PInvoke.SetForegroundWindow(h) ? WindowAttempt.Sent("SetForegroundWindow") : WindowAttempt.Sent("SetForegroundWindow declined"));
+            case "win32_attach_input":
+                AttachAndActivate(h);
+                return new(WindowAttempt.Sent("AttachThreadInput + SetForegroundWindow"));
+            case "win32_wm_close":
+                // Posted, never sent: a modal loop in the app cannot block the caller (spec operations.close.windows).
+                return new(PInvoke.PostMessage(h, PInvoke.WM_CLOSE, default, default)
+                    ? WindowAttempt.Sent("WM_CLOSE posted")
+                    : WindowAttempt.Refuse(RefusalCode.ActionUnsupported, "The message could not be posted."));
+            case "win32_show_minimize":
+                PInvoke.ShowWindowAsync(h, SHOW_WINDOW_CMD.SW_MINIMIZE);
+                return new(WindowAttempt.Sent("SW_MINIMIZE"));
+            case "win32_show_maximize":
+                PInvoke.ShowWindowAsync(h, SHOW_WINDOW_CMD.SW_MAXIMIZE);
+                return new(WindowAttempt.Sent("SW_MAXIMIZE"));
+            case "win32_show_restore":
+                PInvoke.ShowWindowAsync(h, SHOW_WINDOW_CMD.SW_RESTORE);
+                return new(WindowAttempt.Sent("SW_RESTORE"));
+            case "win32_set_window_pos" when request.Placement is { } frame:
+            {
+                // The request names the visible frame; the window rect also holds DWM's invisible resize borders.
+                var (left, top, right, bottom) = Borders(h);
+                var flags = SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS;
+                var ok = PInvoke.SetWindowPos(h, default, (int)Math.Round(frame.X) - left, (int)Math.Round(frame.Y) - top,
+                    (int)Math.Round(frame.Width) + left + right, (int)Math.Round(frame.Height) + top + bottom, flags);
+                return new(ok ? WindowAttempt.Sent("SetWindowPos") : WindowAttempt.Refuse(RefusalCode.ActionUnsupported, "SetWindowPos failed."));
+            }
+            default:
+                return new(WindowAttempt.NotApplicable());
+        }
+    }
+
+    public ValueTask<WindowState> ReadAsync(WindowId window, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (!Handle(window, out var hwnd)) return new(WindowState.Gone("the window or its process is gone"));
+        var h = new HWND(hwnd);
+        var foreground = PInvoke.GetAncestor(PInvoke.GetForegroundWindow(), GET_ANCESTOR_FLAGS.GA_ROOT) == PInvoke.GetAncestor(h, GET_ANCESTOR_FLAGS.GA_ROOT);
+        return new(new WindowState(Evidence.True, Evidence<bool>.Known(PInvoke.IsIconic(h)), Evidence<bool>.Known(PInvoke.IsZoomed(h)), Frame(h), Evidence<bool>.Known(foreground)));
+    }
+
+    /// <summary>The HWND of a UIA window id whose window and process generation are still the same.</summary>
+    private static bool Handle(WindowId window, out nint hwnd)
+    {
+        if (!UiaBackend.TryDecodeWindow(window, out var pid, out var start, out hwnd)) return false;
+        return PInvoke.IsWindow(new HWND(hwnd)) && UiaBackend.ProcessStart(pid) == start;
+    }
+
+    private static unsafe void AttachAndActivate(HWND target)
+    {
+        // The documented way around the foreground lock for a process that already has input (spec win32_attach_input).
+        var mine = PInvoke.GetCurrentThreadId();
+        var theirs = PInvoke.GetWindowThreadProcessId(PInvoke.GetForegroundWindow(), null);
+        var attached = theirs != 0 && theirs != mine && PInvoke.AttachThreadInput(mine, theirs, true);
+        try
+        {
+            if (PInvoke.IsIconic(target)) PInvoke.ShowWindowAsync(target, SHOW_WINDOW_CMD.SW_RESTORE);
+            PInvoke.BringWindowToTop(target);
+            PInvoke.SetForegroundWindow(target);
+        }
+        finally
+        {
+            if (attached) PInvoke.AttachThreadInput(mine, theirs, false);
+        }
+    }
+
+    /// <summary>The visible frame: DWM's extended frame bounds, or the window rect where DWM does not answer.</summary>
+    private static unsafe Evidence<Rect> Frame(HWND h)
+    {
+        RECT r;
+        if (PInvoke.DwmGetWindowAttribute(h, DWMWINDOWATTRIBUTE.DWMWA_EXTENDED_FRAME_BOUNDS, &r, (uint)sizeof(RECT)).Succeeded
+            || PInvoke.GetWindowRect(h, out r))
+            return Evidence<Rect>.Known(new Rect(r.left, r.top, r.right - r.left, r.bottom - r.top));
+        return Evidence<Rect>.Unknown("the window rect is unreadable");
+    }
+
+    /// <summary>The invisible borders between the window rect and the visible frame.</summary>
+    private static unsafe (int Left, int Top, int Right, int Bottom) Borders(HWND h)
+    {
+        RECT dwm;
+        if (!PInvoke.GetWindowRect(h, out var rect) || !PInvoke.DwmGetWindowAttribute(h, DWMWINDOWATTRIBUTE.DWMWA_EXTENDED_FRAME_BOUNDS, &dwm, (uint)sizeof(RECT)).Succeeded)
+            return (0, 0, 0, 0);
+        return (dwm.left - rect.left, dwm.top - rect.top, rect.right - dwm.right, rect.bottom - dwm.bottom);
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}

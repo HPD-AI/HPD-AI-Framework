@@ -49,7 +49,8 @@ internal static class Main
             await using var backend = AxBackend.Connect();
             await using var capture = new AxCaptureBackend();
             await using var input = new AxInputBackend(capture.Ledger);
-            return await new SmokeRunner(SmokeOs.MacOS, backend, app.Id, input, capture).RunAsync(record);
+            await using var windows = new AppKitWindowSystem();
+            return await new SmokeRunner(SmokeOs.MacOS, backend, app.Id, input, capture, windows: windows).RunAsync(record);
         }
         finally
         {
@@ -69,6 +70,6 @@ internal static class Main
                 .FirstOrDefault(w => w.Title.IsKnown && w.Title.Value == FixtureSpec.WindowTitle);
         if (window is null) { Console.WriteLine("LIVE SMOKE FAILED: the fixture's window never appeared through the helper"); return 1; }
         Console.WriteLine($"  (remote helper: input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}], fixture pid {window.ProcessId})");
-        return await new SmokeRunner(SmokeOs.MacOS, desktop.Accessibility, window.ProcessId, desktop.Input, desktop.Capture).RunAsync(record);
+        return await new SmokeRunner(SmokeOs.MacOS, desktop.Accessibility, window.ProcessId, desktop.Input, desktop.Capture, windows: desktop.Windows).RunAsync(record);
     }
 }

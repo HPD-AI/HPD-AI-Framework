@@ -75,6 +75,8 @@ jobs:
         run: |
           dotnet publish test/HPD-Agent.Harness.Computer.Linux.LiveSmoke -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/smoke-aot"
           test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3
+          # The window layer's EWMH routes need a window manager: the same smoke under openbox.
+          test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --openbox
       - name: Wayland smoke (headless sway, Native AOT)
         run: |
           test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-wayland.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3

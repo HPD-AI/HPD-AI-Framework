@@ -23,6 +23,7 @@ string? sandbox = null;
 string? container = null;
 string? hostDesktop = null;
 var windowManager = true;
+var openbox = false;
 for (var i = 0; i < args.Length; i++)
     switch (args[i])
     {
@@ -35,6 +36,7 @@ for (var i = 0; i < args.Length; i++)
         case "--container": container = args[++i]; break;
         case "--host-desktop": hostDesktop = args[++i]; break;
         case "--no-window-manager": windowManager = false; break;
+        case "--openbox": openbox = true; break;
         default: Console.Error.WriteLine($"unknown argument {args[i]}"); return 2;
     }
 if (container is not null)
@@ -49,7 +51,7 @@ if (container is not null)
     Console.WriteLine($"  (container unit: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}], fixture pid {unit.FixtureProcessId})");
     if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
     if (await ObserveCheck.RunAsync(desktop.Accessibility) is { } observeFailure) { Console.WriteLine($"LIVE SMOKE FAILED: {observeFailure}"); return 1; }
-    return await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, unit.FixtureProcessId, desktop.Input, desktop.Capture).RunAsync(record);
+    return await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, unit.FixtureProcessId, desktop.Input, desktop.Capture, windows: desktop.Windows).RunAsync(record);
 }
 if (fixture is null) { Console.Error.WriteLine("--fixture is required"); return 2; }
 if (hostDesktop is not null)
@@ -68,9 +70,12 @@ if (hostDesktop is not null)
     Console.WriteLine($"  (host desktop unit: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}], fixture pid {unit.FixtureProcessId})");
     if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
     if (await ObserveCheck.RunAsync(desktop.Accessibility) is { } observeFailure) { Console.WriteLine($"LIVE SMOKE FAILED: {observeFailure}"); return 1; }
-    return await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, unit.FixtureProcessId, desktop.Input, desktop.Capture).RunAsync(record);
+    return await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, unit.FixtureProcessId, desktop.Input, desktop.Capture, windows: desktop.Windows).RunAsync(record);
 }
 
+// An EWMH window manager on the smoke's own display, for the window layer's managed routes.
+using var wm = openbox ? Process.Start(new ProcessStartInfo("openbox", ["--sm-disable"]) { UseShellExecute = false }) : null;
+if (wm is not null) await Task.Delay(1500);
 using var app = Process.Start(new ProcessStartInfo(python, [fixture]) { UseShellExecute = false })!;
 try
 {
@@ -86,7 +91,7 @@ try
         if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
         return wayland
             ? await new WaylandSmoke(desktop.Accessibility, app.Id, desktop.Input, desktop.Capture).RunAsync()
-            : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app.Id, desktop.Input, desktop.Capture).RunAsync(record);
+            : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app.Id, desktop.Input, desktop.Capture, windows: desktop.Windows).RunAsync(record);
     }
     if (remote is not null)
     {
@@ -97,7 +102,7 @@ try
         if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
         return wayland
             ? await new WaylandSmoke(desktop.Accessibility, app.Id, desktop.Input, desktop.Capture).RunAsync()
-            : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app.Id, desktop.Input, desktop.Capture).RunAsync(record);
+            : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app.Id, desktop.Input, desktop.Capture, windows: desktop.Windows).RunAsync(record);
     }
     if (wayland)
     {
@@ -109,11 +114,13 @@ try
     await using var capture = X11CaptureBackend.TryOpen();
     await using var input = X11InputBackend.TryOpen(capture?.Ledger);
     await using var backend = await AtspiBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)), frames: capture);
-    return await new SmokeRunner(SmokeOs.Linux, backend, app.Id, input, capture).RunAsync(record);
+    await using var windows = X11WindowSystem.TryOpen(backend);
+    return await new SmokeRunner(SmokeOs.Linux, backend, app.Id, input, capture, windows: windows).RunAsync(record);
 }
 finally
 {
     try { app.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+    try { wm?.Kill(); } catch (InvalidOperationException) { }
 }
 
 /// <summary>The computer harness's resource as an agent built with the harness holds it, over a sandbox session the smoke made itself.</summary>

@@ -1,0 +1,163 @@
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer.Tests;
+
+/// <summary>The window layer's shared executor over the generated ladder, against a fake window system.</summary>
+public class WindowOperationsTests
+{
+    private static readonly WindowId W = new("w1");
+
+    /// <summary>A window and the routes that work on it; every route run is recorded.</summary>
+    internal sealed class FakeWindows(WindowSystem system, params string[] requirements) : IWindowSystem
+    {
+        public WindowSystem System { get; } = system;
+        public IReadOnlySet<string> Requirements { get; } = requirements.ToHashSet(StringComparer.Ordinal);
+        public List<string> Ran { get; } = [];
+        public HashSet<string> Working { get; } = new(StringComparer.Ordinal);
+        public string? UncertainRoute { get; set; }
+        public bool Minimized, Maximized, Foreground, Exists = true;
+        public Rect Frame = new(0, 0, 100, 100);
+
+        public ValueTask<WindowAttempt> RunAsync(string route, WindowId window, WindowRequest request, Deadline deadline, CancellationToken ct = default)
+        {
+            Ran.Add(route);
+            if (route == UncertainRoute) return new(WindowAttempt.Uncertain("timeout"));
+            if (!Working.Contains(route)) return new(WindowAttempt.Sent("ignored"));
+            switch (request.Operation)
+            {
+                case WindowSubject.Activate: Foreground = true; break;
+                case WindowSubject.Minimize: Minimized = true; break;
+                case WindowSubject.Maximize: Maximized = true; break;
+                case WindowSubject.Restore: Minimized = Maximized = false; break;
+                case WindowSubject.Close: Exists = false; break;
+                case WindowSubject.MoveResize: Frame = request.Placement!.Value with { X = request.Placement.Value.X + 1 }; break;
+            }
+            return new(WindowAttempt.Sent());
+        }
+
+        public ValueTask<WindowState> ReadAsync(WindowId window, Deadline deadline, CancellationToken ct = default) =>
+            new(Exists
+                ? new WindowState(Evidence.True, Evidence<bool>.Known(Minimized), Evidence<bool>.Known(Maximized), Evidence<Rect>.Known(Frame), Evidence<bool>.Known(Foreground))
+                : WindowState.Gone("closed"));
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private static Deadline D => Deadline.After(TimeSpan.FromSeconds(10));
+
+    private static ValueTask<Outcome> Run(FakeWindows w, WindowRequest request, Effect allowed = Effect.FocusSteal) =>
+        WindowOperations.RunAsync(w.System, w, null, W, request, allowed, D);
+
+    [Fact]
+    public async Task A_window_system_route_is_read_back_and_verified()
+    {
+        var w = new FakeWindows(WindowSystem.Windows);
+        w.Working.Add("win32_show_minimize");
+        var o = await Run(w, new WindowRequest(WindowSubject.Minimize));
+        (o.Delivery, o.Effect).Should().Be((Delivery.DeliveredVerified, ActionEffect.Confirmed));
+        o.Route.Should().Be("window.minimize:win32_show_minimize");
+        w.Ran.Should().Equal(["win32_show_minimize"], "the accessibility rung needs an accessibility backend");
+    }
+
+    [Fact]
+    public async Task A_declined_activation_falls_to_the_next_rung()
+    {
+        var w = new FakeWindows(WindowSystem.Windows);
+        w.Working.Add("win32_attach_input");
+        var o = await Run(w, new WindowRequest(WindowSubject.Activate));
+        o.Effect.Should().Be(ActionEffect.Confirmed);
+        w.Ran.Should().Equal(["win32_foreground", "win32_attach_input"]);
+    }
+
+    [Fact]
+    public async Task An_activation_no_rung_proves_is_foreground_denied()
+    {
+        var w = new FakeWindows(WindowSystem.Windows);
+        var o = await Run(w, new WindowRequest(WindowSubject.Activate));
+        (o.Delivery, o.Effect, o.Refusal).Should().Be((Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, RefusalCode.ForegroundDenied));
+    }
+
+    [Fact]
+    public async Task What_is_already_so_sends_nothing()
+    {
+        var w = new FakeWindows(WindowSystem.Windows) { Minimized = true };
+        var o = await Run(w, new WindowRequest(WindowSubject.Minimize));
+        (o.Delivery, o.Effect).Should().Be((Delivery.NotDelivered, ActionEffect.Confirmed));
+        w.Ran.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Without_a_window_manager_x11_has_no_minimized_state()
+    {
+        var w = new FakeWindows(WindowSystem.LinuxX11);
+        var o = await Run(w, new WindowRequest(WindowSubject.Minimize));
+        o.Refusal.Should().Be(RefusalCode.NoWindowManager);
+        w.Ran.Should().BeEmpty("icccm_iconify needs an EWMH window manager");
+
+        var managed = new FakeWindows(WindowSystem.LinuxX11, "ewmh_window_manager");
+        managed.Working.Add("icccm_iconify");
+        (await Run(managed, new WindowRequest(WindowSubject.Minimize))).Effect.Should().Be(ActionEffect.Confirmed);
+    }
+
+    [Fact]
+    public async Task Wayland_cannot_place_another_clients_window_and_gnome_cannot_activate()
+    {
+        var w = new FakeWindows(WindowSystem.LinuxWayland);
+        (await Run(w, new WindowRequest(WindowSubject.MoveResize, new Rect(1, 2, 3, 4)))).Refusal.Should().Be(RefusalCode.ActionUnsupported);
+        (await Run(w, new WindowRequest(WindowSubject.Activate))).Refusal.Should().Be(RefusalCode.CompositorUnsupported);
+    }
+
+    [Fact]
+    public async Task Effects_the_policy_does_not_allow_are_refused_before_anything_is_sent()
+    {
+        var w = new FakeWindows(WindowSystem.Windows);
+        (await Run(w, new WindowRequest(WindowSubject.Activate), Effect.None)).Refusal.Should().Be(RefusalCode.PolicyDenied);
+        w.Ran.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_route_that_did_not_finish_is_uncertain_and_not_retried()
+    {
+        var w = new FakeWindows(WindowSystem.Windows) { UncertainRoute = "win32_wm_close" };
+        var o = await Run(w, new WindowRequest(WindowSubject.Close));
+        (o.Delivery, o.Refusal, o.Retry).Should().Be((Delivery.DeliveryUncertain, RefusalCode.DeliveryUncertain, RetrySafety.Unsafe));
+        w.Ran.Should().Equal(["win32_wm_close"]);
+    }
+
+    [Fact]
+    public async Task Placement_is_verified_within_the_spec_tolerance()
+    {
+        var w = new FakeWindows(WindowSystem.Windows);
+        w.Working.Add("win32_set_window_pos");
+        var o = await Run(w, new WindowRequest(WindowSubject.MoveResize, new Rect(100, 50, 640, 480)));
+        o.Effect.Should().Be(ActionEffect.Confirmed, "1 px off is inside the 8 px Windows tolerance");
+    }
+
+    [Fact]
+    public async Task A_close_the_app_holds_back_is_unverified_with_a_hint_and_not_closed_twice()
+    {
+        var w = new FakeWindows(WindowSystem.Windows);
+        var o = await Run(w, new WindowRequest(WindowSubject.Close));
+        (o.Delivery, o.Effect).Should().Be((Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop));
+        o.Hint.Should().Contain("save");
+        w.Ran.Should().Equal(["win32_wm_close"]);
+    }
+
+    [Fact]
+    public async Task The_window_system_crosses_the_wire()
+    {
+        var w = new FakeWindows(WindowSystem.LinuxX11, "ewmh_window_manager");
+        w.Working.Add("icccm_iconify");
+        var toServer = new System.IO.Pipelines.Pipe();
+        var toClient = new System.IO.Pipelines.Pipe();
+        var server = Task.Run(() => new Remote.RemoteDesktopServer(null, null, null, w).RunAsync(toServer.Reader.AsStream(), toClient.Writer.AsStream()));
+        await using var desktop = await Remote.RemoteDesktop.ConnectAsync(toClient.Reader.AsStream(), toServer.Writer.AsStream(), D);
+        desktop.Windows!.System.Should().Be(WindowSystem.LinuxX11);
+        desktop.Windows.Requirements.Should().Contain("ewmh_window_manager");
+        var o = await WindowOperations.RunAsync(WindowSystem.LinuxX11, desktop.Windows, null, W, new WindowRequest(WindowSubject.Minimize), Effect.None, D);
+        o.Effect.Should().Be(ActionEffect.Confirmed);
+        (await desktop.Windows.ReadAsync(W, D)).Frame.Value.Should().Be(new Rect(0, 0, 100, 100));
+        await toServer.Writer.CompleteAsync();
+        await server;
+    }
+}
