@@ -156,6 +156,23 @@ internal sealed class ObserveState
         lock (_gate) return _given.Any(g => g.Contains(reference));
     }
 
+    private readonly OrderedDictionary<string, CaptureOf> _captures = new(StringComparer.Ordinal);
+
+    /// <summary>What a capture of this session showed (its zoom shows the same); as many as the capture ledger keeps.</summary>
+    public CaptureOf? CaptureOf(string captureId)
+    {
+        lock (_gate) return _captures.GetValueOrDefault(captureId);
+    }
+
+    public void Captured(string captureId, CaptureOf of, int capacity)
+    {
+        lock (_gate)
+        {
+            _captures[captureId] = of;
+            while (_captures.Count > capacity) _captures.RemoveAt(0);
+        }
+    }
+
     public TreeBaseline? Baseline(string view)
     {
         lock (_gate) return _baselines.GetValueOrDefault(view);

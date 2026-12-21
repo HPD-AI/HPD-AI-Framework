@@ -221,4 +221,6 @@ public sealed record TextView(string Text, int Start, int Total, int? Next);
 [JsonSerializable(typeof(DesktopApp))]
 [JsonSerializable(typeof(ActRequest))]
 [JsonSerializable(typeof(ActResult))]
+[JsonSerializable(typeof(CaptureRequest))]
+[JsonSerializable(typeof(CaptureResult))]
 internal sealed partial class ComputerToolHarnessJsonContext : JsonSerializerContext;

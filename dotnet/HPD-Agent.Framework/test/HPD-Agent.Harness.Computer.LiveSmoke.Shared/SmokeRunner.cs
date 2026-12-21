@@ -327,8 +327,44 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         }
         else Check(false, "changed name resolves as stale", "button not observed");
         await ActAsync(window);
+        if (capture is not null) await CaptureFunctionAsync(window);
         await WindowLayerAsync(window);
         return Finish();
+    }
+
+    /// <summary>
+    /// The Capture function over the live desktop: a window, an element cut to its live bounds, and a zoom into the
+    /// window's capture, each with its own id; the element and the zoom cover the native rectangles they name.
+    /// </summary>
+    private async Task CaptureFunctionAsync(WindowInfo window)
+    {
+        var desk = new ComputerDesk(backend, input, windows, TimeSpan.FromSeconds(15), capture: capture);
+        await desk.ObserveAsync(new ObserveWindows());
+        var w = desk.WindowRef(window.Id);
+        var whole = await desk.CaptureAsync(new CaptureRequest(Window: w, SettleMs: 300));
+        Check(whole.Ok && whole.Capture!.Of.Window == w && whole.Image.Length > 0, "capture: the window, with an id and its window ref",
+            whole.Ok ? $"{whole.Capture!.Id} {whole.Capture.Width}x{whole.Capture.Height} {whole.Capture.Route}" : $"{whole.Error!.Code}: {whole.Error.Message}");
+        if (!whole.Ok) return;
+        var button = (await desk.ObserveAsync(new ObserveFind(w, Role: "button", Name: "Fixture button"))).Matches?.FirstOrDefault();
+        if (button?.Bounds is { } b)
+        {
+            var element = await desk.CaptureAsync(new CaptureRequest(Element: button.Ref, SettleMs: 0));
+            var nb = element.Capture?.Native.Bounds;
+            Check(element.Ok && element.Capture!.Of.Element == button.Ref && nb is not null
+                    && Math.Abs(nb.X - b.X) <= 2 && Math.Abs(nb.Y - b.Y) <= 2 && Math.Abs(nb.Width - b.Width) <= 3 && Math.Abs(nb.Height - b.Height) <= 3,
+                "capture: an element is its window cut to the element's bounds",
+                element.Ok ? $"{nb} vs {b}" : $"{element.Error!.Code}: {element.Error.Message}");
+        }
+        else Check(false, "capture: the fixture button has bounds", button is null ? "not found" : "no bounds");
+        var c = whole.Capture!;
+        var (x0, y0) = (c.Width / 4.0, c.Height / 4.0);
+        var zoom = await desk.CaptureAsync(new CaptureRequest(Zoom: new CaptureZoom(c.Id, x0, y0, x0 + c.Width / 4.0, y0 + c.Height / 4.0), SettleMs: 0));
+        var zb = zoom.Capture?.Native.Bounds;
+        var want = (X: c.Native.Bounds.X + x0 * c.Native.ScaleX, Y: c.Native.Bounds.Y + y0 * c.Native.ScaleY);
+        Check(zoom.Ok && zoom.Capture!.Parent == c.Id && zoom.Capture.Id != c.Id && zb is not null
+                && Math.Abs(zb.X - want.X) <= 2 && Math.Abs(zb.Y - want.Y) <= 2 && zoom.Capture.Native.ScaleX <= c.Native.ScaleX,
+            "capture: a zoom is its own capture over the parent's box, at no less detail",
+            zoom.Ok ? $"{zb} from ({want.X:0.#},{want.Y:0.#}); scale {zoom.Capture!.Native.ScaleX:0.###} vs {c.Native.ScaleX:0.###}" : $"{zoom.Error!.Code}: {zoom.Error.Message}");
     }
 
     /// <summary>

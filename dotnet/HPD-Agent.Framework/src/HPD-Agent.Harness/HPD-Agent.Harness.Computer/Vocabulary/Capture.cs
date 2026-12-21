@@ -236,15 +236,45 @@ public static class CaptureCore
     /// </summary>
     /// <param name="windowRect">The window's rectangle as the input backend reads it (to tell a moved window), when it differs from the pixels' bounds.</param>
     /// <param name="route">The spec route that produced the pixels.</param>
-    public static CaptureShot Finish(CaptureLedger ledger, (RawFrame Frame, bool Quiescent) settled, Rect nativeBounds, WindowId? window, Rect? windowRect = null, string? route = null)
+    /// <param name="crop">The part to keep, in native coordinates (<see cref="CaptureTarget.Crop"/>), or null for the whole frame.</param>
+    public static CaptureShot Finish(CaptureLedger ledger, (RawFrame Frame, bool Quiescent) settled, Rect nativeBounds, WindowId? window, Rect? windowRect = null, string? route = null, Rect? crop = null)
     {
         ArgumentNullException.ThrowIfNull(ledger);
         var (frame, quiet) = settled;
+        if (crop is { } c)
+        {
+            // The window's own rectangle stays what a moved window is told by, not the crop's.
+            if (window is not null) windowRect ??= nativeBounds;
+            var cut = Crop(frame, nativeBounds, c);
+            if (cut is null) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, $"the region {c} is outside the captured {nativeBounds}");
+            (frame, nativeBounds) = cut.Value;
+        }
         if (IsBlack(frame)) return CaptureShot.Refused(RefusalCode.CaptureBlank, "a uniformly black frame (a permission denial or an undrawn window), not an image");
         var (image, media, bytes) = Encode(FitModel(frame));
         var id = ledger.Register(image.Width, image.Height, nativeBounds, window, windowRect);
         return CaptureShot.Taken(new CapturedImage(id, media, bytes, image.Width, image.Height, nativeBounds,
             nativeBounds.Width / image.Width, nativeBounds.Height / image.Height, quiet, route));
+    }
+
+    /// <summary>
+    /// The part of a frame covering <paramref name="crop"/> (native coordinates; the frame covers <paramref name="bounds"/>),
+    /// snapped outward to whole pixels and clipped to the frame, with the native rectangle those pixels cover. Null when
+    /// nothing of the crop is inside the frame.
+    /// </summary>
+    public static (RawFrame Frame, Rect Native)? Crop(RawFrame frame, Rect bounds, Rect crop)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        double sx = frame.Width / bounds.Width, sy = frame.Height / bounds.Height;
+        var x0 = Math.Clamp((int)Math.Floor((crop.X - bounds.X) * sx), 0, frame.Width);
+        var y0 = Math.Clamp((int)Math.Floor((crop.Y - bounds.Y) * sy), 0, frame.Height);
+        var x1 = Math.Clamp((int)Math.Ceiling((crop.X + crop.Width - bounds.X) * sx), 0, frame.Width);
+        var y1 = Math.Clamp((int)Math.Ceiling((crop.Y + crop.Height - bounds.Y) * sy), 0, frame.Height);
+        if (x1 <= x0 || y1 <= y0) return null;
+        int w = x1 - x0, h = y1 - y0;
+        var bgra = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+            Buffer.BlockCopy(frame.Bgra, ((y0 + y) * frame.Width + x0) * 4, bgra, y * w * 4, w * 4);
+        return (new RawFrame(w, h, bgra), new Rect(bounds.X + x0 / sx, bounds.Y + y0 / sy, w / sx, h / sy));
     }
 
     /// <summary>

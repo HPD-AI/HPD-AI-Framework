@@ -297,7 +297,9 @@ public enum CaptureTargetKind
     Region,
 }
 
-public sealed record CaptureTarget(CaptureTargetKind Kind, WindowId? Window = null, Rect? Region = null, string? DisplayId = null);
+/// <param name="Crop">A part of the target to keep, in native input coordinates (an element's bounds, a zoom): the frame is
+/// cut to it before scaling, so its pixels are the target's own resolution. The capture's native bounds are the crop.</param>
+public sealed record CaptureTarget(CaptureTargetKind Kind, WindowId? Window = null, Rect? Region = null, string? DisplayId = null, Rect? Crop = null);
 
 /// <summary>
 /// A capture and the transform from its pixels to native input coordinates. Its

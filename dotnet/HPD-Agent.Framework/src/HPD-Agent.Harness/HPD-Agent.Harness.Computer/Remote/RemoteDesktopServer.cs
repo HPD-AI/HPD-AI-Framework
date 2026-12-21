@@ -242,7 +242,7 @@ public sealed class RemoteDesktopServer
             case Op.Capture:
             {
                 if (_capture is null) throw new NotSupportedException("no capture backend");
-                var target = new CaptureTarget((CaptureTargetKind)r.Int(), r.NWindow(), r.Bool() ? r.Rect() : null, r.NStr());
+                var target = new CaptureTarget((CaptureTargetKind)r.Int(), r.NWindow(), r.Bool() ? r.Rect() : null, r.NStr(), r.Bool() ? r.Rect() : null);
                 var settle = r.Ms();
                 var shot = await _capture.CaptureAsync(target, settle, r.Deadline(), ct).ConfigureAwait(false);
                 // A shot: Bool(taken), then the image and its ledger entry, or the refusal code and its detail.

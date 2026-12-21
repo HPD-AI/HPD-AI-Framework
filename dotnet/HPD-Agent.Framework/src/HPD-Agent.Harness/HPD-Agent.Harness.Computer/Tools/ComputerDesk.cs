@@ -17,12 +17,16 @@ public sealed class ComputerDesk
     private readonly ActState _act;
     private readonly IReadOnlyList<DesktopApp> _apps;
     private readonly Effect _allowed;
+    private readonly ICaptureBackend? _capture;
 
     /// <param name="observeTimeout">The budget of one Observe read (default 10 s).</param>
     /// <param name="apps">The apps Act's open may start; none here, since no sandbox starts them.</param>
     /// <param name="allowed">The effects input may have: default the spec's default policy (headed).</param>
-    public ComputerDesk(IAccessibilityBackend accessibility, IInputBackend? input = null, IWindowSystem? windows = null, TimeSpan? observeTimeout = null, Effect? allowed = null)
+    /// <param name="capture">The desktop's capture backend, for Capture and Act's pointer steps (share its ledger with <paramref name="input"/>).</param>
+    public ComputerDesk(IAccessibilityBackend accessibility, IInputBackend? input = null, IWindowSystem? windows = null, TimeSpan? observeTimeout = null, Effect? allowed = null,
+        ICaptureBackend? capture = null)
     {
+        _capture = capture;
         _allowed = allowed ?? InputRouteCatalog.Allowed(InputRouteCatalog.DefaultPolicy);
         _a11y = accessibility ?? throw new ArgumentNullException(nameof(accessibility));
         _input = input;
@@ -42,6 +46,10 @@ public sealed class ComputerDesk
     public Task<ActResult> ActAsync(ActRequest request, string? callId = null, CancellationToken cancellationToken = default) =>
         ActRunner.RunAsync(new ActHost(_a11y, _input, _windows, _observed, _act, new ActSettings(_allowed, _apps, null, _options)),
             request, callId, cancellationToken);
+
+    /// <summary>Takes one capture, as the tool does; the image is in <see cref="CaptureResult.Image"/>.</summary>
+    public Task<CaptureResult> CaptureAsync(CaptureRequest request, CancellationToken cancellationToken = default) =>
+        ComputerCapturer.RunAsync(_a11y, _capture, _observed, request, _options.Timeout, cancellationToken);
 
     /// <summary>The ref a window has in this desk's results (issued if new).</summary>
     public string WindowRef(WindowId window) => _observed.Refs.Window(window);

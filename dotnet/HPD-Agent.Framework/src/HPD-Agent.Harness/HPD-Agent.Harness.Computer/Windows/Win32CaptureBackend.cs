@@ -107,7 +107,7 @@ public sealed class Win32CaptureBackend : ICaptureBackend
             return CaptureShot.Refused(RefusalCode.CaptureUnavailable, $"{settled.Reason}{(reasons.Count > 0 ? " (" + string.Join("; ", reasons) + ")" : "")}");
         if (hwnd != 0 && (!PInvoke.IsWindow(new HWND(hwnd)) || WindowRect(hwnd) != bounds)) // identity sandwich (spec capture.rules)
             return CaptureShot.Refused(RefusalCode.IdentityChanged, "the window changed during the capture; bytes discarded");
-        return CaptureCore.Finish(Ledger, settled.Value, pixels, target.Window, windowRect: hwnd != 0 ? bounds : null, route: route);
+        return CaptureCore.Finish(Ledger, settled.Value, pixels, target.Window, windowRect: hwnd != 0 ? bounds : null, route: route, crop: target.Crop);
     }
 
     private static Rect? WindowRect(nint hwnd) =>

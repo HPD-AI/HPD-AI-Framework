@@ -70,7 +70,7 @@ public sealed class X11CaptureBackend : ICaptureBackend, IWindowFrames
                 if (X11Windows.Find(_display, int.Parse(target.Window!.Value.Value.Split('|')[1], System.Globalization.CultureInfo.InvariantCulture)) != window
                     || !X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out var after) || Clip(after, Root() ?? after) != bounds)
                     return CaptureShot.Refused(RefusalCode.IdentityChanged, "the window changed during the capture; bytes discarded");
-        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: InputRouteIds.X11Getimage);
+        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: InputRouteIds.X11Getimage, crop: target.Crop);
     }
 
     /// <inheritdoc />

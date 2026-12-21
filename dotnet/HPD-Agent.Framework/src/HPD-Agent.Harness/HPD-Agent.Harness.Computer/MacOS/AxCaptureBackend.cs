@@ -68,7 +68,7 @@ public sealed partial class AxCaptureBackend : ICaptureBackend
         if (!settled.IsKnown) return CaptureCore.NoFrame(settled);
         if (windowNumber != 0 && Frame(target.Window!.Value) is var after && after != bounds)
             return CaptureShot.Refused(RefusalCode.IdentityChanged, "the window moved or resized during the capture; bytes discarded");
-        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: route);
+        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: route, crop: target.Crop);
     }
 
     /// <summary>Whether the window is minimized (AXMinimized), to tell a minimized window from one off screen.</summary>

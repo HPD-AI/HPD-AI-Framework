@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using System.ComponentModel;
+using System.Text.Json;
+using Microsoft.Extensions.AI;
 using HPD.Agent;
 using HPD.Agent.Middleware;
 using HPD.Agent.Sandbox;
@@ -156,6 +158,38 @@ public partial class ComputerToolHarness
             new ActSettings(allowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions()));
         var replayKey = string.IsNullOrEmpty(context.CallId) ? null : $"{context.ThreadId}\u0001{context.CallId}";
         return await ActRunner.RunAsync(host, request, replayKey, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Takes a screenshot: a window, an element, the display, or a zoom into an earlier capture. Changes nothing.</summary>
+    // Synchronous only, as Observe: a read bounded by ObserveTimeout plus the stillness wait. The result is the capture's
+    // description as JSON, then the image as its own content part; a refusal is the JSON alone.
+    [AIFunction(ReadOnly = true, InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly)]
+    [Description(
+        "Takes a screenshot of a window (w1), an element (e12), the primary display, or a zoom into part of an earlier " +
+        "capture; changes nothing. Prefer Observe: use Capture when the question is visual or the tree lacks the control. " +
+        "Every image has a capture id. Act's pointer steps name it with a point in that image's pixels " +
+        "(at: {capture, x, y}); the harness maps it to the screen. A zoom is a capture of its own: click in its pixels " +
+        "with its id. A capture whose window moved since is refused as layout_changed when used; capture again.")]
+    public async Task<IReadOnlyList<AIContent>> Capture(
+        [Description("What to capture: exactly one of window, element, display or zoom.")] CaptureRequest request,
+        FunctionExecutionContext context = null!,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var settings = _config.For(context);
+        var (session, _, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
+        var result = session is null
+            ? new CaptureResult { Ok = false, Error = error }
+            : await ComputerCapturer.RunAsync(session.Desktop.Accessibility, session.Desktop.Capture, session.Observed, request, settings.ObserveTimeout, cancellationToken).ConfigureAwait(false);
+        return Content(result);
+    }
+
+    /// <summary>A capture result as the model gets it: the JSON, then the image when there is one.</summary>
+    internal static IReadOnlyList<AIContent> Content(CaptureResult result)
+    {
+        var json = new TextContent(JsonSerializer.Serialize(result, ComputerToolHarnessJsonContext.Default.CaptureResult));
+        return result.Ok && result.Capture is { } c ? [json, new DataContent(result.Image, c.MediaType)] : [json];
     }
 
     /// <summary>The run's computer session, or why there is none (no sandbox, no harness resource, the helper did not start).</summary>

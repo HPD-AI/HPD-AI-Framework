@@ -66,7 +66,7 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
         var settled = await CaptureCore.SettleAsync(() => { lock (_gate) return Copy(region); }, settle, deadline, cancellationToken).ConfigureAwait(false);
         if (!settled.IsKnown) return CaptureCore.NoFrame(settled);
         if (pid != 0 && SwayIpc.Window(pid)?.Content != bounds) return CaptureShot.Refused(RefusalCode.IdentityChanged, "the window moved during the capture; bytes discarded");
-        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: InputRouteIds.WlWlrScreencopy);
+        return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: InputRouteIds.WlWlrScreencopy, crop: target.Crop);
     }
 
     /// <summary>One screencopy frame of the output (or a region of it, output-relative logical coordinates).</summary>

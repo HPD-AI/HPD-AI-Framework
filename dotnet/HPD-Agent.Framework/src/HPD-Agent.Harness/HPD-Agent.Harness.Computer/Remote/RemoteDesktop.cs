@@ -334,7 +334,9 @@ internal sealed class RemoteCaptureBackend(RemoteDesktop d, IReadOnlyList<InputR
     {
         var o = new WireOut().Int((int)target.Kind).NWindow(target.Window).Bool(target.Region.HasValue);
         if (target.Region is { } region) o.Rect(region);
-        o.NStr(target.DisplayId).Ms(settle).Deadline(deadline);
+        o.NStr(target.DisplayId).Bool(target.Crop.HasValue);
+        if (target.Crop is { } crop) o.Rect(crop);
+        o.Ms(settle).Deadline(deadline);
         var r = await d.CallAsync(Op.Capture, o.ToArray(), deadline, ct).ConfigureAwait(false);
         if (r is null) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, "the computer helper did not answer");
         if (!r.Bool()) return CaptureShot.Refused((RefusalCode)r.Int(), r.NStr());
