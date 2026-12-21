@@ -212,6 +212,15 @@ public sealed partial class RtpTransport
         {
             // A context is kept only once a packet of its SSRC authenticates, so forged SSRCs never take a slot.
             inboundRtp[ssrc] = context!;
+
+            // A context holds about 130 KiB of scratch space. The SSRC's RTCP context is made with its RTP one, from the first
+            // authenticated packet, because its first sender report arrives at a random time within the report interval
+            // (RFC 3550 section 6.3.1) and would otherwise be made then, on the receive path, in the middle of the media. A full
+            // table is no failure here: the report makes its own room, or is refused, as before.
+            if (keys.Keying.Protects && !inboundRtcp.ContainsKey(ssrc) && inboundRtcp.Count < RtpTransportLimits.MaxInboundContexts)
+            {
+                inboundRtcp[ssrc] = CreateContext(keys, PacketProtectionPurpose.Rtcp, ssrc, now);
+            }
         }
 
         // Any authenticated packet of the transport's media keeps the media timeout away.

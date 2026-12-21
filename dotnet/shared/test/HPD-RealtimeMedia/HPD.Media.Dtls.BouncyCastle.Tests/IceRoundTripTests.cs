@@ -39,7 +39,7 @@ public sealed class IceRoundTripTests
         await WaitUntilAsync(() => Reported(reported) >= 6);
 
         TimeSpan roundTrip = path.RoundTrip!.Value;
-        Assert.InRange(roundTrip.TotalMilliseconds, 150 * 0.9, 150 * 1.1);
+        AssertWithinTheDelaysTaken(roundTrip, inner, TimeSpan.FromMilliseconds(150));
         lock (reported)
         {
             Assert.Equal(path.RoundTrip, reported[^1]);
@@ -83,7 +83,9 @@ public sealed class IceRoundTripTests
             after = reported.Skip(seen).First(value => value > before + TimeSpan.FromMilliseconds(5));
         }
 
-        double expected = (0.8 * before.TotalMilliseconds) + (0.2 * 300);
+        // The new sample is the delay the first slow answer actually took (its timer can fire late), not the 300 ms asked for.
+        double slow = inner.Delays.First(d => d.Asked == TimeSpan.FromMilliseconds(300)).Took.TotalMilliseconds;
+        double expected = (0.8 * before.TotalMilliseconds) + (0.2 * slow);
         Assert.InRange(after.TotalMilliseconds, expected * 0.93, expected * 1.07);
 
         await reading.CancelAsync();
@@ -117,7 +119,7 @@ public sealed class IceRoundTripTests
             samples = [.. reported];
         }
 
-        Assert.InRange(path.RoundTrip!.Value.TotalMilliseconds, 150 * 0.9, 150 * 1.1);
+        AssertWithinTheDelaysTaken(path.RoundTrip!.Value, inner, TimeSpan.FromMilliseconds(150));
         Assert.True(inner.Duplicates >= 4, $"{inner.Duplicates} duplicates were delivered");
         Assert.True(samples.Length <= inner.ChecksAnswered, $"{samples.Length} samples for {inner.ChecksAnswered} checks");
         await reading.CancelAsync();
@@ -268,12 +270,39 @@ public sealed class IceRoundTripTests
         }
     }
 
+    /// <summary>
+    /// The smoothed estimate lies within the delays the answers actually took, give or take 10%: it follows the path, whatever the
+    /// OS's timers added to the delay asked for.
+    /// </summary>
+    private static void AssertWithinTheDelaysTaken(TimeSpan roundTrip, RespondingPath inner, TimeSpan asked)
+    {
+        double[] took = [.. inner.Delays.Where(d => d.Asked == asked).Select(d => d.Took.TotalMilliseconds)];
+        Assert.NotEmpty(took);
+        Assert.InRange(roundTrip.TotalMilliseconds, took.Min() * 0.9, took.Max() * 1.1);
+    }
+
     /// <summary>The far end of a consent check path: answers each Binding request after a delay, signed as the peer's agent would.</summary>
     private sealed class RespondingPath(TimeSpan delay) : IDatagramPath
     {
         private readonly Channel<byte[]> inbound = Channel.CreateUnbounded<byte[]>();
+        private readonly List<(TimeSpan Asked, TimeSpan Took)> delays = [];
         private long answered;
         private long duplicates;
+
+        /// <summary>
+        /// Gets the delay each answer actually took next to the delay asked for: a timer fires late by however much the OS adds
+        /// (milliseconds on Linux, tens of them on a macOS VM), and the round trip the agent measures is the real one.
+        /// </summary>
+        public (TimeSpan Asked, TimeSpan Took)[] Delays
+        {
+            get
+            {
+                lock (delays)
+                {
+                    return [.. delays];
+                }
+            }
+        }
 
         public TimeSpan Delay { get; set; } = delay;
 
@@ -311,9 +340,15 @@ public sealed class IceRoundTripTests
 
             StunTransactionId transaction = request.TransactionId;
             TimeSpan wait = Delay;
+            long sent = Stopwatch.GetTimestamp();
             _ = Task.Run(async () =>
             {
                 await Task.Delay(wait);
+                lock (delays)
+                {
+                    delays.Add((wait, Stopwatch.GetElapsedTime(sent)));
+                }
+
                 byte[] response = new byte[IceStunMessage.MaxMessageLength];
                 Assert.True(IceStunMessage.TryWriteBindingSuccessResponse(response, transaction, RemoteEndPoint, Key, out int length));
                 await inbound.Writer.WriteAsync(response[..length]);

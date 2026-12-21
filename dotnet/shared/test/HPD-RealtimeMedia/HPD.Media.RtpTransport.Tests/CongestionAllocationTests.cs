@@ -106,6 +106,18 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
     private sealed class RecordingFactory(IPacketProtectorFactory inner) : IPacketProtectorFactory
     {
         private readonly List<(PacketProtectionPurpose Purpose, uint Ssrc)> outbound = [];
+        private readonly List<(PacketProtectionPurpose Purpose, uint Ssrc)> inbound = [];
+
+        public (PacketProtectionPurpose Purpose, uint Ssrc)[] Inbound
+        {
+            get
+            {
+                lock (inbound)
+                {
+                    return [.. inbound];
+                }
+            }
+        }
 
         public (PacketProtectionPurpose Purpose, uint Ssrc)[] Outbound
         {
@@ -120,12 +132,10 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
 
         public IPacketProtector Create(PacketProtectionPurpose purpose, PacketDirection direction, uint ssrc)
         {
-            if (direction == PacketDirection.Outbound)
+            List<(PacketProtectionPurpose Purpose, uint Ssrc)> made = direction == PacketDirection.Outbound ? outbound : inbound;
+            lock (made)
             {
-                lock (outbound)
-                {
-                    outbound.Add((purpose, ssrc));
-                }
+                made.Add((purpose, ssrc));
             }
 
             return inner.Create(purpose, direction, ssrc);
@@ -162,6 +172,44 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
         (PacketProtectionPurpose Purpose, uint Ssrc)[] made = factory.Outbound;
         Assert.Contains((PacketProtectionPurpose.Rtp, Wire.LocalSsrc), made);
         Assert.Contains((PacketProtectionPurpose.Rtcp, Wire.LocalSsrc), made);
+    }
+
+    /// <summary>
+    /// The receive-side twin of the test above: the first authenticated packet of a remote SSRC makes its SRTCP context too, so its first
+    /// sender report, due at a random time, does not make one on the receive path in the middle of the media. A forged packet makes none.
+    /// </summary>
+    [Fact]
+    public async Task FirstAuthenticatedPacketOfARemoteSsrc_AlsoMakesItsRtcpContext()
+    {
+        (RtpKeying left, RtpKeying right) = Keys.Pair();
+        var factory = new RecordingFactory(right.Factory);
+        await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
+        {
+            Path = new CountingPath(),
+            ReadPath = false,
+            Keying = RtpKeying.Srtp(factory),
+            TimeProvider = new ManualTimeProvider(DateTimeOffset.UnixEpoch),
+            CanonicalName = "alloc",
+            Rtcp = new RtpRtcpOptions { Interval = TimeSpan.FromMinutes(5) }
+        });
+        RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Wire.PeerSsrc });
+        RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
+        transport.Apply(TransportKit.Parameters(sender, receiver, peerSsrc: Wire.LocalSsrc));
+
+        // A forged packet (not protected with the peer's keys) of another SSRC: refused, and its RTCP context is not kept.
+        byte[] forged = Wire.Rtp(0x0BADF00Du, 1, 960, payloadLength: 160);
+        transport.ProcessDatagram(forged, forged.Length);
+        Assert.DoesNotContain((PacketProtectionPurpose.Rtcp, 0x0BADF00Du), factory.Inbound);
+
+        IPacketProtector peer = left.Factory.Create(PacketProtectionPurpose.Rtp, PacketDirection.Outbound, Wire.LocalSsrc);
+        byte[] plain = Wire.Rtp(Wire.LocalSsrc, 100, 960, payloadLength: 160);
+        byte[] buffer = new byte[plain.Length + 32];
+        plain.CopyTo(buffer, 0);
+        Assert.Equal(PacketProtectionStatus.Success, peer.Protect(buffer, plain.Length, out int length));
+        transport.ProcessDatagram(buffer, length);
+
+        Assert.Equal(1, transport.Statistics.ReceivedRtpPackets);
+        Assert.Contains((PacketProtectionPurpose.Rtcp, Wire.LocalSsrc), factory.Inbound);
     }
 
     [ReleaseOnlyFact]

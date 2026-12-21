@@ -29,6 +29,10 @@ public sealed class RtpTransportAllocationCollection
 [Collection(RtpTransportAllocationCollection.Name)]
 public sealed class AllocationTests(ITestOutputHelper output)
 {
+    // The windows are process-wide: the test host serializes a batch of results on its own threads about 1.5 s after the
+    // first result of the batch (V-S1 P6, backlog 5), which lands inside a window that starts at once.
+    private static readonly TimeSpan HostResultBatchSettle = TimeSpan.FromSeconds(2);
+
     // The retransmission store fills its 512 slots once; the warm-up covers them.
     private const int Warmup = 700;
     private const int Measured = 3000;
@@ -110,6 +114,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
         }
 
         await SendBurstAsync(Warmup);
+        await Task.Delay(HostResultBatchSettle);
         GC.Collect();
         long before = GC.GetTotalAllocatedBytes(precise: true);
         await SendBurstAsync(Measured);
@@ -174,6 +179,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
         }
 
         await SendBurstAsync(Warmup);
+        await Task.Delay(HostResultBatchSettle);
         GC.Collect();
         long before = GC.GetTotalAllocatedBytes(precise: true);
         await SendBurstAsync(Measured);
@@ -235,6 +241,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
         }
 
         await ReceiveBurstAsync(0, Warmup);
+        await Task.Delay(HostResultBatchSettle);
         GC.Collect();
         long before = GC.GetTotalAllocatedBytes(precise: true);
         await ReceiveBurstAsync(Warmup, Measured);
@@ -290,6 +297,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
         }
 
         await ReceiveBurstAsync(0, Warmup);
+        await Task.Delay(HostResultBatchSettle);
         GC.Collect();
         long before = GC.GetTotalAllocatedBytes(precise: true);
         await ReceiveBurstAsync(Warmup, Measured);
@@ -363,6 +371,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
         }
 
         Feed(0, Warmup);
+        await Task.Delay(HostResultBatchSettle);
         GC.Collect();
         long before = GC.GetTotalAllocatedBytes(precise: true);
         Feed(Warmup, Measured);
@@ -485,6 +494,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
         }
 
         await ResendAsync(0, Warmup);
+        await Task.Delay(HostResultBatchSettle);
         GC.Collect();
         long before = GC.GetTotalAllocatedBytes(precise: true);
         await ResendAsync(Warmup, Measured);
