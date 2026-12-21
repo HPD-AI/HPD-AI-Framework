@@ -23,21 +23,21 @@ public sealed partial class AxCaptureBackend : ICaptureBackend
     public IReadOnlyList<InputRoute> AvailableRoutes { get; } = InputRouteCatalog.All
         .Where(r => (r.Id == InputRouteIds.MacSck && SckAvailable) || (r.Id == InputRouteIds.MacScreencaptureCli && File.Exists("/usr/sbin/screencapture"))).ToList();
 
-    public async ValueTask<Evidence<CapturedImage>> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default)
+    public async ValueTask<CaptureShot> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (AvailableRoutes.Count == 0) return Evidence<CapturedImage>.Absent("no screencapture tool");
-        if (CG.CGPreflightScreenCaptureAccess() == 0) return Evidence<CapturedImage>.Absent("permission_missing: Screen Recording is not granted");
+        if (AvailableRoutes.Count == 0) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, "no screencapture tool");
+        if (CG.CGPreflightScreenCaptureAccess() == 0) return CaptureShot.Refused(RefusalCode.PermissionMissing, "Screen Recording is not granted");
         string[] args;
         Rect bounds;
         uint windowNumber = 0;
         switch (target.Kind)
         {
             case CaptureTargetKind.Window:
-                if (target.Window is null || !AxBackend.TryDecodeWindow(target.Window.Value, out var pid, out _, out _)) return Evidence<CapturedImage>.Absent("needs an AX window id");
-                if (Frame(target.Window.Value) is not { } frame) return Evidence<CapturedImage>.Absent("stale: the window is gone");
+                if (target.Window is null || !AxBackend.TryDecodeWindow(target.Window.Value, out var pid, out _, out _)) return CaptureShot.Refused(RefusalCode.StaleWindow, "needs an AX window id");
+                if (Frame(target.Window.Value) is not { } frame) return CaptureShot.Refused(RefusalCode.StaleWindow, "the window is gone");
                 bounds = frame;
-                if (WindowNumber(pid, frame) is not { } number) return Evidence<CapturedImage>.Absent("the window is not on screen");
+                if (WindowNumber(pid, frame) is not { } number) return Minimized(target.Window.Value) ? CaptureShot.Refused(RefusalCode.WindowMinimized) : CaptureShot.Refused(RefusalCode.CaptureUnavailable, "the window is not on screen (another Space, or hidden)");
                 windowNumber = number;
                 args = ["-x", "-o", "-t", "png", "-l", number.ToString(CultureInfo.InvariantCulture)];
                 break;
@@ -65,10 +65,19 @@ public sealed partial class AxCaptureBackend : ICaptureBackend
         var settled = await CaptureCore.SettleAsync(() => route == InputRouteIds.MacSck ? Sck(wn, frameNow) : Shoot(args, deadline), settle, deadline, cancellationToken).ConfigureAwait(false);
         if (!settled.IsKnown && sckWhy is not null) settled = Evidence<(RawFrame, bool)>.Unknown($"{settled.Reason} (mac_sck: {sckWhy})");
         if (!settled.IsKnown && windowNumber != 0) settled = Evidence<(RawFrame, bool)>.Unknown($"{settled.Reason} (window {windowNumber.ToString(CultureInfo.InvariantCulture)}, frame {bounds})");
-        if (!settled.IsKnown) return settled.IsAbsent ? Evidence<CapturedImage>.Absent(settled.Reason) : Evidence<CapturedImage>.Unknown(settled.Reason);
+        if (!settled.IsKnown) return CaptureCore.NoFrame(settled);
         if (windowNumber != 0 && Frame(target.Window!.Value) is var after && after != bounds)
-            return Evidence<CapturedImage>.Unknown("the window moved or resized during the capture; bytes discarded");
+            return CaptureShot.Refused(RefusalCode.IdentityChanged, "the window moved or resized during the capture; bytes discarded");
         return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: route);
+    }
+
+    /// <summary>Whether the window is minimized (AXMinimized), to tell a minimized window from one off screen.</summary>
+    private static bool Minimized(WindowId id)
+    {
+        var w = AxBackend.WindowAt(id);
+        if (!w.IsKnown) return false;
+        using var window = w.Value!;
+        return AxCall.CopyText(window.Ptr, "AXMinimized") is { IsKnown: true, Value: "true" or "1" };
     }
 
     /// <summary>One screencapture run into a temporary file, decoded.</summary>

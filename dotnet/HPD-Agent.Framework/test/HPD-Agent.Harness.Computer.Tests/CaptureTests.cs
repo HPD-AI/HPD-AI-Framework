@@ -38,7 +38,7 @@ public class CaptureTests
         CaptureCore.IsBlack(Solid(64, 64, 2, 3, 1)).Should().BeTrue();
         CaptureCore.IsBlack(Solid(64, 64, 200, 200, 200)).Should().BeFalse();
         var ledger = new CaptureLedger();
-        CaptureCore.Finish(ledger, (Solid(64, 64, 0, 0, 0), true), new Rect(0, 0, 64, 64), null).IsUnknown.Should().BeTrue();
+        CaptureCore.Finish(ledger, (Solid(64, 64, 0, 0, 0), true), new Rect(0, 0, 64, 64), null).Refusal.Should().Be(RefusalCode.CaptureBlank);
     }
 
     [Fact]
@@ -50,7 +50,21 @@ public class CaptureTests
         p.Value.Should().Be((1000.5, 500.5));
         ledger.Map(new ScreenPoint(99, 49, id)).Value.Should().Be((1198.5, 598.5));
         ledger.Map(new ScreenPoint(100, 0, id)).IsAbsent.Should().BeTrue();
-        ledger.Map(new ScreenPoint(1, 1, "cap-404")).Reason.Should().StartWith("layout_changed");
+        ledger.Map(new ScreenPoint(1, 1, "cap-404")).Reason.Should().Contain("unknown here");
+    }
+
+    [Fact]
+    public void Two_ledgers_never_mint_the_same_id_and_an_unknown_id_is_capture_expired()
+    {
+        // A helper that restarts starts a fresh ledger: its ids must not collide with ids the model still holds.
+        var before = new CaptureLedger();
+        var after = new CaptureLedger();
+        var old = before.Register(10, 10, new Rect(0, 0, 10, 10), null);
+        var fresh = after.Register(10, 10, new Rect(50, 50, 10, 10), null);
+        before.Generation.Should().NotBe(after.Generation);
+        old.Should().NotBe(fresh).And.StartWith($"cap-{before.Generation}-");
+        after.TryGet(old, out _, out _, out _, out _).Should().BeFalse();
+        PointerPlan.Map(after, [new ScreenPoint(1, 1, old)], "r", _ => null).Refusal!.Refusal.Should().Be(RefusalCode.CaptureExpired);
     }
 
     [Fact]

@@ -58,7 +58,7 @@ public sealed class Win32CaptureBackend : ICaptureBackend
 
     public IReadOnlyList<InputRoute> AvailableRoutes { get; }
 
-    public async ValueTask<Evidence<CapturedImage>> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default)
+    public async ValueTask<CaptureShot> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(target);
         nint hwnd = 0;
@@ -66,10 +66,10 @@ public sealed class Win32CaptureBackend : ICaptureBackend
         switch (target.Kind)
         {
             case CaptureTargetKind.Window:
-                if (target.Window is null || !TryHwnd(target.Window.Value, out hwnd)) return Evidence<CapturedImage>.Absent("needs a UIA window id");
-                if (!PInvoke.IsWindow(new HWND(hwnd))) return Evidence<CapturedImage>.Absent("stale: the window is gone");
-                if (PInvoke.IsIconic(new HWND(hwnd))) return Evidence<CapturedImage>.Absent("the window is minimized: nothing to capture");
-                if (WindowRect(hwnd) is not { } wr) return Evidence<CapturedImage>.Unknown("the window rectangle is unreadable");
+                if (target.Window is null || !TryHwnd(target.Window.Value, out hwnd)) return CaptureShot.Refused(RefusalCode.StaleWindow, "needs a UIA window id");
+                if (!PInvoke.IsWindow(new HWND(hwnd))) return CaptureShot.Refused(RefusalCode.StaleWindow, "the window is gone");
+                if (PInvoke.IsIconic(new HWND(hwnd))) return CaptureShot.Refused(RefusalCode.WindowMinimized);
+                if (WindowRect(hwnd) is not { } wr) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, "the window rectangle is unreadable");
                 bounds = wr;
                 break;
             case CaptureTargetKind.Region when target.Region is { } r:
@@ -80,7 +80,7 @@ public sealed class Win32CaptureBackend : ICaptureBackend
                     PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXVIRTUALSCREEN), PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYVIRTUALSCREEN));
                 break;
         }
-        if (bounds.Width <= 0 || bounds.Height <= 0) return Evidence<CapturedImage>.Absent("an empty rectangle");
+        if (bounds.Width <= 0 || bounds.Height <= 0) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, "an empty rectangle (a desktop that is never shown has no screen)");
         var h = hwnd;
         var b = bounds;
         // The first rung that answers is kept for the whole settle (its pixels and bounds stay comparable).
@@ -104,9 +104,9 @@ public sealed class Win32CaptureBackend : ICaptureBackend
             ? chosen.Grab(h, b).Map(x => x.Frame)
             : h != 0 ? Print(h, b) : Blt(b), settle, deadline, cancellationToken).ConfigureAwait(false);
         if (!settled.IsKnown)
-            return settled.IsAbsent ? Evidence<CapturedImage>.Absent(settled.Reason) : Evidence<CapturedImage>.Unknown($"{settled.Reason}{(reasons.Count > 0 ? " (" + string.Join("; ", reasons) + ")" : "")}");
+            return CaptureShot.Refused(RefusalCode.CaptureUnavailable, $"{settled.Reason}{(reasons.Count > 0 ? " (" + string.Join("; ", reasons) + ")" : "")}");
         if (hwnd != 0 && (!PInvoke.IsWindow(new HWND(hwnd)) || WindowRect(hwnd) != bounds)) // identity sandwich (spec capture.rules)
-            return Evidence<CapturedImage>.Unknown("the window changed during the capture; bytes discarded");
+            return CaptureShot.Refused(RefusalCode.IdentityChanged, "the window changed during the capture; bytes discarded");
         return CaptureCore.Finish(Ledger, settled.Value, pixels, target.Window, windowRect: hwnd != 0 ? bounds : null, route: route);
     }
 

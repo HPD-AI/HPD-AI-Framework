@@ -330,21 +330,19 @@ internal sealed class RemoteCaptureBackend(RemoteDesktop d, IReadOnlyList<InputR
     /// <summary>A mirror of the helper's ledger: captures keep the helper's ids, and pointer input is mapped there.</summary>
     public CaptureLedger Ledger { get; } = new();
 
-    public async ValueTask<Evidence<CapturedImage>> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken ct = default)
+    public async ValueTask<CaptureShot> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken ct = default)
     {
         var o = new WireOut().Int((int)target.Kind).NWindow(target.Window).Bool(target.Region.HasValue);
         if (target.Region is { } region) o.Rect(region);
         o.NStr(target.DisplayId).Ms(settle).Deadline(deadline);
         var r = await d.CallAsync(Op.Capture, o.ToArray(), deadline, ct).ConfigureAwait(false);
-        if (r is null) return Evidence<CapturedImage>.Unknown("the computer helper did not answer");
-        return r.Ev(x =>
-        {
-            var c = new CapturedImage(x.Str(), x.Str(), x.Bytes(), x.Int(), x.Int(), x.Rect(), x.Double(), x.Double(), x.Bool(), x.NStr());
-            var window = x.NWindow();
-            var windowRect = x.Rect();
-            Ledger.Adopt(c.CaptureId, c.Width, c.Height, c.NativeBounds, window, windowRect);
-            return c;
-        });
+        if (r is null) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, "the computer helper did not answer");
+        if (!r.Bool()) return CaptureShot.Refused((RefusalCode)r.Int(), r.NStr());
+        var c = new CapturedImage(r.Str(), r.Str(), r.Bytes(), r.Int(), r.Int(), r.Rect(), r.Double(), r.Double(), r.Bool(), r.NStr());
+        var window = r.NWindow();
+        var windowRect = r.Rect();
+        Ledger.Adopt(c.CaptureId, c.Width, c.Height, c.NativeBounds, window, windowRect);
+        return CaptureShot.Taken(c);
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

@@ -207,13 +207,13 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         else
         {
             var shot = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window.Id), TimeSpan.FromSeconds(2), Deadline.After(TimeSpan.FromSeconds(15)));
-            var shown = shot.IsKnown ? $"{shot.Value!.Route}: {shot.Value.MediaType} {shot.Value.Width}x{shot.Value.Height} {shot.Value.Bytes.Length} bytes, native {shot.Value.NativeBounds}, quiet {shot.Value.Quiescent}" : shot.ToString();
+            var shown = shot.Ok ? $"{shot.Image!.Route}: {shot.Image!.MediaType} {shot.Image!.Width}x{shot.Image!.Height} {shot.Image!.Bytes.Length} bytes, native {shot.Image!.NativeBounds}, quiet {shot.Image!.Quiescent}" : shot.ToString();
             var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
-            Check(shot.IsKnown && (shot.Value!.MediaType == "image/png" ? shot.Value.Bytes.Span[..8].SequenceEqual(png) : shot.Value.Bytes.Span[..2].SequenceEqual(new byte[] { 0xFF, 0xD8 }))
-                && shot.Value.Width <= 1366 && shot.Value.Height <= 768 && shot.Value.Route is not null, "capture the fixture window (PNG, or JPEG over budget)", shown);
-            if (shot.IsKnown)
+            Check(shot.Ok && (shot.Image!.MediaType == "image/png" ? shot.Image!.Bytes.Span[..8].SequenceEqual(png) : shot.Image!.Bytes.Span[..2].SequenceEqual(new byte[] { 0xFF, 0xD8 }))
+                && shot.Image!.Width <= 1366 && shot.Image!.Height <= 768 && shot.Image!.Route is not null, "capture the fixture window (PNG, or JPEG over budget)", shown);
+            if (shot.Ok)
             {
-                var c = shot.Value!;
+                var c = shot.Image!;
                 var mid = capture.Ledger.Map(new ScreenPoint(c.Width / 2.0, c.Height / 2.0, c.CaptureId));
                 var nb = c.NativeBounds;
                 Check(mid.IsKnown && mid.Value.X >= nb.X && mid.Value.X < nb.X + nb.Width && mid.Value.Y >= nb.Y && mid.Value.Y < nb.Y + nb.Height,
@@ -230,9 +230,9 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             }
             var desk = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Display), TimeSpan.Zero, Deadline.After(TimeSpan.FromSeconds(15)));
             if (hiddenDesktop)
-                Check(!desk.IsKnown, "a desktop that is never shown has no screen to capture (refused, not faked)", desk.ToString());
+                Check(!desk.Ok, "a desktop that is never shown has no screen to capture (refused, not faked)", desk.ToString());
             else
-                Check(desk.IsKnown, "capture the display", desk.IsKnown ? $"{desk.Value!.Width}x{desk.Value.Height}, native {desk.Value.NativeBounds}" : desk.ToString());
+                Check(desk.Ok, "capture the display", desk.Ok ? $"{desk.Image!.Width}x{desk.Image!.Height}, native {desk.Image!.NativeBounds}" : desk.ToString());
         }
 
         // ---- physical input through the generated ladders
@@ -286,19 +286,19 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         {
             var d0 = Deadline.After(TimeSpan.FromSeconds(30));
             var stale = await input.SendAsync(new ClickInput(new ScreenPoint(1, 1, "cap-0")), window.Id, InputRouteCatalog.Allowed("headed"), d0);
-            Check(stale.Refusal == RefusalCode.LayoutChanged, "a click on an unknown capture is refused", $"{Token(stale)}: {stale.Hint}");
+            Check(stale.Refusal == RefusalCode.CaptureExpired, "a click on an unknown capture is refused (capture_expired)", $"{Token(stale)}: {stale.Hint}");
             foreach (var ps in FixtureSpec.Pointers.Where(p => Here(p.On)))
             {
                 var d = Deadline.After(TimeSpan.FromSeconds(30));
                 _tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), d);
                 var box = _tree.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox);
                 var shot = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window.Id), TimeSpan.FromSeconds(1), d);
-                if (box is null || !box.Bounds.IsKnown || !shot.IsKnown) { Check(false, ps.What, $"box {box?.Bounds}, capture {shot}"); continue; }
+                if (box is null || !box.Bounds.IsKnown || !shot.Ok) { Check(false, ps.What, $"box {box?.Bounds}, capture {shot}"); continue; }
                 var was = box.States.Present.Contains(State.Checked);
                 var b = box.Bounds.Value;
                 // A checkbox toggles from its box or its label: aim a little inside the left edge, at mid height.
-                var (u, v) = CaptureLedger.ToImage(shot.Value!, b.X + Math.Min(8, b.Width / 2), b.Y + b.Height / 2);
-                var click = await input.SendAsync(new ClickInput(new ScreenPoint(Math.Floor(u), Math.Floor(v), shot.Value!.CaptureId)), window.Id, InputRouteCatalog.Allowed(ps.Policy), d);
+                var (u, v) = CaptureLedger.ToImage(shot.Image!, b.X + Math.Min(8, b.Width / 2), b.Y + b.Height / 2);
+                var click = await input.SendAsync(new ClickInput(new ScreenPoint(Math.Floor(u), Math.Floor(v), shot.Image!.CaptureId)), window.Id, InputRouteCatalog.Allowed(ps.Policy), d);
                 await Task.Delay(400);
                 _tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), d);
                 var now = _tree.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox)?.States.Present.Contains(State.Checked);
@@ -309,9 +309,9 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             // A hover moves the pointer and leaves it there; what it opened is observed, never proven by the move.
             var hd = Deadline.After(TimeSpan.FromSeconds(15));
             var hshot = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window.Id), TimeSpan.Zero, hd);
-            if (hshot.IsKnown)
+            if (hshot.Ok)
             {
-                var hover = await input.SendAsync(new HoverInput(new ScreenPoint(hshot.Value!.Width / 2.0, hshot.Value.Height / 2.0, hshot.Value.CaptureId)), window.Id, InputRouteCatalog.Allowed("headed"), hd);
+                var hover = await input.SendAsync(new HoverInput(new ScreenPoint(hshot.Image!.Width / 2.0, hshot.Image!.Height / 2.0, hshot.Image!.CaptureId)), window.Id, InputRouteCatalog.Allowed("headed"), hd);
                 Check(hover.Delivery == Delivery.DeliveredUnverified || (hiddenDesktop && hover.Delivery == Delivery.NotDelivered && hover.Refusal is not null),
                     "hover moves the pointer (delivered, unverified)", $"{hover.Delivery}/{Token(hover)} via {hover.Route}: {hover.Hint}");
             }

@@ -236,16 +236,22 @@ public static class CaptureCore
     /// </summary>
     /// <param name="windowRect">The window's rectangle as the input backend reads it (to tell a moved window), when it differs from the pixels' bounds.</param>
     /// <param name="route">The spec route that produced the pixels.</param>
-    public static Evidence<CapturedImage> Finish(CaptureLedger ledger, (RawFrame Frame, bool Quiescent) settled, Rect nativeBounds, WindowId? window, Rect? windowRect = null, string? route = null)
+    public static CaptureShot Finish(CaptureLedger ledger, (RawFrame Frame, bool Quiescent) settled, Rect nativeBounds, WindowId? window, Rect? windowRect = null, string? route = null)
     {
         ArgumentNullException.ThrowIfNull(ledger);
         var (frame, quiet) = settled;
-        if (IsBlack(frame)) return Evidence<CapturedImage>.Unknown("a uniformly black frame (a permission denial or an undrawn window), not an image");
+        if (IsBlack(frame)) return CaptureShot.Refused(RefusalCode.CaptureBlank, "a uniformly black frame (a permission denial or an undrawn window), not an image");
         var (image, media, bytes) = Encode(FitModel(frame));
         var id = ledger.Register(image.Width, image.Height, nativeBounds, window, windowRect);
-        return Evidence<CapturedImage>.Known(new CapturedImage(id, media, bytes, image.Width, image.Height, nativeBounds,
+        return CaptureShot.Taken(new CapturedImage(id, media, bytes, image.Width, image.Height, nativeBounds,
             nativeBounds.Width / image.Width, nativeBounds.Height / image.Height, quiet, route));
     }
+
+    /// <summary>
+    /// A frame that could not be read or settled, as a refusal: the route produced nothing usable here (capture_unavailable).
+    /// </summary>
+    public static CaptureShot NoFrame<T>(Evidence<T> settled) =>
+        CaptureShot.Refused(RefusalCode.CaptureUnavailable, settled.Reason ?? "no frame");
 
     /// <summary>The image budget in base64 characters (spec capture.rules: HCU 480,000).</summary>
     public const int ImageBudgetBase64 = 480_000;
@@ -292,6 +298,13 @@ public sealed class CaptureLedger
     private readonly object _gate = new();
     private long _next;
 
+    /// <summary>
+    /// This ledger's generation, random per ledger: ids are <c>cap-&lt;generation&gt;-&lt;n&gt;</c>, so a helper that
+    /// restarts (a fresh ledger) can never mint an id an earlier one gave out. An id the model still holds from the
+    /// earlier helper is unknown here (capture_expired), never mapped through a different capture.
+    /// </summary>
+    public string Generation { get; } = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(3));
+
     public int Capacity { get; init; } = 64;
 
     /// <param name="windowRect">The window's rectangle when the capture was taken (default: <paramref name="native"/>), compared to tell a moved window.</param>
@@ -299,7 +312,7 @@ public sealed class CaptureLedger
     {
         lock (_gate)
         {
-            var id = "cap-" + (++_next).ToString(CultureInfo.InvariantCulture);
+            var id = "cap-" + Generation + "-" + (++_next).ToString(CultureInfo.InvariantCulture);
             _entries[id] = new Entry(width, height, native, window, windowRect ?? native);
             _order.Enqueue(id);
             while (_order.Count > Capacity) _entries.Remove(_order.Dequeue());
@@ -354,14 +367,14 @@ public sealed class CaptureLedger
     /// <summary>
     /// Maps a model-image point to native input coordinates (spec coordinates.mapping:
     /// native = origin + clamp((u + 0.5) * native_size / image_size - 0.5, 0, native_size - 1)); a point outside
-    /// the image is refused, never clamped; an unknown or expired capture is layout_changed.
+    /// the image is refused, never clamped; an unknown or expired capture is refused (capture_expired).
     /// </summary>
     public Evidence<(double X, double Y)> Map(ScreenPoint point)
     {
         ArgumentNullException.ThrowIfNull(point);
         Entry e;
         lock (_gate)
-            if (!_entries.TryGetValue(point.CaptureId, out e)) return Evidence<(double, double)>.Absent($"layout_changed: capture {point.CaptureId} is unknown or expired; capture again");
+            if (!_entries.TryGetValue(point.CaptureId, out e)) return Evidence<(double, double)>.Absent($"capture {point.CaptureId} is unknown here (expired, or from an earlier computer helper); capture again");
         if (point.X < 0 || point.Y < 0 || point.X >= e.Width || point.Y >= e.Height)
             return Evidence<(double, double)>.Absent($"the point {point.X},{point.Y} is outside the {e.Width}x{e.Height} image");
         static double Axis(double u, int image, double native) => Math.Clamp((u + 0.5) * native / image - 0.5, 0, native - 1);

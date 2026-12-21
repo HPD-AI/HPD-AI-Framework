@@ -37,7 +37,7 @@ public sealed class X11CaptureBackend : ICaptureBackend, IWindowFrames
         return d == 0 ? null : new X11CaptureBackend(d, ledger ?? new CaptureLedger());
     }
 
-    public async ValueTask<Evidence<CapturedImage>> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default)
+    public async ValueTask<CaptureShot> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(target);
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -48,28 +48,28 @@ public sealed class X11CaptureBackend : ICaptureBackend, IWindowFrames
             switch (target.Kind)
             {
                 case CaptureTargetKind.Window:
-                    if (target.Window is null || !X11Windows.TryPid(target.Window.Value, out var pid)) return Evidence<CapturedImage>.Absent("needs an AT-SPI window id");
+                    if (target.Window is null || !X11Windows.TryPid(target.Window.Value, out var pid)) return CaptureShot.Refused(RefusalCode.StaleWindow, "needs an AT-SPI window id");
                     window = X11Windows.Find(_display, pid);
                     // The frame, decorations included: the window's bounds as the accessibility tree reports them (O47).
-                    if (window == 0 || !X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out bounds)) return Evidence<CapturedImage>.Absent("stale: no viewable X window for the target");
+                    if (window == 0 || !X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out bounds)) return CaptureShot.Refused(RefusalCode.StaleWindow, "no viewable X window for the target (gone, or unmapped while minimized)");
                     break;
                 case CaptureTargetKind.Region when target.Region is { } r:
                     bounds = r;
                     break;
                 default:
-                    if (!X11Windows.TryBounds(_display, Xlib.XDefaultRootWindow(_display), out bounds)) return Evidence<CapturedImage>.Unknown("the root window is unreadable");
+                    if (!X11Windows.TryBounds(_display, Xlib.XDefaultRootWindow(_display), out bounds)) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, "the root window is unreadable");
                     break;
             }
             if (Root() is { } root) bounds = Clip(bounds, root);
-            if (bounds.Width <= 0 || bounds.Height <= 0) return Evidence<CapturedImage>.Absent("the target is off screen");
+            if (bounds.Width <= 0 || bounds.Height <= 0) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, "the target is off screen");
         }
         var settled = await CaptureCore.SettleAsync(() => { lock (_gate) return Grab(bounds); }, settle, deadline, cancellationToken).ConfigureAwait(false);
-        if (!settled.IsKnown) return settled.IsAbsent ? Evidence<CapturedImage>.Absent(settled.Reason) : Evidence<CapturedImage>.Unknown(settled.Reason);
+        if (!settled.IsKnown) return CaptureCore.NoFrame(settled);
         if (window != 0)
             lock (_gate) // identity sandwich (spec capture.rules)
                 if (X11Windows.Find(_display, int.Parse(target.Window!.Value.Value.Split('|')[1], System.Globalization.CultureInfo.InvariantCulture)) != window
                     || !X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out var after) || Clip(after, Root() ?? after) != bounds)
-                    return Evidence<CapturedImage>.Unknown("the window changed during the capture; bytes discarded");
+                    return CaptureShot.Refused(RefusalCode.IdentityChanged, "the window changed during the capture; bytes discarded");
         return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: InputRouteIds.X11Getimage);
     }
 

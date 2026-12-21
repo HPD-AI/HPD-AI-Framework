@@ -64,10 +64,11 @@ public class RemoteTests
         public IReadOnlyList<InputRoute> AvailableRoutes { get; } = InputRouteCatalog.All.Where(r => r.Id == "x11_getimage").ToList();
         public CaptureLedger Ledger { get; } = new();
 
-        public ValueTask<Evidence<CapturedImage>> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken ct = default)
+        public ValueTask<CaptureShot> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken ct = default)
         {
+            if (target.Window == new WindowId("minimized")) return new(CaptureShot.Refused(RefusalCode.WindowMinimized, "iconic"));
             var id = Ledger.Register(10, 5, new Rect(100, 50, 20, 10), target.Window, new Rect(98, 48, 24, 14));
-            return new(Evidence<CapturedImage>.Known(new CapturedImage(id, "image/png", new byte[] { 0x89, 1, 2, 255 }, 10, 5, new Rect(100, 50, 20, 10), 2, 2, true, "x11_getimage")));
+            return new(CaptureShot.Taken(new CapturedImage(id, "image/png", new byte[] { 0x89, 1, 2, 255 }, 10, 5, new Rect(100, 50, 20, 10), 2, 2, true, "x11_getimage")));
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -117,9 +118,19 @@ public class RemoteTests
         var (d, _, _, _) = await ConnectAsync();
         await using var _d = d;
         var shot = await d.Capture!.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, new WindowId("w1")), TimeSpan.Zero, Deadline.After(TimeSpan.FromSeconds(5)));
-        shot.Value!.Bytes.ToArray().Should().Equal(0x89, 1, 2, 255);
-        d.Capture.Ledger.TryGet(shot.Value.CaptureId, out var w, out _, out var native, out var window, out var windowRect).Should().BeTrue();
+        shot.Image!.Bytes.ToArray().Should().Equal(0x89, 1, 2, 255);
+        d.Capture.Ledger.TryGet(shot.Image!.CaptureId, out var w, out _, out var native, out var window, out var windowRect).Should().BeTrue();
         (w, native, window, windowRect).Should().Be((10, new Rect(100, 50, 20, 10), new WindowId("w1"), new Rect(98, 48, 24, 14)));
+    }
+
+    [Fact]
+    public async Task A_capture_refusal_crosses_the_wire_as_its_token()
+    {
+        var (d, _, _, _) = await ConnectAsync();
+        await using var _d = d;
+        var shot = await d.Capture!.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, new WindowId("minimized")), TimeSpan.Zero, Deadline.After(TimeSpan.FromSeconds(5)));
+        shot.Ok.Should().BeFalse();
+        (shot.Refusal, shot.Detail).Should().Be((RefusalCode.WindowMinimized, "iconic"));
     }
 
     [Fact]

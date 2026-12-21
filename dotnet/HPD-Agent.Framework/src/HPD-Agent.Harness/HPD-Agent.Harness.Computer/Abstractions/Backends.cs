@@ -305,6 +305,25 @@ public sealed record CaptureTarget(CaptureTargetKind Kind, WindowId? Window = nu
 /// </summary>
 public sealed record CapturedImage(string CaptureId, string MediaType, ReadOnlyMemory<byte> Bytes, int Width, int Height, Rect NativeBounds, double ScaleX, double ScaleY, bool Quiescent, string? Route = null);
 
+/// <summary>
+/// A capture's answer: the image, or why there is none as a refusal token (spec refusals: capture_blank,
+/// capture_unavailable, identity_changed, window_minimized, stale_window, permission_missing) with the backend's detail.
+/// </summary>
+public sealed record CaptureShot
+{
+    private CaptureShot(CapturedImage? image, RefusalCode? refusal, string? detail) => (Image, Refusal, Detail) = (image, refusal, detail);
+
+    public CapturedImage? Image { get; }
+    public RefusalCode? Refusal { get; }
+    public string? Detail { get; }
+    public bool Ok => Image is not null;
+
+    public static CaptureShot Taken(CapturedImage image) => new(image ?? throw new ArgumentNullException(nameof(image)), null, null);
+    public static CaptureShot Refused(RefusalCode refusal, string? detail = null) => new(null, refusal, detail);
+
+    public override string ToString() => Ok ? $"Taken({Image!.CaptureId})" : $"Refused({RefusalInfo.Token(Refusal!.Value)}: {Detail})";
+}
+
 public interface ICaptureBackend : IAsyncDisposable
 {
     IReadOnlyList<InputRoute> AvailableRoutes { get; }
@@ -312,6 +331,6 @@ public interface ICaptureBackend : IAsyncDisposable
     /// <summary>Every capture's transform, by capture id: coordinate input maps through it (share it with the input backend).</summary>
     CaptureLedger Ledger { get; }
 
-    /// <summary>Captures, with an identity check before and after; a change discards the bytes.</summary>
-    ValueTask<Evidence<CapturedImage>> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default);
+    /// <summary>Captures, with an identity check before and after; a change discards the bytes (identity_changed).</summary>
+    ValueTask<CaptureShot> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default);
 }

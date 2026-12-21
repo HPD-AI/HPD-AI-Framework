@@ -41,18 +41,18 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
         return new WaylandCaptureBackend(c, shm, sc, output, ledger ?? new CaptureLedger());
     }
 
-    public async ValueTask<Evidence<CapturedImage>> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default)
+    public async ValueTask<CaptureShot> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(target);
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (SwayIpc.Layout() is not { } layout) return Evidence<CapturedImage>.Absent("the output layout cannot be read without compositor IPC (sway)");
+        if (SwayIpc.Layout() is not { } layout) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, "the output layout cannot be read without compositor IPC (sway)");
         Rect bounds;
         var pid = 0;
         switch (target.Kind)
         {
             case CaptureTargetKind.Window:
-                if (target.Window is null || !X11Windows.TryPid(target.Window.Value, out pid)) return Evidence<CapturedImage>.Absent("needs an AT-SPI window id");
-                if (SwayIpc.Window(pid) is not { } w) return Evidence<CapturedImage>.Absent("stale: the compositor lists no window for the target's process");
+                if (target.Window is null || !X11Windows.TryPid(target.Window.Value, out pid)) return CaptureShot.Refused(RefusalCode.StaleWindow, "needs an AT-SPI window id");
+                if (SwayIpc.Window(pid) is not { } w) return CaptureShot.Refused(RefusalCode.StaleWindow, "the compositor lists no window for the target's process");
                 bounds = w.Content;
                 break;
             case CaptureTargetKind.Region when target.Region is { } r:
@@ -64,8 +64,8 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
         }
         var region = target.Kind == CaptureTargetKind.Display ? (Rect?)null : new Rect(bounds.X - layout.X, bounds.Y - layout.Y, bounds.Width, bounds.Height);
         var settled = await CaptureCore.SettleAsync(() => { lock (_gate) return Copy(region); }, settle, deadline, cancellationToken).ConfigureAwait(false);
-        if (!settled.IsKnown) return settled.IsAbsent ? Evidence<CapturedImage>.Absent(settled.Reason) : Evidence<CapturedImage>.Unknown(settled.Reason);
-        if (pid != 0 && SwayIpc.Window(pid)?.Content != bounds) return Evidence<CapturedImage>.Unknown("the window moved during the capture; bytes discarded");
+        if (!settled.IsKnown) return CaptureCore.NoFrame(settled);
+        if (pid != 0 && SwayIpc.Window(pid)?.Content != bounds) return CaptureShot.Refused(RefusalCode.IdentityChanged, "the window moved during the capture; bytes discarded");
         return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: InputRouteIds.WlWlrScreencopy);
     }
 

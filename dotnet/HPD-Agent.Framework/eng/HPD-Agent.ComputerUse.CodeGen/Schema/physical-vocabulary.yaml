@@ -784,6 +784,13 @@ refusals:
   menu_item_ambiguous:    { meaning: "Two items at that level match the label; nothing activated, menus closed.", from: { CUA: invoke_menu } }
   menu_item_disabled:     { meaning: "The item at that level is disabled; nothing activated, menus closed.", from: { CUA: invoke_menu } }
   capture_required:       { meaning: "A pointer step needs a capture id from Capture; none was given or Capture is not available. Nothing sent.", hpd: true }
+  capture_expired:        { meaning: "The capture id is unknown here: it expired, or an earlier computer helper minted it. Capture again.", from: { CUA: capture_generation_mismatch } }
+  capture_blank:          { meaning: "The capture came back uniformly black (an undrawn window, a locked screen, or a compositor's silent denial). Not an image; wait and capture again.", from: { HCU: black_frame, CUA: black_frame } }
+  capture_unavailable:    { meaning: "No capture route serves this target here (a display on a desktop that is never shown, Wayland without screencopy, the capture tool missing). Repeating does not help.", hpd: true }
+  identity_changed:       { meaning: "The target changed during the capture (it moved, resized or was replaced); the bytes were discarded. Capture again.", from: { AD: identity_sandwich } }
+  window_minimized:       { meaning: "The window is minimized: there is nothing to capture. Restore it first.", from: { HCU: window_minimized } }
+  stale_window:           { meaning: "The window is gone, or the ref does not name a window here. Observe again.", from: { AD: STALE_REF } }
+  images_unsupported:     { meaning: "This connection cannot carry images to the model; Capture would return nothing it can see. Use Observe.", from: { CUA: text_only_mode } }
   replay_unknown:         { meaning: "This call was seen before and its result is gone; its input may have run. Observe first.", from: { HCU: request_replay } }
   no_change:              { meaning: "A settle wait saw nothing change after the previous step.", from: { HCU: settle } }
   wait_timeout:           { meaning: "A wait's condition did not hold within its timeout; the steps after it were not sent.", from: { HCU: wait_timeout } }

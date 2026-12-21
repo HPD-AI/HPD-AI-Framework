@@ -13,8 +13,8 @@ public static class PointerPlan
 
     /// <summary>
     /// Maps every point of a request to native coordinates. Refused (nothing sent) when a point is outside its
-    /// image, its capture is unknown, the points name different captures, or the captured window has moved
-    /// (<paramref name="windowBounds"/> reads it now; layout_changed).
+    /// image, its capture is unknown (capture_expired), the points name different captures, or the captured window has
+    /// moved (<paramref name="windowBounds"/> reads it now; layout_changed).
     /// </summary>
     public static (List<(double X, double Y)>? Points, Outcome? Refusal) Map(CaptureLedger ledger, IReadOnlyList<ScreenPoint> points, string route, Func<WindowId, Rect?> windowBounds)
     {
@@ -25,7 +25,7 @@ public static class PointerPlan
         var id = points[0].CaptureId;
         if (points.Any(p => p.CaptureId != id)) return (null, Outcome.Refused(RefusalCode.LayoutChanged, route, "the points name different captures"));
         if (!ledger.TryGet(id, out _, out _, out _, out var window, out var then))
-            return (null, Outcome.Refused(RefusalCode.LayoutChanged, route, $"capture {id} is unknown or expired; capture again"));
+            return (null, Outcome.Refused(RefusalCode.CaptureExpired, route, $"capture {id} is unknown here (expired, or from an earlier computer helper); capture again"));
         if (window is { } w && windowBounds(w) is var now && (now is null || !Near(now.Value, then)))
             return (null, Outcome.Refused(RefusalCode.LayoutChanged, route, now is null ? "the captured window is gone" : $"the window moved since the capture ({then} -> {now})"));
         var mapped = new List<(double, double)>();

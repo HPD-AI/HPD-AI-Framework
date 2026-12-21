@@ -61,7 +61,7 @@ internal static partial class HostDesktop
         if (desktop.Capture is not null)
         {
             var shot = await desktop.Capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window.Id), TimeSpan.Zero, Deadline.After(TimeSpan.FromSeconds(10)));
-            Console.WriteLine($"  (a window capture through the helper: {(shot.IsKnown ? $"route {shot.Value!.Route}, {shot.Value.Width}x{shot.Value.Height}" : shot.ToString())})");
+            Console.WriteLine($"  (a window capture through the helper: {(shot.Ok ? $"route {shot.Image!.Route}, {shot.Image!.Width}x{shot.Image!.Height}" : shot.ToString())})");
         }
 
         // Isolation: the window is not on the user's desktop, and the fixture runs in an AppContainer.

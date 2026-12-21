@@ -245,14 +245,17 @@ public sealed class RemoteDesktopServer
                 var target = new CaptureTarget((CaptureTargetKind)r.Int(), r.NWindow(), r.Bool() ? r.Rect() : null, r.NStr());
                 var settle = r.Ms();
                 var shot = await _capture.CaptureAsync(target, settle, r.Deadline(), ct).ConfigureAwait(false);
-                o.Ev(shot, (w, c) =>
+                // A shot: Bool(taken), then the image and its ledger entry, or the refusal code and its detail.
+                o.Bool(shot.Ok);
+                if (shot.Image is { } c)
                 {
-                    w.Str(c.CaptureId).Str(c.MediaType).Bytes(c.Bytes.Span).Int(c.Width).Int(c.Height).Rect(c.NativeBounds)
+                    o.Str(c.CaptureId).Str(c.MediaType).Bytes(c.Bytes.Span).Int(c.Width).Int(c.Height).Rect(c.NativeBounds)
                      .Double(c.ScaleX).Double(c.ScaleY).Bool(c.Quiescent).NStr(c.Route);
                     // The ledger entry, so the agent side can mirror it (the window rect may differ from the pixels' bounds).
                     var has = _capture.Ledger.TryGet(c.CaptureId, out _, out _, out _, out var window, out var windowRect);
-                    w.NWindow(has ? window : null).Rect(has ? windowRect : c.NativeBounds);
-                });
+                    o.NWindow(has ? window : null).Rect(has ? windowRect : c.NativeBounds);
+                }
+                else o.Int((int)shot.Refusal!.Value).NStr(shot.Detail);
                 break;
             }
             default:

@@ -76,31 +76,31 @@ internal sealed class WaylandSmoke(IAccessibilityBackend backend, int fixturePro
         Check(blocked.Refusal == RefusalCode.BlockedCombo, "a blocked shortcut is refused", blocked.Refusal?.ToString());
 
         var shot = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, window.Id), TimeSpan.FromSeconds(1), Deadline.After(TimeSpan.FromSeconds(15)));
-        Check(shot.IsKnown && shot.Value!.Route == "wl_wlr_screencopy" && sway is { } s && shot.Value.NativeBounds == s.Content,
-            "capture the window through screencopy at its compositor rectangle", shot.IsKnown ? $"{shot.Value!.MediaType} {shot.Value.Width}x{shot.Value.Height}, native {shot.Value.NativeBounds}" : shot.ToString());
+        Check(shot.Ok && shot.Image!.Route == "wl_wlr_screencopy" && sway is { } s && shot.Image!.NativeBounds == s.Content,
+            "capture the window through screencopy at its compositor rectangle", shot.Ok ? $"{shot.Image!.MediaType} {shot.Image!.Width}x{shot.Image!.Height}, native {shot.Image!.NativeBounds}" : shot.ToString());
         var desk = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Display), TimeSpan.Zero, Deadline.After(TimeSpan.FromSeconds(15)));
-        Check(desk.IsKnown, "capture the display", desk.IsKnown ? $"{desk.Value!.Width}x{desk.Value.Height}, native {desk.Value.NativeBounds}" : desk.ToString());
+        Check(desk.Ok, "capture the display", desk.Ok ? $"{desk.Image!.Width}x{desk.Image!.Height}, native {desk.Image!.NativeBounds}" : desk.ToString());
 
         // Pointer: a Wayland client's extents are relative to its own surface, so the checkbox's place on screen is
         // the window's compositor rectangle plus its AT-SPI extents.
-        var noPolicy = await input.SendAsync(new ClickInput(new ScreenPoint(1, 1, shot.IsKnown ? shot.Value!.CaptureId : "cap-0")), window.Id, headless, Deadline.After(TimeSpan.FromSeconds(5)));
+        var noPolicy = await input.SendAsync(new ClickInput(new ScreenPoint(1, 1, shot.Ok ? shot.Image!.CaptureId : "cap-0")), window.Id, headless, Deadline.After(TimeSpan.FromSeconds(5)));
         Check(noPolicy.Refusal == RefusalCode.PolicyDenied, "a headless click is refused: the virtual pointer moves the cursor", noPolicy.Hint);
-        if (shot.IsKnown)
+        if (shot.Ok)
         {
-            var hover = await input.SendAsync(new HoverInput(new ScreenPoint(shot.Value!.Width / 2.0, shot.Value.Height / 2.0, shot.Value.CaptureId)), window.Id, headed, Deadline.After(TimeSpan.FromSeconds(10)));
+            var hover = await input.SendAsync(new HoverInput(new ScreenPoint(shot.Image!.Width / 2.0, shot.Image!.Height / 2.0, shot.Image!.CaptureId)), window.Id, headed, Deadline.After(TimeSpan.FromSeconds(10)));
             Check(hover.Delivery == Delivery.DeliveredUnverified, "hover moves the virtual pointer (delivered, unverified)", $"{hover.Delivery} via {hover.Route}: {hover.Hint}");
         }
         tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
         var box = tree.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox);
-        if (box is null || !box.Bounds.IsKnown || !shot.IsKnown || sway is null) Check(false, "click the checkbox through a capture", $"box {box?.Bounds}");
+        if (box is null || !box.Bounds.IsKnown || !shot.Ok || sway is null) Check(false, "click the checkbox through a capture", $"box {box?.Bounds}");
         else
         {
             var was = box.States.Present.Contains(State.Checked);
             var b = box.Bounds.Value;
             var x = sway.Value.Content.X + b.X + Math.Min(8, b.Width / 2);
             var y = sway.Value.Content.Y + b.Y + b.Height / 2;
-            var (u, v) = CaptureLedger.ToImage(shot.Value!, x, y);
-            var click = await input.SendAsync(new ClickInput(new ScreenPoint(Math.Floor(u), Math.Floor(v), shot.Value!.CaptureId)), window.Id, headed, Deadline.After(TimeSpan.FromSeconds(10)));
+            var (u, v) = CaptureLedger.ToImage(shot.Image!, x, y);
+            var click = await input.SendAsync(new ClickInput(new ScreenPoint(Math.Floor(u), Math.Floor(v), shot.Image!.CaptureId)), window.Id, headed, Deadline.After(TimeSpan.FromSeconds(10)));
             await Task.Delay(400);
             tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));
             var now = tree.Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox)?.States.Present.Contains(State.Checked);
