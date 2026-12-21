@@ -11,7 +11,7 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// virtual keyboard and pointer, and capture through screencopy, checked through AT-SPI. Accessibility actions and
 /// window placement are the X11 smoke's (a Wayland client cannot place its window).
 /// </summary>
-internal sealed class WaylandSmoke(IAccessibilityBackend backend, int fixtureProcessId, IInputBackend? input, ICaptureBackend? capture)
+internal sealed class WaylandSmoke(IAccessibilityBackend backend, int fixtureProcessId, IInputBackend? input, ICaptureBackend? capture, IWindowSystem? windows = null)
 {
     private readonly List<string> _failures = [];
 
@@ -91,7 +91,24 @@ internal sealed class WaylandSmoke(IAccessibilityBackend backend, int fixturePro
             Check(click.Delivery != Delivery.NotDelivered && now == !was, "click the checkbox through a capture: the state flips",
                 $"{click.Effect} via {click.Route}: {click.Hint}; extents {b}; checked {was} -> {now}");
         }
+        await WindowLayerAsync(window);
         return Finish();
+    }
+
+    /// <summary>The window layer through zwlr_foreign_toplevel_management: what sway honours, and refusals for what Wayland lacks.</summary>
+    private async Task WindowLayerAsync(WindowInfo window)
+    {
+        Check(windows is not null, "a Wayland window system (wlr foreign toplevel management)");
+        if (windows is null) return;
+        async Task<Outcome> Op(WindowSubject s, Rect? at = null) =>
+            await WindowOperations.RunAsync(WindowSystem.LinuxWayland, windows, backend, window.Id, new WindowRequest(s, at), InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(20)));
+        static string Show(Outcome o) => $"{o.Effect}/{o.Delivery} via {o.Route}{(o.Refusal is { } r ? " " + RefusalInfo.Token(r) : "")}: {string.Join("; ", o.Evidence.Select(e => e.Detail))} {o.Hint}";
+        foreach (var s in new[] { WindowSubject.Maximize, WindowSubject.Restore, WindowSubject.Minimize, WindowSubject.Restore, WindowSubject.Activate })
+            Console.WriteLine($"  info window layer {WindowCatalog.Token(s)}: {Show(await Op(s))}");
+        var place = await Op(WindowSubject.MoveResize, new Rect(10, 10, 800, 600));
+        Check(place.Refusal == RefusalCode.ActionUnsupported, "window layer: Wayland cannot place another client's window (refused)", Show(place));
+        var close = await Op(WindowSubject.Close);
+        Check(close.Effect == ActionEffect.Confirmed, "window layer: close through the foreign toplevel; the window is gone", Show(close));
     }
 
     private int Finish()

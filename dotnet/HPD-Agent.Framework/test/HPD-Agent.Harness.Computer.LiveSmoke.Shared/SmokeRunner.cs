@@ -157,6 +157,9 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         {
             changes = await events.SubscribeAsync(window.Id, new HashSet<EventKind> { EventKind.PropertyChanged, EventKind.StructureChanged, EventKind.FocusChanged }, Deadline.After(TimeSpan.FromSeconds(5)));
             Check(changes.Listening.Contains(EventKind.PropertyChanged), "subscribed to property changes", string.Join(",", changes.Listening));
+            // A window manager still mapping and focusing the new window emits events of its own: let the desktop go
+            // quiet first, then measure a second with no input.
+            await changes.Feed.SettleAsync(DateTimeOffset.UtcNow, Deadline.After(TimeSpan.FromSeconds(2)));
             var idle = await changes.Feed.SettleAsync(DateTimeOffset.UtcNow, Deadline.After(TimeSpan.FromSeconds(1)));
             Check(idle == SettleResult.NoChange, "no input: no change", $"{idle}, {changes.Feed.Count} signal(s)");
             changes.Feed.Drain(out _);
@@ -355,7 +358,9 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             Expect(await Op(WindowSubject.Restore), "window layer: restore a maximized window");
         }
         // Larger than the fixture's natural size: toolkits enforce a minimum from their content (GTK keeps 780x660).
-        var place = os == SmokeOs.MacOS ? new Rect(120, 60, 820, 680) : new Rect(120, 90, 840, 700);
+        // AppKit keeps this fixture's height (it fits its content), so macOS changes the position and the width only.
+        var current = (await windows.ReadAsync(window.Id, Deadline.After(TimeSpan.FromSeconds(5)))).Frame;
+        var place = os == SmokeOs.MacOS && current.IsKnown ? new Rect(120, 60, current.Value.Width + 40, current.Value.Height) : new Rect(120, 90, 840, 700);
         Expect(await Op(WindowSubject.MoveResize, place), "window layer: place the frame, read back");
         // Minimized first, so the activation has something to do: it must bring the window back to the front.
         if (!stateless && os != SmokeOs.MacOS) Expect(await Op(WindowSubject.Minimize), "window layer: minimize again before activating");

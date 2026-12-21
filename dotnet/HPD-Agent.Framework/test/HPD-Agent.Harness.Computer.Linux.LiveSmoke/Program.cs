@@ -90,7 +90,7 @@ try
         Console.WriteLine($"  (sandbox unit: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}])");
         if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
         return wayland
-            ? await new WaylandSmoke(desktop.Accessibility, app.Id, desktop.Input, desktop.Capture).RunAsync()
+            ? await new WaylandSmoke(desktop.Accessibility, app.Id, desktop.Input, desktop.Capture, desktop.Windows).RunAsync()
             : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app.Id, desktop.Input, desktop.Capture, windows: desktop.Windows).RunAsync(record);
     }
     if (remote is not null)
@@ -101,7 +101,7 @@ try
         Console.WriteLine($"  (remote: accessibility {desktop.Accessibility?.Platform}, input [{string.Join(", ", desktop.Input?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", desktop.Capture?.AvailableRoutes.Select(r => r.Id) ?? [])}])");
         if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
         return wayland
-            ? await new WaylandSmoke(desktop.Accessibility, app.Id, desktop.Input, desktop.Capture).RunAsync()
+            ? await new WaylandSmoke(desktop.Accessibility, app.Id, desktop.Input, desktop.Capture, desktop.Windows).RunAsync()
             : await new SmokeRunner(SmokeOs.Linux, desktop.Accessibility, app.Id, desktop.Input, desktop.Capture, windows: desktop.Windows).RunAsync(record);
     }
     if (wayland)
@@ -109,7 +109,8 @@ try
         await using var wbackend = await AtspiBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
         await using var wcapture = WaylandCaptureBackend.TryOpen();
         await using var winput = WaylandInputBackend.TryOpen(wcapture?.Ledger);
-        return await new WaylandSmoke(wbackend, app.Id, winput, wcapture).RunAsync();
+        await using var wwindows = WaylandWindowSystem.TryOpen(wbackend);
+        return await new WaylandSmoke(wbackend, app.Id, winput, wcapture, wwindows).RunAsync();
     }
     await using var capture = X11CaptureBackend.TryOpen();
     await using var input = X11InputBackend.TryOpen(capture?.Ledger);

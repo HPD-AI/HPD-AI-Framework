@@ -25,7 +25,7 @@ public class WindowOperationsTests
             if (!Working.Contains(route)) return new(WindowAttempt.Sent("ignored"));
             switch (request.Operation)
             {
-                case WindowSubject.Activate: Foreground = true; break;
+                case WindowSubject.Activate: Foreground = true; Minimized = false; break;
                 case WindowSubject.Minimize: Minimized = true; break;
                 case WindowSubject.Maximize: Maximized = true; break;
                 case WindowSubject.Restore: Minimized = Maximized = false; break;
@@ -105,6 +105,35 @@ public class WindowOperationsTests
         var w = new FakeWindows(WindowSystem.LinuxWayland);
         (await Run(w, new WindowRequest(WindowSubject.MoveResize, new Rect(1, 2, 3, 4)))).Refusal.Should().Be(RefusalCode.ActionUnsupported);
         (await Run(w, new WindowRequest(WindowSubject.Activate))).Refusal.Should().Be(RefusalCode.CompositorUnsupported);
+    }
+
+    [Fact]
+    public async Task A_sent_request_the_compositor_ignores_is_unproven_not_refused()
+    {
+        // sway takes set_minimized and does nothing (a tiling compositor): something was sent, so no refusal.
+        var w = new FakeWindows(WindowSystem.LinuxWayland, "wlr_foreign_toplevel");
+        var o = await Run(w, new WindowRequest(WindowSubject.Minimize));
+        (o.Delivery, o.Effect, o.Refusal).Should().Be((Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, (RefusalCode?)null));
+        w.Ran.Should().Equal(["wlr_minimize"]);
+    }
+
+    [Fact]
+    public async Task An_unproven_placement_falls_to_the_next_rung()
+    {
+        var w = new FakeWindows(WindowSystem.LinuxX11, "ewmh_window_manager");
+        w.Working.Add("x11_configure");
+        var o = await Run(w, new WindowRequest(WindowSubject.MoveResize, new Rect(10, 10, 300, 200)));
+        o.Effect.Should().Be(ActionEffect.Confirmed);
+        w.Ran.Should().Equal(["ewmh_moveresize", "x11_configure"]);
+    }
+
+    [Fact]
+    public async Task A_minimized_foreground_window_is_not_activated_yet()
+    {
+        var w = new FakeWindows(WindowSystem.Windows) { Foreground = true, Minimized = true };
+        w.Working.Add("win32_foreground");
+        var o = await Run(w, new WindowRequest(WindowSubject.Activate));
+        o.Delivery.Should().NotBe(Delivery.NotDelivered, "Windows keeps a minimized window in the foreground; activating it still has work to do");
     }
 
     [Fact]

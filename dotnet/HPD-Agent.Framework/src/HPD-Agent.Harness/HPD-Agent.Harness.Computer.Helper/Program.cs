@@ -40,7 +40,7 @@ try
             keys = X11InputBackend.TryOpen(capture?.Ledger);
         }
         a11y = await AtspiBackend.ConnectAsync(deadline, frames: capture as IWindowFrames);
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))) windows = X11WindowSystem.TryOpen(a11y);
+        windows = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ? X11WindowSystem.TryOpen(a11y) : WaylandWindowSystem.TryOpen(a11y);
     }
     else if (OperatingSystem.IsWindowsVersionAtLeast(10))
     {

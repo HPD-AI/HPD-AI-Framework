@@ -35,10 +35,12 @@ public static class WindowOperations
             return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new("readback", $"already so: {already}")]);
 
         ElementIdentity? root = null;
+        WindowState? lastAfter = null;
         var sentAny = false;
         string? lastSent = null;
         foreach (var rung in WindowCatalog.Ladder(subject, system))
         {
+            if (rung.Unsupported != UnsupportedCause.None && sentAny) break; // something was sent: its read-back decides, not this rung
             if (rung.Unsupported != UnsupportedCause.None)
                 return Outcome.Refused(Unsupported(system, rung.Unsupported), route,
                     rung.Unsupported == UnsupportedCause.Compositor ? "This compositor offers no protocol for it; nothing sent." : "This window system has no such operation here; nothing sent.");
@@ -74,12 +76,15 @@ public static class WindowOperations
 
             var (proven, after) = await ReadBackAsync(system, windows!, window, request, deadline, ct).ConfigureAwait(false);
             if (proven is not null) return new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, lastSent!, [new("readback", proven)]);
-            // An activation the OS declined (the foreground lock): the spec's next rung is the documented way around it.
-            if (subject == WindowSubject.Activate) continue;
+            // An operation that can be repeated safely falls to the next rung: an activation the OS declined (the foreground
+            // lock), or a placement the accessibility route made in other coordinates (UIA's Transform sets the window
+            // rect, invisible borders included). A close is never sent twice.
+            if (subject != WindowSubject.Close) { lastAfter = after; continue; }
             return Unproven(subject, lastSent!, after);
         }
         if (subject == WindowSubject.Activate && sentAny)
             return new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, lastSent!, [], RefusalCode.ForegroundDenied, RefusalInfo.Meaning(RefusalCode.ForegroundDenied));
+        if (sentAny) return Unproven(subject, lastSent!, lastAfter);
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No {system} route for {token} applies to this window; nothing sent.");
     }
 
@@ -147,7 +152,8 @@ public static class WindowOperations
     /// <summary>The proof of the operation's read-back, when it holds (window-vocabulary.yaml operations.*.readback).</summary>
     internal static string? Holds(WindowSystem system, WindowSubject subject, WindowRequest request, WindowState s) => subject switch
     {
-        WindowSubject.Activate => s.Foreground.IsTrue() ? "the window is in front" : null,
+        // In front and not minimized: Windows keeps a minimized window as the foreground window.
+        WindowSubject.Activate => s.Foreground.IsTrue() && !s.Minimized.IsTrue() ? "the window is in front" : null,
         WindowSubject.Close => s.Exists.IsKnown && !s.Exists.Value ? "the window is gone" : null,
         WindowSubject.Minimize => s.Minimized.IsTrue() ? "minimized" : null,
         WindowSubject.Maximize => s.Maximized.IsTrue() ? "maximized" : null,
