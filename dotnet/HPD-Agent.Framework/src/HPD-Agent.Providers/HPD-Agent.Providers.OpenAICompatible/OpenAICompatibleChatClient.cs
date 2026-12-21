@@ -875,7 +875,9 @@ public class OpenAICompatibleChatClient : IChatClient
             (JsonTypeInfo<object>)AIJsonUtilities.DefaultOptions.GetTypeInfo(typeof(object)));
         using var document = JsonDocument.Parse(json);
         using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
+        // The model reads this text: the default encoder's HTML-safe escapes would spell every quote in a string as six
+        // characters, and so <, &, ' and every letter outside ASCII.
+        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
         {
             document.RootElement.WriteTo(writer);
         }

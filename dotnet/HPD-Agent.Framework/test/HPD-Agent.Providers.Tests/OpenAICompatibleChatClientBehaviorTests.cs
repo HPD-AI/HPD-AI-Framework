@@ -133,6 +133,17 @@ public sealed class OpenAICompatibleChatClientBehaviorTests
     }
 
     [Fact]
+    public void AToolResultsQuotesAndLetters_AreNotSpelledAsUnicodeEscapes()
+    {
+        using var client = CreateInspectableClient();
+        using var outline = JsonDocument.Parse("""{ "outline": "e1 button \"Café <b>\"" }""");
+
+        var request = client.Build([new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call", outline.RootElement)])]);
+
+        request.Messages.Single().Content!.Value.GetString().Should().Be("""{"outline":"e1 button \"Café <b>\""}""");
+    }
+
+    [Fact]
     public void ProfileWithoutImageToolResults_SendsReadableTextWithoutBase64()
     {
         using var client = CreateInspectableClient(new OpenAICompatibleRequestProfile { Vision = true });

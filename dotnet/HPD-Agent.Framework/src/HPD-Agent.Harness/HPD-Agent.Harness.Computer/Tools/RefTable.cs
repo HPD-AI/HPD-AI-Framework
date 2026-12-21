@@ -56,7 +56,10 @@ internal sealed class RefTable
         }
     }
 
-    /// <summary>The ref <see cref="Element"/> would return for <paramref name="identity"/> now, without issuing one.</summary>
+    /// <summary>
+    /// The ref <see cref="Element"/> would return for <paramref name="identity"/> now, without issuing one: to measure a line
+    /// that may not be shown. Never text to deliver: two elements without a ref preview as the same one.
+    /// </summary>
     public string Preview(ElementIdentity identity)
     {
         lock (_gate)

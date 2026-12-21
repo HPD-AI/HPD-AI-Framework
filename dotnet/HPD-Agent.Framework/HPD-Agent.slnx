@@ -22,6 +22,7 @@
   </Folder>
   <Folder Name="/AOT Smoke Tests/">
     <Project Path="test/HPD-Agent.AIFunctionContracts.AotSmoke/HPD-Agent.AIFunctionContracts.AotSmoke.csproj" />
+    <Project Path="test/HPD-Agent.Harness.Computer.AgentTasks/HPD-Agent.Harness.Computer.AgentTasks.csproj" />
     <Project Path="test/HPD-Agent.Harness.Computer.AotSmoke/HPD-Agent.Harness.Computer.AotSmoke.csproj" />
     <Project Path="test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/HPD-Agent.Harness.Computer.Linux.LiveSmoke.csproj" />
     <Project Path="test/HPD-Agent.Harness.Computer.MacOS.LiveSmoke/HPD-Agent.Harness.Computer.MacOS.LiveSmoke.csproj" />

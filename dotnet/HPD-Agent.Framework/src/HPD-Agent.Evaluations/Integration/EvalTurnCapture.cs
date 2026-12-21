@@ -349,6 +349,15 @@ internal sealed class EvalTurnCapture
             {
                 AdditionalProperties = text.AdditionalProperties is null ? null : CloneProperties(text.AdditionalProperties)
             },
+            TextReasoningContent reasoning => new TextReasoningContent(reasoning.Text)
+            {
+                ProtectedData = reasoning.ProtectedData,
+                AdditionalProperties = reasoning.AdditionalProperties is null ? null : CloneProperties(reasoning.AdditionalProperties)
+            },
+            StoredContentReferenceContent stored => new StoredContentReferenceContent(stored.Address, stored.MediaType, stored.Name)
+            {
+                AdditionalProperties = stored.AdditionalProperties is null ? null : CloneProperties(stored.AdditionalProperties)
+            },
             FunctionCallContent call => new FunctionCallContent(
                 call.CallId,
                 call.Name,
@@ -396,6 +405,8 @@ internal sealed class EvalTurnCapture
         {
             null or string or bool or byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal or DateTime or DateTimeOffset or TimeSpan or Guid or Enum => value,
             ToolCallRecord toolCall => toolCall with { },
+            AIContent content => CloneContent(content),
+            IEnumerable<AIContent> contents => contents.Select(CloneContent).ToArray(), // a tool result with media
             JsonElement json => json.Clone(),
             IDictionary<string, object?> dictionary => dictionary.ToDictionary(
                 pair => pair.Key,

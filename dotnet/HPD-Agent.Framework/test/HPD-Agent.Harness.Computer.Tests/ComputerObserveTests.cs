@@ -226,6 +226,22 @@ public sealed class ComputerObserveTests
     }
 
     [Fact]
+    public async Task Every_new_element_is_reported_under_its_own_ref()
+    {
+        // Found by the first run with a real model: an opened menu's five items were all printed as "e36", so pressing the
+        // ref in the text pressed another item. One new element hid it.
+        var (a11y, state) = (new Desk(), new ObserveState());
+        await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
+        await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Changes: true), Options, default);
+        a11y.Nodes.Add(Desk.Node(5, 0, 1, Role.Button, "Comfortable"));
+        a11y.Nodes.Add(Desk.Node(6, 0, 1, Role.Button, "Compact"));
+
+        var tree = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1", Changes: true), Options, default)).Tree!;
+        tree.Outline.Should().Be("+ e6 button \"Comfortable\"\n+ e7 button \"Compact\"\n");
+        tree.Elements.Select(e => (e.Ref, e.Name)).Should().Equal(("e6", "Comfortable"), ("e7", "Compact"));
+    }
+
+    [Fact]
     public async Task Removals_are_not_claimed_when_a_read_was_incomplete()
     {
         var (a11y, state) = (new Desk(), new ObserveState());
@@ -345,6 +361,35 @@ public sealed class ComputerObserveTests
             schema.Should().Contain($"\"{action}\"");
         var returns = function.ReturnJsonSchema!.Value.GetRawText();
         returns.Should().Contain("\"outline\"").And.Contain("\"matches\"").And.Contain("\"unknown\"");
+    }
+
+    /// <summary>
+    /// What has a default is optional in the schema the model reads. Nothing else here goes through that schema: the other
+    /// tests build requests in C#, where the defaults always worked.
+    /// </summary>
+    [Fact]
+    public void No_function_requires_a_parameter_that_has_a_default()
+    {
+        foreach (var function in Functions())
+        {
+            var required = new List<string>();
+            Collect(function.JsonSchema, required);
+            required.Should().NotContain(["changes", "amount", "count", "dx", "dy", "settle", "gone", "absent", "settleMs"], function.Name);
+        }
+
+        static void Collect(JsonElement node, List<string> required)
+        {
+            if (node.ValueKind == JsonValueKind.Array)
+                foreach (var item in node.EnumerateArray()) Collect(item, required);
+            if (node.ValueKind != JsonValueKind.Object) return;
+            foreach (var property in node.EnumerateObject())
+            {
+                if (property.NameEquals("required") && property.Value.ValueKind == JsonValueKind.Array)
+                    required.AddRange(property.Value.EnumerateArray().Select(name => name.GetString()!));
+                else
+                    Collect(property.Value, required);
+            }
+        }
     }
 
     /// <summary>The harness's functions, as the agent builds them.</summary>

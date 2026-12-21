@@ -164,8 +164,8 @@ public sealed record ActClick : ActStep
 public sealed record ActScrollAt : ActStep
 {
     public required ActPoint At { get; init; }
-    [Description("Horizontal notches (at most 50 either way).")] public int Dx { get; init; }
-    [Description("Vertical notches, positive down (at most 50 either way).")] public int Dy { get; init; }
+    [Description("Horizontal notches (at most 50 either way).")] public int Dx { get; init; } = 0;
+    [Description("Vertical notches, positive down (at most 50 either way).")] public int Dy { get; init; } = 0;
 }
 
 [Description("Drags along points of one capture.")]
@@ -229,33 +229,33 @@ public sealed record WaitCondition
     [Description("An element matching the query exists (or, with gone, no longer does).")] public WaitElement? Element { get; init; }
     [Description("An element has (or lacks) a state, or its value contains text.")] public WaitRef? Ref { get; init; }
     [Description("The window shows this text in some element's name, value or description (or no longer does).")] public WaitText? Text { get; init; }
-    [Description("The UI changed after the previous step and then stayed quiet for 400 ms. Fails when nothing changed.")] public bool Settle { get; init; }
+    [Description("The UI changed after the previous step and then stayed quiet for 400 ms. Fails when nothing changed.")] public bool Settle { get; init; } = false;
 }
 
 public sealed record WaitWindow
 {
     [Description("Text the title contains (case-insensitive).")] public required string TitleContains { get; init; }
-    [Description("Wait for it to be gone instead.")] public bool Gone { get; init; }
+    [Description("Wait for it to be gone instead.")] public bool Gone { get; init; } = false;
 }
 
 public sealed record WaitElement
 {
     public required ActQuery Find { get; init; }
-    public bool Gone { get; init; }
+    public bool Gone { get; init; } = false;
 }
 
 public sealed record WaitRef
 {
     [Description("Element ref, e.g. \"e12\".")] public required string Ref { get; init; }
     [Description("A state the element must have (or lack, with absent): checked, expanded, enabled-looking states like disabled, focused, ...")] public string? State { get; init; }
-    [Description("Wait for the state to be absent instead.")] public bool Absent { get; init; }
+    [Description("Wait for the state to be absent instead.")] public bool Absent { get; init; } = false;
     [Description("Text the element's value contains.")] public string? ValueContains { get; init; }
 }
 
 public sealed record WaitText
 {
     public required string Contains { get; init; }
-    public bool Gone { get; init; }
+    public bool Gone { get; init; } = false;
 }
 
 /// <summary>

@@ -470,7 +470,7 @@ internal static class AIContractAnalyzer
                     ? !constructorParameter.HasExplicitDefaultValue
                     : property.IsRequired ||
                         HasAttribute(property, "System.Text.Json.Serialization.JsonRequiredAttribute") ||
-                        !AllowsNull(property.Type);
+                        !AllowsNull(property.Type) && !(HasInitializer(property) && (type.IsRecord || property.SetMethod?.IsInitOnly == false));
 
                 // An optional init-only member can only be set conditionally through a record 'with' expression.
                 if (constructorParameter is null && !required && property.SetMethod?.IsInitOnly == true && !type.IsRecord)
@@ -494,6 +494,14 @@ internal static class AIContractAnalyzer
                     orderedProperties,
                     new AIContractConstructionPlan(constructor, bindings.ToImmutable())));
         }
+
+        /// <summary>
+        /// Whether the property declares its default (<c>bool Changes { get; init; } = true</c>): then the model may leave it
+        /// out, as it may a parameter with a default. Only source tells, so a type from a referenced assembly has none.
+        /// </summary>
+        private static bool HasInitializer(IPropertySymbol property) =>
+            property.DeclaringSyntaxReferences.Any(static reference =>
+                reference.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax { Initializer: not null });
 
         private AIContractAnalysisResult AnalyzeOutputObject(
             INamedTypeSymbol type,

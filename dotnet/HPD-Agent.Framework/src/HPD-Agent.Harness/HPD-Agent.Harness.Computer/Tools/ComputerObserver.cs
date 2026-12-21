@@ -281,9 +281,11 @@ internal static class ComputerObserver
         // Lines by kind. An added element under another added element is part of that one's overview.
         var addedKeys = added.Select(a => a.Key).ToHashSet(StringComparer.Ordinal);
         var addedRoots = added.Where(a => a.Ancestors.Count == 0 || !addedKeys.Contains(a.Ancestors[0])).ToList();
+        // Each line carries its element's own ref, issued here: a preview names the next ref to be issued, the same one for
+        // every new element. (Every change is listed by ref in the sets below, so none is issued in vain.)
         var lines = new List<(string Text, Seen? Element, char Mark)>();
         void Add(char mark, Seen e, int indent, string suffix = "") =>
-            lines.Add((new string(' ', 2 * indent) + mark + " " + Line(e.ViewAs(refs.Preview(e.Identity))) + suffix, e, mark));
+            lines.Add((new string(' ', 2 * indent) + mark + " " + Line(e.ViewAs(refs.Element(e.Identity))) + suffix, e, mark));
         foreach (var e in addedRoots.Where(e => e.Surface)) Overview(e);
         foreach (var e in changed.Where(e => e.Focused != baseline.Elements[e.Key].Focused)) Add('~', e, 0);
         foreach (var e in changed.Where(e => e.Focused == baseline.Elements[e.Key].Focused)) Add('~', e, 0);
