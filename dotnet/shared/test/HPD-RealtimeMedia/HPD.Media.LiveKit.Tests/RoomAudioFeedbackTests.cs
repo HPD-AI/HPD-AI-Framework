@@ -109,6 +109,48 @@ public sealed partial class RoomReconnectionTests
         Assert.Equal(0, transport.Statistics.PaddingPacketsSent);
     }
 
+    /// <summary>
+    /// The real-server interop run (livekit-server 1.14.1, loss tests) found no NACK in either direction because its client listed Opus
+    /// without <see cref="RtpRtcpFeedback.Nack"/>: a connection offers generic NACK only for a codec that lists it, the SFU's answer
+    /// (like livekit's, which echoes the offered <c>rtcp-fb</c>) cannot add one, and the receiver then has no NACK generator. This pins that
+    /// behaviour: with the SFU willing to NACK (its codecs list it) a client codec without it still offers, negotiates and sends none.
+    /// </summary>
+    [Fact]
+    public async Task SubscriberAudio_WithACodecThatDoesNotListNack_OffersNone_AndSendsNoNack()
+    {
+        RtpCodecCapability[] opusWithoutNack = [RoomHarness.Opus[0] with { RtcpFeedback = [] }];
+        JoinResponse join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_b")));
+        await using RoomHarness harness = await RoomHarness.StartAsync(
+            o => o with
+            {
+                SubscribeAudio = p => p.Identity == "bob",
+                PeerConnection = o.PeerConnection with { Codecs = new RtpCodecCapabilities { Audio = opusWithoutNack } }
+            },
+            join);
+
+        harness.Room.Peer.SelectedPathWrapperForTesting = path => new LosingPath(path, lose: [6, 7]);
+        await harness.Session.NextAsync(SignalRequest.MessageOneofCase.Subscription);
+        SessionDescription offer = await harness.NextOfferAsync();
+        await harness.AnswerAsync(offer, new Dictionary<string, string> { ["0"] = "TR_b" });
+        LiveKitRemoteTrackSubscribedEvent subscribed = await harness.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>();
+        await Task.WhenAll(harness.Room.WaitForMediaConnectedAsync(), harness.Sfu.WaitForConnectedAsync()).WaitAsync(RoomHarness.Timeout);
+
+        Assert.DoesNotContain("a=rtcp-fb", offer.Sdp, StringComparison.Ordinal);
+        Assert.Empty(harness.Room.Peer.Transceivers.Single(t => t.Mid == "0").Negotiation!.Codec!.RtcpFeedback);
+
+        RtpSender sfuSender = harness.Sfu.Transceivers.Single(t => t.Mid == "0").Sender;
+        byte[] payload = new byte[80];
+        for (int i = 0; i < 40; i++)
+        {
+            await sfuSender.SendAsync(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
+            await Task.Delay(20);
+        }
+
+        await Task.Delay(500);
+        Assert.Equal(0, subscribed.Track.Receiver.Statistics.NacksSent);
+        Assert.Equal(0, sfuSender.Statistics.NacksReceived);
+    }
+
     /// <summary>Loses RTP packets of the path it wraps, by their position among the RTP packets received (counting from 1).</summary>
     private sealed class LosingPath(IDatagramPath inner, int[] lose) : IDatagramPath
     {
