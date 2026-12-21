@@ -1,0 +1,66 @@
+w1 "HPD census page - Profile 1 - Microsoft​ Edge"  walked 124 (incomplete: virtualized: only realized items are listed)  shown 64  folded 25  omitted 35 in 1 places
+e1 window "HPD census page - Profile 1 - Microsoft​ Edge" [focused] (not walked: only realized items are listed)
+  e2 group [disabled]
+  e3 group "HPD census page - Microsoft Edge"
+    e4 button "Minimize"
+    e5 button "Maximize"
+    e6 button "Close"
+    e7 toolbar "App bar"
+      e8 button "Back"
+      e9 button "Refresh"
+      e10 menubutton "File" [collapsed]
+      e11 textbox "Address and search bar" [collapsed] = "D:/a/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Framework/test/HPD-Agen…"
+      e12 menubutton "Add this page to favorites (Ctrl+D)" [collapsed]
+      e13 menubutton "Favorites"
+      e14 menubutton "Profile 1 Profile, Please sign in" [collapsed]
+      e15 menubutton "Settings and more (Alt+F)"
+      e16 menubutton "Chat"
+    e17 text "For quick access, place your favorites here on the favorites bar."
+    e18 link "Manage favorites now" [readonly]
+    e19 unknown "HPD census page" [focused, readonly] = "file:///D:/a/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Framework/test/…"
+      e20 group "Main"
+        e21 link "Overview" [readonly] = "file:///D:/a/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Framework/test/…"
+        e22 text " "
+        e23 link "Reports" [readonly] = "file:///D:/a/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Framework/test/…"
+        e24 text " "
+        e25 link "Settings" [readonly] = "file:///D:/a/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Framework/test/…"
+      e26 heading "Quarterly report"
+      e27 group "Filter"
+        e28 text "Name "
+        e29 textbox "Name" = "Q3"
+        e30 text "Region "
+        e31 combobox "Region" [collapsed] = "South"
+        e32 checkbox "Include drafts" [checked]
+        e33 button "Apply"
+        e34 button "Reset"
+      e35 group "Items"
+        e36 list
+          e37 listitem "Item 1"
+          e38 listitem "Item 2"
+          e39 listitem "Item 3"
+          … 35 more listitem 4-38 [tree root=e36 from=3]
+          e40 listitem "Item 39" [offscreen]
+          e41 listitem "Item 40" [offscreen]
+      e42 table "Totals" [offscreen]
+        e43 row [offscreen]
+          e44 cell "Month" [offscreen]
+          e45 cell "Total" [offscreen]
+        e46 row [offscreen]
+          e47 cell "July" [offscreen]
+          e48 cell "120" [offscreen]
+        e49 row [offscreen]
+          e50 cell "August" [offscreen]
+          e51 cell "140" [offscreen]
+        e52 row [offscreen]
+          e53 cell "September" [offscreen]
+          e54 cell "160" [offscreen]
+      e55 text "Questions? " [offscreen]
+      e56 link "Read the help" [offscreen, readonly] = "file:///D:/a/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Framework/test/…"
+      e57 text "." [offscreen]
+    e58 textbox [readonly]
+    e59 tablist "Tab bar"
+      e60 menubutton "Search tabs" [collapsed]
+      e61 tablist [multiselectable]
+        e62 tab "HPD census page - Memory usage - 24.0 MB" [selected]
+          e63 button "Close tab"
+      e64 button "New Tab"

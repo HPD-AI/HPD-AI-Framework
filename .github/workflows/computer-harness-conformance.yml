@@ -442,7 +442,7 @@ jobs:
           "$SMOKE/macos-grant-accessibility.sh" "$BIN"
           OUT="$RUNNER_TEMP/trees"; PAGE="$PWD/test/HPD-Agent.Harness.Computer.LiveSmoke.Shared/census/page.html"
           printf '{\\rtf1\\ansi Quarterly report\\par Draft for review.}' > "$RUNNER_TEMP/report.rtf"
-          run() { timeout 300 "$BIN" --census "$@" || echo "census failed: $1"; sleep 2; }
+          run() { perl -e 'alarm shift; exec @ARGV' 300 "$BIN" --census "$@" || echo "census failed: $1"; sleep 2; }
           run textedit appkit "$OUT" -- open -a TextEdit "$RUNNER_TEMP/report.rtf"
           run finder appkit "$OUT" -- open /Applications
           run calculator appkit "$OUT" -- open -a Calculator

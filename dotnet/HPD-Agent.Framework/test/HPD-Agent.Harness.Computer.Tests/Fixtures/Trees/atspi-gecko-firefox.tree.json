@@ -5,8 +5,8 @@
   "platform": "Atspi",
   "title": "Mozilla Firefox",
   "source": "linux census, Xvfb \u002B openbox",
-  "walk_ms": 1217,
-  "window": "atspi|4617|27179|:1.2|/org/a11y/atspi/accessible/1",
+  "walk_ms": 841,
+  "window": "atspi|4807|65914|:1.2|/org/a11y/atspi/accessible/1",
   "complete": true,
   "incomplete_reason": null,
   "node_count": 924,
@@ -71,7 +71,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -109,7 +109,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -166,7 +170,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -223,7 +231,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -280,7 +292,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -337,7 +353,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -394,7 +414,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -451,7 +475,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -508,7 +536,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -565,7 +597,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -622,7 +658,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -679,7 +719,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -736,7 +780,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -793,7 +841,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -850,7 +902,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -907,7 +963,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -964,7 +1024,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -1021,7 +1085,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -1078,7 +1146,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -1135,7 +1207,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -1192,7 +1268,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -1249,7 +1329,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -1306,7 +1390,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -1363,7 +1451,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -1420,7 +1512,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -1477,7 +1573,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -1655,7 +1755,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "click"
@@ -1720,7 +1824,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "click"
@@ -1785,7 +1893,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "click"
@@ -1850,7 +1962,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "click"
@@ -1915,7 +2031,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "click"
@@ -1980,7 +2100,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "click"
@@ -2045,7 +2169,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "click"
@@ -2255,7 +2383,7 @@
       },
       "properties": {
         "value": {
-          "known": "HPD census page\uFFFC"
+          "known": "HPD census page"
         }
       }
     },
@@ -2378,7 +2506,7 @@
       },
       "properties": {
         "value": {
-          "known": "Firefox Privacy Notice \u2014 Mozilla\uFFFC"
+          "known": "Firefox Privacy Notice \u2014 Mozilla"
         }
       }
     },
@@ -2540,7 +2668,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -2888,7 +3020,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -3004,7 +3140,11 @@
       },
       "native_role": "MENU",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "clickAncestor"
@@ -3197,7 +3337,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -3920,7 +4060,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -3980,7 +4120,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -4041,7 +4181,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC \uFFFC \uFFFC"
+          "known": ""
         }
       }
     },
@@ -4293,7 +4433,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -4415,7 +4555,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC \uFFFC \uFFFC \uFFFC \uFFFC"
+          "known": ""
         }
       }
     },
@@ -4478,7 +4618,7 @@
       },
       "properties": {
         "value": {
-          "known": "Name \uFFFC"
+          "known": "Name"
         }
       }
     },
@@ -4608,7 +4748,7 @@
       },
       "properties": {
         "value": {
-          "known": "Region \uFFFC"
+          "known": "Region"
         }
       }
     },
@@ -4770,7 +4910,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -4900,7 +5044,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -4988,7 +5136,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC Include drafts"
+          "known": "Include drafts"
         }
       }
     },
@@ -5241,7 +5389,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -5301,7 +5449,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -7803,7 +7951,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -7864,7 +8012,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -8051,7 +8199,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -8238,7 +8386,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -8425,7 +8573,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -8612,7 +8760,7 @@
       },
       "properties": {
         "value": {
-          "known": "Questions? \uFFFC."
+          "known": "Questions? ."
         }
       }
     },
@@ -8856,7 +9004,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -8979,7 +9127,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -9044,7 +9192,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -9166,7 +9314,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -9227,7 +9375,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -9289,7 +9437,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -9420,7 +9568,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -9611,7 +9759,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -9673,7 +9821,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -9734,7 +9882,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -10040,7 +10188,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -10166,7 +10314,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -10350,7 +10498,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -10412,7 +10560,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -10535,7 +10683,7 @@
       },
       "properties": {
         "value": {
-          "known": "We\u2019re clear about what data we use and why. No surprises. The \uFFFC details this for you. "
+          "known": "We\u2019re clear about what data we use and why. No surprises. The details this for you."
         }
       }
     },
@@ -10662,7 +10810,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -10785,7 +10933,7 @@
       },
       "properties": {
         "value": {
-          "known": "Unlike many other browsers where sensitive user data is routinely collected and stored, Firefox is built on the \uFFFC that not even Mozilla should know which websites you visit or what you do there. "
+          "known": "Unlike many other browsers where sensitive user data is routinely collected and stored, Firefox is built on the that not even Mozilla should know which websites you visit or what you do there."
         }
       }
     },
@@ -10912,7 +11060,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -11097,7 +11245,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -11281,7 +11429,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -11526,7 +11674,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC \uFFFC"
+          "known": ""
         }
       }
     },
@@ -11587,7 +11735,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -11839,7 +11987,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -12023,7 +12171,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -12085,7 +12233,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -12208,7 +12356,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -12270,7 +12418,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -12397,7 +12545,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -12524,7 +12672,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -12651,7 +12799,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -12778,7 +12926,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -12905,7 +13053,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -13032,7 +13180,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -13159,7 +13307,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -13286,7 +13434,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -13413,7 +13561,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -13539,7 +13687,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -13600,7 +13748,7 @@
       },
       "properties": {
         "value": {
-          "known": "Take me \uFFFC of the Privacy Notice"
+          "known": "Take me of the Privacy Notice"
         }
       }
     },
@@ -13726,7 +13874,7 @@
       },
       "properties": {
         "value": {
-          "known": "Lost in the details? Get back to the \uFFFC."
+          "known": "Lost in the details? Get back to the ."
         }
       }
     },
@@ -13852,7 +14000,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -13913,7 +14061,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -13974,7 +14122,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -14158,7 +14306,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -14219,7 +14367,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -14345,7 +14493,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -14468,7 +14616,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -14591,7 +14739,7 @@
       },
       "properties": {
         "value": {
-          "known": "Mozilla collects \uFFFC, like technical and settings data, to provide the core functionality of the Firefox browser and associated services, distinguish your device from others, remember and respect your settings, and provide you with default features such as \uFFFC, \uFFFC, \uFFFC and \uFFFC. You can further customize your Firefox experience by adjusting your \uFFFC and adding \uFFFC."
+          "known": "Mozilla collects , like technical and settings data, to provide the core functionality of the Firefox browser and associated services, distinguish your device from others, remember and respect your settings, and provide you with default features such as , , and . You can further customize your Firefox experience by adjusting your and adding ."
         }
       }
     },
@@ -15107,7 +15255,7 @@
       },
       "properties": {
         "value": {
-          "known": "Some Firefox features, like automated \uFFFC for web pages and \uFFFC, are powered by artificial intelligence (AI) based on small language models downloaded to your device. These operate locally \u2014 web page content, PDFs, images and tab URLs stay on your device and are not sent to Mozilla\u2019s servers or used for training purposes without your explicit consent. Note that other Firefox features may integrate third-party AI models, as further detailed in this Notice. Learn more, including how to \uFFFC and models in your settings."
+          "known": "Some Firefox features, like automated for web pages and , are powered by artificial intelligence (AI) based on small language models downloaded to your device. These operate locally \u2014 web page content, PDFs, images and tab URLs stay on your device and are not sent to Mozilla\u2019s servers or used for training purposes without your explicit consent. Note that other Firefox features may integrate third-party AI models, as further detailed in this Notice. Learn more, including how to and models in your settings."
         }
       }
     },
@@ -15363,7 +15511,7 @@
       },
       "properties": {
         "value": {
-          "known": "If you choose to use the Smart Window feature, your use of the feature is governed by the \uFFFC, which explains how data is processed in connection with Smart Window."
+          "known": "If you choose to use the Smart Window feature, your use of the feature is governed by the , which explains how data is processed in connection with Smart Window."
         }
       }
     },
@@ -15489,7 +15637,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -15673,7 +15821,7 @@
       },
       "properties": {
         "value": {
-          "known": "If you enable the Shake to Summarize feature on a compatible device running a supported operating system that enables on-device intelligence, summaries you request will be created locally on your device. Otherwise, when you request a summary, your page content will be sent to a Mozilla server for processing and returned to your device; Mozilla does not store this content or resulting summaries. Learn more about Shake to Summarize on \uFFFC and \uFFFC."
+          "known": "If you enable the Shake to Summarize feature on a compatible device running a supported operating system that enables on-device intelligence, summaries you request will be created locally on your device. Otherwise, when you request a summary, your page content will be sent to a Mozilla server for processing and returned to your device; Mozilla does not store this content or resulting summaries. Learn more about Shake to Summarize on and ."
         }
       }
     },
@@ -15864,7 +16012,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC Data processed on your device remains in your control. You can \uFFFC and your \uFFFC, or update your \uFFFC at any time."
+          "known": "Data processed on your device remains in your control. You can and your , or update your at any time."
         }
       }
     },
@@ -16181,7 +16329,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -16426,7 +16574,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -16549,7 +16697,7 @@
       },
       "properties": {
         "value": {
-          "known": "As you type a search query within Firefox, Firefox offers \uFFFC to provide you with faster and more direct access to what you\u2019re looking for. Some of the search suggestions come from your search provider (\u201CSearch Suggestions\u201D). Others come from Firefox, and are based on information stored on your local device (including recent search terms, open tabs, and previously visited URLs), or content from Mozilla and Mozilla\u2019s partners, including paid sponsors and internet resources like Wikipedia (\u201CSuggestions from Firefox\u201D)."
+          "known": "As you type a search query within Firefox, Firefox offers to provide you with faster and more direct access to what you\u2019re looking for. Some of the search suggestions come from your search provider (\u201CSearch Suggestions\u201D). Others come from Firefox, and are based on information stored on your local device (including recent search terms, open tabs, and previously visited URLs), or content from Mozilla and Mozilla\u2019s partners, including paid sponsors and internet resources like Wikipedia (\u201CSuggestions from Firefox\u201D)."
         }
       }
     },
@@ -16675,7 +16823,7 @@
       },
       "properties": {
         "value": {
-          "known": "By default, Firefox shows Search Suggestions. Suggestion requests \u2014 including your real-time search query and technical data \u2014 are sent directly to your search provider as you type, and processed according to your search provider\u2019s privacy notice (\uFFFC). You can turn off Search Suggestions or change your default search provider at any time, as outlined on this \uFFFC page."
+          "known": "By default, Firefox shows Search Suggestions. Suggestion requests \u2014 including your real-time search query and technical data \u2014 are sent directly to your search provider as you type, and processed according to your search provider\u2019s privacy notice ( ). You can turn off Search Suggestions or change your default search provider at any time, as outlined on this page."
         }
       }
     },
@@ -16927,7 +17075,7 @@
       },
       "properties": {
         "value": {
-          "known": "In the United States, Firefox fetches suggestions from Mozilla\u2019s servers as you type your query. We use a privacy preserving technology called \uFFFC, which combines encryption and a proxy server to conceal your IP address and other identifying information. Your real-time search query, along with technical, interaction, and IP-derived location data are passed through this OHTTP proxy by default before being sent to Mozilla. This helps prevent anyone (including Mozilla) from associating your specific query with you, or from combining it with unrelated information about your browsing activity. Mozilla processes this data to serve you relevant suggestions, understand how useful the suggestions are to you, and improve the service. In some circumstances Mozilla\u2019s partners will receive de-identified search and interaction data, in order to serve relevant suggestions and measure user engagement with suggested content."
+          "known": "In the United States, Firefox fetches suggestions from Mozilla\u2019s servers as you type your query. We use a privacy preserving technology called , which combines encryption and a proxy server to conceal your IP address and other identifying information. Your real-time search query, along with technical, interaction, and IP-derived location data are passed through this OHTTP proxy by default before being sent to Mozilla. This helps prevent anyone (including Mozilla) from associating your specific query with you, or from combining it with unrelated information about your browsing activity. Mozilla processes this data to serve you relevant suggestions, understand how useful the suggestions are to you, and improve the service. In some circumstances Mozilla\u2019s partners will receive de-identified search and interaction data, in order to serve relevant suggestions and measure user engagement with suggested content."
         }
       }
     },
@@ -17114,7 +17262,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -17359,7 +17507,7 @@
       },
       "properties": {
         "value": {
-          "known": "In some regions, we use this data to build models and group users based on common attributes. These groupings help us understand how people are interacting with our content and to personalize future content, including sponsored content. We use on-device processing and OHTTP to avoid revealing to Mozilla the attributes of any specific user. \uFFFC."
+          "known": "In some regions, we use this data to build models and group users based on common attributes. These groupings help us understand how people are interacting with our content and to personalize future content, including sponsored content. We use on-device processing and OHTTP to avoid revealing to Mozilla the attributes of any specific user. ."
         }
       }
     },
@@ -17546,7 +17694,7 @@
       },
       "properties": {
         "value": {
-          "known": "In some cases, when ads are enabled on New Tab, additional browsing and interaction data (including interactions with our advertisers) may also be processed locally on your device to measure the effectiveness of those ads; the \uFFFC feature also uses browsing data locally on your device to select top shortcuts, some of which may be sponsored. Any such data will only be shared with Mozilla and/or our advertising partners via our privacy-preserving technologies on an aggregated and/or de-identified basis."
+          "known": "In some cases, when ads are enabled on New Tab, additional browsing and interaction data (including interactions with our advertisers) may also be processed locally on your device to measure the effectiveness of those ads; the feature also uses browsing data locally on your device to select top shortcuts, some of which may be sponsored. Any such data will only be shared with Mozilla and/or our advertising partners via our privacy-preserving technologies on an aggregated and/or de-identified basis."
         }
       }
     },
@@ -17733,7 +17881,7 @@
       },
       "properties": {
         "value": {
-          "known": "You can turn off or customize any of these New Tab features along with their associated data processing in your browser settings (\uFFFC, \uFFFC, \uFFFC). You can also \uFFFC while continuing to use the rest of the features."
+          "known": "You can turn off or customize any of these New Tab features along with their associated data processing in your browser settings ( , , ). You can also while continuing to use the rest of the features."
         }
       }
     },
@@ -18054,7 +18202,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -18177,7 +18325,7 @@
       },
       "properties": {
         "value": {
-          "known": "If you sign up for a Mozilla account, we process additional information alongside the data set out in this Notice, such as account details, contact information and sync data, in accordance with the \uFFFC."
+          "known": "If you sign up for a Mozilla account, we process additional information alongside the data set out in this Notice, such as account details, contact information and sync data, in accordance with the ."
         }
       }
     },
@@ -18303,7 +18451,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -18426,7 +18574,7 @@
       },
       "properties": {
         "value": {
-          "known": "You have the option to use a third-party AI chatbot of your choice to help you with things like summarizing what you\u2019re reading, writing, and brainstorming ideas, subject to that provider\u2019s \uFFFC."
+          "known": "You have the option to use a third-party AI chatbot of your choice to help you with things like summarizing what you\u2019re reading, writing, and brainstorming ideas, subject to that provider\u2019s ."
         }
       }
     },
@@ -18613,7 +18761,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC You can read more about how to \uFFFC AI chatbots in Firefox."
+          "known": "You can read more about how to AI chatbots in Firefox."
         }
       }
     },
@@ -18800,7 +18948,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -18923,7 +19071,7 @@
       },
       "properties": {
         "value": {
-          "known": "You can install add-ons from \uFFFC (\u201CAMO\u201D) or from the Firefox Add-ons Manager, which is accessible from the Firefox menu button in the toolbar. We process your search queries in the Add-ons Manager to be able to provide you with suggested add-ons. If you choose to install any add-ons, Firefox will process technical, IP-derived location, and settings data, and periodically connect with Mozilla\u2019s servers to install and apply the correct updates to your add-ons. We also collect technical and interaction data on usage of add-ons, to help improve Firefox."
+          "known": "You can install add-ons from (\u201CAMO\u201D) or from the Firefox Add-ons Manager, which is accessible from the Firefox menu button in the toolbar. We process your search queries in the Add-ons Manager to be able to provide you with suggested add-ons. If you choose to install any add-ons, Firefox will process technical, IP-derived location, and settings data, and periodically connect with Mozilla\u2019s servers to install and apply the correct updates to your add-ons. We also collect technical and interaction data on usage of add-ons, to help improve Firefox."
         }
       }
     },
@@ -19049,7 +19197,7 @@
       },
       "properties": {
         "value": {
-          "known": "When you visit the \uFFFC, Mozilla collects technical and interaction data about your usage of the site in accordance with our \uFFFC notice."
+          "known": "When you visit the , Mozilla collects technical and interaction data about your usage of the site in accordance with our notice."
         }
       }
     },
@@ -19240,7 +19388,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC Learn \uFFFC. You can also review the \uFFFC for the \uFFFC."
+          "known": "Learn . You can also review the for the ."
         }
       }
     },
@@ -19557,7 +19705,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -19680,7 +19828,7 @@
       },
       "properties": {
         "value": {
-          "known": "Mozilla runs \uFFFC within Firefox and makes certain \uFFFC available through Firefox Labs to test different features and ideas before they\u2019re made available to all Firefox users or become part of the core Firefox offering \u2014 this allows us to make more informed decisions about what our users want and need. This research uses technical, system performance, IP-derived location, settings and interaction data."
+          "known": "Mozilla runs within Firefox and makes certain available through Firefox Labs to test different features and ideas before they\u2019re made available to all Firefox users or become part of the core Firefox offering \u2014 this allows us to make more informed decisions about what our users want and need. This research uses technical, system performance, IP-derived location, settings and interaction data."
         }
       }
     },
@@ -19932,7 +20080,7 @@
       },
       "properties": {
         "value": {
-          "known": "On desktop and Android, if Firefox encounters an unexpected issue, the \uFFFC will also ask if you wish to send us additional information, which may include sites that were open at the time of the crash and other browsing data. On Desktop and Android if you opt in to sending us crash reports automatically, we collect this information without prompting you each time; on iOS, crash reports contain less information and are sent automatically to us by default. You can change your settings at any time."
+          "known": "On desktop and Android, if Firefox encounters an unexpected issue, the will also ask if you wish to send us additional information, which may include sites that were open at the time of the crash and other browsing data. On Desktop and Android if you opt in to sending us crash reports automatically, we collect this information without prompting you each time; on iOS, crash reports contain less information and are sent automatically to us by default. You can change your settings at any time."
         }
       }
     },
@@ -20058,7 +20206,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC You can \uFFFC about the studies you\u2019re enrolled in and opt out of all (or a specific) studies at any time, and opt into experimental features through \uFFFC. You can also \uFFFC about the technical and interaction data we process, including how to turn it off."
+          "known": "You can about the studies you\u2019re enrolled in and opt out of all (or a specific) studies at any time, and opt into experimental features through . You can also about the technical and interaction data we process, including how to turn it off."
         }
       }
     },
@@ -20375,7 +20523,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -20559,7 +20707,7 @@
       },
       "properties": {
         "value": {
-          "known": "We also process technical data and settings data to protect against malicious add-ons. In addition to these standard processes, we use \uFFFC to protect you from malicious downloads and phishing attacks, and validate webpage and technical data with \uFFFC. As part of our work to improve privacy and security for all internet users, we collect technical data via OHTTP, to better understand, prevent and defend against fingerprinting."
+          "known": "We also process technical data and settings data to protect against malicious add-ons. In addition to these standard processes, we use to protect you from malicious downloads and phishing attacks, and validate webpage and technical data with . As part of our work to improve privacy and security for all internet users, we collect technical data via OHTTP, to better understand, prevent and defend against fingerprinting."
         }
       }
     },
@@ -20750,7 +20898,7 @@
       },
       "properties": {
         "value": {
-          "known": "For \uFFFC, Firefox routes DNS requests to a resolver service that has agreed to Mozilla\u2019s \uFFFC. This provides added protection from privacy leaks to local networks and also from certain DNS security attacks. System logs of your DNS requests are deleted from the service within 24 hours and are only used for the purpose of DNS resolution. \uFFFC about DNS over HTTPS."
+          "known": "For , Firefox routes DNS requests to a resolver service that has agreed to Mozilla\u2019s . This provides added protection from privacy leaks to local networks and also from certain DNS security attacks. System logs of your DNS requests are deleted from the service within 24 hours and are only used for the purpose of DNS resolution. about DNS over HTTPS."
         }
       }
     },
@@ -21006,7 +21154,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC \uFFFC, \uFFFC, \uFFFC."
+          "known": ", , ."
         }
       }
     },
@@ -21323,7 +21471,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -21446,7 +21594,7 @@
       },
       "properties": {
         "value": {
-          "known": "We process \uFFFC to better understand how you engage with our services, such as how much you use Firefox, your language preference, how often you use our search tools or interact with search suggestions, how fast pages load for you and how many ads or \uFFFC you see. This allows us to measure how people access and use our services, which helps improve our business and the functionality of Firefox."
+          "known": "We process to better understand how you engage with our services, such as how much you use Firefox, your language preference, how often you use our search tools or interact with search suggestions, how fast pages load for you and how many ads or you see. This allows us to measure how people access and use our services, which helps improve our business and the functionality of Firefox."
         }
       }
     },
@@ -21637,7 +21785,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC You can update your data collection settings for \uFFFC and \uFFFC at any time. Note that deselecting \u201CAllow Firefox to send technical and interaction data to Mozilla\u201D will not impact the \uFFFC. This Daily Usage Ping solely provides us with de-identified information that a user is using Firefox; it is not tied to any other data about you and you can opt out in settings."
+          "known": "You can update your data collection settings for and at any time. Note that deselecting \u201CAllow Firefox to send technical and interaction data to Mozilla\u201D will not impact the . This Daily Usage Ping solely provides us with de-identified information that a user is using Firefox; it is not tied to any other data about you and you can opt out in settings."
         }
       }
     },
@@ -21954,7 +22102,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -22138,7 +22286,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC Learn more about what \uFFFC is collected and shared, and how to opt out. Firefox does not share information like your browsing history, search queries, or saved passwords with marketing technology partners. Mozilla only collects the data necessary to measure and improve our marketing campaigns."
+          "known": "Learn more about what is collected and shared, and how to opt out. Firefox does not share information like your browsing history, search queries, or saved passwords with marketing technology partners. Mozilla only collects the data necessary to measure and improve our marketing campaigns."
         }
       }
     },
@@ -22325,7 +22473,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -22448,7 +22596,7 @@
       },
       "properties": {
         "value": {
-          "known": "As part of the activities outlined above, such as understanding usage of Firefox and measuring our marketing, we may create pseudonymous, de-identified, aggregated or anonymized data. We use technology that is appropriate to the circumstances, including identifier removal, OHTTP, or \uFFFC \u2014 these help prevent data from being linked to you. In some cases, we may share or publish aggregated and anonymized data to facilitate research or as part of the lawful business purposes outlined above (such as sharing aggregated insights with advertising partners)."
+          "known": "As part of the activities outlined above, such as understanding usage of Firefox and measuring our marketing, we may create pseudonymous, de-identified, aggregated or anonymized data. We use technology that is appropriate to the circumstances, including identifier removal, OHTTP, or \u2014 these help prevent data from being linked to you. In some cases, we may share or publish aggregated and anonymized data to facilitate research or as part of the lawful business purposes outlined above (such as sharing aggregated insights with advertising partners)."
         }
       }
     },
@@ -22574,7 +22722,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -22697,7 +22845,7 @@
       },
       "properties": {
         "value": {
-          "known": "Depending on your settings (and whether or not you have a Mozilla account), we may communicate with you via in-product messaging, send you communications (including marketing-related communications), ask you to participate in research / surveys, or respond to customer support communications. You may also reach out to us directly, such as to \uFFFC. When you communicate with us via these methods, we will only use the information you share for the purpose you provided it. We also process interaction data related to these communications to better understand who has received our service-related announcements (such as new features, updates or security alerts)."
+          "known": "Depending on your settings (and whether or not you have a Mozilla account), we may communicate with you via in-product messaging, send you communications (including marketing-related communications), ask you to participate in research / surveys, or respond to customer support communications. You may also reach out to us directly, such as to . When you communicate with us via these methods, we will only use the information you share for the purpose you provided it. We also process interaction data related to these communications to better understand who has received our service-related announcements (such as new features, updates or security alerts)."
         }
       }
     },
@@ -22823,7 +22971,7 @@
       },
       "properties": {
         "value": {
-          "known": "When you visit Mozilla\u2019s help pages in connection with Firefox, Mozilla collects technical and interaction data about your usage of our websites in accordance with our \uFFFC notice to enable us to understand your usage of our support and help pages and improve them."
+          "known": "When you visit Mozilla\u2019s help pages in connection with Firefox, Mozilla collects technical and interaction data about your usage of our websites in accordance with our notice to enable us to understand your usage of our support and help pages and improve them."
         }
       }
     },
@@ -22949,7 +23097,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -23133,7 +23281,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -23195,7 +23343,7 @@
       },
       "properties": {
         "value": {
-          "known": "\u2022 Responding to lawful requests and complying with \uFFFC, such as responding to subpoenas, investigations, or requests from government authorities. Mozilla requires a valid Legal Process to compel the disclosure of specific user data to a government."
+          "known": "\u2022 Responding to lawful requests and complying with , such as responding to subpoenas, investigations, or requests from government authorities. Mozilla requires a valid Legal Process to compel the disclosure of specific user data to a government."
         }
       }
     },
@@ -23507,7 +23655,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -23691,7 +23839,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -23752,7 +23900,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -23937,7 +24085,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -24063,7 +24211,7 @@
       },
       "properties": {
         "value": {
-          "known": "To perform the purposes listed above, we work with partners, service providers, suppliers and contractors. We have contractual protections in place, so that the entities receiving personal data are contractually obligated to handle the data in accordance with Mozilla\u2019s instructions. \uFFFC."
+          "known": "To perform the purposes listed above, we work with partners, service providers, suppliers and contractors. We have contractual protections in place, so that the entities receiving personal data are contractually obligated to handle the data in accordance with Mozilla\u2019s instructions. ."
         }
       }
     },
@@ -24189,7 +24337,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -24376,7 +24524,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -24502,7 +24650,7 @@
       },
       "properties": {
         "value": {
-          "known": "When we are fulfilling our \uFFFC of being open. We sometimes release information to make our products better and foster an open web, but when we do, we will do so in a de-identified and/or aggregated \uFFFC."
+          "known": "When we are fulfilling our of being open. We sometimes release information to make our products better and foster an open web, but when we do, we will do so in a de-identified and/or aggregated ."
         }
       }
     },
@@ -24693,7 +24841,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -24880,7 +25028,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -25003,7 +25151,7 @@
       },
       "properties": {
         "value": {
-          "known": "Mozilla (and our servers) are based in the United States. Because we are a global company, in order to provide the services outlined in this Privacy Notice, the information we collect may be accessed from locations where our people are located and data may also be transferred to other jurisdictions as a result of sharing data with our partners. Where applicable, we ensure we have appropriate mechanisms in place (such as \uFFFC approved by the European Commission and other relevant authorities) to protect your personal data. You can contact \uFFFC for information on the safeguards implemented for international transfers, or for copies of the relevant standard contractual clauses."
+          "known": "Mozilla (and our servers) are based in the United States. Because we are a global company, in order to provide the services outlined in this Privacy Notice, the information we collect may be accessed from locations where our people are located and data may also be transferred to other jurisdictions as a result of sharing data with our partners. Where applicable, we ensure we have appropriate mechanisms in place (such as approved by the European Commission and other relevant authorities) to protect your personal data. You can contact for information on the safeguards implemented for international transfers, or for copies of the relevant standard contractual clauses."
         }
       }
     },
@@ -25194,7 +25342,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -25439,7 +25587,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -25562,7 +25710,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -25746,7 +25894,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -26180,7 +26328,7 @@
       },
       "properties": {
         "value": {
-          "known": "7. Complain to your relevant data protection authority if you have concerns about how we\u2019re handling your personal data. We\u2019d prefer it if you contact us first (via \uFFFC), but you can also reach out to your relevant \uFFFC, or search for (and contact) your local data protection authority"
+          "known": "7. Complain to your relevant data protection authority if you have concerns about how we\u2019re handling your personal data. We\u2019d prefer it if you contact us first (via ), but you can also reach out to your relevant , or search for (and contact) your local data protection authority"
         }
       }
     },
@@ -26371,7 +26519,7 @@
       },
       "properties": {
         "value": {
-          "known": "To make any of the above requests regarding your personal data, please contact us (Mozilla Corporation) through our \uFFFC; we will never discriminate against anyone for exercising their privacy rights. If you have any other questions regarding personal data or our privacy practices, please contact us at \uFFFC."
+          "known": "To make any of the above requests regarding your personal data, please contact us (Mozilla Corporation) through our ; we will never discriminate against anyone for exercising their privacy rights. If you have any other questions regarding personal data or our privacy practices, please contact us at ."
         }
       }
     },
@@ -26562,7 +26710,7 @@
       },
       "properties": {
         "value": {
-          "known": "If you\u2019re in the UK or EEA, you can also contact our Data Protection Officer at \uFFFC, or by mail at:"
+          "known": "If you\u2019re in the UK or EEA, you can also contact our Data Protection Officer at , or by mail at:"
         }
       }
     },
@@ -26871,7 +27019,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -26994,7 +27142,7 @@
       },
       "properties": {
         "value": {
-          "known": "You can update your data collection settings for \uFFFC and \uFFFC at any time."
+          "known": "You can update your data collection settings for and at any time."
         }
       }
     },
@@ -27185,7 +27333,7 @@
       },
       "properties": {
         "value": {
-          "known": "Firefox also provides \uFFFC (GPC), which you can enable to automatically notify websites not to sell or share information about your browsing session on that website. GPC operates as a \u201CDo Not Sell\u201D mechanism in some US states such as California, Colorado and Connecticut. It may also be used to indicate an opt-out of targeted advertising or general request to limit the sale or sharing of your personal data in those jurisdictions, as well as in jurisdictions such as the EU, UK, Nevada, Utah and Virginia."
+          "known": "Firefox also provides (GPC), which you can enable to automatically notify websites not to sell or share information about your browsing session on that website. GPC operates as a \u201CDo Not Sell\u201D mechanism in some US states such as California, Colorado and Connecticut. It may also be used to indicate an opt-out of targeted advertising or general request to limit the sale or sharing of your personal data in those jurisdictions, as well as in jurisdictions such as the EU, UK, Nevada, Utah and Virginia."
         }
       }
     },
@@ -27311,7 +27459,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -27556,7 +27704,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -27740,7 +27888,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -27863,7 +28011,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -27924,7 +28072,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -28174,7 +28322,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -28424,7 +28572,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -28674,7 +28822,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -28924,7 +29072,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -29174,7 +29322,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -29424,7 +29572,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -29674,7 +29822,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -29924,7 +30072,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -30174,7 +30322,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -30424,7 +30572,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -30674,7 +30822,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -30924,7 +31072,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -31174,7 +31322,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -31297,7 +31445,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -31358,7 +31506,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -31671,7 +31819,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -31734,7 +31882,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFCTo provide you with the Firefox browser"
+          "known": "To provide you with the Firefox browser"
         }
       }
     },
@@ -31858,7 +32006,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -31919,7 +32067,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -32354,7 +32502,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -32415,7 +32563,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC to provide you with the necessary functionality for Firefox to operate."
+          "known": "to provide you with the necessary functionality for Firefox to operate."
         }
       }
     },
@@ -32537,7 +32685,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC in providing additional functionality, accessibility services and a more personalized experience."
+          "known": "in providing additional functionality, accessibility services and a more personalized experience."
         }
       }
     },
@@ -32661,7 +32809,7 @@
       },
       "properties": {
         "value": {
-          "known": "You can also learn more about \uFFFC and \uFFFC."
+          "known": "You can also learn more about and ."
         }
       }
     },
@@ -32852,7 +33000,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -32978,7 +33126,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -33039,7 +33187,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -33164,7 +33312,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -33225,7 +33373,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC in making the data on your device work for you."
+          "known": "in making the data on your device work for you."
         }
       }
     },
@@ -33349,7 +33497,7 @@
       },
       "properties": {
         "value": {
-          "known": "Data processed on your device remains in your control. You can manage your \uFFFC or \uFFFC at any time."
+          "known": "Data processed on your device remains in your control. You can manage your or at any time."
         }
       }
     },
@@ -33540,7 +33688,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -33666,7 +33814,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -33727,7 +33875,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -34286,7 +34434,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -34347,7 +34495,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC in providing and improving search functionality, as well as a more personalized search experience and sponsored results."
+          "known": "in providing and improving search functionality, as well as a more personalized search experience and sponsored results."
         }
       }
     },
@@ -34471,7 +34619,7 @@
       },
       "properties": {
         "value": {
-          "known": "You can update your \uFFFC and \uFFFC, at any time, and learn more about how we \uFFFC."
+          "known": "You can update your and , at any time, and learn more about how we ."
         }
       }
     },
@@ -34727,7 +34875,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -34853,7 +35001,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -34914,7 +35062,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -35535,7 +35683,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC in providing you content that you\u2019re interested in and making sure that the ads you see are relevant (which supports our ability to provide our products and services)."
+          "known": "in providing you content that you\u2019re interested in and making sure that the ads you see are relevant (which supports our ability to provide our products and services)."
         }
       }
     },
@@ -35659,7 +35807,7 @@
       },
       "properties": {
         "value": {
-          "known": "You can read more information about \uFFFC including your \uFFFC. You can opt out of having your data processed for personalization or advertising purposes by turning off personalization and/or sponsored content at any time."
+          "known": "You can read more information about including your . You can opt out of having your data processed for personalization or advertising purposes by turning off personalization and/or sponsored content at any time."
         }
       }
     },
@@ -35850,7 +35998,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -35976,7 +36124,7 @@
       },
       "properties": {
         "value": {
-          "known": "See our \uFFFC"
+          "known": "See our"
         }
       }
     },
@@ -36102,7 +36250,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -36228,7 +36376,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -36289,7 +36437,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -36662,7 +36810,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC, when you choose to enable an AI chatbot."
+          "known": ", when you choose to enable an AI chatbot."
         }
       }
     },
@@ -36786,7 +36934,7 @@
       },
       "properties": {
         "value": {
-          "known": "You can read more about how to \uFFFC or \uFFFC AI chatbots in Firefox."
+          "known": "You can read more about how to or AI chatbots in Firefox."
         }
       }
     },
@@ -36977,7 +37125,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -37103,7 +37251,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -37164,7 +37312,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -37599,7 +37747,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -37660,7 +37808,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC in providing and understanding usage of the AMO infrastructure, including reviewing add-ons and blocking those known to cause security, stability or performance issues."
+          "known": "in providing and understanding usage of the AMO infrastructure, including reviewing add-ons and blocking those known to cause security, stability or performance issues."
         }
       }
     },
@@ -37782,7 +37930,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC, when you choose to enable a specific Mozilla provided add-on. Data processed by each add-on is governed by their own Privacy Policy."
+          "known": ", when you choose to enable a specific Mozilla provided add-on. Data processed by each add-on is governed by their own Privacy Policy."
         }
       }
     },
@@ -37906,7 +38054,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -37967,7 +38115,7 @@
       },
       "properties": {
         "value": {
-          "known": "Learn \uFFFC."
+          "known": "Learn ."
         }
       }
     },
@@ -38093,7 +38241,7 @@
       },
       "properties": {
         "value": {
-          "known": "You can also review the \uFFFC for the \uFFFC."
+          "known": "You can also review the for the ."
         }
       }
     },
@@ -38284,7 +38432,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -38410,7 +38558,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -38471,7 +38619,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -38968,7 +39116,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -39029,7 +39177,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC to ensure that Firefox remains operational."
+          "known": "to ensure that Firefox remains operational."
         }
       }
     },
@@ -39151,7 +39299,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC in performing research and measures to improve features, performance and stability."
+          "known": "in performing research and measures to improve features, performance and stability."
         }
       }
     },
@@ -39273,7 +39421,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC when you choose to send us crash reports, which may include browsing data."
+          "known": "when you choose to send us crash reports, which may include browsing data."
         }
       }
     },
@@ -39397,7 +39545,7 @@
       },
       "properties": {
         "value": {
-          "known": "You can \uFFFC about the studies you\u2019re enrolled in and opt out of all (or a specific) studies at any time, and opt into experimental features through \uFFFC."
+          "known": "You can about the studies you\u2019re enrolled in and opt out of all (or a specific) studies at any time, and opt into experimental features through ."
         }
       }
     },
@@ -39588,7 +39736,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -39714,7 +39862,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -39775,7 +39923,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -40210,7 +40358,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -40271,7 +40419,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC in securing personal data as required under applicable privacy and cybersecurity regulations."
+          "known": "in securing personal data as required under applicable privacy and cybersecurity regulations."
         }
       }
     },
@@ -40393,7 +40541,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC in providing additional security measures for all our users and enhancing the overall security of the internet (such as our anti-fingerprinting work)."
+          "known": "in providing additional security measures for all our users and enhancing the overall security of the internet (such as our anti-fingerprinting work)."
         }
       }
     },
@@ -40517,7 +40665,7 @@
       },
       "properties": {
         "value": {
-          "known": "You can learn more about the \uFFFC, \uFFFC, \uFFFC."
+          "known": "You can learn more about the , , ."
         }
       }
     },
@@ -40773,7 +40921,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -40836,7 +40984,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFCTo understand usage of Firefox"
+          "known": "To understand usage of Firefox"
         }
       }
     },
@@ -40960,7 +41108,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -41021,7 +41169,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -41580,7 +41728,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -41641,7 +41789,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC in understanding how Firefox is used, enabling improvements and performing business functions such as usage reporting and forecasting."
+          "known": "in understanding how Firefox is used, enabling improvements and performing business functions such as usage reporting and forecasting."
         }
       }
     },
@@ -41763,7 +41911,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC, where required under applicable law (e.g. when non-essential cookies are used), or where users engage with surveys or voluntarily submit other information."
+          "known": ", where required under applicable law (e.g. when non-essential cookies are used), or where users engage with surveys or voluntarily submit other information."
         }
       }
     },
@@ -41887,7 +42035,7 @@
       },
       "properties": {
         "value": {
-          "known": "You can read more detailed information about the information we collect for \uFFFC, \uFFFC or \uFFFC. You can update your data collection settings for \uFFFC and \uFFFC at any time (note that deselecting \u201CAllow Firefox to send technical and interaction data to Mozilla\u201D will not impact the \uFFFC). This Daily Usage Ping solely provides us with de-identified information that a user is using Firefox; it is not tied to any other data about you and you can opt out in settings."
+          "known": "You can read more detailed information about the information we collect for , or . You can update your data collection settings for and at any time (note that deselecting \u201CAllow Firefox to send technical and interaction data to Mozilla\u201D will not impact the ). This Daily Usage Ping solely provides us with de-identified information that a user is using Firefox; it is not tied to any other data about you and you can opt out in settings."
         }
       }
     },
@@ -42338,7 +42486,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -42464,7 +42612,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -42525,7 +42673,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -43084,7 +43232,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -43145,7 +43293,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC in promoting our products and services, including sending marketing communications and measuring and improving our marketing campaigns."
+          "known": "in promoting our products and services, including sending marketing communications and measuring and improving our marketing campaigns."
         }
       }
     },
@@ -43267,7 +43415,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC, where required under applicable law (e.g. jurisdictions which require consent to receive marketing communications)."
+          "known": ", where required under applicable law (e.g. jurisdictions which require consent to receive marketing communications)."
         }
       }
     },
@@ -43391,7 +43539,7 @@
       },
       "properties": {
         "value": {
-          "known": "Learn more about what \uFFFC is collected and shared, and how to opt out. Note: Firefox does not share information like your browsing history, search queries, or saved passwords with marketing technology partners. Mozilla only collects the data necessary to measure and improve our marketing campaigns."
+          "known": "Learn more about what is collected and shared, and how to opt out. Note: Firefox does not share information like your browsing history, search queries, or saved passwords with marketing technology partners. Mozilla only collects the data necessary to measure and improve our marketing campaigns."
         }
       }
     },
@@ -43517,7 +43665,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -43643,7 +43791,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -43704,7 +43852,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -43829,7 +43977,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC in taking privacy-enhancing measures prior to performing analytics or sharing data with partners."
+          "known": "in taking privacy-enhancing measures prior to performing analytics or sharing data with partners."
         }
       }
     },
@@ -44013,7 +44161,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -44139,7 +44287,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -44200,7 +44348,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -44573,7 +44721,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC in letting you know about improvements or changes to our products or services, as well as reviewing and responding to questions or other requests."
+          "known": "in letting you know about improvements or changes to our products or services, as well as reviewing and responding to questions or other requests."
         }
       }
     },
@@ -44757,7 +44905,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -44883,7 +45031,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -44944,7 +45092,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -45069,7 +45217,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -45130,7 +45278,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC in responding to data subject rights requests, responding to law enforcement requests, managing and protecting our (and our users) rights, property and/or safety."
+          "known": "in responding to data subject rights requests, responding to law enforcement requests, managing and protecting our (and our users) rights, property and/or safety."
         }
       }
     },
@@ -45252,7 +45400,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC, where not strictly required by law, to support legal or regulatory processes or requests, prevent fraud, and manage and protect our (and our users\u2019) rights, property and/or safety."
+          "known": ", where not strictly required by law, to support legal or regulatory processes or requests, prevent fraud, and manage and protect our (and our users\u2019) rights, property and/or safety."
         }
       }
     },
@@ -45376,7 +45524,7 @@
       },
       "properties": {
         "value": {
-          "known": "Learn more about how we respond to \uFFFC."
+          "known": "Learn more about how we respond to ."
         }
       }
     },
@@ -45502,7 +45650,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -45624,7 +45772,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -45747,7 +45895,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -45873,7 +46021,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -45999,7 +46147,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -46125,7 +46273,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -46251,7 +46399,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -46377,7 +46525,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -46503,7 +46651,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -46691,7 +46839,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -46752,7 +46900,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -46813,7 +46961,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -46936,7 +47084,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -46998,7 +47146,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -47125,7 +47273,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -47252,7 +47400,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -47379,7 +47527,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -47506,7 +47654,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -47632,7 +47780,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -47755,7 +47903,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -47817,7 +47965,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -47944,7 +48092,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -48071,7 +48219,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -48198,7 +48346,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -48324,7 +48472,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -48447,7 +48595,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -48509,7 +48657,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -48636,7 +48784,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -48763,7 +48911,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -48890,7 +49038,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -49017,7 +49165,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -49205,7 +49353,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -49267,7 +49415,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -49393,7 +49541,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -49519,7 +49667,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -49645,7 +49793,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -49771,7 +49919,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -49958,7 +50106,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -50020,7 +50168,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -50146,7 +50294,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -50272,7 +50420,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -50398,7 +50546,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -50527,7 +50675,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC Donate"
+          "known": "Donate"
         }
       }
     },
@@ -50590,7 +50738,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -50714,7 +50862,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -51006,7 +51154,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51070,7 +51222,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51134,7 +51290,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51198,7 +51358,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51262,7 +51426,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51326,7 +51494,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51391,7 +51563,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51456,7 +51632,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51520,7 +51700,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51584,7 +51768,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51648,7 +51836,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51712,7 +51904,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51776,7 +51972,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51840,7 +52040,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51904,7 +52108,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -51968,7 +52176,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -52032,7 +52244,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -52096,7 +52312,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -52160,7 +52380,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -52224,7 +52448,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -52288,7 +52516,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -52352,7 +52584,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -52416,7 +52652,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -52480,7 +52720,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -52544,7 +52788,11 @@
       },
       "native_role": "MENU_ITEM",
       "native_subrole": null,
-      "unwalked": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
       "detail": {
         "actions": [
           "select"
@@ -52630,7 +52878,7 @@
       },
       "properties": {
         "value": {
-          "known": "Donate to the not-for-profit \uFFFC.\nPortions of this content are \u00A91998\u20132026 by individual mozilla.org contributors. Content available under a \uFFFC. "
+          "known": "Donate to the not-for-profit .\nPortions of this content are \u00A91998\u20132026 by individual mozilla.org contributors. Content available under a ."
         }
       }
     },
@@ -52821,7 +53069,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC \uFFFC \uFFFC \uFFFC \uFFFC"
+          "known": ""
         }
       }
     },
@@ -52883,7 +53131,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -53010,7 +53258,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -53137,7 +53385,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -53264,7 +53512,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -53391,7 +53639,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -53635,7 +53883,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -53696,7 +53944,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -53759,7 +54007,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -53948,7 +54196,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -54012,7 +54260,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -54137,7 +54385,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -54202,7 +54450,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -54327,7 +54575,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -54391,7 +54639,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -54454,7 +54702,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -54519,7 +54767,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -54582,7 +54830,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFCSponsored"
+          "known": "Sponsored"
         }
       }
     },
@@ -54776,7 +55024,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -54841,7 +55089,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -54904,7 +55152,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFCSponsored"
+          "known": "Sponsored"
         }
       }
     },
@@ -55098,7 +55346,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -55115,7 +55363,7 @@
       "unknown": [],
       "hooks": [],
       "name": {
-        "known": "Macy\u0027s"
+        "known": "Temu"
       },
       "description": {
         "known": ""
@@ -55131,7 +55379,7 @@
       "native_id": ":1.2|/org/a11y/atspi/accessible/896",
       "fields": {
         "index_path": "0.29.2.0.0.0.0.2.2.0.2.0",
-        "name": "Macy\u0027s",
+        "name": "Temu",
         "parent_role": "group",
         "role": "LINK"
       },
@@ -55163,7 +55411,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -55226,7 +55474,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFCSponsored"
+          "known": "Sponsored"
         }
       }
     },
@@ -55289,7 +55537,7 @@
       },
       "properties": {
         "value": {
-          "known": "Macy\u0027s"
+          "known": "Temu"
         }
       }
     },
@@ -55308,7 +55556,7 @@
       "unknown": [],
       "hooks": [],
       "name": {
-        "known": "Open context menu for Macy\u0027s"
+        "known": "Open context menu for Temu"
       },
       "description": {
         "known": "Open menu"
@@ -55324,7 +55572,7 @@
       "native_id": ":1.2|/org/a11y/atspi/accessible/897",
       "fields": {
         "index_path": "0.29.2.0.0.0.0.2.2.0.2.1",
-        "name": "Open context menu for Macy\u0027s",
+        "name": "Open context menu for Temu",
         "parent_role": "group",
         "role": "BUTTON"
       },
@@ -55420,7 +55668,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -55485,7 +55733,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -55679,7 +55927,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -55744,7 +55992,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -55938,7 +56186,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -56003,7 +56251,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -56197,7 +56445,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC\uFFFC"
+          "known": ""
         }
       }
     },
@@ -56262,7 +56510,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -56456,7 +56704,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -56518,7 +56766,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -56582,7 +56830,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -56707,7 +56955,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -56770,7 +57018,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -56833,7 +57081,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -56959,7 +57207,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -57022,7 +57270,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -57085,7 +57333,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -57274,7 +57522,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -57336,7 +57584,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -57404,7 +57652,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },
@@ -57466,7 +57714,7 @@
       },
       "properties": {
         "value": {
-          "known": "\uFFFC"
+          "known": ""
         }
       }
     },

@@ -1,0 +1,111 @@
+w1 "Windows - File Explorer"  walked 183 (incomplete: virtualized: only realized items are listed)  shown 108  folded 3  omitted 32 in 19 places
+e1 window "Windows - File Explorer"
+  e2 group "Windows"
+    e3 status "Status bar" [readonly]
+      e4 group "Property Field" [readonly]
+        e5 text "107 items" [readonly]
+      e6 group "View Modes" [readonly]
+        e7 radio "Details" [checked, readonly, selected]
+        e8 radio "Large Icons" [readonly]
+    e9 group "Control Host"
+      e10 tree "Navigation Pane"
+        e11 scrollbar "Vertical" = "0"
+          e12 button "Line up"
+          e13 handle "Position"
+          e14 button "Page down"
+          e15 button "Line down"
+        e16 treeitem "Desktop" [expanded]
+          e17 treeitem "Home"
+          e18 treeitem "Gallery"
+          e19 treeitem "Start of Quick Access - Desktop (pinned)"
+          … 5 more treeitem 4-8 [tree root=e16 from=3]
+          e20 treeitem "This PC" [collapsed, selected]
+          e21 treeitem "Temp (D:)" [collapsed]
+          e22 treeitem "Network" [collapsed]
+          e23 treeitem "Linux" [collapsed]
+    e24 group "Shell Folder View"
+      e25 listbox "Items View" [multiselectable, readonly] (not walked: only realized items are listed)
+        e26 scrollbar "Horizontal" = "0"
+          e27 button "Column left"
+          e28 handle "Position"
+          e29 button "Page right"
+          e30 button "Column right"
+        e31 scrollbar "Vertical" = "0"
+          e32 button "Line up"
+          e33 handle "Position"
+          e34 button "Page down"
+          e35 button "Line down"
+        e36 group "Header" [readonly]
+          e37 menubutton "Name" [collapsed, readonly]
+            e38 button "Filter dropdown" [readonly]
+          e39 menubutton "Date modified" [collapsed, readonly]
+            e40 button "Filter dropdown" [readonly]
+          e41 menubutton "Type" [collapsed, readonly]
+            e42 button "Filter dropdown" [readonly]
+          e43 menubutton "Size" [collapsed, readonly]
+            e44 button "Filter dropdown" [readonly]
+        e45 option "ADFS" [focused]
+          e46 textbox "Name" = "ADFS"
+          e47 textbox "Date modified" [readonly] = "‎4/‎1/‎2024 ‏‎8:12 AM"
+          e48 textbox "Type" [readonly] = "File folder"
+          e49 textbox "Size" [readonly]
+        e50 option "AppCompat"
+          e51 textbox "Name" = "AppCompat"
+          e52 textbox "Date modified" [readonly] = "‎12/‎13/‎2026 ‏‎9:09 PM"
+          e53 textbox "Type" [readonly] = "File folder"
+          e54 textbox "Size" [readonly]
+        e55 option "apppatch"
+          e56 textbox "Name" = "apppatch"
+          e57 textbox "Date modified" [readonly] = "‎12/‎13/‎2026 ‏‎10:08 PM"
+          e58 textbox "Type" [readonly] = "File folder"
+          e59 textbox "Size" [readonly]
+        … 10 more option 7-16 [tree root=e25 from=6]
+        e60 option "diagnostics"
+          e61 textbox "Name" = "diagnostics"
+          e62 textbox "Date modified" [readonly] = "‎4/‎1/‎2024 ‏‎8:12 AM"
+          e63 textbox "Type" [readonly] = "File folder"
+          e64 textbox "Size" [readonly]
+        e65 option "DiagTrack" [offscreen]
+          e66 textbox "Name" [offscreen] = "DiagTrack"
+          e67 textbox "Date modified" [offscreen, readonly] = "‎12/‎9/‎2026 ‏‎8:23 PM"
+          e68 textbox "Type" [offscreen, readonly] = "File folder"
+          e69 textbox "Size" [offscreen, readonly]
+  e70 group [focused]
+    e71 tablist
+      e72 listbox
+        e73 tab "Windows" [selected]
+          e74 button "Close Tab"
+      e75 button "Add New Tab"
+    e76 toolbar [collapsed]
+      e77 button "Back" [disabled]
+      e78 button "Forward" [disabled]
+      e79 button "Up to "Windows (C:)" (Alt + Up Arrow)"
+      e80 button "Refresh "Windows" (F5)"
+    e81 group
+      e82 textbox "Address Bar"
+    e83 menubutton "This PC" [collapsed]
+    e84 group
+      e85 menubutton "This PC" [collapsed]
+      e86 menubutton "Windows (C:)" [collapsed]
+      e87 menubutton "Windows" [collapsed]
+    e88 group
+      e89 textbox " Search Windows"
+    e90 toolbar [collapsed]
+      e91 menubutton "New" [collapsed]
+      e92 button "Cut" [disabled]
+      e93 button "Copy" [disabled]
+      e94 button "Paste" [disabled]
+      e95 button "Rename" [disabled]
+      e96 button "Share" [disabled]
+      e97 button "Delete" [disabled]
+      e98 menubutton "Sort" [collapsed]
+      e99 menubutton "View" [collapsed]
+      e100 button "More options"
+    e101 toolbar [collapsed]
+      e102 button "Details"
+  e103 group [offscreen] = "Windows - File Explorer"
+    e104 menubar "System"
+      e105 menuitem "System" [collapsed, haspopup]
+    e106 button "Minimize"
+    e107 button "Maximize"
+    e108 button "Close"

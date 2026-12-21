@@ -1,0 +1,5516 @@
+{
+  "format": "hpd-tree-capture/1",
+  "app": "notepad",
+  "toolkit": "win32",
+  "platform": "Uia",
+  "title": "Untitled - Notepad",
+  "source": "windows census, CI runner desktop",
+  "walk_ms": 30,
+  "window": "uia|4780|134423466384539288|A00A4",
+  "complete": true,
+  "incomplete_reason": null,
+  "node_count": 27,
+  "nodes": [
+    {
+      "index": 0,
+      "parent": null,
+      "depth": 0,
+      "role": "window",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Untitled - Notepad"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          104,
+          104,
+          768,
+          519
+        ]
+      },
+      "native_id": "42.655524",
+      "fields": {
+        "index_path": "0",
+        "name": "Untitled - Notepad",
+        "native_window": "a00a4",
+        "role": "Window"
+      },
+      "native_role": "Window",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "LegacyIAccessible",
+          "Transform",
+          "Window"
+        ],
+        "property.AutomationId": [
+          "known",
+          ""
+        ],
+        "property.ClassName": [
+          "known",
+          "Notepad"
+        ],
+        "property.ControlType": [
+          "known",
+          "50032"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          "Win32"
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "true"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1048576"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "window"
+        ],
+        "property.Name": [
+          "known",
+          "Untitled - Notepad"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "655524"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "true"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "true"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "known",
+          "false"
+        ],
+        "property.WindowWindowVisualState": [
+          "known",
+          "Normal"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 1,
+      "parent": 0,
+      "depth": 1,
+      "role": "textbox",
+      "variant": "multiline",
+      "matched": true,
+      "present": [
+        "focused"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Text Editor"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          112,
+          155,
+          752,
+          437
+        ]
+      },
+      "native_id": "42.327878",
+      "fields": {
+        "automation_id": "15",
+        "index_path": "0.0",
+        "name": "Text Editor",
+        "native_window": "500c6",
+        "parent_role": "window",
+        "role": "Document"
+      },
+      "native_role": "Document",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "LegacyIAccessible",
+          "Scroll",
+          "Text",
+          "Value"
+        ],
+        "property.AutomationId": [
+          "known",
+          "15"
+        ],
+        "property.ClassName": [
+          "known",
+          "Edit"
+        ],
+        "property.ControlType": [
+          "known",
+          "50030"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          "Win32"
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "true"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "true"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1048580"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "document"
+        ],
+        "property.Name": [
+          "known",
+          "Text Editor"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "327878"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "known",
+          "0"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "known",
+          "0"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "known",
+          "false"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": ""
+        }
+      }
+    },
+    {
+      "index": 2,
+      "parent": 1,
+      "depth": 2,
+      "role": "scrollbar",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Vertical"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          847,
+          155,
+          17,
+          420
+        ]
+      },
+      "native_id": "42.327878.3.-2147483647.327878.-5.0",
+      "fields": {
+        "automation_id": "NonClientVerticalScrollBar",
+        "index_path": "0.0.0",
+        "name": "Vertical",
+        "parent_role": "textbox",
+        "role": "ScrollBar"
+      },
+      "native_role": "ScrollBar",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "LegacyIAccessible",
+          "RangeValue"
+        ],
+        "property.AutomationId": [
+          "known",
+          "NonClientVerticalScrollBar"
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50014"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "false"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "scroll bar"
+        ],
+        "property.Name": [
+          "known",
+          "Vertical"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "known",
+          "100"
+        ],
+        "property.RangeValueMinimum": [
+          "known",
+          "0"
+        ],
+        "property.RangeValueSmallChange": [
+          "known",
+          "1"
+        ],
+        "property.RangeValueValue": [
+          "known",
+          "0"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 3,
+      "parent": 2,
+      "depth": 3,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Line up"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          847,
+          155,
+          17,
+          17
+        ]
+      },
+      "native_id": "42.327878.3.-2147483647.327878.-5.1",
+      "fields": {
+        "automation_id": "UpButton",
+        "index_path": "0.0.0.0",
+        "name": "Line up",
+        "parent_role": "scrollbar",
+        "role": "Button"
+      },
+      "native_role": "Button",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "Invoke",
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          "UpButton"
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50000"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "false"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "button"
+        ],
+        "property.Name": [
+          "known",
+          "Line up"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 4,
+      "parent": 2,
+      "depth": 3,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Line down"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          847,
+          558,
+          17,
+          17
+        ]
+      },
+      "native_id": "42.327878.3.-2147483647.327878.-5.5",
+      "fields": {
+        "automation_id": "DownButton",
+        "index_path": "0.0.0.1",
+        "name": "Line down",
+        "parent_role": "scrollbar",
+        "role": "Button"
+      },
+      "native_role": "Button",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "Invoke",
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          "DownButton"
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50000"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "false"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "button"
+        ],
+        "property.Name": [
+          "known",
+          "Line down"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 5,
+      "parent": 1,
+      "depth": 2,
+      "role": "scrollbar",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Horizontal"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          112,
+          575,
+          735,
+          17
+        ]
+      },
+      "native_id": "42.327878.3.-2147483647.327878.-6.0",
+      "fields": {
+        "automation_id": "NonClientHorizontalScrollBar",
+        "index_path": "0.0.1",
+        "name": "Horizontal",
+        "parent_role": "textbox",
+        "role": "ScrollBar"
+      },
+      "native_role": "ScrollBar",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "LegacyIAccessible",
+          "RangeValue"
+        ],
+        "property.AutomationId": [
+          "known",
+          "NonClientHorizontalScrollBar"
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50014"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "false"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "scroll bar"
+        ],
+        "property.Name": [
+          "known",
+          "Horizontal"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "known",
+          "100"
+        ],
+        "property.RangeValueMinimum": [
+          "known",
+          "0"
+        ],
+        "property.RangeValueSmallChange": [
+          "known",
+          "1"
+        ],
+        "property.RangeValueValue": [
+          "known",
+          "0"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 6,
+      "parent": 5,
+      "depth": 3,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Column left"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          112,
+          575,
+          17,
+          17
+        ]
+      },
+      "native_id": "42.327878.3.-2147483647.327878.-6.1",
+      "fields": {
+        "automation_id": "UpButton",
+        "index_path": "0.0.1.0",
+        "name": "Column left",
+        "parent_role": "scrollbar",
+        "role": "Button"
+      },
+      "native_role": "Button",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "Invoke",
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          "UpButton"
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50000"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "false"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "button"
+        ],
+        "property.Name": [
+          "known",
+          "Column left"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 7,
+      "parent": 5,
+      "depth": 3,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Column right"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          830,
+          575,
+          17,
+          17
+        ]
+      },
+      "native_id": "42.327878.3.-2147483647.327878.-6.5",
+      "fields": {
+        "automation_id": "DownButton",
+        "index_path": "0.0.1.1",
+        "name": "Column right",
+        "parent_role": "scrollbar",
+        "role": "Button"
+      },
+      "native_role": "Button",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "Invoke",
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          "DownButton"
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50000"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "false"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "button"
+        ],
+        "property.Name": [
+          "known",
+          "Column right"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 8,
+      "parent": 1,
+      "depth": 2,
+      "role": "handle",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          847,
+          575,
+          17,
+          17
+        ]
+      },
+      "native_id": "42.327878.3.-2147483647.327878.-7.0",
+      "fields": {
+        "index_path": "0.0.2",
+        "parent_role": "textbox",
+        "role": "Thumb"
+      },
+      "native_role": "Thumb",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          ""
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50027"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "false"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "thumb"
+        ],
+        "property.Name": [
+          "known",
+          ""
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 9,
+      "parent": 0,
+      "depth": 1,
+      "role": "status",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Status Bar"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          112,
+          592,
+          752,
+          23
+        ]
+      },
+      "native_id": "42.393326",
+      "fields": {
+        "automation_id": "1025",
+        "index_path": "0.1",
+        "name": "Status Bar",
+        "native_window": "6006e",
+        "parent_role": "window",
+        "role": "StatusBar"
+      },
+      "native_role": "StatusBar",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          "1025"
+        ],
+        "property.ClassName": [
+          "known",
+          "msctls_statusbar32"
+        ],
+        "property.ControlType": [
+          "known",
+          "50017"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          "Win32"
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "true"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1048576"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "status bar"
+        ],
+        "property.Name": [
+          "known",
+          "Status Bar"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "393326"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 10,
+      "parent": 9,
+      "depth": 2,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          112,
+          594,
+          322,
+          21
+        ]
+      },
+      "native_id": "42.393326.4.-2147483647.393326.-4.1",
+      "fields": {
+        "index_path": "0.1.0",
+        "parent_role": "status",
+        "role": "Text"
+      },
+      "native_role": "Text",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          ""
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50020"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "0"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "text"
+        ],
+        "property.Name": [
+          "known",
+          ""
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 11,
+      "parent": 9,
+      "depth": 2,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "  Ln 1, Col 1"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          436,
+          594,
+          138,
+          21
+        ]
+      },
+      "native_id": "42.393326.4.-2147483647.393326.-4.2",
+      "fields": {
+        "index_path": "0.1.1",
+        "name": "  Ln 1, Col 1",
+        "parent_role": "status",
+        "role": "Text"
+      },
+      "native_role": "Text",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          ""
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50020"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "0"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "text"
+        ],
+        "property.Name": [
+          "known",
+          "  Ln 1, Col 1"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 12,
+      "parent": 9,
+      "depth": 2,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": " 100%"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          576,
+          594,
+          48,
+          21
+        ]
+      },
+      "native_id": "42.393326.4.-2147483647.393326.-4.3",
+      "fields": {
+        "index_path": "0.1.2",
+        "name": " 100%",
+        "parent_role": "status",
+        "role": "Text"
+      },
+      "native_role": "Text",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          ""
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50020"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "0"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "text"
+        ],
+        "property.Name": [
+          "known",
+          " 100%"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 13,
+      "parent": 9,
+      "depth": 2,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": " Windows (CRLF)"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          626,
+          594,
+          118,
+          21
+        ]
+      },
+      "native_id": "42.393326.4.-2147483647.393326.-4.4",
+      "fields": {
+        "index_path": "0.1.3",
+        "name": " Windows (CRLF)",
+        "parent_role": "status",
+        "role": "Text"
+      },
+      "native_role": "Text",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          ""
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50020"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "0"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "text"
+        ],
+        "property.Name": [
+          "known",
+          " Windows (CRLF)"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 14,
+      "parent": 9,
+      "depth": 2,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": " UTF-8"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          746,
+          594,
+          102,
+          21
+        ]
+      },
+      "native_id": "42.393326.4.-2147483647.393326.-4.5",
+      "fields": {
+        "index_path": "0.1.4",
+        "name": " UTF-8",
+        "parent_role": "status",
+        "role": "Text"
+      },
+      "native_role": "Text",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          ""
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50020"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "0"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "text"
+        ],
+        "property.Name": [
+          "known",
+          " UTF-8"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 15,
+      "parent": 0,
+      "depth": 1,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          128,
+          107,
+          736,
+          28
+        ]
+      },
+      "native_id": "42.655524.3.-2147483647.655524.-2.0",
+      "fields": {
+        "automation_id": "TitleBar",
+        "index_path": "0.2",
+        "parent_role": "window",
+        "role": "TitleBar"
+      },
+      "native_role": "TitleBar",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "LegacyIAccessible",
+          "Value"
+        ],
+        "property.AutomationId": [
+          "known",
+          "TitleBar"
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50037"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "true"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1048576"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "title bar"
+        ],
+        "property.Name": [
+          "known",
+          ""
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "known",
+          "false"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "Untitled - Notepad"
+        }
+      }
+    },
+    {
+      "index": 16,
+      "parent": 15,
+      "depth": 2,
+      "role": "menubar",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "System"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          112,
+          112,
+          22,
+          22
+        ]
+      },
+      "native_id": "42.655524.3.-2147483646.4780.65811.0",
+      "fields": {
+        "automation_id": "SystemMenuBar",
+        "index_path": "0.2.0",
+        "name": "System",
+        "parent_role": "group",
+        "role": "MenuBar"
+      },
+      "native_role": "MenuBar",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          "SystemMenuBar"
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50010"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "true"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1048576"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "menu bar"
+        ],
+        "property.Name": [
+          "known",
+          "System"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 17,
+      "parent": 16,
+      "depth": 3,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "collapsed",
+        "haspopup"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "System"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          112,
+          112,
+          22,
+          22
+        ]
+      },
+      "native_id": "42.655524.3.-2147483646.4780.65811.1",
+      "fields": {
+        "index_path": "0.2.0.0",
+        "name": "System",
+        "parent_role": "menubar",
+        "role": "MenuItem"
+      },
+      "native_role": "MenuItem",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "ExpandCollapse",
+          "Invoke",
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          ""
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50011"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "known",
+          "Collapsed"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "true"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1074790400"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "menu item"
+        ],
+        "property.Name": [
+          "known",
+          "System"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 18,
+      "parent": 15,
+      "depth": 2,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Minimize"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          725,
+          105,
+          47,
+          30
+        ]
+      },
+      "native_id": "42.655524.3.-2147483647.655524.-2.2",
+      "fields": {
+        "automation_id": "Minimize-Restore",
+        "index_path": "0.2.1",
+        "name": "Minimize",
+        "parent_role": "group",
+        "role": "Button"
+      },
+      "native_role": "Button",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "Invoke",
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          "Minimize-Restore"
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50000"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "0"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "button"
+        ],
+        "property.Name": [
+          "known",
+          "Minimize"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 19,
+      "parent": 15,
+      "depth": 2,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Maximize"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          772,
+          105,
+          46,
+          30
+        ]
+      },
+      "native_id": "42.655524.3.-2147483647.655524.-2.3",
+      "fields": {
+        "automation_id": "Maximize-Restore",
+        "index_path": "0.2.2",
+        "name": "Maximize",
+        "parent_role": "group",
+        "role": "Button"
+      },
+      "native_role": "Button",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "Invoke",
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          "Maximize-Restore"
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50000"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "0"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "button"
+        ],
+        "property.Name": [
+          "known",
+          "Maximize"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 20,
+      "parent": 15,
+      "depth": 2,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Close"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          818,
+          105,
+          47,
+          30
+        ]
+      },
+      "native_id": "42.655524.3.-2147483647.655524.-2.5",
+      "fields": {
+        "automation_id": "Close",
+        "index_path": "0.2.3",
+        "name": "Close",
+        "parent_role": "group",
+        "role": "Button"
+      },
+      "native_role": "Button",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "Invoke",
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          "Close"
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50000"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "false"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "0"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "button"
+        ],
+        "property.Name": [
+          "known",
+          "Close"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 21,
+      "parent": 0,
+      "depth": 1,
+      "role": "menubar",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Application"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          112,
+          135,
+          752,
+          19
+        ]
+      },
+      "native_id": "42.655524.3.-2147483646.4780.262381.0",
+      "fields": {
+        "automation_id": "MenuBar",
+        "index_path": "0.3",
+        "name": "Application",
+        "parent_role": "window",
+        "role": "MenuBar"
+      },
+      "native_role": "MenuBar",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          "MenuBar"
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50010"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "absent",
+          "no ExpandCollapse pattern"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "true"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1048576"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "menu bar"
+        ],
+        "property.Name": [
+          "known",
+          "Application"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 22,
+      "parent": 21,
+      "depth": 2,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "collapsed",
+        "haspopup"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "File"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          112,
+          135,
+          32,
+          19
+        ]
+      },
+      "native_id": "42.655524.3.-2147483646.4780.262381.1",
+      "fields": {
+        "index_path": "0.3.0",
+        "name": "File",
+        "parent_role": "menubar",
+        "role": "MenuItem"
+      },
+      "native_role": "MenuItem",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "ExpandCollapse",
+          "Invoke",
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          ""
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50011"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "known",
+          "Collapsed"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "true"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1074790400"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "menu item"
+        ],
+        "property.Name": [
+          "known",
+          "File"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 23,
+      "parent": 21,
+      "depth": 2,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "collapsed",
+        "haspopup"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Edit"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          144,
+          135,
+          34,
+          19
+        ]
+      },
+      "native_id": "42.655524.3.-2147483646.4780.262381.2",
+      "fields": {
+        "index_path": "0.3.1",
+        "name": "Edit",
+        "parent_role": "menubar",
+        "role": "MenuItem"
+      },
+      "native_role": "MenuItem",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "ExpandCollapse",
+          "Invoke",
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          ""
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50011"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "known",
+          "Collapsed"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "true"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1074790400"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "menu item"
+        ],
+        "property.Name": [
+          "known",
+          "Edit"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 24,
+      "parent": 21,
+      "depth": 2,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "collapsed",
+        "haspopup"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Format"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          178,
+          135,
+          52,
+          19
+        ]
+      },
+      "native_id": "42.655524.3.-2147483646.4780.262381.3",
+      "fields": {
+        "index_path": "0.3.2",
+        "name": "Format",
+        "parent_role": "menubar",
+        "role": "MenuItem"
+      },
+      "native_role": "MenuItem",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "ExpandCollapse",
+          "Invoke",
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          ""
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50011"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "known",
+          "Collapsed"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "true"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1074790400"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "menu item"
+        ],
+        "property.Name": [
+          "known",
+          "Format"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 25,
+      "parent": 21,
+      "depth": 2,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "collapsed",
+        "haspopup"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "View"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          230,
+          135,
+          39,
+          19
+        ]
+      },
+      "native_id": "42.655524.3.-2147483646.4780.262381.4",
+      "fields": {
+        "index_path": "0.3.3",
+        "name": "View",
+        "parent_role": "menubar",
+        "role": "MenuItem"
+      },
+      "native_role": "MenuItem",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "ExpandCollapse",
+          "Invoke",
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          ""
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50011"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "known",
+          "Collapsed"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "true"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1074790400"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "menu item"
+        ],
+        "property.Name": [
+          "known",
+          "View"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 26,
+      "parent": 21,
+      "depth": 2,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "collapsed",
+        "haspopup"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Help"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          269,
+          135,
+          39,
+          19
+        ]
+      },
+      "native_id": "42.655524.3.-2147483646.4780.262381.5",
+      "fields": {
+        "index_path": "0.3.4",
+        "name": "Help",
+        "parent_role": "menubar",
+        "role": "MenuItem"
+      },
+      "native_role": "MenuItem",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "patterns": [
+          "ExpandCollapse",
+          "Invoke",
+          "LegacyIAccessible"
+        ],
+        "property.AutomationId": [
+          "known",
+          ""
+        ],
+        "property.ClassName": [
+          "known",
+          ""
+        ],
+        "property.ControlType": [
+          "known",
+          "50011"
+        ],
+        "property.ExpandCollapseExpandCollapseState": [
+          "known",
+          "Collapsed"
+        ],
+        "property.FrameworkId": [
+          "known",
+          ""
+        ],
+        "property.FullDescription": [
+          "absent",
+          "not supported"
+        ],
+        "property.GridColumnCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemColumn": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridItemRow": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.GridRowCount": [
+          "absent",
+          "no Grid pattern"
+        ],
+        "property.HasKeyboardFocus": [
+          "known",
+          "false"
+        ],
+        "property.HeadingLevel": [
+          "absent",
+          "not supported"
+        ],
+        "property.HelpText": [
+          "known",
+          ""
+        ],
+        "property.IsDataValidForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.IsDialog": [
+          "known",
+          "false"
+        ],
+        "property.IsEnabled": [
+          "known",
+          "true"
+        ],
+        "property.IsKeyboardFocusable": [
+          "known",
+          "true"
+        ],
+        "property.IsOffscreen": [
+          "known",
+          "false"
+        ],
+        "property.IsPassword": [
+          "known",
+          "false"
+        ],
+        "property.IsRequiredForForm": [
+          "absent",
+          "not supported"
+        ],
+        "property.LegacyIAccessibleState": [
+          "known",
+          "1074790400"
+        ],
+        "property.LocalizedControlType": [
+          "known",
+          "menu item"
+        ],
+        "property.Name": [
+          "known",
+          "Help"
+        ],
+        "property.NativeWindowHandle": [
+          "known",
+          "0"
+        ],
+        "property.ProcessId": [
+          "known",
+          "4780"
+        ],
+        "property.RangeValueMaximum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueMinimum": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueSmallChange": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.RangeValueValue": [
+          "absent",
+          "no RangeValue pattern"
+        ],
+        "property.ScrollHorizontalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.ScrollVerticalScrollPercent": [
+          "absent",
+          "no Scroll pattern"
+        ],
+        "property.SelectionCanSelectMultiple": [
+          "absent",
+          "no Selection pattern"
+        ],
+        "property.SelectionItemIsSelected": [
+          "absent",
+          "no SelectionItem pattern"
+        ],
+        "property.ToggleToggleState": [
+          "absent",
+          "no Toggle pattern"
+        ],
+        "property.TransformCanMove": [
+          "known",
+          "false"
+        ],
+        "property.TransformCanResize": [
+          "known",
+          "false"
+        ],
+        "property.ValueIsReadOnly": [
+          "absent",
+          "no Value pattern"
+        ],
+        "property.WindowIsModal": [
+          "absent",
+          "no Window pattern"
+        ],
+        "property.WindowWindowVisualState": [
+          "absent",
+          "no Window pattern"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    }
+  ]
+}
