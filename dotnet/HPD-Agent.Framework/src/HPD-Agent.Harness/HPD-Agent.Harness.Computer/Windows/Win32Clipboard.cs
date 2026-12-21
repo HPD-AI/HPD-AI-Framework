@@ -56,13 +56,12 @@ internal sealed class Win32Clipboard : IDisposable
         for (var w = PInvoke.GetTopWindow(default); !w.IsNull && count < 500; w = PInvoke.GetWindow(w, GET_WINDOW_CMD.GW_HWNDNEXT))
         {
             count++;
-            if (!PInvoke.IsWindowVisible(w)) continue;
             var n = PInvoke.GetWindowText(w, title, 128);
             uint pid;
             PInvoke.GetWindowThreadProcessId(w, &pid);
-            if (titles.Count < 12) titles.Add($"\"{new string(title, 0, n)}\" pid {pid}");
+            if (titles.Count < 12) titles.Add($"\"{new string(title, 0, n)}\" pid {pid}{(PInvoke.IsWindowVisible(w) ? " visible" : "")}");
         }
-        return $"{station}\\{desktop}: {count} top-level windows; visible: {string.Join(", ", titles)}";
+        return $"{station}\\{desktop}: {count} top-level windows: {string.Join(", ", titles)}; helper pid {global::System.Environment.ProcessId}";
     }
 
     private static unsafe string? Name(HANDLE h)

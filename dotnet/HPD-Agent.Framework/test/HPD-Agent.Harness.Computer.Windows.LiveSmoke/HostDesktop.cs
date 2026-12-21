@@ -44,7 +44,8 @@ internal static partial class HostDesktop
         {
             var seen = await desktop.Accessibility.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)));
             Console.WriteLine($"  the helper's UI Automation lists {seen.Windows.Count} window(s): {string.Join(", ", seen.Windows.Select(w => $"\"{w.Title.ValueOr("?")}\" pid {w.ProcessId}"))}; complete {seen.Complete} {string.Join("; ", seen.Issues)}");
-            foreach (var service in session.Services!.Services) Console.WriteLine($"  service {service.Name}: {service.State}");
+            foreach (var service in session.Services!.Services)
+                Console.WriteLine($"  service {service.Name}: {service.State}, restarts {service.Restarts}, last exit {service.LastExitCode?.ToString("X8") ?? "none"}, {service.Message}");
             Console.WriteLine("LIVE SMOKE FAILED: the fixture's window never appeared on the unit's desktop");
             return 1;
         }
