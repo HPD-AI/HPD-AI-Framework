@@ -197,6 +197,7 @@ jobs:
             --session-account hpdagent --host-desktop 'C:\Program Files\HPD\hpd-computer-helper.exe' --fixture 'C:\hpd-stage\hpd-uia-fixture.exe' \
             --record "$RUNNER_TEMP/uia-dump-session.json" 2>&1 | tee "$RUNNER_TEMP/session-smoke.log"
       - name: The session ended with the unit
+        if: success() || failure()
         run: |
           sleep 5
           qwinsta
