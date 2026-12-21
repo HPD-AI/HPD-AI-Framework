@@ -37,7 +37,8 @@ internal enum Op : ushort
 internal static class Frames
 {
     public const int MaxFrame = 64 * 1024 * 1024;
-    public const uint Version = 5;
+    /// <summary>Both sides must have the same. Raise it with any change to the layout or to an enum that is sent (WireContractTests).</summary>
+    public const uint Version = 6;
 
     public static async Task WriteAsync(Stream s, SemaphoreSlim gate, FrameKind kind, uint id, Op op, byte[] payload, CancellationToken ct)
     {
