@@ -3,6 +3,9 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 namespace HPD.Agent.ToolHarness.Computer;
 
+/// <summary>What some reads need beside accessibility: the window system (the clipboard) and the effects allowed.</summary>
+internal sealed record ObserveDesk(IWindowSystem? Windows, Effect Allowed);
+
 /// <summary>How much an observation may read and return, and for how long.</summary>
 /// <param name="Timeout">The budget of one Observe call.</param>
 /// <param name="TreeMaxNodes">Elements a tree action returns when the call does not say.</param>
@@ -22,7 +25,7 @@ internal static class ComputerObserver
     public static readonly Property[] DefaultProperties = [Property.Name, Property.Value, Property.Description, Property.Bounds];
 
     /// <param name="act">The session's Act state: a wait re-reads on its change feed and settles from its last input.</param>
-    public static async Task<ObserveResult> RunAsync(IAccessibilityBackend? a11y, ObserveState state, ObserveRequest request, ObserveOptions options, CancellationToken ct, ActState? act = null)
+    public static async Task<ObserveResult> RunAsync(IAccessibilityBackend? a11y, ObserveState state, ObserveRequest request, ObserveOptions options, CancellationToken ct, ActState? act = null, ObserveDesk? desk = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(request);
@@ -39,6 +42,7 @@ internal static class ComputerObserver
             ObserveText text => await TextAsync(a11y, state.Refs, text, deadline, ct).ConfigureAwait(false),
             ObserveTable table => await TableAsync(a11y, state.Refs, table, deadline, ct).ConfigureAwait(false),
             ObserveWait wait => await WaitAsync(a11y, state.Refs, wait, act, ct).ConfigureAwait(false),
+            ObserveClipboard clipboard => await ClipboardAsync(a11y, clipboard, desk, deadline, ct).ConfigureAwait(false),
             _ => ObserveResult.Fail("invalid_argument", $"Unknown observe action '{request.GetType().Name}'."),
         };
     }
@@ -333,6 +337,32 @@ internal static class ComputerObserver
             Wait = new WaitView(r.Satisfied, r.Matched, r.Window is { } mw ? refs.Window(mw) : null, r.Detail,
                 (int)(DateTimeOffset.UtcNow - started).TotalMilliseconds, r.Satisfied ? r.Note : r.Note ?? r.Detail),
         };
+    }
+
+    /// <summary>
+    /// The clipboard's text, a page at a time. Reading it can expose what the user or another app copied (effect
+    /// clipboard_read): refused unless the host allows it; a Windows desktop unit refuses it as clipboard_shared.
+    /// </summary>
+    private static async Task<ObserveResult> ClipboardAsync(IAccessibilityBackend a11y, ObserveClipboard request, ObserveDesk? desk, Deadline deadline, CancellationToken ct)
+    {
+        var system = desk?.Windows?.System ?? a11y.Platform switch
+        {
+            AccessibilityPlatform.Uia => WindowSystem.Windows,
+            AccessibilityPlatform.Ax => WindowSystem.MacOS,
+            _ => WindowSystem.LinuxX11,
+        };
+        var read = await ClipboardOperations.ReadAsync(system, desk?.Windows, desk?.Allowed ?? Effect.None, deadline, ct).ConfigureAwait(false);
+        if (read.Refusal is { } refused)
+            return ObserveResult.Fail(RefusalInfo.Token(refused), read.Hint ?? RefusalInfo.Meaning(refused),
+                refused == RefusalCode.PolicyDenied ? "The host allows reading the clipboard with computer.allowEffects: [\"clipboard_read\"]." : null);
+        if (!read.Text.IsKnown)
+            return ObserveResult.Fail(read.Text.IsAbsent ? "no_text" : "text_unknown", $"The clipboard holds no text ({read.Text.Reason}).");
+        var all = read.Text.Value!;
+        var total = TextUnits.CodePoints(all);
+        var start = Math.Clamp(request.Start, 0, total);
+        var length = Math.Min(TextOperations.PageSize, total - start);
+        var next = start + length < total ? start + length : (int?)null;
+        return new ObserveResult { Ok = true, Text = new TextView(TextUnits.Slice(all, start, length), start, total, next) };
     }
 
     private static ValueTask<ObservedTree> ReadTreeAsync(IAccessibilityBackend a11y, WindowId window, int maxNodes, Deadline deadline, CancellationToken ct) =>

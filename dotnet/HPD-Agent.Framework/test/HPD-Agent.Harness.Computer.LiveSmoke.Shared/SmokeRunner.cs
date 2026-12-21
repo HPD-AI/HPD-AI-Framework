@@ -337,7 +337,8 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
     /// </summary>
     private async Task ActAsync(WindowInfo window)
     {
-        var desk = new ComputerDesk(backend, input, windows, TimeSpan.FromSeconds(15));
+        // The smoke's desktop is its own: it allows reading the clipboard on top of the default policy.
+        var desk = new ComputerDesk(backend, input, windows, TimeSpan.FromSeconds(15), ActSettings.DefaultAllowed | Effect.ClipboardRead);
         var listed = await desk.ObserveAsync(new ObserveWindows());
         var w = desk.WindowRef(window.Id);
         var tree = await desk.ObserveAsync(new ObserveTree(w));
@@ -400,6 +401,20 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         }));
         Check(commit.Steps.FirstOrDefault()?.Committed == "committed", "act: setValue ends the edit and the field keeps the value (committed)",
             $"{commit.Steps.FirstOrDefault()?.Committed} via {commit.Steps.FirstOrDefault()?.Route}: {string.Join("; ", commit.Steps.FirstOrDefault()?.Evidence?.Select(e => e.Detail) ?? [])}");
+
+        // The clipboard: Act's setClipboard, read back through Observe clipboard (a hidden Windows desktop shares the user's: refused).
+        if (windows is not null)
+        {
+            var text = "hpd act clipboard é✓ " + Guid.NewGuid().ToString("N")[..8];
+            var put = Show("clipboard", await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActSetClipboard { Text = text }] }));
+            var got = await desk.ObserveAsync(new ObserveClipboard());
+            if (hiddenDesktop)
+                Check(put.Steps.FirstOrDefault()?.Error?.Code == "clipboard_shared" && got.Error?.Code == "clipboard_shared",
+                    "act: the clipboard of a desktop that shares the user's is refused both ways", $"{put.Steps.FirstOrDefault()?.Error?.Code}, {got.Error?.Code}");
+            else
+                Check(put.Ok && got.Text?.Text == text, "act: setClipboard, then Observe clipboard reads the same text",
+                    $"{put.Steps.FirstOrDefault()?.Effect} {put.Steps.FirstOrDefault()?.Error?.Message}; read {got.Text?.Text ?? got.Error?.Message}");
+        }
 
         // The menu walk: two paths that run (proven by the status line they change), a disabled item, a missing label.
         var menu = Show("menu", await desk.ActAsync(new ActRequest

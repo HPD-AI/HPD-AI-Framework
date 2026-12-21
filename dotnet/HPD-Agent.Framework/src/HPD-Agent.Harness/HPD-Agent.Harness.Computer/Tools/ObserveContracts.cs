@@ -12,6 +12,7 @@ namespace HPD.Agent.ToolHarness.Computer;
 [JsonDerivedType(typeof(ObserveText), "text")]
 [JsonDerivedType(typeof(ObserveTable), "table")]
 [JsonDerivedType(typeof(ObserveWait), "wait")]
+[JsonDerivedType(typeof(ObserveClipboard), "clipboard")]
 public abstract record ObserveRequest;
 
 /// <summary>The open windows, each with its ref.</summary>
@@ -70,6 +71,12 @@ public sealed record ObserveWait(
     [property: Description("The condition: exactly one of window, element, ref, text or settle.")] WaitCondition Until,
     [property: Description("Window ref that element and text conditions read, e.g. \"w1\".")] string? Window = null,
     [property: Description("How long to wait (default 5000, at most 60000).")] int? TimeoutMs = null)
+    : ObserveRequest;
+
+/// <summary>The clipboard's text, one page at a time (in the result's text). Refused unless the host allows clipboard_read.</summary>
+[AIFunctionAction("clipboard")]
+public sealed record ObserveClipboard(
+    [property: Description("Code-point offset to start at; the result gives the next one when there is more.")] int Start = 0)
     : ObserveRequest;
 
 /// <summary>

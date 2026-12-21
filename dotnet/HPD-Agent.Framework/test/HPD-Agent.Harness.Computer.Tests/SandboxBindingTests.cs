@@ -29,7 +29,7 @@ public sealed class SandboxBindingTests
         resource.Factory().Should().BeOfType<ComputerDesktops>().And.BeAssignableTo<IAgentMiddleware>(
             "the resource joins the agent's pipeline, so the agent's stop reaches it");
         var observe = factory.FunctionDeclarations!.Should().ContainSingle(f => f.FunctionName == nameof(ComputerToolHarness.Observe)).Subject;
-        observe.ActionNames.Should().BeEquivalentTo(["windows", "tree", "find", "read", "text", "table", "wait"]);
+        observe.ActionNames.Should().BeEquivalentTo(["windows", "tree", "find", "read", "text", "table", "wait", "clipboard"]);
         factory.FunctionDeclarations!.Should().ContainSingle(f => f.FunctionName == nameof(ComputerToolHarness.Act));
     }
 

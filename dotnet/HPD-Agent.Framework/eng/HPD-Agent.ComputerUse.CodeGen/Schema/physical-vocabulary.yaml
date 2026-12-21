@@ -681,7 +681,8 @@ policies:
   headless:       { allows: [] }
   focus_fallback: { allows: [focus_steal] }
   headed:         { allows: [focus_steal, cursor_move, clipboard_write] }
-  note: "A denied effect refuses before dispatch with policy_denied, naming the effect."
+  default: headed
+  note: "A denied effect refuses before dispatch with policy_denied, naming the effect. A sandbox desktop is the agent's own, so the default is headed. No policy allows clipboard_read: it can expose what the user or another app copied, so a host adds it by name (computer.effects)."
 
 # ---------------------------------------------------------------------------
 # Result vocabulary: what every input outcome reports, model-facing and plan-facing.

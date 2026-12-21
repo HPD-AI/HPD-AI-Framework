@@ -14,8 +14,8 @@ internal sealed record ActSettings(
     Func<IReadOnlyList<string>, CancellationToken, ValueTask<IProcessInvocationHandle>>? Start,
     ObserveOptions Observe)
 {
-    /// <summary>The default: input may take focus and move the pointer on the sandbox's own desktop; the clipboard is not touched.</summary>
-    public const Effect DefaultAllowed = Effect.FocusSteal | Effect.CursorMove;
+    /// <summary>The spec's default policy (headed): a sandbox desktop is the agent's own.</summary>
+    public static readonly Effect DefaultAllowed = InputRouteCatalog.Allowed(InputRouteCatalog.DefaultPolicy);
 
     public TimeSpan AppearWait { get; init; } = TimeSpan.FromMilliseconds(ActRules.QueryAppearWaitMs);
     public TimeSpan BatchLimit { get; init; } = TimeSpan.FromMilliseconds(ActRules.MaxBatchMs);

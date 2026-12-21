@@ -915,6 +915,18 @@ internal sealed partial class Generator(string schemaDir, string header)
         var bit = 1;
         foreach (var e in EffectTokens()) { b.Append("    ").Append(Pascal(e)).Append(" = ").Append(bit.ToString(CultureInfo.InvariantCulture)).AppendLine(","); bit <<= 1; }
         b.AppendLine("}\n");
+        b.AppendLine("/// <summary>Effect names, as hosts and results write them.</summary>");
+        b.AppendLine("public static partial class EffectInfo\n{");
+        b.Append("    public static readonly Effect[] All = [").Append(string.Join(", ", EffectTokens().Select(e => "Effect." + Pascal(e)))).AppendLine("];\n");
+        b.AppendLine("    public static string Token(Effect effect) => effect switch\n    {");
+        foreach (var e in EffectTokens()) b.Append("        Effect.").Append(Pascal(e)).Append(" => ").Append(Q(e)).AppendLine(",");
+        b.AppendLine("        _ => throw new ArgumentOutOfRangeException(nameof(effect)),\n    };\n");
+        b.AppendLine("    public static bool TryParse(string? token, out Effect effect)\n    {");
+        b.AppendLine("        effect = token?.Trim().ToLowerInvariant() switch\n        {");
+        foreach (var e in EffectTokens()) b.Append("            ").Append(Q(e)).Append(" => Effect.").Append(Pascal(e)).AppendLine(",");
+        b.AppendLine("            _ => Effect.None,\n        };\n        return effect != Effect.None;\n    }\n");
+        b.AppendLine("    /// <summary>The names of the effects in a set, in declaration order.</summary>");
+        b.AppendLine("    public static IEnumerable<string> Tokens(Effect effects) => All.Where(e => (effects & e) != 0).Select(Token);\n}\n");
         b.AppendLine("/// <summary>One input or capture route, as declared in the physical vocabulary.</summary>");
         b.AppendLine("public sealed record InputRoute(string Id, string Os, string? DisplayServer, IReadOnlyList<string> Kinds, string? Mechanism, Effect Effects, IReadOnlyList<string> Requires, bool Background, string? Evidence, bool IsPrivate, bool Unproven, IReadOnlyList<string> Compositors);\n");
         b.AppendLine("public static partial class InputRouteCatalog\n{");
@@ -938,7 +950,11 @@ internal sealed partial class Generator(string schemaDir, string header)
         b.AppendLine("    public static Effect Allowed(string policy) => policy switch\n    {");
         foreach (var (p, v) in _phys.Map("policies").Entries().Where(e => e.Value is YamlMappingNode))
             b.Append("        ").Append(Q(p)).Append(" => ").Append(string.Join(" | ", v.List("allows").Select(e => "Effect." + Pascal(e)).DefaultIfEmpty("Effect.None"))).AppendLine(",");
-        b.AppendLine("        _ => Effect.None,\n    };\n}\n");
+        b.AppendLine("        _ => Effect.None,\n    };\n");
+        var defaultPolicy = _phys.Map("policies")!.Str("default") ?? throw new InvalidOperationException("policies.default is required");
+        b.Append("    public static readonly string[] Policies = ").Append(Arr(_phys.Map("policies")!.Entries().Where(e => e.Value is YamlMappingNode).Select(e => e.Key))).AppendLine(";\n");
+        b.AppendLine("    /// <summary>The policy a host gets when it names none.</summary>");
+        b.Append("    public const string DefaultPolicy = ").Append(Q(defaultPolicy)).AppendLine(";\n}\n");
 
         b.AppendLine("/// <summary>Every input and capture route id: backends name routes through these.</summary>");
         b.AppendLine("public static class InputRouteIds\n{");

@@ -34,6 +34,35 @@ public sealed partial record ComputerHarnessConfig
     /// </summary>
     public partial ImmutableArray<DesktopApp> Apps { get; init; } = [];
 
+    /// <summary>
+    /// The interaction policy input runs under (physical-vocabulary.yaml <c>policies</c>): <c>headed</c> (the default: a
+    /// sandbox desktop is the agent's own, so input may take focus, move the pointer and write the clipboard),
+    /// <c>focus_fallback</c> or <c>headless</c> (background routes only).
+    /// </summary>
+    public partial string Interaction { get; init; } = Vocabulary.InputRouteCatalog.DefaultPolicy;
+
+    /// <summary>
+    /// Effects allowed on top of the policy, by name. <c>clipboard_read</c> is in no policy: reading the clipboard
+    /// (Observe clipboard) can expose what the user or another app copied, so a host adds it only for a desktop that is
+    /// the agent's own.
+    /// </summary>
+    public partial ImmutableArray<string> AllowEffects { get; init; } = [];
+
+    /// <summary>The effects input may have, or why the settings name none.</summary>
+    internal (Vocabulary.Effect Allowed, ComputerError? Error) Effects()
+    {
+        if (!Vocabulary.InputRouteCatalog.Policies.Contains(Interaction))
+            return (Vocabulary.Effect.None, new ComputerError("invalid_settings", $"computer.interaction '{Interaction}' is not a policy.", "Policies: " + string.Join(", ", Vocabulary.InputRouteCatalog.Policies) + "."));
+        var allowed = Vocabulary.InputRouteCatalog.Allowed(Interaction);
+        foreach (var name in AllowEffects.IsDefault ? [] : AllowEffects)
+        {
+            if (!Vocabulary.EffectInfo.TryParse(name, out var effect))
+                return (Vocabulary.Effect.None, new ComputerError("invalid_settings", $"computer.allowEffects names '{name}', which is not an effect.", "Effects: " + string.Join(", ", Vocabulary.EffectInfo.All.Select(Vocabulary.EffectInfo.Token)) + "."));
+            allowed |= effect;
+        }
+        return (allowed, null);
+    }
+
     /// <summary>The binding options these settings describe.</summary>
     public ComputerBindingOptions ToBindingOptions() => new(HelperPath, StartTimeout);
 
@@ -82,9 +111,12 @@ public partial class ComputerToolHarness
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
         var settings = _config.For(context);
+        var (allowed, invalid) = settings.Effects();
+        if (invalid is not null) return new ObserveResult { Ok = false, Error = invalid };
         var (session, _, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
         if (session is null) return new ObserveResult { Ok = false, Error = error };
-        return await ComputerObserver.RunAsync(session.Desktop.Accessibility, session.Observed, request, settings.ToObserveOptions(), cancellationToken, session.Act).ConfigureAwait(false);
+        return await ComputerObserver.RunAsync(session.Desktop.Accessibility, session.Observed, request, settings.ToObserveOptions(), cancellationToken, session.Act,
+            new ObserveDesk(session.Desktop.Windows, allowed)).ConfigureAwait(false);
     }
 
     /// <summary>Operates the apps on the desktop: a short batch of steps, each proven by a read-back, under one input lock.</summary>
@@ -110,6 +142,9 @@ public partial class ComputerToolHarness
         ArgumentNullException.ThrowIfNull(context);
         var settings = _config.For(context);
         var total = request.Steps?.Count ?? 0;
+        var (allowed, invalid) = settings.Effects();
+        if (invalid is not null)
+            return new ActResult { Ok = false, Completed = 0, Total = total, NotAttempted = total, InputEmitted = false, Steps = [], Error = invalid };
         var (session, sandbox, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
         if (session is null || session.Desktop.Accessibility is not { } a11y)
             return new ActResult
@@ -118,7 +153,7 @@ public partial class ComputerToolHarness
                 Error = error ?? new ComputerError("no_accessibility", "The desktop's helper offers no accessibility backend."),
             };
         var host = new ActHost(a11y, session.Desktop.Input, session.Desktop.Windows, session.Observed, session.Act,
-            new ActSettings(ActSettings.DefaultAllowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions()));
+            new ActSettings(allowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions()));
         var replayKey = string.IsNullOrEmpty(context.CallId) ? null : $"{context.ThreadId}\u0001{context.CallId}";
         return await ActRunner.RunAsync(host, request, replayKey, cancellationToken).ConfigureAwait(false);
     }
