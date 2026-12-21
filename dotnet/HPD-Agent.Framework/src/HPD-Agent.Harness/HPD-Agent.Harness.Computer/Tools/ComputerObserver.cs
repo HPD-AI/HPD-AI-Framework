@@ -99,8 +99,12 @@ internal static class ComputerObserver
         // Elements are compared and remembered by identity; a ref is issued only for an element a line delivers.
         var keptSet = kept.ToHashSet();
         var current = new List<Seen>(shownCount);
+        // Two nodes reporting one identity (AX can, for a window and a child named like it) cannot be told apart when
+        // found again for input: the first is shown and gets the ref, the other is left out.
+        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var i in kept.Take(shownCount))
         {
+            if (!seenKeys.Add(Key(nodes[i].Identity))) continue;
             // The parent shown is the nearest kept ancestor, so a filtered outline still reads as a tree.
             var parent = nodes[i].Parent;
             while (parent is { } p && !keptSet.Contains(p)) parent = p >= 0 && p < nodes.Count ? nodes[p].Parent : null;

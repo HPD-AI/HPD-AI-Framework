@@ -70,7 +70,6 @@
     <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Linux.LiveSmoke" />
     <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.MacOS.LiveSmoke" />
-    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Windows.LiveSmoke" />
   </ItemGroup>
 
 </Project>

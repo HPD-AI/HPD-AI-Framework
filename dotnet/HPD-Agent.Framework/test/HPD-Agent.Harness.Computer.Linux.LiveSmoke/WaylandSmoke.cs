@@ -56,20 +56,18 @@ internal sealed class WaylandSmoke(IAccessibilityBackend backend, int fixturePro
         Check(before.IsKnown && after.IsKnown && after.Value == before.Value![..^1], "backspace removes the last character", $"{key.Route}: {before} -> {after}");
 
         // Act over Wayland: a query target, replace typing read back, and keys aimed at the field.
-        var observed = new ObserveState();
-        var options = new ObserveOptions(TimeSpan.FromSeconds(15), 400);
-        await ComputerObserver.RunAsync(backend, observed, new ObserveWindows(), options, default);
-        var host = new ActHost(backend, input, windows, observed, new ActState(), new ActSettings(ActSettings.DefaultAllowed, [], null, options));
-        var act = await ActRunner.RunAsync(host, new ActRequest
+        var computer = new ComputerDesk(backend, input, windows, TimeSpan.FromSeconds(15));
+        await computer.ObserveAsync(new ObserveWindows());
+        var act = await computer.ActAsync(new ActRequest
         {
-            Window = observed.Refs.Window(window.Id),
+            Window = computer.WindowRef(window.Id),
             Steps =
             [
                 new ActType { Find = new ActQuery { Role = "textbox", Name = "Fixture entry" }, Text = "act on wayland", Mode = "replace" },
                 new ActKeys { Find = new ActQuery { Role = "textbox", Name = "Fixture entry" }, Keys = "backspace" },
                 new ActWait { Until = new WaitCondition { Text = new WaitText { Contains = "act on waylan" } } },
             ],
-        }, null, default);
+        });
         Check(act.Ok && act.Steps[0].Typing?.Outcome == "confirmed", "act: a batch types, keys and waits through the virtual keyboard",
             string.Join("; ", act.Steps.Select(st => $"{st.Step} {st.Effect}{(st.Typing is { } t ? " " + t.Outcome : "")}{(st.Error is { } e ? " " + e.Code + ": " + e.Message : "")}")));
 

@@ -257,6 +257,17 @@ public sealed class ComputerObserveTests
     }
 
     [Fact]
+    public async Task Two_nodes_with_one_identity_are_shown_once()
+    {
+        var (a11y, state) = (new Desk(), new ObserveState());
+        a11y.Nodes.Add(Desk.Node(0, 0, 1, Role.Text, "Report - Editor")); // the same identity as the window (n1)
+        await ComputerObserver.RunAsync(a11y, state, new ObserveWindows(), Options, default);
+        var tree = (await ComputerObserver.RunAsync(a11y, state, new ObserveTree("w1"), Options, default)).Tree!;
+        tree.Elements.Select(e => e.Ref).Should().OnlyHaveUniqueItems();
+        tree.Elements.Should().HaveCount(5);
+    }
+
+    [Fact]
     public async Task Cell_at_needs_a_row_and_a_column()
     {
         var (a11y, state) = (new Desk(), new ObserveState());

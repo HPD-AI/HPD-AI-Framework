@@ -1,0 +1,45 @@
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer;
+
+/// <summary>
+/// The harness's Observe and Act over a desktop's backends, without an agent: what the tools run, for plans, hosts and
+/// tests that hold the backends themselves. One instance keeps one set of refs, baselines, the input lock and the
+/// replay store, as one sandbox session does.
+/// </summary>
+public sealed class ComputerDesk
+{
+    private readonly IAccessibilityBackend _a11y;
+    private readonly IInputBackend? _input;
+    private readonly IWindowSystem? _windows;
+    private readonly ObserveOptions _options;
+    private readonly ObserveState _observed = new();
+    private readonly ActState _act;
+    private readonly IReadOnlyList<DesktopApp> _apps;
+
+    /// <param name="observeTimeout">The budget of one Observe read (default 10 s).</param>
+    /// <param name="apps">The apps Act's open may start; none here, since no sandbox starts them.</param>
+    public ComputerDesk(IAccessibilityBackend accessibility, IInputBackend? input = null, IWindowSystem? windows = null, TimeSpan? observeTimeout = null)
+    {
+        _a11y = accessibility ?? throw new ArgumentNullException(nameof(accessibility));
+        _input = input;
+        _windows = windows;
+        _options = new ObserveOptions(observeTimeout ?? TimeSpan.FromSeconds(10), 400);
+        _apps = [];
+        _act = new ActState(accessibility is IAccessibilityEvents events
+            ? async ct => (await events.SubscribeAsync(null, new HashSet<EventKind>(EventInfo.All), Deadline.After(TimeSpan.FromSeconds(10)), ct).ConfigureAwait(false)).Feed
+            : null);
+    }
+
+    /// <summary>Runs one Observe action, as the tool does.</summary>
+    public Task<ObserveResult> ObserveAsync(ObserveRequest request, CancellationToken cancellationToken = default) =>
+        ComputerObserver.RunAsync(_a11y, _observed, request, _options, cancellationToken, _act);
+
+    /// <summary>Runs one Act batch, as the tool does. A <paramref name="callId"/> seen before returns its stored result.</summary>
+    public Task<ActResult> ActAsync(ActRequest request, string? callId = null, CancellationToken cancellationToken = default) =>
+        ActRunner.RunAsync(new ActHost(_a11y, _input, _windows, _observed, _act, new ActSettings(ActSettings.DefaultAllowed, _apps, null, _options)),
+            request, callId, cancellationToken);
+
+    /// <summary>The ref a window has in this desk's results (issued if new).</summary>
+    public string WindowRef(WindowId window) => _observed.Refs.Window(window);
+}
