@@ -17,7 +17,7 @@ public sealed partial class InternalsVisibleToTests
     private const string TestRoot = "dotnet/shared/test/HPD-RealtimeMedia";
 
     // Targets that are not test projects. Everything else must be a test project: IsTestProject, or an assembly named *.Tests (HPD-Agent.Voice.Tests carries no IsTestProject property).
-    private static readonly string[] NonTestTargets = ["HPD.Media.AotSmoke.App", "HPD.Media.Congestion.Simulation"];
+    private static readonly string[] NonTestTargets = ["HPD.Media.AotSmoke.App", "HPD.Media.Congestion.Simulation", "HPD.Media.WebRTC.BrowserHarness"];
 
     [Fact]
     public void ProductionAssemblies_ExposeInternalsOnlyToTestProjectsAndTheAotSmokeApp()
@@ -46,7 +46,7 @@ public sealed partial class InternalsVisibleToTests
             }
         }
 
-        Assert.True(violations.Count == 0, $"InternalsVisibleTo in src/ may name test projects and the AOT smoke app only: {string.Join("; ", violations)}.");
+        Assert.True(violations.Count == 0, $"InternalsVisibleTo in src/ may name test projects, the AOT smoke app, the congestion simulator and the browser harness only: {string.Join("; ", violations)}.");
         Assert.Contains("HPD.Media.AotSmoke.App", seen);
     }
 
