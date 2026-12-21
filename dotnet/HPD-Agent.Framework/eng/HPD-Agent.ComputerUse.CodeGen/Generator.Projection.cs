@@ -1,0 +1,77 @@
+using System.Text;
+using YamlDotNet.RepresentationModel;
+
+namespace HPD.Agent.ComputerUse.CodeGen;
+
+/// <summary>accessibility-vocabulary.yaml <c>projection</c>: the rules that build what the model is shown of a walked window.</summary>
+internal sealed partial class Generator
+{
+    private static readonly string[] TrimGuards = ["root", "focused_path", "state", "surface", "landmark", "disambiguator"];
+    private static readonly string[] EmptyFields = ["name", "description", "value"];
+
+    private string Projection()
+    {
+        var p = _a11y.Map("projection") ?? throw new InvalidOperationException("accessibility-vocabulary.yaml needs projection");
+        var roles = _a11y.Map("roles")!.Entries().Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        var states = _a11y.Map("states")!.Entries().Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        string Roles(YamlNode? n, string where) => "[" + string.Join(", ", (n is null ? [] : Yaml.Strings(n)).Select(r =>
+            roles.Contains(r) ? "Role." + Pascal(r) : throw new InvalidOperationException($"projection.{where}: '{r}' is not a role"))) + "]";
+        string States(YamlNode? n, string where) => "[" + string.Join(", ", (n is null ? [] : Yaml.Strings(n)).Select(s =>
+            states.Contains(s) ? "State." + Pascal(s) : throw new InvalidOperationException($"projection.{where}: '{s}' is not a state"))) + "]";
+        string Fields(YamlNode? n, string where) => Arr((n is null ? [] : Yaml.Strings(n)).Select(f =>
+            EmptyFields.Contains(f) ? f : throw new InvalidOperationException($"projection.{where}: '{f}' is not one of {string.Join(", ", EmptyFields)}")));
+        int Num(YamlMappingNode m, string key, string where) => int.Parse(m.Str(key) ?? throw new InvalidOperationException($"projection.{where}.{key} is required"), System.Globalization.CultureInfo.InvariantCulture);
+
+        var fold = p.Map("fold")!;
+        var deco = p.Map("decorative")!;
+        var closed = p.Map("closed_menus")!;
+        var runs = p.Map("runs")!;
+        var budget = p.Map("budget")!;
+        var priority = budget.Map("priority")!;
+        var b = Begin(PublicNs);
+        b.AppendLine("/// <summary>What the structural budget never trims (projection.budget.never_trim).</summary>");
+        b.AppendLine("public enum TrimGuard\n{");
+        foreach (var t in TrimGuards) b.Append("    ").Append(Pascal(t)).AppendLine(",");
+        b.AppendLine("}\n");
+        b.AppendLine("/// <summary>Per OS, the actions every element has: they neither block a fold nor make an element actionable.</summary>");
+        b.AppendLine("/// <param name=\"Detail\">The native detail key the actions are listed under; absent means they could not be read.</param>");
+        b.AppendLine("/// <param name=\"UnderWeb\">Tokens that are ubiquitous only inside web content (a webarea or document ancestor).</param>");
+        b.AppendLine("public sealed record UbiquitousActions(string Detail, string[] Tokens, string[] UnderWeb);\n");
+        b.AppendLine("/// <summary>The presentation rules (accessibility-vocabulary.yaml <c>projection</c>; TreeDistillation.Proposal.md).</summary>");
+        b.AppendLine("public static partial class ProjectionRules\n{");
+        foreach (var rule in p.List("rules")) b.Append("    // ").AppendLine(rule);
+        b.AppendLine();
+        b.Append("    public static readonly Role[] FoldRoles = ").Append(Roles(fold.Get("roles"), "fold.roles")).AppendLine(";");
+        b.Append("    public static readonly string[] FoldRequiresEmpty = ").Append(Fields(fold.Get("requires_empty"), "fold.requires_empty")).AppendLine(";");
+        b.Append("    public const bool FoldRequiresNoStates = ").Append(fold.Flag("requires_no_states") ? "true" : "false").AppendLine(";\n");
+        b.Append("    public static readonly Role[] DecorativeRoles = ").Append(Roles(deco.Get("roles"), "decorative.roles")).AppendLine(";");
+        b.Append("    public static readonly string[] DecorativeRequiresEmpty = ").Append(Fields(deco.Get("requires_empty"), "decorative.requires_empty")).AppendLine(";\n");
+        b.AppendLine("    public static UbiquitousActions Ubiquitous(AccessibilityPlatform platform) => platform switch\n    {");
+        for (var i = 0; i < AxOs.Length; i++)
+        {
+            var u = p.Map("ubiquitous_actions")!.Map(AxOs[i]) ?? throw new InvalidOperationException($"projection.ubiquitous_actions.{AxOs[i]} is required");
+            b.Append("        AccessibilityPlatform.").Append(PlatformName[i]).Append(" => new(").Append(Q(u.Str("detail")!)).Append(", ")
+             .Append(Arr(u.List("tokens"))).Append(", ").Append(Arr(u.List("under_web"))).AppendLine("),");
+        }
+        b.AppendLine("        _ => new(\"actions\", [], []),\n    };\n");
+        b.Append("    public static readonly Role[] ClosedMenuRoles = ").Append(Roles(closed.Get("roles"), "closed_menus.roles")).AppendLine(";");
+        b.AppendLine("    /// <summary>A menu is closed when every item under it has one of these states, or the menu has one of <see cref=\"ClosedStates\"/>.</summary>");
+        b.Append("    public static readonly State[] ClosedWhenItems = ").Append(States(closed.Get("closed_when_items"), "closed_menus.closed_when_items")).AppendLine(";");
+        b.Append("    public static readonly State[] ClosedStates = ").Append(States(closed.Get("or_states"), "closed_menus.or_states")).AppendLine(";\n");
+        b.Append("    public static readonly Role[] EchoRoles = ").Append(Roles(p.Map("echo")!.Get("roles"), "echo.roles")).AppendLine(";\n");
+        b.Append("    public static readonly Role[] RunRoles = ").Append(Roles(runs.Get("roles"), "runs.roles")).AppendLine(";");
+        b.Append("    public const int RunMin = ").Append(Num(runs, "min", "runs")).AppendLine(";");
+        b.Append("    public const int RunHead = ").Append(Num(runs, "head", "runs")).AppendLine(";");
+        b.Append("    public const int RunTail = ").Append(Num(runs, "tail", "runs")).AppendLine(";");
+        b.Append("    public const int GivenRefResults = ").Append(Num(runs, "given_ref_results", "runs")).AppendLine(";\n");
+        b.Append("    public const int OutlineMaxChars = ").Append(Num(budget, "outline_max_chars", "budget")).AppendLine(";");
+        b.Append("    public const int BudgetChunk = ").Append(Num(budget, "chunk", "budget")).AppendLine(";");
+        foreach (var k in new[] { "plain", "named", "actionable", "given_ref", "state" })
+            b.Append("    public const int Priority").Append(Pascal(k)).Append(" = ").Append(Num(priority, k, "budget.priority")).AppendLine(";");
+        b.Append("    public static readonly TrimGuard[] NeverTrim = [").Append(string.Join(", ", budget.List("never_trim").Select(t =>
+            TrimGuards.Contains(t) ? "TrimGuard." + Pascal(t) : throw new InvalidOperationException($"projection.budget.never_trim: '{t}' is not a guard")))).AppendLine("];\n");
+        b.Append("    public const int WalkMaxNodes = ").Append(Num(p.Map("walk")!, "max_nodes", "walk")).AppendLine(";");
+        b.Append("    public const int ClipChars = ").Append(p.Str("clip_chars") ?? throw new InvalidOperationException("projection.clip_chars is required")).AppendLine(";\n}");
+        return b.ToString();
+    }
+}

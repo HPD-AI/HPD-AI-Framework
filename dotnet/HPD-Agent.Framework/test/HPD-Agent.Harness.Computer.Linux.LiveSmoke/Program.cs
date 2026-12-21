@@ -16,6 +16,14 @@ if (args is ["--wayland-globals"])
     foreach (var g in w.Globals) Console.WriteLine($"{g.Interface} v{g.Version}");
     return 0;
 }
+// Census: a real app's walk saved as a tree capture (see Census).
+if (args is ["--census", var censusApp, var censusToolkit, var censusOut, .. var censusRest])
+{
+    var withWm = censusRest.FirstOrDefault() == "--openbox";
+    var command = censusRest.SkipWhile(a => a != "--").Skip(1).ToArray();
+    if (command.Length == 0) { Console.Error.WriteLine("--census <app> <toolkit> <out-dir> [--openbox] -- <command...>"); return 2; }
+    return await Census.RunAsync(censusApp, censusToolkit, censusOut, command, withWm);
+}
 string? fixture = null, record = null, python = "python3";
 var wayland = false;
 string? remote = null;

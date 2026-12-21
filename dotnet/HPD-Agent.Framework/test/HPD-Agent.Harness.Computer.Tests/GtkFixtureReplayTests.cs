@@ -1,12 +1,11 @@
-using System.Text.Json;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
 using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
 
 namespace HPD.Agent.ToolHarness.Computer.Tests;
 
 /// <summary>
-/// Conformance check: a real AT-SPI walk of the GTK 3 fixture (recorded by
-/// HPD-Agent.Harness.Computer.Linux.LiveSmoke --record under Xvfb) replayed through the
+/// Conformance check: a real AT-SPI walk of the GTK 3 fixture (a tree capture from the Linux live smoke's census
+/// mode under Xvfb) replayed through the
 /// generated Linux rules. Each fixture control declares what it should map to.
 /// Re-record after a toolkit or vocabulary change; the live smoke checks the same table.
 /// </summary>
@@ -79,25 +78,19 @@ public class GtkFixtureReplayTests
 
     private static Dictionary<string, (RoleResolution, StateResolution, AtspiFacts)> Map()
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "linux-gtk3-fixture.atspi.json")));
+        var (_, tree) = LiveSmoke.TreeCapture.Load(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Trees", "atspi-gtk3-fixture.tree.json"));
         var result = new Dictionary<string, (RoleResolution, StateResolution, AtspiFacts)>(StringComparer.Ordinal);
-        var parents = new List<Role>(); // canonical role at each depth of the current path
-        var index = 0;
-        foreach (var node in doc.RootElement.GetProperty("nodes").EnumerateArray())
+        var resolved = new Role[tree.Nodes.Count];
+        foreach (var node in tree.Nodes)
         {
-            {
-                var depth = node.GetProperty("depth").GetInt32();
-                var parent = depth > 0 && parents.Count >= depth ? parents[depth - 1] : (Role?)null;
-                var facts = new AtspiFacts(node, parent);
-                var role = RoleResolver.Resolve(AccessibilityPlatform.Atspi, facts);
-                var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, role.Role, facts);
-                if (parents.Count > depth) parents.RemoveRange(depth, parents.Count - depth);
-                parents.Add(role.Role);
-                var name = node.TryGetProperty("name", out var n) ? n.GetString() : null;
-                if (!string.IsNullOrEmpty(name)) result.TryAdd(name, (role, states, facts));
-                else result.TryAdd($"#{index}", (role, states, facts));
-                index++;
-            }
+            // Resolved again from the native facts, the parent's role included: this replays the rules, not the backend's answer.
+            var parent = node.Parent is { } p ? resolved[p] : (Role?)null;
+            var facts = new AtspiFacts(node, parent);
+            var role = RoleResolver.Resolve(AccessibilityPlatform.Atspi, facts);
+            var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, role.Role, facts);
+            resolved[node.Index] = role.Role;
+            var name = node.Name.ValueOr(null);
+            result.TryAdd(string.IsNullOrEmpty(name) ? $"#{node.Index}" : name, (role, states, facts));
         }
         return result;
     }
@@ -105,13 +98,13 @@ public class GtkFixtureReplayTests
     /// <summary>Facts from one recorded AT-SPI node, named through the generated AtspiNumbers tables.</summary>
     internal sealed class AtspiFacts : INativeFacts
     {
-        public AtspiFacts(JsonElement node, Role? parent)
+        public AtspiFacts(ObservedNode node, Role? parent)
         {
-            NativeRole = node.GetProperty("native_role").GetString();
+            NativeRole = node.NativeRole;
             ParentRole = parent;
-            States = Strings(node, "states").ToHashSet(StringComparer.Ordinal);
-            Interfaces = Strings(node, "interfaces").ToHashSet(StringComparer.Ordinal);
-            Actions = Strings(node, "actions").ToArray();
+            States = Detail(node, "states").ToHashSet(StringComparer.Ordinal);
+            Interfaces = Detail(node, "interfaces").ToHashSet(StringComparer.Ordinal);
+            Actions = [.. Detail(node, "actions")];
         }
 
         public string? NativeRole { get; }
@@ -121,7 +114,7 @@ public class GtkFixtureReplayTests
         public HashSet<string> Interfaces { get; }
         public string[] Actions { get; }
 
-        private static IEnumerable<string> Strings(JsonElement node, string key) => node.GetProperty(key).EnumerateArray().Select(e => e.GetString()!);
+        private static IReadOnlyList<string> Detail(ObservedNode node, string key) => node.NativeDetail.TryGetValue(key, out var v) ? v : [];
 
         public Evidence<bool> Test(NativeCondition c) => c.Kind switch
         {

@@ -24,6 +24,11 @@
   <ItemGroup>
     <None Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The tree capture format and its replay backend, shared with the live smokes that write the captures. -->
+    <Compile Include="../HPD-Agent.Harness.Computer.LiveSmoke.Shared/TreeCapture.cs" Link="Shared/TreeCapture.cs" />
+    <Compile Include="../HPD-Agent.Harness.Computer.LiveSmoke.Shared/CaptureBackend.cs" Link="Shared/CaptureBackend.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj" />

@@ -697,26 +697,11 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
     }
 
     /// <summary>Raw native facts of the tree (each NativeDetail key as an array), for unit-test fixtures. Secure values are never read.</summary>
-    private static async Task Record(ObservedTree tree, string path)
+    /// <summary>The fixture's walk, saved as a tree capture (the GTK replay tests load it).</summary>
+    private async Task Record(ObservedTree tree, string path)
     {
-        var nodes = new JsonArray();
-        foreach (var n in tree.Nodes)
-        {
-            var node = new JsonObject
-            {
-                ["depth"] = n.Depth,
-                ["parent"] = n.Parent,
-                ["native_role"] = n.NativeRole,
-                ["native_subrole"] = n.NativeSubrole,
-                ["name"] = n.Name.IsKnown ? n.Name.Value : null,
-                ["role"] = RoleInfo.Token(n.Role.Role) + (n.Role.Variant is null ? "" : "/" + n.Role.Variant),
-            };
-            foreach (var (key, values) in n.NativeDetail)
-                node[key] = new JsonArray(values.Select(v => (JsonNode?)v).ToArray());
-            nodes.Add((JsonNode)node);
-        }
-        var doc = new JsonObject { ["source"] = "live smoke --record", ["node_count"] = tree.Nodes.Count, ["complete"] = tree.Complete, ["nodes"] = nodes };
-        await File.WriteAllTextAsync(path, doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        var toolkit = os switch { SmokeOs.Windows => "winforms", SmokeOs.MacOS => "appkit", _ => "gtk3" };
+        await TreeCapture.SaveAsync(path, new TreeCapture.Header("fixture", toolkit, backend.Platform, tree.Nodes.FirstOrDefault()?.Name.ValueOr(null), "live smoke --record", 0), tree);
         Console.WriteLine($"recorded {tree.Nodes.Count} nodes to {path}");
     }
 }

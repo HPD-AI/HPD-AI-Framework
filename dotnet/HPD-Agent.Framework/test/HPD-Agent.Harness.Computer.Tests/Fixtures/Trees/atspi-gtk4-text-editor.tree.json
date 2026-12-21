@@ -1,0 +1,3369 @@
+{
+  "format": "hpd-tree-capture/1",
+  "app": "text-editor",
+  "toolkit": "gtk4",
+  "platform": "Atspi",
+  "title": "New Document (Draft) - Text Editor",
+  "source": "linux census, Xvfb \u002B openbox",
+  "walk_ms": 182,
+  "window": "atspi|26316|50143|:1.3|/org/gnome/TextEditor/a11y/4e99b9bb_44dc_4c89_a0c8_9a7ff395c39b",
+  "complete": true,
+  "incomplete_reason": null,
+  "node_count": 63,
+  "nodes": [
+    {
+      "index": 0,
+      "parent": null,
+      "depth": 0,
+      "role": "window",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "New Document (Draft) - Text Editor"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          700,
+          520
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/4e99b9bb_44dc_4c89_a0c8_9a7ff395c39b",
+      "fields": {
+        "index_path": "0",
+        "name": "New Document (Draft) - Text Editor",
+        "role": "FRAME"
+      },
+      "native_role": "FRAME",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "page.move-right",
+          "settings.show-right-margin",
+          "page.save-as",
+          "win.show-preferences",
+          "win.close-current-page",
+          "page.move-to-new-window",
+          "settings.spellcheck",
+          "win.close-other-pages",
+          "session.new-draft",
+          "win.focus-search",
+          "default.activate",
+          "page.zoom-one",
+          "settings.discover-settings",
+          "window.minimize",
+          "win.open",
+          "page.begin-search",
+          "page.confirm-discard-changes",
+          "win.close-page-or-window",
+          "page.copy-all",
+          "win.alternate-help-overlay",
+          "page.zoom-in",
+          "window.close",
+          "page.properties",
+          "page.print",
+          "page.move-left",
+          "settings.wrap-text",
+          "page.save",
+          "page.zoom-out",
+          "page.confirm-save",
+          "win.show-primary-menu",
+          "page.begin-replace",
+          "window.toggle-maximized",
+          "page.change-language",
+          "settings.auto-indent",
+          "settings.show-line-numbers"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "ACTIVE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 1,
+      "parent": 0,
+      "depth": 1,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          510
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/47e157a3_88c6_4dd6_86bc_37a8b0589bed",
+      "fields": {
+        "index_path": "0.0",
+        "parent_role": "window",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 2,
+      "parent": 1,
+      "depth": 2,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          510
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/e2aabe2c_826f_41eb_bb5f_ff8685a7055a",
+      "fields": {
+        "index_path": "0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 3,
+      "parent": 2,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          510
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/1e1cf9f8_6e0b_4cc4_85b3_32a03cfb45b2",
+      "fields": {
+        "index_path": "0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 4,
+      "parent": 3,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          510
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/b03351d2_5f37_4f2d_8ec8_e49eefefa393",
+      "fields": {
+        "index_path": "0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 5,
+      "parent": 4,
+      "depth": 5,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          464
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8ffff5df_1392_4754_b237_e70b39ca22eb",
+      "fields": {
+        "index_path": "0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 6,
+      "parent": 5,
+      "depth": 6,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          464
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/1c49f1ba_8168_4fda_9df2_0604d9e313d8",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 7,
+      "parent": 6,
+      "depth": 7,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          464
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/0ef2e0bc_8342_43d5_9eb1_6f37b1a244bd",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 8,
+      "parent": 7,
+      "depth": 8,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "New Document"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          464
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/3bd7e420_698c_4610_a5a3_0c904fae69d8",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0",
+        "name": "New Document",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 9,
+      "parent": 8,
+      "depth": 9,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          464
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7a59c945_df6c_4309_8d01_339842e7856a",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 10,
+      "parent": 9,
+      "depth": 10,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          464
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/cd49605d_4844_43d0_9b71_23db87d36d6d",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "search.hide",
+          "page.goto-line",
+          "view.auto-indent",
+          "page.show-goto-line"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 11,
+      "parent": 10,
+      "depth": 11,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          464
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/31bfd8ae_03d4_41ee_9733_a16621d7eb0e",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VERTICAL",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 12,
+      "parent": 11,
+      "depth": 12,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/b53e3f87_6460_4b3b_a36f_24eb47486601",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 13,
+      "parent": 12,
+      "depth": 13,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/fc8e4e56_8445_488f_b8be_947869dd6f37",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VERTICAL",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 14,
+      "parent": 13,
+      "depth": 14,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/818b9dcf_9aad_4018_b61d_91fe71a8d68a",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 15,
+      "parent": 14,
+      "depth": 15,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/f03c3a91_2a83_4d88_82d0_3b494a41bb87",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 16,
+      "parent": 13,
+      "depth": 14,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/168070c1_5700_4155_b0e3_4c30bc4afe24",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 17,
+      "parent": 16,
+      "depth": 15,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/6d0de2d4_29ad_454e_a57d_44bd99e6d1f9",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 18,
+      "parent": 11,
+      "depth": 12,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          464
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/4fffa7da_7fc2_4c27_9769_5f18b060fc19",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 19,
+      "parent": 18,
+      "depth": 13,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          464
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/993e4937_3625_4617_911c_b66e15801f48",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 20,
+      "parent": 19,
+      "depth": 14,
+      "role": "scrollarea",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          464
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/ada73b2b_4d76_49aa_8311_f1c879540056",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0.0",
+        "parent_role": "group",
+        "role": "SCROLL_PANE"
+      },
+      "native_role": "SCROLL_PANE",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 21,
+      "parent": 20,
+      "depth": 15,
+      "role": "textbox",
+      "variant": "multiline",
+      "matched": true,
+      "present": [
+        "focused",
+        "haspopup"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          464
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/414cba1f_ec43_4a63_a81d_2ef15a2ce4d6",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0",
+        "parent_role": "scrollarea",
+        "role": "TEXT"
+      },
+      "native_role": "TEXT",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "spelling.enabled",
+          "buffer.delete-line",
+          "buffer.select-line",
+          "misc.insert-emoji",
+          "page.zoom-in",
+          "selection.select-all",
+          "page.zoom-one",
+          "clipboard.paste",
+          "menu.popup",
+          "clipboard.copy",
+          "page.zoom-out",
+          "selection.delete",
+          "buffer.duplicate-line",
+          "clipboard.cut"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "EditableText",
+          "Text"
+        ],
+        "states": [
+          "EDITABLE",
+          "FOCUSABLE",
+          "FOCUSED",
+          "HAS_POPUP",
+          "MULTI_LINE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": ""
+        }
+      }
+    },
+    {
+      "index": 22,
+      "parent": 21,
+      "depth": 16,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          0,
+          464
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/eee0a231_3c84_4714_a5e5_ab6f95255355",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0",
+        "parent_role": "textbox",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 23,
+      "parent": 22,
+      "depth": 17,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          0,
+          464
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/656730db_bf91_45f5_954d_59700acc453c",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 24,
+      "parent": 5,
+      "depth": 6,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          0,
+          32573
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/845968d3_ccec_4704_8705_37a535117848",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 25,
+      "parent": 4,
+      "depth": 5,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          46
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/93ad2597_de48_4fb4_8640_0db7e53a69e1",
+      "fields": {
+        "index_path": "0.0.0.0.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 26,
+      "parent": 25,
+      "depth": 6,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          46
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/df4ff401_f4b8_4efc_b986_af65121eb47b",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 27,
+      "parent": 26,
+      "depth": 7,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          46
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/639ad978_8b15_48a0_95c4_af192e0f2cd3",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VERTICAL",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 28,
+      "parent": 27,
+      "depth": 8,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          692,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/17685ec3_b2eb_4ea5_87de_14f99f6b0780",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 29,
+      "parent": 28,
+      "depth": 9,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          692,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/223ef73d_33c0_472c_ad62_000cf63271e0",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 30,
+      "parent": 29,
+      "depth": 10,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          692,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/d679f8ce_fa19_410f_bc57_372bff04865f",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 31,
+      "parent": 30,
+      "depth": 11,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          118,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/329a2473_e973_425b_b79d_feaf2f7cda5b",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 32,
+      "parent": 31,
+      "depth": 12,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          112,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/a0294309_4b7c_49d6_a55d_1c53e3494af5",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 33,
+      "parent": 32,
+      "depth": 13,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          112,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/5ef4d439_25ab_42c2_b1ef_0a62a4b24926",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 34,
+      "parent": 33,
+      "depth": 14,
+      "role": "menubutton",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "haspopup"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Open"
+      },
+      "description": {
+        "known": "Recently Used Documents"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          72,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/5135dfd5_7b31_4bd8_ad53_d65f6899ebd3",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0",
+        "name": "Open",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HAS_POPUP",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 35,
+      "parent": 34,
+      "depth": 15,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Open"
+      },
+      "description": {
+        "known": "Recently Used Documents"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          72,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8bc0293a_3e2b_4cfa_82b3_141b8ad3ee50",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0",
+        "name": "Open",
+        "parent_role": "menubutton",
+        "role": "TOGGLE_BUTTON"
+      },
+      "native_role": "TOGGLE_BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 36,
+      "parent": 35,
+      "depth": 16,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          24
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/c85a5e3d_ba3c_4bc3_bb35_423e63bd2ff0",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0",
+        "parent_role": "button",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 37,
+      "parent": 36,
+      "depth": 17,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Open"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          34,
+          24
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/9b2f39f3_952a_4071_ad40_c81a90562ac8",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0",
+        "name": "Open",
+        "parent_role": "group",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "Open"
+        }
+      }
+    },
+    {
+      "index": 38,
+      "parent": 36,
+      "depth": 17,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          16,
+          24
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/f2b1bd6a_55c2_4e5c_b97d_5b963a1bce91",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 39,
+      "parent": 33,
+      "depth": 14,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "New tab"
+      },
+      "description": {
+        "known": "New Tab"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          34,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/691c86ef_f929_4b34_a8a4_abfd0dd83402",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.1",
+        "name": "New tab",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 40,
+      "parent": 30,
+      "depth": 11,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          290,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/20853edb_cddf_4ea1_9c7a_471d5505aa64",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 41,
+      "parent": 40,
+      "depth": 12,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          266,
+          17
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/76fdff0d_af4e_4856_80d0_c547fe932516",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VERTICAL",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 42,
+      "parent": 41,
+      "depth": 13,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          266,
+          17
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/4f307362_4ef1_4e79_9611_62b7d81270e2",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 43,
+      "parent": 42,
+      "depth": 14,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "New Document"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          99,
+          17
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/c1408fa8_358e_4b39_8a16_d146b64e4b95",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0.0.0",
+        "name": "New Document",
+        "parent_role": "group",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "New Document"
+        }
+      }
+    },
+    {
+      "index": 44,
+      "parent": 41,
+      "depth": 13,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          266,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/4a928903_ccf9_465c_8662_d272f090aa4e",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 45,
+      "parent": 30,
+      "depth": 11,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          194,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/1428ad9d_6df6_486d_8f23_9ace791049e9",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 46,
+      "parent": 45,
+      "depth": 12,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          188,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/e95547ac_fb9e_4979_9dcb_87b7c757b2a4",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 47,
+      "parent": 46,
+      "depth": 13,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          74,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/795728c5_0d6a_4894_bd70_dda8a2220841",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 48,
+      "parent": 47,
+      "depth": 14,
+      "role": "menubutton",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "haspopup"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "View"
+      },
+      "description": {
+        "known": "View Options"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          34,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/45619f64_265d_4358_be0d_c34b12c7cdb9",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.0",
+        "name": "View",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HAS_POPUP",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 49,
+      "parent": 48,
+      "depth": 15,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "View"
+      },
+      "description": {
+        "known": "View Options"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          34,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8e86eb7f_7e4a_4dae_89e5_0aa46ca56746",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.0.0",
+        "name": "View",
+        "parent_role": "menubutton",
+        "role": "TOGGLE_BUTTON"
+      },
+      "native_role": "TOGGLE_BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 50,
+      "parent": 49,
+      "depth": 16,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          16,
+          24
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/585840f2_e427_4bfd_8151_ec3b01950119",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.0.0.0",
+        "parent_role": "button",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 51,
+      "parent": 47,
+      "depth": 14,
+      "role": "menubutton",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "haspopup"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Main menu"
+      },
+      "description": {
+        "known": "Main Menu"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          34,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/7980788d_309d_4ab2_9eed_0af843fcd375",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.1",
+        "name": "Main menu",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HAS_POPUP",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 52,
+      "parent": 51,
+      "depth": 15,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Main menu"
+      },
+      "description": {
+        "known": "Main Menu"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          34,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/9c1776e7_39f3_4ee6_bcc0_d757a6956b92",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.1.0",
+        "name": "Main menu",
+        "parent_role": "menubutton",
+        "role": "TOGGLE_BUTTON"
+      },
+      "native_role": "TOGGLE_BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 53,
+      "parent": 52,
+      "depth": 16,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          16,
+          24
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/581cc6ea_b8ec_4b0a_8080_eca6e321eb73",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.1.0.0",
+        "parent_role": "button",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 54,
+      "parent": 46,
+      "depth": 13,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          108,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/1658d470_b2d8_44b8_8582_2f45d357edb9",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 55,
+      "parent": 54,
+      "depth": 14,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Minimize"
+      },
+      "description": {
+        "known": "Minimize the window"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          34,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/01528b50_7968_4a9d_b119_a5cfed3db90d",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1.0",
+        "name": "Minimize",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 56,
+      "parent": 54,
+      "depth": 14,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Maximize"
+      },
+      "description": {
+        "known": "Maximize the window"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          34,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/f3a41819_b1bd_4daa_9ef8_bd23e8702180",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1.1",
+        "name": "Maximize",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 57,
+      "parent": 54,
+      "depth": 14,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Close"
+      },
+      "description": {
+        "known": "Close the window"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          34,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/8112ff14_e957_43b1_a5d2_20296faa14a3",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1.2",
+        "name": "Close",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 58,
+      "parent": 27,
+      "depth": 8,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/a82569ab_6855_46c7_9b33_bd3e3be91e81",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 59,
+      "parent": 58,
+      "depth": 9,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/de46eb57_d600_48c2_804d_8369488d0f91",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.1.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 60,
+      "parent": 4,
+      "depth": 5,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/f368e64a_225b_4c5f_9707_d623152e68a1",
+      "fields": {
+        "index_path": "0.0.0.0.0.2",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 61,
+      "parent": 60,
+      "depth": 6,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/c687b040_b6aa_48ef_adb2_27ebb81add6c",
+      "fields": {
+        "index_path": "0.0.0.0.0.2.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 62,
+      "parent": 61,
+      "depth": 7,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          690,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/TextEditor/a11y/169f005e_df59_4121_a04c_49386960f4ed",
+      "fields": {
+        "index_path": "0.0.0.0.0.2.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VERTICAL",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    }
+  ]
+}

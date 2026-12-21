@@ -231,10 +231,9 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
 
     private static Dictionary<string, IReadOnlyList<string>> Detail(AxNodeFacts f)
     {
-        var d = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
-        {
-            ["actions"] = f.Actions.IsKnown ? f.Actions.Value! : [],
-        };
+        // A fact that could not be read has no key (unknown), never an empty list (none).
+        var d = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        if (f.Actions.IsKnown) d["actions"] = f.Actions.Value!;
         foreach (var (name, e) in f.Values.OrderBy(p => p.Key, StringComparer.Ordinal))
             d["attribute." + name] = [e.IsKnown ? "known" : e.IsAbsent ? "absent" : "unknown", e.Value ?? e.Reason ?? ""];
         return d;

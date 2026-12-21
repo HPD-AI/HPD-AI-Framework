@@ -1,0 +1,5491 @@
+{
+  "format": "hpd-tree-capture/1",
+  "app": "calculator",
+  "toolkit": "gtk4",
+  "platform": "Atspi",
+  "title": "Calculator",
+  "source": "linux census, Xvfb \u002B openbox",
+  "walk_ms": 326,
+  "window": "atspi|26178|48784|:1.3|/org/gnome/Calculator/a11y/1f05c3bd_d713_45cc_bafa_91c5128a1691",
+  "complete": true,
+  "incomplete_reason": null,
+  "node_count": 98,
+  "nodes": [
+    {
+      "index": 0,
+      "parent": null,
+      "depth": 0,
+      "role": "window",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Calculator"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          360,
+          510
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/1f05c3bd_d713_45cc_bafa_91c5128a1691",
+      "fields": {
+        "index_path": "0",
+        "name": "Calculator",
+        "role": "FRAME"
+      },
+      "native_role": "FRAME",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "win.close",
+          "win.redo",
+          "win.paste",
+          "window.close",
+          "win.show-help-overlay",
+          "window.minimize",
+          "window.toggle-maximized",
+          "win.clear",
+          "win.copy",
+          "default.activate"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "ACTIVE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 1,
+      "parent": 0,
+      "depth": 1,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          500
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/8c4562c9_98aa_4953_99c4_3b7bb1dec866",
+      "fields": {
+        "index_path": "0.0",
+        "parent_role": "window",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 2,
+      "parent": 1,
+      "depth": 2,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          500
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/8fd15409_0372_4784_9f0a_9ded888a2062",
+      "fields": {
+        "index_path": "0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 3,
+      "parent": 2,
+      "depth": 3,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          500
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/c6d0268e_b9ca_41d0_842c_142ff55bb6ed",
+      "fields": {
+        "index_path": "0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 4,
+      "parent": 3,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          500
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/a7f48a4c_0cf9_492a_9e72_eecc51fb92d9",
+      "fields": {
+        "index_path": "0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 5,
+      "parent": 4,
+      "depth": 5,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          454
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/5a17da01_bc70_4d93_94e7_88833fbc4908",
+      "fields": {
+        "index_path": "0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 6,
+      "parent": 5,
+      "depth": 6,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          454
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/84753aa5_1575_4aaa_aab7_0062e07982c1",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VERTICAL",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 7,
+      "parent": 6,
+      "depth": 7,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          194
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/590eafd9_5820_4cb2_96f6_4a04831f2cff",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VERTICAL",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 8,
+      "parent": 7,
+      "depth": 8,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          130
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/b90c1d16_7425_4302_90ad_6eb08284d56a",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 9,
+      "parent": 8,
+      "depth": 9,
+      "role": "scrollarea",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          130
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/11d5522f_ac27_46c9_856c_a6f2f4f4f130",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "SCROLL_PANE"
+      },
+      "native_role": "SCROLL_PANE",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 10,
+      "parent": 9,
+      "depth": 10,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          130
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/4a95ab73_e476_4f0a_83ba_bf97c01e1ca4",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0",
+        "parent_role": "scrollarea",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 11,
+      "parent": 10,
+      "depth": 11,
+      "role": "listbox",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/cbd067b9_5a6c_4593_8f58_2b0f94b50715",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "LIST"
+      },
+      "native_role": "LIST",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 12,
+      "parent": 7,
+      "depth": 8,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          64
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/345286d7_37e1_404f_b566_a92b06ab4ee2",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VERTICAL",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 13,
+      "parent": 12,
+      "depth": 9,
+      "role": "scrollarea",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          43
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/c5d6ca04_af86_40e9_8057_04448f41c286",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.1.0",
+        "parent_role": "group",
+        "role": "SCROLL_PANE"
+      },
+      "native_role": "SCROLL_PANE",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 14,
+      "parent": 13,
+      "depth": 10,
+      "role": "textbox",
+      "variant": "multiline",
+      "matched": true,
+      "present": [
+        "focused",
+        "haspopup"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          43
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/ba2e75ac_833b_4e65_9909_129d202e4365",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.1.0.0",
+        "parent_role": "scrollarea",
+        "role": "TEXT"
+      },
+      "native_role": "TEXT",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "clipboard.cut",
+          "selection.select-all",
+          "menu.popup"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "EditableText",
+          "Text"
+        ],
+        "states": [
+          "EDITABLE",
+          "FOCUSABLE",
+          "FOCUSED",
+          "HAS_POPUP",
+          "MULTI_LINE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": ""
+        }
+      }
+    },
+    {
+      "index": 15,
+      "parent": 12,
+      "depth": 9,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          21
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/6b51b121_1fe5_4ba6_b541_91400adf0d76",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.1.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 16,
+      "parent": 15,
+      "depth": 10,
+      "role": "document",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "haspopup",
+        "readonly"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          21
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/b5b9a88a_546c_48a9_b7d6_92fd623ab333",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.0.1.1.0",
+        "parent_role": "group",
+        "role": "TEXT"
+      },
+      "native_role": "TEXT",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "clipboard.paste",
+          "selection.delete",
+          "clipboard.cut",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "EditableText",
+          "Text"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "HAS_POPUP",
+          "MULTI_LINE",
+          "READ_ONLY",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": ""
+        }
+      }
+    },
+    {
+      "index": 17,
+      "parent": 6,
+      "depth": 7,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          260
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/9ed1d37a_6c1e_4359_8c02_8d12139fbe1e",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "cal.insert-character",
+          "cal.factorize",
+          "cal.square",
+          "cal.clear",
+          "cal.subtract",
+          "cal.insert-exponent",
+          "cal.solve",
+          "cal.insert-numeric-point",
+          "cal.undo"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VERTICAL",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 18,
+      "parent": 17,
+      "depth": 8,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          260
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/206462ed_bdc9_46b2_a8cf_af900d3cbd61",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 19,
+      "parent": 18,
+      "depth": 9,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          326,
+          236
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/5af9cbb2_8aee_4491_8a77_23e9ecc4a995",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 20,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "4"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/575ba9a5_7dc2_489e_8b1e_9ff486dd8499",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.0",
+        "name": "4",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 21,
+      "parent": 20,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "4"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/3c326b6b_c539_4596_83bf_ef6949ba8801",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.0.0",
+        "name": "4",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "4"
+        }
+      }
+    },
+    {
+      "index": 22,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "7"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/e3a9b7c9_489a_4705_a9f9_b09ba966b83a",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.1",
+        "name": "7",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 23,
+      "parent": 22,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "7"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/d97dbc72_fe57_4bc6_9d6b_b29349bb3e71",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.1.0",
+        "name": "7",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "7"
+        }
+      }
+    },
+    {
+      "index": 24,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "8"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/bcb045cf_df46_49fd_9b80_91a3db6f32d2",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.2",
+        "name": "8",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 25,
+      "parent": 24,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "8"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/f8d78bba_e752_46f1_8192_0a246a786340",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.2.0",
+        "name": "8",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "8"
+        }
+      }
+    },
+    {
+      "index": 26,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "9"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/465d74c9_2210_44f6_a17e_84cbab55720d",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.3",
+        "name": "9",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 27,
+      "parent": 26,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "9"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/8d7366a2_e30e_4d9c_8cf9_47bb172c05e4",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.3.0",
+        "name": "9",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "9"
+        }
+      }
+    },
+    {
+      "index": 28,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "5"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/ac281406_3899_4c1e_abb3_bde4c07c2be5",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.4",
+        "name": "5",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 29,
+      "parent": 28,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "5"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/3e1690f6_c40c_4e6a_948a_bdfc84ef70be",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.4.0",
+        "name": "5",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "5"
+        }
+      }
+    },
+    {
+      "index": 30,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "6"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/f8549ad3_5730_44c6_a66e_fe607cde4f3a",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.5",
+        "name": "6",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 31,
+      "parent": 30,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "6"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/9b272f58_cda0_409b_ad64_7c66bfe910ef",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.5.0",
+        "name": "6",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "6"
+        }
+      }
+    },
+    {
+      "index": 32,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "mod"
+      },
+      "description": {
+        "known": "Modulus Divide"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/7e0db95c_55f6_4cea_861b_50f782868288",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.6",
+        "name": "mod",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 33,
+      "parent": 32,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "mod"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/83769288_ff6e_46de_8aca_6a7695ee9378",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.6.0",
+        "name": "mod",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "mod"
+        }
+      }
+    },
+    {
+      "index": 34,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "\u00F7"
+      },
+      "description": {
+        "known": "Divide [/]"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/78dc0ecd_4982_4fc6_904d_99275b21cdff",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.7",
+        "name": "\u00F7",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 35,
+      "parent": 34,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "\u00F7"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/7634b2de_0f0c_4c82_96be_a765c2aad23d",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.7.0",
+        "name": "\u00F7",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "\u00F7"
+        }
+      }
+    },
+    {
+      "index": 36,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "1"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/56479621_1546_46ff_b52f_e72aa71d71ba",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.8",
+        "name": "1",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 37,
+      "parent": 36,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "1"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/7c3c9ed8_6e7b_47fb_bcdb_3da97aa3c32b",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.8.0",
+        "name": "1",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "1"
+        }
+      }
+    },
+    {
+      "index": 38,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "2"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/1adfd15d_8cfd_4fc1_b769_307c11a8b4b2",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.9",
+        "name": "2",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 39,
+      "parent": 38,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "2"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/2542ccf6_9f48_4f55_a128_38675aaa2610",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.9.0",
+        "name": "2",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "2"
+        }
+      }
+    },
+    {
+      "index": 40,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "0"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/08b812de_d81b_449b_975e_25f5cd10bdd1",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.10",
+        "name": "0",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 41,
+      "parent": 40,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "0"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/761fd736_1aa6_472d_bc37_d4004efddf51",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.10.0",
+        "name": "0",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 42,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "."
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/7ac2b360_b277_4243_a1aa_7dea93a5c007",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.11",
+        "name": ".",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 43,
+      "parent": 42,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "."
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/e99bc5cd_3e85_4b82_8037_cfc548938df2",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.11.0",
+        "name": ".",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "."
+        }
+      }
+    },
+    {
+      "index": 44,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "3"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/6c8b6156_e00b_4f14_bb03_548263fea148",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.12",
+        "name": "3",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 45,
+      "parent": 44,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "3"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/e2057aee_fa1d_477c_add1_5bcff7cff6a1",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.12.0",
+        "name": "3",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "3"
+        }
+      }
+    },
+    {
+      "index": 46,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "\u00D7"
+      },
+      "description": {
+        "known": "Multiply [*]"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/a8056f95_ed2d_4d42_97e1_ce4af881ad2f",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.13",
+        "name": "\u00D7",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 47,
+      "parent": 46,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "\u00D7"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/80e71b64_e9a3_4a51_9ea2_74c36f9d9bd5",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.13.0",
+        "name": "\u00D7",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "\u00D7"
+        }
+      }
+    },
+    {
+      "index": 48,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "\u2212"
+      },
+      "description": {
+        "known": "Subtract [-]"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/a71c158c_78ee_408d_9116_9b499f9e3b34",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.14",
+        "name": "\u2212",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 49,
+      "parent": 48,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "\u2212"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/6ce81f79_48f5_4e05_a50d_aa5963659c2d",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.14.0",
+        "name": "\u2212",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "\u2212"
+        }
+      }
+    },
+    {
+      "index": 50,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "\u002B"
+      },
+      "description": {
+        "known": "Add [\u002B]"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/4ed204c4_b89f_415e_8ebc_6cdb18693588",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.15",
+        "name": "\u002B",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 51,
+      "parent": 50,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "\u002B"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/36c251e6_cdcd_47bb_8382_ddd88f6a2e62",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.15.0",
+        "name": "\u002B",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "\u002B"
+        }
+      }
+    },
+    {
+      "index": 52,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "\u03C0"
+      },
+      "description": {
+        "known": "Pi [Ctrl\u002BP]"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/15b3e118_4a01_49cc_9e22_c94aa66a7542",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.16",
+        "name": "\u03C0",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 53,
+      "parent": 52,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "\u03C0"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/e2995780_f2bc_491a_8f9b_74d056946057",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.16.0",
+        "name": "\u03C0",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "\u03C0"
+        }
+      }
+    },
+    {
+      "index": 54,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "\u221A"
+      },
+      "description": {
+        "known": "Root [Ctrl\u002BR]"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/d7a13fb0_e5bc_492c_b00c_4a140ff0740a",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.17",
+        "name": "\u221A",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 55,
+      "parent": 54,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "\u221A"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/35e1a057_846b_46ae_8374_c9ada02cd652",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.17.0",
+        "name": "\u221A",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "\u221A"
+        }
+      }
+    },
+    {
+      "index": 56,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "x2"
+      },
+      "description": {
+        "known": "Square [Ctrl\u002B2]"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/0f819619_92b7_458c_a87e_ea2247b16fc3",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.18",
+        "name": "x2",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 57,
+      "parent": 56,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "x2"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/4ce6a60e_421d_43b0_8823_407f52a46d2b",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.18.0",
+        "name": "x2",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "x2"
+        }
+      }
+    },
+    {
+      "index": 58,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "C"
+      },
+      "description": {
+        "known": "Clear Display [Escape]"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/6aaa8951_f431_4b2c_a2c6_3ab87d9a16bd",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.19",
+        "name": "C",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 59,
+      "parent": 58,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "C"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/a971692d_fdf9_448e_bc7b_3205272ac8b4",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.19.0",
+        "name": "C",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "C"
+        }
+      }
+    },
+    {
+      "index": 60,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "("
+      },
+      "description": {
+        "known": "Start Group [(]"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/01289d6c_3f19_48a1_885d_1104e01205d0",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.20",
+        "name": "(",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 61,
+      "parent": 60,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "("
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/8025be71_74eb_407b_a40b_863d1aa5b81b",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.20.0",
+        "name": "(",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "("
+        }
+      }
+    },
+    {
+      "index": 62,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ")"
+      },
+      "description": {
+        "known": "End Group [)]"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/2f39f554_c59d_4f90_9327_a4a89837ede7",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.21",
+        "name": ")",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 63,
+      "parent": 62,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ")"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/284a5426_fa9f_4c40_8446_c8d1b3e8ed29",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.21.0",
+        "name": ")",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": ")"
+        }
+      }
+    },
+    {
+      "index": 64,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "%"
+      },
+      "description": {
+        "known": "Percentage [%]"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          44
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/3f4ff252_8a3f_4ac9_85d7_b37b3a205e62",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.22",
+        "name": "%",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 65,
+      "parent": 64,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "%"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          40
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/484c37d5_0dd2_43d1_8fcc_76fc08269942",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.22.0",
+        "name": "%",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "%"
+        }
+      }
+    },
+    {
+      "index": 66,
+      "parent": 19,
+      "depth": 10,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "="
+      },
+      "description": {
+        "known": "Calculate Result"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          62,
+          92
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/67dd79ac_127d_4935_9025_8052718cc5c7",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.23",
+        "name": "=",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 67,
+      "parent": 66,
+      "depth": 11,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "="
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          54,
+          88
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/8583b4f4_f09b_40a3_ac94_a78cd8b7fc51",
+      "fields": {
+        "index_path": "0.0.0.0.0.0.0.1.0.0.23.0",
+        "name": "=",
+        "parent_role": "button",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "="
+        }
+      }
+    },
+    {
+      "index": 68,
+      "parent": 4,
+      "depth": 5,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          46
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/b0386835_5e43_4679_b0b2_c164bb62ff96",
+      "fields": {
+        "index_path": "0.0.0.0.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 69,
+      "parent": 68,
+      "depth": 6,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          46
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/06e53e08_3580_4398_be3d_7fe6b413b11d",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 70,
+      "parent": 69,
+      "depth": 7,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          46
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/04ef7bbb_5b8e_4754_b2d8_3082ccca71b4",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VERTICAL",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 71,
+      "parent": 70,
+      "depth": 8,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          352,
+          46
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/0adcf970_2d00_4f50_9349_6b69aec98920",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 72,
+      "parent": 71,
+      "depth": 9,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          352,
+          46
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/9f40c372_9e85_4fcb_ac0c_8c08f9549369",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 73,
+      "parent": 72,
+      "depth": 10,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          352,
+          46
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/467d3995_d0bd_42e6_9505_086338566930",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 74,
+      "parent": 73,
+      "depth": 11,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          82,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/6d504b88_69f1_4436_abd5_0f08cae9bd48",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 75,
+      "parent": 74,
+      "depth": 12,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          76,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/78e18c3b_7356_45ea_ab5c_29599c163ac7",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 76,
+      "parent": 75,
+      "depth": 13,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Undo"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          76,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/bc8a885d_3c25_4023_9bcf_8ae7357eab27",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0",
+        "name": "Undo",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 77,
+      "parent": 76,
+      "depth": 14,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          58,
+          24
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/ae7c0e96_887f_495c_85bf_d51ac27fdee7",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0",
+        "parent_role": "button",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 78,
+      "parent": 77,
+      "depth": 15,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          58,
+          24
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/1d5cda64_09d3_492f_8876_c4c8333ddd66",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 79,
+      "parent": 78,
+      "depth": 16,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Undo"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          36,
+          24
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/50a63ed4_b68b_4136_8207_c69833ce7644",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0",
+        "name": "Undo",
+        "parent_role": "group",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "Undo"
+        }
+      }
+    },
+    {
+      "index": 80,
+      "parent": 73,
+      "depth": 11,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          98,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/5d1b0096_4d3e_4e39_8c05_245056a925fb",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 81,
+      "parent": 80,
+      "depth": 12,
+      "role": "menubutton",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "haspopup"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Basic"
+      },
+      "description": {
+        "known": "Mode Selection"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          98,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/5736758b_8ab8_41b4_87ee_fd299e28640e",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0",
+        "name": "Basic",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HAS_POPUP",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 82,
+      "parent": 81,
+      "depth": 13,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Basic"
+      },
+      "description": {
+        "known": "Mode Selection"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          74,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/0ca2642b_0aed_418e_9151_a36971de716f",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0.0",
+        "name": "Basic",
+        "parent_role": "menubutton",
+        "role": "TOGGLE_BUTTON"
+      },
+      "native_role": "TOGGLE_BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 83,
+      "parent": 82,
+      "depth": 14,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          56,
+          24
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/f2bc2156_557b_4041_bb14_3517faac03e2",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0.0.0",
+        "parent_role": "button",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 84,
+      "parent": 83,
+      "depth": 15,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Basic"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          36,
+          24
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/d6247ca3_983e_414e_9eac_ec2aea19cdc3",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.0",
+        "name": "Basic",
+        "parent_role": "group",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "clipboard.copy",
+          "selection.delete",
+          "clipboard.paste",
+          "link.open",
+          "clipboard.cut",
+          "link.copy",
+          "menu.popup",
+          "selection.select-all"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component",
+          "Text"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "Basic"
+        }
+      }
+    },
+    {
+      "index": 85,
+      "parent": 83,
+      "depth": 15,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          16,
+          24
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/690ffc54_1c1f_4a49_acac_39f43dd7448e",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 86,
+      "parent": 73,
+      "depth": 11,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          154,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/fbe6c5d9_f064_4abd_8001_0cd75aed6add",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 87,
+      "parent": 86,
+      "depth": 12,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          148,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/9b6fa6a9_e2c4_468b_aff4_e18f6e9e3798",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 88,
+      "parent": 87,
+      "depth": 13,
+      "role": "menubutton",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "haspopup"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Main Menu"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          34,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/01a592ae_ebc7_408d_9982_e4680a9df0fd",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0",
+        "name": "Main Menu",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HAS_POPUP",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 89,
+      "parent": 88,
+      "depth": 14,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Main Menu"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          34,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/aae24082_d2ad_44de_8385_0b1f0e0e2095",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.0",
+        "name": "Main Menu",
+        "parent_role": "menubutton",
+        "role": "TOGGLE_BUTTON"
+      },
+      "native_role": "TOGGLE_BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 90,
+      "parent": 89,
+      "depth": 15,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          16,
+          24
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/54c41f1b_8c31_452c_9709_0ce47bdcb7eb",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.0.0.0",
+        "parent_role": "button",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 91,
+      "parent": 87,
+      "depth": 13,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          108,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/3d9f4fcb_2d56_4cb6_9cd1_bd9ba521068d",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 92,
+      "parent": 91,
+      "depth": 14,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Minimize"
+      },
+      "description": {
+        "known": "Minimize the window"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          34,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/3236e078_a760_4e9b_a98c_75f6481131a9",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1.0",
+        "name": "Minimize",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 93,
+      "parent": 91,
+      "depth": 14,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Maximize"
+      },
+      "description": {
+        "known": "Maximize the window"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          34,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/666d06d6_f09a_4c6b_8a81_7532f2d21d41",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1.1",
+        "name": "Maximize",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 94,
+      "parent": 91,
+      "depth": 14,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Close"
+      },
+      "description": {
+        "known": "Close the window"
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          34,
+          34
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/27905da4_f1a9_4f98_af6b_e6459889894b",
+      "fields": {
+        "index_path": "0.0.0.0.0.1.0.0.0.0.0.2.0.1.2",
+        "name": "Close",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 95,
+      "parent": 4,
+      "depth": 5,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/f1230509_4df5_4042_a48a_88fb9023a262",
+      "fields": {
+        "index_path": "0.0.0.0.0.2",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 96,
+      "parent": 95,
+      "depth": 6,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/70db1a12_4d1d_4cd8_b21a_81a1e33b0b03",
+      "fields": {
+        "index_path": "0.0.0.0.0.2.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 97,
+      "parent": 96,
+      "depth": 7,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          0,
+          0,
+          350,
+          0
+        ]
+      },
+      "native_id": ":1.3|/org/gnome/Calculator/a11y/2318d4dd_bfe7_4b44_b488_a92cae59ca39",
+      "fields": {
+        "index_path": "0.0.0.0.0.2.0.0",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Component"
+        ],
+        "states": [
+          "SENSITIVE",
+          "SHOWING",
+          "VERTICAL",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    }
+  ]
+}

@@ -209,13 +209,18 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             }
         });
 
-    /// <summary>Raw native facts kept for diagnostics and conformance recording.</summary>
-    private static Dictionary<string, IReadOnlyList<string>> Detail(AtspiNodeFacts f) => new(StringComparer.Ordinal)
+    /// <summary>
+    /// Raw native facts kept for diagnostics, conformance recording and the presentation's rules. A fact that could not be
+    /// read has no key (unknown), never an empty list (none).
+    /// </summary>
+    private static Dictionary<string, IReadOnlyList<string>> Detail(AtspiNodeFacts f)
     {
-        ["states"] = f.States.IsKnown ? f.States.Value!.Order(StringComparer.Ordinal).ToArray() : [],
-        ["interfaces"] = f.Interfaces.IsKnown ? f.Interfaces.Value!.Order(StringComparer.Ordinal).ToArray() : [],
-        ["actions"] = f.Actions.IsKnown ? f.Actions.Value! : [],
-    };
+        var d = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        if (f.States.IsKnown) d["states"] = f.States.Value!.Order(StringComparer.Ordinal).ToArray();
+        if (f.Interfaces.IsKnown) d["interfaces"] = f.Interfaces.Value!.Order(StringComparer.Ordinal).ToArray();
+        if (f.Actions.IsKnown) d["actions"] = f.Actions.Value!;
+        return d;
+    }
 
     private static Role? RecordedParentRole(ElementIdentity identity) =>
         identity.Fields.TryGetValue("parent_role", out var token) && RoleInfo.TryParse(token, out var role) ? role : null;

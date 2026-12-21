@@ -169,13 +169,14 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
     /// <summary>Secure, or not known not to be, through the generated rules (<see cref="StateResolution.MayBeSecure"/>).</summary>
     private static bool SecureOrUnknown(UiaNodeFacts f) => States(RoleResolver.Resolve(AccessibilityPlatform.Uia, f).Role, f).MayBeSecure;
 
-    /// <summary>Raw native facts kept for diagnostics and conformance recording. Values of secure fields are never read.</summary>
+    /// <summary>
+    /// Raw native facts kept for diagnostics, conformance recording and the presentation's rules. A fact that could not be
+    /// read has no key (unknown), never an empty list (none). Values of secure fields are never read.
+    /// </summary>
     private static Dictionary<string, IReadOnlyList<string>> Detail(UiaNodeFacts f)
     {
-        var d = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
-        {
-            ["patterns"] = f.Patterns.IsKnown ? f.Patterns.Value!.Order(StringComparer.Ordinal).ToArray() : [],
-        };
+        var d = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        if (f.Patterns.IsKnown) d["patterns"] = f.Patterns.Value!.Order(StringComparer.Ordinal).ToArray();
         foreach (var (name, e) in f.Properties.OrderBy(p => p.Key, StringComparer.Ordinal))
             d["property." + name] = [e.IsKnown ? "known" : e.IsAbsent ? "absent" : "unknown", e.Value ?? e.Reason ?? ""];
         return d;
