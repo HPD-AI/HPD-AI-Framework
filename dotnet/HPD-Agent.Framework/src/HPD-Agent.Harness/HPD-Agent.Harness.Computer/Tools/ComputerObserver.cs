@@ -21,7 +21,8 @@ internal static class ComputerObserver
     /// <summary>The properties a read action returns when it names none.</summary>
     public static readonly Property[] DefaultProperties = [Property.Name, Property.Value, Property.Description, Property.Bounds];
 
-    public static async Task<ObserveResult> RunAsync(IAccessibilityBackend? a11y, ObserveState state, ObserveRequest request, ObserveOptions options, CancellationToken ct)
+    /// <param name="act">The session's Act state: a wait re-reads on its change feed and settles from its last input.</param>
+    public static async Task<ObserveResult> RunAsync(IAccessibilityBackend? a11y, ObserveState state, ObserveRequest request, ObserveOptions options, CancellationToken ct, ActState? act = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(request);
@@ -37,6 +38,7 @@ internal static class ComputerObserver
             ObserveRead read => await ReadAsync(a11y, state.Refs, read, deadline, ct).ConfigureAwait(false),
             ObserveText text => await TextAsync(a11y, state.Refs, text, deadline, ct).ConfigureAwait(false),
             ObserveTable table => await TableAsync(a11y, state.Refs, table, deadline, ct).ConfigureAwait(false),
+            ObserveWait wait => await WaitAsync(a11y, state.Refs, wait, act, ct).ConfigureAwait(false),
             _ => ObserveResult.Fail("invalid_argument", $"Unknown observe action '{request.GetType().Name}'."),
         };
     }
@@ -66,6 +68,7 @@ internal static class ComputerObserver
         // A narrowed read walks what the cap allows and keeps the part asked for; the walk itself is the window's.
         var tree = await ReadTreeAsync(a11y, window, narrowed ? MaxTreeNodes : limit, deadline, ct).ConfigureAwait(false);
         var nodes = tree.Nodes;
+        state.ReadTree(request);
         // The window's root element: what window steps act through (Act; rules.window_identity).
         if (nodes is [{ Parent: null, Depth: 0 } first, ..]) refs.WindowRoot(window, first.Identity);
 
@@ -299,6 +302,33 @@ internal static class ComputerObserver
         return cells.IsKnown
             ? new ObserveResult { Ok = true, Cells = cells.Value }
             : ObserveResult.Fail(cells.IsAbsent ? "no_table" : "table_unknown", $"The table could not be read ({cells.Reason}).");
+    }
+
+    /// <summary>
+    /// A wait that only reads: no input lock, safe to replay. Its own budget is the wait's timeout, not ObserveTimeout. A
+    /// timeout is an answer ("not yet"), so the result is ok with satisfied false.
+    /// </summary>
+    private static async Task<ObserveResult> WaitAsync(IAccessibilityBackend a11y, RefTable refs, ObserveWait request, ActState? act, CancellationToken ct)
+    {
+        if (WaitEngine.Validate(request.Until, request.TimeoutMs, refs) is { } invalid) return new ObserveResult { Ok = false, Error = invalid };
+        WindowId? window = null;
+        if (request.Window is { } w)
+        {
+            if (!refs.TryWindow(w, out var id)) return UnknownRef(w, "window");
+            window = id;
+        }
+        var feed = act is null ? null : await act.FeedAsync(ct).ConfigureAwait(false);
+        var timeout = WaitEngine.Timeout(request.TimeoutMs);
+        var started = DateTimeOffset.UtcNow;
+        var r = await WaitEngine.RunAsync(a11y, refs, request.Until, window, act?.LastInput ?? started, feed, timeout, Deadline.After(timeout), ct).ConfigureAwait(false);
+        if (!r.Satisfied && r.Refusal is not (RefusalCode.WaitTimeout or RefusalCode.NoChange))
+            return ObserveResult.Fail(RefusalInfo.Token(r.Refusal ?? RefusalCode.ActionUnsupported), r.Note ?? r.Detail);
+        return new ObserveResult
+        {
+            Ok = true,
+            Wait = new WaitView(r.Satisfied, r.Matched, r.Window is { } mw ? refs.Window(mw) : null, r.Detail,
+                (int)(DateTimeOffset.UtcNow - started).TotalMilliseconds, r.Satisfied ? r.Note : r.Note ?? r.Detail),
+        };
     }
 
     private static ValueTask<ObservedTree> ReadTreeAsync(IAccessibilityBackend a11y, WindowId window, int maxNodes, Deadline deadline, CancellationToken ct) =>

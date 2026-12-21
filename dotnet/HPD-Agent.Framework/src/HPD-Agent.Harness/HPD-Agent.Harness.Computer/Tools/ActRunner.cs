@@ -1,0 +1,663 @@
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+using HPD.Environment.Contracts;
+
+namespace HPD.Agent.ToolHarness.Computer;
+
+/// <summary>What one Act call runs against: the session's backends, refs and state, and the host's settings.</summary>
+internal sealed record ActHost(IAccessibilityBackend A11y, IInputBackend? Input, IWindowSystem? Windows, ObserveState Observed, ActState State, ActSettings Settings);
+
+/// <param name="Allowed">The input effects steps may have (clipboard effects stay off until permissions exist).</param>
+/// <param name="Start">Starts a declared app's command in the sandbox's unit; null when there is none.</param>
+internal sealed record ActSettings(
+    Effect Allowed,
+    IReadOnlyList<DesktopApp> Apps,
+    Func<IReadOnlyList<string>, CancellationToken, ValueTask<IProcessInvocationHandle>>? Start,
+    ObserveOptions Observe)
+{
+    /// <summary>The default: input may take focus and move the pointer on the sandbox's own desktop; the clipboard is not touched.</summary>
+    public const Effect DefaultAllowed = Effect.FocusSteal | Effect.CursorMove;
+
+    public TimeSpan AppearWait { get; init; } = TimeSpan.FromMilliseconds(ActRules.QueryAppearWaitMs);
+    public TimeSpan BatchLimit { get; init; } = TimeSpan.FromMilliseconds(ActRules.MaxBatchMs);
+}
+
+/// <summary>
+/// The Act batch runner (Act.Proposal.md sections 3 to 6): validates the whole batch before anything is sent, takes the
+/// session's input lock, runs the steps in order with a current window that follows them, guards each step (the target
+/// found again by identity, keys only where focus is shown to be), stops by the generated stop rule, and returns one
+/// result shape. A call delivered twice returns its stored result. Backends do one call each; the batch is composed here.
+/// </summary>
+internal static class ActRunner
+{
+    public static async Task<ActResult> RunAsync(ActHost host, ActRequest request, string? replayKey, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(request);
+        var steps = request.Steps ?? [];
+        if (Validate(host, request, out var planned) is { } invalid)
+            return NotRun(steps.Count, invalid.Error, invalid.Index);
+
+        var deadline = Deadline.After(host.Settings.BatchLimit);
+        if (!await host.State.Input.WaitAsync(deadline.Remaining, ct).ConfigureAwait(false))
+            return NotRun(steps.Count, new(RefusalInfo.Token(RefusalCode.InputBusy), "Another Act call held the desktop's input for the whole time limit.", "Try again once it has finished."), null);
+        try
+        {
+            if (replayKey is not null)
+            {
+                switch (host.State.Replay.Find(replayKey, out var stored))
+                {
+                    case ReplayLookup.Stored: return stored! with { Replayed = true };
+                    case ReplayLookup.Evicted:
+                        return NotRun(steps.Count, new(RefusalInfo.Token(ActRules.ReplayAfterEviction),
+                            "This call ran before and its result is no longer kept; its input may have run.", "Observe before acting again."), null) with { InputEmitted = false };
+                }
+            }
+            var result = await new Batch(host, request, planned, deadline).RunAsync(ct).ConfigureAwait(false);
+            if (replayKey is not null) host.State.Replay.Keep(replayKey, result);
+            return result;
+        }
+        finally
+        {
+            host.State.Input.Release();
+        }
+    }
+
+    // ------------------------------------------------------------------ validation
+
+    /// <summary>A step after validation: its kind and what was parsed from it.</summary>
+    internal sealed record Planned(ActStep Step, string Kind, ParsedQuery? Query, KeyChordInput? Chord = null, TypingMode Mode = TypingMode.Insert, AccessibleAction? Action = null, WindowSubject? Subject = null);
+
+    private sealed record Invalid(int? Index, ComputerError Error);
+
+    /// <summary>Everything that can be checked before input: shapes, keys, blocked shortcuts, the text budget, refs, captures, apps.</summary>
+    private static Invalid? Validate(ActHost host, ActRequest request, out List<Planned> planned)
+    {
+        planned = [];
+        var refs = host.Observed.Refs;
+        var steps = request.Steps ?? [];
+        if (steps.Count is < 1 or > ActRules.MaxSteps)
+            return new(null, new("invalid_argument", $"A batch has 1 to {ActRules.MaxSteps} steps ({steps.Count} given)."));
+        if (request.Window is { } w && !refs.TryWindow(w, out _))
+            return new(null, new("unknown_ref", $"'{w}' is not a window ref of this session.", "Use a window ref from Observe windows, e.g. \"w1\"."));
+        var text = 0;
+        var os = Os(host.A11y.Platform);
+        for (var i = 0; i < steps.Count; i++)
+        {
+            var step = steps[i];
+            if (step is null) return new(i, new("invalid_argument", $"Step {i} is empty."));
+            var kind = KindOf(step);
+            if (Check(host, step, kind, os, ref text, out var p) is { } error)
+                return new(i, error with { Message = $"Step {i} ({kind}): {error.Message}" });
+            planned.Add(p!);
+        }
+        if (text > ActRules.MaxTextChars)
+            return new(null, new("invalid_argument", $"The batch types {text} characters; at most {ActRules.MaxTextChars}.", "Split the text over several calls."));
+        return null;
+    }
+
+    private static ComputerError? Check(ActHost host, ActStep step, string kind, string os, ref int text, out Planned? planned)
+    {
+        planned = null;
+        var refs = host.Observed.Refs;
+        ParsedQuery? query = null;
+        if (step is ActElementStep element)
+        {
+            var optional = step is ActType or ActKeys;
+            if (element.Target is not null && element.Find is not null) return new("invalid_argument", "Give target or find, not both.");
+            if (element.Target is null && element.Find is null && !optional) return new("invalid_argument", "This step needs a target (an element ref) or find (a query).");
+            if (element.Target is { } r)
+            {
+                var found = refs.LookUp(r, out _);
+                if (found == RefLookup.Unknown) return new("unknown_ref", $"'{r}' is not an element ref of this session.", "Use a ref from Observe tree or find, e.g. \"e12\".");
+                if (found == RefLookup.Expired) return new("stale_element", $"{r} has expired: this session has seen many elements since.", "Observe again for a current ref.");
+            }
+            if (element.Find is { } f && ActTargets.Parse(f, refs, out query) is { } bad) return bad;
+        }
+        if (step is ActWindowStep { Window: { } wr } && !refs.TryWindow(wr, out _))
+            return new("unknown_ref", $"'{wr}' is not a window ref of this session.", "Use a window ref from Observe windows, e.g. \"w1\".");
+
+        switch (step)
+        {
+            case ActSetValue { Value: null }:
+                return new("invalid_argument", "setValue needs a value.");
+            case ActScroll s:
+                if (s.Direction is not ("up" or "down" or "left" or "right")) return new("invalid_argument", $"'{s.Direction}' is not a direction: up, down, left or right.");
+                if (s.Amount is < 1 or > 20) return new("invalid_argument", "amount is 1 to 20 pages.");
+                break;
+            case ActType t:
+            {
+                if (string.IsNullOrEmpty(t.Text)) return new("invalid_argument", "type needs text.");
+                text += TextUnits.CodePoints(t.Text);
+                var mode = TypingMode.Insert;
+                if (t.Mode is { } m)
+                {
+                    if (m == "insert") mode = TypingMode.Insert;
+                    else if (m == "replace") mode = TypingMode.Replace;
+                    else return new("invalid_argument", $"'{m}' is not a mode: insert or replace.");
+                }
+                planned = new(step, kind, query, Mode: mode);
+                return null;
+            }
+            case ActSelectText { Text: not { Length: > 0 } }:
+                return new("invalid_argument", "selectText needs text.");
+            case ActSetCaret { Offset: < 0 }:
+                return new("invalid_argument", "offset cannot be negative.");
+            case ActKeys k:
+            {
+                if (ParseChord(k.Keys, out var chord) is { } error) return error;
+                if (InputPlanner.IsBlocked(os, chord!))
+                    return new(RefusalInfo.Token(RefusalCode.BlockedCombo), $"'{k.Keys}' is a blocked shortcut on this OS.", "It can end the session or leave the desktop; there is no override yet.");
+                planned = new(step, kind, query, Chord: chord);
+                return null;
+            }
+            case ActMenu menu:
+                if (menu.Path is not { Count: >= 1 and <= 8 } || menu.Path.Any(string.IsNullOrWhiteSpace)) return new("invalid_argument", "menu needs 1 to 8 labels.");
+                break;
+            case ActClick or ActScrollAt or ActDrag or ActHover:
+                // A point names the capture it was planned on; this session has taken none.
+                return new(RefusalInfo.Token(RefusalCode.CaptureRequired), "A pointer step needs a point from a capture, and this session has none.",
+                    "Use an element step (press, select, scroll, ...) with a ref or a query instead.");
+            case ActPlace place when place.Width <= 0 || place.Height <= 0:
+                return new("invalid_argument", "place needs a positive width and height.");
+            case ActOpen open:
+                if (string.IsNullOrWhiteSpace(open.App)) return new("invalid_argument", "open needs an app name.");
+                if (!host.Settings.Apps.Any(a => string.Equals(a.Name, open.App.Trim(), StringComparison.OrdinalIgnoreCase)))
+                    return new(RefusalInfo.Token(RefusalCode.AppNotDeclared), $"'{open.App}' is not an app the host declared.",
+                        host.Settings.Apps.Count == 0 ? "The host declared no apps to open." : "Declared apps: " + string.Join(", ", host.Settings.Apps.Select(a => a.Name)) + ".");
+                break;
+            case ActSetClipboard { Text: null }:
+                return new("invalid_argument", "setClipboard needs text.");
+            case ActSetClipboard c:
+                text += TextUnits.CodePoints(c.Text);
+                break;
+            case ActWait wait:
+                if (WaitEngine.Validate(wait.Until, wait.TimeoutMs, refs) is { } waitError) return waitError;
+                break;
+        }
+        planned = new(step, kind, query, Action: ActionOf(step), Subject: SubjectOf(step));
+        return null;
+    }
+
+    private static ComputerError? ParseChord(string? keys, out KeyChordInput? chord)
+    {
+        chord = null;
+        if (string.IsNullOrWhiteSpace(keys)) return new("invalid_argument", "keys needs a chord, e.g. \"ctrl+s\".");
+        var parts = keys.Split('+', StringSplitOptions.TrimEntries);
+        // "ctrl++" names the plus key.
+        if (keys.EndsWith("++", StringComparison.Ordinal)) parts = [.. parts.Where(p => p.Length > 0), "+"];
+        var modifiers = new List<Modifier>();
+        Key? key = null;
+        foreach (var part in parts)
+        {
+            switch (KeyInfo.Parse(part, out var k, out var m, out var candidates))
+            {
+                case KeyParseResult.Modifier: modifiers.Add(m); break;
+                case KeyParseResult.Key when key is null: key = k; break;
+                case KeyParseResult.Key: return new("invalid_argument", $"'{keys}' names more than one key; one chord per step.", "Use one keys step per chord.");
+                case KeyParseResult.Ambiguous:
+                    return new(RefusalInfo.Token(RefusalCode.AmbiguousKey), $"'{part}' could mean {string.Join(" or ", candidates)}.", "Name the key exactly.");
+                default:
+                    return new(RefusalInfo.Token(RefusalCode.UnsupportedKey), $"'{part}' is not a key name.", "Keys are named like enter, tab, escape, a, f5, left, page_down; modifiers ctrl, shift, alt, meta, primary.");
+            }
+        }
+        if (key is null) return new("invalid_argument", $"'{keys}' holds modifiers only; name a key.", "Keys are not held across steps.");
+        chord = new KeyChordInput(modifiers, key.Value);
+        return null;
+    }
+
+    // ------------------------------------------------------------------ the batch
+
+    /// <summary>One step's outcome and what it touched.</summary>
+    private sealed record StepRun(Outcome Outcome, ReadbackProof Proof = ReadbackProof.None, string? Target = null, WindowId? Window = null, string? Matched = null, string? Note = null, ComputerError? Error = null);
+
+    private sealed class Batch(ActHost host, ActRequest request, List<Planned> planned, Deadline deadline)
+    {
+        private readonly RefTable _refs = host.Observed.Refs;
+        private readonly HashSet<WindowId> _touched = [];
+        private WindowId? _current;
+        private ChangeFeed? _feed;
+
+        public async Task<ActResult> RunAsync(CancellationToken ct)
+        {
+            if (request.Window is { } start && _refs.TryWindow(start, out var startId)) _current = startId;
+            if (_current is { } c0) _touched.Add(c0);
+            // Started before the first input, so a settle wait sees the changes that input causes.
+            _feed = await host.State.FeedAsync(ct).ConfigureAwait(false);
+            var before = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
+
+            var results = new List<ActStepResult>();
+            var emitted = false;
+            int? stoppedAt = null;
+            for (var i = 0; i < planned.Count; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var p = planned[i];
+                StepRun run;
+                var sentAt = DateTimeOffset.UtcNow;
+                if (deadline.Expired)
+                    run = new(Outcome.Refused(RefusalCode.WaitTimeout, p.Kind, $"The call's {ActRules.MaxBatchMs / 1000} s ran out before this step."));
+                else
+                    run = await StepAsync(p, ct).ConfigureAwait(false);
+                if (run.Window is { } w) { _touched.Add(w); }
+                var o = run.Outcome;
+                if (o.Delivery != Delivery.NotDelivered)
+                {
+                    emitted = true;
+                    host.State.LastInput = sentAt;
+                }
+                var stops = ActRules.Stops(o.Delivery, o.Effect, run.Proof) || (o.Refusal is { } refusal && ActRules.Stops(refusal));
+                results.Add(View(i, p.Kind, run, stops));
+                if (stops) { stoppedAt = i; break; }
+            }
+
+            var after = await host.A11y.ListWindowsAsync(deadline.Expired ? Deadline.After(TimeSpan.FromSeconds(2)) : deadline, ct).ConfigureAwait(false);
+            var windows = Windows(before, after);
+            var (changes, surfaces) = request.Changes ? await ChangesAsync(ct).ConfigureAwait(false) : (null, null);
+            return new ActResult
+            {
+                Ok = stoppedAt is null,
+                Completed = stoppedAt ?? results.Count,
+                Total = planned.Count,
+                StoppedAt = stoppedAt,
+                NotAttempted = planned.Count - results.Count,
+                InputEmitted = emitted,
+                Steps = results,
+                Windows = windows,
+                Changes = changes,
+                Surfaces = surfaces,
+                Next = stoppedAt is null ? null : Next(windows),
+            };
+        }
+
+        private async Task<StepRun> StepAsync(Planned p, CancellationToken ct)
+        {
+            switch (p.Step)
+            {
+                case ActType t: return await TypeAsync(t, p, ct).ConfigureAwait(false);
+                case ActKeys k: return await KeysAsync(k, p, ct).ConfigureAwait(false);
+                case ActSelectText s:
+                {
+                    var (live, id, fail) = await TargetAsync(s, p, "selectText", ct).ConfigureAwait(false);
+                    if (fail is not null) return fail;
+                    var o = await TextOperations.SelectAsync(host.A11y, live!, s.Text, deadline, CancellationToken.None).ConfigureAwait(false);
+                    return new(o, ReadbackProof.None, _refs.Element(id!), id!.Window);
+                }
+                case ActSetCaret s:
+                {
+                    var (live, id, fail) = await TargetAsync(s, p, "setCaret", ct).ConfigureAwait(false);
+                    if (fail is not null) return fail;
+                    var o = await TextOperations.SetCaretAsync(host.A11y, live!, s.Offset, deadline, CancellationToken.None).ConfigureAwait(false);
+                    return new(o, ReadbackProof.None, _refs.Element(id!), id!.Window);
+                }
+                case ActElementStep e: return await SemanticAsync(e, p, ct).ConfigureAwait(false);
+                case ActWindowStep w: return await WindowAsync(w, p).ConfigureAwait(false);
+                case ActOpen open: return await OpenAsync(open).ConfigureAwait(false);
+                case ActSetClipboard clip:
+                {
+                    var o = await ClipboardOperations.WriteAsync(System(), host.Windows, clip.Text, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+                    return new(o, ReadbackProof.ValueEquals);
+                }
+                case ActMenu:
+                    return new(Outcome.Refused(RefusalCode.ActionUnsupported, "menu",
+                        "The menu walk is not available yet; nothing sent. Open each level with an expand or press step on its menu item, waiting for the next level between them."));
+                case ActWait wait: return await WaitAsync(wait, ct).ConfigureAwait(false);
+                default:
+                    return new(Outcome.Refused(RefusalCode.ActionUnsupported, p.Kind, $"{p.Kind} is not a step this harness runs."));
+            }
+        }
+
+        private async Task<StepRun> SemanticAsync(ActElementStep step, Planned p, CancellationToken ct)
+        {
+            var action = p.Action!.Value;
+            var route = AccessibleActionInfo.Token(action);
+            var (live, id, fail) = await TargetAsync(step, p, route, ct).ConfigureAwait(false);
+            if (fail is not null) return fail;
+            Outcome outcome;
+            if (step is ActScroll scroll)
+            {
+                outcome = null!;
+                for (var n = 0; n < scroll.Amount; n++)
+                {
+                    outcome = await host.A11y.PerformAsync(live!, new AccessibleActionRequest(action, scroll.Direction), deadline, CancellationToken.None).ConfigureAwait(false);
+                    if (outcome.Effect is not (ActionEffect.Confirmed or ActionEffect.Unverifiable)) break;
+                }
+            }
+            else
+            {
+                var value = step is ActSetValue set ? set.Value : null;
+                outcome = await host.A11y.PerformAsync(live!, new AccessibleActionRequest(action, value), deadline, CancellationToken.None).ConfigureAwait(false);
+            }
+            if (action == AccessibleAction.SetValue && outcome.Delivery != Delivery.NotDelivered && outcome.Committed is null)
+                outcome = outcome with { Committed = CommitState.Unproven };
+            // check and uncheck are composites: proven by "on" flipping.
+            var proof = ActionReadback.For(action)?.Proof ?? ReadbackProof.StateFlips;
+            return new(outcome, proof, _refs.Element(id!), id!.Window);
+        }
+
+        private async Task<StepRun> TypeAsync(ActType step, Planned p, CancellationToken ct)
+        {
+            if (host.Input is null) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "type", "This desktop's helper offers no input backend."));
+            LiveElement live;
+            ElementIdentity id;
+            if (step.Target is not null || step.Find is not null)
+            {
+                var (l, i, fail) = await TargetAsync(step, p, "type", ct).ConfigureAwait(false);
+                if (fail is not null) return fail;
+                // Input routes deliver to the focused control: the field gets focus first (nothing is sent when it has it).
+                if (await FocusFirstAsync(l!, i!, "type").ConfigureAwait(false) is { } unfocused) return unfocused;
+                (live, id) = (l!, i!);
+            }
+            else
+            {
+                var (focused, fail) = await FocusedInCurrentAsync("type", ct).ConfigureAwait(false);
+                if (fail is not null) return fail;
+                var resolved = await host.A11y.ResolveAsync(focused!.Identity, deadline, ct).ConfigureAwait(false);
+                if (!resolved.IsKnown) return new(Outcome.Refused(RefusalCode.FocusUnproven, "type", $"The focused element could not be found again ({resolved.Reason})."));
+                (live, id) = (resolved.Value!, focused.Identity);
+            }
+            var o = await TextTyping.TypeAsync(host.Input, host.A11y, live, id.Window, step.Text, host.Settings.Allowed, deadline, CancellationToken.None, p.Mode).ConfigureAwait(false);
+            if (o.Delivery != Delivery.NotDelivered && o.Committed is null) o = o with { Committed = CommitState.Unproven };
+            return new(o, ReadbackProof.ValueEquals, _refs.Element(id), id.Window);
+        }
+
+        private async Task<StepRun> KeysAsync(ActKeys step, Planned p, CancellationToken ct)
+        {
+            if (host.Input is null) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "keys", "This desktop's helper offers no input backend."));
+            var chord = p.Chord!;
+            WindowId window;
+            string? target = null;
+            if (step.Target is not null || step.Find is not null)
+            {
+                // Keys for a named element: it gets focus first (nothing is sent when it has it already).
+                var (live, id, fail) = await TargetAsync(step, p, "keys", ct).ConfigureAwait(false);
+                if (fail is not null) return fail;
+                if (await FocusFirstAsync(live!, id!, "keys").ConfigureAwait(false) is { } unfocused) return unfocused;
+                chord = chord with { Field = id };
+                (window, target) = (id!.Window, _refs.Element(id));
+            }
+            else
+            {
+                var (focused, fail) = await FocusedInCurrentAsync("keys", ct).ConfigureAwait(false);
+                if (fail is not null) return fail;
+                chord = chord with { Field = focused!.Identity };
+                window = focused.Identity.Window;
+            }
+            var o = await host.Input.SendAsync(chord, window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            return new(o, ReadbackProof.None, target, window);
+        }
+
+        private async Task<StepRun> WindowAsync(ActWindowStep step, Planned p)
+        {
+            WindowId window;
+            if (step.Window is { } r) _refs.TryWindow(r, out window);
+            else if (_current is { } c) window = c;
+            else return new(Outcome.Refused(RefusalCode.WindowChanged, p.Kind, "The batch has no current window; name the window."));
+            var placement = step is ActPlace place ? new Rect(place.X, place.Y, place.Width, place.Height) : (Rect?)null;
+            var o = await WindowOperations.RunAsync(System(), host.Windows, host.A11y, window, new WindowRequest(p.Subject!.Value, placement), host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (p.Subject == WindowSubject.Activate && o.Effect == ActionEffect.Confirmed) _current = window;
+            // A window state that should have flipped and did not stops the batch.
+            return new(o, ReadbackProof.StatePresent, null, window);
+        }
+
+        private async Task<StepRun> OpenAsync(ActOpen open)
+        {
+            if (host.Settings.Start is not { } start)
+                return new(Outcome.Refused(RefusalCode.ActionUnsupported, "open", "This desktop has no sandbox to start apps in."));
+            var opened = await DesktopApps.OpenAsync(start, host.A11y, host.Settings.Apps, open.App, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (opened.Process is { } process) host.State.Opened?.Invoke(process);
+            if (opened.Window is { } w) _current = w.Id;
+            return new(opened.Outcome, ReadbackProof.None, null, opened.Window?.Id, opened.Window is { } ow ? _refs.Window(ow.Id) : null);
+        }
+
+        private async Task<StepRun> WaitAsync(ActWait wait, CancellationToken ct)
+        {
+            var timeout = WaitEngine.Timeout(wait.TimeoutMs);
+            var r = await WaitEngine.RunAsync(host.A11y, _refs, wait.Until, _current, host.State.LastInput, _feed, timeout, deadline, ct).ConfigureAwait(false);
+            if (!r.Satisfied)
+                return new(Outcome.Refused(r.Refusal ?? RefusalCode.WaitTimeout, "wait", r.Note ?? r.Detail));
+            // A window that appeared becomes the current window.
+            if (wait.Until.Window is { Gone: false } && r.Window is { } w) _current = w;
+            return new(new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, "wait", [new("wait", r.Detail)]), ReadbackProof.None, null, r.Window, r.Matched, r.Note);
+        }
+
+        /// <summary>
+        /// The element a step names, found again live by identity (never by label or position): a ref, or a query searched
+        /// now, waiting for it to appear. The current window moves to the element's.
+        /// </summary>
+        private async Task<(LiveElement? Live, ElementIdentity? Id, StepRun? Fail)> TargetAsync(ActElementStep step, Planned p, string route, CancellationToken ct)
+        {
+            ElementIdentity identity;
+            if (step.Target is { } reference)
+            {
+                if (_refs.LookUp(reference, out identity) != RefLookup.Found)
+                    return (null, null, new(Outcome.Refused(RefusalCode.StaleElement, route, $"{reference} has expired; observe again.")));
+            }
+            else
+            {
+                var q = p.Query!;
+                WindowId window;
+                if (q.WindowRef is { } wr) _refs.TryWindow(wr, out window);
+                else if (_current is { } c) window = c;
+                else return (null, null, new(Outcome.Refused(RefusalCode.WindowChanged, route, "A query needs a window: start the batch in one, or give the query a window.")));
+                var match = await ActTargets.ResolveAsync(host.A11y, window, q, host.Settings.AppearWait, _feed, deadline, ct).ConfigureAwait(false);
+                if (match.Node is null)
+                {
+                    var error = ActTargets.Failure(match, q, _refs, host.Settings.AppearWait);
+                    var code = match.Ambiguous ? RefusalCode.AmbiguousTarget : RefusalCode.StaleElement;
+                    return (null, null, new(Outcome.Refused(code, route, error.Hint), Window: window, Error: error));
+                }
+                identity = match.Node.Identity;
+            }
+            var live = await host.A11y.ResolveAsync(identity, deadline, ct).ConfigureAwait(false);
+            if (!live.IsKnown)
+                return (null, null, new(Outcome.Refused(RefusalCode.StaleElement, route, $"The element could not be found again ({live.Reason}); it is gone or changed. Observe again."),
+                    Target: _refs.Element(identity), Window: identity.Window));
+            _current = identity.Window;
+            return (live.Value, identity, null);
+        }
+
+        /// <summary>
+        /// Gives a targeted keys or type step's element keyboard focus. An element that offers no focus action is left to the
+        /// input route (which names it as the field); a focus that may or may not have landed stops the step.
+        /// </summary>
+        private async Task<StepRun?> FocusFirstAsync(LiveElement live, ElementIdentity id, string route)
+        {
+            var focus = await host.A11y.PerformAsync(live, new AccessibleActionRequest(AccessibleAction.Focus), deadline, CancellationToken.None).ConfigureAwait(false);
+            if (focus.Delivery == Delivery.DeliveryUncertain || (focus.Effect == ActionEffect.Refused && focus.Refusal != RefusalCode.ActionUnsupported))
+                return new(focus with { Route = $"{route}/{focus.Route}" }, Target: _refs.Element(id), Window: id.Window);
+            return null;
+        }
+
+        /// <summary>
+        /// For keys and text without a target: keyboard focus must be shown to be in the current window. Focus in another
+        /// window (a dialog that opened) is window_changed, and focus that cannot be read is focus_unproven: input would land
+        /// where nothing proves it should.
+        /// </summary>
+        private async Task<(ObservedNode? Node, StepRun? Fail)> FocusedInCurrentAsync(string route, CancellationToken ct)
+        {
+            if (_current is not { } current)
+                return (null, new(Outcome.Refused(RefusalCode.FocusUnproven, route, "The batch has no current window; start it in one, or give the step a target.")));
+            var focused = await host.A11y.FocusedAsync(deadline, ct).ConfigureAwait(false);
+            if (!focused.IsKnown)
+                return (null, new(Outcome.Refused(RefusalCode.FocusUnproven, route, $"Keyboard focus could not be read ({focused.Reason}); nothing sent. Give the step a target (the element the input is for).")));
+            var node = focused.Value!;
+            if (node.Identity.Window != current)
+                return (null, new(Outcome.Refused(RefusalCode.WindowChanged, route,
+                    $"Keyboard focus is in {_refs.Window(node.Identity.Window)}, not {_refs.Window(current)}; nothing sent. Wait for that window or target an element in it."), Window: node.Identity.Window));
+            return (node, null);
+        }
+
+        private WindowSystem System() => host.Windows?.System ?? host.A11y.Platform switch
+        {
+            AccessibilityPlatform.Uia => WindowSystem.Windows,
+            AccessibilityPlatform.Ax => WindowSystem.MacOS,
+            _ => WindowSystem.LinuxX11,
+        };
+
+        private ActStepResult View(int index, string kind, StepRun run, bool stops)
+        {
+            var o = run.Outcome;
+            string? warning = run.Note;
+            if (!stops && o.Effect == ActionEffect.SuspectedNoop)
+                warning = "The readable state did not change; the step may have done nothing. " + (o.Hint ?? "");
+            ComputerError? error = run.Error;
+            if (error is null && o.Refusal is { } code) error = new(RefusalInfo.Token(code), o.Hint ?? RefusalInfo.Meaning(code));
+            if (error is null && stops) error = new(ResultInfo.Token(o.Effect), o.Hint ?? "The step's read-back did not show its effect.");
+            return new ActStepResult
+            {
+                Index = index,
+                Step = kind,
+                Target = run.Target,
+                Window = run.Window is { } w ? _refs.Window(w) : null,
+                Delivery = ResultInfo.Token(o.Delivery),
+                Effect = ResultInfo.Token(o.Effect),
+                Retry = ResultInfo.Token(o.Retry),
+                Route = o.Route,
+                Evidence = o.Evidence.Count > 0 ? o.Evidence.Select(e => new EvidenceView(e.Kind, e.Detail)).ToList() : null,
+                Typing = o.Typing is { } t ? new TypingView(ResultInfo.Token(t), o.Count?.Arrived, o.Count?.Of) : null,
+                Committed = o.Committed is { } c ? ResultInfo.Token(c) : null,
+                Matched = run.Matched,
+                Warning = warning?.Trim() is { Length: > 0 } wt ? wt : null,
+                Error = error,
+            };
+        }
+
+        private ActWindows Windows(WindowInventory before, WindowInventory after)
+        {
+            var was = before.Windows.Select(w => w.Id).ToHashSet();
+            var now = after.Windows.Select(w => w.Id).ToHashSet();
+            var opened = after.Windows.Where(w => !was.Contains(w.Id)).Select(w => _refs.Window(w.Id)).ToList();
+            // A window missing from an incomplete listing proves nothing.
+            var closedKnown = before.Complete && after.Complete;
+            var closed = closedKnown ? before.Windows.Where(w => !now.Contains(w.Id)).Select(w => _refs.Window(w.Id)).ToList() : [];
+            var focused = after.Windows.FirstOrDefault(w => w.Focused.IsTrue());
+            foreach (var w in after.Windows.Where(w => !was.Contains(w.Id))) _touched.Add(w.Id);
+            return new ActWindows(opened, closed, focused is null ? null : _refs.Window(focused.Id), closedKnown);
+        }
+
+        /// <summary>
+        /// For each touched window the model has read: the same read again, as changes against that read (Observe's
+        /// baselines), and the surfaces (menus, popovers, alerts) among what was added.
+        /// </summary>
+        private async Task<(IReadOnlyList<WindowChanges>?, IReadOnlyList<ElementView>?)> ChangesAsync(CancellationToken ct)
+        {
+            var changes = new List<WindowChanges>();
+            var surfaces = new List<ElementView>();
+            foreach (var window in _touched)
+            {
+                var reference = _refs.Window(window);
+                if (host.Observed.LastTree(reference) is not { } last) continue;
+                var read = await ComputerObserver.RunAsync(host.A11y, host.Observed, last with { Changes = true }, host.Settings.Observe, ct).ConfigureAwait(false);
+                if (read.Tree is not { Changes: { Baseline: "used" } diff } tree) continue;
+                changes.Add(new WindowChanges(reference, tree.Outline, diff.Added, diff.Changed, diff.Removed, diff.RemovedKnown, tree.Truncated));
+                var added = diff.Added.ToHashSet(StringComparer.Ordinal);
+                surfaces.AddRange(tree.Elements.Where(e => added.Contains(e.Ref) && RoleInfo.TryParse(e.Role, out var role) && RoleInfo.Kind(role) == RoleKind.Surface));
+            }
+            return (changes.Count > 0 ? changes : null, surfaces.Count > 0 ? surfaces : null);
+        }
+
+        /// <summary>On a stop: one read that shows where things are. Never an action.</summary>
+        private ActNext Next(ActWindows windows)
+        {
+            if (windows.Opened is [var opened, ..]) return new("Observe", new ObserveTree(opened, Interactive: true));
+            if (_current is { } c)
+            {
+                var reference = _refs.Window(c);
+                return new("Observe", host.Observed.LastTree(reference) is { } last ? last with { Changes = true } : new ObserveTree(reference, Interactive: true));
+            }
+            return new("Observe", new ObserveWindows());
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private static ActResult NotRun(int total, ComputerError error, int? index) => new()
+    {
+        Ok = false,
+        Completed = 0,
+        Total = total,
+        StoppedAt = index,
+        NotAttempted = total,
+        InputEmitted = false,
+        Steps = [],
+        Error = error,
+    };
+
+    internal static string Os(AccessibilityPlatform platform) => platform switch
+    {
+        AccessibilityPlatform.Uia => "windows",
+        AccessibilityPlatform.Ax => "macos",
+        _ => "linux",
+    };
+
+    internal static string KindOf(ActStep step) => step switch
+    {
+        ActPress => "press",
+        ActShowMenu => "showMenu",
+        ActConfirm => "confirm",
+        ActCancel => "cancel",
+        ActToggle => "toggle",
+        ActCheck => "check",
+        ActUncheck => "uncheck",
+        ActExpand => "expand",
+        ActCollapse => "collapse",
+        ActSelect => "select",
+        ActFocus => "focus",
+        ActSetValue => "setValue",
+        ActIncrement => "increment",
+        ActDecrement => "decrement",
+        ActScroll => "scroll",
+        ActScrollIntoView => "scrollIntoView",
+        ActType => "type",
+        ActSelectText => "selectText",
+        ActSetCaret => "setCaret",
+        ActKeys => "keys",
+        ActMenu => "menu",
+        ActClick => "click",
+        ActScrollAt => "scrollAt",
+        ActDrag => "drag",
+        ActHover => "hover",
+        ActActivate => "activate",
+        ActMinimize => "minimize",
+        ActMaximize => "maximize",
+        ActRestore => "restore",
+        ActClose => "close",
+        ActPlace => "place",
+        ActOpen => "open",
+        ActSetClipboard => "setClipboard",
+        ActWait => "wait",
+        _ => step.GetType().Name,
+    };
+
+    private static AccessibleAction? ActionOf(ActStep step) => step switch
+    {
+        ActPress => AccessibleAction.Press,
+        ActShowMenu => AccessibleAction.ShowMenu,
+        ActConfirm => AccessibleAction.Confirm,
+        ActCancel => AccessibleAction.Cancel,
+        ActToggle => AccessibleAction.Toggle,
+        ActCheck => AccessibleAction.Check,
+        ActUncheck => AccessibleAction.Uncheck,
+        ActExpand => AccessibleAction.Expand,
+        ActCollapse => AccessibleAction.Collapse,
+        ActSelect => AccessibleAction.Select,
+        ActFocus => AccessibleAction.Focus,
+        ActSetValue => AccessibleAction.SetValue,
+        ActIncrement => AccessibleAction.Increment,
+        ActDecrement => AccessibleAction.Decrement,
+        ActScroll => AccessibleAction.Scroll,
+        ActScrollIntoView => AccessibleAction.ScrollIntoView,
+        _ => null,
+    };
+
+    private static WindowSubject? SubjectOf(ActStep step) => step switch
+    {
+        ActActivate => WindowSubject.Activate,
+        ActMinimize => WindowSubject.Minimize,
+        ActMaximize => WindowSubject.Maximize,
+        ActRestore => WindowSubject.Restore,
+        ActClose => WindowSubject.Close,
+        ActPlace => WindowSubject.MoveResize,
+        _ => null,
+    };
+}

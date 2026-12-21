@@ -1,0 +1,421 @@
+using FluentAssertions;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer.Tests;
+
+/// <summary>The Act batch runner over a fake desktop: validation, targets, guards, the stop rule, waits, replay and results.</summary>
+public sealed class ActRunnerTests
+{
+    private static readonly ObserveOptions Options = new(TimeSpan.FromSeconds(5), 400);
+
+    private static async Task<(Desk Desk, ActHost Host)> StartAsync(Action<Desk>? setup = null, Func<ActSettings, ActSettings>? settings = null)
+    {
+        var desk = new Desk();
+        setup?.Invoke(desk);
+        var observed = new ObserveState();
+        var s = new ActSettings(ActSettings.DefaultAllowed, [], null, Options) { AppearWait = TimeSpan.FromMilliseconds(300) };
+        var host = new ActHost(desk, desk, null, observed, new ActState(desk.Subscribe), settings?.Invoke(s) ?? s);
+        await ComputerObserver.RunAsync(desk, observed, new ObserveWindows(), Options, default);
+        await ComputerObserver.RunAsync(desk, observed, new ObserveTree("w1"), Options, default);
+        return (desk, host);
+    }
+
+    private static Task<ActResult> Run(ActHost host, string? key = null, string? window = "w1", params ActStep[] steps) =>
+        ActRunner.RunAsync(host, new ActRequest { Window = window, Steps = steps }, key, default);
+
+    [Fact]
+    public async Task A_batch_that_fails_validation_sends_nothing_and_names_the_step()
+    {
+        var (desk, host) = await StartAsync();
+
+        var bad = await Run(host, null, "w1", new ActPress { Target = "e2" }, new ActKeys { Keys = "ctrl+banana" });
+        bad.Ok.Should().BeFalse();
+        bad.InputEmitted.Should().BeFalse();
+        bad.StoppedAt.Should().Be(1);
+        bad.NotAttempted.Should().Be(2);
+        bad.Error!.Code.Should().Be("unsupported_key");
+        bad.Error.Message.Should().StartWith("Step 1 (keys)");
+        desk.Performed.Should().BeEmpty("validation runs before the first input");
+
+        (await Run(host, null, "w1", new ActKeys { Keys = "alt+f4" })).Error!.Code.Should().Be("blocked_combo");
+        (await Run(host, null, "w1", new ActKeys { Keys = "delete" })).Error!.Code.Should().Be("ambiguous_key");
+        (await Run(host, null, "w1", new ActPress { Target = "e99" })).Error!.Code.Should().Be("unknown_ref");
+        (await Run(host, null, "w1", new ActClick { At = new ActPoint { Capture = "c1", X = 1, Y = 1 } })).Error!.Code.Should().Be("capture_required");
+        (await Run(host, null, "w1", new ActOpen { App = "bash" })).Error!.Code.Should().Be("app_not_declared");
+        (await Run(host, null, "w1", new ActWait { Until = new WaitCondition { Settle = true, Text = new WaitText { Contains = "x" } } })).Error!.Code.Should().Be("invalid_argument");
+        (await Run(host, null, "w1", new ActType { Text = new string('a', ActRules.MaxTextChars + 1), Target = "e3" })).Error!.Code.Should().Be("invalid_argument");
+        (await Run(host, null, "w1")).Error!.Message.Should().Contain("1 to 64");
+    }
+
+    [Fact]
+    public async Task Steps_run_in_order_and_an_already_so_step_continues()
+    {
+        var (desk, host) = await StartAsync(d => d.Checked.Add("n4"));
+
+        var result = await Run(host, null, "w1", new ActCheck { Target = "e4" }, new ActPress { Target = "e2" });
+
+        result.Ok.Should().BeTrue();
+        result.Completed.Should().Be(2);
+        result.InputEmitted.Should().BeTrue();
+        result.Steps[0].Delivery.Should().Be("not_delivered");
+        result.Steps[0].Effect.Should().Be("confirmed");
+        result.Steps[0].Retry.Should().Be("safe");
+        result.Steps[1].Effect.Should().Be("unverifiable");
+        result.Steps[1].Retry.Should().Be("unsafe");
+        result.Steps[1].Target.Should().Be("e2");
+        desk.Performed.Should().Equal(["n2:press"], "nothing is sent for a box that is already checked");
+        result.Next.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_no_op_on_a_step_that_should_flip_a_state_stops_the_batch()
+    {
+        var (desk, host) = await StartAsync(d => d.NoEffect.Add("n4"));
+
+        var result = await Run(host, null, "w1", new ActToggle { Target = "e4" }, new ActPress { Target = "e2" });
+
+        result.Ok.Should().BeFalse();
+        result.StoppedAt.Should().Be(0);
+        result.Completed.Should().Be(0);
+        result.NotAttempted.Should().Be(1);
+        result.Steps.Should().ContainSingle().Which.Error!.Code.Should().Be("suspected_noop");
+        desk.Performed.Should().Equal("n4:toggle");
+        result.Next!.Call.Should().Be("Observe");
+        result.Next.Request.Should().BeOfType<ObserveTree>().Which.Changes.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_no_op_press_continues_with_a_warning()
+    {
+        var (_, host) = await StartAsync(d => d.NoEffect.Add("n2"));
+        var result = await Run(host, null, "w1", new ActPress { Target = "e2" }, new ActPress { Target = "e2" });
+        result.Ok.Should().BeTrue();
+        result.Steps[0].Warning.Should().Contain("did not change");
+    }
+
+    [Fact]
+    public async Task A_query_prefers_an_exact_name_refuses_ambiguity_and_waits_for_an_element_to_appear()
+    {
+        var (desk, host) = await StartAsync(d => d.Nodes.Add(Desk.Node(5, 0, 1, Role.Button, "Save as…")));
+
+        var exact = await Run(host, null, "w1", new ActPress { Find = new ActQuery { Role = "button", Name = "save" } });
+        exact.Ok.Should().BeTrue();
+        desk.Performed.Should().Equal("n2:press");
+
+        var ambiguous = await Run(host, null, "w1", new ActPress { Find = new ActQuery { Role = "button" } });
+        ambiguous.Steps[0].Error!.Code.Should().Be("ambiguous_target");
+        ambiguous.Steps[0].Error!.Message.Should().Contain("e2").And.Contain("Save as");
+        ambiguous.InputEmitted.Should().BeFalse();
+
+        (await Run(host, null, "w1", new ActPress { Find = new ActQuery { Role = "button", Nth = 1 } })).Ok.Should().BeTrue();
+
+        _ = Task.Run(async () => { await Task.Delay(100); lock (desk.Nodes) desk.Nodes.Add(Desk.Node(6, 0, 1, Role.Button, "Export")); });
+        var appeared = await Run(host, null, "w1", new ActPress { Find = new ActQuery { Name = "Export" } });
+        appeared.Ok.Should().BeTrue("the query waits for the element to appear");
+        appeared.Steps[0].Target.Should().NotBeNull();
+
+        var missing = await Run(host, null, "w1", new ActPress { Find = new ActQuery { Name = "Nowhere" } });
+        missing.Steps[0].Error!.Code.Should().Be("stale_element");
+    }
+
+    [Fact]
+    public async Task A_target_that_is_gone_is_stale_and_nothing_is_sent()
+    {
+        var (desk, host) = await StartAsync(d => d.Gone.Add("n2"));
+        var result = await Run(host, null, "w1", new ActPress { Target = "e2" });
+        result.Steps[0].Error!.Code.Should().Be("stale_element");
+        result.InputEmitted.Should().BeFalse();
+        desk.Performed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Keys_without_a_target_need_focus_shown_in_the_current_window()
+    {
+        var (desk, host) = await StartAsync();
+
+        desk.Focus = null;
+        (await Run(host, null, "w1", new ActKeys { Keys = "ctrl+s" })).Steps[0].Error!.Code.Should().Be("focus_unproven");
+
+        desk.Focus = Desk.Node(0, null, 0, Role.Dialog, "Save changes?", window: Desk.Other);
+        var moved = await Run(host, null, "w1", new ActKeys { Keys = "enter" });
+        moved.Steps[0].Error!.Code.Should().Be("window_changed");
+        moved.Steps[0].Error!.Message.Should().Contain("not w1");
+        desk.Sent.Should().BeEmpty();
+
+        desk.Focus = desk.Nodes[2];
+        var sent = await Run(host, null, "w1", new ActKeys { Keys = "primary+a" });
+        sent.Ok.Should().BeTrue();
+        desk.Sent.Should().ContainSingle().Which.Should().Be("keys:a@n3");
+
+        var targeted = await Run(host, null, "w1", new ActKeys { Keys = "enter", Target = "e2" });
+        targeted.Ok.Should().BeTrue();
+        desk.Performed.Should().Contain("n2:focus");
+    }
+
+    [Fact]
+    public async Task Type_reads_the_field_back_and_reports_the_typing()
+    {
+        var (desk, host) = await StartAsync();
+
+        var result = await Run(host, null, "w1", new ActType { Target = "e3", Text = " final", Mode = "insert" });
+        result.Ok.Should().BeTrue();
+        var step = result.Steps[0];
+        step.Effect.Should().Be("confirmed");
+        step.Typing.Should().Be(new TypingView("confirmed", 6, 6));
+        step.Committed.Should().Be("unproven");
+        desk.Values["n3"].Should().Be("Q3 report final");
+
+        desk.Transform = t => t[..2];
+        var partial = await Run(host, null, "w1", new ActType { Target = "e3", Text = "abcdef" }, new ActPress { Target = "e2" });
+        partial.Ok.Should().BeFalse();
+        partial.Steps[0].Typing!.Outcome.Should().Be("partial");
+        partial.Steps[0].Error!.Code.Should().Be("text_dropped");
+        partial.NotAttempted.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_window_wait_moves_the_current_window_and_a_timeout_stops()
+    {
+        var (desk, host) = await StartAsync();
+        _ = Task.Run(async () => { await Task.Delay(100); desk.OpenOther(); });
+
+        var result = await Run(host, null, "w1",
+            new ActPress { Target = "e2" },
+            new ActWait { Until = new WaitCondition { Window = new WaitWindow { TitleContains = "export" } }, TimeoutMs = 3000 },
+            new ActWait { Until = new WaitCondition { Text = new WaitText { Contains = "PDF" } }, TimeoutMs = 3000 });
+
+        result.Ok.Should().BeTrue();
+        result.Steps[1].Matched.Should().Be("w2");
+        result.Steps[2].Window.Should().Be("w2", "text waits read the window the earlier wait moved to");
+        result.Windows!.Opened.Should().Equal("w2");
+
+        var timeout = await Run(host, null, "w1", new ActWait { Until = new WaitCondition { Window = new WaitWindow { TitleContains = "never" } }, TimeoutMs = 200 });
+        timeout.Ok.Should().BeFalse();
+        timeout.Steps[0].Error!.Code.Should().Be("wait_timeout");
+    }
+
+    [Fact]
+    public async Task A_flicker_does_not_satisfy_a_wait()
+    {
+        var (desk, host) = await StartAsync();
+        var reads = 0;
+        desk.OnList = () => Interlocked.Increment(ref reads) == 2; // shown on one read only
+        var result = await Run(host, null, "w1", new ActWait { Until = new WaitCondition { Window = new WaitWindow { TitleContains = "export" } }, TimeoutMs = 400 });
+        result.Steps[0].Error!.Code.Should().Be("wait_timeout");
+    }
+
+    [Fact]
+    public async Task Settle_needs_a_change_after_the_previous_step()
+    {
+        var (desk, host) = await StartAsync();
+        var quiet = await Run(host, null, "w1", new ActPress { Target = "e2" }, new ActWait { Until = new WaitCondition { Settle = true }, TimeoutMs = 600 });
+        quiet.Steps[1].Error!.Code.Should().Be("no_change");
+
+        desk.SignalOnPerform = true;
+        var settled = await Run(host, null, "w1", new ActPress { Target = "e2" }, new ActWait { Until = new WaitCondition { Settle = true }, TimeoutMs = 3000 });
+        settled.Ok.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_same_call_again_returns_its_stored_result_and_sends_nothing()
+    {
+        var (desk, host) = await StartAsync();
+        var first = await Run(host, "call-1", "w1", new ActPress { Target = "e2" });
+        var again = await Run(host, "call-1", "w1", new ActPress { Target = "e2" });
+
+        again.Replayed.Should().BeTrue();
+        again.Steps.Should().BeEquivalentTo(first.Steps);
+        desk.Performed.Should().ContainSingle();
+
+        var clock = DateTimeOffset.UtcNow;
+        var store = new ReplayStore { Clock = () => clock };
+        store.Keep("k", first);
+        clock += TimeSpan.FromMilliseconds(ActRules.ReplayKeepMs + 1);
+        store.Find("k", out _).Should().Be(ReplayLookup.Evicted);
+        store.Find("other", out _).Should().Be(ReplayLookup.New);
+    }
+
+    [Fact]
+    public async Task A_second_call_waits_for_the_lock_and_is_refused_as_busy_when_it_does_not_come()
+    {
+        var (_, host) = await StartAsync(settings: s => s with { BatchLimit = TimeSpan.FromMilliseconds(200) });
+        await host.State.Input.WaitAsync();
+        try
+        {
+            var busy = await Run(host, null, "w1", new ActPress { Target = "e2" });
+            busy.Error!.Code.Should().Be("input_busy");
+            busy.InputEmitted.Should().BeFalse();
+        }
+        finally { host.State.Input.Release(); }
+    }
+
+    [Fact]
+    public async Task Changes_compare_with_the_tree_last_read_and_list_the_surfaces_that_appeared()
+    {
+        var (desk, host) = await StartAsync();
+        desk.OnPerform = () =>
+        {
+            desk.Values["n3"] = "Saved";
+            lock (desk.Nodes) desk.Nodes.Add(Desk.Node(7, 0, 1, Role.Menu, "Context"));
+        };
+
+        var result = await Run(host, null, "w1", new ActPress { Target = "e2" });
+
+        var changes = result.Changes.Should().ContainSingle().Subject;
+        changes.Window.Should().Be("w1");
+        changes.Outline.Should().Contain("~ e3").And.Contain("+ e");
+        result.Surfaces.Should().ContainSingle().Which.Role.Should().Be("menu");
+    }
+
+    [Fact]
+    public async Task Observe_wait_reads_only_and_says_whether_it_was_satisfied()
+    {
+        var (desk, host) = await StartAsync();
+        var done = await ComputerObserver.RunAsync(desk, host.Observed,
+            new ObserveWait(new WaitCondition { Ref = new WaitRef { Ref = "e3", ValueContains = "q3" } }), Options, default, host.State);
+        done.Wait!.Satisfied.Should().BeTrue();
+        done.Wait.Matched.Should().Be("e3");
+
+        var not = await ComputerObserver.RunAsync(desk, host.Observed,
+            new ObserveWait(new WaitCondition { Element = new WaitElement { Find = new ActQuery { Name = "Nope" } } }, "w1", 200), Options, default, host.State);
+        not.Ok.Should().BeTrue();
+        not.Wait!.Satisfied.Should().BeFalse();
+        desk.Performed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Act_is_one_synchronous_function_whose_schema_lists_every_step()
+    {
+        var function = ComputerObserveTests.Functions().Single(f => f.Name == "Act");
+        function.ReadOnly.Should().BeFalse();
+        var schema = function.JsonSchema.GetRawText();
+        foreach (var step in new[] { "press", "check", "setValue", "type", "selectText", "keys", "menu", "click", "activate", "place", "open", "setClipboard", "wait" })
+            schema.Should().Contain($"\"{step}\"");
+        schema.Should().Contain("\"until\"").And.Contain("\"nth\"");
+        function.ReturnJsonSchema!.Value.GetRawText().Should().Contain("\"notAttempted\"").And.Contain("\"inputEmitted\"");
+    }
+
+    /// <summary>Two windows of one app: an editor (w1) and an export dialog that opens on demand (w2).</summary>
+    internal sealed class Desk : IAccessibilityBackend, IInputBackend
+    {
+        public static readonly WindowId Main = new("win-1"), Other = new("win-2");
+        public readonly List<ObservedNode> Nodes =
+        [
+            Node(0, null, 0, Role.Window, "Report - Editor"),
+            Node(1, 0, 1, Role.Button, "Save"),
+            Node(2, 0, 1, Role.TextBox, "Title"),
+            Node(3, 0, 1, Role.Checkbox, "Draft"),
+        ];
+        public readonly List<ObservedNode> OtherNodes = [Node(0, null, 0, Role.Dialog, "Export", window: Other), Node(1, 0, 1, Role.Text, "Format: PDF", window: Other)];
+        public readonly Dictionary<string, string> Values = new() { ["n3"] = "Q3 report" };
+        public readonly HashSet<string> Checked = [], NoEffect = [], Gone = [];
+        public readonly List<string> Performed = [], Sent = [];
+        public ObservedNode? Focus;
+        public Func<string, string>? Transform;
+        public Action? OnPerform;
+        public Func<bool>? OnList;
+        public bool SignalOnPerform;
+        private volatile bool _otherOpen;
+        private readonly ChangeFeed _feed = new();
+
+        public void OpenOther() => _otherOpen = true;
+
+        public ValueTask<ChangeFeed?> Subscribe(CancellationToken ct) => new(_feed);
+
+        public AccessibilityPlatform Platform => AccessibilityPlatform.Atspi;
+        public BackendCapabilities Capabilities { get; } = new(new HashSet<AccessibleAction>(), new HashSet<string>());
+        public IReadOnlyList<InputRoute> AvailableRoutes => [];
+
+        public ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default)
+        {
+            var windows = new List<WindowInfo> { Window(Main, "Report - Editor") };
+            if (_otherOpen || OnList?.Invoke() == true) windows.Add(Window(Other, "Export PDF"));
+            return new(new WindowInventory(windows, true, []));
+        }
+
+        private static WindowInfo Window(WindowId id, string title) =>
+            new(id, 7, Evidence<string>.Known(title), Evidence<Rect>.Known(new Rect(0, 0, 100, 100)), Evidence.False, Evidence<string>.Known("Editor"));
+
+        private List<ObservedNode> Of(WindowId window)
+        {
+            lock (Nodes)
+                return (window == Other ? OtherNodes : Nodes).Select(n => n with
+                {
+                    Properties = Values.TryGetValue(n.Identity.NativeId, out var v) ? new Dictionary<Property, Evidence<string>> { [Property.Value] = Evidence<string>.Known(v) } : n.Properties,
+                    States = Checked.Contains(n.Identity.NativeId) ? States([State.Checked]) : n.States,
+                }).ToList();
+        }
+
+        public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default)
+        {
+            var nodes = Of(window);
+            if (query.Root is { } root)
+            {
+                var hit = nodes.FirstOrDefault(n => n.Identity.NativeId == root.NativeId);
+                return new(hit is null ? new ObservedTree(window, [], false, TreeQuery.StaleRoot) : new ObservedTree(window, [hit], true, null));
+            }
+            return new(new ObservedTree(window, nodes, true, null));
+        }
+
+        public ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken ct = default) =>
+            ElementSearchRunner.WalkAsync(this, window, search, deadline, ct);
+
+        public ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default) =>
+            new(Focus is { } f ? Evidence<ObservedNode>.Known(f) : Evidence<ObservedNode>.Unknown("no focus event yet"));
+
+        public ValueTask<Evidence<ObservedNode>> MenuBarAsync(WindowId window, Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Absent());
+
+        public ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken ct = default) =>
+            new(Gone.Contains(identity.NativeId) ? Evidence<LiveElement>.Absent("gone") : Evidence<LiveElement>.Known(new RemoteTests.FakeElement(identity)));
+
+        public ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken ct = default)
+        {
+            var id = element.Identity.NativeId;
+            var token = AccessibleActionInfo.Token(request.Action);
+            if (request.Action == AccessibleAction.Check && Checked.Contains(id))
+                return new(new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, "fake.check", [new("state_readback", "already checked")]));
+            Performed.Add($"{id}:{token}");
+            OnPerform?.Invoke();
+            if (SignalOnPerform) _feed.Publish(new ChangeSignal(EventKind.StructureChanged, 7, "test", DateTimeOffset.UtcNow));
+            if (NoEffect.Contains(id)) return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, "fake." + token, []));
+            if (request.Action == AccessibleAction.SetValue) Values[id] = request.Value ?? "";
+            return new(request.Action is AccessibleAction.Press or AccessibleAction.Focus
+                ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake." + token, [])
+                : new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, "fake." + token, [new("state_readback", token)]));
+        }
+
+        public ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken ct = default)
+        {
+            switch (request)
+            {
+                case TextInput t:
+                    Values[t.Field!.NativeId] = Values.GetValueOrDefault(t.Field.NativeId, "") + (Transform?.Invoke(t.Text) ?? t.Text);
+                    Sent.Add($"text@{t.Field.NativeId}");
+                    break;
+                case KeyChordInput k:
+                    Sent.Add($"keys:{KeyInfo.Token(k.Key)}@{k.Field?.NativeId}");
+                    break;
+            }
+            return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.input", []));
+        }
+
+        public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) =>
+            new(properties.ToDictionary(p => p, p => p == Property.Value && Values.TryGetValue(element.Identity.NativeId, out var v) ? Evidence<string>.Known(v) : Evidence<string>.Absent()));
+
+        public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
+            new(Evidence<IReadOnlyList<string>>.Absent());
+
+        public ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default) =>
+            new(Evidence<TextAnswer>.Absent());
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        private static StateResolution States(State[] present) => new(new HashSet<State>(present), new HashSet<State>(), new HashSet<State>());
+
+        internal static ObservedNode Node(int index, int? parent, int depth, Role role, string name, WindowId? window = null) =>
+            new(index, parent, depth, new RoleResolution(role, null, true, false, false), States([]),
+                Evidence<string>.Known(name), Evidence<string>.Absent(), Evidence<Rect>.Known(new Rect(index * 10, 0, 10, 10)),
+                new ElementIdentity(window ?? Main, (window == Other ? "o" : "n") + (index + 1), new Dictionary<string, string>()),
+                null, null, new Dictionary<string, IReadOnlyList<string>>(), new Dictionary<Property, Evidence<string>>());
+    }
+}

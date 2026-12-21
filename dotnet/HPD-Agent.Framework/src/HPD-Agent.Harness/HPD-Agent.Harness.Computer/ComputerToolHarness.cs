@@ -3,6 +3,7 @@ using System.ComponentModel;
 using HPD.Agent;
 using HPD.Agent.Middleware;
 using HPD.Agent.Sandbox;
+using HPD.Agent.Sandbox.Desktop;
 using HPD.Agent.Serialization;
 using HPD.Agent.ToolHarness.Computer.Sandbox;
 
@@ -81,26 +82,62 @@ public partial class ComputerToolHarness
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
         var settings = _config.For(context);
-        var (session, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
+        var (session, _, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
         if (session is null) return new ObserveResult { Ok = false, Error = error };
-        return await ComputerObserver.RunAsync(session.Desktop.Accessibility, session.Observed, request, settings.ToObserveOptions(), cancellationToken).ConfigureAwait(false);
+        return await ComputerObserver.RunAsync(session.Desktop.Accessibility, session.Observed, request, settings.ToObserveOptions(), cancellationToken, session.Act).ConfigureAwait(false);
+    }
+
+    /// <summary>Operates the apps on the desktop: a short batch of steps, each proven by a read-back, under one input lock.</summary>
+    // Synchronous only: its result is what the next step needs, and input must not run in the background of a turn. Not
+    // replayed by the runtime: a repeat of the same call returns its stored result from the session's replay store instead.
+    [AIFunction(InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly)]
+    [Description(
+        "Acts on the desktop's apps: 1 to 64 steps run in order, each read back to prove what it did. Steps aim at " +
+        "elements by ref (target: \"e12\" from Observe) or by a live query (find: role, name, text, state, nth), which " +
+        "waits up to 3 s for the element to appear. Prefer element steps (press, check, select, setValue, type with a " +
+        "target) over keys: they need no focus. keys and type without a target go to the focused element and are " +
+        "refused when focus is not shown to be in the batch's window. Put a wait after a step that opens or changes " +
+        "something the next step needs. The batch stops at the first step that failed, was refused, timed out, or did " +
+        "nothing where its read-back should have shown a change; ok is false then, steps say how far it got, and next " +
+        "is a read to run. retry is safe only for a step that sent nothing. changes shows what changed in the windows " +
+        "touched, against the tree last read.")]
+    public async Task<ActResult> Act(
+        [Description("The window to start in and the steps.")] ActRequest request,
+        FunctionExecutionContext context = null!,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var settings = _config.For(context);
+        var total = request.Steps?.Count ?? 0;
+        var (session, sandbox, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
+        if (session is null || session.Desktop.Accessibility is not { } a11y)
+            return new ActResult
+            {
+                Ok = false, Completed = 0, Total = total, NotAttempted = total, InputEmitted = false, Steps = [],
+                Error = error ?? new ComputerError("no_accessibility", "The desktop's helper offers no accessibility backend."),
+            };
+        var host = new ActHost(a11y, session.Desktop.Input, session.Desktop.Windows, session.Observed, session.Act,
+            new ActSettings(ActSettings.DefaultAllowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions()));
+        var replayKey = string.IsNullOrEmpty(context.CallId) ? null : $"{context.ThreadId}\u0001{context.CallId}";
+        return await ActRunner.RunAsync(host, request, replayKey, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The run's computer session, or why there is none (no sandbox, no harness resource, the helper did not start).</summary>
-    private static async Task<(ComputerSession? Session, ComputerError? Error)> SessionAsync(FunctionExecutionContext context, ComputerHarnessConfig settings, CancellationToken ct)
+    private static async Task<(ComputerSession? Session, ISandboxSession? Sandbox, ComputerError? Error)> SessionAsync(FunctionExecutionContext context, ComputerHarnessConfig settings, CancellationToken ct)
     {
         if (context.GetAgentResource<ComputerDesktops>() is not { } desktops)
-            return (null, new ComputerError("not_configured", "The computer harness's desktop resource is not registered for this agent."));
+            return (null, null, new ComputerError("not_configured", "The computer harness's desktop resource is not registered for this agent."));
         if (!context.RuntimeCapabilities.TryGet<ISandboxSession>(out var sandbox))
-            return (null, new ComputerError("no_sandbox", "This run has no sandbox, so it has no desktop.",
+            return (null, null, new ComputerError("no_sandbox", "This run has no sandbox, so it has no desktop.",
                 "The host configures one with WithSandbox(...) and a desktop request (SandboxDesktop.WithLinuxDesktop or WithHostDesktop)."));
         try
         {
-            return (await desktops.GetSessionAsync(sandbox, settings.ToBindingOptions(), ct).ConfigureAwait(false), null);
+            return (await desktops.GetSessionAsync(sandbox, settings.ToBindingOptions(), ct).ConfigureAwait(false), sandbox, null);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            return (null, new ComputerError("helper_unavailable", $"The desktop's helper did not start: {e.Message}",
+            return (null, sandbox, new ComputerError("helper_unavailable", $"The desktop's helper did not start: {e.Message}",
                 "The next call tries again; if it keeps failing, the sandbox's desktop is not ready."));
         }
     }

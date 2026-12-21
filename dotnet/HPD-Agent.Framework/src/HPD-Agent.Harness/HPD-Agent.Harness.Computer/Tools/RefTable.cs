@@ -123,6 +123,19 @@ internal sealed class ObserveState
     /// <summary>Views remembered; past this the oldest is forgotten (a later read of it returns the whole tree).</summary>
     public int BaselineCapacity { get; init; } = 64;
 
+    private readonly Dictionary<string, ObserveTree> _lastTree = new(StringComparer.Ordinal);
+
+    /// <summary>The last tree read of a window, as it was asked: Act reports what changed against it.</summary>
+    public ObserveTree? LastTree(string window)
+    {
+        lock (_gate) return _lastTree.GetValueOrDefault(window);
+    }
+
+    public void ReadTree(ObserveTree request)
+    {
+        lock (_gate) _lastTree[request.Window] = request with { Changes = false };
+    }
+
     public TreeBaseline? Baseline(string view)
     {
         lock (_gate) return _baselines.GetValueOrDefault(view);

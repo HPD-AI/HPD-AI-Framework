@@ -23,6 +23,14 @@ Check(route.Effects == (Effect.FocusSteal | Effect.CursorMove), "win_sendinput e
 Check(InputRouteCatalog.Ladder("linux_wayland", "keyboard").Count > 0, "wayland keyboard ladder");
 Check(Evidence<bool>.Unknown().Not().IsUnknown, "unknown stays unknown when negated");
 
+// Act's request and result through the agent's JSON options: the harness registers its source-generated contracts on load.
+var actJson = """{"window":"w1","steps":[{"step":"press","find":{"role":"button","name":"Save"}},{"step":"type","target":"e3","text":"hi","mode":"replace"},{"step":"wait","until":{"window":{"titleContains":"Export"}},"timeoutMs":2000},{"step":"keys","keys":"primary+s"}]}""";
+var act = System.Text.Json.JsonSerializer.Deserialize(actJson, (System.Text.Json.Serialization.Metadata.JsonTypeInfo<ActRequest>)HPD.Agent.Serialization.HpdAgentJsonUtilities.DefaultOptions.GetTypeInfo(typeof(ActRequest)));
+Check(act is { Steps: [ActPress { Find.Name: "Save" }, ActType { Mode: "replace" }, ActWait { TimeoutMs: 2000 }, ActKeys { Keys: "primary+s" }] }, "act request steps by kind");
+var actResult = new ActResult { Ok = false, Completed = 0, Total = 1, NotAttempted = 1, InputEmitted = false, Steps = [], Next = new ActNext("Observe", new ObserveTree("w1", Interactive: true)) };
+var written = System.Text.Json.JsonSerializer.Serialize(actResult, HPD.Agent.Serialization.HpdAgentJsonUtilities.DefaultOptions.GetTypeInfo(typeof(ActResult)));
+Check(written.Contains("\"notAttempted\":1", StringComparison.Ordinal) && written.Contains("\"action\":\"tree\"", StringComparison.Ordinal), "act result json");
+
 if (failures.Count > 0) { Console.Error.WriteLine("FAILED: " + string.Join("; ", failures)); return 1; }
 Console.WriteLine($"computer harness AOT smoke OK: {Enum.GetValues<Role>().Length} roles, {Enum.GetValues<Key>().Length} keys, {InputRouteCatalog.All.Count} routes ({ComputerVocabularySource.Source})");
 return 0;

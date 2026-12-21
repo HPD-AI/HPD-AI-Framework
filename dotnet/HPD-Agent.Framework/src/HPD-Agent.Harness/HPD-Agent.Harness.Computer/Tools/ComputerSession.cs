@@ -1,4 +1,5 @@
 using HPD.Agent.ToolHarness.Computer.Remote;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
 using HPD.Environment.Contracts;
 
 namespace HPD.Agent.ToolHarness.Computer;
@@ -10,7 +11,14 @@ namespace HPD.Agent.ToolHarness.Computer;
 /// </summary>
 public sealed class ComputerSession
 {
-    internal ComputerSession(RemoteDesktop desktop) => Desktop = desktop;
+    internal ComputerSession(RemoteDesktop desktop)
+    {
+        Desktop = desktop;
+        Act = new ActState(desktop.Accessibility is IAccessibilityEvents events
+            ? async ct => (await events.SubscribeAsync(null, new HashSet<EventKind>(EventInfo.All), Deadline.After(TimeSpan.FromSeconds(10)), ct).ConfigureAwait(false)).Feed
+            : null)
+        { Opened = Opened };
+    }
 
     /// <summary>The desktop's accessibility, input and capture, through the helper.</summary>
     public RemoteDesktop Desktop { get; }
@@ -20,8 +28,11 @@ public sealed class ComputerSession
 
     internal RefTable Refs => Observed.Refs;
 
+    /// <summary>Act's input lock, replay store, last input time and change feed.</summary>
+    internal ActState Act { get; }
+
     /// <summary>Held for the whole of one call that sends input: a batch of steps runs without another call's input in between.</summary>
-    internal SemaphoreSlim Input { get; } = new(1, 1);
+    internal SemaphoreSlim Input => Act.Input;
 
     private readonly List<IProcessInvocationHandle> _opened = [];
 

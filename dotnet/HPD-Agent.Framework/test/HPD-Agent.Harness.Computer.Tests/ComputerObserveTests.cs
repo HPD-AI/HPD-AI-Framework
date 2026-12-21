@@ -281,6 +281,10 @@ public sealed class ComputerObserveTests
         returns.Should().Contain("\"outline\"").And.Contain("\"matches\"").And.Contain("\"unknown\"");
     }
 
+    /// <summary>The harness's functions, as the agent builds them.</summary>
+    internal static IReadOnlyList<HPDAIFunctionFactory.HPDAIFunction> Functions() =>
+        Infrastructure.Factory().CreateFunctions(new ComputerToolHarness(new FixedConfig()), null, null).Cast<HPDAIFunctionFactory.HPDAIFunction>().ToList();
+
     private sealed class FixedConfig : IConfig<ComputerHarnessConfig>
     {
         public ComputerHarnessConfig AgentDefaults { get; } = new();

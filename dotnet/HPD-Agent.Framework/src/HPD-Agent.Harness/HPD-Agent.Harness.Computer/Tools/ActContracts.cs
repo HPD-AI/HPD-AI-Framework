@@ -1,0 +1,324 @@
+using System.ComponentModel;
+using System.Text.Json.Serialization;
+
+namespace HPD.Agent.ToolHarness.Computer;
+
+/// <summary>
+/// What <c>Act</c> runs: a straight line of steps under one input lock, each proven by a read-back, stopping at the first
+/// step whose outcome the next one cannot build on (Act.Proposal.md section 3). Conditions, loops and data passed between
+/// steps are a plan's job, around Act calls.
+/// </summary>
+public sealed record ActRequest
+{
+    [Description("Window ref the batch starts in (e.g. \"w1\"). Steps without a target (keys, type without target) go to it and queries search it. Omit to start in the window of the first step's target.")]
+    public string? Window { get; init; }
+
+    [Description("1 to 64 steps, run in order. The batch stops at a step that failed, was refused, timed out, or did nothing where its read-back should have shown a change.")]
+    public required IReadOnlyList<ActStep> Steps { get; init; }
+
+    [Description("Return what changed in each window the batch touched, against the tree last read with Observe (default true). False skips the extra reads.")]
+    public bool Changes { get; init; } = true;
+}
+
+/// <summary>One step, chosen by its <c>step</c> kind.</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "step")]
+[JsonDerivedType(typeof(ActPress), "press")]
+[JsonDerivedType(typeof(ActShowMenu), "showMenu")]
+[JsonDerivedType(typeof(ActConfirm), "confirm")]
+[JsonDerivedType(typeof(ActCancel), "cancel")]
+[JsonDerivedType(typeof(ActToggle), "toggle")]
+[JsonDerivedType(typeof(ActCheck), "check")]
+[JsonDerivedType(typeof(ActUncheck), "uncheck")]
+[JsonDerivedType(typeof(ActExpand), "expand")]
+[JsonDerivedType(typeof(ActCollapse), "collapse")]
+[JsonDerivedType(typeof(ActSelect), "select")]
+[JsonDerivedType(typeof(ActFocus), "focus")]
+[JsonDerivedType(typeof(ActSetValue), "setValue")]
+[JsonDerivedType(typeof(ActIncrement), "increment")]
+[JsonDerivedType(typeof(ActDecrement), "decrement")]
+[JsonDerivedType(typeof(ActScroll), "scroll")]
+[JsonDerivedType(typeof(ActScrollIntoView), "scrollIntoView")]
+[JsonDerivedType(typeof(ActType), "type")]
+[JsonDerivedType(typeof(ActSelectText), "selectText")]
+[JsonDerivedType(typeof(ActSetCaret), "setCaret")]
+[JsonDerivedType(typeof(ActKeys), "keys")]
+[JsonDerivedType(typeof(ActMenu), "menu")]
+[JsonDerivedType(typeof(ActClick), "click")]
+[JsonDerivedType(typeof(ActScrollAt), "scrollAt")]
+[JsonDerivedType(typeof(ActDrag), "drag")]
+[JsonDerivedType(typeof(ActHover), "hover")]
+[JsonDerivedType(typeof(ActActivate), "activate")]
+[JsonDerivedType(typeof(ActMinimize), "minimize")]
+[JsonDerivedType(typeof(ActMaximize), "maximize")]
+[JsonDerivedType(typeof(ActRestore), "restore")]
+[JsonDerivedType(typeof(ActClose), "close")]
+[JsonDerivedType(typeof(ActPlace), "place")]
+[JsonDerivedType(typeof(ActOpen), "open")]
+[JsonDerivedType(typeof(ActSetClipboard), "setClipboard")]
+[JsonDerivedType(typeof(ActWait), "wait")]
+public abstract record ActStep;
+
+/// <summary>A live query: resolved when its step runs, waiting up to 3 s for a match to appear.</summary>
+public sealed record ActQuery
+{
+    [Description("Role: button, textbox, checkbox, radio, combobox, link, menuitem, tab, listitem, treeitem, cell, slider, ...")]
+    public string? Role { get; init; }
+    [Description("The element's name. An exact match (case-insensitive) beats one that only contains it.")]
+    public string? Name { get; init; }
+    [Description("Text the name, value or description contains (case-insensitive).")]
+    public string? Text { get; init; }
+    [Description("A state the element must have: focused, checked, selected, expanded, disabled, ...")]
+    public string? State { get; init; }
+    [Description("Which match, 0-based, when several match. Without it several matches are refused as ambiguous_target, with the candidates.")]
+    public int? Nth { get; init; }
+    [Description("Window ref to search; default the batch's current window.")]
+    public string? Window { get; init; }
+}
+
+/// <summary>A step aimed at one element: a ref from Observe, or a live query.</summary>
+public abstract record ActElementStep : ActStep
+{
+    [Description("Element ref from Observe, e.g. \"e12\".")]
+    public string? Target { get; init; }
+    [Description("A live query instead of a ref.")]
+    public ActQuery? Find { get; init; }
+}
+
+[Description("Presses (invokes) the element.")] public sealed record ActPress : ActElementStep;
+[Description("Opens the element's context menu.")] public sealed record ActShowMenu : ActElementStep;
+[Description("The element's default (OK) action.")] public sealed record ActConfirm : ActElementStep;
+[Description("The element's cancel action.")] public sealed record ActCancel : ActElementStep;
+[Description("Flips a checkbox or toggle button.")] public sealed record ActToggle : ActElementStep;
+[Description("Makes the element checked; nothing is sent when it already is.")] public sealed record ActCheck : ActElementStep;
+[Description("Makes the element unchecked; nothing is sent when it already is.")] public sealed record ActUncheck : ActElementStep;
+[Description("Expands a tree item, combobox or disclosure.")] public sealed record ActExpand : ActElementStep;
+[Description("Collapses a tree item, combobox or disclosure.")] public sealed record ActCollapse : ActElementStep;
+[Description("Selects a list item, tab, row or option.")] public sealed record ActSelect : ActElementStep;
+[Description("Gives the element keyboard focus.")] public sealed record ActFocus : ActElementStep;
+[Description("Steps a slider or spin button up.")] public sealed record ActIncrement : ActElementStep;
+[Description("Steps a slider or spin button down.")] public sealed record ActDecrement : ActElementStep;
+[Description("Scrolls the element's parents until it is in view.")] public sealed record ActScrollIntoView : ActElementStep;
+
+[Description("Sets the element's value through accessibility (no typing).")]
+public sealed record ActSetValue : ActElementStep
+{
+    [Description("The value to set.")] public required string Value { get; init; }
+}
+
+[Description("Scrolls a scrollable element by pages.")]
+public sealed record ActScroll : ActElementStep
+{
+    [Description("up, down, left or right.")] public required string Direction { get; init; }
+    [Description("Pages to scroll, 1 to 20 (default 1).")] public int Amount { get; init; } = 1;
+}
+
+[Description("Types text, read back from the field.")]
+public sealed record ActType : ActElementStep
+{
+    [Description("The text to type.")] public required string Text { get; init; }
+    [Description("insert (at the caret; default) or replace (the field's whole content).")] public string? Mode { get; init; }
+}
+
+[Description("Selects a unique piece of the element's text.")]
+public sealed record ActSelectText : ActElementStep
+{
+    [Description("The text to select; it must occur once.")] public required string Text { get; init; }
+}
+
+[Description("Puts the caret at a code-point offset of the element's text.")]
+public sealed record ActSetCaret : ActElementStep
+{
+    [Description("Code-point offset, 0 for the start.")] public required int Offset { get; init; }
+}
+
+[Description("Sends one key chord, e.g. \"ctrl+s\", \"enter\", \"primary+shift+z\" (primary is Command on macOS, Ctrl elsewhere).")]
+public sealed record ActKeys : ActElementStep
+{
+    [Description("The chord: modifiers and one key joined by +.")] public required string Keys { get; init; }
+}
+
+[Description("Walks the current window's menu bar by label, e.g. [\"File\", \"Export\", \"PDF…\"].")]
+public sealed record ActMenu : ActStep
+{
+    [Description("1 to 8 labels, from the menu bar down.")] public required IReadOnlyList<string> Path { get; init; }
+}
+
+/// <summary>A point planned on a capture.</summary>
+public sealed record ActPoint
+{
+    [Description("The capture id the point was read from.")] public required string Capture { get; init; }
+    public required double X { get; init; }
+    public required double Y { get; init; }
+}
+
+[Description("Clicks at a point of a capture.")]
+public sealed record ActClick : ActStep
+{
+    public required ActPoint At { get; init; }
+    [Description("left (default), right, middle, back or forward.")] public string? Button { get; init; }
+    [Description("1 to 3 (default 1).")] public int Count { get; init; } = 1;
+    [Description("Modifiers held during the click, e.g. [\"shift\"].")] public IReadOnlyList<string>? Modifiers { get; init; }
+}
+
+[Description("Scrolls with the wheel at a point of a capture.")]
+public sealed record ActScrollAt : ActStep
+{
+    public required ActPoint At { get; init; }
+    [Description("Horizontal notches (at most 50 either way).")] public int Dx { get; init; }
+    [Description("Vertical notches, positive down (at most 50 either way).")] public int Dy { get; init; }
+}
+
+[Description("Drags along points of one capture.")]
+public sealed record ActDrag : ActStep
+{
+    public required IReadOnlyList<ActPoint> Path { get; init; }
+    public string? Button { get; init; }
+    public int? DurationMs { get; init; }
+    public IReadOnlyList<string>? Modifiers { get; init; }
+}
+
+[Description("Moves the pointer to a point of a capture and leaves it there.")]
+public sealed record ActHover : ActStep
+{
+    public required ActPoint At { get; init; }
+}
+
+/// <summary>A step aimed at a window.</summary>
+public abstract record ActWindowStep : ActStep
+{
+    [Description("Window ref; default the batch's current window.")] public string? Window { get; init; }
+}
+
+[Description("Brings the window to the front, not minimized.")] public sealed record ActActivate : ActWindowStep;
+[Description("Minimizes the window.")] public sealed record ActMinimize : ActWindowStep;
+[Description("Maximizes the window.")] public sealed record ActMaximize : ActWindowStep;
+[Description("Restores the window from minimized or maximized.")] public sealed record ActRestore : ActWindowStep;
+[Description("Asks the window to close; never kills it. A save prompt is reported as close_pending.")] public sealed record ActClose : ActWindowStep;
+
+[Description("Moves and resizes the window's visible frame.")]
+public sealed record ActPlace : ActWindowStep
+{
+    public required double X { get; init; }
+    public required double Y { get; init; }
+    public required double Width { get; init; }
+    public required double Height { get; init; }
+}
+
+[Description("Opens an app the host declared, by name, and waits for its window.")]
+public sealed record ActOpen : ActStep
+{
+    [Description("The declared app's name.")] public required string App { get; init; }
+}
+
+[Description("Puts text on the clipboard (paste it with keys primary+v).")]
+public sealed record ActSetClipboard : ActStep
+{
+    public required string Text { get; init; }
+}
+
+[Description("Waits until a condition holds on two reads in a row.")]
+public sealed record ActWait : ActStep
+{
+    [Description("The condition: exactly one of window, element, ref, text or settle.")] public required WaitCondition Until { get; init; }
+    [Description("How long to wait (default 5000, at most 60000; the whole call's 60 s bound all waits together).")] public int? TimeoutMs { get; init; }
+}
+
+/// <summary>What a wait waits for: exactly one condition.</summary>
+public sealed record WaitCondition
+{
+    [Description("A window with this title exists (or, with gone, no longer does).")] public WaitWindow? Window { get; init; }
+    [Description("An element matching the query exists (or, with gone, no longer does).")] public WaitElement? Element { get; init; }
+    [Description("An element has (or lacks) a state, or its value contains text.")] public WaitRef? Ref { get; init; }
+    [Description("The window shows this text in some element's name, value or description (or no longer does).")] public WaitText? Text { get; init; }
+    [Description("The UI changed after the previous step and then stayed quiet for 400 ms. Fails when nothing changed.")] public bool Settle { get; init; }
+}
+
+public sealed record WaitWindow
+{
+    [Description("Text the title contains (case-insensitive).")] public required string TitleContains { get; init; }
+    [Description("Wait for it to be gone instead.")] public bool Gone { get; init; }
+}
+
+public sealed record WaitElement
+{
+    public required ActQuery Find { get; init; }
+    public bool Gone { get; init; }
+}
+
+public sealed record WaitRef
+{
+    [Description("Element ref, e.g. \"e12\".")] public required string Ref { get; init; }
+    [Description("A state the element must have (or lack, with absent): checked, expanded, enabled-looking states like disabled, focused, ...")] public string? State { get; init; }
+    [Description("Wait for the state to be absent instead.")] public bool Absent { get; init; }
+    [Description("Text the element's value contains.")] public string? ValueContains { get; init; }
+}
+
+public sealed record WaitText
+{
+    public required string Contains { get; init; }
+    public bool Gone { get; init; }
+}
+
+/// <summary>
+/// One shape for every Act result, so a plan can branch on any field (Act.Proposal.md section 6). <c>ok</c> is true only
+/// when every step ran and none stopped the batch.
+/// </summary>
+public sealed record ActResult
+{
+    public required bool Ok { get; init; }
+    /// <summary>Steps that ran to an outcome that let the batch continue.</summary>
+    public required int Completed { get; init; }
+    public required int Total { get; init; }
+    /// <summary>The index of the step that stopped the batch (or failed validation).</summary>
+    public int? StoppedAt { get; init; }
+    public required int NotAttempted { get; init; }
+    /// <summary>Whether anything was sent at all.</summary>
+    public required bool InputEmitted { get; init; }
+    public required IReadOnlyList<ActStepResult> Steps { get; init; }
+    /// <summary>Why the batch did not run (validation, no session, the lock): nothing was sent.</summary>
+    public ComputerError? Error { get; init; }
+    public ActWindows? Windows { get; init; }
+    /// <summary>Menus, popovers, sheets and alerts that appeared inside the touched windows.</summary>
+    public IReadOnlyList<ElementView>? Surfaces { get; init; }
+    /// <summary>Per touched window, what changed against the tree last read.</summary>
+    public IReadOnlyList<WindowChanges>? Changes { get; init; }
+    /// <summary>On a stop: one safe read to run next. Never an action.</summary>
+    public ActNext? Next { get; init; }
+    /// <summary>The stored result of this same call; nothing was sent this time.</summary>
+    public bool? Replayed { get; init; }
+}
+
+/// <summary>How one step ended. <c>retry</c> is <c>safe</c> only when nothing was sent.</summary>
+public sealed record ActStepResult
+{
+    public required int Index { get; init; }
+    public required string Step { get; init; }
+    /// <summary>The element ref acted on (a query's match gets one).</summary>
+    public string? Target { get; init; }
+    /// <summary>The window ref acted in, or a wait's matched window.</summary>
+    public string? Window { get; init; }
+    public required string Delivery { get; init; }
+    public required string Effect { get; init; }
+    public required string Retry { get; init; }
+    public string? Route { get; init; }
+    public IReadOnlyList<EvidenceView>? Evidence { get; init; }
+    public TypingView? Typing { get; init; }
+    public string? Committed { get; init; }
+    /// <summary>A satisfied wait: the ref of what matched.</summary>
+    public string? Matched { get; init; }
+    public string? Warning { get; init; }
+    public ComputerError? Error { get; init; }
+}
+
+public sealed record EvidenceView(string Kind, string Detail);
+
+/// <summary>What a typing read-back found; <c>arrived</c> and <c>of</c> count code points.</summary>
+public sealed record TypingView(string Outcome, int? Arrived, int? Of);
+
+public sealed record ActWindows(IReadOnlyList<string> Opened, IReadOnlyList<string> Closed, string? Focused, bool ClosedKnown);
+
+/// <summary>What changed in one window since its tree was last read: the outline marks <c>+</c> added, <c>~</c> changed, <c>-</c> removed.</summary>
+public sealed record WindowChanges(string Window, string Outline, IReadOnlyList<string> Added, IReadOnlyList<string> Changed, IReadOnlyList<string> Removed, bool RemovedKnown, bool Truncated);
+
+/// <summary>A read to run next: the function and its request.</summary>
+public sealed record ActNext(string Call, ObserveRequest Request);

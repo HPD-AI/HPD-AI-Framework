@@ -326,8 +326,83 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             Check(stale.IsAbsent && (stale.Reason ?? "").StartsWith("stale", StringComparison.Ordinal), "changed name resolves as stale", stale.ToString());
         }
         else Check(false, "changed name resolves as stale", "button not observed");
+        await ActAsync(window);
         await WindowLayerAsync(window);
         return Finish();
+    }
+
+    /// <summary>
+    /// Act over the live desktop: a batch with query targets, typing read back, a wait and changes; the stop rule on a
+    /// target that is not there (nothing sent); ambiguity refused with candidates; keys aimed at an element.
+    /// </summary>
+    private async Task ActAsync(WindowInfo window)
+    {
+        var observed = new ObserveState();
+        var options = new ObserveOptions(TimeSpan.FromSeconds(15), 400);
+        var state = new ActState(backend is IAccessibilityEvents events
+            ? async ct => (await events.SubscribeAsync(null, new HashSet<EventKind>(EventInfo.All), Deadline.After(TimeSpan.FromSeconds(10)), ct)).Feed
+            : null);
+        var host = new ActHost(backend, input, windows, observed, state, new ActSettings(ActSettings.DefaultAllowed, [], null, options));
+        var listed = await ComputerObserver.RunAsync(backend, observed, new ObserveWindows(), options, default);
+        var w = observed.Refs.Window(window.Id);
+        var tree = await ComputerObserver.RunAsync(backend, observed, new ObserveTree(w), options, default);
+        Check(listed.Ok && tree.Ok, "act: observe issues the refs", tree.Error?.Message);
+
+        ActResult Show(string what, ActResult r)
+        {
+            Console.WriteLine($"  info act {what}: ok={r.Ok} completed={r.Completed}/{r.Total} emitted={r.InputEmitted} {r.Error?.Code}");
+            foreach (var s in r.Steps)
+                Console.WriteLine($"         {s.Index} {s.Step} {s.Target} {s.Delivery}/{s.Effect} via {s.Route}{(s.Typing is { } t ? $" typing {t.Outcome} {t.Arrived}/{t.Of}" : "")}{(s.Error is { } e ? $" [{e.Code}: {e.Message}]" : "")}{(s.Warning is { } wn ? $" (warning: {wn})" : "")}");
+            return r;
+        }
+
+        var steps = new List<ActStep>
+        {
+            new ActCheck { Find = new ActQuery { Role = "checkbox", Name = "Fixture checkbox" } },
+            new ActSetValue { Find = new ActQuery { Role = "slider", Name = "Fixture slider" }, Value = "60" },
+            new ActWait { Until = new WaitCondition { Element = new WaitElement { Find = new ActQuery { Role = "checkbox", Name = "Fixture checkbox", State = "checked" } } } },
+        };
+        if (input is not null)
+            steps.AddRange([
+                new ActType { Find = new ActQuery { Role = "textbox", Name = "Fixture entry" }, Text = "act text", Mode = "replace" },
+                new ActKeys { Find = new ActQuery { Role = "textbox", Name = "Fixture entry" }, Keys = "end" },
+            ]);
+        var batch = Show("batch", await ActRunner.RunAsync(host, new ActRequest { Window = w, Steps = steps }, "smoke-1", default));
+        Check(batch.Ok && batch.Completed == steps.Count, "act: a batch of query targets runs to the end", batch.Steps.LastOrDefault(s => s.Error is not null)?.Error?.Message);
+        Check(batch.Steps[0].Effect == "confirmed" && batch.Steps[1].Effect == "confirmed", "act: check and setValue are read back", $"{batch.Steps[0].Effect}, {batch.Steps.ElementAtOrDefault(1)?.Effect}");
+        Check(batch.Steps[2].Matched is { Length: > 0 }, "act: a satisfied wait names what matched", batch.Steps[2].Matched);
+        if (input is not null)
+        {
+            var typed = batch.Steps.ElementAtOrDefault(3);
+            Check(typed?.Typing?.Outcome == "confirmed" && typed.Typing.Arrived == 8, "act: replace typing is confirmed by the field", $"{typed?.Typing}");
+            var value = await ComputerObserver.RunAsync(backend, observed, new ObserveRead(typed?.Target ?? "", ["value"]), options, default);
+            Check(value.Properties?.FirstOrDefault()?.Value == "act text", "act: the field holds only the typed text", value.Properties?.FirstOrDefault()?.Value);
+        }
+        Check(batch.Changes is { Count: > 0 } && batch.Changes[0].Changed.Count > 0, "act: changes against the tree last read",
+            batch.Changes is { Count: > 0 } c ? $"{c[0].Changed.Count} changed, {c[0].Added.Count} added" : "none");
+
+        var replay = await ActRunner.RunAsync(host, new ActRequest { Window = w, Steps = steps }, "smoke-1", default);
+        Check(replay.Replayed == true, "act: the same call again is replayed, not re-run");
+
+        var stopped = Show("stop", await ActRunner.RunAsync(host, new ActRequest
+        {
+            Window = w,
+            Steps = [new ActPress { Find = new ActQuery { Role = "button", Name = "No such control" } }, new ActPress { Find = new ActQuery { Name = "Fixture button" } }],
+        }, null, default));
+        Check(!stopped.Ok && stopped.StoppedAt == 0 && stopped.NotAttempted == 1 && !stopped.InputEmitted && stopped.Steps[0].Error?.Code == "stale_element",
+            "act: a target that is not there stops the batch and nothing is sent", stopped.Steps.FirstOrDefault()?.Error?.Code);
+        Check(stopped.Next is not null, "act: a stopped batch says what to read next");
+
+        var ambiguous = Show("ambiguous", await ActRunner.RunAsync(host, new ActRequest { Window = w, Steps = [new ActSelect { Find = new ActQuery { Role = "radio" } }] }, null, default));
+        Check(ambiguous.Steps.FirstOrDefault()?.Error is { Code: "ambiguous_target" } amb && amb.Message.Contains("Fixture radio", StringComparison.Ordinal),
+            "act: several matches are refused with the candidates", ambiguous.Steps.FirstOrDefault()?.Error?.Message);
+
+        var settle = Show("settle", await ActRunner.RunAsync(host, new ActRequest
+        {
+            Window = w,
+            Steps = [new ActSetValue { Find = new ActQuery { Role = "slider", Name = "Fixture slider" }, Value = "20" }, new ActWait { Until = new WaitCondition { Settle = true }, TimeoutMs = 3000 }],
+        }, null, default));
+        Console.WriteLine($"  info act settle after setValue: {(settle.Ok ? "settled" : settle.Steps.LastOrDefault()?.Error?.Code)}");
     }
 
     /// <summary>

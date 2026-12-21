@@ -11,6 +11,7 @@ namespace HPD.Agent.ToolHarness.Computer;
 [JsonDerivedType(typeof(ObserveRead), "read")]
 [JsonDerivedType(typeof(ObserveText), "text")]
 [JsonDerivedType(typeof(ObserveTable), "table")]
+[JsonDerivedType(typeof(ObserveWait), "wait")]
 public abstract record ObserveRequest;
 
 /// <summary>The open windows, each with its ref.</summary>
@@ -63,6 +64,14 @@ public sealed record ObserveTable(
     [property: Description("0-based column; required for cell_at.")] int? Column = null)
     : ObserveRequest;
 
+/// <summary>Waits, reading only, until a condition holds on two reads in a row (the same conditions as Act's wait step).</summary>
+[AIFunctionAction("wait")]
+public sealed record ObserveWait(
+    [property: Description("The condition: exactly one of window, element, ref, text or settle.")] WaitCondition Until,
+    [property: Description("Window ref that element and text conditions read, e.g. \"w1\".")] string? Window = null,
+    [property: Description("How long to wait (default 5000, at most 60000).")] int? TimeoutMs = null)
+    : ObserveRequest;
+
 /// <summary>
 /// One shape for every <c>Observe</c> action, so a plan can refer to its fields. The action's part is set and the
 /// others are absent. A value that could not be read is never shown as empty: its field name is listed in the
@@ -96,6 +105,9 @@ public sealed record ObserveResult
 
     /// <summary>The table action: the cells or headers read.</summary>
     public IReadOnlyList<string>? Cells { get; init; }
+
+    /// <summary>The wait action.</summary>
+    public WaitView? Wait { get; init; }
 
     internal static ObserveResult Fail(string code, string message, string? hint = null) =>
         new() { Ok = false, Error = new ComputerError(code, message, hint) };
@@ -157,6 +169,9 @@ public sealed record TreeChanges(string Baseline, IReadOnlyList<string> Added, I
 /// <summary>A property read: <c>known</c> with its value, <c>absent</c> (the element has none) or <c>unknown</c> (the read failed).</summary>
 public sealed record PropertyView(string Name, string Kind, string? Value, string? Reason);
 
+/// <summary>How a wait ended: satisfied or not (a timeout, or a settle that saw nothing change), with the ref of what matched.</summary>
+public sealed record WaitView(bool Satisfied, string? Matched, string? Window, string Detail, int ElapsedMs, string? Note);
+
 /// <summary>A page of text, with the total length and where the next page starts (absent at the end).</summary>
 public sealed record TextView(string Text, int Start, int Total, int? Next);
 
@@ -168,4 +183,6 @@ public sealed record TextView(string Text, int Start, int Total, int? Next);
 [JsonSerializable(typeof(ComputerError))]
 [JsonSerializable(typeof(TreeChanges))]
 [JsonSerializable(typeof(DesktopApp))]
+[JsonSerializable(typeof(ActRequest))]
+[JsonSerializable(typeof(ActResult))]
 internal sealed partial class ComputerToolHarnessJsonContext : JsonSerializerContext;

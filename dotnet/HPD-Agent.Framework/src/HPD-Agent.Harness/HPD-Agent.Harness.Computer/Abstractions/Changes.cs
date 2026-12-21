@@ -76,6 +76,18 @@ public sealed class ChangeFeed
     }
 
     /// <summary>
+    /// Completes when the next signal arrives or after <paramref name="max"/>, whichever is first: a waiter re-reads on a
+    /// signal instead of sleeping out its poll (spec events.rules: a signal only ends a wait early).
+    /// </summary>
+    public async Task NextAsync(TimeSpan max, CancellationToken cancellationToken = default)
+    {
+        Task next;
+        lock (_gate) next = _changed.Task;
+        await Task.WhenAny(next, Task.Delay(max, cancellationToken)).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>
     /// Waits for a change after <paramref name="since"/> and then <paramref name="quiet"/> without one
     /// (default <see cref="EventInfo.SettleQuiet"/>). A repaint or a signal is never proof of readiness;
     /// this only ends a wait early (spec events.rules).
