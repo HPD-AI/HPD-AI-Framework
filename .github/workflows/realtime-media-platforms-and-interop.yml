@@ -56,7 +56,8 @@ jobs:
       - name: Test every project (Release, net11.0 and net10.0)
         shell: bash
         run: |
-          set -uo pipefail
+          # GitHub runs bash with -e; a failing project must not end the loop.
+          set +e -uo pipefail
           mkdir -p test-logs
           failed=0
           for csproj in "$RM_TESTS"/*/*.csproj; do
@@ -152,7 +153,7 @@ jobs:
         env:
           HPD_PBX_EXPECT_NAT: '0'
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           mkdir -p test-logs
           failed=0
           for pbx in asterisk freeswitch kamailio; do
