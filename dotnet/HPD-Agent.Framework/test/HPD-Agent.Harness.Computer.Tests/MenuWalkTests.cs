@@ -99,6 +99,19 @@ public sealed class MenuWalkTests
     }
 
     [Fact]
+    public async Task A_dropdown_named_after_its_item_holds_the_items_and_is_not_one()
+    {
+        var desk = new Menus(AccessibilityPlatform.Uia) { NamedDropdowns = true };
+        var observed = new ObserveState();
+        var host = new ActHost(desk, desk, null, observed, new ActState(),
+            new ActSettings(ActSettings.DefaultAllowed, [], null, Options) { AppearWait = TimeSpan.FromMilliseconds(300) });
+        await ComputerObserver.RunAsync(desk, observed, new ObserveWindows(), Options, default);
+        var result = await Menu(host, "File", "Recent", "Report.txt");
+        result.Ok.Should().BeTrue(result.Steps[0].Error?.Message);
+        desk.Performed.Should().Equal("File:expand", "Recent:expand", "Report.txt:press");
+    }
+
+    [Fact]
     public async Task A_window_without_a_menu_bar_is_refused_before_anything_is_sent()
     {
         var (desk, host) = await StartAsync();
@@ -114,8 +127,10 @@ public sealed class MenuWalkTests
         private static readonly WindowId Window = new("win-1");
         public readonly List<string> Performed = [], Sent = [], ReadUnder = [];
         public bool HasBar = true;
-        /// <summary>An opened menu's items are in a window of their own (WinForms, classic Win32), not under the item.</summary>
+        /// <summary>An opened menu's items are in a window of their own (classic Win32), not under the item.</summary>
         public bool Popups;
+        /// <summary>The menu under an opened item is named after it (UIA's view of a WinForms dropdown).</summary>
+        public bool NamedDropdowns;
         private readonly HashSet<string> _open = [];
 
         // (id, parent id, role, name, disabled)
@@ -167,7 +182,8 @@ public sealed class MenuWalkTests
             {
                 var n = All.First(a => a.Id == id);
                 var index = nodes.Count;
-                nodes.Add(Node(index, parent, depth, n.Role, n.Name, n.Id, n.Disabled));
+                var name = n.Name ?? (NamedDropdowns && n.Id.EndsWith("-popup", StringComparison.Ordinal) ? All.First(a => a.Id == n.Parent).Name : null);
+                nodes.Add(Node(index, parent, depth, n.Role, name, n.Id, n.Disabled));
                 if (depth >= query.MaxDepth) return;
                 // With popups, an opened item's menu is in its own window, not under it.
                 if (Popups && n.Role == Role.Menu && n.Name is not null && depth > 0 || Popups && n.Role == Role.Menu && n.Name is not null && popupOf is null && depth == 0 && id != "win") return;

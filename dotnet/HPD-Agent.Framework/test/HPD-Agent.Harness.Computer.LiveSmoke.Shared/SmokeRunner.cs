@@ -430,6 +430,24 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         }));
         Check(menu.Ok, "act: menu paths run, one level and two levels deep, proven by what they changed",
             menu.Steps.FirstOrDefault(s => s.Error is not null)?.Error?.Message);
+        if (!menu.Ok)
+        {
+            // What the menu looks like when File is open: its subtree and any new windows, for the next fix.
+            var bar = await backend.MenuBarAsync(window.Id, Deadline.After(TimeSpan.FromSeconds(10)));
+            var file = bar.IsKnown ? (await backend.ReadTreeAsync(window.Id, new TreeQuery(MaxDepth: 1, Root: bar.Value!.Identity), Deadline.After(TimeSpan.FromSeconds(10)))).Nodes.FirstOrDefault(n => n.Name.Value == "File") : null;
+            if (file is not null && (await backend.ResolveAsync(file.Identity, Deadline.After(TimeSpan.FromSeconds(5)))).Value is { } live)
+            {
+                var known = (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows.Select(x => x.Id).ToHashSet();
+                await backend.PerformAsync(live, new AccessibleActionRequest(os == SmokeOs.Windows ? AccessibleAction.Expand : AccessibleAction.Press), Deadline.After(TimeSpan.FromSeconds(5)));
+                await Task.Delay(800);
+                foreach (var n in (await backend.ReadTreeAsync(window.Id, new TreeQuery(MaxDepth: 3, Root: file.Identity), Deadline.After(TimeSpan.FromSeconds(10)))).Nodes)
+                    Console.WriteLine($"  info menu tree: {new string(' ', 2 * n.Depth)}{RoleInfo.Token(n.Role.Role)} \"{n.Name.ValueOr("")}\" ({n.NativeRole})");
+                foreach (var nw in (await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows.Where(x => !known.Contains(x.Id)))
+                    foreach (var n in (await backend.ReadTreeAsync(nw.Id, new TreeQuery(MaxDepth: 3), Deadline.After(TimeSpan.FromSeconds(10)))).Nodes)
+                        Console.WriteLine($"  info menu window {nw.Title.ValueOr("")}: {new string(' ', 2 * n.Depth)}{RoleInfo.Token(n.Role.Role)} \"{n.Name.ValueOr("")}\" ({n.NativeRole})");
+                if (input is not null) { KeyInfo.Parse("escape", out var esc, out _, out _); await input.SendAsync(new KeyChordInput([], esc), window.Id, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(5))); }
+            }
+        }
         var disabled = Show("menu disabled", await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActMenu { Path = ["File", "Disabled item"] }] }));
         Check(disabled.Steps.FirstOrDefault()?.Error?.Code == "menu_item_disabled", "act: a disabled menu item is refused", disabled.Steps.FirstOrDefault()?.Error?.Message);
         var missing = Show("menu missing", await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActMenu { Path = ["File", "No such item"] }] }));

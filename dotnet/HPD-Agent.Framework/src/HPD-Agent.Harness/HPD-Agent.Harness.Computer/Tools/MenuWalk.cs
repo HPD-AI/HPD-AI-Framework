@@ -152,16 +152,23 @@ internal static class MenuWalk
         return items;
     }
 
-    private static bool IsItem(ObservedNode n) => NativeMenus.ItemRoles.Contains(n.Role.Role) && n.Name.IsKnown && !string.IsNullOrWhiteSpace(n.Name.Value);
-
-    /// <summary>The items under <paramref name="root"/> (an opened item, the menu bar, a menu window's menu) with no named item between.</summary>
+    /// <summary>
+    /// The items under <paramref name="root"/> (an opened item, the menu bar, a menu window's menu) with no item between.
+    /// An item is a named menu node; a menu node with children in the walk is the menu that holds them, named or not
+    /// (UIA names a WinForms dropdown after its item; AppKit's AXMenu; GTK's popup). Within level_depth a closed
+    /// submenu's items are not reached, so a submenu item still counts as an item.
+    /// </summary>
     private static IEnumerable<ObservedNode> Direct(IReadOnlyList<ObservedNode> nodes, int root)
     {
+        var parents = new HashSet<int>();
+        foreach (var n in nodes) if (n.Parent is { } q) parents.Add(q);
+        bool IsItem(int i) => NativeMenus.ItemRoles.Contains(nodes[i].Role.Role) && nodes[i].Name.IsKnown && !string.IsNullOrWhiteSpace(nodes[i].Name.Value)
+                              && !(nodes[i].Role.Role == Role.Menu && parents.Contains(i));
         for (var j = root + 1; j < nodes.Count; j++)
         {
-            if (!IsItem(nodes[j])) continue;
+            if (!IsItem(j)) continue;
             var p = nodes[j].Parent;
-            while (p is { } k && k != root && k >= 0 && k < nodes.Count && !IsItem(nodes[k])) p = nodes[k].Parent;
+            while (p is { } k && k != root && k >= 0 && k < nodes.Count && !IsItem(k)) p = nodes[k].Parent;
             if (p == root) yield return nodes[j];
         }
     }
