@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1551,
-  "MethodCount": 6109,
-  "ConstructorCount": 1017,
-  "PropertyCount": 5496,
-  "FieldCount": 1058,
+  "TypeCount": 1559,
+  "MethodCount": 6144,
+  "ConstructorCount": 1020,
+  "PropertyCount": 5519,
+  "FieldCount": 1070,
   "EventCount": 1,
-  "Fingerprint": "241421f2fce2d8d375aa58ba1179c5cc4b335fa308b647137face9fd75f3bb12",
+  "Fingerprint": "76874ee1e665c7a6b6dbbacac59c2de17050ca86ac9ff5297d2e7d7711f01c08",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -3148,6 +3148,279 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.AgentNotification",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentNotification\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.AgentNotification \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentNotification? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.AgentNotificationDelivery Delivery { get; init; }",
+        "System.String[]HPD.Agent.AgentNotificationSource Source { get; init; }",
+        "System.String[]HPD.Agent.ToolResultPayload? Result { get; init; }",
+        "System.String[]System.String NotificationId { get; init; }",
+        "System.String[]System.String? Summary { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentNotificationDeliveredEvent",
+      "Attributes": [
+        "[DurableEventAttribute(Required=true)]",
+        "[EventTypeAttribute(\u0022AGENT_NOTIFICATION_DELIVERED\u0022)]"
+      ],
+      "BaseType": "HPD.Agent.AgentNotificationEvent",
+      "Interfaces": [
+        "HPD.Events.IEvent",
+        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentNotificationDeliveredEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentNotificationEvent\u003E",
+        "System.IEquatable\u003CHPD.Events.Event\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentNotificationDeliveredEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentNotificationEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.AgentNotificationDeliveredEvent \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Events.EventKind Kind { get; init; }",
+        "System.String[]System.DateTimeOffset DeliveredAt { get; init; }",
+        "System.String[]System.String NotificationId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentNotificationDelivery",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentNotificationDelivery\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.AgentNotificationDelivery \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentNotificationDelivery? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.AgentNotificationWhenIdle WhenIdle { get; init; }",
+        "System.String[]System.Boolean Coalesce { get; init; }",
+        "System.String[]System.Boolean Final { get; init; }",
+        "System.String[]System.String? DeduplicationKey { get; init; }",
+        "System.String[]System.TimeSpan MinimumInterval { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentNotificationEvent",
+      "Attributes": [
+        "[EventFamilyAttribute(\u0022notification\u0022)]"
+      ],
+      "BaseType": "HPD.Agent.AgentEvent",
+      "Interfaces": [
+        "HPD.Events.IEvent",
+        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentNotificationEvent\u003E",
+        "System.IEquatable\u003CHPD.Events.Event\u003E"
+      ],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract HPD.Agent.AgentNotificationEvent \u003CClone\u003E$()",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.AgentNotificationEvent? other)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentNotificationInputEvent",
+      "Attributes": [
+        "[AgentInputAttribute]"
+      ],
+      "BaseType": "HPD.Agent.AgentInputEvent",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentInputEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentNotificationInputEvent\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentNotification\u003E Notifications)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentNotificationInputEvent? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentNotification\u003E Notifications)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentInputEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.AgentNotificationInputEvent \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentNotification\u003E Notifications { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentNotificationQueuedEvent",
+      "Attributes": [
+        "[DurableEventAttribute(Required=true)]",
+        "[EventTypeAttribute(\u0022AGENT_NOTIFICATION_QUEUED\u0022)]"
+      ],
+      "BaseType": "HPD.Agent.AgentNotificationEvent",
+      "Interfaces": [
+        "HPD.Events.IEvent",
+        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentNotificationEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentNotificationQueuedEvent\u003E",
+        "System.IEquatable\u003CHPD.Events.Event\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentNotificationQueuedEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentNotificationEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.AgentNotificationQueuedEvent \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.AgentNotification Notification { get; init; }",
+        "System.String[]HPD.Events.EventKind Kind { get; init; }",
+        "System.String[]System.DateTimeOffset QueuedAt { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentNotificationSource",
+      "Attributes": [
+        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.HarnessNotificationSource),\u0022harness\u0022)]",
+        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.OperationNotificationSource),\u0022operation\u0022)]",
+        "[JsonPolymorphicAttribute(TypeDiscriminatorPropertyName=\u0022source\u0022,IgnoreUnrecognizedTypeDiscriminators=false)]"
+      ],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentNotificationSource\u003E"
+      ],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract HPD.Agent.AgentNotificationSource \u003CClone\u003E$()",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]static HPD.Agent.HarnessNotificationSource ForHarness(System.String[]System.String harness,System.String[]System.String topic)",
+        "System.String[]System.String[]static HPD.Agent.OperationNotificationSource ForOperation(System.String[]System.String operationId,System.String[]System.String name,System.String[]System.String status)",
+        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.AgentNotificationSource? other)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentNotificationSuppressedEvent",
+      "Attributes": [
+        "[EventTypeAttribute(\u0022AGENT_NOTIFICATION_SUPPRESSED\u0022)]"
+      ],
+      "BaseType": "HPD.Agent.AgentNotificationEvent",
+      "Interfaces": [
+        "HPD.Events.IEvent",
+        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentNotificationEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentNotificationSuppressedEvent\u003E",
+        "System.IEquatable\u003CHPD.Events.Event\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentNotificationSuppressedEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentNotificationEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.AgentNotificationSuppressedEvent \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.AgentNotificationSource Source { get; init; }",
+        "System.String[]HPD.Events.EventKind Kind { get; init; }",
+        "System.String[]System.DateTimeOffset SuppressedAt { get; init; }",
+        "System.String[]System.String Reason { get; init; }",
+        "System.String[]System.String? NotificationId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentNotificationSuppressionReasons",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]const System.String Coalesced = \u0022coalesced\u0022",
+        "System.String[]const System.String FinalDuplicate = \u0022final-duplicate\u0022",
+        "System.String[]const System.String IdleDropped = \u0022idle-dropped\u0022",
+        "System.String[]const System.String InputRequiredDisabled = \u0022input-required-disabled\u0022",
+        "System.String[]const System.String InvalidPayload = \u0022invalid-notification-payload\u0022",
+        "System.String[]const System.String MinimumInterval = \u0022minimum-interval\u0022",
+        "System.String[]const System.String ProgressDisabled = \u0022progress-disabled\u0022",
+        "System.String[]const System.String TerminalDisabled = \u0022terminal-disabled\u0022"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentNotificationWhenIdle",
+      "Attributes": [],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.AgentNotificationWhenIdle Drop = 2",
+        "System.String[]const HPD.Agent.AgentNotificationWhenIdle NextTurn = 1",
+        "System.String[]const HPD.Agent.AgentNotificationWhenIdle StartTurn = 0"
+      ],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.AgentOperationCapabilities",
       "Attributes": [
         "[FlagsAttribute]"
@@ -3321,95 +3594,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.AgentOperationNotification",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AgentOperationNotification\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.AgentOperationNotification \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentOperationNotification? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.ToolResultPayload? Result { get; init; }",
-        "System.String[]System.String Name { get; init; }",
-        "System.String[]System.String NotificationId { get; init; }",
-        "System.String[]System.String OperationId { get; init; }",
-        "System.String[]System.String ProviderStatus { get; init; }",
-        "System.String[]System.String? Summary { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AgentOperationNotificationDeliveredEvent",
-      "Attributes": [
-        "[DurableEventAttribute(Required=true)]",
-        "[EventTypeAttribute(\u0022AGENT_OPERATION_NOTIFICATION_DELIVERED\u0022)]"
-      ],
-      "BaseType": "HPD.Agent.AgentOperationEvent",
-      "Interfaces": [
-        "HPD.Events.IEvent",
-        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.AgentOperationEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.AgentOperationNotificationDeliveredEvent\u003E",
-        "System.IEquatable\u003CHPD.Events.Event\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentOperationNotificationDeliveredEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentOperationEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AgentOperationNotificationDeliveredEvent \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Events.EventKind Kind { get; init; }",
-        "System.String[]System.DateTimeOffset DeliveredAt { get; init; }",
-        "System.String[]System.String NotificationId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AgentOperationNotificationInputEvent",
-      "Attributes": [
-        "[AgentInputAttribute]"
-      ],
-      "BaseType": "HPD.Agent.AgentInputEvent",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AgentInputEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.AgentOperationNotificationInputEvent\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentOperationNotification\u003E Notifications)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentOperationNotificationInputEvent? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentOperationNotification\u003E Notifications)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentInputEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AgentOperationNotificationInputEvent \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentOperationNotification\u003E Notifications { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.AgentOperationNotificationPolicy",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -3432,72 +3616,6 @@
         "System.String[]System.Boolean IncludeTerminal { get; init; }",
         "System.String[]System.String? DeduplicationKey { get; init; }",
         "System.String[]System.TimeSpan MinimumInterval { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AgentOperationNotificationQueuedEvent",
-      "Attributes": [
-        "[DurableEventAttribute(Required=true)]",
-        "[EventTypeAttribute(\u0022AGENT_OPERATION_NOTIFICATION_QUEUED\u0022)]"
-      ],
-      "BaseType": "HPD.Agent.AgentOperationEvent",
-      "Interfaces": [
-        "HPD.Events.IEvent",
-        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.AgentOperationEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.AgentOperationNotificationQueuedEvent\u003E",
-        "System.IEquatable\u003CHPD.Events.Event\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentOperationNotificationQueuedEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentOperationEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AgentOperationNotificationQueuedEvent \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.AgentOperationNotification Notification { get; init; }",
-        "System.String[]HPD.Events.EventKind Kind { get; init; }",
-        "System.String[]System.DateTimeOffset QueuedAt { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.AgentOperationNotificationSuppressedEvent",
-      "Attributes": [
-        "[EventTypeAttribute(\u0022AGENT_OPERATION_NOTIFICATION_SUPPRESSED\u0022)]"
-      ],
-      "BaseType": "HPD.Agent.AgentOperationEvent",
-      "Interfaces": [
-        "HPD.Events.IEvent",
-        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.AgentOperationEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.AgentOperationNotificationSuppressedEvent\u003E",
-        "System.IEquatable\u003CHPD.Events.Event\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentOperationNotificationSuppressedEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentOperationEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.AgentOperationNotificationSuppressedEvent \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Events.EventKind Kind { get; init; }",
-        "System.String[]System.DateTimeOffset SuppressedAt { get; init; }",
-        "System.String[]System.String OperationId { get; init; }",
-        "System.String[]System.String Reason { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -12164,7 +12282,8 @@
         "System.String[].ctor()"
       ],
       "Methods": [
-        "System.String[]System.String[]HPD.Agent.ContentCapturePart CreatePart(System.String[]System.String name,System.String[]System.String mediaType,System.String[]HPD.Agent.ContentSensitivity sensitivity = Internal)"
+        "System.String[]System.String[]HPD.Agent.ContentCapturePart CreatePart(System.String[]System.String name,System.String[]System.String mediaType,System.String[]HPD.Agent.ContentSensitivity sensitivity = Internal)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CMicrosoft.Extensions.AI.AIContent\u003E OffloadAsync(System.String[]Microsoft.Extensions.AI.DataContent content,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -14305,6 +14424,33 @@
         "System.String[]System.String[]System.Void Override\u003CTConfig\u003E where TConfig : class,HPD.Agent.ISettings\u003CTConfig\u003E(System.String[]TConfig config,System.String[]params System.String[] resets)"
       ],
       "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.HarnessNotificationSource",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.AgentNotificationSource",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentNotificationSource\u003E",
+        "System.IEquatable\u003CHPD.Agent.HarnessNotificationSource\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String Harness,System.String[]System.String Topic)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.HarnessNotificationSource? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Harness,System.String[]out System.String Topic)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentNotificationSource? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.HarnessNotificationSource \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String Harness { get; init; }",
+        "System.String[]System.String Topic { get; init; }"
+      ],
       "Fields": [],
       "Events": []
     },
@@ -17625,6 +17771,7 @@
         "System.String[]System.String[]HPD.Events.IEventCoordinator? GetParentEventCoordinator()",
         "System.String[]System.String[]Microsoft.Extensions.AI.IChatClient? GetParentChatClient()",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CTResponse\u003E RequestAsync\u003CTRequest,TResponse\u003E where TRequest : HPD.Agent.AgentEvent,HPD.Agent.IAgentRequestEvent\u003CTResponse\u003E where TResponse : HPD.Agent.AgentEvent,HPD.Agent.IAgentResponseEvent(System.String[]TRequest request,System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? timeout = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask NotifyAsync(System.String[]HPD.Agent.AgentNotificationSource source,System.String[]HPD.Agent.ToolResultPayload result,System.String[]HPD.Agent.AgentNotificationDelivery? delivery = null,System.String[]System.String? summary = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask RunAsync(System.String[]HPD.Agent.AgentInputEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask SayAsync(System.String[]System.String text,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentEvent\u003E PublishAsync(System.String[]HPD.Agent.AgentEvent evt,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -19178,6 +19325,34 @@
         "System.String[]System.String ErrorMessage { get; init; }",
         "System.String[]System.String OperationId { get; init; }",
         "System.String[]System.String OperationName { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.OperationNotificationSource",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.AgentNotificationSource",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentNotificationSource\u003E",
+        "System.IEquatable\u003CHPD.Agent.OperationNotificationSource\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String OperationId,System.String[]System.String Name,System.String[]System.String Status)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.OperationNotificationSource? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String OperationId,System.String[]out System.String Name,System.String[]out System.String Status)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentNotificationSource? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.OperationNotificationSource \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String Name { get; init; }",
+        "System.String[]System.String OperationId { get; init; }",
+        "System.String[]System.String Status { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -28487,6 +28662,7 @@
       "Properties": [
         "System.String[]HPD.Environment.Contracts.IProviderModule Module { get; init; }",
         "System.String[]HPD.Environment.Contracts.SandboxEnforcementLocation EnforcementLocation { get; init; }",
+        "System.String[]System.Action\u003CSystem.String\u003E? ServiceDiagnostics { get; init; }",
         "System.String[]System.Func\u003CHPD.Agent.Sandbox.SandboxCapabilitiesQuery,HPD.Environment.Contracts.ProviderCapabilityReport,HPD.Environment.Contracts.ProviderCapabilityReport\u003E? RefineCapabilities { get; init; }",
         "System.String[]System.Func\u003CHPD.Environment.Contracts.IProviderActivator,HPD.Environment.Contracts.ProviderActivationSpec\u003E? ActivationSpecFactory { get; init; }",
         "System.String[]System.Func\u003CHPD.Environment.Contracts.SandboxSessionRequest,HPD.Environment.Contracts.ResourceRef\u003CHPD.Environment.Contracts.RuntimeHost\u003E,HPD.Environment.Contracts.ExecutionUnitSpec\u003E UnitSpecFactory { get; init; }",
@@ -28511,7 +28687,7 @@
         "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Sandbox.ISandboxSession\u003E CreateSessionAsync(System.String[]HPD.Environment.Contracts.SandboxSessionRequest request,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Sandbox.SandboxBackendCapabilities\u003E GetCapabilitiesAsync(System.String[]HPD.Agent.Sandbox.SandboxCapabilitiesQuery query,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]static HPD.Agent.Sandbox.EnvironmentSandboxBackendFactory Compose(System.String[]HPD.Environment.Contracts.ISandboxProvisioningProvider provider,System.String[]HPD.Environment.Contracts.SandboxProvisioningPlan plan)"
+        "System.String[]System.String[]static HPD.Agent.Sandbox.EnvironmentSandboxBackendFactory Compose(System.String[]HPD.Environment.Contracts.ISandboxProvisioningProvider provider,System.String[]HPD.Environment.Contracts.SandboxProvisioningPlan plan,System.String[]System.Action\u003CSystem.String\u003E? serviceDiagnostics = null)"
       ],
       "Properties": [
         "System.String[]HPD.Environment.Contracts.IEnvironmentRuntime? Runtime { get; }",
@@ -28532,7 +28708,7 @@
         "System.IAsyncDisposable"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Environment.Contracts.ISandboxProvisioningProvider provider,System.String[]HPD.Environment.Contracts.SandboxSessionRequest? request,System.String[]System.Func\u003CHPD.Agent.AgentWorkspaceReference,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask\u003CHPD.Environment.Contracts.SandboxSessionRequest\u003E\u003E? resolveWorkspace = null)"
+        "System.String[].ctor(System.String[]HPD.Environment.Contracts.ISandboxProvisioningProvider provider,System.String[]HPD.Environment.Contracts.SandboxSessionRequest? request,System.String[]System.Func\u003CHPD.Agent.AgentWorkspaceReference,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask\u003CHPD.Environment.Contracts.SandboxSessionRequest\u003E\u003E? resolveWorkspace = null,System.String[]System.Action\u003CSystem.String\u003E? serviceDiagnostics = null)"
       ],
       "Methods": [
         "System.String[]System.String[]System.Threading.Tasks.Task AfterStoppedAsync(System.String[]HPD.Agent.Middleware.AfterStoppedContext context,System.String[]System.Threading.CancellationToken cancellationToken)",
@@ -28574,11 +28750,14 @@
         "System.IAsyncDisposable"
       ],
       "Constructors": [],
-      "Methods": [],
+      "Methods": [
+        "System.String[]System.String[]virtual System.Threading.Tasks.ValueTask StopServicesAsync()"
+      ],
       "Properties": [
         "System.String[]HPD.Agent.Middleware.RuntimeProcessExecutionBinding Execution { get; }",
         "System.String[]HPD.Agent.Sandbox.RuntimeWorkspaceBinding Workspace { get; }",
         "System.String[]HPD.Agent.Sandbox.SandboxBackendCapabilities Capabilities { get; }",
+        "System.String[]HPD.Environment.Contracts.ISandboxServiceMonitor? Services { get; }",
         "System.String[]HPD.Environment.Contracts.SandboxEnforcementLocation EnforcementLocation { get; }"
       ],
       "Fields": [],
@@ -29221,10 +29400,13 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentMessageSource))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentMessageVisibility))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentMetadata))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentNotification))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentNotificationDelivery))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentNotificationInputEvent))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentNotificationSource))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentNotificationWhenIdle))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationCompletion))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationFailure))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationNotification))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationNotificationInputEvent))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationRecoveryReference))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationRetentionPolicy))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationSnapshot))]",
@@ -29288,6 +29470,7 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.Goals.CreateGoalInputEvent))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.Goals.GoalPolicySettings))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.Goals.GoalSettings))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.HarnessNotificationSource))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.HarnessRunOverride))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.HostedFilesClientSettings))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ImageGenerationClientSettings))]",
@@ -29304,6 +29487,7 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.MiddlewareStateEntrySnapshot))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ModelCatalogClientSettings))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.OperationExecutionOwnerCleanupFailedEvent))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.OperationNotificationSource))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.PIIStrategy))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.PermissionResolvedEvent))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.Permissions.PermissionOverride))]",
@@ -29471,13 +29655,16 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentMessageSource\u003E AgentMessageSource { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentMessageVisibility\u003E AgentMessageVisibility { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentMetadata\u003E AgentMetadata { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentNotification\u003E AgentNotification { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentNotificationDelivery\u003E AgentNotificationDelivery { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentNotificationInputEvent\u003E AgentNotificationInputEvent { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentNotificationSource\u003E AgentNotificationSource { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentNotificationWhenIdle\u003E AgentNotificationWhenIdle { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationCapabilities\u003E AgentOperationCapabilities { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationCompletion\u003E AgentOperationCompletion { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationControl\u003E AgentOperationControl { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationFailure\u003E AgentOperationFailure { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationKind\u003E AgentOperationKind { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationNotification\u003E AgentOperationNotification { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationNotificationInputEvent\u003E AgentOperationNotificationInputEvent { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationNotificationPolicy\u003E AgentOperationNotificationPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationObservationStatus\u003E AgentOperationObservationStatus { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationProviderStatus\u003E AgentOperationProviderStatus { get; }",
@@ -29583,6 +29770,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Goals.CreateGoalInputEvent\u003E CreateGoalInputEvent { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Goals.GoalPolicySettings\u003E GoalPolicySettings { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Goals.GoalSettings\u003E GoalSettings { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.HarnessNotificationSource\u003E HarnessNotificationSource { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.HarnessRunOverride\u003E HarnessRunOverride { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.HostedFilesClientSettings\u003E HostedFilesClientSettings { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ImageGenerationClientSettings\u003E ImageGenerationClientSettings { get; }",
@@ -29603,6 +29791,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.MiddlewareStateEntrySnapshot\u003E MiddlewareStateEntrySnapshot { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ModelCatalogClientSettings\u003E ModelCatalogClientSettings { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.OperationExecutionOwnerCleanupFailedEvent\u003E OperationExecutionOwnerCleanupFailedEvent { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.OperationNotificationSource\u003E OperationNotificationSource { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.PIIStrategy\u003E PIIStrategy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.PermissionDeclarationSource\u003E PermissionDeclarationSource { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.PermissionResolvedEvent\u003E PermissionResolvedEvent { get; }",
@@ -29770,7 +29959,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E\u003E IReadOnlyDictionaryStringString { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentCapabilitySourceRevision\u003E\u003E IReadOnlyListAgentCapabilitySourceRevision { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentEvent\u003E\u003E IReadOnlyListAgentEvent { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentOperationNotification\u003E\u003E IReadOnlyListAgentOperationNotification { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentNotification\u003E\u003E IReadOnlyListAgentNotification { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentToolCallResult\u003E\u003E IReadOnlyListAgentToolCallResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentTurnInput\u003E\u003E IReadOnlyListAgentTurnInput { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ClientTools.ClientSkillDefinition\u003E\u003E IReadOnlyListClientSkillDefinition { get; }",
@@ -30291,7 +30480,7 @@
       "Methods": [],
       "Properties": [],
       "Fields": [
-        "System.String[]const System.String AGENT_OPERATION_NOTIFICATION_INPUT = \u0022AGENT_OPERATION_NOTIFICATION_INPUT\u0022",
+        "System.String[]const System.String AGENT_NOTIFICATION_INPUT = \u0022AGENT_NOTIFICATION_INPUT\u0022",
         "System.String[]const System.String AUDIO_SESSION_INPUT = \u0022AUDIO_SESSION_INPUT\u0022",
         "System.String[]const System.String COMPACT_THREAD_INPUT = \u0022COMPACT_THREAD_INPUT\u0022",
         "System.String[]const System.String USER_MESSAGES_INPUT = \u0022USER_MESSAGES_INPUT\u0022"
@@ -30327,6 +30516,21 @@
         "System.String[]const System.String MIDDLEWARE_ERROR = \u0022MIDDLEWARE_ERROR\u0022",
         "System.String[]const System.String PII_DETECTED = \u0022PII_DETECTED\u0022",
         "System.String[]const System.String TOTAL_ERROR_THRESHOLD_EXCEEDED = \u0022TOTAL_ERROR_THRESHOLD_EXCEEDED\u0022"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Serialization.EventTypes\u002BNotification",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]const System.String AGENT_NOTIFICATION_DELIVERED = \u0022AGENT_NOTIFICATION_DELIVERED\u0022",
+        "System.String[]const System.String AGENT_NOTIFICATION_QUEUED = \u0022AGENT_NOTIFICATION_QUEUED\u0022",
+        "System.String[]const System.String AGENT_NOTIFICATION_SUPPRESSED = \u0022AGENT_NOTIFICATION_SUPPRESSED\u0022"
       ],
       "Events": []
     },
@@ -30383,9 +30587,6 @@
       "Methods": [],
       "Properties": [],
       "Fields": [
-        "System.String[]const System.String AGENT_OPERATION_NOTIFICATION_DELIVERED = \u0022AGENT_OPERATION_NOTIFICATION_DELIVERED\u0022",
-        "System.String[]const System.String AGENT_OPERATION_NOTIFICATION_QUEUED = \u0022AGENT_OPERATION_NOTIFICATION_QUEUED\u0022",
-        "System.String[]const System.String AGENT_OPERATION_NOTIFICATION_SUPPRESSED = \u0022AGENT_OPERATION_NOTIFICATION_SUPPRESSED\u0022",
         "System.String[]const System.String AGENT_OPERATION_REGISTERED = \u0022AGENT_OPERATION_REGISTERED\u0022",
         "System.String[]const System.String AGENT_OPERATION_TOMBSTONED = \u0022AGENT_OPERATION_TOMBSTONED\u0022",
         "System.String[]const System.String AGENT_OPERATION_TRANSITIONED = \u0022AGENT_OPERATION_TRANSITIONED\u0022"
@@ -36413,6 +36614,7 @@
         "System.String[]HPD.Agent.ToolOutputFailureMode FailureMode { get; init; }",
         "System.String[]System.Boolean ContentRetrievalEnabled { get; init; }",
         "System.String[]System.Boolean Enabled { get; init; }",
+        "System.String[]System.Int32 MaxModelMedia { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Boolean\u003E? ShowResultShape { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int64\u003E? MaxInlineResultBytes { get; init; }",
         "System.String[]static System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SettingsMember\u003CHPD.Agent.ToolOutputSettings\u003E\u003E Members { get; }",
@@ -37575,12 +37777,15 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentMessagePersistence))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentMessageSource))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentMessageVisibility))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentNotification))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentNotificationDelivery))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentNotificationSource))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentNotificationWhenIdle))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationCapabilities))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationCompletion))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationControl))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationFailure))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationKind))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationNotification))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationNotificationPolicy))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationObservationStatus))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentOperationProviderStatus))]",
@@ -37694,6 +37899,7 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.EndOfTurnClientSettings))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.Goals.GoalPolicySettings))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.Goals.GoalSettings))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.HarnessNotificationSource))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.HarnessRunOverride))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.HostedFilesClientSettings))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ImageContent))]",
@@ -37716,6 +37922,7 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.Middleware.ToolInvocationInfo))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.MiddlewareReference))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ModelCatalogClientSettings))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.OperationNotificationSource))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.PermissionDecisionKey))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.PermissionDecisionRecord))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.Permissions.PermissionOverride))]",
@@ -37896,12 +38103,15 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentMessageVisibility\u003E AgentMessageVisibility { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentMessagesConfig\u003E AgentMessagesConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentMetadata\u003E AgentMetadata { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentNotification\u003E AgentNotification { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentNotificationDelivery\u003E AgentNotificationDelivery { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentNotificationSource\u003E AgentNotificationSource { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentNotificationWhenIdle\u003E AgentNotificationWhenIdle { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationCapabilities\u003E AgentOperationCapabilities { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationCompletion\u003E AgentOperationCompletion { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationControl\u003E AgentOperationControl { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationFailure\u003E AgentOperationFailure { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationKind\u003E AgentOperationKind { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationNotification\u003E AgentOperationNotification { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationNotificationPolicy\u003E AgentOperationNotificationPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationObservationStatus\u003E AgentOperationObservationStatus { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentOperationProviderStatus\u003E AgentOperationProviderStatus { get; }",
@@ -38044,6 +38254,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.FunctionRetryConfig\u003E FunctionRetryConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Goals.GoalPolicySettings\u003E GoalPolicySettings { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Goals.GoalSettings\u003E GoalSettings { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.HarnessNotificationSource\u003E HarnessNotificationSource { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.HarnessRunOverride\u003E HarnessRunOverride { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.HostedFilesClientSettings\u003E HostedFilesClientSettings { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ImageContent\u003E ImageContent { get; }",
@@ -38077,6 +38288,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ModelContinuationPolicy\u003E ModelContinuationPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ModelRetryConfig\u003E ModelRetryConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ObservabilityConfig\u003E ObservabilityConfig { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.OperationNotificationSource\u003E OperationNotificationSource { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.PIIProtectionPolicy\u003E PIIProtectionPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.PIIStrategy\u003E PIIStrategy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.PermissionDecisionKey\u003E PermissionDecisionKey { get; }",
