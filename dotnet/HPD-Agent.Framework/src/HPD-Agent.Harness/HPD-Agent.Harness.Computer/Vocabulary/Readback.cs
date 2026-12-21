@@ -177,7 +177,8 @@ public static class Readback
         Func<CancellationToken, Task<Evidence<bool>>>? windowGone,
         Deadline deadline,
         CancellationToken cancellationToken = default,
-        ReadbackRule? rule = null)
+        ReadbackRule? rule = null,
+        TimeSpan? window = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(before);
@@ -189,7 +190,7 @@ public static class Readback
         if (rule.Proof == ReadbackProof.ValueEquals && rule.SecureUnverifiable && before.Secure)
             return Unverifiable(route, "Secure field: the value is never read back.");
 
-        var until = DateTimeOffset.UtcNow + Window;
+        var until = DateTimeOffset.UtcNow + (window ?? Window);
         Evidence<EvidenceItem> last;
         while (true)
         {

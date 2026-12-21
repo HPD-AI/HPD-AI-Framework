@@ -84,6 +84,18 @@ public sealed class AxInputBackend : IInputBackend
 
     // ---------------------------------------------------------------- pointer
 
+    /// <summary>
+    /// Brings the pointer to a point by a movement AppKit sees: beside it, then to it (spec timing.pointer_arrive_ms). A move
+    /// to where the pointer already is counts as none, and the press after it is tested against stale tracking and lost.
+    /// </summary>
+    private static async Task ArriveAsync((double X, double Y) at, uint button, ulong flags, int? pid, uint window, CancellationToken ct)
+    {
+        MouseEvent(CG.MouseMoved, (at.X >= 3 ? at.X - 3 : at.X + 3, at.Y), button, 0, flags, pid, window);
+        await Task.Delay(15, ct).ConfigureAwait(false);
+        MouseEvent(CG.MouseMoved, at, button, 0, flags, pid, window);
+        await Task.Delay(15, ct).ConfigureAwait(false);
+    }
+
     private async Task<Outcome> PointerAsync(InputRequest request, string route, CancellationToken ct, int? pid = null, uint window = 0)
     {
         if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
@@ -99,7 +111,7 @@ public sealed class AxInputBackend : IInputBackend
                 if (c.Button is PointerButton.Back or PointerButton.Forward) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "macOS has no back/forward buttons (spec pointer.buttons)");
                 var flags = (c.Modifiers ?? []).Aggregate(0UL, (f, m) => f | FlagOf(m));
                 var (down, up, button) = Buttons(c.Button);
-                MouseEvent(CG.MouseMoved, at, button, 0, flags, pid, window);
+                await ArriveAsync(at, button, flags, pid, window, ct).ConfigureAwait(false);
                 for (var i = 1; i <= c.Count; i++)
                 {
                     MouseEvent(down, at, button, i, flags, pid, window); // click state 1..N on each pair (spec pointer.multi_click.macos)
@@ -112,14 +124,14 @@ public sealed class AxInputBackend : IInputBackend
             case ScrollInput s:
             {
                 if (Math.Abs(s.NotchesX) > PointerPlan.MaxNotches || Math.Abs(s.NotchesY) > PointerPlan.MaxNotches) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "1 to 50 notches");
-                MouseEvent(CG.MouseMoved, at, CG.ButtonLeft, 0, 0, pid, window);
+                await ArriveAsync(at, CG.ButtonLeft, 0, pid, window, ct).ConfigureAwait(false);
                 // Line units, one per notch; positive wheel1 scrolls up (spec pointer.scroll.macos, unproven: measure per app).
                 using var ev = CFRef.Own(CG.CGEventCreateScrollWheelEvent2(0, CG.ScrollUnitLine, 2, -s.NotchesY, -s.NotchesX, 0));
                 if (!ev.IsInvalid) { CG.CGEventSetFlags(ev.Ptr, 0); Post(ev.Ptr, pid); } // no inherited modifiers: shift turns the wheel sideways
                 return Delivered(route, $"scrolled {s.NotchesX},{s.NotchesY} notches at {at.X:0.#},{at.Y:0.#}");
             }
             case HoverInput:
-                MouseEvent(CG.MouseMoved, at, CG.ButtonLeft, 0, 0, pid, window);
+                await ArriveAsync(at, CG.ButtonLeft, 0, pid, window, ct).ConfigureAwait(false);
                 return PointerPlan.Hovered(route, at);
             case DragInput d:
             {
@@ -127,7 +139,7 @@ public sealed class AxInputBackend : IInputBackend
                 var path = PointerPlan.Interpolate(mapped, d.Duration, out var step);
                 var (down, up, button) = Buttons(d.Button);
                 var dragged = d.Button switch { PointerButton.Left => CG.LeftDragged, PointerButton.Right => CG.RightDragged, _ => CG.OtherDragged };
-                MouseEvent(CG.MouseMoved, path[0], button, 0, 0, pid, window);
+                await ArriveAsync(path[0], button, 0, pid, window, ct).ConfigureAwait(false);
                 MouseEvent(down, path[0], button, 1, 0, pid, window);
                 try
                 {

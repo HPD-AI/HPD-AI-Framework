@@ -88,12 +88,15 @@ internal sealed record RoleRule(string NativeRole, string[] Subroles, NativeCond
 
 internal sealed record StateRule(State State, NativeCondition[] All, NativeCondition[] Any, string[] NativeRoles, Role[] AppliesTo, string? Hook, bool Unproven);
 
+/// <summary>A set_attribute step sent again every <paramref name="EveryMs"/> until its state reads back, for at most <paramref name="ForMs"/> (spec <c>repeat</c>).</summary>
+internal sealed record StepRepeat(int EveryMs, int ForMs);
+
 /// <param name="Child">When set, the step acts on a child of the element: <c>role:scrollbar</c> (canonical role) or <c>subrole:AXCloseButton</c> (native subrole).</param>
 /// <param name="OnlyRole">The step applies only to an element of this canonical role (spec <c>only_role</c>).</param>
 /// <param name="OnlyNativeRole">The step applies only to an element of this native role (spec <c>only_native_role</c>).</param>
 /// <param name="When">Preconditions in the role-rule grammar (spec <c>when</c>); every one must read Known true.</param>
 /// <param name="Owner">AT-SPI: the step acts on the nearest ancestor of this role, by the element's index in its parent (spec <c>owner_role</c>).</param>
-internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null, NativeCondition[]? When = null, Role? Owner = null)
+internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null, NativeCondition[]? When = null, Role? Owner = null, StepRepeat? Repeat = null)
 {
     /// <summary>
     /// Whether the step's limits and preconditions allow it on this element. A precondition that cannot be

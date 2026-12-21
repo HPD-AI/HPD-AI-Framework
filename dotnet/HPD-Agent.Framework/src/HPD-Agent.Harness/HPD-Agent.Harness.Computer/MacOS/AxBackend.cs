@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.Versioning;
 using HPD.Agent.ToolHarness.Computer.MacOS.Native;
@@ -376,10 +377,20 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
                 default:
                     return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: $"The call returned {result.Value}; read the element before retrying.");
             }
+            var sent = Stopwatch.StartNew();
             return await Readback.VerifyAsync(request, stepRoute, before,
-                async c => await AxCall.Run(() => Snapshot(el, AxNodeFacts.Read(el.Facts.Element, el.Facts.ParentRole), proof), deadline, c).ConfigureAwait(false),
+                async c => await AxCall.Run(() =>
+                {
+                    // Dropped while the window animates (spec repeat): set again, then read.
+                    if (step.Repeat is { } again && sent.ElapsedMilliseconds >= again.EveryMs)
+                    {
+                        sent.Restart();
+                        if (Rung(el, step, request) is { } more) more.Act();
+                    }
+                    return Snapshot(el, AxNodeFacts.Read(el.Facts.Element, el.Facts.ParentRole), proof);
+                }, deadline, c).ConfigureAwait(false),
                 async c => await AxCall.Run(() => WindowGone(el), deadline, c).ConfigureAwait(false),
-                deadline, cancellationToken, verify).ConfigureAwait(false);
+                deadline, cancellationToken, verify, step.Repeat is { } r ? TimeSpan.FromMilliseconds(r.ForMs) : null).ConfigureAwait(false);
         }
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No AX route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}.");
     }

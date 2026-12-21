@@ -801,6 +801,7 @@ refusals:
 # ---------------------------------------------------------------------------
 timing:
   click_hold_ms:        { default: 10, sources: { AD: 10, CUA_mac: 28, HCU_linux: 35 }, reason: "CUA: an NSButton tracking loop can miss a tighter down/up gap; HPD uses 28 on macOS." }
+  pointer_arrive_ms:    { default: 15, macos_offset_px: 3, sources: { CUA_mac: 15 }, reason: "macOS: AppKit tests a press against the last pointer movement it saw. A move to where the pointer already is counts as none, so the first click after a menu closed was lost (live AX run; CUA mouse.rs documents the same stale tracking). Move to a point beside the target, then to it, this long apart and before the press." }
   multi_click_gap_ms:   { default: 20, sources: { AD: 20, CUA_mac: 80, HCU_linux: 50 }, linux_max_press_to_press: 300 }
   key_gap_ms:           { default: 8, sources: { CUA_mac: 8, CUA_windows: 4, CUA_x11: 10 }, reason: "Some targets coalesce or drop back-to-back events (CUA key_pacing.rs)." }
   chord_hold_ms:        { default: 20, sources: { HCU_windows: 20 } }

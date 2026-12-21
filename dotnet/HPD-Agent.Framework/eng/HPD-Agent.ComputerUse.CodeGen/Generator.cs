@@ -717,7 +717,13 @@ internal sealed partial class Generator(string schemaDir, string header)
         var onlyRole = s.Str("only_role") is { } or ? "Role." + Pascal(or) : "null";
         var onlyNative = s.Str("only_native_role") is { } onr ? Q(onr) : "null";
         var owner = s.Str("owner_role") is { } wr ? ", Owner: Role." + Pascal(wr) : "";
-        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative}, {when}{owner})";
+        var repeat = "";
+        if (s.Map("repeat") is { } rep)
+        {
+            if (mech != "set_attribute") throw new InvalidOperationException("Only a set_attribute step may repeat.");
+            repeat = $", Repeat: new({int.Parse(rep.Str("every_ms")!, System.Globalization.CultureInfo.InvariantCulture)}, {int.Parse(rep.Str("for_ms")!, System.Globalization.CultureInfo.InvariantCulture)})";
+        }
+        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative}, {when}{owner}{repeat})";
     }
 
     private string AtspiNumbers()
