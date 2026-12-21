@@ -135,7 +135,7 @@ internal static class MenuWalk
     private static async Task<IReadOnlyList<ObservedNode>> ItemsAsync(IAccessibilityBackend a11y, Level level, int? pid, HashSet<WindowId> known, Deadline deadline, CancellationToken ct)
     {
         var tree = await a11y.ReadTreeAsync(level.Root.Window, new TreeQuery(MaxNodes: 400, MaxDepth: level.Depth, Root: level.Root), deadline, ct).ConfigureAwait(false);
-        var items = Direct(tree.Nodes, 0).ToList();
+        var items = Direct(LookAlikes.Mark(tree.Nodes), 0).ToList();
         if (items.Count == 0 && level.Popups && pid is { } p)
         {
             // A menu that opened as a window of the app (a classic Win32 menu, a GTK or Qt context menu).
@@ -146,7 +146,7 @@ internal static class MenuWalk
                 var container = -1;
                 for (var c = 0; c < popup.Nodes.Count; c++)
                     if (NativeMenus.ItemRoles.Contains(popup.Nodes[c].Role.Role)) { container = c; break; }
-                if (container >= 0) items.AddRange(Direct(popup.Nodes, container));
+                if (container >= 0) items.AddRange(Direct(LookAlikes.Mark(popup.Nodes), container));
             }
         }
         return items;

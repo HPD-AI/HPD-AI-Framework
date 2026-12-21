@@ -55,6 +55,7 @@ internal sealed partial class Generator(string schemaDir, string header)
             ["ActRules.g.cs"] = ActVocabulary(),
             ["NativeMenus.g.cs"] = MenusAndSearch(),
             ["ProjectionRules.g.cs"] = Projection(),
+            ["ResolutionRules.g.cs"] = Resolution(),
             ["WindowVocabulary.g.cs"] = WindowVocabulary(),
             ["WaylandProtocol.g.cs"] = WaylandProtocol(),
             ["ComputerVocabularyMatrix.g.md"] = Matrix(roles, actions, keys, routes),

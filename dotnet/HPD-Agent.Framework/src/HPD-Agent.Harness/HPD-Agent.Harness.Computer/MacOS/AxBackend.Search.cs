@@ -67,6 +67,37 @@ public sealed partial class AxBackend
         return Evidence<CFRef>.Known(el);
     }
 
+    /// <summary>
+    /// The element an identity names (accessibility-vocabulary.yaml resolution): the retained element while it is alive and in
+    /// the window. When it is not, the application removed or rebuilt it, and what is now at its place is accepted only when
+    /// the identity says nothing else had its role and label (the caller compares them).
+    /// </summary>
+    private static AxNodeFacts? Locate(CFRef window, int pid, ElementIdentity identity, Role? parentRole)
+    {
+        var path = identity.Fields.GetValueOrDefault("index_path");
+        if (AxElements.Find(identity.NativeId) is { } kept)
+        {
+            var facts = AxNodeFacts.Read(kept, parentRole);
+            if (facts.NativeRole is not null && Attached(kept, window, path)) return facts;
+            kept.Dispose();
+        }
+        if (path is null || !(identity.Fields.ContainsKey(ElementIdentity.Unique) || path is "0" or MenuBarPath)) return null;
+        var at = ElementAtPath(window, pid, path);
+        return at.IsKnown ? AxNodeFacts.Read(at.Value!, parentRole) : null;
+    }
+
+    /// <summary>Whether a live element is still in the window: a view taken out of it can go on answering.</summary>
+    private static bool Attached(CFRef element, CFRef window, string? path)
+    {
+        if (CF.CFEqual(element.Ptr, window.Ptr) != 0 || path?.Split('.')[0] == MenuBarPath) return true;
+        var inWindow = AxCall.Copy(element.Ptr, "AXWindow");
+        if (inWindow.IsKnown) { using var w = inWindow.Value!; return CF.CFEqual(w.Ptr, window.Ptr) != 0; }
+        var parent = AxCall.Copy(element.Ptr, "AXParent");
+        if (!parent.IsKnown) return false;
+        parent.Value!.Dispose();
+        return true;
+    }
+
     /// <summary>The focused element of the focused application (AXFocusedUIElement on the system-wide element).</summary>
     public async ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken cancellationToken = default)
     {
@@ -92,7 +123,7 @@ public sealed partial class AxBackend
         if (!windowAttr.IsKnown) return null;
         using var window = windowAttr.Value!;
 
-        // The window's place among the app's windows, and its title, make the window id (as ListWindows encodes it).
+        // The window's element, one the app lists, and its title make the window id (as ListWindows encodes it).
         using var app = App(pid);
         var windows = Windows(app);
         if (!windows.IsKnown) return null;
@@ -100,7 +131,7 @@ public sealed partial class AxBackend
         foreach (var w in windows.Value) w.Dispose();
         if (index < 0) return null;
         var title = AxCall.CopyText(window.Ptr, "AXTitle");
-        var id = EncodeWindow(pid, LibC.ProcessStart(pid), index, title.IsKnown ? title.Value : null);
+        var id = EncodeWindow(pid, LibC.ProcessStart(pid), AxElements.Remember(window.Ptr), title.IsKnown ? title.Value : null);
 
         // The index path: walk up AXParent to the window, finding each element among its parent's children.
         var parts = new List<int>();

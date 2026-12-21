@@ -27,8 +27,11 @@ public sealed class X11InputBackend : IInputBackend
 
     private readonly CaptureLedger? _ledger;
 
-    private X11InputBackend(nint display, IReadOnlyList<InputRoute> routes, CaptureLedger? ledger)
+    private readonly IAccessibleWindows? _a11y;
+
+    private X11InputBackend(nint display, IReadOnlyList<InputRoute> routes, CaptureLedger? ledger, IAccessibleWindows? a11y)
     {
+        _a11y = a11y;
         _display = display;
         AvailableRoutes = routes;
         _ledger = ledger;
@@ -38,7 +41,8 @@ public sealed class X11InputBackend : IInputBackend
 
     /// <summary>Opens the X display (DISPLAY); null when there is none or XTest is missing.</summary>
     /// <param name="ledger">The capture backend's ledger; without it pointer input is refused.</param>
-    public static unsafe X11InputBackend? TryOpen(CaptureLedger? ledger = null)
+    /// <param name="a11y">Tells a process's windows apart; without it input to a process that has several is refused.</param>
+    public static unsafe X11InputBackend? TryOpen(CaptureLedger? ledger = null, IAccessibleWindows? a11y = null)
     {
         if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("DISPLAY"))) return null;
         nint d;
@@ -51,7 +55,7 @@ public sealed class X11InputBackend : IInputBackend
         catch (DllNotFoundException) { xtest = false; }
         if (!xtest) { Xlib.XCloseDisplay(d); return null; }
         var routes = InputRouteCatalog.All.Where(r => Implemented.Contains(r.Id)).ToList();
-        return new X11InputBackend(d, routes, ledger);
+        return new X11InputBackend(d, routes, ledger, a11y);
     }
 
     public async ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken cancellationToken = default)
@@ -63,8 +67,12 @@ public sealed class X11InputBackend : IInputBackend
         if (request is KeyChordInput chord && InputPlanner.IsBlocked("linux", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, where);
         if (target is null) return Outcome.Refused(RefusalCode.ForegroundUnavailable, where, "input needs the target window");
         if (!X11Windows.TryPid(target.Value, out var pid)) return Outcome.Refused(RefusalCode.StaleElement, where, "not an AT-SPI window id");
+        var id = target.Value;
+        var (match, whyNot) = await WindowMatch.FindAsync(_a11y, id, () => { lock (_gate) return X11Windows.Candidates(_display, id); }, deadline, cancellationToken).ConfigureAwait(false);
+        if (match is null) return whyNot is null ? Outcome.Refused(RefusalCode.StaleElement, where, "no X window for the target") : Outcome.Refused(RefusalCode.AmbiguousTarget, where, $"Nothing was sent: {whyNot}.");
+        if (!match.Visible) return Outcome.Refused(RefusalCode.ForegroundUnavailable, where, "the window is minimized; restore it first");
         return await InputPlanner.RunAsync(Platform, kind, allowed, AvailableRoutes, route => new ValueTask<Outcome>(
-            Task.Run(() => route.Id == InputRouteIds.X11Xsendevent ? SendEvent(request, pid, route.Id) : Send(request, pid, route.Id, allowed, deadline), cancellationToken)
+            Task.Run(() => route.Id == InputRouteIds.X11Xsendevent ? SendEvent(request, pid, id, match.Id, route.Id) : Send(request, id, match.Id, route.Id, allowed, deadline), cancellationToken)
                 .WaitAsync(deadline.Remaining, cancellationToken))).ConfigureAwait(false);
     }
 
@@ -84,13 +92,11 @@ public sealed class X11InputBackend : IInputBackend
         return null;
     }
 
-    private unsafe Outcome SendEvent(InputRequest request, int pid, string route)
+    private unsafe Outcome SendEvent(InputRequest request, int pid, WindowId target, nuint window, string route)
     {
         if (DropsSendEvent(pid) is { } why) return InputPlanner.Skip(why);
         lock (_gate)
         {
-            var window = X11Windows.Find(_display, pid);
-            if (window == 0) return Outcome.Refused(RefusalCode.StaleElement, route, $"no viewable X window for pid {pid}");
             var ev = stackalloc byte[Xlib.EventSize];
             switch (request)
             {
@@ -118,7 +124,7 @@ public sealed class X11InputBackend : IInputBackend
                 case ClickInput c when _ledger is not null && c.Count == 1 && (c.Modifiers ?? []).Count == 0:
                 {
                     // The moved check compares frames, as captures record them (O47); event coordinates are the client's.
-                    var (mapped, refusal) = PointerPlan.Map(_ledger, [c.Point], route, w => X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out var b) ? b : null);
+                    var (mapped, refusal) = PointerPlan.Map(_ledger, [c.Point], route, w => w == target && X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out var b) ? b : null);
                     if (refusal is not null) return refusal;
                     if (!X11Windows.TryBounds(_display, window, out var wb)) return Outcome.Refused(RefusalCode.StaleElement, route, "the window is gone");
                     var (x, y) = mapped![0];
@@ -145,12 +151,10 @@ public sealed class X11InputBackend : IInputBackend
         return focus > Xlib.PointerRoot && HasFocus(window) ? focus : window;
     }
 
-    private Outcome Send(InputRequest request, int pid, string route, Effect allowed, Deadline deadline)
+    private Outcome Send(InputRequest request, WindowId target, nuint window, string route, Effect allowed, Deadline deadline)
     {
         lock (_gate)
         {
-            var window = X11Windows.Find(_display, pid);
-            if (window == 0) return Outcome.Refused(RefusalCode.StaleElement, route, $"no viewable X window for pid {pid}");
             if (!HasFocus(window))
             {
                 if ((allowed & Effect.FocusSteal) == 0) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "the target window does not have the input focus; focus_steal is not allowed");
@@ -164,7 +168,7 @@ public sealed class X11InputBackend : IInputBackend
             switch (request)
             {
                 case ClickInput or ScrollInput or DragInput or HoverInput:
-                    return Pointer(request, route);
+                    return Pointer(request, target, window, route);
                 case KeyChordInput chord:
                 {
                     var mods = new List<byte>();
@@ -216,11 +220,11 @@ public sealed class X11InputBackend : IInputBackend
         PointerButton.Left => 1, PointerButton.Middle => 2, PointerButton.Right => 3, PointerButton.Back => 8, _ => 9, // spec pointer.buttons keysym_button
     };
 
-    private Outcome Pointer(InputRequest request, string route)
+    private Outcome Pointer(InputRequest request, WindowId target, nuint window, string route)
     {
         if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
         var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, HoverInput h => [h.Point], _ => (IReadOnlyList<ScreenPoint>)[] };
-        var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, w => X11Windows.TryPid(w, out var pid) && X11Windows.Find(_display, pid) is var x && x != 0 && X11Windows.TryBounds(_display, X11Windows.Frame(_display, x), out var b) ? b : null);
+        var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, w => w == target && X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out var b) ? b : null);
         if (refusal is not null) return refusal;
         var at = mapped![0];
         switch (request)

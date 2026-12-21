@@ -148,6 +148,27 @@ stack.addArrangedSubview(tabs)
 stack.addArrangedSubview(NSTextField(labelWithString: "Fixture static text"))
 stack.addArrangedSubview(status)
 
+// Look-alikes: a Remove button per item, all named the same. Removing one shifts the others into its place.
+final class Remover: NSObject {
+    let item: String, label: NSTextField
+    init(_ item: String, _ label: NSTextField) { self.item = item; self.label = label }
+    @objc func remove(_ sender: NSButton) {
+        label.removeFromSuperview()
+        sender.removeFromSuperview()
+        status.stringValue = "Fixture status: removed \(item)"
+    }
+}
+var removers: [Remover] = []
+let items = row([])
+for item in ["Item one", "Item two", "Item three"] {
+    let label = NSTextField(labelWithString: item)
+    let remover = Remover(item, label)
+    removers.append(remover)
+    items.addArrangedSubview(label)
+    items.addArrangedSubview(NSButton(title: "Remove", target: remover, action: #selector(Remover.remove(_:))))
+}
+stack.addArrangedSubview(items)
+
 window.contentView = stack
 window.makeKeyAndOrderFront(nil)
 app.activate(ignoringOtherApps: true)

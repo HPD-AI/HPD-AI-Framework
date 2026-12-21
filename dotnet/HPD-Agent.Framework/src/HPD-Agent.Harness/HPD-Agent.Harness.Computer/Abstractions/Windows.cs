@@ -14,6 +14,10 @@ public sealed record WindowState(Evidence<bool> Exists, Evidence<bool> Minimized
 {
     public static WindowState Gone(string reason) =>
         new(Evidence<bool>.Known(false), Evidence<bool>.Unknown(reason), Evidence<bool>.Unknown(reason), Evidence<Rect>.Unknown(reason), Evidence<bool>.Known(false));
+
+    /// <summary>Nothing can be said about it, not even that it is gone: which window it is could not be told.</summary>
+    public static WindowState Unreadable(string reason) =>
+        new(Evidence<bool>.Unknown(reason), Evidence<bool>.Unknown(reason), Evidence<bool>.Unknown(reason), Evidence<Rect>.Unknown(reason), Evidence<bool>.Unknown(reason));
 }
 
 /// <summary>What running one route did.</summary>

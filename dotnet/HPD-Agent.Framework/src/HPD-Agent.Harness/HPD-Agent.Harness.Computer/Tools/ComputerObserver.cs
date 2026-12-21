@@ -76,7 +76,8 @@ internal static class ComputerObserver
         if (request.From is < 0) return ObserveResult.Fail("invalid_argument", "from cannot be negative.");
         if (request.From is not null && request.Root is null) return ObserveResult.Fail("invalid_argument", "from pages a root's children: give the root too.");
         var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
-        var nodes = tree.Nodes;
+        var nodes = LookAlikes.Mark(tree.Nodes);
+        tree = tree with { Nodes = nodes };
         state.ReadTree(request);
         // The window's root element: what window steps act through (Act; rules.window_identity).
         if (nodes is [{ Parent: null, Depth: 0 } first, ..]) refs.WindowRoot(window, first.Identity);
@@ -394,7 +395,8 @@ internal static class ComputerObserver
             state = s;
         }
         var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
-        var nodes = tree.Nodes;
+        var nodes = LookAlikes.Mark(tree.Nodes);
+        tree = tree with { Nodes = nodes };
         var limit = Math.Clamp(request.Limit, 1, MaxMatches);
         var matched = new List<ElementView>();
         var total = 0;
@@ -530,7 +532,7 @@ internal static class ComputerObserver
     {
         var found = refs.LookUp(reference, out var identity);
         if (found != RefLookup.Found) return (null, MissingRef(reference, found));
-        var live = await a11y.ResolveAsync(identity, deadline, ct).ConfigureAwait(false);
+        var live = await LookAlikes.ResolveAsync(a11y, identity, deadline, ct).ConfigureAwait(false);
         return live.IsKnown
             ? (live.Value, null)
             : (null, ObserveResult.Fail("stale_element", $"{reference} could not be found again ({live.Reason}).", "The element is gone or changed since it was observed; observe again."));

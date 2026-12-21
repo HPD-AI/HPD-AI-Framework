@@ -38,6 +38,7 @@ internal sealed class AxNodeFacts : INativeFacts
     private AxNodeFacts(CFRef element, Dictionary<string, Evidence<string>> attrs, Dictionary<string, Evidence<bool>> settable, Evidence<string[]> actions, Evidence<Rect> bounds, Role? parentRole)
     {
         Element = element;
+        Token = AxElements.Remember(element.Ptr);
         _attrs = attrs;
         _settable = settable;
         Actions = actions;
@@ -48,6 +49,8 @@ internal sealed class AxNodeFacts : INativeFacts
     }
 
     public CFRef Element { get; }
+    /// <summary>The element's id (<see cref="AxElements"/>), taken while the reference is alive.</summary>
+    public string Token { get; }
     public string? NativeRole { get; }
     public string? NativeSubrole { get; }
     public Role? ParentRole { get; }

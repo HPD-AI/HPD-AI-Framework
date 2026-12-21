@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using HPD.Agent.ToolHarness.Computer.Linux.Atspi.Bindings;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
@@ -26,7 +27,7 @@ public sealed class AtspiElement : LiveElement
 /// actions follow the generated AT-SPI route ladders and are verified by reading
 /// state back. Every call is bounded by the caller's <see cref="Deadline"/>.
 /// </summary>
-public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibilityEvents
+public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibilityEvents, IAccessibleWindows
 {
     private const string RegistryBus = "org.a11y.atspi.Registry";
     private const string RootPath = "/org/a11y/atspi/accessible/root";
@@ -58,7 +59,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     /// screen reader does (IsEnabled; never ScreenReaderEnabled, which starts Orca on GNOME).
     /// </summary>
     /// <param name="frames">
-    /// The display server's view of window frames (the X11 capture backend), so move and resize account for a window
+    /// The display server's view of window frames (<see cref="X11WindowFrames"/>), so move and resize account for a window
     /// manager's decorations. Without it sizes are sent as read, which is exact when nothing decorates the window.
     /// </param>
     public static async Task<AtspiBackend> ConnectAsync(Deadline deadline, CancellationToken cancellationToken = default, IWindowFrames? frames = null)
@@ -99,6 +100,26 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             }
         }
         return new WindowInventory(windows, issues.Count == 0, issues);
+    }
+
+    private readonly ConcurrentDictionary<WindowId, AccessibleWindow> _lastSeen = new();
+
+    /// <inheritdoc />
+    /// <remarks>The last facts are kept: a window that just closed, or whose application is busy, is still looked for by them.</remarks>
+    public async ValueTask<AccessibleWindow?> ReadWindowAsync(WindowId window, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (!TryDecodeWindow(window, out var pid, out var start, out var bus, out var path) || ProcessStart(pid) != start) return null;
+        var f = await AtspiNodeFacts.ReadAsync(_a11y, bus, new ObjectPath(path), null, children: false, deadline, cancellationToken).ConfigureAwait(false);
+        var tops = await AtspiCall.Run(new Accessible(_a11y, bus, RootPath).GetChildrenAsync, deadline, cancellationToken).ConfigureAwait(false);
+        var listed = !tops.IsKnown || tops.Value!.Any(t => t.Item1 == bus && t.Item2.ToString() == path);
+        if (f.NativeRole is null || !f.Name.IsKnown || !tops.IsKnown || !listed) return _lastSeen.TryGetValue(window, out var last) ? last with { Listed = listed } : null;
+        var twins = 0;
+        foreach (var (wbus, wpath) in tops.Value!)
+            if ((wbus != bus || wpath.ToString() != path)
+                && (await AtspiCall.Run(new Accessible(_a11y, wbus, wpath).GetNameAsync, deadline, cancellationToken).ConfigureAwait(false)) is var name
+                && (!name.IsKnown || name.Value == f.Name.Value)) twins++; // a name that cannot be read may be the same
+        return _lastSeen[window] = new AccessibleWindow(f.Name.Value, f.Bounds.IsKnown ? f.Bounds.Value : null,
+            f.States.IsKnown ? f.States.Value!.Contains("ACTIVE") : null, tops.Value!.Length, twins);
     }
 
     // ---------------------------------------------------------------- tree

@@ -9,6 +9,21 @@ internal sealed partial class Generator
     private static readonly string[] TrimGuards = ["root", "focused_path", "state", "surface", "landmark", "disambiguator"];
     private static readonly string[] EmptyFields = ["name", "description", "value"];
 
+    /// <summary>accessibility-vocabulary.yaml <c>resolution</c>: which live element a ref means.</summary>
+    private string Resolution()
+    {
+        var known = _a11y.Map("roles")!.Entries().Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        var rows = (_a11y.Map("resolution") ?? throw new InvalidOperationException("accessibility-vocabulary.yaml needs resolution")).List("row_roles").ToList();
+        if (rows.Count == 0 || rows.Any(r => !known.Contains(r))) throw new InvalidOperationException("resolution.row_roles needs canonical roles");
+        var b = Begin(PublicNs);
+        b.AppendLine("/// <summary>Which live element a ref means (accessibility-vocabulary.yaml <c>resolution</c>).</summary>");
+        b.AppendLine("public static class ResolutionRules\n{");
+        b.AppendLine("    /// <summary>The containers an element among look-alikes is told apart by.</summary>");
+        b.Append("    public static readonly Role[] RowRoles = [").Append(string.Join(", ", rows.Select(r => "Role." + Pascal(r)))).AppendLine("];");
+        b.AppendLine("}");
+        return b.ToString();
+    }
+
     private string Projection()
     {
         var p = _a11y.Map("projection") ?? throw new InvalidOperationException("accessibility-vocabulary.yaml needs projection");

@@ -18,8 +18,11 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
     private readonly uint _shm, _screencopy, _output;
     private bool _disposed;
 
-    private WaylandCaptureBackend(WaylandClient c, uint shm, uint screencopy, uint output, CaptureLedger ledger)
+    private readonly IAccessibleWindows? _a11y;
+
+    private WaylandCaptureBackend(WaylandClient c, uint shm, uint screencopy, uint output, CaptureLedger ledger, IAccessibleWindows? a11y)
     {
+        _a11y = a11y;
         _c = c; _shm = shm; _screencopy = screencopy; _output = output;
         Ledger = ledger;
     }
@@ -29,7 +32,8 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
     public IReadOnlyList<InputRoute> AvailableRoutes { get; } = InputRouteCatalog.All.Where(r => r.Id == InputRouteIds.WlWlrScreencopy).ToList();
 
     /// <summary>Connects to $WAYLAND_DISPLAY; null without a compositor or without wlr-screencopy.</summary>
-    public static WaylandCaptureBackend? TryOpen(CaptureLedger? ledger = null)
+    /// <param name="a11y">Tells a process's windows apart; without it a process that has several is refused.</param>
+    public static WaylandCaptureBackend? TryOpen(IAccessibleWindows? a11y = null, CaptureLedger? ledger = null)
     {
         var c = WaylandClient.Connect();
         if (c is null) return null;
@@ -38,7 +42,7 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
         var sc = c.Bind(W.ZwlrScreencopyManagerV1.Name, 3);
         var output = c.Bind(W.WlOutput.Name, 1); // the first output (headless and single-monitor sessions)
         if (!c.Roundtrip(TimeSpan.FromSeconds(3))) { c.Dispose(); return null; }
-        return new WaylandCaptureBackend(c, shm, sc, output, ledger ?? new CaptureLedger());
+        return new WaylandCaptureBackend(c, shm, sc, output, ledger ?? new CaptureLedger(), a11y);
     }
 
     public async ValueTask<CaptureShot> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default)
@@ -47,13 +51,15 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (SwayIpc.Layout() is not { } layout) return CaptureShot.Refused(RefusalCode.CaptureUnavailable, "the output layout cannot be read without compositor IPC (sway)");
         Rect bounds;
-        var pid = 0;
+        long container = 0;
         switch (target.Kind)
         {
             case CaptureTargetKind.Window:
-                if (target.Window is null || !X11Windows.TryPid(target.Window.Value, out pid)) return CaptureShot.Refused(RefusalCode.StaleWindow, "needs an AT-SPI window id");
-                if (SwayIpc.Window(pid) is not { } w) return CaptureShot.Refused(RefusalCode.StaleWindow, "the compositor lists no window for the target's process");
-                bounds = w.Content;
+                if (target.Window is not { } id || !X11Windows.TryPid(id, out _)) return CaptureShot.Refused(RefusalCode.StaleWindow, "needs an AT-SPI window id");
+                var (match, why) = await WindowMatch.FindAsync(_a11y, id, () => SwayIpc.Candidates(id), deadline, cancellationToken, placed: false).ConfigureAwait(false);
+                if (match is null) return why is null ? CaptureShot.Refused(RefusalCode.StaleWindow, "the compositor lists no window for the target's process") : CaptureShot.Refused(RefusalCode.AmbiguousTarget, why);
+                container = match.Id;
+                bounds = match.Rects[0];
                 break;
             case CaptureTargetKind.Region when target.Region is { } r:
                 bounds = r;
@@ -65,7 +71,7 @@ public sealed class WaylandCaptureBackend : ICaptureBackend
         var region = target.Kind == CaptureTargetKind.Display ? (Rect?)null : new Rect(bounds.X - layout.X, bounds.Y - layout.Y, bounds.Width, bounds.Height);
         var settled = await CaptureCore.SettleAsync(() => { lock (_gate) return Copy(region); }, settle, deadline, cancellationToken).ConfigureAwait(false);
         if (!settled.IsKnown) return CaptureCore.NoFrame(settled);
-        if (pid != 0 && SwayIpc.Window(pid)?.Content != bounds) return CaptureShot.Refused(RefusalCode.IdentityChanged, "the window moved during the capture; bytes discarded");
+        if (container != 0 && SwayIpc.Window(target.Window!.Value, container)?.Content != bounds) return CaptureShot.Refused(RefusalCode.IdentityChanged, "the window moved during the capture; bytes discarded");
         return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: InputRouteIds.WlWlrScreencopy, crop: target.Crop);
     }
 

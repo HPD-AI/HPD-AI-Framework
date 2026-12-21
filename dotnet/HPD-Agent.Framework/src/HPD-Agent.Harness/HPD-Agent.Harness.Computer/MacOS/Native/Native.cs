@@ -89,6 +89,7 @@ internal static unsafe partial class CF
     [LibraryImport(Lib)] internal static partial void CFRelease(nint cf);
     [LibraryImport(Lib)] internal static partial nuint CFGetTypeID(nint cf);
     [LibraryImport(Lib)] internal static partial byte CFEqual(nint a, nint b);
+    [LibraryImport(Lib)] internal static partial nuint CFHash(nint cf);
     [LibraryImport(Lib)] internal static partial nuint CFStringGetTypeID();
     [LibraryImport(Lib)] internal static partial nuint CFArrayGetTypeID();
     [LibraryImport(Lib)] internal static partial nuint CFBooleanGetTypeID();

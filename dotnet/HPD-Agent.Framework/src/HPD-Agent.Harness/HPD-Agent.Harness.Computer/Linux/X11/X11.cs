@@ -107,5 +107,5 @@ internal static unsafe partial class Xlib
     public const int ImageData = 16, ImageBytesPerLine = 44, ImageBitsPerPixel = 48, ImageRedMask = 56, ImageBlueMask = 72;
 
     /// <summary>XWindowAttributes is 136 bytes on LP64; map_state is the int at offset 92, width/height at 8/12.</summary>
-    public const int AttributesSize = 136, MapStateOffset = 92, WidthOffset = 8, HeightOffset = 12;
+    public const int AttributesSize = 136, MapStateOffset = 92, OverrideRedirectOffset = 120, WidthOffset = 8, HeightOffset = 12;
 }

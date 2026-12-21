@@ -1,23 +1,78 @@
 using System.Globalization;
+using System.Text;
 
 namespace HPD.Agent.ToolHarness.Computer.Linux.X11;
 
-/// <summary>Finding the X window of an AT-SPI window id (by _NET_WM_PID), shared by the X11 input and capture backends. Callers hold their display's lock.</summary>
+/// <summary>The X windows an AT-SPI window id can be (by _NET_WM_PID; <see cref="WindowMatch"/> picks the one), shared by the X11 backends. Callers hold their display's lock.</summary>
 internal static class X11Windows
 {
-    /// <summary>The largest viewable top-level window whose _NET_WM_PID is <paramref name="pid"/>.</summary>
-    public static unsafe nuint Find(nint _display, int pid)
+    /// <summary>The windows of the id's process: viewable, or managed (WM_STATE) so a minimized one is known too.</summary>
+    public static unsafe IReadOnlyList<WindowCandidate<nuint>> Candidates(nint display, WindowId window)
     {
-        nuint best = 0;
-        long bestArea = -1;
+        if (!TryPid(window, out var pid)) return [];
+        var pidAtom = Xlib.XInternAtom(display, "_NET_WM_PID", 1);
+        if (pidAtom == 0) return [];
+        var state = Xlib.XInternAtom(display, "WM_STATE", 0);
         var attrs = stackalloc byte[Xlib.AttributesSize];
-        foreach (var w in FindAll(_display, pid))
+        nuint focus;
+        int revert;
+        Xlib.XGetInputFocus(display, &focus, &revert);
+        var focused = Ancestry(display, focus);
+        var found = new List<WindowCandidate<nuint>>();
+        foreach (var w in TopLevels(display).Distinct())
         {
-            if (Xlib.XGetWindowAttributes(_display, w, attrs) == 0) continue;
-            var area = (long)*(int*)(attrs + Xlib.WidthOffset) * *(int*)(attrs + Xlib.HeightOffset);
-            if (area > bestArea) { best = w; bestArea = area; }
+            if (WindowPid(display, w, pidAtom) != pid || Xlib.XGetWindowAttributes(display, w, attrs) == 0) continue;
+            var visible = *(int*)(attrs + Xlib.MapStateOffset) == Xlib.IsViewable;
+            var popup = *(int*)(attrs + Xlib.OverrideRedirectOffset) != 0;
+            if (!visible && !HasProperty(display, w, state)) continue;
+            var rects = new List<Rect>();
+            if (TryBounds(display, Frame(display, w), out var frame)) rects.Add(frame);
+            if (TryBounds(display, w, out var client)) rects.Add(client);
+            found.Add(new(w, Title(display, w), rects, focused.Contains(w), visible, popup));
         }
-        return best;
+        return found;
+    }
+
+    /// <summary>A window and its ancestors below the root (the focus is often a child of the client window).</summary>
+    private static unsafe HashSet<nuint> Ancestry(nint display, nuint window)
+    {
+        var chain = new HashSet<nuint>();
+        var rootWindow = Xlib.XDefaultRootWindow(display);
+        for (var w = window; chain.Count < 16 && w > Xlib.PointerRoot && w != rootWindow;)
+        {
+            chain.Add(w);
+            nuint root, parent;
+            nuint* kids;
+            uint n;
+            if (Xlib.XQueryTree(display, w, &root, &parent, &kids, &n) == 0) break;
+            if (kids != null) Xlib.XFree(kids);
+            w = parent;
+        }
+        return chain;
+    }
+
+    private static string? Title(nint display, nuint w) =>
+        Text(display, w, Xlib.XInternAtom(display, "_NET_WM_NAME", 0), Xlib.XInternAtom(display, "UTF8_STRING", 0))
+        ?? Text(display, w, Xlib.XInternAtom(display, "WM_NAME", 0), Xlib.AnyPropertyType);
+
+    private static unsafe string? Text(nint display, nuint w, nuint property, nuint type)
+    {
+        nuint actual, items, after;
+        int format;
+        byte* prop;
+        if (Xlib.XGetWindowProperty(display, w, property, 0, 4096, 0, type, &actual, &format, &items, &after, &prop) != 0 || prop == null) return null;
+        try { return format == 8 && items > 0 ? Encoding.UTF8.GetString(prop, (int)items) : null; }
+        finally { Xlib.XFree(prop); }
+    }
+
+    private static unsafe bool HasProperty(nint display, nuint w, nuint property)
+    {
+        nuint actual, items, after;
+        int format;
+        byte* prop;
+        if (Xlib.XGetWindowProperty(display, w, property, 0, 1, 0, Xlib.AnyPropertyType, &actual, &format, &items, &after, &prop) != 0) return false;
+        if (prop != null) Xlib.XFree(prop);
+        return format != 0;
     }
 
     /// <summary>Every viewable top-level client window whose _NET_WM_PID is <paramref name="pid"/>.</summary>

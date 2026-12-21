@@ -97,6 +97,21 @@ def build():
 
     box.pack_start(Gtk.Label(label="Fixture static text"), False, False, 0)
     box.pack_start(status, False, False, 0)
+    # Look-alikes: a Remove button per item, all named the same. Removing one shifts the others into its place.
+    items = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    for item in ("Item one", "Item two", "Item three"):
+        label = Gtk.Label(label=item)
+        remove = Gtk.Button(label="Remove")
+
+        def removed(button, item=item, label=label):
+            label.destroy()
+            button.destroy()
+            status.set_text(f"Fixture status: removed {item}")
+
+        remove.connect("clicked", removed)
+        items.pack_start(label, False, False, 0)
+        items.pack_start(remove, False, False, 0)
+    box.pack_start(items, False, False, 0)
     win.show_all()
     return win
 

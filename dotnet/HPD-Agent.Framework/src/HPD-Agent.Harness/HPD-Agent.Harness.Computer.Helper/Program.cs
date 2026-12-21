@@ -27,20 +27,21 @@ try
     var deadline = Deadline.After(TimeSpan.FromSeconds(15));
     if (OperatingSystem.IsLinux())
     {
-        // A Wayland session uses the compositor's protocols; otherwise X11. Capture first: on X11 it also tells the
-        // accessibility backend where a window manager's frame ends and the client begins.
+        // A Wayland session uses the compositor's protocols; otherwise X11. Accessibility first: it tells the other
+        // backends which of an application's windows is meant. On X11 the server tells it where frame and client differ.
+        var desk = await AtspiBackend.ConnectAsync(deadline, frames: string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ? X11WindowFrames.TryOpen() : null);
+        a11y = desk;
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
         {
-            capture = WaylandCaptureBackend.TryOpen();
-            keys = WaylandInputBackend.TryOpen(capture?.Ledger);
+            capture = WaylandCaptureBackend.TryOpen(desk);
+            keys = WaylandInputBackend.TryOpen(capture?.Ledger, desk);
         }
         else
         {
-            capture = X11CaptureBackend.TryOpen();
-            keys = X11InputBackend.TryOpen(capture?.Ledger);
+            capture = X11CaptureBackend.TryOpen(desk);
+            keys = X11InputBackend.TryOpen(capture?.Ledger, desk);
         }
-        a11y = await AtspiBackend.ConnectAsync(deadline, frames: capture as IWindowFrames);
-        windows = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ? X11WindowSystem.TryOpen(a11y) : WaylandWindowSystem.TryOpen(a11y);
+        windows = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ? X11WindowSystem.TryOpen(desk) : WaylandWindowSystem.TryOpen(desk);
     }
     else if (OperatingSystem.IsWindowsVersionAtLeast(10))
     {

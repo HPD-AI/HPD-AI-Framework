@@ -8,7 +8,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux.Wayland;
 
 /// <summary>
 /// sway's IPC (i3-ipc framing on $SWAYSOCK): the window geometry and focus that Wayland does not give clients, and
-/// focusing a window by pid. Compositor-specific by nature (spec coordinates.spaces.desktop_logical; CUA reads the same
+/// focusing a window. Compositor-specific by nature (spec coordinates.spaces.desktop_logical; CUA reads the same
 /// from compositor IPC). JsonDocument only, so parsing stays trim- and AOT-safe.
 /// </summary>
 internal static class SwayIpc
@@ -51,19 +51,24 @@ internal static class SwayIpc
         return b;
     }
 
-    /// <summary>A window of the pid: its content rectangle in layout coordinates and whether it has the keyboard focus.</summary>
-    public static (Rect Content, bool Focused)? Window(int pid)
+    /// <summary>The windows of the id's process: each with its content rectangle in layout coordinates, title and keyboard focus.</summary>
+    public static IReadOnlyList<WindowCandidate<long>> Candidates(WindowId window)
     {
-        var json = Request(GetTree, "");
-        if (json is null) return null;
+        if (!X11.X11Windows.TryPid(window, out var pid) || Request(GetTree, "") is not { } json) return [];
         using var doc = JsonDocument.Parse(json);
-        return Find(doc.RootElement, pid);
+        var found = new List<WindowCandidate<long>>();
+        Collect(doc.RootElement, pid, found);
+        return found;
     }
 
-    private static (Rect, bool)? Find(JsonElement node, int pid)
+    /// <summary>One container's content rectangle and focus now; null when it is gone.</summary>
+    public static (Rect Content, bool Focused)? Window(WindowId window, long container) =>
+        Candidates(window).FirstOrDefault(c => c.Id == container) is { } c ? (c.Rects[0], c.Active) : null;
+
+    private static void Collect(JsonElement node, int pid, List<WindowCandidate<long>> found)
     {
         if (node.TryGetProperty("pid", out var p) && p.ValueKind == JsonValueKind.Number && p.GetInt32() == pid
-            && node.TryGetProperty("rect", out var rect))
+            && node.TryGetProperty("rect", out var rect) && node.TryGetProperty("id", out var id))
         {
             var r = RectOf(rect);
             // window_rect is the client's area inside the container (borders and title excluded), relative to rect.
@@ -72,13 +77,12 @@ internal static class SwayIpc
                 var w = RectOf(wr);
                 r = new Rect(r.X + w.X, r.Y + w.Y, w.Width, w.Height);
             }
-            return (r, node.TryGetProperty("focused", out var f) && f.ValueKind == JsonValueKind.True);
+            found.Add(new(id.GetInt64(), node.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() : null,
+                [r], node.TryGetProperty("focused", out var f) && f.ValueKind == JsonValueKind.True));
         }
         foreach (var key in new[] { "nodes", "floating_nodes" })
             if (node.TryGetProperty(key, out var kids))
-                foreach (var k in kids.EnumerateArray())
-                    if (Find(k, pid) is { } hit) return hit;
-        return null;
+                foreach (var k in kids.EnumerateArray()) Collect(k, pid, found);
     }
 
     /// <summary>The bounding box of the active outputs (the layout virtual pointers address).</summary>
@@ -97,10 +101,10 @@ internal static class SwayIpc
         return x0 == double.MaxValue ? null : new Rect(x0, y0, x1 - x0, y1 - y0);
     }
 
-    /// <summary>Focuses the pid's window (a focus steal: only when the policy allows it).</summary>
-    public static bool Focus(int pid)
+    /// <summary>Focuses one container (a focus steal: only when the policy allows it).</summary>
+    public static bool Focus(long container)
     {
-        var json = Request(RunCommand, $"[pid={pid.ToString(CultureInfo.InvariantCulture)}] focus");
+        var json = Request(RunCommand, $"[con_id={container.ToString(CultureInfo.InvariantCulture)}] focus");
         if (json is null) return false;
         using var doc = JsonDocument.Parse(json);
         return doc.RootElement.EnumerateArray().All(r => r.TryGetProperty("success", out var s) && s.ValueKind == JsonValueKind.True);

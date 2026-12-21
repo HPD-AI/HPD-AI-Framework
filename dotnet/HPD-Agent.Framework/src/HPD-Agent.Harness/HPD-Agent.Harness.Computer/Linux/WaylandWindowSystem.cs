@@ -19,7 +19,7 @@ public sealed class WaylandWindowSystem : IWindowSystem
     private const string Manager = W.ZwlrForeignToplevelManagerV1.Name;
 
     private readonly WaylandClient _c;
-    private readonly IAccessibilityBackend? _a11y;
+    private readonly IAccessibleWindows? _a11y;
     private readonly object _gate = new();
     private readonly uint _seat;
     private readonly Dictionary<uint, Toplevel> _toplevels = [];
@@ -35,7 +35,7 @@ public sealed class WaylandWindowSystem : IWindowSystem
         public HashSet<uint>? PendingState;
     }
 
-    private WaylandWindowSystem(WaylandClient c, IAccessibilityBackend? a11y)
+    private WaylandWindowSystem(WaylandClient c, IAccessibleWindows? a11y)
     {
         _c = c;
         _a11y = a11y;
@@ -51,7 +51,7 @@ public sealed class WaylandWindowSystem : IWindowSystem
     }
 
     /// <summary>Null when there is no compositor or it does not offer foreign toplevel management.</summary>
-    public static WaylandWindowSystem? TryOpen(IAccessibilityBackend? a11y = null)
+    public static WaylandWindowSystem? TryOpen(IAccessibleWindows? a11y = null)
     {
         var c = WaylandClient.Connect();
         if (c is null) return null;
@@ -101,12 +101,10 @@ public sealed class WaylandWindowSystem : IWindowSystem
     public async ValueTask<WindowAttempt> RunAsync(string route, WindowId window, WindowRequest request, Deadline deadline, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var title = await TitleAsync(window, deadline, cancellationToken).ConfigureAwait(false);
+        var (found, why) = await HandleAsync(window, deadline, cancellationToken).ConfigureAwait(false);
         lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            _c.Roundtrip(TimeSpan.FromMilliseconds(500));
-            if (Handle(title) is not { } handle) return WindowAttempt.NotApplicable(title is null ? "the window has no accessible name to find its toplevel by" : "no single toplevel has the window's title");
+            if (found is not { } handle) return why is null ? WindowAttempt.NotApplicable("no toplevel for it") : WindowAttempt.Refuse(RefusalCode.AmbiguousTarget, why);
             var top = _toplevels[handle];
             switch (route)
             {
@@ -136,48 +134,38 @@ public sealed class WaylandWindowSystem : IWindowSystem
 
     public async ValueTask<WindowState> ReadAsync(WindowId window, Deadline deadline, CancellationToken cancellationToken = default)
     {
-        var title = await TitleAsync(window, deadline, cancellationToken).ConfigureAwait(false);
+        var (found, why) = await HandleAsync(window, deadline, cancellationToken).ConfigureAwait(false);
+        var (sway, _) = await WindowMatch.FindAsync(_a11y, window, () => SwayIpc.Candidates(window), deadline, cancellationToken, placed: false).ConfigureAwait(false);
         lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            _c.Roundtrip(TimeSpan.FromMilliseconds(500));
-            if (Handle(title) is not { } handle)
-                return title is null
-                    ? new WindowState(Evidence<bool>.Unknown("no accessible name"), Evidence<bool>.Unknown("no accessible name"), Evidence<bool>.Unknown("no accessible name"), Evidence<Rect>.Unknown("no accessible name"), Evidence<bool>.Unknown("no accessible name"))
-                    : WindowState.Gone("no toplevel has the window's title");
+            if (found is not { } handle) return why is null ? WindowState.Gone("no toplevel for it") : WindowState.Unreadable(why);
             var s = _toplevels[handle].State;
-            var frame = X11Windows.TryPid(window, out var pid) && SwayIpc.Window(pid) is { } sway
-                ? Evidence<Rect>.Known(sway.Content)
+            var frame = sway is not null
+                ? Evidence<Rect>.Known(sway.Rects[0])
                 : Evidence<Rect>.Unknown("Wayland gives clients no window geometry");
             return new WindowState(Evidence.True, Evidence<bool>.Known(s.Contains(H.State.Minimized)), Evidence<bool>.Known(s.Contains(H.State.Maximized)), frame,
                 Evidence<bool>.Known(s.Contains(H.State.Activated)));
         }
     }
 
-    private readonly Dictionary<WindowId, string> _titles = [];
-
     /// <summary>
-    /// The accessible window's name. The last one seen is kept: a window that just closed is gone from the accessibility
-    /// listing too, and its toplevel is found closed by that name.
+    /// The toplevel the id is (<see cref="WindowMatch"/>). The protocol gives a toplevel no process or place, only a title and
+    /// whether it is activated, so every toplevel is a candidate and only its title or activity can single one out.
     /// </summary>
-    private async ValueTask<string?> TitleAsync(WindowId window, Deadline deadline, CancellationToken ct)
+    private async ValueTask<(uint? Handle, string? Why)> HandleAsync(WindowId window, Deadline deadline, CancellationToken ct)
     {
-        if (_a11y is null) return null;
-        var inv = await _a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
-        var title = inv.Windows.FirstOrDefault(w => w.Id == window)?.Title.ValueOr(null);
-        lock (_gate)
+        if (_a11y is null) return (null, "no accessibility backend to read its name from");
+        var (match, why) = await WindowMatch.FindAsync(_a11y, window, () =>
         {
-            if (title is not null) _titles[window] = title;
-            else if (_titles.TryGetValue(window, out var last)) title = last;
-        }
-        return title;
-    }
-
-    private uint? Handle(string? title)
-    {
-        if (title is null) return null;
-        var hits = _toplevels.Where(t => !t.Value.Closed && t.Value.Title == title).Select(t => t.Key).ToList();
-        return hits.Count == 1 ? hits[0] : null;
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                _c.Roundtrip(TimeSpan.FromMilliseconds(500));
+                return _toplevels.Where(t => !t.Value.Closed).Select(t => new WindowCandidate<uint>(t.Key, t.Value.Title, [], t.Value.State.Contains(H.State.Activated))).ToList();
+            }
+        }, deadline, ct, placed: false).ConfigureAwait(false);
+        // Titles of other applications count here, so only an exact title is accepted.
+        return match is not null && match.Title == (await _a11y.ReadWindowAsync(window, deadline, ct).ConfigureAwait(false))?.Title ? (match.Id, null) : (null, match is null ? why : "no toplevel has the window's title");
     }
 
     // ---------------------------------------------------------------- events (on the dispatching thread, under _gate)

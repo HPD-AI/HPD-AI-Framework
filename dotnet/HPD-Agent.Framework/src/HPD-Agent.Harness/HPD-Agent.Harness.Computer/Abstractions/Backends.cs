@@ -76,14 +76,26 @@ public sealed record WindowInventory(IReadOnlyList<WindowInfo> Windows, bool Com
 public sealed record ElementIdentity(WindowId Window, string NativeId, IReadOnlyDictionary<string, string> Fields)
 {
     /// <summary>
+    /// A field set on an identity whose role and label no other element of the tree read had: only then may a backend accept,
+    /// by them, an element its application rebuilt (accessibility-vocabulary.yaml resolution).
+    /// </summary>
+    public const string Unique = "unique";
+
+    /// <summary>For an element others look like: the row it was seen in and that row's label. Kept by the tools; backends do not read it.</summary>
+    public RowEvidence? Row { get; init; }
+
+    /// <summary>
     /// One string per element, for refs and baselines: the window and the native id where the OS gives one (AT-SPI's
-    /// object path, UIA's runtime id). AX gives none, so there every field the backend finds the element again by
-    /// (index path, role, name, identifier) is the key: what tells two elements apart for input tells them apart here.
+    /// object path, UIA's runtime id) or the backend can make one (AX: the retained element). Without one, every field the
+    /// backend finds the element again by (index path, role, name, identifier) is the key.
     /// </summary>
     public string Key => NativeId.Length > 0
         ? Window.Value + "\u0001" + NativeId
-        : Window.Value + "\u0002" + string.Join("\u0001", Fields.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => f.Key + "=" + f.Value));
+        : Window.Value + "\u0002" + string.Join("\u0001", Fields.Where(f => f.Key != Unique).OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => f.Key + "=" + f.Value));
 }
+
+/// <summary>A row by its identity and one label it held.</summary>
+public sealed record RowEvidence(ElementIdentity Row, string Label);
 
 /// <summary>One element of an observed tree, in the canonical vocabulary, with its native facts kept for diagnostics.</summary>
 public sealed record ObservedNode(

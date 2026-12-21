@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 using HPD.Agent.ToolHarness.Computer.Linux.X11;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
@@ -7,9 +6,8 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 
 /// <summary>
 /// The X11 window system (window-vocabulary.yaml, <c>linux_x11</c>): EWMH and ICCCM client messages to a window manager
-/// when one runs (<c>ewmh_window_manager</c>), core requests when none does. A window is the AT-SPI window id; it maps to
-/// the X client window of its process (_NET_WM_PID), and when the process has several, the one whose title is the
-/// accessible window's name. Every request is read back by the shared executor (<see cref="WindowOperations"/>).
+/// when one runs (<c>ewmh_window_manager</c>), core requests when none does. A window is the AT-SPI window id; <see cref="WindowMatch"/>
+/// says which X client window of its process it is. Every request is read back by the shared executor (<see cref="WindowOperations"/>).
 /// </summary>
 public sealed class X11WindowSystem : IWindowSystem
 {
@@ -22,12 +20,12 @@ public sealed class X11WindowSystem : IWindowSystem
     private readonly nint _display;
     private readonly nuint _root;
     private readonly object _gate = new();
-    private readonly IAccessibilityBackend? _a11y;
+    private readonly IAccessibleWindows? _a11y;
     private readonly HashSet<nuint> _supported = [];
     private readonly Dictionary<string, nuint> _atoms = new(StringComparer.Ordinal);
     private bool _disposed;
 
-    private X11WindowSystem(nint display, IAccessibilityBackend? a11y)
+    private X11WindowSystem(nint display, IAccessibleWindows? a11y)
     {
         Xlib.IgnoreErrors();
         _display = display;
@@ -47,7 +45,7 @@ public sealed class X11WindowSystem : IWindowSystem
     private readonly X11Clipboard? _clipboard;
 
     /// <param name="a11y">The accessibility backend, to tell a process's windows apart by the accessible window's name.</param>
-    public static X11WindowSystem? TryOpen(IAccessibilityBackend? a11y = null)
+    public static X11WindowSystem? TryOpen(IAccessibleWindows? a11y = null)
     {
         if (string.IsNullOrEmpty(global::System.Environment.GetEnvironmentVariable("DISPLAY"))) return null;
         nint d;
@@ -73,12 +71,11 @@ public sealed class X11WindowSystem : IWindowSystem
     public async ValueTask<WindowAttempt> RunAsync(string route, WindowId window, WindowRequest request, Deadline deadline, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var title = await TitleAsync(window, deadline, cancellationToken).ConfigureAwait(false);
+        var (client, why) = await ClientAsync(window, deadline, cancellationToken).ConfigureAwait(false);
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var client = Client(window, title);
-            if (client == 0) return WindowAttempt.NotApplicable("no X window for it");
+            if (client == 0) return why is null ? WindowAttempt.NotApplicable("no X window for it") : WindowAttempt.Refuse(RefusalCode.AmbiguousTarget, why);
             var managed = Requirements.Contains(WindowRequirements.EwmhWindowManager);
             switch (route)
             {
@@ -157,12 +154,11 @@ public sealed class X11WindowSystem : IWindowSystem
 
     public async ValueTask<WindowState> ReadAsync(WindowId window, Deadline deadline, CancellationToken cancellationToken = default)
     {
-        var title = await TitleAsync(window, deadline, cancellationToken).ConfigureAwait(false);
+        var (client, why) = await ClientAsync(window, deadline, cancellationToken).ConfigureAwait(false);
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var client = Client(window, title);
-            if (client == 0) return WindowState.Gone("no X window for it");
+            if (client == 0) return why is null ? WindowState.Gone("no X window for it") : WindowState.Unreadable(why);
             var managed = Requirements.Contains(WindowRequirements.EwmhWindowManager);
             var noWm = Evidence<bool>.Absent("no window manager: windows have no such state");
             var states = managed ? Atoms(client, Atom("_NET_WM_STATE")) : [];
@@ -193,40 +189,12 @@ public sealed class X11WindowSystem : IWindowSystem
 
     // ---------------------------------------------------------------- the window of an AT-SPI id
 
-    /// <summary>The accessible window's name, to tell a process's windows apart.</summary>
-    private async ValueTask<string?> TitleAsync(WindowId window, Deadline deadline, CancellationToken ct)
+    /// <summary>The client window the id is (<see cref="WindowMatch"/>), a minimized one too; 0 when none can be shown to be it.</summary>
+    private async ValueTask<(nuint Client, string? Why)> ClientAsync(WindowId window, Deadline deadline, CancellationToken ct)
     {
-        if (_a11y is null) return null;
-        var inv = await _a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
-        return inv.Windows.FirstOrDefault(w => w.Id == window)?.Title.ValueOr(null);
+        var (match, why) = await WindowMatch.FindAsync(_a11y, window, () => { lock (_gate) return _disposed ? [] : X11Windows.Candidates(_display, window); }, deadline, ct).ConfigureAwait(false);
+        return (match?.Id ?? 0, why);
     }
-
-    /// <summary>
-    /// The client window of the id's process: managed (WM_STATE) or viewable, so an iconified window is found too. With
-    /// several, the one titled as the accessible window; none when that does not single one out.
-    /// </summary>
-    private unsafe nuint Client(WindowId window, string? title)
-    {
-        if (!X11Windows.TryPid(window, out var pid)) return 0;
-        var pidAtom = Atom("_NET_WM_PID");
-        var wmState = Atom("WM_STATE");
-        var attrs = stackalloc byte[Xlib.AttributesSize];
-        var candidates = new List<nuint>();
-        foreach (var top in X11Windows.Children(_display, _root))
-            foreach (var w in X11Windows.Children(_display, top).Prepend(top))
-            {
-                if (Cardinals(w, pidAtom, 1) is not [var p] || p != pid) continue;
-                var viewable = Xlib.XGetWindowAttributes(_display, w, attrs) != 0 && *(int*)(attrs + Xlib.MapStateOffset) == Xlib.IsViewable;
-                if (viewable || Cardinals(w, wmState, 1, wmState) is [_]) candidates.Add(w);
-            }
-        candidates = candidates.Distinct().ToList();
-        if (candidates.Count <= 1) return candidates.FirstOrDefault();
-        var titled = title is null ? [] : candidates.Where(w => Title(w) == title).ToList();
-        return titled.Count == 1 ? titled[0] : 0;
-    }
-
-    private string? Title(nuint w) =>
-        Text(w, Atom("_NET_WM_NAME"), Atom("UTF8_STRING")) ?? Text(w, Atom("WM_NAME"), Xlib.AnyPropertyType);
 
     // ---------------------------------------------------------------- X helpers (callers hold _gate)
 
@@ -290,16 +258,6 @@ public sealed class X11WindowSystem : IWindowSystem
             for (var i = 0; i < values.Length; i++) values[i] = ((nint*)prop)[i];
             return values;
         }
-        finally { Xlib.XFree(prop); }
-    }
-
-    private unsafe string? Text(nuint w, nuint property, nuint type)
-    {
-        nuint actual, items, after;
-        int format;
-        byte* prop;
-        if (Xlib.XGetWindowProperty(_display, w, property, 0, 4096, 0, type, &actual, &format, &items, &after, &prop) != 0 || prop == null) return null;
-        try { return format == 8 && items > 0 ? Encoding.UTF8.GetString(prop, (int)items) : null; }
         finally { Xlib.XFree(prop); }
     }
 

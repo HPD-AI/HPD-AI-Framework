@@ -116,10 +116,9 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             var start = LibC.ProcessStart(pid);
             // The running application's name: the application element's title (window-vocabulary.yaml queries.window_app.macos).
             var app = await AxCall.Run(() => { using var a = App(pid); return AxCall.CopyText(a.Ptr, "AXTitle"); }, deadline, cancellationToken).ConfigureAwait(false);
-            for (var i = 0; i < read.Value!.Count; i++)
+            foreach (var f in read.Value!)
             {
-                var f = read.Value[i];
-                windows.Add(new WindowInfo(EncodeWindow(pid, start, i, f.Name.IsKnown ? f.Name.Value : null), pid, f.Name, f.Bounds, f.Attr("AXMain").Map(v => v == "true"), app));
+                windows.Add(new WindowInfo(EncodeWindow(pid, start, f.Token, f.Name.IsKnown ? f.Name.Value : null), pid, f.Name, f.Bounds, f.Attr("AXMain").Map(v => v == "true"), app));
             }
         }
         return new WindowInventory(windows, issues.Count == 0, issues);
@@ -145,11 +144,12 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         {
             // A subtree: from the root's index path (the window's, or "m" for the application's menu bar). A root that is gone
             // is unknown, never an empty subtree.
-            if (subtree.Window != window || !subtree.Fields.TryGetValue("index_path", out var rootPath)) return new ObservedTree(window, [], false, TreeQuery.StaleRoot);
+            if (subtree.Window != window || !subtree.Fields.TryGetValue("index_path", out var rootPath)) // the path the walk continues from
+                return new ObservedTree(window, [], false, TreeQuery.StaleRoot);
             var start0 = await AxCall.Run(() =>
             {
                 windowBounds = AxNodeFacts.Read(root.Value!, null).Bounds;
-                return ElementAtPath(root.Value!, pid, rootPath);
+                return Locate(root.Value!, pid, subtree, null) is { } found ? Evidence<CFRef>.Known(found.Element) : Evidence<CFRef>.Absent("gone");
             }, deadline, cancellationToken).ConfigureAwait(false);
             if (!start0.IsKnown) return new ObservedTree(window, [], false, start0.IsAbsent ? TreeQuery.StaleRoot : $"root: {start0}");
             var rootParent = subtree.Fields.TryGetValue("parent_role", out var prt) && RoleInfo.TryParse(prt, out var prr) ? prr : (Role?)null;
@@ -207,24 +207,29 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
     }
 
     /// <summary>
-    /// The window an id names. AXWindows can be re-ordered (AppKit full screen re-lists an app's windows), so the
-    /// index is used only while the window there still has the recorded title; otherwise the window with that title,
-    /// or the app's only window.
+    /// The window an id names: the element it was made from, while the application still lists it. When it does not (a window
+    /// replaced its element), the one window with the recorded title, or the app's only window; with several of that title,
+    /// none, because nothing tells which it was.
     /// </summary>
     internal static Evidence<CFRef> WindowAt(WindowId id)
     {
-        if (!TryDecodeWindow(id, out var pid, out _, out var index, out var title)) return Evidence<CFRef>.Absent("not an AX window id");
+        if (!TryDecodeWindow(id, out var pid, out _, out var token, out var title)) return Evidence<CFRef>.Absent("not an AX window id");
         using var app = App(pid);
         var ws = Windows(app);
         if (!ws.IsKnown) return Evidence<CFRef>.Unknown(ws.Reason);
         var list = ws.Value!;
-        bool Titled(CFRef w) => title is null || AxCall.CopyText(w.Ptr, "AXTitle") is { IsKnown: true } t && t.Value == title;
-        // An app's only window is unambiguous even when its title is not the recorded one: in AppKit full screen
-        // the app lists a single untitled window while it moves to its Space (live AX run, ledger O36).
-        var pick = index < list.Count && Titled(list[index]) ? list[index] : list.FirstOrDefault(Titled) ?? (list.Count == 1 ? list[0] : null);
+        using var known = AxElements.Find(token);
+        var pick = known is null ? null : list.Find(w => CF.CFEqual(w.Ptr, known.Ptr) != 0);
+        if (pick is null)
+        {
+            // An app's only window is unambiguous even when its title is not the recorded one: in AppKit full screen
+            // the app lists a single untitled window while it moves to its Space (live AX run, ledger O36).
+            var titled = list.Where(w => title is null || AxCall.CopyText(w.Ptr, "AXTitle") is { IsKnown: true } t && t.Value == title).ToList();
+            pick = titled.Count == 1 ? titled[0] : list.Count == 1 ? list[0] : null;
+        }
         var seen = pick is null ? string.Join(", ", list.Select(w => AxCall.CopyText(w.Ptr, "AXTitle").ToString())) : "";
         foreach (var w in list) if (!ReferenceEquals(w, pick)) w.Dispose();
-        return pick is not null ? Evidence<CFRef>.Known(pick) : Evidence<CFRef>.Absent($"gone (no window titled {title} among {list.Count}: {seen})");
+        return pick is not null ? Evidence<CFRef>.Known(pick) : Evidence<CFRef>.Absent($"gone (no single window titled {title} among {list.Count}: {seen})");
     }
 
     /// <summary>The element the application reports focused: what AX focus means (states.focused.ax).</summary>
@@ -292,7 +297,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         if (f.ParentRole is { } pr) fields["parent_role"] = RoleInfo.Token(pr);
         if (f.Name is { IsKnown: true, Value.Length: > 0 } n) fields["name"] = n.Value!;
         if (f.Identifier is { IsKnown: true, Value.Length: > 0 } id) fields["ax_identifier"] = id.Value!;
-        return new ElementIdentity(window, "", fields);
+        return new ElementIdentity(window, f.Token, fields);
     }
 
     // ---------------------------------------------------------------- resolve
@@ -301,18 +306,15 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
     {
         if (!TryDecodeWindow(identity.Window, out var pid, out var start, out var index)) return Evidence<LiveElement>.Absent("not an AX window id");
         if (LibC.ProcessStart(pid) != start) return Evidence<LiveElement>.Absent("stale: the window's process exited or was restarted");
-        if (!identity.Fields.TryGetValue("index_path", out var path)) return Evidence<LiveElement>.Absent("no index path");
         var found = await AxCall.Run(() =>
         {
             var w = WindowAt(identity.Window);
             if (!w.IsKnown) return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Absent(w.Reason);
             var windowBounds = AxNodeFacts.Read(w.Value!, null).Bounds;
-            var at = ElementAtPath(w.Value!, pid, path);
-            if (at.IsAbsent) return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Absent(at.Reason);
-            if (!at.IsKnown) return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Unknown(at.Reason);
-            var el = at.Value!;
             var parentRole = identity.Fields.TryGetValue("parent_role", out var pr) && RoleInfo.TryParse(pr, out var role) ? role : (Role?)null;
-            return Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Known((AxNodeFacts.Read(el, parentRole), w.Value!, windowBounds));
+            return Locate(w.Value!, pid, identity, parentRole) is { } facts
+                ? Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Known((facts, w.Value!, windowBounds))
+                : Evidence<(AxNodeFacts, CFRef, Evidence<Rect>)>.Absent("gone");
         }, deadline, cancellationToken).ConfigureAwait(false);
         if (found.IsAbsent) return Evidence<LiveElement>.Absent("stale: the element is gone");
         if (!found.IsKnown) return Evidence<LiveElement>.Unknown(found.Reason);
@@ -542,21 +544,21 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
 
     // ---------------------------------------------------------------- identity helpers
 
-    /// <summary>ax|pid|process start|AXWindows index|escaped title (the title re-finds a window whose index moved).</summary>
-    internal static WindowId EncodeWindow(int pid, long start, int index, string? title) =>
-        new(string.Join('|', "ax", pid.ToString(CultureInfo.InvariantCulture), start.ToString(CultureInfo.InvariantCulture), index.ToString(CultureInfo.InvariantCulture),
+    /// <summary>ax|pid|process start|element token|escaped title (the title re-finds a window whose element was replaced).</summary>
+    internal static WindowId EncodeWindow(int pid, long start, string token, string? title) =>
+        new(string.Join('|', "ax", pid.ToString(CultureInfo.InvariantCulture), start.ToString(CultureInfo.InvariantCulture), token,
             title is null ? "" : "t" + Uri.EscapeDataString(title)));
 
-    internal static bool TryDecodeWindow(WindowId id, out int pid, out long start, out int index) => TryDecodeWindow(id, out pid, out start, out index, out _);
+    internal static bool TryDecodeWindow(WindowId id, out int pid, out long start, out string token) => TryDecodeWindow(id, out pid, out start, out token, out _);
 
-    internal static bool TryDecodeWindow(WindowId id, out int pid, out long start, out int index, out string? title)
+    internal static bool TryDecodeWindow(WindowId id, out int pid, out long start, out string token, out string? title)
     {
-        pid = 0; start = 0; index = 0; title = null;
+        pid = 0; start = 0; token = ""; title = null;
         var p = id.Value.Split('|');
         if (p.Length is not (4 or 5) || p[0] != "ax"
             || !int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out pid)
             || !long.TryParse(p[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out start)
-            || !int.TryParse(p[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out index)) return false;
+            || (token = p[3]).Length == 0) return false;
         if (p.Length == 5 && p[4].StartsWith('t')) title = Uri.UnescapeDataString(p[4][1..]);
         return true;
     }

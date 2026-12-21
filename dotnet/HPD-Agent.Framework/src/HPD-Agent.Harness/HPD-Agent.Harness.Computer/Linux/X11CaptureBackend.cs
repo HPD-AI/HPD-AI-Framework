@@ -9,7 +9,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux;
 /// A window capture checks the window's identity and place before and after; a change discards the bytes.
 /// Each capture is registered in <see cref="Ledger"/>, so coordinate input can be mapped from it.
 /// </summary>
-public sealed class X11CaptureBackend : ICaptureBackend, IWindowFrames
+public sealed class X11CaptureBackend : ICaptureBackend
 {
     private readonly object _gate = new();
     private readonly nint _display;
@@ -17,9 +17,12 @@ public sealed class X11CaptureBackend : ICaptureBackend, IWindowFrames
 
     static X11CaptureBackend() => Xlib.XInitThreads();
 
-    private X11CaptureBackend(nint display, CaptureLedger ledger)
+    private readonly IAccessibleWindows? _a11y;
+
+    private X11CaptureBackend(nint display, CaptureLedger ledger, IAccessibleWindows? a11y)
     {
         _display = display;
+        _a11y = a11y;
         Ledger = ledger;
     }
 
@@ -28,13 +31,14 @@ public sealed class X11CaptureBackend : ICaptureBackend, IWindowFrames
     public IReadOnlyList<InputRoute> AvailableRoutes { get; } = InputRouteCatalog.All.Where(r => r.Id == InputRouteIds.X11Getimage).ToList();
 
     /// <summary>Opens the X display (DISPLAY); null when there is none.</summary>
-    public static X11CaptureBackend? TryOpen(CaptureLedger? ledger = null)
+    /// <param name="a11y">Tells a process's windows apart; without it a window of a process that has several is refused.</param>
+    public static X11CaptureBackend? TryOpen(IAccessibleWindows? a11y = null, CaptureLedger? ledger = null)
     {
         if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("DISPLAY"))) return null;
         nint d;
         try { d = Xlib.XOpenDisplay(null); }
         catch (DllNotFoundException) { return null; }
-        return d == 0 ? null : new X11CaptureBackend(d, ledger ?? new CaptureLedger());
+        return d == 0 ? null : new X11CaptureBackend(d, ledger ?? new CaptureLedger(), a11y);
     }
 
     public async ValueTask<CaptureShot> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken cancellationToken = default)
@@ -43,15 +47,21 @@ public sealed class X11CaptureBackend : ICaptureBackend, IWindowFrames
         ObjectDisposedException.ThrowIf(_disposed, this);
         nuint window = 0;
         Rect bounds;
+        if (target.Kind == CaptureTargetKind.Window)
+        {
+            if (target.Window is not { } id || !X11Windows.TryPid(id, out _)) return CaptureShot.Refused(RefusalCode.StaleWindow, "needs an AT-SPI window id");
+            var (match, why) = await WindowMatch.FindAsync(_a11y, id, () => { lock (_gate) return X11Windows.Candidates(_display, id); }, deadline, cancellationToken).ConfigureAwait(false);
+            if (match is null) return why is null ? CaptureShot.Refused(RefusalCode.StaleWindow, "no X window for the target") : CaptureShot.Refused(RefusalCode.AmbiguousTarget, why);
+            if (!match.Visible) return CaptureShot.Refused(RefusalCode.WindowMinimized, "the window is minimized; restore it first");
+            window = match.Id;
+        }
         lock (_gate)
         {
             switch (target.Kind)
             {
                 case CaptureTargetKind.Window:
-                    if (target.Window is null || !X11Windows.TryPid(target.Window.Value, out var pid)) return CaptureShot.Refused(RefusalCode.StaleWindow, "needs an AT-SPI window id");
-                    window = X11Windows.Find(_display, pid);
                     // The frame, decorations included: the window's bounds as the accessibility tree reports them (O47).
-                    if (window == 0 || !X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out bounds)) return CaptureShot.Refused(RefusalCode.StaleWindow, "no viewable X window for the target (gone, or unmapped while minimized)");
+                    if (!X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out bounds)) return CaptureShot.Refused(RefusalCode.StaleWindow, "the window is gone");
                     break;
                 case CaptureTargetKind.Region when target.Region is { } r:
                     bounds = r;
@@ -67,29 +77,10 @@ public sealed class X11CaptureBackend : ICaptureBackend, IWindowFrames
         if (!settled.IsKnown) return CaptureCore.NoFrame(settled);
         if (window != 0)
             lock (_gate) // identity sandwich (spec capture.rules)
-                if (X11Windows.Find(_display, int.Parse(target.Window!.Value.Value.Split('|')[1], System.Globalization.CultureInfo.InvariantCulture)) != window
+                if (!X11Windows.Candidates(_display, target.Window!.Value).Any(c => c.Id == window && c.Visible)
                     || !X11Windows.TryBounds(_display, X11Windows.Frame(_display, window), out var after) || Clip(after, Root() ?? after) != bounds)
                     return CaptureShot.Refused(RefusalCode.IdentityChanged, "the window changed during the capture; bytes discarded");
         return CaptureCore.Finish(Ledger, settled.Value, bounds, target.Window, route: InputRouteIds.X11Getimage, crop: target.Crop);
-    }
-
-    /// <inheritdoc />
-    public FrameInsets? Insets(int processId, Rect frame)
-    {
-        if (_disposed) return null;
-        lock (_gate)
-        {
-            FrameInsets? only = null;
-            var candidates = 0;
-            foreach (var client in X11Windows.FindAll(_display, processId))
-            {
-                if (!X11Windows.TryInsets(_display, client, out var f, out var insets)) continue;
-                if (f == frame) return insets;
-                candidates++;
-                only = insets;
-            }
-            return candidates == 1 ? only : null; // one window of that process, mid-move: its decoration still holds
-        }
     }
 
     private Rect? Root() => X11Windows.TryBounds(_display, Xlib.XDefaultRootWindow(_display), out var r) ? r : null;

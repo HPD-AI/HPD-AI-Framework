@@ -594,7 +594,7 @@ internal static class ActRunner
                 }
                 identity = match.Node.Identity;
             }
-            var live = await host.A11y.ResolveAsync(identity, deadline, ct).ConfigureAwait(false);
+            var live = await LookAlikes.ResolveAsync(host.A11y, identity, deadline, ct).ConfigureAwait(false);
             if (!live.IsKnown)
                 return (null, null, new(Outcome.Refused(RefusalCode.StaleElement, route, $"The element could not be found again ({live.Reason}); it is gone or changed. Observe again."),
                     Target: _refs.Element(identity), Window: identity.Window));

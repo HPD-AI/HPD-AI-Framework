@@ -1181,6 +1181,15 @@ window_ops:
 # ---------------------------------------------------------------------------
 # Tree walks, search and menus: how each OS reaches elements below a window.
 # ---------------------------------------------------------------------------
+# Which live element a ref means. In order: the native id (the AT-SPI object path; UIA's RuntimeId, looked up in the window
+# when the element is not where it was; the retained AXUIElement, compared with CFEqual). An element whose id is gone was
+# rebuilt or removed: what now stands at its place is accepted only when role and label match and no other element of the
+# tree had them, else a deleted row's button resolves to its neighbour's. Same id is not enough inside a row, because lists
+# reuse row widgets: the row must still hold the label it had.
+resolution:
+  row_roles: [row, listitem, treeitem, option, tab]   # the containers an element among look-alikes is told apart by
+  note: "UIA A7-3 (agent-desktop): Explorer's row-index AutomationIds re-resolved 29 of 29 after a delete, 5 on another file. AX M1-3: a removed element's reference dies, it does not land on the row that shifted into its place."
+
 tree:
   rules:
     - "A walk can start at any element, not only a window: the subtree of a root (Observe tree root, Act query targets, waits on part of a window). Depth and node limits apply from the root."

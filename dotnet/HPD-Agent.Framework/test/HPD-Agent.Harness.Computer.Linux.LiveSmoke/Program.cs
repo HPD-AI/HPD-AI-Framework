@@ -117,18 +117,31 @@ try
     if (wayland)
     {
         await using var wbackend = await AtspiBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
-        await using var wcapture = WaylandCaptureBackend.TryOpen();
-        await using var winput = WaylandInputBackend.TryOpen(wcapture?.Ledger);
+        await using var wcapture = WaylandCaptureBackend.TryOpen(wbackend);
+        await using var winput = WaylandInputBackend.TryOpen(wcapture?.Ledger, wbackend);
         await using var wwindows = WaylandWindowSystem.TryOpen(wbackend);
+        if (winput is not null && wcapture is not null
+            && await WindowsCheck.RunAsync(wbackend, winput, wcapture, python, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(fixture))!, "gtk_windows.py"), placed: false) is { } failure)
+        {
+            Console.WriteLine($"LIVE SMOKE FAILED: {failure}");
+            return 1;
+        }
         return await new WaylandSmoke(wbackend, app.Id, winput, wcapture, wwindows).RunAsync();
     }
-    await using var capture = X11CaptureBackend.TryOpen();
-    await using var input = X11InputBackend.TryOpen(capture?.Ledger);
-    await using var backend = await AtspiBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)), frames: capture);
+    using var frames = X11WindowFrames.TryOpen();
+    await using var backend = await AtspiBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)), frames: frames);
+    await using var capture = X11CaptureBackend.TryOpen(backend);
+    await using var input = X11InputBackend.TryOpen(capture?.Ledger, backend);
     await using var windows = X11WindowSystem.TryOpen(backend);
     if (await ToolkitCheck.RunAsync(backend, input, windows, python, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(fixture))!, "gtk_dialog.py")) is { } toolkitFailure)
     {
         Console.WriteLine($"LIVE SMOKE FAILED: {toolkitFailure}");
+        return 1;
+    }
+    if (input is not null && capture is not null
+        && await WindowsCheck.RunAsync(backend, input, capture, python, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(fixture))!, "gtk_windows.py")) is { } windowsFailure)
+    {
+        Console.WriteLine($"LIVE SMOKE FAILED: {windowsFailure}");
         return 1;
     }
     return await new SmokeRunner(SmokeOs.Linux, backend, app.Id, input, capture, windows: windows, anotherApp: () => X11WindowSystem.TryOpen()).RunAsync(record);

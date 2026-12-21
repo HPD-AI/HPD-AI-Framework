@@ -263,9 +263,8 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         if (!TryDecodeWindow(identity.Window, out var pid, out var start, out var hwnd)) return Evidence<LiveElement>.Absent("not a UIA window id");
         if (ProcessStart(pid) != start) return Evidence<LiveElement>.Absent("stale: the window's process exited or was restarted");
         if (PInvoke.IsHungAppWindow(new HWND(hwnd))) return Evidence<LiveElement>.Unknown("the window is not responding");
-        if (!identity.Fields.TryGetValue("index_path", out var path)) return Evidence<LiveElement>.Absent("no index path");
 
-        var found = await UiaCall.Run(() => Walk(hwnd, path), deadline, cancellationToken).ConfigureAwait(false);
+        var found = await UiaCall.Run(() => Locate(hwnd, identity), deadline, cancellationToken).ConfigureAwait(false);
         if (found.IsAbsent) return Evidence<LiveElement>.Absent(found.Reason == "gone" ? "stale: the element is gone" : found.Reason);
         if (!found.IsKnown) return Evidence<LiveElement>.Unknown(found.Reason);
         if (found.Value is not { } el) return Evidence<LiveElement>.Absent("stale: the element is gone");
@@ -277,11 +276,21 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             return Evidence<LiveElement>.Absent("stale: name changed");
         if (identity.Fields.TryGetValue("automation_id", out var aid) && f.AutomationId.IsKnown && aid != f.AutomationId.Value)
             return Evidence<LiveElement>.Absent("stale: automation id changed");
-        // A different runtime id is a re-created element: accept it only when it carries a label that matched.
-        if (identity.NativeId.Length > 0 && f.RuntimeId.IsKnown && f.RuntimeId.Value != identity.NativeId
-            && !identity.Fields.ContainsKey("name") && !identity.Fields.ContainsKey("automation_id"))
-            return Evidence<LiveElement>.Absent("stale: the element was re-created and has no label to confirm it");
         return Evidence<LiveElement>.Known(new UiaElement(identity, el, f, RoleResolver.Resolve(AccessibilityPlatform.Uia, f), hwnd));
+    }
+
+    /// <summary>
+    /// The element an identity names (accessibility-vocabulary.yaml resolution): the one with its runtime id, at its place or
+    /// wherever it moved to. When no element has that id, the application removed or rebuilt it, and what is now at its place
+    /// is accepted only when the identity says nothing else had its role and label (the caller compares them).
+    /// </summary>
+    private IUIAutomationElement? Locate(nint hwnd, ElementIdentity identity)
+    {
+        var path = identity.Fields.GetValueOrDefault("index_path");
+        var at = path is null ? null : Walk(hwnd, path);
+        if (identity.NativeId.Length == 0) return at;
+        if (at is not null && UiaNodeFacts.FromCache(at, null).RuntimeId is { IsKnown: true } id && id.Value == identity.NativeId) return at;
+        return FindByRuntimeId(hwnd, identity.NativeId) ?? (identity.Fields.ContainsKey(ElementIdentity.Unique) || path == "0" ? at : null);
     }
 
     /// <summary>Follows an index path (<c>0.3.1</c>) from the window; null when a step no longer exists.</summary>

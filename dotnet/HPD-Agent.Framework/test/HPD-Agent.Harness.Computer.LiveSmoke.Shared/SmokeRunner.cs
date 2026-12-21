@@ -561,6 +561,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         var missing = Show("menu missing", await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActMenu { Path = ["File", "No such item"] }] }));
         Check(missing.Steps.FirstOrDefault()?.Error is { Code: "menu_item_not_found" } nf && nf.Message.Contains("\"Open\"", StringComparison.Ordinal) && !nf.Message.Contains("may still be open", StringComparison.Ordinal),
             "act: a missing label lists the items there and closes the menu", missing.Steps.FirstOrDefault()?.Error?.Message);
+        if (os == SmokeOs.MacOS && capture is not null) await ClickAfterMenuAsync(window);
 
         var settle = Show("settle", await desk.ActAsync(new ActRequest
         {
@@ -568,7 +569,97 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             Steps = [new ActSetValue { Find = new ActQuery { Role = "slider", Name = "Fixture slider" }, Value = "20" }, new ActWait { Until = new WaitCondition { Settle = true }, TimeoutMs = 3000 }],
         }));
         Console.WriteLine($"  info act settle after setValue: {(settle.Ok ? "settled" : settle.Steps.LastOrDefault()?.Error?.Code)}");
+        await LookAlikesAsync(desk, w);
     }
+
+    /// <summary>
+    /// Three Remove buttons that look the same: after the first is used and gone, the second's ref still means the second
+    /// (not the third, which now stands at its place), and the first's ref means nothing.
+    /// </summary>
+    private async Task LookAlikesAsync(ComputerDesk desk, string w)
+    {
+        async Task<string?> StatusAsync()
+        {
+            await Task.Delay(400);
+            return (await desk.ObserveAsync(new ObserveTree(w))).Tree?.Elements.Select(e => e.Name).FirstOrDefault(n => n?.StartsWith("Fixture status: removed", StringComparison.Ordinal) == true);
+        }
+        var refs = (await desk.ObserveAsync(new ObserveTree(w))).Tree?.Elements.Where(e => e.Name == "Remove").Select(e => e.Ref).ToList() ?? [];
+        Check(refs.Count == 3, "look-alikes: three Remove buttons have three refs", string.Join(", ", refs));
+        if (refs.Count != 3) return;
+        async Task<ActStepResult?> Press(string r) => (await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActPress { Target = r }] })).Steps.FirstOrDefault();
+        await Press(refs[0]);
+        var first = await StatusAsync();
+        var gone = await Press(refs[0]);
+        var still = await StatusAsync();
+        Check(first == "Fixture status: removed Item one" && still == first && gone?.Error?.Code == "stale_element",
+            "look-alikes: the ref of a removed button is refused, though another stands at its place", $"{first}; then {still}; {gone?.Error?.Code}: {gone?.Error?.Message}");
+        var second = await Press(refs[1]);
+        var after = await StatusAsync();
+        Check(after == "Fixture status: removed Item two", "look-alikes: the second button's ref still means the second after the first is gone", $"{after}; {second?.Effect} {second?.Error?.Message}");
+    }
+
+    /// <summary>
+    /// macOS: a click after a menu was opened and closed lands. When it does not, the same click after different ways of
+    /// leaving the menu says what takes it.
+    /// </summary>
+    private async Task ClickAfterMenuAsync(WindowInfo window)
+    {
+        var desk = new ComputerDesk(backend, input, windows, TimeSpan.FromSeconds(15), InputRouteCatalog.Allowed("headed"), capture);
+        var w = desk.WindowRef(window.Id);
+        async Task<CheckState> BoxAsync()
+        {
+            var m = (await desk.ObserveAsync(new ObserveFind(w, Role: "checkbox", Name: "Fixture checkbox"))).Matches?.FirstOrDefault();
+            return new(m?.States?.Contains("checked"), m?.Bounds);
+        }
+        async Task<bool> LandsAsync()
+        {
+            var before = await BoxAsync();
+            var shot = (await desk.CaptureAsync(new CaptureRequest(Window: w, SettleMs: 0))).Capture;
+            if (before.Bounds is not { } b || shot is null) return false;
+            var at = new ActPoint { Capture = shot.Id, X = (b.X + b.Width / 2 - shot.Native.Bounds.X) / shot.Native.ScaleX, Y = (b.Y + b.Height / 2 - shot.Native.Bounds.Y) / shot.Native.ScaleY };
+            await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActClick { At = at }] });
+            for (var i = 0; i < 10; i++, await Task.Delay(100)) if ((await BoxAsync()).Checked != before.Checked) return true;
+            return false;
+        }
+        Task MenuAsync() => desk.ActAsync(new ActRequest { Window = w, Steps = [new ActMenu { Path = ["File", "No such item"] }] });
+
+        var lands = await LandsAsync();
+        Check(lands, "act: a click after a menu was opened and closed lands");
+        if (lands) return;
+        var said = new List<string> { $"again {await LandsAsync()}", $"and again {await LandsAsync()}" };
+        await MenuAsync(); await Task.Delay(3000);
+        said.Add($"menu, 3 s, click {await LandsAsync()}, again {await LandsAsync()}");
+        await MenuAsync();
+        var state = windows is null ? null : await windows.ReadAsync(window.Id, Deadline.After(TimeSpan.FromSeconds(5)));
+        said.Add($"after menu the window is foreground {state?.Foreground}");
+        if (input is not null)
+        {
+            var shot = (await desk.CaptureAsync(new CaptureRequest(Window: w, SettleMs: 0))).Capture;
+            if (shot is not null) await input.SendAsync(new HoverInput(new ScreenPoint(shot.Width - 40, shot.Height - 40, shot.Id)), window.Id, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(5)));
+            await Task.Delay(500);
+            said.Add($"menu, pointer moved, click {await LandsAsync()}, again {await LandsAsync()}");
+            await MenuAsync();
+            KeyInfo.Parse("escape", out var escape, out _, out _);
+            await input.SendAsync(new KeyChordInput([], escape), window.Id, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(5)));
+            await Task.Delay(500);
+            said.Add($"menu, Escape, click {await LandsAsync()}, again {await LandsAsync()}");
+        }
+        // Without the walk's own close: opened, then left by Escape alone.
+        var bar = await backend.MenuBarAsync(window.Id, Deadline.After(TimeSpan.FromSeconds(5)));
+        var file = bar.IsKnown ? (await backend.ReadTreeAsync(window.Id, new TreeQuery(MaxDepth: 1, Root: bar.Value!.Identity), Deadline.After(TimeSpan.FromSeconds(10)))).Nodes.FirstOrDefault(n => n.Name.ValueOr("") == "File") : null;
+        if (file is not null && input is not null && (await backend.ResolveAsync(file.Identity, Deadline.After(TimeSpan.FromSeconds(5)))).Value is { } live)
+        {
+            await backend.PerformAsync(live, new AccessibleActionRequest(AccessibleAction.Press), Deadline.After(TimeSpan.FromSeconds(5)));
+            await Task.Delay(500);
+            KeyInfo.Parse("escape", out var escape, out _, out _);
+            await input.SendAsync(new KeyChordInput([], escape), window.Id, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(5)));
+            await Task.Delay(500);
+            said.Add($"opened, Escape only, click {await LandsAsync()}, again {await LandsAsync()}");
+        }
+        Console.WriteLine($"  info click after menu: {string.Join("; ", said)}");
+    }
+
+    private readonly record struct CheckState(bool? Checked, RectView? Bounds);
 
     /// <summary>
     /// The window layer through the shared executor: minimize, restore, maximize, restore, place, activate, and last close

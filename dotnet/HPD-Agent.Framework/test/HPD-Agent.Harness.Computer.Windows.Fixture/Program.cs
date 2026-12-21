@@ -85,6 +85,17 @@ internal static class Program
 
         flow.Controls.Add(Named(new Label { Text = "Fixture static text", AutoSize = true }, "Fixture static text"));
         flow.Controls.Add(status);
+        flow.SetFlowBreak(status, true);
+
+        // Look-alikes: a Remove button per item, all named the same. Removing one shifts the others into its place.
+        foreach (var item in new[] { "Item one", "Item two", "Item three" })
+        {
+            var label = new Label { Text = item, AutoSize = true };
+            var remove = new Button { Text = "Remove", AutoSize = true };
+            remove.Click += (_, _) => { flow.Controls.Remove(label); flow.Controls.Remove(remove); status.Text = $"Fixture status: removed {item}"; };
+            flow.Controls.Add(label);
+            flow.Controls.Add(remove);
+        }
 
         form.Controls.Add(flow);
         form.Controls.Add(menu);

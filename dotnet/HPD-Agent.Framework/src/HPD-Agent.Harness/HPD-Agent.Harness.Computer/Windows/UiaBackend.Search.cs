@@ -118,9 +118,9 @@ public sealed partial class UiaBackend
     private static ElementIdentity WithPath(ElementIdentity identity, string path) =>
         identity with { Fields = new Dictionary<string, string>(identity.Fields, StringComparer.Ordinal) { ["index_path"] = path } };
 
-    /// <summary>The element a tree or search starts at: the root's index path followed from the window, or null when it is gone.</summary>
+    /// <summary>The element a tree or search starts at: the root's own element, or null when it is gone.</summary>
     private IUIAutomationElement? RootElement(WindowId window, nint hwnd, ElementIdentity root) =>
-        root.Window == window && root.Fields.TryGetValue("index_path", out var path) ? Walk(hwnd, path) : null;
+        root.Window == window ? Locate(hwnd, root) : null;
 
     /// <summary>The index path of a search result, found again by its runtime id among the control view's children.</summary>
     private string? IndexPath(nint hwnd, ElementIdentity identity)

@@ -33,7 +33,7 @@ internal sealed class WaylandSmoke(IAccessibilityBackend backend, int fixturePro
         }
         Check(window is not null, "fixture window listed by process id");
         if (window is null || input is null || capture is null) return Finish();
-        var sway = SwayIpc.Window(fixtureProcessId);
+        (Rect Content, bool Focused)? sway = SwayIpc.Candidates(window.Id) is [var only] ? (only.Rects[0], only.Active) : null;
         Check(sway is not null, "the compositor knows the window", sway?.ToString());
 
         var tree = await backend.ReadTreeAsync(window.Id, new TreeQuery(), Deadline.After(TimeSpan.FromSeconds(30)));

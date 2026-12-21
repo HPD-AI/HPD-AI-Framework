@@ -25,8 +25,11 @@ public sealed class WaylandInputBackend : IInputBackend
     private readonly CaptureLedger? _ledger;
     private bool _disposed;
 
-    private WaylandInputBackend(WaylandClient c, uint keyboard, uint pointer, CaptureLedger? ledger)
+    private readonly IAccessibleWindows? _a11y;
+
+    private WaylandInputBackend(WaylandClient c, uint keyboard, uint pointer, CaptureLedger? ledger, IAccessibleWindows? a11y)
     {
+        _a11y = a11y;
         _c = c;
         _keyboard = keyboard;
         _pointer = pointer;
@@ -37,7 +40,8 @@ public sealed class WaylandInputBackend : IInputBackend
     public IReadOnlyList<InputRoute> AvailableRoutes { get; }
 
     /// <summary>Connects to $WAYLAND_DISPLAY; null without a compositor or when it offers neither virtual device.</summary>
-    public static WaylandInputBackend? TryOpen(CaptureLedger? ledger = null)
+    /// <param name="a11y">Tells a process's windows apart; without it a process that has several is refused.</param>
+    public static WaylandInputBackend? TryOpen(CaptureLedger? ledger = null, IAccessibleWindows? a11y = null)
     {
         var c = WaylandClient.Connect();
         if (c is null) return null;
@@ -48,7 +52,7 @@ public sealed class WaylandInputBackend : IInputBackend
         if (seat != 0 && kbm != 0) { kb = c.NewId(); c.Send(kbm, W.ZwpVirtualKeyboardManagerV1.Request.CreateVirtualKeyboard, new WireWriter().Object(seat).Uint(kb)); }
         if (seat != 0 && ptm != 0) { pt = c.NewId(); c.Send(ptm, W.ZwlrVirtualPointerManagerV1.Request.CreateVirtualPointer, new WireWriter().Object(seat).Uint(pt)); }
         if ((kb == 0 && pt == 0) || !c.Roundtrip(TimeSpan.FromSeconds(3))) { c.Dispose(); return null; }
-        return new WaylandInputBackend(c, kb, pt, ledger);
+        return new WaylandInputBackend(c, kb, pt, ledger, a11y);
     }
 
     public async ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken cancellationToken = default)
@@ -58,28 +62,36 @@ public sealed class WaylandInputBackend : IInputBackend
         var kind = InputPlanner.KindOf(request);
         var where = $"{Platform}.{kind.ToString().ToLowerInvariant()}";
         if (request is KeyChordInput chord && InputPlanner.IsBlocked("linux", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, where);
-        if (target is null || !X11Windows.TryPid(target.Value, out var pid)) return Outcome.Refused(RefusalCode.ForegroundUnavailable, where, "input needs an AT-SPI window id");
+        if (target is null || !X11Windows.TryPid(target.Value, out _)) return Outcome.Refused(RefusalCode.ForegroundUnavailable, where, "input needs an AT-SPI window id");
+        var id = target.Value;
+        long container = 0;
+        if (SwayIpc.Available)
+        {
+            var (match, whyNot) = await WindowMatch.FindAsync(_a11y, id, () => SwayIpc.Candidates(id), deadline, cancellationToken, placed: false).ConfigureAwait(false);
+            if (match is null) return whyNot is null ? Outcome.Refused(RefusalCode.StaleElement, where, "the compositor lists no window for the target's process") : Outcome.Refused(RefusalCode.AmbiguousTarget, where, $"Nothing was sent: {whyNot}.");
+            container = match.Id;
+        }
         return await InputPlanner.RunAsync(Platform, kind, allowed, AvailableRoutes, r => new ValueTask<Outcome>(Task.Run(() =>
         {
             lock (_gate)
-                return r.Id == InputRouteIds.WlVirtualPointer ? Pointer(request, pid, r.Id) : Keys(request, pid, r.Id, allowed, deadline);
+                return r.Id == InputRouteIds.WlVirtualPointer ? Pointer(request, id, container, r.Id) : Keys(request, id, container, r.Id, allowed, deadline);
         }, cancellationToken))).ConfigureAwait(false);
     }
 
     // ---------------------------------------------------------------- keyboard
 
-    private Outcome Keys(InputRequest request, int pid, string route, Effect allowed, Deadline deadline)
+    private Outcome Keys(InputRequest request, WindowId target, long container, string route, Effect allowed, Deadline deadline)
     {
         if (!SwayIpc.Available) return InputPlanner.Skip("keyboard focus cannot be proven without compositor IPC (sway)");
-        var w = SwayIpc.Window(pid);
+        var w = SwayIpc.Window(target, container);
         if (w is null) return Outcome.Refused(RefusalCode.StaleElement, route, "the compositor lists no window for the target's process");
         if (!w.Value.Focused)
         {
             if ((allowed & Effect.FocusSteal) == 0) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "the target window does not have keyboard focus; focus_steal is not allowed");
-            SwayIpc.Focus(pid);
+            SwayIpc.Focus(container);
             var until = DateTime.UtcNow + TimeSpan.FromMilliseconds(750);
-            while (SwayIpc.Window(pid) is not { Focused: true } && DateTime.UtcNow < until) System.Threading.Thread.Sleep(25);
-            if (SwayIpc.Window(pid) is not { Focused: true }) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "the window did not take keyboard focus");
+            while (SwayIpc.Window(target, container) is not { Focused: true } && DateTime.UtcNow < until) System.Threading.Thread.Sleep(25);
+            if (SwayIpc.Window(target, container) is not { Focused: true }) return Outcome.Refused(RefusalCode.ForegroundUnavailable, route, "the window did not take keyboard focus");
         }
         switch (request)
         {
@@ -192,12 +204,12 @@ public sealed class WaylandInputBackend : IInputBackend
         PointerButton.Left => 0x110, PointerButton.Right => 0x111, PointerButton.Middle => 0x112, PointerButton.Back => 0x113, _ => 0x114, // BTN_*
     };
 
-    private Outcome Pointer(InputRequest request, int pid, string route)
+    private Outcome Pointer(InputRequest request, WindowId target, long container, string route)
     {
         if (_ledger is null) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "no capture ledger: pointer input needs the capture it was planned on");
         if (SwayIpc.Layout() is not { } layout) return InputPlanner.Skip("the output layout cannot be read without compositor IPC (sway)");
         var points = request switch { ClickInput c => [c.Point], ScrollInput s => [s.Point], DragInput d => d.Path, HoverInput h => [h.Point], _ => (IReadOnlyList<ScreenPoint>)[] };
-        var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, _ => SwayIpc.Window(pid)?.Content);
+        var (mapped, refusal) = PointerPlan.Map(_ledger, points, route, w => w == target ? SwayIpc.Window(target, container)?.Content : null);
         if (refusal is not null) return refusal;
         void Move((double X, double Y) p) =>
             _c.Send(_pointer, W.ZwlrVirtualPointerV1.Request.MotionAbsolute, new WireWriter().Uint(Now()).Uint((uint)Math.Round(p.X - layout.X)).Uint((uint)Math.Round(p.Y - layout.Y)).Uint((uint)layout.Width).Uint((uint)layout.Height)); // motion_absolute
