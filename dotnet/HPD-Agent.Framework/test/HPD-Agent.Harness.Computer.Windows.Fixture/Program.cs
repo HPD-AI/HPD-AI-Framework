@@ -20,9 +20,15 @@ internal static class Program
     {
         var form = new Form { Text = "HPD A11y Fixture", Width = 900, Height = 720, StartPosition = FormStartPosition.Manual, Location = new Point(40, 40) };
 
+        // The menu the Act menu walk drives: Open and File > Recent > Report.txt say they ran in the status line.
+        var status = new Label { Text = "Fixture status: ready", AutoSize = true };
         var menu = new MenuStrip();
         var file = new ToolStripMenuItem("File");
-        file.DropDownItems.Add(new ToolStripMenuItem("Open"));
+        file.DropDownItems.Add(new ToolStripMenuItem("Open", null, (_, _) => status.Text = "Fixture status: opened"));
+        var recent = new ToolStripMenuItem("Recent");
+        recent.DropDownItems.Add(new ToolStripMenuItem("Report.txt", null, (_, _) => status.Text = "Fixture status: opened Report.txt"));
+        file.DropDownItems.Add(recent);
+        file.DropDownItems.Add(new ToolStripMenuItem("Disabled item") { Enabled = false });
         file.DropDownItems.Add(new ToolStripMenuItem("Autosave") { CheckOnClick = true, Checked = true });
         menu.Items.Add(file);
         form.MainMenuStrip = menu;
@@ -78,6 +84,7 @@ internal static class Program
         flow.SetFlowBreak(tabs, true);
 
         flow.Controls.Add(Named(new Label { Text = "Fixture static text", AutoSize = true }, "Fixture static text"));
+        flow.Controls.Add(status);
 
         form.Controls.Add(flow);
         form.Controls.Add(menu);

@@ -1177,8 +1177,16 @@ search:
 menus:
   rules:
     - "A menu path names labels from the menu bar down, 1 to 8 levels. Each level is opened through accessibility and waited for; a missing label closes what was opened and refuses with the labels present (menu_item_not_found). Never pixels (CUA invoke_menu)."
-    - "A label matches exactly, then ignoring a trailing ellipsis (… or ...) and mnemonic markers (_ and &)."
+    - "A label matches exactly, then ignoring a trailing ellipsis (… or ...), mnemonic markers (_ and &) and a shortcut after a tab (Save\tCtrl+S). Matching is case-insensitive."
+    - "Each level is found again in the live tree after the level above opened, never from an earlier read: opening a menu changes the tree, and closed submenus can stay listed (CUA invoke_menu MACOS.md)."
+    - "A level is searched only among the opened item's own items: the item's subtree to level_depth, then menus that opened as windows of the same app (a classic Win32 menu is a top-level #32768 window). A closed menu is never walked: on macOS reading a closed menu's items runs the app's menu code and can hang it (Chrome's Share submenu, CUA)."
+    - "Two items matching one label refuse as menu_item_ambiguous and a disabled one as menu_item_disabled, with nothing activated; both close what was opened."
+    - "A failed walk closes what it opened, innermost first, and says whether a menu may still be open."
+    - "With a target, the walk starts in the menu the element's show_menu opens (a context menu), not the menu bar."
   item_roles: [menuitem, menu]
+  level_depth: 2   # an opened item's items sit at most two levels below it (item -> menu -> items on AT-SPI and AX; item -> items on UIA)
+  activate_window:
+    ax: { reason: "The on-screen menu bar belongs to the frontmost application: the window is activated first, or its items may be disabled or the bar another app's (CUA invoke_menu)." }
   bar:
     uia:   { from: window, child_control_type: MenuBar }
     atspi: { from: window, child_role: MENU_BAR }

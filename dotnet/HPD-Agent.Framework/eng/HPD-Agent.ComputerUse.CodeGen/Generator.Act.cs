@@ -153,7 +153,29 @@ internal sealed partial class Generator
             b.Append("        new(AccessibilityPlatform.").Append(PlatformName[i]).Append(", ").Append(OptStep(open)).Append(", ")
              .Append(OptStep(open?.Get("leaf") ?? open)).Append(", ").Append(OptStep(close)).AppendLine("),");
         }
-        b.AppendLine("    ];\n}\n");
+        b.AppendLine("    ];\n");
+        // The canonical action each menu step is: the action whose first route step it is. The walk runs through the
+        // backends' verified actions; a step that is no action's first step is a spec error.
+        b.Append("    public const int LevelDepth = ").Append(menus.Str("level_depth") ?? throw new InvalidOperationException("menus.level_depth is required")).AppendLine(";\n");
+        foreach (var (part, pick) in new (string, Func<int, YamlNode?>)[]
+                 {
+                     ("Open", i => menus.Map("open")!.Get(AxOs[i])),
+                     ("Leaf", i => menus.Map("open")!.Get(AxOs[i]) is { } o ? o.Get("leaf") ?? o : null),
+                     ("Close", i => menus.Map("close")!.Get(AxOs[i])),
+                 })
+        {
+            b.Append("    /// <summary>The action that ").Append(part switch { "Open" => "opens a menu item's menu", "Leaf" => "activates the last item of a path", _ => "closes an opened menu (null: the Escape key)" }).AppendLine(".</summary>");
+            b.Append("    public static AccessibleAction? ").Append(part).AppendLine("(AccessibilityPlatform platform) => platform switch\n    {");
+            for (var i = 0; i < AxOs.Length; i++)
+                if (MenuAction(i, pick(i)) is { } action)
+                    b.Append("        AccessibilityPlatform.").Append(PlatformName[i]).Append(" => AccessibleAction.").Append(Pascal(action)).AppendLine(",");
+            b.AppendLine("        _ => null,\n    };\n");
+        }
+        var activate = menus.Map("activate_window");
+        b.AppendLine("    /// <summary>Whether the window is activated before a walk (the menu bar is the frontmost app's).</summary>");
+        var activating = Enumerable.Range(0, AxOs.Length).Where(i => activate?.Get(AxOs[i]) is not null).Select(i => "platform == AccessibilityPlatform." + PlatformName[i]).ToList();
+        b.Append("    public static bool ActivateWindow(AccessibilityPlatform platform) => ")
+         .Append(activating.Count == 0 ? "false" : string.Join(" || ", activating)).AppendLine(";\n}\n");
         b.AppendLine("internal static class NativeSearches\n{");
         b.AppendLine("    public static readonly NativeSearch[] All =\n    [");
         for (var i = 0; i < AxOs.Length; i++)
@@ -165,6 +187,25 @@ internal sealed partial class Generator
             }
         b.AppendLine("    ];\n}");
         return b.ToString();
+    }
+
+    /// <summary>The action whose first route step on this OS is the menu step, or null when the step has no mechanism.</summary>
+    private string? MenuAction(int os, YamlNode? step)
+    {
+        if (step is null || !HasMechanism(step)) return null;
+        var key = StepKey(step);
+        foreach (var (name, action) in _a11y.Map("actions")!.Entries())
+            if (action.Get(AxOs[os])?.Get("route") is { } route && route.Items().FirstOrDefault() is { } first && StepKey(first) == key)
+                return name;
+        throw new InvalidOperationException($"menus: the {AxOs[os]} step {key} is no action's first route step; name an action's route, or add one.");
+    }
+
+    private static string StepKey(YamlNode s)
+    {
+        var mech = Mechanisms.First(m => s.Get(m) is not null);
+        var node = s.Get(mech);
+        var target = node is YamlMappingNode m ? m.Entries().First().Key : Scalar(node);
+        return $"{mech}:{target}.{s.Str("call")}";
     }
 
     private static string OptStep(YamlNode? n) => n is YamlMappingNode m && HasMechanism(m) ? Step(m) : "null";

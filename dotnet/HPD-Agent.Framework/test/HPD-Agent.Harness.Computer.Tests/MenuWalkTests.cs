@@ -1,0 +1,193 @@
+using FluentAssertions;
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Computer.Tests;
+
+/// <summary>The menu walk through Act's menu step, over a fake menu bar whose submenus fill in only once opened.</summary>
+public sealed class MenuWalkTests
+{
+    private static readonly ObserveOptions Options = new(TimeSpan.FromSeconds(5), 400);
+
+    private static async Task<(Menus Desk, ActHost Host)> StartAsync(AccessibilityPlatform platform = AccessibilityPlatform.Atspi)
+    {
+        var desk = new Menus(platform);
+        var observed = new ObserveState();
+        var host = new ActHost(desk, desk, null, observed, new ActState(),
+            new ActSettings(ActSettings.DefaultAllowed, [], null, Options) { AppearWait = TimeSpan.FromMilliseconds(300) });
+        await ComputerObserver.RunAsync(desk, observed, new ObserveWindows(), Options, default);
+        return (desk, host);
+    }
+
+    private static Task<ActResult> Menu(ActHost host, params string[] path) =>
+        ActRunner.RunAsync(host, new ActRequest { Window = "w1", Steps = [new ActMenu { Path = path }], Changes = false }, null, default);
+
+    [Fact]
+    public async Task A_path_opens_each_level_and_activates_the_last_item()
+    {
+        var (desk, host) = await StartAsync();
+        var result = await Menu(host, "File", "Recent", "Report.txt");
+
+        result.Ok.Should().BeTrue(result.Steps[0].Error?.Message);
+        desk.Performed.Should().Equal("File:press", "Recent:press", "Report.txt:press");
+        result.Steps[0].Target.Should().NotBeNull("the activated item gets a ref");
+        result.Steps[0].Route.Should().Contain("File>Recent>Report.txt");
+    }
+
+    [Fact]
+    public async Task Labels_match_exactly_first_then_without_ellipsis_mnemonics_and_shortcuts()
+    {
+        var (desk, host) = await StartAsync();
+        (await Menu(host, "file", "save as")).Ok.Should().BeTrue("\"Save as…\" matches without its ellipsis");
+        (await Menu(host, "File", "Print")).Ok.Should().BeTrue("\"&Print\\tCtrl+P\" matches without its mnemonic and shortcut");
+        desk.Performed.Should().Contain(["Save as…:press", "&Print\tCtrl+P:press"]);
+
+        MenuWalk.Normalize("_Open...").Should().Be("open");
+        MenuWalk.Normalize("Fish && Chips").Should().Be("fish & chips");
+    }
+
+    [Fact]
+    public async Task A_missing_label_lists_the_level_and_closes_what_was_opened()
+    {
+        var (desk, host) = await StartAsync();
+        var result = await Menu(host, "File", "Nope");
+
+        result.Ok.Should().BeFalse();
+        var error = result.Steps[0].Error!;
+        error.Code.Should().Be("menu_item_not_found");
+        error.Message.Should().Contain("\"Open\"").And.Contain("\"Recent\"").And.Contain("were closed");
+        desk.Sent.Should().Equal(["escape"], "AT-SPI has no close action: Escape closes the opened menu");
+        result.InputEmitted.Should().BeTrue("File was opened");
+        result.Steps[0].Retry.Should().Be("unsafe", "menus were opened and closed: repeating is not safe");
+    }
+
+    [Fact]
+    public async Task A_closed_submenu_is_never_searched()
+    {
+        var (desk, host) = await StartAsync();
+        var result = await Menu(host, "File", "Report.txt");
+        result.Steps[0].Error!.Code.Should().Be("menu_item_not_found", "Report.txt is in Recent, which was not opened");
+        desk.ReadUnder.Should().NotContain("Recent");
+    }
+
+    [Fact]
+    public async Task Disabled_and_ambiguous_items_activate_nothing()
+    {
+        var (desk, host) = await StartAsync();
+        (await Menu(host, "File", "Disabled item")).Steps[0].Error!.Code.Should().Be("menu_item_disabled");
+        (await Menu(host, "File", "Copy")).Steps[0].Error!.Code.Should().Be("menu_item_ambiguous");
+        desk.Performed.Should().Equal("File:press", "File:press");
+    }
+
+    [Fact]
+    public async Task On_UIA_a_level_opens_by_expand_and_closes_by_collapse()
+    {
+        var (desk, host) = await StartAsync(AccessibilityPlatform.Uia);
+        (await Menu(host, "File", "Nope")).Steps[0].Error!.Code.Should().Be("menu_item_not_found");
+        desk.Performed.Should().Equal("File:expand", "File:collapse");
+        desk.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_window_without_a_menu_bar_is_refused_before_anything_is_sent()
+    {
+        var (desk, host) = await StartAsync();
+        desk.HasBar = false;
+        var result = await Menu(host, "File");
+        result.Steps[0].Error!.Code.Should().Be("menu_item_not_found");
+        result.InputEmitted.Should().BeFalse();
+    }
+
+    /// <summary>A window with a menu bar: File (Open, Recent > Report.txt, Disabled item, Save as…, &amp;Print, Copy, Copy).</summary>
+    private sealed class Menus(AccessibilityPlatform platform) : IAccessibilityBackend, IInputBackend
+    {
+        private static readonly WindowId Window = new("win-1");
+        public readonly List<string> Performed = [], Sent = [], ReadUnder = [];
+        public bool HasBar = true;
+        private readonly HashSet<string> _open = [];
+
+        // (id, parent id, role, name, disabled)
+        private static readonly (string Id, string? Parent, Role Role, string? Name, bool Disabled)[] All =
+        [
+            ("win", null, Role.Window, "Editor", false),
+            ("bar", "win", Role.MenuBar, null, false),
+            ("File", "bar", Role.Menu, "File", false),
+            ("file-popup", "File", Role.Menu, null, false),
+            ("Open", "file-popup", Role.MenuItem, "Open", false),
+            ("Recent", "file-popup", Role.Menu, "Recent", false),
+            ("recent-popup", "Recent", Role.Menu, null, false),
+            ("Report.txt", "recent-popup", Role.MenuItem, "Report.txt", false),
+            ("Disabled item", "file-popup", Role.MenuItem, "Disabled item", true),
+            ("Save as…", "file-popup", Role.MenuItem, "Save as…", false),
+            ("&Print\tCtrl+P", "file-popup", Role.MenuItem, "&Print\tCtrl+P", false),
+            ("Copy1", "file-popup", Role.MenuItem, "Copy", false),
+            ("Copy2", "file-popup", Role.MenuItem, "Copy", false),
+        ];
+
+        public AccessibilityPlatform Platform => platform;
+        public BackendCapabilities Capabilities { get; } = new(new HashSet<AccessibleAction>(), new HashSet<string>());
+        public IReadOnlyList<InputRoute> AvailableRoutes => [];
+
+        public ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default) =>
+            new(new WindowInventory([new WindowInfo(Window, 7, Evidence<string>.Known("Editor"), Evidence<Rect>.Unknown(), Evidence.True, Evidence<string>.Known("Editor"))], true, []));
+
+        /// <summary>A submenu's items exist only while it is open (GTK builds them lazily).</summary>
+        private bool Shown((string Id, string? Parent, Role Role, string? Name, bool Disabled) n)
+        {
+            for (var p = n.Parent; p is not null; p = All.First(a => a.Id == p).Parent)
+                if (All.First(a => a.Id == p) is { Role: Role.Menu, Name: not null } item && !_open.Contains(item.Id)) return false;
+            return true;
+        }
+
+        public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default)
+        {
+            var root = query.Root?.NativeId ?? "win";
+            ReadUnder.Add(root);
+            var nodes = new List<ObservedNode>();
+            void Add(string id, int? parent, int depth)
+            {
+                var n = All.First(a => a.Id == id);
+                var index = nodes.Count;
+                nodes.Add(Node(index, parent, depth, n.Role, n.Name, n.Id, n.Disabled));
+                if (depth >= query.MaxDepth) return;
+                foreach (var child in All.Where(a => a.Parent == id && Shown(a))) Add(child.Id, index, depth + 1);
+            }
+            Add(root, null, 0);
+            return new(new ObservedTree(window, nodes, true, null));
+        }
+
+        public ValueTask<Evidence<ObservedNode>> MenuBarAsync(WindowId window, Deadline deadline, CancellationToken ct = default) =>
+            new(HasBar ? Evidence<ObservedNode>.Known(Node(0, null, 0, Role.MenuBar, null, "bar", false)) : Evidence<ObservedNode>.Absent("no menu bar"));
+
+        public ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken ct = default) =>
+            new(Evidence<LiveElement>.Known(new RemoteTests.FakeElement(identity)));
+
+        public ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken ct = default)
+        {
+            var id = element.Identity.NativeId;
+            Performed.Add($"{id}:{AccessibleActionInfo.Token(request.Action)}");
+            if (request.Action is AccessibleAction.Expand || (request.Action == AccessibleAction.Press && All.First(a => a.Id == id).Role == Role.Menu)) _open.Add(id);
+            if (request.Action is AccessibleAction.Collapse or AccessibleAction.Cancel) _open.Remove(id);
+            return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake." + AccessibleActionInfo.Token(request.Action), []));
+        }
+
+        public ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken ct = default)
+        {
+            if (request is KeyChordInput k) { Sent.Add(KeyInfo.Token(k.Key)); _open.Clear(); }
+            return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.key", []));
+        }
+
+        public ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken ct = default) => ElementSearchRunner.WalkAsync(this, window, search, deadline, ct);
+        public ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Unknown());
+        public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) =>
+            new(properties.ToDictionary(p => p, _ => Evidence<string>.Absent()));
+        public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) => new(Evidence<IReadOnlyList<string>>.Absent());
+        public ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default) => new(Evidence<TextAnswer>.Absent());
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        private static ObservedNode Node(int index, int? parent, int depth, Role role, string? name, string id, bool disabled) =>
+            new(index, parent, depth, new RoleResolution(role, null, true, false, false),
+                new StateResolution(new HashSet<State>(disabled ? [State.Disabled] : []), new HashSet<State>(), new HashSet<State>()),
+                name is null ? Evidence<string>.Absent() : Evidence<string>.Known(name), Evidence<string>.Absent(), Evidence<Rect>.Unknown(),
+                new ElementIdentity(Window, id, new Dictionary<string, string>()), null, null, new Dictionary<string, IReadOnlyList<string>>(), new Dictionary<Property, Evidence<string>>());
+    }
+}

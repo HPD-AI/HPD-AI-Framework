@@ -1,0 +1,230 @@
+using HPD.Agent.ToolHarness.Computer.Vocabulary;
+using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
+
+namespace HPD.Agent.ToolHarness.Computer;
+
+/// <summary>How a menu walk ended: the outcome, the item activated (or that refused), and whether a menu may be left open.</summary>
+internal sealed record MenuWalkResult(Outcome Outcome, ElementIdentity? Item, bool MayBeOpen);
+
+/// <summary>
+/// The menu walk (accessibility-vocabulary.yaml <c>menus</c>; Act.Proposal.md section 5.4): a path of labels from the menu
+/// bar, or from the context menu a target's show_menu opens, each level opened through the generated menu actions and found
+/// again in the live tree after the level above opened. Accessibility only, never pixels. A level is searched only among the
+/// opened item's own items (and menus that opened as windows of the app), so a closed menu is never walked. A missing,
+/// ambiguous or disabled label activates nothing and closes what was opened.
+/// </summary>
+internal static class MenuWalk
+{
+    public static async Task<MenuWalkResult> RunAsync(
+        IAccessibilityBackend a11y, IInputBackend? input, IWindowSystem? windows, WindowSystem system,
+        WindowId window, IReadOnlyList<string> path, LiveElement? target, Effect allowed, TimeSpan appear, ChangeFeed? feed,
+        Deadline deadline, CancellationToken ct)
+    {
+        var platform = a11y.Platform;
+        var route = $"menu:{AccessibilityPlatformToken(platform)}";
+        if (MenuActions(platform) is not var (open, leaf, close))
+            return new(Outcome.Refused(RefusalCode.ActionUnsupported, route, "This platform has no menu actions in the vocabulary."), null, false);
+
+        // The on-screen menu bar is the frontmost app's (macOS): the window comes to the front first.
+        if (target is null && NativeMenus.ActivateWindow(platform))
+        {
+            var front = await WindowOperations.RunAsync(system, windows, a11y, window, new WindowRequest(WindowSubject.Activate), allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (front.Effect is not (ActionEffect.Confirmed or ActionEffect.Unverifiable))
+                return new(front with { Route = $"{route}/{front.Route}", Hint = "The window could not be brought to the front, so its menu bar is not the one on screen. " + front.Hint }, null, false);
+        }
+
+        var before = (await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows;
+        var pid = before.FirstOrDefault(w => w.Id == window)?.ProcessId;
+        var known = before.Select(w => w.Id).ToHashSet();
+        var opened = new List<ElementIdentity>();
+
+        // The first level: the menu bar's items, or the context menu the target opens.
+        Level level;
+        if (target is null)
+        {
+            var bar = await a11y.MenuBarAsync(window, deadline, ct).ConfigureAwait(false);
+            if (!bar.IsKnown)
+                return new(Outcome.Refused(RefusalCode.MenuItemNotFound, route, bar.IsAbsent
+                    ? "The window has no menu bar; nothing sent. Its commands may be on buttons or a context menu (menu with a target)."
+                    : $"The menu bar could not be read ({bar.Reason}); nothing sent."), null, false);
+            level = new Level(bar.Value!.Identity, 1, Popups: false);
+        }
+        else
+        {
+            var shown = await a11y.PerformAsync(target, new AccessibleActionRequest(AccessibleAction.ShowMenu), deadline, CancellationToken.None).ConfigureAwait(false);
+            if (shown.Delivery == Delivery.NotDelivered || shown.Delivery == Delivery.DeliveryUncertain)
+                return new(shown with { Route = $"{route}/{shown.Route}" }, target.Identity, shown.Delivery == Delivery.DeliveryUncertain);
+            opened.Add(target.Identity);
+            level = new Level(target.Identity, NativeMenus.LevelDepth, Popups: true);
+        }
+
+        for (var i = 0; i < path.Count; i++)
+        {
+            var label = path[i];
+            var last = i == path.Count - 1;
+            var (match, items, failure) = await FindAsync(a11y, level, label, pid, known, appear, feed, deadline, ct).ConfigureAwait(false);
+            if (failure is { } code)
+            {
+                var present = items.Select(n => n.Name.ValueOr("") ?? "").Where(n => n.Length > 0).Distinct().ToList();
+                var why = code switch
+                {
+                    RefusalCode.MenuItemAmbiguous => $"Several items at level {i + 1} match \"{label}\".",
+                    RefusalCode.MenuItemDisabled => $"\"{label}\" at level {i + 1} is disabled.",
+                    _ => $"No item \"{label}\" at level {i + 1}.",
+                };
+                return await FailAsync(a11y, input, close, opened, target, window, allowed, deadline, route, code,
+                    $"{why} Items there: {(present.Count == 0 ? "none found" : string.Join(", ", present.Select(p => $"\"{p}\"")))}.").ConfigureAwait(false);
+            }
+
+            var live = await a11y.ResolveAsync(match!.Identity, deadline, ct).ConfigureAwait(false);
+            if (!live.IsKnown)
+                return await FailAsync(a11y, input, close, opened, target, window, allowed, deadline, route, RefusalCode.StaleElement,
+                    $"\"{label}\" could not be found again ({live.Reason}).").ConfigureAwait(false);
+
+            var action = last ? leaf : open;
+            var done = await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(action), deadline, CancellationToken.None).ConfigureAwait(false);
+            var stepRoute = $"{route}/{string.Join(">", path.Take(i + 1))}:{done.Route}";
+            if (last)
+            {
+                var evidence = done.Evidence.Count > 0 ? done.Evidence : [new EvidenceItem("menu", $"{string.Join(" > ", path)} activated")];
+                return new(done with { Route = stepRoute, Evidence = evidence }, match.Identity, done.Delivery == Delivery.DeliveryUncertain);
+            }
+            if (done.Delivery is Delivery.NotDelivered or Delivery.DeliveryUncertain)
+            {
+                var failed = await FailAsync(a11y, input, close, opened, target, window, allowed, deadline, route, done.Refusal ?? RefusalCode.DeliveryUncertain,
+                    $"\"{label}\" did not open ({done.Hint ?? ResultInfo.Token(done.Delivery)}).").ConfigureAwait(false);
+                return failed with { Outcome = done with { Route = stepRoute, Hint = failed.Outcome.Hint }, MayBeOpen = failed.MayBeOpen || done.Delivery == Delivery.DeliveryUncertain };
+            }
+            opened.Add(match.Identity);
+            level = new Level(match.Identity, NativeMenus.LevelDepth, Popups: true);
+        }
+        return new(Outcome.Refused(RefusalCode.MenuItemNotFound, route, "The menu path is empty."), null, false);
+    }
+
+    /// <summary>A level to search: under this element, to this depth; and, for an opened item, in menus that opened as windows.</summary>
+    private sealed record Level(ElementIdentity Root, int Depth, bool Popups);
+
+    /// <summary>
+    /// The level's items, waiting for the label to appear (an opened menu fills in after the open returns): exact names
+    /// first, then names normalized (ellipsis, mnemonics, a tab and its shortcut). Several matches are ambiguous, a disabled
+    /// match is refused; both say so without acting.
+    /// </summary>
+    private static async Task<(ObservedNode? Match, IReadOnlyList<ObservedNode> Items, RefusalCode? Failure)> FindAsync(
+        IAccessibilityBackend a11y, Level level, string label, int? pid, HashSet<WindowId> known, TimeSpan appear, ChangeFeed? feed, Deadline deadline, CancellationToken ct)
+    {
+        var until = DateTimeOffset.UtcNow + (appear < deadline.Remaining ? appear : deadline.Remaining);
+        while (true)
+        {
+            var items = await ItemsAsync(a11y, level, pid, known, deadline, ct).ConfigureAwait(false);
+            var matches = Match(items, label);
+            if (matches.Count > 0 || DateTimeOffset.UtcNow >= until)
+            {
+                if (matches.Count == 0) return (null, items, RefusalCode.MenuItemNotFound);
+                if (matches.Count > 1) return (null, items, RefusalCode.MenuItemAmbiguous);
+                if (matches[0].States.Present.Contains(State.Disabled)) return (null, items, RefusalCode.MenuItemDisabled);
+                return (matches[0], items, null);
+            }
+            await ActTargets.Pause(feed, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The items directly in a level: named menu nodes whose nearest named menu ancestor is the level's root.</summary>
+    private static async Task<IReadOnlyList<ObservedNode>> ItemsAsync(IAccessibilityBackend a11y, Level level, int? pid, HashSet<WindowId> known, Deadline deadline, CancellationToken ct)
+    {
+        var tree = await a11y.ReadTreeAsync(level.Root.Window, new TreeQuery(MaxNodes: 400, MaxDepth: level.Depth, Root: level.Root), deadline, ct).ConfigureAwait(false);
+        var items = Direct(tree.Nodes, rootIsItem: true).ToList();
+        if (items.Count == 0 && level.Popups && pid is { } p)
+        {
+            // A menu that opened as a window of the app (a classic Win32 menu, a GTK or Qt context menu).
+            foreach (var w in (await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows.Where(w => w.ProcessId == p && !known.Contains(w.Id)))
+            {
+                var popup = await a11y.ReadTreeAsync(w.Id, new TreeQuery(MaxNodes: 400, MaxDepth: NativeMenus.LevelDepth + 1), deadline, ct).ConfigureAwait(false);
+                items.AddRange(Direct(popup.Nodes, rootIsItem: false));
+            }
+        }
+        return items;
+    }
+
+    private static bool IsItem(ObservedNode n) => NativeMenus.ItemRoles.Contains(n.Role.Role) && n.Name.IsKnown && !string.IsNullOrWhiteSpace(n.Name.Value);
+
+    private static IEnumerable<ObservedNode> Direct(IReadOnlyList<ObservedNode> nodes, bool rootIsItem)
+    {
+        for (var j = rootIsItem ? 1 : 0; j < nodes.Count; j++)
+        {
+            if (!IsItem(nodes[j])) continue;
+            var p = nodes[j].Parent;
+            while (p is { } k && k > 0 && k < nodes.Count && !IsItem(nodes[k])) p = nodes[k].Parent;
+            // Under the root with no named item between (or, in a popup window, no named item above at all).
+            if (rootIsItem ? p is 0 : p is null || (p is { } q && q < nodes.Count && !IsItem(nodes[q]))) yield return nodes[j];
+        }
+    }
+
+    /// <summary>Exact (trimmed, case-insensitive) matches; when there are none, matches after normalizing both sides.</summary>
+    internal static List<ObservedNode> Match(IReadOnlyList<ObservedNode> items, string label)
+    {
+        var exact = items.Where(n => string.Equals(n.Name.Value!.Trim(), label.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        if (exact.Count > 0) return exact;
+        var want = Normalize(label);
+        return items.Where(n => Normalize(n.Name.Value!) == want).ToList();
+    }
+
+    /// <summary>A label without its shortcut (after a tab), mnemonic markers and a trailing ellipsis, lower-cased.</summary>
+    internal static string Normalize(string label)
+    {
+        var s = label;
+        if (s.IndexOf('\t', StringComparison.Ordinal) is var tab and >= 0) s = s[..tab];
+        s = s.Replace("&&", "\u0001", StringComparison.Ordinal).Replace("&", "", StringComparison.Ordinal).Replace("\u0001", "&", StringComparison.Ordinal)
+             .Replace("__", "\u0001", StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal).Replace("\u0001", "_", StringComparison.Ordinal).Trim();
+        if (s.EndsWith('…')) s = s[..^1];
+        else if (s.EndsWith("...", StringComparison.Ordinal)) s = s[..^3];
+        return s.Trim().ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Closes what the walk opened, innermost first, through the generated close action or Escape where there is none, and
+    /// refuses with <paramref name="code"/>. A close that was not delivered leaves a menu that may still be open: the hint says so.
+    /// </summary>
+    private static async Task<MenuWalkResult> FailAsync(IAccessibilityBackend a11y, IInputBackend? input, AccessibleAction? close, List<ElementIdentity> opened, LiveElement? target,
+        WindowId window, Effect allowed, Deadline deadline, string route, RefusalCode code, string why)
+    {
+        var mayBeOpen = false;
+        for (var i = opened.Count - 1; i >= 0; i--)
+        {
+            Outcome closed;
+            // A context menu is not closed by its element's collapse: Escape closes it.
+            var context = i == 0 && target is not null;
+            if (close is { } action && !context)
+            {
+                var live = await a11y.ResolveAsync(opened[i], deadline, CancellationToken.None).ConfigureAwait(false);
+                closed = live.IsKnown
+                    ? await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(action), deadline, CancellationToken.None).ConfigureAwait(false)
+                    : Outcome.Refused(RefusalCode.StaleElement, "menu.close");
+                // Collapsing a level can be refused when closing its parent already closed it.
+                if (closed.Refusal == RefusalCode.StaleElement && i < opened.Count - 1) continue;
+            }
+            else if (input is not null)
+            {
+                KeyInfo.Parse("escape", out var escape, out _, out _);
+                closed = await input.SendAsync(new KeyChordInput([], escape) { Field = opened[i] }, window, allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            }
+            else closed = Outcome.Refused(RefusalCode.ActionUnsupported, "menu.close");
+            if (closed.Delivery is Delivery.NotDelivered or Delivery.DeliveryUncertain && closed.Effect != ActionEffect.Confirmed) mayBeOpen = true;
+        }
+        var hint = why + (opened.Count == 0 ? " Nothing was opened."
+            : mayBeOpen ? " A menu it opened may still be open: observe, and send escape before other input."
+            : " The menus it opened were closed.");
+        // A walk that opened anything sent input: the refusal is not "nothing happened", and it is not safe to retry.
+        var refused = Outcome.Refused(code, route, hint);
+        return new(opened.Count == 0 ? refused : refused with { Delivery = Delivery.DeliveredUnverified }, null, mayBeOpen);
+    }
+
+    private static (AccessibleAction Open, AccessibleAction Leaf, AccessibleAction? Close)? MenuActions(AccessibilityPlatform platform) =>
+        NativeMenus.Open(platform) is { } open && NativeMenus.Leaf(platform) is { } leaf ? (open, leaf, NativeMenus.Close(platform)) : null;
+
+    private static string AccessibilityPlatformToken(AccessibilityPlatform p) => p switch
+    {
+        AccessibilityPlatform.Uia => "uia",
+        AccessibilityPlatform.Ax => "ax",
+        _ => "atspi",
+    };
+}

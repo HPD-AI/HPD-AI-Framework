@@ -3,8 +3,13 @@
 // against the same table. Build: swiftc ax_fixture.swift -o hpd-ax-fixture
 import AppKit
 
+// The menu the Act menu walk drives: Open and File > Recent > Report.txt say they ran in the status line.
+let status = NSTextField(labelWithString: "Fixture status: ready")
+
 final class Handler: NSObject {
     @objc func radio(_ sender: NSButton) {}
+    @objc func open(_ sender: NSMenuItem) { status.stringValue = "Fixture status: opened" }
+    @objc func report(_ sender: NSMenuItem) { status.stringValue = "Fixture status: opened Report.txt" }
 }
 
 final class Rows: NSObject, NSTableViewDataSource, NSTableViewDelegate {
@@ -43,14 +48,25 @@ appItem.submenu = NSMenu(title: "hpd-ax-fixture")
 mainMenu.addItem(appItem)
 let fileItem = NSMenuItem()
 let fileMenu = NSMenu(title: "File")
-fileMenu.addItem(NSMenuItem(title: "Open", action: nil, keyEquivalent: ""))
+let handler = Handler()
+let openItem = NSMenuItem(title: "Open", action: #selector(Handler.open(_:)), keyEquivalent: "")
+openItem.target = handler
+fileMenu.addItem(openItem)
+let recentItem = NSMenuItem(title: "Recent", action: nil, keyEquivalent: "")
+let recentMenu = NSMenu(title: "Recent")
+let reportItem = NSMenuItem(title: "Report.txt", action: #selector(Handler.report(_:)), keyEquivalent: "")
+reportItem.target = handler
+recentMenu.addItem(reportItem)
+recentItem.submenu = recentMenu
+fileMenu.addItem(recentItem)
+// No action: AppKit's menu validation shows it disabled.
+fileMenu.addItem(NSMenuItem(title: "Disabled item", action: nil, keyEquivalent: ""))
 let autosave = NSMenuItem(title: "Autosave", action: nil, keyEquivalent: "")
 autosave.state = .on
 fileMenu.addItem(autosave)
 fileItem.submenu = fileMenu
 mainMenu.addItem(fileItem)
 app.mainMenu = mainMenu
-let handler = Handler()
 let rows = Rows()
 
 let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 780, height: 720),
@@ -130,6 +146,7 @@ stack.addArrangedSubview(tabs)
 
 // No accessibility label: a label's text is its own name (AXValue), as in real apps.
 stack.addArrangedSubview(NSTextField(labelWithString: "Fixture static text"))
+stack.addArrangedSubview(status)
 
 window.contentView = stack
 window.makeKeyAndOrderFront(nil)

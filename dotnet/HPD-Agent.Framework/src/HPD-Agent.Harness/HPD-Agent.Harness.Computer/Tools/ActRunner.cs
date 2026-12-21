@@ -102,7 +102,7 @@ internal static class ActRunner
         ParsedQuery? query = null;
         if (step is ActElementStep element)
         {
-            var optional = step is ActType or ActKeys;
+            var optional = step is ActType or ActKeys or ActMenu;
             if (element.Target is not null && element.Find is not null) return new("invalid_argument", "Give target or find, not both.");
             if (element.Target is null && element.Find is null && !optional) return new("invalid_argument", "This step needs a target (an element ref) or find (a query).");
             if (element.Target is { } r)
@@ -289,6 +289,7 @@ internal static class ActRunner
                     var o = await TextOperations.SetCaretAsync(host.A11y, live!, s.Offset, deadline, CancellationToken.None).ConfigureAwait(false);
                     return new(o, ReadbackProof.None, _refs.Element(id!), id!.Window);
                 }
+                case ActMenu menu: return await MenuAsync(menu, p, ct).ConfigureAwait(false);
                 case ActElementStep e: return await SemanticAsync(e, p, ct).ConfigureAwait(false);
                 case ActWindowStep w: return await WindowAsync(w, p).ConfigureAwait(false);
                 case ActOpen open: return await OpenAsync(open).ConfigureAwait(false);
@@ -297,9 +298,6 @@ internal static class ActRunner
                     var o = await ClipboardOperations.WriteAsync(System(), host.Windows, clip.Text, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
                     return new(o, ReadbackProof.ValueEquals);
                 }
-                case ActMenu:
-                    return new(Outcome.Refused(RefusalCode.ActionUnsupported, "menu",
-                        "The menu walk is not available yet; nothing sent. Open each level with an expand or press step on its menu item, waiting for the next level between them."));
                 case ActWait wait: return await WaitAsync(wait, ct).ConfigureAwait(false);
                 default:
                     return new(Outcome.Refused(RefusalCode.ActionUnsupported, p.Kind, $"{p.Kind} is not a step this harness runs."));
@@ -384,6 +382,25 @@ internal static class ActRunner
             }
             var o = await host.Input.SendAsync(chord, window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
             return new(o, ReadbackProof.None, target, window);
+        }
+
+        /// <summary>The menu walk: the current window's menu bar, or the context menu of the step's target.</summary>
+        private async Task<StepRun> MenuAsync(ActMenu step, Planned p, CancellationToken ct)
+        {
+            LiveElement? target = null;
+            WindowId window;
+            if (step.Target is not null || step.Find is not null)
+            {
+                var (live, id, fail) = await TargetAsync(step, p, "menu", ct).ConfigureAwait(false);
+                if (fail is not null) return fail;
+                (target, window) = (live, id!.Window);
+            }
+            else if (_current is { } c) window = c;
+            else return new(Outcome.Refused(RefusalCode.WindowChanged, "menu", "The batch has no current window; start it in one, or give the step a target."));
+            var r = await MenuWalk.RunAsync(host.A11y, host.Input, host.Windows, System(), window, step.Path, target, host.Settings.Allowed,
+                host.Settings.AppearWait, _feed, deadline, ct).ConfigureAwait(false);
+            return new(r.Outcome, ReadbackProof.None, r.Item is { } item ? _refs.Element(item) : null, window,
+                Note: r.MayBeOpen ? "A menu may still be open: observe, and send escape before other input." : null);
         }
 
         private async Task<StepRun> WindowAsync(ActWindowStep step, Planned p)

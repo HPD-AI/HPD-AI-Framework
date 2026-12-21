@@ -137,10 +137,10 @@ public sealed record ActKeys : ActElementStep
     [Description("The chord: modifiers and one key joined by +.")] public required string Keys { get; init; }
 }
 
-[Description("Walks the current window's menu bar by label, e.g. [\"File\", \"Export\", \"PDF…\"].")]
-public sealed record ActMenu : ActStep
+[Description("Runs a menu command by its labels, e.g. [\"File\", \"Export\", \"PDF…\"]: the current window's menu bar, or with a target the element's context menu. Labels match exactly, then ignoring a trailing ellipsis, mnemonics and shortcuts. A missing, ambiguous or disabled label activates nothing and closes the menus.")]
+public sealed record ActMenu : ActElementStep
 {
-    [Description("1 to 8 labels, from the menu bar down.")] public required IReadOnlyList<string> Path { get; init; }
+    [Description("1 to 8 labels, from the menu bar (or the context menu) down.")] public required IReadOnlyList<string> Path { get; init; }
 }
 
 /// <summary>A point planned on a capture.</summary>

@@ -23,10 +23,24 @@ def build():
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin=8)
     win.add(box)
 
+    # The menu the Act menu walk drives: Open and File > Recent > Report.txt say they ran in the status line.
+    status = Gtk.Label(label="Fixture status: ready")
     menubar = Gtk.MenuBar()
     file_item = Gtk.MenuItem(label="File")
     menu = Gtk.Menu()
-    menu.append(Gtk.MenuItem(label="Open"))
+    open_item = Gtk.MenuItem(label="Open")
+    open_item.connect("activate", lambda *_: status.set_text("Fixture status: opened"))
+    menu.append(open_item)
+    recent = Gtk.MenuItem(label="Recent")
+    recent_menu = Gtk.Menu()
+    report = Gtk.MenuItem(label="Report.txt")
+    report.connect("activate", lambda *_: status.set_text("Fixture status: opened Report.txt"))
+    recent_menu.append(report)
+    recent.set_submenu(recent_menu)
+    menu.append(recent)
+    disabled = Gtk.MenuItem(label="Disabled item")
+    disabled.set_sensitive(False)
+    menu.append(disabled)
     menu.append(Gtk.CheckMenuItem(label="Autosave", active=True))
     file_item.set_submenu(menu)
     menubar.append(file_item)
@@ -82,6 +96,7 @@ def build():
     box.pack_start(named(notebook, "Fixture tabs"), False, False, 0)
 
     box.pack_start(Gtk.Label(label="Fixture static text"), False, False, 0)
+    box.pack_start(status, False, False, 0)
     win.show_all()
     return win
 

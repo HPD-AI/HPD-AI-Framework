@@ -392,6 +392,26 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         Check(ambiguous.Steps.FirstOrDefault()?.Error is { Code: "ambiguous_target" } amb && amb.Message.Contains("Fixture radio", StringComparison.Ordinal),
             "act: several matches are refused with the candidates", ambiguous.Steps.FirstOrDefault()?.Error?.Message);
 
+        // The menu walk: two paths that run (proven by the status line they change), a disabled item, a missing label.
+        var menu = Show("menu", await desk.ActAsync(new ActRequest
+        {
+            Window = w,
+            Steps =
+            [
+                new ActMenu { Path = ["File", "Open"] },
+                new ActWait { Until = new WaitCondition { Text = new WaitText { Contains = "Fixture status: opened" } } },
+                new ActMenu { Path = ["File", "Recent", "Report.txt"] },
+                new ActWait { Until = new WaitCondition { Text = new WaitText { Contains = "opened Report.txt" } } },
+            ],
+        }));
+        Check(menu.Ok, "act: menu paths run, one level and two levels deep, proven by what they changed",
+            menu.Steps.FirstOrDefault(s => s.Error is not null)?.Error?.Message);
+        var disabled = Show("menu disabled", await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActMenu { Path = ["File", "Disabled item"] }] }));
+        Check(disabled.Steps.FirstOrDefault()?.Error?.Code == "menu_item_disabled", "act: a disabled menu item is refused", disabled.Steps.FirstOrDefault()?.Error?.Message);
+        var missing = Show("menu missing", await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActMenu { Path = ["File", "No such item"] }] }));
+        Check(missing.Steps.FirstOrDefault()?.Error is { Code: "menu_item_not_found" } nf && nf.Message.Contains("\"Open\"", StringComparison.Ordinal) && !nf.Message.Contains("may still be open", StringComparison.Ordinal),
+            "act: a missing label lists the items there and closes the menu", missing.Steps.FirstOrDefault()?.Error?.Message);
+
         var settle = Show("settle", await desk.ActAsync(new ActRequest
         {
             Window = w,

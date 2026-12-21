@@ -762,6 +762,8 @@ refusals:
   window_changed:         { meaning: "The window the batch was acting on changed (another took focus, or it closed); the rest of the batch was not sent.", from: { HCU: window_changed } }
   ambiguous_target:       { meaning: "A query matched more than one element; the candidates are listed. Nothing sent.", from: { AD: AMBIGUOUS_TARGET, CUA: run_steps } }
   menu_item_not_found:    { meaning: "A menu path label is not at that level; the labels present are listed. Menus left closed.", from: { CUA: invoke_menu } }
+  menu_item_ambiguous:    { meaning: "Two items at that level match the label; nothing activated, menus closed.", from: { CUA: invoke_menu } }
+  menu_item_disabled:     { meaning: "The item at that level is disabled; nothing activated, menus closed.", from: { CUA: invoke_menu } }
   capture_required:       { meaning: "A pointer step needs a capture id from Capture; none was given or Capture is not available. Nothing sent.", hpd: true }
   replay_unknown:         { meaning: "This call was seen before and its result is gone; its input may have run. Observe first.", from: { HCU: request_replay } }
   no_change:              { meaning: "A settle wait saw nothing change after the previous step.", from: { HCU: settle } }
