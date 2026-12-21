@@ -2,6 +2,7 @@
 
 using System.Diagnostics.Metrics;
 using System.Net;
+using HPD.Media.Congestion;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 using Microsoft.Extensions.Logging;
@@ -134,6 +135,10 @@ internal static partial class WebRtcPeerConnectionLog
     [LoggerMessage(EventId = 5754, EventName = "WebRtcDtlsDrainFaulted", Level = LogLevel.Debug,
         Message = "Peer connection: reading the DTLS association stopped on an error and the association is not watched further.")]
     public static partial void DtlsDrainFaulted(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 5761, EventName = "WebRtcCircuitBreakerStopped", Level = LogLevel.Warning,
+        Message = "Peer connection: the circuit breaker stopped the RTP transport ({Reason}, triggering interval {IntervalMilliseconds} ms); the connection carries no media any more.")]
+    public static partial void CircuitBreakerStopped(ILogger logger, CircuitBreakerReason reason, double intervalMilliseconds);
 
     [LoggerMessage(EventId = 5760, EventName = "WebRtcCongestionMechanismNegotiated", Level = LogLevel.Debug,
         Message = "WebRTC: congestion feedback negotiated for the bundle: {Mechanism}.")]

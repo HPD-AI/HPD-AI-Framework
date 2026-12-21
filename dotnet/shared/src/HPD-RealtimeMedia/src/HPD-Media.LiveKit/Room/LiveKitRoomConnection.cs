@@ -321,6 +321,9 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
     /// <summary>Test hook: drops the signal connection as a network failure would, so the session is resumed.</summary>
     internal void SimulateSignalLoss() => engine.SimulateSignalLoss();
 
+    /// <summary>Test hook: delivers a peer connection event as if the given peer connection had raised it.</summary>
+    internal void SimulatePeerEvent(WebRtcPeerConnection source, WebRtcPeerConnectionEvent peerEvent) => engine.SimulatePeerEvent(source, peerEvent);
+
     /// <summary>Test hook: processes a leave request as if the server had sent it (for example <c>RECONNECT</c> with <c>STATE_MISMATCH</c>).</summary>
     internal Task SimulateServerLeaveAsync(LiveKitLeaveAction action, LiveKitDisconnectReason reason) => engine.SimulateServerLeaveAsync(action, reason);
 }

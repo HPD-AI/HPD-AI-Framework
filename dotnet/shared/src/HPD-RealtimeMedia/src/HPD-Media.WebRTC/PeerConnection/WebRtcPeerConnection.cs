@@ -97,6 +97,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     private CancellationTokenSource? drainStop;
     private Task drainTask = Task.CompletedTask;
     private int remoteClosed;
+    private int breakerStopped;
     private int dtlsTransportState;
     private IDatagramPath? path;
     private CancellationTokenSource? pathStop;
@@ -153,7 +154,8 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
             ReceiveCapacity = options.Transport.ReceiveCapacity,
             TimeProvider = options.TimeProvider,
             LoggerFactory = options.LoggerFactory,
-            MeterFactory = options.MeterFactory
+            MeterFactory = options.MeterFactory,
+            Alert = OnTransportAlert
         });
         dtlsView = new DtlsView(this, sctp is null ? DtlsViewCapacity : DtlsViewDataCapacity);
         ArmGatheringBackstop(gatheringGeneration);
@@ -1038,6 +1040,27 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         WebRtcPeerConnectionLog.DtlsRemoteClosed(logger, kind, text);
         Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.RemoteClosed, DtlsClose = kind, Message = text });
     }
+
+    /// <summary>
+    /// An alert of the connection's transport, on the transport's alert work item (never under one of its locks). The circuit breaker's stop is final for the
+    /// transport (design section 4.5), so it is raised once as <see cref="WebRtcPeerConnectionEventKind.CircuitBreakerStopped"/>; the owner replaces the connection.
+    /// The other alerts concern timeouts and keys the connection does not configure or renews itself.
+    /// </summary>
+    private void OnTransportAlert(RtpTransportAlert alert)
+    {
+        if (alert != RtpTransportAlert.CircuitBreaker || Volatile.Read(ref disposed) != 0 || closing.IsCancellationRequested ||
+            Interlocked.Exchange(ref breakerStopped, 1) != 0)
+        {
+            return;
+        }
+
+        RtpCircuitBreakerTrip? trip = transport.CircuitBreakerTrip;
+        WebRtcPeerConnectionLog.CircuitBreakerStopped(logger, trip?.Reason ?? default, trip?.TriggeringInterval.TotalMilliseconds ?? 0);
+        Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.CircuitBreakerStopped, CircuitBreakerTrip = trip, Message = "The circuit breaker stopped the RTP transport." });
+    }
+
+    /// <summary>Delivers an alert as the transport's alert work item does (a test seam: the breaker itself needs fifteen seconds of RTCP silence).</summary>
+    internal void RaiseTransportAlertForTesting(RtpTransportAlert alert) => OnTransportAlert(alert);
 
     /// <summary>Passes the association to SCTP and reports the peer's close to the peer connection when SCTP reads it.</summary>
     private sealed class ObservedApplicationData(ISecureApplicationDataTransport inner, WebRtcPeerConnection owner) : ISecureApplicationDataTransport

@@ -660,7 +660,7 @@ public sealed class WebRtcCall : RtpCall
         }
     }
 
-    /// <summary>Maps the connection's consent, ICE restart and DTLS close events to Connected, Disconnected, Connecting, Failed and a remote hang-up.</summary>
+    /// <summary>Maps the connection's consent, ICE restart, DTLS close and circuit breaker events to Connected, Disconnected, Connecting, Failed and a remote hang-up.</summary>
     private async Task WatchAsync(CancellationToken cancellationToken)
     {
         try
@@ -680,6 +680,15 @@ public sealed class WebRtcCall : RtpCall
                     case WebRtcPeerConnectionEventKind.Failed:
                         WebRtcLog.ConsentExpired(logger, Id);
                         Fail(CallFailure.IceFailed, next.Message ?? "ICE consent expired.");
+                        return;
+                    case WebRtcPeerConnectionEventKind.CircuitBreakerStopped:
+                        // The RFC 8083 breaker stopped the transport's RTP, which is final (design section 4.5): consent would keep the call up with no media.
+                        if (!IsClosing)
+                        {
+                            WebRtcLog.MediaCongested(logger, Id);
+                            Fail(CallFailure.MediaCongested, "The circuit breaker stopped the media: the path could not carry what was sent (RFC 8083).");
+                        }
+
                         return;
                     case WebRtcPeerConnectionEventKind.IceRestartCompleted:
                         WebRtcLog.IceRestartCompleted(logger, Id);

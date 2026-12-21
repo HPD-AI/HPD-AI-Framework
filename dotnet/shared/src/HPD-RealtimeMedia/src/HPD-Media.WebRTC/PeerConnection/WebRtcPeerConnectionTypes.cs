@@ -523,7 +523,16 @@ public enum WebRtcPeerConnectionEventKind
     /// <see cref="WebRtcPeerConnectionEvent.DtlsClose"/> and <see cref="WebRtcPeerConnectionEvent.Message"/> say how. Raised at most once,
     /// never for this side's own disposal.
     /// </summary>
-    RemoteClosed = 13
+    RemoteClosed = 13,
+
+    /// <summary>
+    /// The RFC 8083 circuit breaker stopped the connection's <see cref="WebRtcPeerConnection.Transport"/> (design section 4.5): the peer's RTCP stopped,
+    /// the peer received nothing, or the reported loss says the rate is far beyond what a TCP flow would get. Stopping is final for the transport:
+    /// no RTP is sent or accepted for sending any more, though ICE consent may still hold the connection <see cref="WebRtcPeerConnectionState.Connected"/>.
+    /// <see cref="WebRtcPeerConnectionEvent.CircuitBreakerTrip"/> says which breaker tripped. A restart on the same 5-tuple waits at least the trip's
+    /// triggering interval, so a user of the connection replaces it with a new one rather than resuming it. Raised at most once.
+    /// </summary>
+    CircuitBreakerStopped = 14
 }
 
 /// <summary>The state of the DTLS transport of a <see cref="WebRtcPeerConnection"/> (W3C WebRTC <c>RTCDtlsTransportState</c>, section 5.5).</summary>
@@ -571,6 +580,9 @@ public readonly struct WebRtcPeerConnectionEvent
     /// <see cref="SecureApplicationDataCloseKind.CloseNotify"/> (an orderly close) or <see cref="SecureApplicationDataCloseKind.Alert"/> (a fatal alert).
     /// </summary>
     public SecureApplicationDataCloseKind DtlsClose { get; init; }
+
+    /// <summary>Gets what the circuit breaker did for <see cref="WebRtcPeerConnectionEventKind.CircuitBreakerStopped"/>: its reason, the triggering interval, and the stop action.</summary>
+    public RtpCircuitBreakerTrip? CircuitBreakerTrip { get; init; }
 
     /// <summary>Gets a description of the event, or null.</summary>
     public string? Message { get; init; }

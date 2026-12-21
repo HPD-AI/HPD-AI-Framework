@@ -32,7 +32,12 @@ public sealed record RtpCircuitBreakerOptions
 /// <summary>Configures the congestion control of an <see cref="RtpTransport"/> (design section 3.11).</summary>
 public sealed record RtpCongestionOptions
 {
-    /// <summary>Gets the rate the target starts at, in bit/s: 300 kbit/s, libwebrtc's default. It is no measurement of the path (see <see cref="RtpBandwidthEstimate.State"/>).</summary>
+    /// <summary>
+    /// Gets the rate the target starts at, in bit/s: 300 kbit/s, libwebrtc's default. It is no measurement of the path (see <see cref="RtpBandwidthEstimate.State"/>).
+    /// It is a ceiling on the start, not what a transport reports: once senders are applied, the target is capped at twice the sum of their maximum bitrates
+    /// (the allocation cap, design section 4.4), and the pacing rate is 2.5 times the target before feedback. One default audio sender (64 kbit/s maximum)
+    /// therefore starts at a 128 kbit/s target and a 320 kbit/s pacing rate, not 300 kbit/s.
+    /// </summary>
     public long StartBitrate { get; init; } = 300_000;
 
     /// <summary>Gets the lowest target, in bit/s: 5 kbit/s. The enforced minimums of the senders (audio) raise it.</summary>
@@ -101,7 +106,8 @@ public enum RtpFeedbackMechanism
 /// and TURN, which is what W3C <c>availableOutgoingBitrate</c> reports.
 /// </summary>
 /// <remarks>
-/// A transport with only audio senders starts at <see cref="RtpCongestionOptions.StartBitrate"/>, which is no measurement of the path:
+/// Before feedback the target is <see cref="RtpCongestionOptions.StartBitrate"/> capped at twice the sum of the senders' maximum bitrates, so a transport with
+/// one default audio sender (64 kbit/s) starts at a 128 kbit/s target and a 320 kbit/s pacing rate. It is no measurement of the path:
 /// <see cref="State"/> says <see cref="BandwidthState.NoFeedback"/> until the first congestion feedback arrives, and the W3C mapping reports
 /// <c>availableOutgoingBitrate</c> only after that.
 /// </remarks>

@@ -52,7 +52,9 @@ public sealed partial class RtpTransport
     /// <summary>
     /// Gets what the transport estimates of the path it sends on: the target rate for all senders, the pacing and padding rates, the round trip time,
     /// the loss fraction, the direction and the limit of the estimate, and the feedback it rests on (design section 3.11). <see cref="BandwidthState.NoFeedback"/>
-    /// says the target is only the start bitrate or a hold, no measurement of the path, until the first congestion feedback arrives.
+    /// says the target is only the start bitrate or a hold, no measurement of the path, until the first congestion feedback arrives. The start bitrate
+    /// (<see cref="RtpCongestionOptions.StartBitrate"/>, 300 kbit/s) is capped at twice the sum of the senders' maximum bitrates, so one default audio sender
+    /// starts at a 128 kbit/s target and a 320 kbit/s pacing rate.
     /// </summary>
     public RtpBandwidthEstimate Bandwidth
     {
@@ -119,6 +121,10 @@ public sealed partial class RtpTransport
             }
         }
     }
+
+    /// <summary>Stops the transport as the circuit breaker's <see cref="CircuitBreakerAction.Stop"/> verdict does (a test seam: the breaker itself needs minutes of RTCP silence).</summary>
+    internal void StopForTesting(CircuitBreakerReason reason, TimeSpan triggeringInterval) =>
+        HandleBreakerVerdict(new CircuitBreakerVerdict { Action = CircuitBreakerAction.Stop, Reason = reason, TriggeringInterval = triggeringInterval });
 
     /// <summary>Gets a value indicating whether the circuit breaker stopped the transport's RTP: nothing is sent any more and senders drop what they are given.</summary>
     internal bool RtpStopped => Volatile.Read(ref rtpStopped) != 0;
