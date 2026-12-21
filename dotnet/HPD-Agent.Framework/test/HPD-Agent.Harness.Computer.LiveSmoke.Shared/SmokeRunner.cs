@@ -399,10 +399,44 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             var listed = await backend.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(10)));
             Console.WriteLine($"  info capture ({when}) no flip at the centre of {box}; at the left edge: {await After(before)}; windows: "
                 + string.Join("; ", listed.Windows.Select(x => $"{x.App} {x.Title} {x.Bounds} focused {x.Focused}")));
+            await ClickMissedAsync(desk, w, window, point, when, Checked);
         }
         Check(first.Steps.FirstOrDefault()?.Delivery is "delivered_unverified" or "delivered_verified" && before is not null && flipped == !before && back == before,
             $"act ({when}): a click planned on a capture lands, and the capture serves a second click",
             $"{before} -> {flipped} -> {back}; {first.Steps.FirstOrDefault()?.Route} {first.Steps.FirstOrDefault()?.Error?.Code} {second.Steps.FirstOrDefault()?.Error?.Code}");
+    }
+
+    /// <summary>
+    /// Why a click did not land, read only once it has missed (a read between the steps can change their timing): the
+    /// screen as an image, the menu bar items that say they are selected (open), and whether Escape lets clicks through again.
+    /// </summary>
+    private async Task ClickMissedAsync(ComputerDesk desk, string w, WindowInfo window, ActPoint point, string when, Func<Task<bool?>> isChecked)
+    {
+        async Task Menus(string at)
+        {
+            var d = Deadline.After(TimeSpan.FromSeconds(10));
+            var bar = await backend.MenuBarAsync(window.Id, d);
+            var nodes = bar.IsKnown ? (await backend.ReadTreeAsync(window.Id, new TreeQuery(MaxDepth: 1, Root: bar.Value!.Identity), d)).Nodes : [];
+            Console.WriteLine($"  info missed click ({when}), {at}: menu bar {string.Join(", ", nodes.Select(n => $"{n.Name.ValueOr("-")}{(n.States.Present.Contains(State.Selected) ? " [selected]" : "")}"))}; checkbox {await isChecked()}");
+        }
+
+        if (capture is not null && System.Environment.GetEnvironmentVariable("RUNNER_TEMP") is { Length: > 0 } temp)
+        {
+            var screen = await capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Display), TimeSpan.Zero, Deadline.After(TimeSpan.FromSeconds(15)));
+            if (screen.Ok) await File.WriteAllBytesAsync(Path.Combine(temp, $"missed-click-{when.Replace(' ', '-')}-{System.Environment.ProcessId}.img"), screen.Image!.Bytes.ToArray());
+            else Console.WriteLine($"  info missed click ({when}): no screen image: {screen}");
+        }
+        await Menus("as found");
+        KeyInfo.Parse("escape", out var escape, out _, out _);
+        for (var i = 1; i <= 2; i++)
+        {
+            await input!.SendAsync(new KeyChordInput([], escape), window.Id, InputRouteCatalog.Allowed("headed"), Deadline.After(TimeSpan.FromSeconds(5)));
+            await Task.Delay(500);
+            await Menus($"after escape {i}");
+            await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActClick { At = point }] });
+            await Task.Delay(700);
+            await Menus($"after escape {i} and a click");
+        }
     }
 
     /// <summary>

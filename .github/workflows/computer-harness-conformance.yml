@@ -257,7 +257,12 @@ jobs:
           "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --fixture "$RUNNER_TEMP/hpd-ax-fixture"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: ax-dump, path: "${{ runner.temp }}/ax-dump.json", if-no-files-found: ignore }
+        with:
+          name: ax-dump
+          path: |
+            ${{ runner.temp }}/ax-dump.json
+            ${{ runner.temp }}/missed-click-*.img
+          if-no-files-found: ignore
 
   framework-macos-second-session:
     name: macOS host desktop (an agent account's session behind the console)
