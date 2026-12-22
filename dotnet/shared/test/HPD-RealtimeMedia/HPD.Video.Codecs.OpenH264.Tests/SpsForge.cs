@@ -7,8 +7,11 @@ internal sealed class SpsForge
 {
     private readonly List<bool> bits = [];
 
-    /// <summary>An Annex B sequence parameter set of the given size in macroblocks, uncropped.</summary>
-    public static byte[] AccessUnit(int widthInMacroblocks, int heightInMacroblocks, byte profile = 66, int chromaFormat = 1, int bitDepth = 8)
+    /// <summary>
+    /// An Annex B sequence parameter set of the given coded size in macroblocks. The cropping offsets are in crop units, two
+    /// luma samples each way for 4:2:0.
+    /// </summary>
+    public static byte[] AccessUnit(int widthInMacroblocks, int heightInMacroblocks, byte profile = 66, int chromaFormat = 1, int bitDepth = 8, uint cropRight = 0, uint cropBottom = 0)
     {
         var forge = new SpsForge();
         forge.Bits(profile, 8);
@@ -30,7 +33,20 @@ internal sealed class SpsForge
         forge.Unsigned((uint)widthInMacroblocks - 1);
         forge.Unsigned((uint)heightInMacroblocks - 1);
         forge.Bits(0b11, 2); // frame_mbs_only, direct_8x8_inference
-        forge.Bits(0, 2); // no cropping, no VUI
+        if (cropRight == 0 && cropBottom == 0)
+        {
+            forge.Bits(0, 1); // frame_cropping_flag
+        }
+        else
+        {
+            forge.Bits(1, 1);
+            forge.Unsigned(0);
+            forge.Unsigned(cropRight);
+            forge.Unsigned(0);
+            forge.Unsigned(cropBottom);
+        }
+
+        forge.Bits(0, 1); // no VUI
         forge.Bits(1, 1); // rbsp_stop_one_bit
         return [0, 0, 0, 1, 0x67, .. forge.Escaped()];
     }

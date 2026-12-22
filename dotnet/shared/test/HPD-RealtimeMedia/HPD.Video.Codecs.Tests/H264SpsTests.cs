@@ -6,24 +6,26 @@ public sealed class H264SpsTests
 {
     // The first six were written by OpenH264 2.7.0, built from source, encoding one grey I420 frame at each size with
     // camera usage, 1 Mbit/s and 30 fps; the last two with uiProfileIdc set to High (100) and Main (77).
-    public static TheoryData<string, int, int, H264Profile, H264Level> OpenH264Vectors => new()
+    public static TheoryData<string, int, int, int, int, H264Profile, H264Level> OpenH264Vectors => new()
     {
-        { "6742c0288c680780227e5807844235", 1920, 1080, H264Profile.ConstrainedBaseline, H264Level.Level4 },
-        { "6742c0208c68056061e6e01e1108d4", 1366, 768, H264Profile.ConstrainedBaseline, H264Level.Level3_2 },
-        { "6742c01e8c680a02ff9601e1108d40", 640, 360, H264Profile.ConstrainedBaseline, H264Level.Level3 },
-        { "6742c01f8c6805005ba01e1108d4", 1280, 720, H264Profile.ConstrainedBaseline, H264Level.Level3_1 },
-        { "6742c0148c68141979e01e1108d4", 320, 180, H264Profile.ConstrainedBaseline, H264Level.Level2 },
-        { "67640c1fac18d00a00b7403c2211a8", 1280, 720, H264Profile.ConstrainedHigh, H264Level.Level3_1 },
-        { "674d4c1f8c6805005ba01e1108d4", 1280, 720, H264Profile.Main, H264Level.Level3_1 },
+        { "6742c0288c680780227e5807844235", 1920, 1080, 1920, 1088, H264Profile.ConstrainedBaseline, H264Level.Level4 },
+        { "6742c0208c68056061e6e01e1108d4", 1366, 768, 1376, 768, H264Profile.ConstrainedBaseline, H264Level.Level3_2 },
+        { "6742c01e8c680a02ff9601e1108d40", 640, 360, 640, 368, H264Profile.ConstrainedBaseline, H264Level.Level3 },
+        { "6742c01f8c6805005ba01e1108d4", 1280, 720, 1280, 720, H264Profile.ConstrainedBaseline, H264Level.Level3_1 },
+        { "6742c0148c68141979e01e1108d4", 320, 180, 320, 192, H264Profile.ConstrainedBaseline, H264Level.Level2 },
+        { "67640c1fac18d00a00b7403c2211a8", 1280, 720, 1280, 720, H264Profile.ConstrainedHigh, H264Level.Level3_1 },
+        { "674d4c1f8c6805005ba01e1108d4", 1280, 720, 1280, 720, H264Profile.Main, H264Level.Level3_1 },
     };
 
     [Theory]
     [MemberData(nameof(OpenH264Vectors))]
-    public void Parses_WhatOpenH264Writes(string hex, int width, int height, H264Profile profile, H264Level level)
+    public void Parses_WhatOpenH264Writes(
+        string hex, int width, int height, int codedWidth, int codedHeight, H264Profile profile, H264Level level)
     {
         Assert.True(H264Sps.TryParse(Convert.FromHexString(hex), out H264Sps sps));
 
         Assert.Equal((width, height), (sps.Width, sps.Height));
+        Assert.Equal((codedWidth, codedHeight), (sps.CodedWidth, sps.CodedHeight));
         Assert.Equal(profile, sps.Profile);
         Assert.Equal(level, sps.Level);
         Assert.True(sps.IsSupportedFormat);
@@ -39,6 +41,7 @@ public sealed class H264SpsTests
         Assert.True(H264Sps.TryParse(spec.Build(), out H264Sps sps));
 
         Assert.Equal((1920, 1080), (sps.Width, sps.Height));
+        Assert.Equal((1920, 1088), (sps.CodedWidth, sps.CodedHeight));
     }
 
     [Fact]
@@ -49,6 +52,7 @@ public sealed class H264SpsTests
         Assert.True(H264Sps.TryParse(spec.Build(), out H264Sps sps));
 
         Assert.Equal((160 - 6, 160 - 14), (sps.Width, sps.Height));
+        Assert.Equal((160, 160), (sps.CodedWidth, sps.CodedHeight));
     }
 
     [Fact]
@@ -74,6 +78,7 @@ public sealed class H264SpsTests
         Assert.Equal(H264Profile.High, sps.Profile);
         Assert.Equal(4, sps.MaxReferenceFrames);
         Assert.True(sps.IsSupportedFormat);
+        Assert.Equal((1920, 1088), (sps.CodedWidth, sps.CodedHeight));
     }
 
     [Fact]
@@ -114,6 +119,7 @@ public sealed class H264SpsTests
 
         Assert.False(sps.FrameMacroblocksOnly);
         Assert.Equal((1920, 1080), (sps.Width, sps.Height));
+        Assert.Equal((1920, 1088), (sps.CodedWidth, sps.CodedHeight));
     }
 
     [Theory]
@@ -143,6 +149,7 @@ public sealed class H264SpsTests
         Assert.Equal((int)chroma, sps.ChromaFormatIdc);
         Assert.Equal(separate, sps.SeparateColourPlane);
         Assert.Equal((width, height), (sps.Width, sps.Height));
+        Assert.Equal((160, 160), (sps.CodedWidth, sps.CodedHeight));
     }
 
     [Fact]

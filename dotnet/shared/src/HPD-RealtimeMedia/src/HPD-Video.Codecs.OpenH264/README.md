@@ -46,14 +46,16 @@ With no `LibraryPath`, the system names are searched (`libopenh264.so.8`, `libop
 
 - **Encoding:** Constrained Baseline from I420 frames of even size, for the Baseline, Constrained Baseline and Main
   profiles, packetization modes 0 and 1. Each output is one Annex B access unit, with SPS and PPS before every IDR.
-  In mode 0, `OpenH264Options.MaxSliceSize` is the payload limit of one RTP packet (more than 400 bytes).
+  In mode 0, `VideoEncoderConfiguration.MaxEncodedUnitSize` is the payload limit of one RTP packet (more than 400 bytes;
+  1188 when null).
 - **Level:** when level asymmetry is not allowed, a configuration beyond the negotiated level is refused and the rates are
   kept within it.
 - **Decoding:** those profiles and High and Constrained High, with error concealment off, to pooled I420 frames. After a
   failure the decoder returns `NeedsKeyFrame` until a keyframe decodes.
 - **Decode limits:** every sequence parameter set is read before the data reaches the library. One that is unreadable, not
-  8-bit 4:2:0 or larger than `MaxDecodeWidth`, `MaxDecodeHeight` or `MaxDecodePixels` (3840 x 2160 by default) is
-  `UnsupportedFormat`. The limits apply to the picture after cropping; level 5.2 bounds the coded picture.
+  8-bit 4:2:0 or larger than `MaxDecodeWidth`, `MaxDecodeHeight` or `MaxDecodePixels` is
+  `UnsupportedFormat`. The limits apply to the coded picture, before cropping (1080p is coded as 1920 x 1088), and
+  portrait 4K (2160 x 3840) is within the defaults (width 3840, height 3840).
 
 ## Tests
 

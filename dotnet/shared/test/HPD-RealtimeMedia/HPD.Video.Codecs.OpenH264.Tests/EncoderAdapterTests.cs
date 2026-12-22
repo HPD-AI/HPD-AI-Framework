@@ -37,7 +37,7 @@ public sealed class EncoderAdapterTests
         OpenH264EncoderSettings settings = Assert.Single(providers.Settings);
         Assert.Equal((640, 360, 30.0), (settings.Width, settings.Height, settings.FrameRate));
         Assert.Equal(691_200, settings.Bitrate);
-        Assert.Equal(OpenH264Options.DefaultMaxSliceSize, settings.MaxSliceSize);
+        Assert.Equal(1188, settings.MaxSliceSize);
         Assert.True(settings.ScreenContent);
         Assert.Equal((90, 2), (settings.KeyFrameInterval, settings.Threads));
         Assert.Null(settings.Level);
@@ -91,11 +91,15 @@ public sealed class EncoderAdapterTests
     [Fact]
     public void Configure_Mode0_NeedsASliceLimitAbove400()
     {
-        var small = new OpenH264Encoder(providers, new OpenH264Options { MaxSliceSize = 400 });
-        Assert.Equal(VideoCodecStatus.UnsupportedConfiguration, small.Configure(TestData.Configuration(mode: H264PacketizationMode.SingleNal)));
-        Assert.Equal(VideoCodecStatus.Success, small.Configure(TestData.Configuration()));
-        var enough = new OpenH264Encoder(providers, new OpenH264Options { MaxSliceSize = 401 });
-        Assert.Equal(VideoCodecStatus.Success, enough.Configure(TestData.Configuration(mode: H264PacketizationMode.SingleNal)));
+        var encoder = new OpenH264Encoder(providers);
+        VideoEncoderConfiguration single = TestData.Configuration(mode: H264PacketizationMode.SingleNal);
+        Assert.Equal(VideoCodecStatus.UnsupportedConfiguration, encoder.Configure(single with { MaxEncodedUnitSize = 400 }));
+        Assert.Empty(providers.Settings);
+        Assert.Equal(VideoCodecStatus.Success, encoder.Configure(single with { MaxEncodedUnitSize = 401 }));
+        Assert.Equal(401, providers.Settings[^1].MaxSliceSize);
+        Assert.Equal(VideoCodecStatus.Success, encoder.Configure(single));
+        Assert.Equal(1188, providers.Settings[^1].MaxSliceSize);
+        Assert.Equal(VideoCodecStatus.Success, encoder.Configure(TestData.Configuration() with { MaxEncodedUnitSize = 400 }));
     }
 
     [Fact]

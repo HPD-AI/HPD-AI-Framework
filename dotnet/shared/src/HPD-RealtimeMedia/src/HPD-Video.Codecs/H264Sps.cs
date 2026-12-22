@@ -53,6 +53,18 @@ public readonly struct H264Sps
     /// <summary>Gets <c>frame_mbs_only_flag</c>: false for a stream that may be interlaced.</summary>
     public bool FrameMacroblocksOnly { get; private init; }
 
+    /// <summary>
+    /// Gets the width of the coded picture in luma samples, before cropping: <c>(pic_width_in_mbs_minus1 + 1) * 16</c>. A
+    /// decoder sizes its buffers from this, so a limit on what a stream may make it allocate applies here.
+    /// </summary>
+    public int CodedWidth { get; private init; }
+
+    /// <summary>
+    /// Gets the height of the coded picture in luma samples, before cropping:
+    /// <c>(2 - frame_mbs_only_flag) * (pic_height_in_map_units_minus1 + 1) * 16</c>.
+    /// </summary>
+    public int CodedHeight { get; private init; }
+
     /// <summary>Gets the width of the cropped picture in luma samples.</summary>
     public int Width { get; private init; }
 
@@ -228,6 +240,8 @@ public readonly struct H264Sps
             PictureOrderCountType = (int)pictureOrderCountType,
             MaxReferenceFrames = (int)maxReferenceFrames,
             FrameMacroblocksOnly = frameOnly,
+            CodedWidth = widthInMacroblocks * 16,
+            CodedHeight = heightInMacroblocks * 16,
             Width = (int)width,
             Height = (int)height,
         };

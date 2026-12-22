@@ -100,6 +100,14 @@ public readonly record struct VideoEncoderConfiguration
     /// <summary>Gets the frames from one periodic keyframe to the next, or null to make keyframes on demand only.</summary>
     public int? KeyFrameInterval { get; init; }
 
+    /// <summary>
+    /// Gets the largest independently packetisable unit the encoder may produce, in bytes. For H.264 packetization mode 0 it
+    /// is the largest NAL unit, which the encoder enforces with size-limited slices. The pipeline sets it to the
+    /// packetiser's single-packet payload limit. Null means the encoder's own default: 1188 for OpenH264 in mode 0. VP8 and
+    /// H.264 mode 1 do not use it.
+    /// </summary>
+    public int? MaxEncodedUnitSize { get; init; }
+
     /// <summary>Gets the limits the receiving peer declared; the default limits nothing.</summary>
     public VideoEncoderLimits PeerLimits { get; init; }
 }

@@ -19,7 +19,7 @@ public sealed class DecodeLimitTests
     public void Defaults()
     {
         var options = new OpenH264Options();
-        Assert.Equal((3840, 2160, 3840L * 2160), (options.MaxDecodeWidth, options.MaxDecodeHeight, options.MaxDecodePixels));
+        Assert.Equal((3840, 3840, 3840L * 2160), (options.MaxDecodeWidth, options.MaxDecodeHeight, options.MaxDecodePixels));
     }
 
     [Theory]
@@ -39,9 +39,37 @@ public sealed class DecodeLimitTests
         Assert.Equal(1, native.Decodes);
     }
 
+    [Fact]
+    public void PortraitFourKReachesTheLibrary()
+    {
+        Assert.Equal(VideoCodecStatus.Success, Decode(SpsForge.AccessUnit(135, 240)));
+        Assert.Equal(1, native.Decodes);
+    }
+
+    // Each crops to a picture within the limits, but the library would allocate for the coded one.
+    [Theory]
+    [InlineData(256, 144, 1920, 1080)] // Pixels and width.
+    [InlineData(241, 16, 320, 240)] // Width alone.
+    [InlineData(16, 241, 240, 320)] // Height alone.
+    [InlineData(240, 136, 320, 240)] // Pixels alone.
+    public void ACroppedSetIsLimitedByItsCodedSize(int widthInMacroblocks, int heightInMacroblocks, int width, int height)
+    {
+        byte[] data = SpsForge.AccessUnit(
+            widthInMacroblocks,
+            heightInMacroblocks,
+            cropRight: (uint)((widthInMacroblocks * 16) - width) / 2,
+            cropBottom: (uint)((heightInMacroblocks * 16) - height) / 2);
+        Assert.True(H264Sps.TryParse(data.AsSpan(4), out H264Sps sps));
+        Assert.Equal((width, height), (sps.Width, sps.Height));
+
+        Assert.Equal(VideoCodecStatus.UnsupportedFormat, Decode(data));
+        Assert.Equal(0, native.Decodes);
+    }
+
     [Theory]
     [InlineData(241, 135)] // Wider.
-    [InlineData(240, 136)] // Taller.
+    [InlineData(240, 136)] // More pixels.
+    [InlineData(135, 241)] // Taller.
     [InlineData(256, 144)] // Level 5.2 allows it, the default does not.
     [InlineData(543, 543)] // Beyond level 5.2, so it cannot be read.
     [InlineData(100_000, 100_000)]

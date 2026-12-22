@@ -109,7 +109,7 @@ public sealed class NativeTests : IDisposable
         Assert.True(worst >= 30, $"PSNR {worst}");
         if (mode == H264PacketizationMode.SingleNal)
         {
-            Assert.True(largestNal <= OpenH264Options.DefaultMaxSliceSize, $"NAL of {largestNal}");
+            Assert.True(largestNal <= 1188, $"NAL of {largestNal}");
             Assert.True(mostSlices > 1);
         }
         else
@@ -124,8 +124,8 @@ public sealed class NativeTests : IDisposable
     [InlineData(700, 4)]
     public void Mode0_SlicesStayUnderTheLimit(int limit, int threads)
     {
-        using var library = new LibraryProbe(new OpenH264Options { LibraryPath = TestData.LibraryPath, MaxSliceSize = limit });
-        IVideoEncoder encoder = library.Encoder(TestData.Configuration(mode: H264PacketizationMode.SingleNal) with { Threads = threads });
+        using var library = new LibraryProbe(new OpenH264Options { LibraryPath = TestData.LibraryPath });
+        IVideoEncoder encoder = library.Encoder(TestData.Configuration(mode: H264PacketizationMode.SingleNal) with { Threads = threads, MaxEncodedUnitSize = limit });
         encoder.SetRates(VideoEncoderRates.SingleLayer(2_000_000, 30));
         int largest = Encode(encoder, 10).SelectMany(frame => Nals(frame.Data)).Max(nal => nal.Length);
         output.WriteLine($"limit {limit}: largest NAL {largest}");

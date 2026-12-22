@@ -17,6 +17,10 @@ namespace HPD.Video.Codecs.OpenH264;
 /// <see cref="SetRates"/> and <see cref="RequestKeyFrame"/> may be called from any thread.
 /// </para>
 /// <para>
+/// In packetization mode 0 every NAL unit travels in an RTP packet of its own, so the slices are kept within
+/// <see cref="VideoEncoderConfiguration.MaxEncodedUnitSize"/> (1188 bytes when null), which must be more than 400.
+/// </para>
+/// <para>
 /// Until <see cref="SetRates"/> is called the target is a tenth of a bit per pixel per frame. When level asymmetry is not
 /// allowed, a configuration beyond the negotiated level is refused, and the rates are kept within it.
 /// </para>
@@ -30,13 +34,13 @@ public sealed class OpenH264Encoder : IVideoEncoder
     private const int MaxDimension = 4096;
     private const int MaxMacroblocks = 36_864; // Level 5.2, ITU-T H.264 Table A-1.
     private const int MinSliceSize = 401; // OpenH264 needs more than a macroblock's largest size, 400 bytes.
+    private const int DefaultSliceSize = 1188; // A 1,200-byte RTP packet less its 12-byte header.
     private const long MinBitrate = 30_000;
     private const long MaxBitrate = 240_000_000;
 
     private static readonly IReadOnlyList<VideoScalabilityMode> Modes = Array.AsReadOnly([VideoScalabilityMode.L1T1]);
 
     private readonly IOpenH264ProviderFactory providers;
-    private readonly OpenH264Options options;
     private readonly ILogger logger;
     private readonly Lock rateLock = new();
 
@@ -57,13 +61,11 @@ public sealed class OpenH264Encoder : IVideoEncoder
 
     /// <summary>Initializes a new instance of the <see cref="OpenH264Encoder"/> class, not yet configured.</summary>
     /// <param name="providers">Opens the native encoder.</param>
-    /// <param name="options">The slice size limit of mode 0.</param>
     /// <param name="logger">Where lifecycle and errors are logged.</param>
-    public OpenH264Encoder(IOpenH264ProviderFactory providers, OpenH264Options? options = null, ILogger? logger = null)
+    public OpenH264Encoder(IOpenH264ProviderFactory providers, ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(providers);
         this.providers = providers;
-        this.options = options ?? new OpenH264Options();
         this.logger = logger ?? NullLogger.Instance;
         Info = new VideoEncoderInfo
         {
@@ -239,7 +241,7 @@ public sealed class OpenH264Encoder : IVideoEncoder
             FrameRate = rate,
             Bitrate = (int)bitrate,
             Mode = parameters.Mode,
-            MaxSliceSize = options.MaxSliceSize,
+            MaxSliceSize = configuration.MaxEncodedUnitSize ?? DefaultSliceSize,
             Level = level,
             ScreenContent = configuration.ContentHint == VideoContentHint.Text,
             Threads = Math.Max(configuration.Threads, 1),
@@ -311,9 +313,9 @@ public sealed class OpenH264Encoder : IVideoEncoder
             return VideoCodecStatus.UnsupportedConfiguration;
         }
 
-        if (parameters.Mode == H264PacketizationMode.SingleNal && options.MaxSliceSize < MinSliceSize)
+        if (parameters.Mode == H264PacketizationMode.SingleNal && configuration.MaxEncodedUnitSize is < MinSliceSize)
         {
-            reason = $"Mode 0 needs a payload limit of at least {MinSliceSize} bytes, not {options.MaxSliceSize}.";
+            reason = $"Mode 0 needs a payload limit of at least {MinSliceSize} bytes, not {configuration.MaxEncodedUnitSize}.";
             return VideoCodecStatus.UnsupportedConfiguration;
         }
 

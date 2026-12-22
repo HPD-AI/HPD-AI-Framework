@@ -30,7 +30,7 @@ public sealed class OpenH264CodecFactory : IVideoCodecFactory, IDisposable
 
     /// <summary>Initializes a new instance of the <see cref="OpenH264CodecFactory"/> class.</summary>
     /// <param name="providers">Opens the native codecs. The caller keeps ownership of it.</param>
-    /// <param name="options">The slice size limit, decode limits and frame pool.</param>
+    /// <param name="options">The decode limits and frame pool.</param>
     /// <param name="logger">Where lifecycle and errors are logged.</param>
     public OpenH264CodecFactory(IOpenH264ProviderFactory providers, OpenH264Options? options = null, ILogger? logger = null)
     {
@@ -45,7 +45,7 @@ public sealed class OpenH264CodecFactory : IVideoCodecFactory, IDisposable
     public IReadOnlyList<VideoCodecCapability> Capabilities => Supported;
 
     /// <summary>Attempts to load OpenH264 and make a factory over it.</summary>
-    /// <param name="options">Where the library is, the slice size limit and the frame pool.</param>
+    /// <param name="options">Where the library is, the decode limits and the frame pool.</param>
     /// <param name="factory">The factory, which the caller disposes after its codecs.</param>
     /// <param name="error">Why the library was not loaded.</param>
     /// <param name="logger">Where lifecycle and errors are logged.</param>
@@ -79,7 +79,7 @@ public sealed class OpenH264CodecFactory : IVideoCodecFactory, IDisposable
             return false;
         }
 
-        var created = new OpenH264Encoder(providers, options, logger);
+        var created = new OpenH264Encoder(providers, logger);
         if (created.TryConfigure(configuration, out reason) != VideoCodecStatus.Success)
         {
             reason ??= "OpenH264 refused the configuration.";
