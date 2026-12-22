@@ -189,7 +189,9 @@ async Task<JsonObject> BuildAsync(string rid)
     {
         // make generates the run-time CPU detection headers, vpx.vcxproj and vpx.def; msbuild builds the one configuration.
         await ShellAsync(["make", jobs, "NO_LAUNCH_DEVENV=1"], build, environment, log);
-        await RunAsync("msbuild", ["vpx.vcxproj", "-m", "-nologo", "-t:Build", "-p:Configuration=Release", "-p:Platform=x64", "-p:SolutionDir=" + build.Replace('\\', '/') + "/"], build, environment, log);
+        await RunAsync("msbuild", ["vpx.vcxproj", "-m", "-nologo", "-t:Build", "-p:Configuration=Release", "-p:Platform=x64", "-p:SolutionDir=" + build.Replace('\\', '/') + "/",
+            // The generated project lives under this repo's obj/: keep MSBuild from importing the repo's Directory.*.props/targets.
+            "-p:ImportDirectoryBuildProps=false", "-p:ImportDirectoryBuildTargets=false", "-p:ImportDirectoryPackagesProps=false"], build, environment, log);
         string archive = Single(Path.Combine(build, "x64", "Release"), "vpx*.lib");
         string linker = Path.Combine(Environment.GetEnvironmentVariable("VCToolsInstallDir")!, "bin", "Hostx64", "x64", "link.exe");
         string output = Path.Combine(build, "vpx.dll");
