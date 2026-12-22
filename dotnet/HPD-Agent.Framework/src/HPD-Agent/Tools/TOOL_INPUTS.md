@@ -41,7 +41,7 @@ no visible tool has does nothing.
 ## Compact
 
 ```
-{ steps: ({ step: "press" | "check", find?: Find | null } | { step: "type", find?: Find | null, text: string /* The text to type. */ })[] /* 1 to 64 items */ }
+{ steps: ({ step: "press" /* Presses it. */ | "check" /* Checks it. */, find?: Find | null } | { step: "type", find?: Find | null, text: string /* The text to type. */ })[] /* 1 to 64 items */ }
 Find = { name?: string /* The element's name. */, nth?: integer }
 ```
 
@@ -49,7 +49,11 @@ The notation is the one of [result shapes](TOOL_OUTPUTS.md#show-result-shapes).
 An input also needs its limits, defaults and descriptions: they follow the field
 in `/* ... */`, and the same comment on a field of the same name is written once.
 A shape used more than once gets a name and is written once. Union cases that
-differ only in one literal are one case. Nothing is cut.
+differ only in one literal are one case, with each case's description beside its
+literal. Nothing is cut.
+
+Descriptions come from `[Description]` on parameters, properties, and the types
+themselves, union cases included. Fields are listed in the order they are declared.
 
 The text is the description of the top-level field it belongs to. Fields that
 are scalars, or lists of scalars, keep their schema. The full schema is sent
@@ -65,7 +69,7 @@ not strict.
 
 When an argument is refused, the error carries `expected`: the shape of the
 object that holds the wrong field, in the union case the call itself chose. This
-is so in every mode.
+is so in every mode. A long shape is given without its comments.
 
 ```json
 { "property": "steps[0].text", "error_code": "unknown_property", "expected": "{ step: \"press\", find?: { ... } | null }" }

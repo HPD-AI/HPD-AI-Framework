@@ -241,7 +241,7 @@ internal static class AIContractAnalyzer
             if (!output && maxDepth is < 1 or > MaximumMaxDepth)
                 return Failure(AIContractDiagnosticDescriptors.InvalidRecursionLimit, location, Display(type), maxDepth);
 
-            var body = result.Contract with { AllowsNull = false, Description = null };
+            var body = result.Contract with { AllowsNull = false, Description = output ? null : GetDescription(type) };
             return AIContractAnalysisResult.Success(
                 new RecursiveContractNode(declaredType, allowsNull, description, DefinitionId(type), maxDepth, body));
         }
@@ -391,7 +391,7 @@ internal static class AIContractAnalyzer
             _frames.Add(concreteType, new Frame(wrappable: false, maxDepth: 0));
             try
             {
-                return AnalyzeObject(concreteType, concreteType, allowsNull: false, path, description: null, location);
+                return AnalyzeObject(concreteType, concreteType, allowsNull: false, path, description: output ? null : GetDescription(concreteType), location);
             }
             finally
             {
@@ -483,14 +483,15 @@ internal static class AIContractAnalyzer
             }
 
             var orderedProperties = contractProperties
+                // Constructor order, then the order the author declared the rest in (a base type's first): a reader takes the first for the usual one.
                 .OrderBy(property => ConstructorOrdinal(constructor, property.Symbol.Name))
-                .ThenBy(static property => property.JsonName, StringComparer.Ordinal)
                 .ToImmutableArray();
             return AIContractAnalysisResult.Success(
                 new ObjectContractNode(
                     declaredType,
                     allowsNull,
-                    description,
+                    // What the type says of itself holds wherever no more specific description is given.
+                    string.IsNullOrWhiteSpace(description) ? GetDescription(type) : description,
                     orderedProperties,
                     new AIContractConstructionPlan(constructor, bindings.ToImmutable())));
         }

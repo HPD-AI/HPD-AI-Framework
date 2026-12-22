@@ -87,6 +87,15 @@ public sealed class InputSchemaModeTests
         Assert.Equal(["ToolInputs.Default is invalid."], new ToolInputSettings { Default = (InputSchemaMode)9 }.Validate("ToolInputs"));
     }
 
+    [Fact]
+    public void AGeneratedSchema_CarriesWhatATypeSaysOfItself_InTheOrderItWasDeclared()
+    {
+        var fields = Assert.Single(InputDescribedToolsRegistration.CreateToolHarness(new InputDescribedTools())).JsonSchema.GetProperty("properties");
+        Assert.Equal("Moves it.", fields.GetProperty("move").GetProperty("description").GetString());
+        Assert.Equal(["target", "to", "amount"], fields.GetProperty("move").GetProperty("properties").EnumerateObject().Select(static field => field.Name));
+        Assert.Equal("Waits a while.", Assert.Single(fields.GetProperty("step").GetProperty("oneOf").EnumerateArray().ToList()).GetProperty("description").GetString());
+    }
+
     // ── What is sent ─────────────────────────────────────────────────────────
 
     [Fact]
@@ -183,6 +192,31 @@ public sealed record InputModeCopy(
     [property: System.ComponentModel.Description("Where to.")] string To) : InputModeJob;
 
 public sealed record InputModeDelete([property: System.ComponentModel.Description("What to delete.")] string Path) : InputModeJob;
+
+public abstract record DescribedBase
+{
+    public string? Target { get; init; }
+}
+
+[System.ComponentModel.Description("Moves it.")]
+public sealed record DescribedMove : DescribedBase
+{
+    public required string To { get; init; }
+    public int Amount { get; init; } = 1;
+}
+
+[System.Text.Json.Serialization.JsonPolymorphic(TypeDiscriminatorPropertyName = "do")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(DescribedWait), "wait")]
+public abstract record DescribedStep;
+
+[System.ComponentModel.Description("Waits a while.")]
+public sealed record DescribedWait(int Seconds) : DescribedStep;
+
+public partial class InputDescribedTools
+{
+    [AIFunction, AIDescription("Moves and waits.")]
+    public string Described(DescribedMove move, DescribedStep step) => move.To;
+}
 
 public partial class InputModeTools
 {

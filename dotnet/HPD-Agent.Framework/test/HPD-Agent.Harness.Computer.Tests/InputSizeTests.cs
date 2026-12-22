@@ -6,7 +6,7 @@ namespace HPD.Agent.ToolHarness.Computer.Tests;
 public class InputSizeTests
 {
     [Theory]
-    [InlineData("Act", 47_000, 6_200)]
+    [InlineData("Act", 50_000, 8_500)]
     [InlineData("Observe", 8_500, 5_500)]
     public void Schemas_stay_within_their_budget(string name, int full, int compact)
     {
@@ -24,8 +24,9 @@ public class InputSizeTests
         var steps = tool.JsonSchema.GetProperty("properties").GetProperty("request").GetProperty("properties").GetProperty("steps").GetProperty("items").GetProperty("oneOf")
             .EnumerateArray().Select(step => step.GetProperty("properties").GetProperty("step").GetProperty("const").GetString()!).ToList();
         Assert.True(steps.Count > 30);
-        var kinds = text.Split("step: ").Skip(1).SelectMany(part => part[..part.IndexOfAny([',', '}'])].Split('|')).Select(kind => kind.Trim().Trim('"')).ToList();
-        Assert.Equal(steps.Order(StringComparer.Ordinal), kinds.Order(StringComparer.Ordinal));
+        // Every step is a literal of the discriminator, with what it does beside it.
+        foreach (var step in steps)
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, $"(step: |\\| )\"{step}\" /\\*"));
         foreach (var shape in new[] { "\nCell = ", "\nFind = ", "\nAt = " })
             Assert.Equal(2, text.Split(shape).Length);
     }

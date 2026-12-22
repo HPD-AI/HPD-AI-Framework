@@ -54,6 +54,19 @@ public sealed class InputSchemaTextTests
             Render(Steps));
 
     [Fact]
+    public void WhatACaseIsFor_IsSaidAtItsLiteral_AndDoesNotKeepCasesApart() =>
+        Assert.Equal(
+            "{ k: \"a\" /* Does a. */ | \"b\" /* Does b. */, v?: string } | { k: \"c\" /* Does c. */ }",
+            Render("""{"oneOf":[{"type":"object","description":"Does a.","properties":{"k":{"const":"a"},"v":{"type":"string"}},"required":["k"]},{"type":"object","description":"Does b.","properties":{"k":{"const":"b"},"v":{"type":"string"}},"required":["k"]},{"type":"object","description":"Does c.","properties":{"k":{"const":"c"}},"required":["k"]}]}"""));
+
+    [Fact]
+    public void Expected_DropsItsComments_WhenItWouldBeLong()
+    {
+        var schema = Json("{\"type\":\"object\",\"properties\":{\"p\":{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"description\":\"" + new string('d', 1300) + "\"},\"b\":{\"type\":\"integer\"}}}}}");
+        Assert.Equal("{ a?: string, b?: integer }", InputSchemaText.Expected(schema, Json("""{"p":{"c":1}}"""), "p.c"));
+    }
+
+    [Fact]
     public void CasesThatDifferInANoteStayApart() =>
         Assert.Equal(
             "{ k: \"a\", v?: string /* For a. */ } | { k: \"b\", v?: string /* For b. */ }",

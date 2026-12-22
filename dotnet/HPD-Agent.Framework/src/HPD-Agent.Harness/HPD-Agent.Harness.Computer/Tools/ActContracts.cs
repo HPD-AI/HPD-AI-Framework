@@ -164,7 +164,7 @@ public sealed record ActPoint
     [Description("In that image's pixels, from its top edge.")] public required double Y { get; init; }
 }
 
-[Description("Clicks at a point of a capture.")]
+[Description("Clicks at a point of a capture, for what has no element ref; press an element instead.")]
 public sealed record ActClick : ActStep
 {
     public required ActPoint At { get; init; }

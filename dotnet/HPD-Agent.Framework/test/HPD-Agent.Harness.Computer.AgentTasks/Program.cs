@@ -12,9 +12,10 @@ using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
 
 // Runs tasks with a real model against a sandboxed desktop, one fresh app and agent per task:
-//   hpd-computer-agent-tasks --helper <hpd-computer-helper> [--model deepseek-flash] [--turns 25] [--out <dir>] [--toolgraph] [--dry] [task...]
+//   hpd-computer-agent-tasks --helper <hpd-computer-helper> [--model deepseek-flash] [--turns 25] [--out <dir>] [--toolgraph] [--compact <tool>]... [--dry] [task...]
 //   hpd-computer-agent-tasks --mcp <manifest> [--instructions <file>] ...
 // --toolgraph lets the model also send plans (loops, conditions) that call the computer tools.
+// --compact sends the tool's input schema as short text; name a tool per option.
 // --mcp gives the model the manifest's MCP server, run in the desktop, instead of the computer harness;
 // --instructions appends a file to the instructions (such a server's own guide).
 // --script <file> runs its calls instead of a model, one per line: {"Observe": {"action": "windows"}}, {"Act": ...}, {"Capture": ...}.
@@ -24,6 +25,7 @@ var turns = 25;
 var dry = false;
 var toolGraph = false;
 var names = new List<string>();
+var compact = new List<string>();
 for (var i = 0; i < args.Length; i++)
     switch (args[i])
     {
@@ -32,6 +34,7 @@ for (var i = 0; i < args.Length; i++)
         case "--turns": turns = int.Parse(args[++i]); break;
         case "--out": outDir = args[++i]; break;
         case "--toolgraph": toolGraph = true; break;
+        case "--compact": compact.Add(args[++i]); break;
         case "--mcp": mcp = Path.GetFullPath(args[++i]); break;
         case "--instructions": guide = File.ReadAllText(args[++i]); break;
         case "--dry": dry = true; break;
@@ -124,6 +127,7 @@ foreach (var task in Tasks.All.Where(t => names.Count == 0 || names.Contains(t.N
             agent = agent.WithMcpDesktop(mcp!, other.Session!);
         }
         if (toolGraph) agent = agent.WithToolGraph();
+        if (compact.Count > 0) agent = agent.WithToolInputs(t => t.Use(InputSchemaMode.Compact, [.. compact]));
         var builder = new AgentRuntimeBuilder();
         if (other is null) builder = builder.WithSandbox(new HostProcessProviderModule(), request);
         await using var runtime = await builder

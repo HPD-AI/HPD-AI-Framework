@@ -16,7 +16,8 @@ namespace HPD.Agent;
 /// field of the same name is written once, where it first occurs.</item>
 /// <item><c>Name = { … }</c> after the main shape: an object used more than once, named after the field that first holds it, or a shape the
 /// schema itself defines (<c>$defs</c>). Recursive shapes therefore end.</item>
-/// <item>Cases of a union that differ only in one literal field are one case: <c>{ step: "press" | "check", … }</c>.</item>
+/// <item>Cases of a union that differ only in one literal field are one case: <c>{ step: "press" | "check", … }</c>. What a case
+/// is for is a comment on its literal.</item>
 /// </list>
 /// Nothing is cut: a contract with an end missing cannot be followed. Rendering walks the <see cref="JsonElement"/> only, so it is
 /// deterministic and trimming/AOT safe.
@@ -79,7 +80,8 @@ internal static class InputSchemaText
 
     /// <summary>
     /// The shape of the object that holds the field at <paramref name="path"/> (<c>request.steps[0].text</c>), in the union case the
-    /// arguments themselves chose. Null when the path leads out of the schema, the case is not decided, or the shape is too long to help.
+    /// arguments themselves chose; without its comments when it would be long. Null when the path leads out of the schema, the case is not
+    /// decided, or the shape is too long to help even so.
     /// </summary>
     /// <param name="schema">The function's schema.</param>
     /// <param name="arguments">The arguments that were refused.</param>
@@ -118,6 +120,8 @@ internal static class InputSchemaText
         if (renderer.Choose(holder, value) is not { } chosen)
             return null;
         var text = renderer.Render(chosen, "Input", describe: false, value: true);
+        if (text.Length > MaxExpectedChars)
+            text = renderer.Render(chosen, "Input", describe: false, value: true, comments: false);
         return text.Length <= MaxExpectedChars ? text : null;
     }
 
@@ -208,7 +212,7 @@ internal static class InputSchemaText
     }
 
     private sealed record Word(string Value) : Shape;
-    private sealed record Literals(List<string> Values) : Shape;
+    private sealed record Literals(List<(string Value, string? Note)> Values) : Shape;
     private sealed record Sequence(Shape Item, string? ItemNote) : Shape;
     private sealed record Fields(List<Field> Items, Shape? Free) : Shape;
     private sealed record Choice(List<(Shape Shape, string? Note)> Cases, bool Nullable) : Shape;
@@ -224,13 +228,15 @@ internal static class InputSchemaText
         private Dictionary<string, int> _uses = new(StringComparer.Ordinal);                     // object text -> occurrences
         private readonly Dictionary<string, string> _shared = new(StringComparer.Ordinal);       // object text -> name
         private readonly List<(string Name, Fields Shape)> _sharedOrder = [];
+        private bool _comments = true;
         private HashSet<(string Field, string Comment)>? _said;                                  // null: write every comment (the identity of a shape)
 
         /// <param name="schema">What to render.</param>
         /// <param name="name">The field that holds it.</param>
         /// <param name="describe">Whether the schema's own description is written.</param>
+        /// <param name="comments">Whether limits, defaults and descriptions are written.</param>
         /// <param name="value">Whether a value that is there is described, so null is left out.</param>
-        public string Render(JsonElement schema, string name, bool describe = true, bool value = false)
+        public string Render(JsonElement schema, string name, bool describe = true, bool value = false, bool comments = true)
         {
             _references.Clear(); _defined.Clear(); _names.Clear(); _shared.Clear(); _sharedOrder.Clear();
             _uses = new(StringComparer.Ordinal);
@@ -238,12 +244,14 @@ internal static class InputSchemaText
             if (value && main is Choice { Cases: [var only] })
                 main = only.Shape;
             _said = null;
+            _comments = true;
             Count(main);
             // A definition is read when it is first referenced and may reference more.
             for (var index = 0; index < _defined.Count; index++)
                 Count(_defined[index].Shape!);
 
             _said = [];
+            _comments = comments;
             var text = new StringBuilder();
             Write(text, main, name, top: true);
             Comment(text, name, main.Limits, describe ? InputSchemaText.Text(schema, "description") : null);
@@ -282,10 +290,10 @@ internal static class InputSchemaText
             if (schema.TryGetProperty("$ref", out var reference) && reference.ValueKind == JsonValueKind.String)
                 return ReadReference(reference.GetString()!);
             if (schema.TryGetProperty("const", out var constant))
-                return constant.ValueKind == JsonValueKind.Null ? new Word("null") : new Literals([ResultShapeText.Literal(constant)]);
+                return constant.ValueKind == JsonValueKind.Null ? new Word("null") : new Literals([(ResultShapeText.Literal(constant), null)]);
             if (schema.TryGetProperty("enum", out var values) && values.ValueKind == JsonValueKind.Array)
             {
-                var literals = values.EnumerateArray().Where(static value => value.ValueKind != JsonValueKind.Null).Select(ResultShapeText.Literal).Distinct(StringComparer.Ordinal).ToList();
+                var literals = values.EnumerateArray().Where(static value => value.ValueKind != JsonValueKind.Null).Select(ResultShapeText.Literal).Distinct(StringComparer.Ordinal).Select(static value => (value, (string?)null)).ToList();
                 var hasNull = values.EnumerateArray().Any(static value => value.ValueKind == JsonValueKind.Null);
                 return literals.Count == 0 ? new Word(hasNull ? "null" : ResultShapeText.Unknown)
                     : hasNull ? Join([(new Literals(literals), null)], nullable: true) : new Literals(literals);
@@ -419,9 +427,17 @@ internal static class InputSchemaText
             }
             var merged = new List<(Shape Shape, string? Note)>();
             var seen = new Dictionary<string, int>(StringComparer.Ordinal);
-            foreach (var (shape, note) in flat)
+            foreach (var (read, said) in flat)
             {
+                var (shape, note) = (read, said);
                 var literal = shape is Fields { Items: var items } ? items.FindIndex(static field => field.Shape is Literals { Values.Count: 1 }) : -1;
+                if (literal >= 0 && note is not null)
+                {
+                    // What a case is for is said at the literal that chooses it, so cases with the same fields can still be one.
+                    var fields = new List<Field>(((Fields)shape).Items);
+                    fields[literal] = fields[literal] with { Shape = new Literals([(((Literals)fields[literal].Shape).Values[0].Value, note)]) };
+                    (shape, note) = ((Fields)shape with { Items = fields }, null);
+                }
                 var key = literal < 0
                     ? Identity(shape) + "\n" + note
                     : ((Fields)shape).Items[literal].Name + "\n" + Identity(Without((Fields)shape, literal)) + "\n" + note;
@@ -434,7 +450,7 @@ internal static class InputSchemaText
                 {
                     var into = (Fields)merged[at].Shape;
                     var position = into.Items.FindIndex(field => field.Name == ((Fields)shape).Items[literal].Name);
-                    var values = ((Literals)into.Items[position].Shape).Values.Union(((Literals)((Fields)shape).Items[literal].Shape).Values, StringComparer.Ordinal).ToList();
+                    var values = ((Literals)into.Items[position].Shape).Values.Union(((Literals)((Fields)shape).Items[literal].Shape).Values).ToList();
                     var fields = new List<Field>(into.Items) { [position] = into.Items[position] with { Shape = new Literals(values) } };
                     merged[at] = (into with { Items = fields }, merged[at].Note);
                 }
@@ -461,11 +477,11 @@ internal static class InputSchemaText
         /// <summary>The whole text of a shape, with nothing named or left out: equal for equal shapes.</summary>
         private string Identity(Shape shape)
         {
-            var said = _said;
-            _said = null;
+            var (said, comments) = (_said, _comments);
+            (_said, _comments) = (null, true);
             var text = new StringBuilder();
             Write(text, shape, string.Empty, top: true);
-            _said = said;
+            (_said, _comments) = (said, comments);
             return text.ToString();
         }
 
@@ -505,7 +521,12 @@ internal static class InputSchemaText
                     text.Append(reference.Name);
                     break;
                 case Literals literals:
-                    text.AppendJoin(" | ", literals.Values);
+                    for (var index = 0; index < literals.Values.Count; index++)
+                    {
+                        if (index > 0) text.Append(" | ");
+                        text.Append(literals.Values[index].Value);
+                        Comment(text, holder, null, literals.Values[index].Note);
+                    }
                     break;
                 case Sequence sequence:
                     var group = sequence.Item is Choice or Literals { Values.Count: > 1 } || sequence.ItemNote is not null || sequence.Item.Limits is not null;
@@ -578,7 +599,7 @@ internal static class InputSchemaText
 
         private void Comment(StringBuilder text, string field, string? limits, string? note)
         {
-            if (limits is null && note is null)
+            if (!_comments || limits is null && note is null)
                 return;
             var comment = limits is null ? note! : note is null ? limits : limits + "; " + note;
             comment = string.Join(' ', comment.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Replace("*/", "* /", StringComparison.Ordinal);
