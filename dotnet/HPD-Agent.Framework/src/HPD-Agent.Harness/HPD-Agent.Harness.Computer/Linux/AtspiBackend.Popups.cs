@@ -51,7 +51,7 @@ public sealed partial class AtspiBackend
             var f = await AtspiNodeFacts.ReadAsync(_a11y, dropdown.Bus, p, null, children: false, d, ct).ConfigureAwait(false);
             if (f.Has("EXPANDED") && (await DropdownRowsAsync(dropdown.Bus, p, d, ct).ConfigureAwait(false)).Select(r => r.Name).SequenceEqual(dropdown.Options)) open.Add(p);
         }
-        return open.Count > 1 ? Evidence<ObjectPath?>.Unknown("several open dropdowns have these options") : Evidence<ObjectPath?>.Known(open.Count == 1 ? open[0] : null);
+        return open.Count > 1 ? Evidence<ObjectPath?>.Unknown("several open dropdowns have these options") : Evidence<ObjectPath?>.Known(open.Count == 1 ? open[0] : default(ObjectPath?)) /* a bare null would become an ObjectPath */;
     }
 
     /// <summary>Whether an element accepted its action of this name; null when it has none.</summary>
