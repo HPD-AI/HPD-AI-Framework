@@ -298,6 +298,9 @@ internal static class ActRunner
 
     private sealed class Batch(ActHost host, ActRequest request, List<Planned> planned, Deadline deadline)
     {
+        /// <summary>From a window opening or closing to reading what it shows and what it left behind.</summary>
+        private static readonly TimeSpan WindowSettle = TimeSpan.FromMilliseconds(150);
+
         private readonly RefTable _refs = host.Observed.Refs;
         private readonly HashSet<WindowId> _touched = [];
         /// <summary>Windows where a step of this batch proved a change: captures of them taken before the batch are stale.</summary>
@@ -348,7 +351,14 @@ internal static class ActRunner
             var after = await host.A11y.ListWindowsAsync(deadline.Expired ? Deadline.After(TimeSpan.FromSeconds(2)) : deadline, ct).ConfigureAwait(false);
             if (_pending.Count > 0) await ResolveCommitsAsync(results, ct).ConfigureAwait(false);
             var windows = Windows(before, after);
-            var (changes, surfaces) = request.Changes ? await ChangesAsync(ct).ConfigureAwait(false) : (null, null);
+            // The app is still at work when its dialog comes or goes; and what the answer did shows in the window behind it.
+            if (request.Changes && (windows.Opened.Count > 0 || windows.Closed.Count > 0))
+            {
+                await Task.Delay(WindowSettle, ct).ConfigureAwait(false);
+                if (after.Windows.FirstOrDefault(w => w.Focused.IsTrue()) is { } front) _touched.Add(front.Id);
+                _touched.IntersectWith(after.Windows.Select(w => w.Id).ToHashSet());
+            }
+            var (changes, surfaces) = request.Changes ? await ChangesAsync(windows.Opened, ct).ConfigureAwait(false) : (null, null);
             return new ActResult
             {
                 Ok = stoppedAt is null,
@@ -732,18 +742,19 @@ internal static class ActRunner
 
         /// <summary>
         /// For each touched window the model has read: the same read again, as changes against that read (Observe's
-        /// baselines), and the surfaces (menus, popovers, alerts) among what was added.
+        /// baselines), and the surfaces (menus, popovers, alerts) among what was added. A window that opened is read whole.
         /// </summary>
-        private async Task<(IReadOnlyList<WindowChanges>?, IReadOnlyList<ElementView>?)> ChangesAsync(CancellationToken ct)
+        private async Task<(IReadOnlyList<WindowChanges>?, IReadOnlyList<ElementView>?)> ChangesAsync(IReadOnlyList<string> opened, CancellationToken ct)
         {
             var changes = new List<WindowChanges>();
             var surfaces = new List<ElementView>();
             foreach (var window in _touched)
             {
                 var reference = _refs.Window(window);
-                if (host.Observed.LastTree(reference) is not { } last) continue;
+                var isNew = opened.Contains(reference);
+                if ((host.Observed.LastTree(reference) ?? (isNew ? new ObserveTree(reference) : null)) is not { } last) continue;
                 var read = await ComputerObserver.RunAsync(host.A11y, host.Observed, last with { Changes = true }, host.Settings.Observe, ct).ConfigureAwait(false);
-                if (read.Tree is not { Changes: { Baseline: "used" } diff } tree) continue;
+                if (read.Tree is not { Changes: { } diff } tree || (diff.Baseline != "used" && !isNew)) continue;
                 changes.Add(new WindowChanges(reference, tree.Outline, diff, tree.Truncated));
                 var added = diff.Added.ToHashSet(StringComparer.Ordinal);
                 surfaces.AddRange(tree.Elements.Where(e => added.Contains(e.Ref) && RoleInfo.TryParse(e.Role, out var role) && RoleInfo.Kind(role) == RoleKind.Surface));

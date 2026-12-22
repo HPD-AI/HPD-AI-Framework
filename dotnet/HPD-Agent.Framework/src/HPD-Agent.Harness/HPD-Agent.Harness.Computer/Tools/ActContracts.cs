@@ -316,7 +316,7 @@ public sealed record TypingView(string Outcome, int? Arrived, int? Of);
 
 public sealed record ActWindows(IReadOnlyList<string> Opened, IReadOnlyList<string> Closed, string? Focused, bool ClosedKnown);
 
-/// <summary>What changed in one window since its tree was last read: the outline (<c>+</c> added, <c>~</c> changed, <c>-</c> removed) and the sets.</summary>
+/// <summary>What changed in one window since its tree was last read: the outline (<c>+</c> added, <c>~</c> changed, <c>-</c> removed) and the sets. For a window the batch opened, its whole outline (baseline none).</summary>
 public sealed record WindowChanges(string Window, string Outline, TreeChanges Changes, bool Truncated);
 
 /// <summary>A read to run next: the function and its request.</summary>

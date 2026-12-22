@@ -463,6 +463,8 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 return (await AtspiCall.Run(() => new Component(_a11y, f.Bus, f.Path).ScrollToAsync(0), d, ct).ConfigureAwait(false), "ScrollTo");
             case ("owner_interface", "Selection") when stand is { Index: { } at }:
                 return (await ActuateAsync(stand.Bus, (c, bus) => new Selection(c, bus, stand.Path).SelectChildAsync(at), d, ct).ConfigureAwait(false), $"{RoleInfo.Token(step.Owner!.Value)}.SelectChild({at})");
+            case ("parent_interface", "Table") when step.Call == "AddRowSelection":
+                return await SelectRowAsync(f, step.ParentToolkit, d, ct).ConfigureAwait(false);
             case ("parent_interface", "Selection"):
             {
                 var acc = new Accessible(_a11y, f.Bus, f.Path);

@@ -379,6 +379,33 @@ public sealed class ActRunnerTests
     }
 
     [Fact]
+    public async Task A_window_that_opened_is_shown_whole_with_refs_the_next_step_can_use()
+    {
+        var (desk, host) = await StartAsync();
+        desk.OnPerform = desk.OpenOther;
+
+        var result = await Run(host, null, "w1", new ActPress { Target = "e2" });
+
+        result.Windows!.Opened.Should().Equal("w2");
+        var dialog = result.Changes!.Single(c => c.Window == "w2");
+        dialog.Changes.Baseline.Should().Be("none");
+        dialog.Outline.Should().Contain("Format: PDF").And.MatchRegex(@"e\d+");
+        host.Observed.LastTree("w2").Should().NotBeNull("the next step's changes compare with what was shown");
+    }
+
+    [Fact]
+    public async Task A_window_that_opened_is_not_read_when_changes_are_off()
+    {
+        var (desk, host) = await StartAsync();
+        desk.OnPerform = desk.OpenOther;
+
+        var result = await ActRunner.RunAsync(host, new ActRequest { Window = "w1", Steps = [new ActPress { Target = "e2" }], Changes = false }, null, default);
+
+        result.Windows!.Opened.Should().Equal("w2");
+        result.Changes.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Observe_wait_reads_only_and_says_whether_it_was_satisfied()
     {
         var (desk, host) = await StartAsync();

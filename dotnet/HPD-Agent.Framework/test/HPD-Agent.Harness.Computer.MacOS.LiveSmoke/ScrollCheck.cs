@@ -20,6 +20,8 @@ internal static class ScrollCheck
             await app.ConfirmAsync("scrolling up at the top", Terms("up"));
             await app.MoveAsync("scrolling a list down", "entries at 0,", new ActScroll { Find = new ActQuery { Name = "Entries" }, Direction = "down" });
             await app.UseAsync("scrolling a list back up", "entries at 0,0", new ActScroll { Find = new ActQuery { Name = "Entries" }, Direction = "up", Amount = 5 });
+            await app.UseAsync("selecting a table's row", "chosen 2", new ActSelect { Find = new ActQuery { Role = "row", Nth = 1 } });
+            await app.UseAsync("selecting a row by its cell", "chosen 4", new ActSelect { Find = new ActQuery { Role = "cell", Nth = 3 } });
             if (app.Failed is not null) Console.WriteLine(await app.OutlineAsync());
             return app.Failed;
         }

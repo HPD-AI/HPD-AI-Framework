@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What agents met in a real GTK 3 app and the main fixture does not have: a dialog run inside a button's handler, a
-disabled button, a field and a dropdown named only by the label linked to them."""
+disabled button, a field and a dropdown named only by the label linked to them, a table whose rows are selected."""
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -41,5 +41,25 @@ plan.set_mnemonic_widget(combo)
 grid.attach(plan, 0, 2, 1, 1)
 grid.attach(combo, 1, 2, 1, 1)
 grid.attach(status, 0, 3, 2, 1)
+store = Gtk.ListStore(int, str)
+for n in range(1, 31):
+    store.append([n, f"Item {n}"])
+table = Gtk.TreeView(model=store)
+for i, title in enumerate(("Number", "Item")):
+    table.append_column(Gtk.TreeViewColumn(title, Gtk.CellRendererText(), text=i))
+table.get_selection().set_mode(Gtk.SelectionMode.MULTIPLE)
+chosen = Gtk.Label(label="Chosen: none")
+
+
+def on_chosen(selection):
+    model, paths = selection.get_selected_rows()
+    chosen.set_text("Chosen: " + ", ".join(model[p][1] for p in paths))
+
+
+table.get_selection().connect("changed", on_chosen)
+scroll = Gtk.ScrolledWindow(min_content_height=120)
+scroll.add(table)
+grid.attach(scroll, 0, 4, 2, 1)
+grid.attach(chosen, 0, 5, 2, 1)
 win.show_all()
 Gtk.main()

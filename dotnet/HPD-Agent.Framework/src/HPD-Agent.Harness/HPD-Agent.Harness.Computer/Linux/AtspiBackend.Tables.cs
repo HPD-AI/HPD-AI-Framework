@@ -112,6 +112,34 @@ public sealed partial class AtspiBackend
             }).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Selects the row a cell is in, instead of the rows selected before. Null: not a cell of a table, or of one of another
+    /// toolkit than <paramref name="toolkit"/>.
+    /// </summary>
+    private async Task<(Evidence<bool> Delivered, string How)?> SelectRowAsync(AtspiNodeFacts f, string? toolkit, Deadline d, CancellationToken ct)
+    {
+        var parent = await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetParentAsync, d, ct).ConfigureAwait(false);
+        if (!parent.IsKnown || IsNull(parent.Value)) return null;
+        var (bus, path) = parent.Value;
+        if (toolkit is not null)
+        {
+            var attributes = await AtspiCall.Run(new Accessible(_a11y, bus, path).GetAttributesAsync, d, ct).ConfigureAwait(false);
+            if (!attributes.IsKnown || attributes.Value!.GetValueOrDefault("toolkit") != toolkit) return null;
+        }
+        if (await TablePositionAsync(f, row: true, d, ct).ConfigureAwait(false) is not { IsKnown: true } at || !int.TryParse(at.Value, out var row)) return null;
+        var selected = await AtspiCall.Run(new Table(_a11y, bus, path).GetSelectedRowsAsync, d, ct).ConfigureAwait(false);
+        // Which rows would stay selected is not known: adding to them is not what was asked.
+        if (!selected.IsKnown) return null;
+        return (await ActuateAsync(bus, async (c, b) =>
+        {
+            var table = new Table(c, b, path);
+            var added = await table.AddRowSelectionAsync(row).ConfigureAwait(false);
+            // Added first, so a table that always keeps one row selected lets the others go.
+            if (added) foreach (var other in selected.Value!.Where(r => r != row)) await table.RemoveRowSelectionAsync(other).ConfigureAwait(false);
+            return added;
+        }, d, ct).ConfigureAwait(false), $"Parent.AddRowSelection({row})");
+    }
+
     /// <summary>Spec computed sources table_row_of_child / table_column_of_child: the parent table's Get{Row,Column}AtIndex(IndexInParent).</summary>
     private async Task<Evidence<string>> TablePositionAsync(AtspiNodeFacts f, bool row, Deadline d, CancellationToken ct)
     {

@@ -52,12 +52,28 @@ internal static class ToolkitCheck
 
             var ask = await Act(main, new ActPress { Find = Find("button", "Ask") });
             if (!ask.Ok) return $"toolkit: pressing Ask: {Show(ask)}";
+            if (ask.Windows?.Opened is not [var opened] || ask.Changes?.FirstOrDefault(c => c.Window == opened)?.Outline is not { } shown
+                || !shown.Contains("Go on?", StringComparison.Ordinal) || !shown.Contains("button \"Accept\"", StringComparison.Ordinal))
+                return $"toolkit: the step that opened a dialog does not show it: {string.Join("\n", (ask.Changes ?? []).Select(c => c.Window + ": " + c.Outline))}";
+            Ok("the step that opens a dialog shows what it holds");
             // GTK names a message dialog by its kind, whatever its title.
             if (await WindowAsync("Question") is not { } dialog) return $"toolkit: the dialog run by the button's handler is not listed; press was {Show(ask)}";
             var accept = await Act(dialog, new ActPress { Find = Find("button", "Accept") });
+            if (accept.Changes?.Any(c => c.Window == main && c.Outline.Contains("Answer: accepted", StringComparison.Ordinal)) != true)
+                return $"toolkit: answering the dialog does not show what it changed behind it: {string.Join("\n", (accept.Changes ?? []).Select(c => c.Window + ": " + c.Outline))}";
+            Ok("answering a dialog shows what changed behind it");
             var said = await Act(main, new ActWait { Until = new WaitCondition { Text = new WaitText { Contains = "Answer: accepted" } } });
             if (!said.Ok) return $"toolkit: answering the dialog: {Show(accept)}; {Show(said)}";
             Ok("a dialog run inside a button's handler is read and answered through accessibility");
+
+            // The last row is out of view; the second select replaces the first, in a table that would take both.
+            foreach (var item in new[] { "Item 3", "Item 30" })
+            {
+                var row = await Act(main, new ActSelect { Find = Find("cell", item) }, new ActWait { Until = new WaitCondition { Text = new WaitText { Contains = "Chosen: " + item } } });
+                tree = await TreeAsync(main);
+                if (!row.Ok || row.Steps[0].Effect != "confirmed" || !tree.Contains($"\"Chosen: {item}\"", StringComparison.Ordinal)) return $"toolkit: selecting the row of {item}: {Show(row)}\n{tree}";
+            }
+            Ok("selecting a cell selects its row, and only it");
             return null;
         }
         finally

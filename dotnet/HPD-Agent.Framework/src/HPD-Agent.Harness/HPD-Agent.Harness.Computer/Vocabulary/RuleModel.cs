@@ -103,7 +103,7 @@ internal sealed record StepRepeat(int EveryMs, int ForMs);
 /// <param name="When">Preconditions in the role-rule grammar (spec <c>when</c>); every one must read Known true.</param>
 /// <param name="Owner">AT-SPI: the step acts on the nearest ancestor of this role, by the element's index in its parent (spec <c>owner_role</c>).</param>
 /// <param name="FocusFirstInPage">AX: inside a web page the element takes the focus before the call (spec <c>focus_first</c>).</param>
-internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null, NativeCondition[]? When = null, Role? Owner = null, StepRepeat? Repeat = null, bool FocusFirstInPage = false)
+internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null, NativeCondition[]? When = null, Role? Owner = null, StepRepeat? Repeat = null, bool FocusFirstInPage = false, string? ParentToolkit = null)
 {
     /// <summary>
     /// Whether the step's limits and preconditions allow it on this element. A precondition that cannot be

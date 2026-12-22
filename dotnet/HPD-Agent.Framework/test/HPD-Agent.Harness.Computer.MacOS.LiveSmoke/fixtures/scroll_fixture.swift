@@ -6,6 +6,13 @@ final class Lines: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? { NSTextField(labelWithString: "Entry \(row + 1)") }
 }
 
+final class Chosen: NSObject {
+    @objc func changed(_ note: Notification) {
+        guard let table = note.object as? NSTableView else { return }
+        said.stringValue = "Said: chosen " + table.selectedRowIndexes.map { String($0 + 1) }.joined(separator: ",")
+    }
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 let window = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 460, height: 420), styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -57,6 +64,8 @@ table.dataSource = lines
 table.delegate = lines
 table.setAccessibilityLabel("Entries")
 area(table, "entries", height: 140)
+let chosen = Chosen()
+NotificationCenter.default.addObserver(chosen, selector: #selector(Chosen.changed(_:)), name: NSTableView.selectionDidChangeNotification, object: table)
 
 window.contentView = stack
 window.makeKeyAndOrderFront(nil)

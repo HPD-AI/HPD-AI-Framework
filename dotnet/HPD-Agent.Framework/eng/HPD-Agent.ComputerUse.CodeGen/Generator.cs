@@ -726,7 +726,8 @@ internal sealed partial class Generator(string schemaDir, string header)
             repeat = $", Repeat: new({int.Parse(rep.Str("every_ms")!, System.Globalization.CultureInfo.InvariantCulture)}, {int.Parse(rep.Str("for_ms")!, System.Globalization.CultureInfo.InvariantCulture)})";
         }
         var focus = s.Str("focus_first") is null ? "" : ", FocusFirstInPage: true";
-        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative}, {when}{owner}{repeat}{focus})";
+        var toolkit = s.Str("parent_toolkit") is { } tk ? ", ParentToolkit: " + Q(tk) : "";
+        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative}, {when}{owner}{repeat}{focus}{toolkit})";
     }
 
     private string AtspiNumbers()

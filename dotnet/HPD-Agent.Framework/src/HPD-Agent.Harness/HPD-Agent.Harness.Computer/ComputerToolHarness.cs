@@ -134,7 +134,8 @@ public partial class ComputerToolHarness
         "something the next step needs. The batch stops at the first step that failed, was refused, timed out, or did " +
         "nothing where its read-back should have shown a change; ok is false then, steps say how far it got, and next " +
         "is a read to run. retry is safe only for a step that sent nothing. changes shows what changed in the windows " +
-        "touched, against the tree last read.")]
+        "touched, against the tree last read, and the whole content of a window that opened (a dialog): its refs can be " +
+        "used at once. A table's row is selected with select on one of its cells.")]
     public async Task<ActResult> Act(
         [Description("The window to start in and the steps.")] ActRequest request,
         FunctionExecutionContext context = null!,

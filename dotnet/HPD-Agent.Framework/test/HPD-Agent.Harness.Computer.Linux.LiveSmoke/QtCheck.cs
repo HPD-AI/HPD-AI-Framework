@@ -26,6 +26,8 @@ internal static class QtCheck
             await app.ConfirmAsync("opening a dropdown", new ActExpand { Find = AppCheck.Find("combobox", "Region") });
             await app.ConfirmAsync("closing a dropdown", new ActCollapse { Find = AppCheck.Find("combobox", "Region") });
             await app.UseAsync("choosing a dropdown's option", "region West", new ActSelect { Find = new ActQuery { Name = "West" } });
+            await app.UseAsync("selecting a table's row", "rows 2", new ActSelect { Find = AppCheck.Find("cell", "Order 2") });
+            await app.UseAsync("selecting another row instead", "rows 7", new ActSelect { Find = AppCheck.Find("cell", "Order 7") });
             await app.MoveAsync("scrolling an area down", "terms at ", new ActScroll { Find = new ActQuery { Name = "Terms" }, Direction = "down" });
             await app.UseAsync("scrolling an area back up", "terms at 0", new ActScroll { Find = new ActQuery { Name = "Terms" }, Direction = "up", Amount = 5 });
             await app.UseAsync("running a menu item", "opened", new ActMenu { Path = ["File", "Open"] });
