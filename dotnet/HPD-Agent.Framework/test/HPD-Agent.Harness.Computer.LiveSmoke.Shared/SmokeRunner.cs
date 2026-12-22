@@ -92,6 +92,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             if (t.Value is null) Check(e.IsAbsent, what, shown);
             else if (t.Value is ["*"]) Check(e.IsKnown, what, shown);
             else Check(e.IsKnown && e.Value!.SequenceEqual(t.Value), what, shown);
+            if (t.Operation == TableOperation.CellAt) await CheckCellElement(t);
         }
         // ---- text through the generated steps and the shared executors
         foreach (var t in FixtureSpec.Texts.Where(t => Here(t.On)))
@@ -888,6 +889,34 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             if (len.IsKnown || len.Reason == TextOperations.SecureReason) return last;
         }
         return last;
+    }
+
+    /// <summary>A cell as an element: found by its place, resolved again by its identity, and holding the text the table reads there.</summary>
+    private async Task CheckCellElement(TableSpec spec)
+    {
+        var d = Deadline.After(TimeSpan.FromSeconds(10));
+        var cell = Evidence<ObservedNode>.Unknown("not observed");
+        foreach (var node in _tree.Nodes.Where(n => n.Name.Value == "Fixture table"))
+        {
+            var table = await backend.ResolveAsync(node.Identity, d);
+            if (!table.IsKnown) continue;
+            cell = await backend.CellAsync(table.Value!, new TableCellAddress(spec.Row, spec.Column), d);
+            if (cell.IsKnown) break;
+        }
+        var at = $"cell element {spec.Row},{spec.Column}";
+        if (spec.Value is not [var text])
+        {
+            Check(cell.IsAbsent, $"{at} is absent", cell.IsKnown ? cell.Value!.Name.ToString() : cell.ToString());
+            return;
+        }
+        Check(cell.IsKnown, $"{at} is found", cell.IsKnown ? $"{cell.Value!.NativeRole} -> {RoleInfo.Token(cell.Value.Role.Role)}" : cell.ToString());
+        if (!cell.IsKnown) return;
+        var again = await backend.ResolveAsync(cell.Value!.Identity, d);
+        Check(again.IsKnown, $"{at} resolves again", again.ToString());
+        // The text is the cell's own or, where a cell is a container, that of what it holds.
+        var inside = await backend.ReadTreeAsync(cell.Value.Identity.Window, new TreeQuery(Root: cell.Value.Identity, Properties: new HashSet<Property> { Property.Value }), d);
+        var shown = inside.Nodes.SelectMany(n => new[] { n.Name.Value, n.Properties.TryGetValue(Property.Value, out var v) ? v.Value : null }).Where(t => !string.IsNullOrEmpty(t)).ToList();
+        Check(shown.Contains(text), $"{at} holds \"{text}\"", $"[{string.Join(", ", shown)}] {inside.IncompleteReason}");
     }
 
     private async Task<Evidence<IReadOnlyList<string>>> Table(string name, TableOperation operation, TableCellAddress cell)

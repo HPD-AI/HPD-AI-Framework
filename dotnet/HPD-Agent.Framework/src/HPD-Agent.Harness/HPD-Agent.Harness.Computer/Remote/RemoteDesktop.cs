@@ -262,6 +262,12 @@ internal class RemoteAccessibilityBackend(RemoteDesktop d, AccessibilityPlatform
         return r?.Ev<IReadOnlyList<string>>(x => x.List(y => y.Str())) ?? Evidence<IReadOnlyList<string>>.Unknown(NoAnswer);
     }
 
+    public async ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken ct = default)
+    {
+        var r = await Desktop.CallAsync(Op.Cell, Element(table).Int(cell.Row).Int(cell.Column).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        return r?.Ev(x => x.Node()) ?? Evidence<ObservedNode>.Unknown(NoAnswer);
+    }
+
     public async ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default)
     {
         var o = Element(element).Int((int)operation).Int(target.Start).Int(target.Length).NStr(target.Substring).Double(target.X).Double(target.Y).Deadline(deadline);

@@ -77,6 +77,22 @@ internal static class Commits
         return now.IsKnown ? Same(now.Value!, expected) ? CommitState.Committed : CommitState.NotCommitted : null;
     }
 
+    /// <summary>
+    /// For text typed into a cell's editor, once focus has left the cell: committed when the cell reads differently than while
+    /// it was edited (a formula shows its result, so the typed text is not looked for). Unchanged proves nothing.
+    /// </summary>
+    public static async Task<CommitState?> AfterEditorClosedAsync(IAccessibilityBackend a11y, ElementIdentity cell, string before, Deadline deadline, CancellationToken ct)
+    {
+        var live = await a11y.ResolveAsync(cell, deadline, ct).ConfigureAwait(false);
+        if (!live.IsKnown) return null;
+        for (var until = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(CommitRules.SettleMs); ; await Task.Delay(Readback.Poll, ct).ConfigureAwait(false))
+        {
+            var now = await ValueAsync(a11y, live.Value!, deadline, ct).ConfigureAwait(false);
+            if (now.IsKnown && !Same(now.Value!, before)) return CommitState.Committed;
+            if (!now.IsKnown || DateTimeOffset.UtcNow >= until || deadline.Expired) return null;
+        }
+    }
+
     public static async Task<Evidence<string>> ValueAsync(IAccessibilityBackend a11y, LiveElement field, Deadline deadline, CancellationToken ct) =>
         (await a11y.ReadPropertiesAsync(field, [Property.Value], deadline, ct).ConfigureAwait(false)).TryGetValue(Property.Value, out var v) ? v : Evidence<string>.Unknown("not read");
 

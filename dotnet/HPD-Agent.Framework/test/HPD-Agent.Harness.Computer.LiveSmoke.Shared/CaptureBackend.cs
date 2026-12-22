@@ -64,6 +64,8 @@ public sealed class CaptureBackend(ObservedTree tree, AccessibilityPlatform plat
         return new(properties.ToDictionary(p => p, p => node.Properties.TryGetValue(p, out var e) ? e : Evidence<string>.Unknown("not captured")));
     }
 
+    public ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Absent());
+
     public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
         new(Evidence<IReadOnlyList<string>>.Unknown("not captured"));
 

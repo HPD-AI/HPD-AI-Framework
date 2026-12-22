@@ -251,7 +251,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     /// <summary>Native members this backend reads for a property source; a unit test checks the generated sources against it.</summary>
     internal static readonly HashSet<string> HandledMembers = new(StringComparer.Ordinal)
     {
-        "Accessible.Name", "Accessible.Description", "Accessible.AccessibleId", "Accessible.HelpText", "Accessible.GetAttributes", "Accessible.GetRelationSet", "Selection.GetSelectedChild",
+        "Accessible.Name", "Accessible.Description", "Accessible.AccessibleId", "Accessible.HelpText", "Accessible.GetAttributes", "Accessible.GetRelationSet", "Accessible.GetChildren", "Selection.GetSelectedChild",
         "Text.GetText", "Value.CurrentValue", "Value.MinimumValue", "Value.MaximumValue", "Component.GetExtents",
         "Table.NRows", "Table.NColumns", "Hyperlink.GetURI", "bus_process_id", "table_row_of_child", "table_column_of_child",
     };
@@ -284,6 +284,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                     if (!chosen.IsKnown || chosen.Value.Item2.ToString() == NullPath) return Evidence<string>.Absent("nothing selected");
                     return await AtspiCall.Run(new Accessible(_a11y, chosen.Value.Item1, chosen.Value.Item2).GetNameAsync, d, ct).ConfigureAwait(false);
                 }
+                case "Accessible.GetChildren": return await SelectedOptionAsync(f, d, ct).ConfigureAwait(false);
                 case "Accessible.Description": return f.Description;
                 case "Accessible.AccessibleId": return f.AccessibleId;
                 case "Accessible.HelpText": return await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetHelpTextAsync, d, ct).ConfigureAwait(false);
@@ -296,6 +297,8 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                     var text = new Text(_a11y, f.Bus, f.Path);
                     var count = await AtspiCall.Run(text.GetCharacterCountAsync, d, ct).ConfigureAwait(false);
                     var read = count.IsKnown ? await AtspiCall.Run(() => text.GetTextAsync(0, count.Value), d, ct).ConfigureAwait(false) : Evidence<string>.Unknown(count.Reason);
+                    // A dropdown whose text is only the place of its list does not say what is chosen; the next source does.
+                    if (f.NativeRole == "COMBO_BOX" && read is { IsKnown: true, Value: { Length: > 0 } raw } && WithoutEmbeddedObjects(raw).Length == 0) return Evidence<string>.Absent("only embedded children");
                     return read.Map(WithoutEmbeddedObjects);
                 }
                 case "Value.CurrentValue": return await Number(value.GetCurrentValueAsync).ConfigureAwait(false);
@@ -384,6 +387,13 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var ladder = NativeActionRoutes.All.FirstOrDefault(r => r.Action == request.Action && r.Platform == AccessibilityPlatform.Atspi);
         if (ladder is null || ladder.Steps.Length == 0) return Outcome.Refused(RefusalCode.ActionUnsupported, route);
 
+        // Pressing a dropdown's option means choosing it: the option's own action may only highlight it, and leaves the list open.
+        if (ladder.SelectsIn is { } box && el.Facts.Has("SELECTABLE") && await AncestorAsync(el, box, deadline, cancellationToken).ConfigureAwait(false) is { } dropdown)
+        {
+            var chose = await PerformStepAsync(el, new AccessibleActionRequest(AccessibleAction.Select), verify, deadline, cancellationToken).ConfigureAwait(false);
+            return chose.Effect == ActionEffect.Confirmed ? await CloseAfterChoiceAsync(el, dropdown, chose, deadline, cancellationToken).ConfigureAwait(false) : chose;
+        }
+
         var proof = ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None;
         var stand = await StandInAsync(el, request.Action, ladder, deadline, cancellationToken).ConfigureAwait(false);
         if (request.Action == AccessibleAction.Select && await SelectInPopupAsync(el, deadline, cancellationToken).ConfigureAwait(false) is { } chosen) return chosen;
@@ -416,18 +426,28 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             if (!delivered.Value && step.Owner is not null) continue; // the owner declined: nothing changed, the next rung may do it
             if (!delivered.Value)
                 return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: "The toolkit reported that the action failed; read the element before retrying.");
+            var rule = verify ?? (step.ReadsBack is { } proves ? new ReadbackRule(request.Action, ReadbackProof.StatePresent, [proves], false, null) : null);
             var verified = await Readback.VerifyAsync(request, stepRoute, before,
                 async c =>
                 {
                     var now = await AtspiNodeFacts.ReadAsync(_a11y, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, c).ConfigureAwait(false);
                     return now.NativeRole is null ? Evidence<ElementSnapshot>.Absent("gone") : await SnapshotAsync(el, now, proof, stand, bar, deadline, c).ConfigureAwait(false);
                 },
-                windowGone: null, deadline, cancellationToken, verify).ConfigureAwait(false);
+                windowGone: null, deadline, cancellationToken, rule).ConfigureAwait(false);
             return edge is { Rounding: true } && verified.Effect == ActionEffect.SuspectedNoop
                 ? verified with { Effect = ActionEffect.Confirmed, Evidence = [new EvidenceItem("scroll_readback", $"already as far {request.Value} as it goes")], Hint = null }
                 : verified;
         }
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No AT-SPI route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}{(declined is null ? "" : $" (the app answered {declined})")}.");
+    }
+
+    /// <summary>Whether the element's parent has this native state and offers this interface, if one is asked for. False when it cannot be read.</summary>
+    private async Task<bool> ParentHasAsync(AtspiNodeFacts f, string state, string? offers, Deadline d, CancellationToken ct)
+    {
+        var parent = await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetParentAsync, d, ct).ConfigureAwait(false);
+        if (!parent.IsKnown || IsNull(parent.Value)) return false;
+        var p = await AtspiNodeFacts.ReadAsync(_a11y, parent.Value.Item1, parent.Value.Item2, null, children: false, d, ct).ConfigureAwait(false);
+        return p.Has(state) && (offers is null || p.Implements(offers));
     }
 
     /// <summary>Runs one ladder rung. Null: the rung does not apply. Otherwise whether the toolkit accepted it.</summary>
@@ -446,6 +466,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             return await PopupOfAsync(dropdown, d, ct).ConfigureAwait(false) is { IsKnown: true, Value: { } popup }
                 && await NamedActionAsync(dropdown.Bus, popup, "close", d, ct).ConfigureAwait(false) is { } closed ? (closed, "popup.DoAction(close)") : null;
         if (!step.AppliesTo(el.Role.Role, f)) return null; // role limits and preconditions (spec when:)
+        if (step.ParentState is { } state && !await ParentHasAsync(f, state, step.ParentOffers, d, ct).ConfigureAwait(false)) return null;
         switch (step.Mechanism, step.Target)
         {
             case ("interface", "Action") when f.Actions.IsKnown:
@@ -559,6 +580,25 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         }
     }
 
+    /// <summary>A pressed option closes its dropdown, which choosing alone does not. Only one that is known to be open is asked to close.</summary>
+    private async Task<Outcome> CloseAfterChoiceAsync(AtspiElement option, (string Bus, ObjectPath Path) dropdown, Outcome chose, Deadline d, CancellationToken ct)
+    {
+        var f = await AtspiNodeFacts.ReadAsync(_a11y, dropdown.Bus, dropdown.Path, null, children: false, d, ct).ConfigureAwait(false);
+        var role = RoleResolver.Resolve(AccessibilityPlatform.Atspi, f);
+        var box = new AtspiElement(option.Identity with { NativeId = $"{dropdown.Bus}|{dropdown.Path}" }, f, role);
+        var ladder = NativeActionRoutes.All.First(r => r.Action == AccessibleAction.Collapse && r.Platform == AccessibilityPlatform.Atspi);
+        var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, role.Role, f);
+        if (await StandInAsync(box, AccessibleAction.Collapse, ladder, d, ct).ConfigureAwait(false) is { } stand) states = await stand.ApplyAsync(_a11y, states, d, ct).ConfigureAwait(false);
+        if (!states.Present.Contains(State.Expanded)) return chose;
+        var closed = await PerformStepAsync(box, new AccessibleActionRequest(AccessibleAction.Collapse), null, d, ct).ConfigureAwait(false);
+        return chose with
+        {
+            Delivery = chose.Delivery == Delivery.NotDelivered ? closed.Delivery : chose.Delivery,
+            Evidence = closed.Effect == ActionEffect.Confirmed ? [.. chose.Evidence, .. closed.Evidence] : chose.Evidence,
+            Hint = closed.Effect == ActionEffect.Confirmed ? chose.Hint : "The option is chosen; its dropdown is still open.",
+        };
+    }
+
     /// <summary>The object that answers for this action's state, or null when the element does itself.</summary>
     private async Task<StandIn?> StandInAsync(AtspiElement el, AccessibleAction action, ActionRoute ladder, Deadline d, CancellationToken ct)
     {
@@ -571,17 +611,30 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             var children = await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetChildrenAsync, d, ct).ConfigureAwait(false);
             return children is { IsKnown: true, Value.Length: > 0 } ? new(children.Value![0].Item1, children.Value[0].Item2, null) : null;
         }
-        if (ladder.Steps.FirstOrDefault(s => s.Owner is not null)?.Owner is not { } owner) return null;
+        return ladder.Steps.FirstOrDefault(s => s.Owner is not null)?.Owner is { } owner ? await OwnerAsync(el, owner, d, ct).ConfigureAwait(false) : null;
+    }
+
+    /// <summary>The nearest ancestor of a role that selects among its children, with the element's place in it; null when there is none.</summary>
+    private async Task<StandIn?> OwnerAsync(AtspiElement el, Role owner, Deadline d, CancellationToken ct)
+    {
+        var f = el.Facts;
         var index = await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetIndexInParentAsync, d, ct).ConfigureAwait(false);
-        if (index is not { IsKnown: true, Value: >= 0 }) return null;
-        var (bus, path) = (f.Bus, f.Path);
+        if (index is not { IsKnown: true, Value: >= 0 } || await AncestorAsync(el, owner, d, ct).ConfigureAwait(false) is not { } at) return null;
+        var p = await AtspiNodeFacts.ReadAsync(_a11y, at.Bus, at.Path, null, children: false, d, ct).ConfigureAwait(false);
+        return p.Implements("Selection") ? new(at.Bus, at.Path, index.Value) : null;
+    }
+
+    /// <summary>The nearest of the three ancestors above an element that has a role; null when none has.</summary>
+    private async Task<(string Bus, ObjectPath Path)?> AncestorAsync(AtspiElement el, Role wanted, Deadline d, CancellationToken ct)
+    {
+        var (bus, path) = (el.Facts.Bus, el.Facts.Path);
         for (var up = 0; up < 3; up++)
         {
             var parent = await AtspiCall.Run(new Accessible(_a11y, bus, path).GetParentAsync, d, ct).ConfigureAwait(false);
             if (!parent.IsKnown || parent.Value.Item2.ToString() == NullPath) return null;
             (bus, path) = parent.Value;
             var p = await AtspiNodeFacts.ReadAsync(_a11y, bus, path, null, children: false, d, ct).ConfigureAwait(false);
-            if (RoleResolver.Resolve(AccessibilityPlatform.Atspi, p).Role == owner) return p.Implements("Selection") ? new(bus, path, index.Value) : null;
+            if (RoleResolver.Resolve(AccessibilityPlatform.Atspi, p).Role == wanted) return (bus, path);
         }
         return null;
     }

@@ -78,6 +78,17 @@ public sealed partial class AtspiBackend
         });
     }
 
+    public async ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (table is not AtspiElement el) throw new ArgumentException("Not an AT-SPI element.", nameof(table));
+        if (!el.Facts.Implements("Table")) return Evidence<ObservedNode>.Absent("not a Table");
+        var at = await AtspiCall.Run(() => new Table(_a11y, el.Facts.Bus, el.Facts.Path).GetAccessibleAtAsync(cell.Row, cell.Column), deadline, cancellationToken).ConfigureAwait(false);
+        if (!at.IsKnown) return at.IsAbsent ? Evidence<ObservedNode>.Absent(at.Reason) : Evidence<ObservedNode>.Unknown(at.Reason);
+        if (IsNull(at.Value)) return Evidence<ObservedNode>.Absent($"no cell at {cell.Row},{cell.Column}");
+        return await NodeAsync(el.Identity.Window, at.Value.Item1, at.Value.Item2, el.Role.Role, "", null, deadline, cancellationToken).ConfigureAwait(false) is { } node
+            ? Evidence<ObservedNode>.Known(node) : Evidence<ObservedNode>.Unknown("the cell did not answer");
+    }
+
     private static Evidence<IReadOnlyList<string>> Fail<T>(Evidence<T> e) =>
         e.IsAbsent ? Evidence<IReadOnlyList<string>>.Absent(e.Reason) : Evidence<IReadOnlyList<string>>.Unknown(e.Reason);
 
@@ -89,7 +100,13 @@ public sealed partial class AtspiBackend
     private async Task<Evidence<string>> CellTextAsync(string bus, ObjectPath path, Deadline d, CancellationToken ct)
     {
         var acc = new Accessible(_a11y, bus, path);
-        return await TableReader.CellTextAsync(
+        var text = await ReadCellAsync().ConfigureAwait(false);
+        if (text is not { IsKnown: true, Value: "" }) return text;
+        // A cell the app has let go of answers every question with nothing: that is not an empty cell.
+        var states = (await AtspiCall.Run(acc.GetStateAsync, d, ct).ConfigureAwait(false)).Map(AtspiNodeFacts.StateNames);
+        return !states.IsKnown ? Evidence<string>.Unknown(states.Reason) : states.Value!.Count == 0 || states.Value.Contains("DEFUNCT") ? Evidence<string>.Unknown("the app no longer has this cell; observe the table again") : text;
+
+        async Task<Evidence<string>> ReadCellAsync() => await TableReader.CellTextAsync(
             async () =>
             {
                 var ifaces = await AtspiCall.Run(acc.GetInterfacesAsync, d, ct).ConfigureAwait(false);

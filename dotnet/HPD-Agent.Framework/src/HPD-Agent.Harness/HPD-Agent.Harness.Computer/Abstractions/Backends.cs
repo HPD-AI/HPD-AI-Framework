@@ -242,6 +242,12 @@ public interface IAccessibilityBackend : IAsyncDisposable
     ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The cell at a table's row and column (0-based), through the generated cell_at steps: how a cell of a table that is
+    /// never walked is named. Absent when the table has no such cell.
+    /// </summary>
+    ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Runs one text operation through the generated steps (<see cref="TextOperations.RunAsync"/>); offsets and lengths are
     /// code points, converted at the edge. A secure element answers Absent(<see cref="TextOperations.SecureReason"/>) and is
     /// never read. The shared paging, select-by-text and caret executors are in <see cref="TextOperations"/>.

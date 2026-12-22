@@ -93,13 +93,48 @@ public sealed class ActRunnerTests
         desk.Performed.Should().BeEmpty("validation runs before the first input");
 
         (await Run(host, null, "w1", new ActKeys { Keys = "alt+f4" })).Error!.Code.Should().Be("blocked_combo");
-        (await Run(host, null, "w1", new ActKeys { Keys = "delete" })).Error!.Code.Should().Be("ambiguous_key");
+        (await Run(host, null, "w1", new ActFocus { Target = "e2", Cell = new ActCell { Table = "e2", Row = 0, Column = 0 } })).Error!.Code.Should().Be("invalid_argument");
+        (await Run(host, null, "w1", new ActFocus { Cell = new ActCell { Table = "e2", Row = -1, Column = 0 } })).Error!.Code.Should().Be("invalid_argument");
+        (await Run(host, null, "w1", new ActFocus { Cell = new ActCell { Table = "e99", Row = 0, Column = 0 } })).Error!.Code.Should().Be("unknown_ref");
         (await Run(host, null, "w1", new ActPress { Target = "e99" })).Error!.Code.Should().Be("unknown_ref");
         (await Run(host, null, "w1", new ActClick { At = new ActPoint { Capture = "c1", X = 1, Y = 1 } })).Error!.Code.Should().Be("capture_required");
         (await Run(host, null, "w1", new ActOpen { App = "bash" })).Error!.Code.Should().Be("app_not_declared");
         (await Run(host, null, "w1", new ActWait { Until = new WaitCondition { Settle = true, Text = new WaitText { Contains = "x" } } })).Error!.Code.Should().Be("invalid_argument");
         (await Run(host, null, "w1", new ActType { Text = new string('a', ActRules.MaxTextChars + 1), Target = "e3" })).Error!.Code.Should().Be("invalid_argument");
         (await Run(host, null, "w1")).Error!.Message.Should().Contain("1 to 64");
+    }
+
+    [Fact]
+    public void Delete_is_one_key_where_the_keyboard_has_one()
+    {
+        foreach (var os in new[] { "windows", "linux" })
+        {
+            KeyInfo.ParseOn(os, "Delete", out var key, out _, out _).Should().Be(KeyParseResult.Key);
+            key.Should().Be(Key.ForwardDelete);
+        }
+        KeyInfo.ParseOn("macos", "delete", out _, out _, out var candidates).Should().Be(KeyParseResult.Ambiguous, "a Mac's delete key is backspace");
+        candidates.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_step_names_a_cell_by_its_place_and_an_edit_is_committed_when_the_cell_changes()
+    {
+        var (desk, host) = await StartAsync(d => { d.CellAt = (13, 1); d.Values["cell"] = "10"; });
+
+        var r = await Run(host, null, "w1",
+            new ActType { Cell = new ActCell { Table = "e2", Row = 13, Column = 1 }, Text = "1" },
+            new ActKeys { Keys = "Return" });
+
+        r.Ok.Should().BeTrue(r.Error?.Message);
+        desk.Performed.Should().Contain("cell:focus");
+        desk.Values["cell"].Should().Be("1");
+        r.Steps[0].Typing!.Outcome.Should().Be("confirmed");
+        r.Steps[0].Committed.Should().Be("committed", "the cell read 10 while its editor was open");
+
+        var missing = await Run(host, null, "w1", new ActFocus { Cell = new ActCell { Table = "e2", Row = 99, Column = 1 } });
+        missing.Ok.Should().BeFalse();
+        missing.InputEmitted.Should().BeFalse();
+        missing.Steps[0].Error!.Message.Should().Contain("row 99, column 1");
     }
 
     [Fact]
@@ -543,6 +578,10 @@ public sealed class ActRunnerTests
         public string App = "Editor";
         /// <summary>What the app does when a key ends an edit (a field that reverts on Tab).</summary>
         public Action<string>? OnKey;
+        /// <summary>The one cell of a table. Typing into it opens an editor, whose text the cell takes on Return.</summary>
+        public (int Row, int Column)? CellAt;
+        private static readonly ObservedNode Cell = Node(0, null, 0, Role.Cell, "") with { Identity = new ElementIdentity(Main, "cell", new Dictionary<string, string>()) };
+        private static readonly ObservedNode Editor = Node(0, null, 0, Role.TextBox, "") with { Identity = new ElementIdentity(Main, "editor", new Dictionary<string, string>()) };
         private volatile bool _otherOpen;
         private readonly ChangeFeed _feed = new();
 
@@ -583,7 +622,7 @@ public sealed class ActRunnerTests
             var nodes = Of(window);
             if (query.Root is { } root)
             {
-                var hit = nodes.FirstOrDefault(n => n.Identity.NativeId == root.NativeId);
+                var hit = root.NativeId == "cell" ? Cell : nodes.FirstOrDefault(n => n.Identity.NativeId == root.NativeId);
                 return new(hit is null ? new ObservedTree(window, [], false, TreeQuery.StaleRoot) : new ObservedTree(window, [hit], true, null));
             }
             return new(new ObservedTree(window, nodes, true, null));
@@ -612,6 +651,7 @@ public sealed class ActRunnerTests
             OnPerform?.Invoke();
             // Focus follows a focus action and a press, as it does in an app.
             if (request.Action is AccessibleAction.Focus or AccessibleAction.Press) Focus = Of(element.Identity.Window).FirstOrDefault(n => n.Identity.NativeId == id) ?? Focus;
+            if (id == "cell" && request.Action == AccessibleAction.Focus) Focus = Cell;
             if (SignalOnPerform) _feed.Publish(new ChangeSignal(EventKind.StructureChanged, 7, "test", DateTimeOffset.UtcNow));
             if (NoEffect.Contains(id)) return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, "fake." + token, []));
             if (request.Action == AccessibleAction.SetValue) Values[id] = request.Value ?? "";
@@ -626,6 +666,7 @@ public sealed class ActRunnerTests
             {
                 case TextInput t:
                     if (t.Field is null) { Sent.Add("text@"); break; }
+                    if (t.Field.NativeId == "cell") { Values["editor"] = t.Text; Focus = Editor; break; }
                     Values[t.Field.NativeId] = Values.GetValueOrDefault(t.Field.NativeId, "") + (Transform?.Invoke(t.Text) ?? t.Text);
                     Sent.Add($"text@{t.Field.NativeId}");
                     break;
@@ -639,6 +680,7 @@ public sealed class ActRunnerTests
                     Sent.Add($"keys:{KeyInfo.Token(k.Key)}@{k.Field?.NativeId}");
                     OnKey?.Invoke(KeyInfo.Token(k.Key));
                     if (k.Key == Key.Tab) Focus = null;
+                    if (k.Key == Key.Enter && Focus == Editor) { Values["cell"] = Values["editor"]; Focus = Of(Main)[0]; }
                     break;
             }
             return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.input", []));
@@ -646,6 +688,9 @@ public sealed class ActRunnerTests
 
         public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) =>
             new(properties.ToDictionary(p => p, p => p == Property.Value && Values.TryGetValue(element.Identity.NativeId, out var v) ? Evidence<string>.Known(v) : Evidence<string>.Absent()));
+
+        public ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
+            new(CellAt == (cell.Row, cell.Column) ? Evidence<ObservedNode>.Known(Cell) : Evidence<ObservedNode>.Absent("no such cell"));
 
         public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
             new(Evidence<IReadOnlyList<string>>.Absent());

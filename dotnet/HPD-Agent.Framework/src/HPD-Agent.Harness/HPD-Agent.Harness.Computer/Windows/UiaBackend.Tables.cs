@@ -35,6 +35,23 @@ public sealed partial class UiaBackend
         });
     }
 
+    public async ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (table is not UiaElement el) throw new ArgumentException("Not a UIA element.", nameof(table));
+        if (!TryDecodeWindow(el.Identity.Window, out _, out _, out var hwnd)) return Evidence<ObservedNode>.Absent("not a UIA window id");
+        var got = await UiaCall.Run(() =>
+        {
+            if (el.Element.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridPatternId) is not IUIAutomationGridPattern grid) return Evidence<IUIAutomationElement>.Absent("no Grid pattern");
+            return cell.Row >= grid.get_CurrentRowCount() || cell.Column >= grid.get_CurrentColumnCount() || grid.GetItem(cell.Row, cell.Column) is not { } item
+                ? Evidence<IUIAutomationElement>.Absent($"no cell at {cell.Row},{cell.Column}")
+                : Evidence<IUIAutomationElement>.Known(item.BuildUpdatedCache(_cache));
+        }, deadline, cancellationToken).ConfigureAwait(false);
+        var found = got.IsKnown ? got.Value! : got.IsAbsent ? Evidence<IUIAutomationElement>.Absent(got.Reason) : Evidence<IUIAutomationElement>.Unknown(got.Reason);
+        if (!found.IsKnown) return found.IsAbsent ? Evidence<ObservedNode>.Absent(found.Reason) : Evidence<ObservedNode>.Unknown(found.Reason);
+        var node = await NodeAsync(el.Identity.Window, hwnd, found.Value!, UiaNodeFacts.FromCache(found.Value!, null), null, needPath: true, deadline, cancellationToken).ConfigureAwait(false);
+        return node is null ? Evidence<ObservedNode>.Unknown("the cell could not be placed in its window") : Evidence<ObservedNode>.Known(node);
+    }
+
     private Evidence<IReadOnlyList<string>> RunTableStep(IUIAutomationElement e, TableRoute route, TableCellAddress cell)
     {
         switch (route.Member)

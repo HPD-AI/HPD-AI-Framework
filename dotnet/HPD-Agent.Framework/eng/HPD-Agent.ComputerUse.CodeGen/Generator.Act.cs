@@ -133,6 +133,12 @@ internal sealed partial class Generator
         var actions = _a11y.Map("actions")!.Entries().Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
         var keys = ExpandKeys().ToDictionary(k => k.Token, k => k.Member, StringComparer.Ordinal);
         string Role(string r) => roles.Contains(r) ? "Role." + Pascal(r) : throw new InvalidOperationException($"commit: '{r}' is not a role");
+        var editor = _phys.Map("text")!.Get("cell_editor").List("roles");
+        if (editor.Count == 0) throw new InvalidOperationException("physical-vocabulary.yaml needs text.cell_editor.roles");
+        b.AppendLine("/// <summary>How typed text is read back (physical-vocabulary.yaml <c>text</c>).</summary>");
+        b.AppendLine("public static partial class TypingRules\n{");
+        b.AppendLine("    /// <summary>Typing into one of these opens an editor over the cell, which takes the keyboard and holds the text until the edit ends.</summary>");
+        b.Append("    public static readonly Role[] OpensEditor = [").Append(string.Join(", ", editor.Select(Role))).AppendLine("];\n}\n");
         b.AppendLine("/// <summary>One step of an end-of-edit gesture: an accessibility action, or a key sent to the focused field.</summary>");
         b.AppendLine("public readonly record struct CommitStep(AccessibleAction? Action, Key? Key);\n");
         b.AppendLine("/// <summary>The gesture that ends an edit of these roles (and variant), tried in order; empty: the field has none.</summary>");

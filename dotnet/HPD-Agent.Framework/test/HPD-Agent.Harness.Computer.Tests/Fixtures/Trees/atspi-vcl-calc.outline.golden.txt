@@ -23,7 +23,7 @@ e1 window "Untitled 1 — LibreOffice Calc"
         e22 scrollbar = "0"
         e23 scrollbar = "0"
         e24 document "Untitled 1 - LibreOffice Spreadsheets"
-          e25 table "Sheet Sheet1" [focused, multiselectable] (not walked: the toolkit manages its descendants)
+          e25 table "Sheet Sheet1" [focused, multiselectable] (cells not walked: read them with Observe table, act on one with cell {table, row, column})
         e26 splitter
         e27 splitter
         e28 button "Move To Home" [disabled] (app says: "Scroll to first sheet")

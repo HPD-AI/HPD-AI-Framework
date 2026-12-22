@@ -129,7 +129,7 @@ public sealed class ComputerObserveTests
 
         var block = await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", 2), Options, default);
         block.Rows!.Select(r => $"{r.Row}: {string.Join('|', r.Cells)}").Should().Equal("2: 2,0|2,1", "4: 4,0|4,1", "5: 5,0|5,1");
-        block.Note.Should().Be("the table ends at row 5; empty rows left out: 1");
+        block.Note.Should().Be("the table ends at row 5; act on a cell with cell, e.g. {\"table\":\"e1\",\"row\":2,\"column\":0}; empty rows left out: 1");
         (await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", 9), Options, default)).Error!.Code.Should().Be("no_table");
         (await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", Rows: 100, Columns: 50), Options, default)).Error!.Code.Should().Be("invalid_argument");
     }
@@ -496,6 +496,8 @@ public sealed class ComputerObserveTests
             new(properties.ToDictionary(p => p, p => element.Identity.NativeId == "n4" && p == Property.Value
                 ? Evidence<string>.Absent("secure: never read")
                 : Evidence<string>.Known(p == Property.Placeholder ? "p:" + element.Identity.NativeId : "v")));
+
+        public ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Absent());
 
         public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
             // Six rows by three columns; row 3 and the last column are empty.

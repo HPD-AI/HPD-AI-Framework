@@ -103,7 +103,10 @@ internal sealed record StepRepeat(int EveryMs, int ForMs);
 /// <param name="When">Preconditions in the role-rule grammar (spec <c>when</c>); every one must read Known true.</param>
 /// <param name="Owner">AT-SPI: the step acts on the nearest ancestor of this role, by the element's index in its parent (spec <c>owner_role</c>).</param>
 /// <param name="FocusFirstInPage">AX: inside a web page the element takes the focus before the call (spec <c>focus_first</c>).</param>
-internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null, NativeCondition[]? When = null, Role? Owner = null, StepRepeat? Repeat = null, bool FocusFirstInPage = false, string? ParentToolkit = null)
+/// <param name="ParentState">AT-SPI: the step applies only to an element whose parent has this native state (spec <c>parent_state</c>).</param>
+/// <param name="ParentOffers">AT-SPI: with <paramref name="ParentState"/>, the interface the parent must also offer (spec <c>parent_offers</c>).</param>
+/// <param name="ReadsBack">The state that proves this step, where it is not the action's own (spec <c>reads_back</c>).</param>
+internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null, NativeCondition[]? When = null, Role? Owner = null, StepRepeat? Repeat = null, bool FocusFirstInPage = false, string? ParentToolkit = null, string? ParentState = null, string? ParentOffers = null, State? ReadsBack = null)
 {
     /// <summary>
     /// Whether the step's limits and preconditions allow it on this element. A precondition that cannot be
@@ -123,7 +126,8 @@ public enum ForegroundEffect
     Yes,
 }
 
-internal sealed record ActionRoute(AccessibleAction Action, AccessibilityPlatform Platform, ActionStep[] Steps, ForegroundEffect Foreground);
+/// <param name="SelectsIn">AT-SPI: on an option of an element of this role, the action is a select (spec <c>selects_in</c>).</param>
+internal sealed record ActionRoute(AccessibleAction Action, AccessibilityPlatform Platform, ActionStep[] Steps, ForegroundEffect Foreground, Role? SelectsIn = null);
 
 /// <summary>How an action's effect is proven after re-reading the element (spec <c>actions.*.readback.proof</c>).</summary>
 public enum ReadbackProof

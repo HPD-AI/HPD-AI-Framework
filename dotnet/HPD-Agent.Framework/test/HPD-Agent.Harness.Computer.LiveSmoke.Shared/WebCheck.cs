@@ -52,6 +52,9 @@ internal static class WebCheck
             // On macOS the options exist only while the dropdown is open.
             ActStep choose = new ActSelect { Find = AppCheck.Find("menuitem", "West") };
             await app.UseAsync("choosing a dropdown's option", "region West", OperatingSystem.IsMacOS() ? [new ActExpand { Find = AppCheck.Find("combobox", "Region") }, choose] : [choose]);
+            await app.UseAsync("pressing an option of an open dropdown", "region South", new ActExpand { Find = AppCheck.Find("combobox", "Region") }, new ActPress { Find = AppCheck.Find("menuitem", "South") });
+            app.Check(await app.OneAsync("combobox", "Region") is { } box && !box.States.Contains("expanded"), "the dropdown is closed again", string.Join(", ", (await app.OneAsync("combobox", "Region"))?.States ?? ["not found"]));
+            app.Check((await app.OneAsync("combobox", "Region"))?.Value == "South", "a dropdown's value is its chosen option", (await app.OneAsync("combobox", "Region"))?.Value ?? "none");
             await app.UseAsync("typing into a field", "city Oslo", new ActType { Find = AppCheck.Find("textbox", "City"), Text = "Oslo" }, new ActKeys { Keys = "tab" });
             // Chrome lets nobody set a field through accessibility on Linux: the refusal has to name the way that works.
             var set = await app.Act(new ActSetValue { Find = AppCheck.Find("textbox", "City"), Value = "Rome" });

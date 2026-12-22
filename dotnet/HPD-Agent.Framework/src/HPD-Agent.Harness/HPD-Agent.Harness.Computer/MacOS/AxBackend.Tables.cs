@@ -26,6 +26,49 @@ public sealed partial class AxBackend
                 : Task.FromResult(Evidence<IReadOnlyList<string>>.Unknown($"table step {route.Member} not handled by the AX backend"))));
     }
 
+    public async ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        if (table is not AxElement el) throw new ArgumentException("Not an AX element.", nameof(table));
+        var window = el.Identity.Window;
+        // States are read while the element is alive: they ask AX about it (its application's focus).
+        var read = await AxCall.Run(() =>
+        {
+            string? unknown = null;
+            foreach (var route in NativeTableRoutes.For(AccessibilityPlatform.Ax, TableOperation.CellAt).Where(HandlesTableStep))
+            {
+                var at = CellElement(el.Facts.Element.Ptr, route, cell);
+                if (at.IsUnknown) unknown ??= at.Reason;
+                if (!at.IsKnown) continue;
+                using var c = at.Value!;
+                if (PathTo(el.Window.Ptr, c.Ptr) is not { } path) { unknown ??= "the cell could not be placed in its window"; continue; }
+                var facts = AxNodeFacts.Read(c, null);
+                var r = RoleResolver.Resolve(AccessibilityPlatform.Ax, facts);
+                return Evidence<(AxNodeFacts, RoleResolution, StateResolution, string)>.Known((facts, r, States(r.Role, facts, el.WindowBounds), path));
+            }
+            return unknown is null ? Evidence<(AxNodeFacts, RoleResolution, StateResolution, string)>.Absent($"no cell at {cell.Row},{cell.Column}") : Evidence<(AxNodeFacts, RoleResolution, StateResolution, string)>.Unknown(unknown);
+        }, deadline, cancellationToken).ConfigureAwait(false);
+        if (!read.IsKnown) return read.IsAbsent ? Evidence<ObservedNode>.Absent(read.Reason) : Evidence<ObservedNode>.Unknown(read.Reason);
+        var (f, role, states, index) = read.Value;
+        return Evidence<ObservedNode>.Known(new ObservedNode(0, null, 0, role, states, f.Name, f.Description, f.Bounds,
+            Identity(window, f, index), f.NativeRole, f.NativeSubrole, Detail(f), NoProperties));
+    }
+
+    /// <summary>The element a cell_at step names, owned by the caller.</summary>
+    private static Evidence<CFRef> CellElement(nint table, TableRoute route, TableCellAddress cell)
+    {
+        if (route.Kind == TableMemberKind.ParameterizedAttribute) return AxCall.CopyParameterized(table, route.Member, cell.Column, cell.Row);
+        using var row = Item(table, route.Member, cell.Row) is { IsKnown: true } r ? r.Value! : null;
+        return row is null ? Evidence<CFRef>.Absent($"no row {cell.Row}") : Item(row.Ptr, route.Then!, cell.Column);
+    }
+
+    private static Evidence<CFRef> Item(nint element, string attribute, int index)
+    {
+        var items = AxCall.Items(element, attribute);
+        if (!items.IsKnown) return items.IsAbsent ? Evidence<CFRef>.Absent(items.Reason) : Evidence<CFRef>.Unknown(items.Reason);
+        for (var i = 0; i < items.Value!.Count; i++) if (i != index) items.Value[i].Dispose();
+        return index < items.Value.Count ? Evidence<CFRef>.Known(items.Value[index]) : Evidence<CFRef>.Absent($"no item {index} in {attribute}");
+    }
+
     private static Evidence<IReadOnlyList<string>> RunTableStep(nint table, TableRoute route, TableResult returns, TableCellAddress cell)
     {
         if (route.Kind == TableMemberKind.ParameterizedAttribute)

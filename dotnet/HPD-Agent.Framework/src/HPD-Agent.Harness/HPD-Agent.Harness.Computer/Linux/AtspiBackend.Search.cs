@@ -70,7 +70,7 @@ public sealed partial class AtspiBackend
             && await AtspiCall.Run(() => _daemon.GetConnectionUnixProcessIDAsync(last.Bus), deadline, cancellationToken).ConfigureAwait(false) is { IsKnown: true } owner
             && owner.Value != front.ProcessId) tracked = null;
         if (tracked is { } t && await FocusedNodeAsync(t.Bus, new ObjectPath(t.Path), deadline, cancellationToken).ConfigureAwait(false) is { } node)
-            return Evidence<ObservedNode>.Known(node);
+            return Evidence<ObservedNode>.Known(await InnermostAsync(node, deadline, cancellationToken).ConfigureAwait(false));
 
         var windows = await ListWindowsAsync(deadline, cancellationToken).ConfigureAwait(false);
         var active = windows.Windows.Where(w => w.Focused.IsTrue()).ToList();
@@ -82,9 +82,35 @@ public sealed partial class AtspiBackend
             if (bus == DisplayOnly) return Evidence<ObservedNode>.Known(DisplayNode(w));
             if (await FocusedUnderAsync(bus, new ObjectPath(path), deadline, cancellationToken).ConfigureAwait(false) is { } found
                 && await NodeAsync(w.Id, found.Bus, found.Path, null, "", null, deadline, cancellationToken).ConfigureAwait(false) is { } focused)
-                return Evidence<ObservedNode>.Known(focused);
+                return Evidence<ObservedNode>.Known(await InnermostAsync(focused, deadline, cancellationToken).ConfigureAwait(false));
         }
         return Evidence<ObservedNode>.Unknown("nothing in the active window reports focus");
+    }
+
+    /// <summary>
+    /// Where the keyboard is inside a container that says FOCUSED: toolkits mark the panel, the table in it and the editor over
+    /// its cell all at once. The innermost holds it; for a table that manages its cells, its one selected cell.
+    /// </summary>
+    private async Task<ObservedNode> InnermostAsync(ObservedNode node, Deadline d, CancellationToken ct)
+    {
+        for (var level = 0; level < 16 && !RoleInfo.IsInteractive(node.Role.Role) && TrySplit(node.Identity.NativeId, out var bus, out var path); level++)
+        {
+            var a = new Accessible(_a11y, bus, path);
+            var states = (await AtspiCall.Run(a.GetStateAsync, d, ct).ConfigureAwait(false)).Map(AtspiNodeFacts.StateNames);
+            if (!states.IsKnown) break;
+            (string Bus, ObjectPath Path)? inner;
+            if (states.Value!.Contains("MANAGES_DESCENDANTS"))
+            {
+                var selection = new Selection(_a11y, bus, path);
+                var count = await AtspiCall.Run(selection.GetNSelectedChildrenAsync, d, ct).ConfigureAwait(false);
+                var cell = count is { IsKnown: true, Value: 1 } ? await AtspiCall.Run(() => selection.GetSelectedChildAsync(0), d, ct).ConfigureAwait(false) : default;
+                inner = cell.IsKnown && !IsNull(cell.Value) ? (cell.Value.Item1, cell.Value.Item2) : null;
+            }
+            else inner = await FocusedUnderAsync(bus, path, d, ct).ConfigureAwait(false);
+            if (inner is not { } i || await NodeAsync(node.Identity.Window, i.Bus, i.Path, node.Role.Role, "", null, d, ct).ConfigureAwait(false) is not { } next || next.Identity.Key == node.Identity.Key) break;
+            node = next;
+        }
+        return node;
     }
 
     /// <summary>
@@ -93,7 +119,7 @@ public sealed partial class AtspiBackend
     /// </summary>
     private async Task<(string Bus, ObjectPath Path)?> FocusedUnderAsync(string bus, ObjectPath window, Deadline d, CancellationToken ct)
     {
-        (string, ObjectPath)? tab = null;
+        (string, ObjectPath)? otherwise = null;
         var stack = new Stack<(string Bus, ObjectPath Path)>([(bus, window)]);
         for (var visited = 0; stack.Count > 0 && visited < 5000 && !d.Expired; visited++)
         {
@@ -103,17 +129,18 @@ public sealed partial class AtspiBackend
             if (!states.IsKnown || (visited > 0 && !states.Value!.Contains("SHOWING"))) continue;
             if (visited > 0 && states.Value!.Contains("FOCUSED"))
             {
-                // A Qt tab bar's current tab says FOCUSED whatever holds the keyboard: anything else goes first.
+                // A Qt tab bar's current tab says FOCUSED whatever holds the keyboard, and so does a sheet whose cell is being
+                // edited: anything else goes first.
                 var role = await AtspiCall.Run(a.GetRoleAsync, d, ct).ConfigureAwait(false);
-                if (!role.IsKnown || AtspiNumbers.RoleName(role.Value) != "PAGE_TAB") return (b, p);
-                tab ??= (b, p);
+                if (!states.Value!.Contains("MANAGES_DESCENDANTS") && (!role.IsKnown || AtspiNumbers.RoleName(role.Value) != "PAGE_TAB")) return (b, p);
+                otherwise ??= (b, p);
             }
             if (states.Value!.Contains("MANAGES_DESCENDANTS")) continue;
             var children = await AtspiCall.Run(a.GetChildrenAsync, d, ct).ConfigureAwait(false);
             if (!children.IsKnown) continue;
             for (var i = children.Value!.Length - 1; i >= 0; i--) stack.Push((children.Value[i].Item1, children.Value[i].Item2));
         }
-        return tab;
+        return otherwise;
     }
 
     /// <summary>The element as a node in its window, when it still reports FOCUSED.</summary>

@@ -145,10 +145,13 @@ public static class TextTyping
         var before = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
         var secure = before.IsAbsent && before.Reason == TextOperations.SecureReason;
         var cleared = false;
+        bool? opensEditor = null;
         if (mode == TypingMode.Replace && !(before.IsKnown && before.Value!.Length == 0))
         {
-            if (await ClearAsync(accessibility, field, before, deadline, ct).ConfigureAwait(false) is { } refused) return refused;
-            cleared = true;
+            // A cell that cannot be cleared is replaced by typing into it: the editor's whole text is compared.
+            var refused = await ClearAsync(accessibility, field, before, deadline, ct).ConfigureAwait(false);
+            if (refused is not null && !(refused.Delivery == Delivery.NotDelivered && await OpensEditorAsync().ConfigureAwait(false))) return refused;
+            cleared = refused is null;
             if (!secure) before = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
         }
         var sent = await input.SendAsync(new TextInput(text) { Field = field.Identity }, window, allowed, deadline, ct).ConfigureAwait(false);
@@ -161,14 +164,36 @@ public static class TextTyping
         // An app shows typed text a moment after it arrives: read until it is there, or the read-back window ends.
         Evidence<string> after;
         string? inserted;
+        string? editor = null;
         for (var until = DateTimeOffset.UtcNow + Readback.Window; ; await Task.Delay(Readback.Poll, ct).ConfigureAwait(false))
         {
             after = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
             // What the typing put there: the replaced value, or the middle that differs between before and after (the caret
             // can be anywhere). Without a reading from before, insert can only look for the text in the value.
             inserted = !after.IsKnown ? null : mode == TypingMode.Replace ? after.Value! : before.IsKnown ? Inserted(before.Value!, after.Value!) : null;
-            if (!after.IsKnown || Holds() || DateTimeOffset.UtcNow >= until || deadline.Expired) break;
+            if (after.IsKnown && Holds()) break;
+            if (await OpensEditorAsync().ConfigureAwait(false))
+            {
+                editor = await EditorTextAsync(accessibility, field.Identity, deadline, ct).ConfigureAwait(false);
+                if (editor is not null && (mode == TypingMode.Replace ? editor == text : editor.Contains(text, StringComparison.Ordinal))) break;
+            }
+            else if (!after.IsKnown) break;
+            if (DateTimeOffset.UtcNow >= until || deadline.Expired) break;
         }
+        if (editor is not null && !(after.IsKnown && Holds()))
+        {
+            var whole = mode == TypingMode.Replace ? editor == text : editor.Contains(text, StringComparison.Ordinal);
+            return sent with
+            {
+                Delivery = Delivery.DeliveredVerified,
+                Effect = whole ? ActionEffect.Confirmed : ActionEffect.Partial,
+                Typing = whole ? TypingOutcome.Confirmed : TypingOutcome.Contradicted,
+                Count = whole ? new PartialCount(total, total) : null,
+                Evidence = [new EvidenceItem(EditorReadback, whole ? $"the cell's editor holds the {total} typed code points" : $"the cell's editor shows \"{TextUnits.Slice(editor, 0, 200)}\"")],
+                Hint = whole ? "The text is in the cell's open editor: enter or tab keeps it, escape drops it." : "The cell's editor shows other text than typed. Do not retype; escape drops the edit.",
+            };
+        }
+        async ValueTask<bool> OpensEditorAsync() => opensEditor ??= await RoleOfAsync(accessibility, field.Identity, deadline, ct).ConfigureAwait(false) is { } role && TypingRules.OpensEditor.Contains(role);
         bool Holds() => inserted is null ? after.Value!.Contains(text, StringComparison.Ordinal) : inserted == text;
         if (!after.IsKnown)
             return sent with { Effect = ActionEffect.Unverifiable, Typing = TypingOutcome.Unverifiable, Hint = $"field unreadable after typing ({after.Reason})" };
@@ -213,6 +238,22 @@ public static class TextTyping
         // Never split a surrogate pair at either edge.
         if (prefix > 0 && prefix < after.Length && char.IsLowSurrogate(after[prefix])) prefix--;
         return after.Substring(prefix, after.Length - prefix - suffix);
+    }
+
+    /// <summary>The evidence kind of text read back from a cell's open editor: the cell itself does not hold it yet.</summary>
+    internal const string EditorReadback = "editor_readback";
+
+    private static async ValueTask<Role?> RoleOfAsync(IAccessibilityBackend a11y, ElementIdentity id, Deadline d, CancellationToken ct) =>
+        (await a11y.ReadTreeAsync(id.Window, new TreeQuery(MaxNodes: 1, Root: id), d, ct).ConfigureAwait(false)).Nodes is [var node, ..] ? node.Role.Role : null;
+
+    /// <summary>The text of the element that took the keyboard from a cell in the same window; null when none did.</summary>
+    private static async ValueTask<string?> EditorTextAsync(IAccessibilityBackend a11y, ElementIdentity cell, Deadline d, CancellationToken ct)
+    {
+        var focused = await a11y.FocusedAsync(d, ct).ConfigureAwait(false);
+        if (!focused.IsKnown || focused.Value!.Identity is not { IsWindowOnly: false } id || id.Window != cell.Window || id.Key == cell.Key
+            || TypingRules.OpensEditor.Contains(focused.Value.Role.Role)) return null;
+        var live = await a11y.ResolveAsync(id, d, ct).ConfigureAwait(false);
+        return live.IsKnown ? (await ValueAsync(a11y, live.Value!, d, ct).ConfigureAwait(false)).ValueOr(null!) : null;
     }
 
     private static async ValueTask<Evidence<string>> ValueAsync(IAccessibilityBackend a11y, LiveElement field, Deadline d, CancellationToken ct) =>

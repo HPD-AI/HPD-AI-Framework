@@ -520,6 +520,7 @@ internal static class ComputerObserver
             else read.Add(new TableRowView(row0 + r, cells));
         }
         if (read.Count > 0 && read.All(r => r.Cells.All(c => c is null))) return ObserveResult.Fail("table_unknown", $"The cells could not be read ({unread}).");
+        if (read.Count > 0) notes.Add($"act on a cell with cell, e.g. {{\"table\":\"{request.Ref}\",\"row\":{read[0].Row},\"column\":{column0}}}");
         if (empty > 0) notes.Add($"empty rows left out: {empty}");
         if (unread is not null) notes.Add($"null cells could not be read ({unread})");
         return new ObserveResult { Ok = true, Rows = read, Note = notes.Count > 0 ? string.Join("; ", notes) : null };

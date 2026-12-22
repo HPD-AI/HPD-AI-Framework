@@ -11,6 +11,8 @@ public class TextTypingTests
         public Func<string, string>? Transform; // what the app makes of typed text (autocorrect, a dropped tail)
         public bool SetValueWorks = true;
         public int LateReads; // readings after typing that still show the old value, as an app that updates late
+        public string? Editor; // an open cell editor's text: typing goes there and the field shows it only once it closes
+        public bool IsCell;
         private string? _old;
         public LiveElement Element { get; } = new RemoteTests.FakeElement(new ElementIdentity(new WindowId("w"), "f", new Dictionary<string, string>()));
 
@@ -18,13 +20,14 @@ public class TextTypingTests
         public ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken ct = default)
         {
             var t = ((TextInput)request).Text;
+            if (IsCell) { Editor = (Editor ?? "") + (Transform?.Invoke(t) ?? t); return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", [])); }
             _old = Value;
             Value += Transform?.Invoke(t) ?? t;
             return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", []));
         }
 
         public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) =>
-            new(new Dictionary<Property, Evidence<string>> { [Property.Value] = secure ? Evidence<string>.Absent(TextOperations.SecureReason) : Evidence<string>.Known(_old is not null && LateReads-- > 0 ? _old : Value) });
+            new(new Dictionary<Property, Evidence<string>> { [Property.Value] = element.Identity.NativeId == "editor" ? Evidence<string>.Known(Editor!) : secure ? Evidence<string>.Absent(TextOperations.SecureReason) : Evidence<string>.Known(_old is not null && LateReads-- > 0 ? _old : Value) });
 
         public ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken ct = default)
         {
@@ -36,11 +39,19 @@ public class TextTypingTests
         public AccessibilityPlatform Platform => AccessibilityPlatform.Atspi;
         public BackendCapabilities Capabilities { get; } = new(new HashSet<AccessibleAction>(), new HashSet<string>());
         public ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
-        public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        private ObservedNode Node(ElementIdentity id, Role role) => new(0, null, 0, new RoleResolution(role, null, true, false, false),
+            new StateResolution(new HashSet<State>(), new HashSet<State>(), new HashSet<State>()), Evidence<string>.Known(""), Evidence<string>.Absent(),
+            Evidence<Rect>.Known(new Rect(0, 0, 10, 10)), id, null, null, new Dictionary<string, IReadOnlyList<string>>(), new Dictionary<Property, Evidence<string>>());
+        public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default) =>
+            new(new ObservedTree(window, [Node(Element.Identity, IsCell ? Role.Cell : Role.TextBox)], true, null));
         public ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
-        public ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Known(Editor is null
+            ? Node(Element.Identity, IsCell ? Role.Cell : Role.TextBox)
+            : Node(new ElementIdentity(new WindowId("w"), "editor", new Dictionary<string, string>()), Role.TextBox)));
         public ValueTask<Evidence<ObservedNode>> MenuBarAsync(WindowId window, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
-        public ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken ct = default) => new(Evidence<LiveElement>.Known(new RemoteTests.FakeElement(identity)));
+        public ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Absent());
+
         public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
         public ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default) =>
             new(Evidence<TextAnswer>.Absent("no text interface"));
@@ -121,5 +132,26 @@ public class TextTypingTests
         var o = await Type(f, "x", TypingMode.Replace);
         (o.Delivery, o.Refusal).Should().Be((Delivery.NotDelivered, RefusalCode.ActionUnsupported));
         f.Value.Should().Be("keep me");
+    }
+
+    [Theory]
+    [InlineData(TypingMode.Insert)]
+    [InlineData(TypingMode.Replace)]
+    public async Task Text_typed_into_a_cell_is_read_back_from_the_editor_it_opens(TypingMode mode)
+    {
+        var f = new Field("10") { IsCell = true, SetValueWorks = false };
+        var o = await Type(f, "1", mode);
+        (o.Typing, o.Effect, o.Count).Should().Be((TypingOutcome.Confirmed, ActionEffect.Confirmed, new PartialCount(1, 1)));
+        o.Evidence.Should().ContainSingle(e => e.Kind == TextTyping.EditorReadback);
+        f.Value.Should().Be("10", "the edit is still open");
+    }
+
+    [Fact]
+    public async Task An_editor_that_changes_the_text_is_contradicted()
+    {
+        var f = new Field("") { IsCell = true, Transform = _ => "The" };
+        var o = await Type(f, "teh");
+        (o.Typing, o.Effect).Should().Be((TypingOutcome.Contradicted, ActionEffect.Partial));
+        o.Hint.Should().Contain("Do not retype");
     }
 }

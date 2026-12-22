@@ -224,7 +224,7 @@ internal sealed partial class Generator(string schemaDir, string header)
                 var steps = blk.Get("route").Items().Select(Step).ToList();
                 var fg = blk.Str("foreground") switch { "yes" => "Yes", "may" => "May", _ => "No" };
                 b.Append("        new(AccessibleAction.").Append(Pascal(action)).Append(", AccessibilityPlatform.").Append(PlatformName[i])
-                 .Append(", [").Append(string.Join(", ", steps)).Append("], ForegroundEffect.").Append(fg).AppendLine("),");
+                 .Append(", [").Append(string.Join(", ", steps)).Append("], ForegroundEffect.").Append(fg).Append(blk.Str("selects_in") is { } within ? ", SelectsIn: Role." + Pascal(within) : "").AppendLine("),");
             }
         b.AppendLine("    ];\n}");
         return b.ToString();
@@ -728,7 +728,9 @@ internal sealed partial class Generator(string schemaDir, string header)
         }
         var focus = s.Str("focus_first") is null ? "" : ", FocusFirstInPage: true";
         var toolkit = s.Str("parent_toolkit") is { } tk ? ", ParentToolkit: " + Q(tk) : "";
-        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative}, {when}{owner}{repeat}{focus}{toolkit})";
+        var readsBack = s.Str("reads_back") is { } rb ? ", ReadsBack: State." + Pascal(rb) : "";
+        var parentState = s.Str("parent_state") is { } ps ? ", ParentState: " + Q(ps) + (s.Str("parent_offers") is { } po ? ", ParentOffers: " + Q(po) : "") : "";
+        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative}, {when}{owner}{repeat}{focus}{toolkit}{parentState}{readsBack})";
     }
 
     private string AtspiNumbers()
@@ -876,7 +878,18 @@ internal sealed partial class Generator(string schemaDir, string header)
         foreach (var k in keys)
             foreach (var n in new[] { k.Token }.Concat(k.Aliases).Select(x => x.ToLowerInvariant()).Where(used.Add))
                 b.Append("            case ").Append(Q(n)).Append(k.Ambiguous ? $": candidates = {Arr(k.AmbiguousWith)}; return KeyParseResult.Ambiguous;" : $": key = Key.{k.Member}; return KeyParseResult.Key;").AppendLine();
-        b.AppendLine("            default: return KeyParseResult.Unknown;\n        }\n    }\n}");
+        b.AppendLine("            default: return KeyParseResult.Unknown;\n        }\n    }\n");
+        b.AppendLine("    /// <summary><see cref=\"Parse\"/> on one OS (windows, macos, linux): a name that OS's own keyboard settles is not ambiguous there.</summary>");
+        b.AppendLine("    public static KeyParseResult ParseOn(string os, string? token, out Key key, out Modifier modifier, out string[] candidates)\n    {");
+        b.AppendLine("        var result = Parse(token, out key, out modifier, out candidates);\n        if (result != KeyParseResult.Ambiguous) return result;\n        switch (os, token!.Trim().ToLowerInvariant())\n        {");
+        foreach (var k in keys.Where(k => k.Ambiguous))
+            foreach (var (os, value) in _phys.Map("keys")!.Map(k.Token)!.Get("on").Entries())
+            {
+                var means = value.ToString();
+                if (!k.AmbiguousWith.Contains(means)) throw new InvalidOperationException($"keys.{k.Token}.on.{os}: '{means}' is not one of its candidates");
+                b.Append("            case (").Append(Q(os)).Append(", ").Append(Q(k.Token)).Append("): key = Key.").Append(KeyMember(means)).AppendLine("; candidates = []; return KeyParseResult.Key;");
+            }
+        b.AppendLine("            default: return result;\n        }\n    }\n}");
         return b.ToString();
     }
 

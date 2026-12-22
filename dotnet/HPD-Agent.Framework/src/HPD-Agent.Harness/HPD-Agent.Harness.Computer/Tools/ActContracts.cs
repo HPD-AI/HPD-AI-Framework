@@ -75,13 +75,26 @@ public sealed record ActQuery
     public string? Window { get; init; }
 }
 
-/// <summary>A step aimed at one element: a ref from Observe, or a live query.</summary>
+/// <summary>A cell of a table, by its place: a table's cells have no refs of their own in the outline.</summary>
+public sealed record ActCell
+{
+    [Description("Element ref of the table or grid, e.g. \"e33\".")] public required string Table { get; init; }
+    [Description("0-based row, as Observe table counts it (a spreadsheet's row 14 is 13).")] public required int Row { get; init; }
+    [Description("0-based column (a spreadsheet's column B is 1).")] public required int Column { get; init; }
+}
+
+/// <summary>A step aimed at one element: a ref from Observe, a live query, or a table's cell.</summary>
 public abstract record ActElementStep : ActStep
 {
     [Description("Element ref from Observe, e.g. \"e12\".")]
     public string? Target { get; init; }
     [Description("A live query instead of a ref.")]
     public ActQuery? Find { get; init; }
+    [Description("A table's cell instead of a ref, e.g. to select, focus or type into a spreadsheet's cell.")]
+    public ActCell? Cell { get; init; }
+
+    /// <summary>Whether the step names an element at all.</summary>
+    internal bool IsAimed() => Target is not null || Find is not null || Cell is not null;
 }
 
 [Description("Presses (invokes) the element.")] public sealed record ActPress : ActElementStep;

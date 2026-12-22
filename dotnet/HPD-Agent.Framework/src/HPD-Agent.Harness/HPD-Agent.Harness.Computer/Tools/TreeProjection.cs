@@ -78,10 +78,13 @@ internal sealed class TreeProjection
         if (n.Unwalked is { } cut && cut.Kind != WalkCut.ClosedMenu)
         {
             var virtualized = cut.Kind == WalkCut.Virtualized;
+            var table = virtualized && n.Role.Role is Role.Table or Role.Grid;
             var count = cut.Children is { } c ? $"{c} children, " : "";
-            item.Suffix.Add(virtualized ? $"(not walked: {count}{cut.Detail})" : $"(children not read: {count}{cut.Detail})");
+            // Without refs of their own the cells look unreachable: say how they are read and named.
+            item.Suffix.Add(table ? "(cells not walked: read them with Observe table, act on one with cell {table, row, column})"
+                : virtualized ? $"(not walked: {count}{cut.Detail})" : $"(children not read: {count}{cut.Detail})");
             // A virtualized table is read a block of cells at a time; anything else by walking it again from there.
-            Func<string, ObserveRequest> next = n.Role.Role is Role.Table or Role.Grid && virtualized
+            Func<string, ObserveRequest> next = table
                 ? r => new ObserveTable(r, ComputerObserver.TableCells)
                 : r => new ObserveTree(_windowRef, Root: r, MaxDepth: 1);
             Omissions.Add(new Omission(virtualized ? "virtualized" : "not_walked", i, cut.Children ?? 0, cut.ToString(), next));

@@ -17,7 +17,7 @@ internal static class WaitEngine
     /// <summary>Checks the condition's shape before anything runs.</summary>
     public static ComputerError? Validate(WaitCondition? until, int? timeoutMs, RefTable refs)
     {
-        if (until is null) return new("invalid_argument", "wait needs an until condition.");
+        if (until is null) return new("invalid_argument", "wait needs an until condition: one of window, element, ref, text, or settle: true to wait for changes to stop.");
         var given = (until.Window is not null ? 1 : 0) + (until.Element is not null ? 1 : 0) + (until.Ref is not null ? 1 : 0) + (until.Text is not null ? 1 : 0) + (until.Settle ? 1 : 0);
         if (given != 1) return new("invalid_argument", $"until needs exactly one of window, element, ref, text or settle ({given} given).");
         if (timeoutMs is < 1 or > ActRules.WaitMaxTimeoutMs) return new("invalid_argument", $"timeoutMs must be 1 to {ActRules.WaitMaxTimeoutMs}.");

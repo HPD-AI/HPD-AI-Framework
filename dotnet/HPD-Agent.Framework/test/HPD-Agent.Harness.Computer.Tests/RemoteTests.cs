@@ -50,6 +50,8 @@ public class RemoteTests
         public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) =>
             new(properties.ToDictionary(p => p, p => p == Property.Value ? Evidence<string>.Absent("secure: never read") : Evidence<string>.Known("v")));
 
+        public ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Absent());
+
         public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
             new(Evidence<IReadOnlyList<string>>.Known([$"{cell.Row},{cell.Column}"]));
 

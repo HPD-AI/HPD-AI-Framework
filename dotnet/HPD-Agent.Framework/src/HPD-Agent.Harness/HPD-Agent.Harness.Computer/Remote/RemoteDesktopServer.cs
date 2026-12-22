@@ -197,6 +197,14 @@ public sealed class RemoteDesktopServer
                 o.Ev(result, (w, l) => w.List(l.ToArray(), (w2, s) => w2.Str(s)));
                 break;
             }
+            case Op.Cell:
+            {
+                var el = await ElementAsync(r, ct).ConfigureAwait(false);
+                var cell = new TableCellAddress(r.Int(), r.Int());
+                var deadline = r.Deadline();
+                o.Ev(el.IsKnown ? await A11y.CellAsync(el.Value!, cell, deadline, ct).ConfigureAwait(false) : Fail<ObservedNode>(el), (w, n) => w.Node(n));
+                break;
+            }
             case Op.Text:
             {
                 var el = await ElementAsync(r, ct).ConfigureAwait(false);

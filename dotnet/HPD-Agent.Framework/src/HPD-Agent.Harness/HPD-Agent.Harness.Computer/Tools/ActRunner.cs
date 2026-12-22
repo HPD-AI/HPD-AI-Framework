@@ -104,9 +104,10 @@ internal static class ActRunner
         if (step is ActElementStep element)
         {
             var optional = step is ActType or ActKeys or ActMenu;
-            if (element.Target is not null && element.Find is not null) return new("invalid_argument", "Give target or find, not both.");
-            if (element.Target is null && element.Find is null && !optional) return new("invalid_argument", "This step needs a target (an element ref) or find (a query).");
-            if (element.Target is { } r)
+            if (new object?[] { element.Target, element.Find, element.Cell }.Count(x => x is not null) > 1) return new("invalid_argument", "Give one of target, find and cell.");
+            if (!element.IsAimed() && !optional) return new("invalid_argument", "This step needs a target (an element ref), find (a query) or cell (a table's cell).");
+            if (element.Cell is { } at && (at.Row < 0 || at.Column < 0)) return new("invalid_argument", "Rows and columns are 0-based and cannot be negative.");
+            if ((element.Target ?? element.Cell?.Table) is { } r)
             {
                 var found = refs.LookUp(r, out _);
                 if (found == RefLookup.Unknown) return new("unknown_ref", $"'{r}' is not an element ref of this session.", "Use a ref from Observe tree or find, e.g. \"e12\".");
@@ -145,7 +146,7 @@ internal static class ActRunner
                 return new("invalid_argument", "offset cannot be negative.");
             case ActKeys k:
             {
-                if (ParseChord(k.Keys, out var chord) is { } error) return error;
+                if (ParseChord(k.Keys, os, out var chord) is { } error) return error;
                 if (InputPlanner.IsBlocked(os, chord!))
                     return new(RefusalInfo.Token(RefusalCode.BlockedCombo), $"'{k.Keys}' is a blocked shortcut on this OS.", "It can end the session or leave the desktop; there is no override yet.");
                 planned = new(step, kind, query, Chord: chord);
@@ -260,7 +261,10 @@ internal static class ActRunner
         return null;
     }
 
-    private static ComputerError? ParseChord(string? keys, out KeyChordInput? chord)
+    /// <summary>A field typed into: its value just after, and whether the text is in an editor over it, not in the field yet.</summary>
+    internal sealed record Typed(ElementIdentity Field, string Value, bool InEditor);
+
+    private static ComputerError? ParseChord(string? keys, string os, out KeyChordInput? chord)
     {
         chord = null;
         if (string.IsNullOrWhiteSpace(keys)) return new("invalid_argument", "keys needs a chord, e.g. \"ctrl+s\".");
@@ -271,7 +275,7 @@ internal static class ActRunner
         Key? key = null;
         foreach (var part in parts)
         {
-            switch (KeyInfo.Parse(part, out var k, out var m, out var candidates))
+            switch (KeyInfo.ParseOn(os, part, out var k, out var m, out var candidates))
             {
                 case KeyParseResult.Modifier: modifiers.Add(m); break;
                 case KeyParseResult.Key when key is null: key = k; break;
@@ -293,7 +297,7 @@ internal static class ActRunner
     private sealed record StepRun(Outcome Outcome, ReadbackProof Proof = ReadbackProof.None, string? Target = null, WindowId? Window = null, string? Matched = null, string? Note = null, ComputerError? Error = null)
     {
         /// <summary>A typed field and its value after typing, whose committed is decided when focus leaves it.</summary>
-        public (ElementIdentity Field, string Value)? Typed { get; init; }
+        public Typed? Typed { get; init; }
     }
 
     private sealed class Batch(ActHost host, ActRequest request, List<Planned> planned, Deadline deadline)
@@ -313,8 +317,8 @@ internal static class ActRunner
         private bool _assumed;
         private ChangeFeed? _feed;
         private readonly Dictionary<WindowId, string?> _apps = [];
-        /// <summary>Typed fields whose committed waits for focus to leave them: the result index, the field, the value after typing.</summary>
-        private readonly List<(int Index, ElementIdentity Field, string Value)> _pending = [];
+        /// <summary>Typed fields whose committed waits for focus to leave them, with their result's index.</summary>
+        private readonly List<(int Index, Typed Field)> _pending = [];
 
         private void Now(WindowId window) => (_current, _assumed) = (window, false);
 
@@ -351,7 +355,7 @@ internal static class ActRunner
                 }
                 var stops = ActRules.Stops(o.Delivery, o.Effect, run.Proof) || (o.Refusal is { } refusal && ActRules.Stops(refusal));
                 results.Add(View(i, p.Kind, run, stops));
-                if (run.Typed is { } typed) _pending.Add((results.Count - 1, typed.Field, typed.Value));
+                if (run.Typed is { } typed) _pending.Add((results.Count - 1, typed));
                 await ResolveCommitsAsync(results, ct).ConfigureAwait(false);
                 if (stops) { stoppedAt = i; break; }
             }
@@ -473,7 +477,7 @@ internal static class ActRunner
             if (host.Input is null) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "type", "This desktop's helper offers no input backend."));
             LiveElement live;
             ElementIdentity id;
-            if (step.Target is not null || step.Find is not null)
+            if (step.IsAimed())
             {
                 var (l, i, fail) = await TargetAsync(step, p, "type", ct).ConfigureAwait(false);
                 if (fail is not null) return fail;
@@ -501,9 +505,9 @@ internal static class ActRunner
             if (o.Delivery == Delivery.NotDelivered) return new(o, ReadbackProof.ValueEquals, _refs.Element(id), id.Window);
             // Typed text is keystrokes: nothing ends the edit. Committed is decided when focus is seen to leave the field.
             o = o with { Committed = o.Committed ?? CommitState.Unproven };
-            (ElementIdentity, string)? typed = null;
+            Typed? typed = null;
             if (o.Typing == TypingOutcome.Confirmed && await Commits.ValueAsync(host.A11y, live, deadline, ct).ConfigureAwait(false) is { IsKnown: true } after)
-                typed = (id, after.Value!);
+                typed = new(id, after.Value!, InEditor: o.Evidence.Any(e => e.Kind == TextTyping.EditorReadback));
             return new(o, ReadbackProof.ValueEquals, _refs.Element(id), id.Window) { Typed = typed };
         }
 
@@ -540,7 +544,7 @@ internal static class ActRunner
             var chord = p.Chord!;
             WindowId window;
             string? target = null;
-            if (step.Target is not null || step.Find is not null)
+            if (step.IsAimed())
             {
                 // Keys for a named element: it gets focus first (nothing is sent when it has it already).
                 var (live, id, fail) = await TargetAsync(step, p, "keys", ct).ConfigureAwait(false);
@@ -565,7 +569,7 @@ internal static class ActRunner
         {
             LiveElement? target = null;
             WindowId window;
-            if (step.Target is not null || step.Find is not null)
+            if (step.IsAimed())
             {
                 var (live, id, fail) = await TargetAsync(step, p, "menu", ct).ConfigureAwait(false);
                 if (fail is not null) return fail;
@@ -625,6 +629,18 @@ internal static class ActRunner
             {
                 if (_refs.LookUp(reference, out identity) != RefLookup.Found)
                     return (null, null, new(Outcome.Refused(RefusalCode.StaleElement, route, $"{reference} has expired; observe again.")));
+            }
+            else if (step.Cell is { } at)
+            {
+                if (_refs.LookUp(at.Table, out var tableId) != RefLookup.Found)
+                    return (null, null, new(Outcome.Refused(RefusalCode.StaleElement, route, $"{at.Table} has expired; observe again.")));
+                var table = await LookAlikes.ResolveAsync(host.A11y, tableId, deadline, ct).ConfigureAwait(false);
+                if (!table.IsKnown)
+                    return (null, null, new(Outcome.Refused(RefusalCode.StaleElement, route, $"The table could not be found again ({table.Reason}). Observe again."), Target: at.Table, Window: tableId.Window));
+                var cell = await host.A11y.CellAsync(table.Value!, new TableCellAddress(at.Row, at.Column), deadline, ct).ConfigureAwait(false);
+                if (!cell.IsKnown)
+                    return (null, null, new(Outcome.Refused(RefusalCode.StaleElement, route, $"{at.Table} has no cell at row {at.Row}, column {at.Column} that could be read ({cell.Reason})."), Target: at.Table, Window: tableId.Window));
+                identity = cell.Value!.Identity;
             }
             else
             {
@@ -707,13 +723,17 @@ internal static class ActRunner
             var here = focused.Value!.Identity.Key;
             for (var k = _pending.Count - 1; k >= 0; k--)
             {
-                var (index, field, value) = _pending[k];
-                if (field.Key == here) continue;
+                var (index, field) = _pending[k];
+                if (field.Field.Key == here) continue;
+                var state = field.InEditor
+                    ? await Commits.AfterEditorClosedAsync(host.A11y, field.Field, field.Value, budget, ct).ConfigureAwait(false)
+                    : await Commits.AfterFocusLeftAsync(host.A11y, field.Field, field.Value, budget, ct).ConfigureAwait(false);
+                if (state is null && field.InEditor) continue; // the editor may still be open: a later step can end the edit
                 _pending.RemoveAt(k);
-                if (await Commits.AfterFocusLeftAsync(host.A11y, field, value, budget, ct).ConfigureAwait(false) is not { } state) continue;
+                if (state is null) continue;
                 results[index] = results[index] with
                 {
-                    Committed = ResultInfo.Token(state),
+                    Committed = ResultInfo.Token(state.Value),
                     Warning = state == CommitState.NotCommitted
                         ? $"After focus left the field it no longer holds what was typed: the app did not keep it. {results[index].Warning}".Trim()
                         : results[index].Warning,

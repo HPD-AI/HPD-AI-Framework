@@ -38,6 +38,19 @@ public sealed partial class AtspiBackend
         return rows;
     }
 
+    /// <summary>The name of the option a dropdown's list marks as selected. Absent when it has no list or none is marked.</summary>
+    private async Task<Evidence<string>> SelectedOptionAsync(AtspiNodeFacts dropdown, Deadline d, CancellationToken ct)
+    {
+        var lists = await AtspiCall.Run(new Accessible(_a11y, dropdown.Bus, dropdown.Path).GetChildrenAsync, d, ct).ConfigureAwait(false);
+        if (lists is not { IsKnown: true, Value.Length: 1 }) return Evidence<string>.Absent("no list of options");
+        var options = await AtspiCall.Run(new Accessible(_a11y, lists.Value![0].Item1, lists.Value[0].Item2).GetChildrenAsync, d, ct).ConfigureAwait(false);
+        if (!options.IsKnown) return Evidence<string>.Unknown(options.Reason);
+        var states = await Task.WhenAll(options.Value!.Select(o => AtspiCall.Run(new Accessible(_a11y, o.Item1, o.Item2).GetStateAsync, d, ct))).ConfigureAwait(false);
+        var chosen = Array.FindIndex(states, s => s.IsKnown && AtspiNodeFacts.StateNames(s.Value!).Contains("SELECTED"));
+        if (chosen >= 0) return await AtspiCall.Run(new Accessible(_a11y, options.Value![chosen].Item1, options.Value[chosen].Item2).GetNameAsync, d, ct).ConfigureAwait(false);
+        return Array.Find(states, s => s.IsUnknown) is { IsUnknown: true } lost ? Evidence<string>.Unknown(lost.Reason) : Evidence<string>.Absent("nothing selected");
+    }
+
     /// <summary>The open popup of a dropdown: Known null when none is open, Unknown when several could be its.</summary>
     private async Task<Evidence<ObjectPath?>> PopupOfAsync(PopupDropdown dropdown, Deadline d, CancellationToken ct)
     {

@@ -133,19 +133,27 @@ public sealed partial class AxBackend
         var title = AxCall.CopyText(window.Ptr, "AXTitle");
         var id = EncodeWindow(pid, LibC.ProcessStart(pid), AxElements.Remember(window.Ptr), title.IsKnown ? title.Value : null);
 
-        // The index path: walk up AXParent to the window, finding each element among its parent's children.
+        if (PathTo(window.Ptr, el.Ptr) is not { } path) return null;
+        var facts = AxNodeFacts.Read(el, null);
+        var role = RoleResolver.Resolve(AccessibilityPlatform.Ax, facts);
+        return (facts, role, States(role.Role, facts, Evidence<Rect>.Unknown("not read")), path, id);
+    }
+
+    /// <summary>
+    /// The index path (<c>0.3.1</c>) of an element in its window: walk up AXParent to the window, finding each element among
+    /// its parent's children. Null when the window is not reached.
+    /// </summary>
+    private static string? PathTo(nint window, nint element)
+    {
         var parts = new List<int>();
-        var current = CFRef.Retain(el.Ptr);
+        var current = CFRef.Retain(element);
         for (var depth = 0; depth < 256; depth++)
         {
-            if (CF.CFEqual(current.Ptr, window.Ptr) != 0)
+            if (CF.CFEqual(current.Ptr, window) != 0)
             {
                 current.Dispose();
                 parts.Reverse();
-                var facts = AxNodeFacts.Read(el, null);
-                var role = RoleResolver.Resolve(AccessibilityPlatform.Ax, facts);
-                return (facts, role, States(role.Role, facts, Evidence<Rect>.Unknown("not read")),
-                    "0" + string.Concat(parts.Select(p => "." + p.ToString(CultureInfo.InvariantCulture))), id);
+                return "0" + string.Concat(parts.Select(p => "." + p.ToString(CultureInfo.InvariantCulture)));
             }
             var parent = AxCall.Copy(current.Ptr, "AXParent");
             if (!parent.IsKnown) { current.Dispose(); return null; }

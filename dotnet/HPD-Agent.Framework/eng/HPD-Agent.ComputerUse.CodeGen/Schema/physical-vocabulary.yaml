@@ -101,11 +101,10 @@ keys:
   forward_delete: { aliases: [forwarddelete, fwddelete, del], vk: VK_DELETE, keysym: XK_Delete, evdev: KEY_DELETE, kvk: kVK_ForwardDelete }
   delete:
     ambiguous: [backspace, forward_delete]
+    on: { windows: forward_delete, linux: forward_delete }   # the OSes whose own Delete key settles it
     hpd: >
-      Refused with `ambiguous_key` naming both. The references disagree: HCU and CUA
-      read `delete` as backspace on macOS and forward-delete elsewhere; AD reads it
-      as backspace everywhere. A model saying "delete" means either, so guessing
-      deletes the wrong character.
+      Windows and Linux keyboards have a key named Delete, and it deletes forward. A Mac's key named delete
+      is backspace, while a model saying "delete" can mean either: refused there with `ambiguous_key` naming both.
   insert:       { aliases: [ins], vk: VK_INSERT, keysym: XK_Insert, evdev: KEY_INSERT, kvk: kVK_Help,
                   note: "macOS has no Insert; HCU maps it to Help.", verify: true }
   home:         { vk: VK_HOME, keysym: XK_Home, evdev: KEY_HOME, kvk: kVK_Home }
@@ -186,6 +185,9 @@ text:
   modes:
     insert:  "At the caret (default). The read-back looks for the typed text in the field's new value."
     replace: "The field's whole content becomes the text: select all (or set_value when the field takes it), then type. The read-back compares the whole value."
+  cell_editor:
+    roles: [cell, table, grid]   # typing into one of these opens an editor over the cell, which takes the keyboard
+    note: "The read-back follows the focus into the editor: the cell itself shows the text only once the edit ends (enter or tab keeps it, escape drops it). Replace needs no clearing when the cell cannot be cleared: the first key replaces a cell's content, and the editor's whole text is compared."
   outcomes:
     confirmed:    "The field holds the typed text."
     partial:      "Only part arrived; `arrived` and `of` count code points. Refusal text_dropped."
