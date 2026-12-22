@@ -143,9 +143,15 @@ public sealed class VpxCodecFactory : IVideoCodecFactory
         [NotNullWhen(false)] out string? reason)
     {
         decoder = null;
-        if (format.Encoding != VideoEncoding.Vp8 || format.H264 is not null)
+        if (format.Encoding != VideoEncoding.Vp8)
         {
             reason = $"libvpx serves VP8, not {format.Encoding}.";
+            return false;
+        }
+
+        if (format.H264 is not null)
+        {
+            reason = "A VP8 format carries no H.264 parameters.";
             return false;
         }
 
