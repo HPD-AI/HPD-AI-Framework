@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Video.Codecs.Vpx</RootNamespace>
+    <AssemblyName>HPD.Video.Codecs.Vpx</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <PackageId>HPD-Video.Codecs.Vpx</PackageId>
+    <Description>VP8 encoder and decoder over libvpx for HPD realtime media infrastructure.</Description>
+    <PackageTags>hpd;video;codec;vp8;libvpx;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Video.Codecs\HPD-Video.Codecs.csproj" />
+    <ProjectReference Include="..\HPD-Video.Primitives\HPD-Video.Primitives.csproj" />
+  </ItemGroup>
+
+</Project>

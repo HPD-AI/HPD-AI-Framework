@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Media.Rtp.Video.Sdp</RootNamespace>
+    <AssemblyName>HPD.Media.Rtp.Video.Sdp</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <PackageId>HPD-Media.Rtp.Video.Sdp</PackageId>
+    <Description>SDP format rules for the VP8 and H.264 RTP payload formats of HPD realtime media infrastructure.</Description>
+    <PackageTags>hpd;video;sdp;vp8;h264;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Video.Codecs\HPD-Video.Codecs.csproj" />
+    <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
+  </ItemGroup>
+
+</Project>
