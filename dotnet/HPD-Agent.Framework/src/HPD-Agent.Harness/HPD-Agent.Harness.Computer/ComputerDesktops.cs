@@ -56,8 +56,7 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
     }
 
     /// <summary>
-    /// New refs are numbered past every ref the conversation already shows, and past the last number saved with the
-    /// session. The conversation covers a run that ended before it could save; the saved number covers old results the
+    /// New refs are numbered past the last number saved with the session, and skip every ref the conversation shows. The conversation covers a run that ended before it could save; the saved number covers old results the
     /// conversation no longer shows but the model can still open.
     /// </summary>
     public Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
@@ -73,7 +72,7 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
     internal void Seen(IEnumerable<Microsoft.Extensions.AI.ChatMessage> messages)
     {
         var (windows, elements) = SeenRefs.In(messages);
-        _numbers.Past(windows, elements);
+        _numbers.Skip(windows, elements);
     }
 
     /// <summary>The run's sandbox session, or why the run has no desktop.</summary>

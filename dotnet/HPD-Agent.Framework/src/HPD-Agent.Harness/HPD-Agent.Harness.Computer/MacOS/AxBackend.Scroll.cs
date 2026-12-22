@@ -29,6 +29,8 @@ public sealed partial class AxBackend
         var before = await AxCall.Run(() => Stands(s), deadline, ct).ConfigureAwait(false);
         Outcome AtTheEnd() => new(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new EvidenceItem("scroll_readback", $"already as far {request.Value} as it goes")]);
         if (s.Bar is not null && (forward ? s.Value >= 1 : s.Value <= 0)) return AtTheEnd();
+        // All of the content in view: the bar is there and has nothing to move.
+        if (s.Bar is not null && s.Content is not null && await AxCall.Run(() => Bounds(s.Content) is { } all ? Evidence<bool>.Known(request.Value is "up" or "down" ? all.Height <= s.View.Height : all.Width <= s.View.Width) : Evidence<bool>.Unknown("no bounds"), deadline, ct).ConfigureAwait(false) is { IsKnown: true, Value: true }) return AtTheEnd();
 
         foreach (var step in ladder.Steps)
         {
@@ -36,7 +38,8 @@ public sealed partial class AxBackend
             if (!rung.IsKnown) return Outcome.Uncertain(route, rung.Reason) with { Delivery = Delivery.NotDelivered };
             if (rung.Value is not { } call)
             {
-                if (s.Bar is null && step.Child is null) return AtTheEnd();
+                // The end only when parts are seen in view and none beyond: with no readable place it is not known.
+                if (s.Bar is null && step.Child is null) return before.IsKnown ? AtTheEnd() : Outcome.Uncertain(route, before.Reason) with { Delivery = Delivery.NotDelivered };
                 continue;
             }
             var stepRoute = $"{route}:{call.How}";

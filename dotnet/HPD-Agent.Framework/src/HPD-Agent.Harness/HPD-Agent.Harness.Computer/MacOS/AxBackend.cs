@@ -386,10 +386,12 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             if (!rung.IsKnown || rung.Value is null) continue; // this rung does not apply to this element
             var (how, act) = rung.Value.Value;
             var stepRoute = $"{route}:{how}";
-            var closesMenu = request.Action == AccessibleAction.Cancel && step.Child is not null && NativeMenus.OpenLayer(AccessibilityPlatform.Ax) is not null;
+            var closesMenu = request.Action is AccessibleAction.Cancel or AccessibleAction.Collapse && step.Child is not null && NativeMenus.OpenLayer(AccessibilityPlatform.Ax) is not null;
             // Gone before it was closed: said as such (nothing sent), because the app may still be tracking it (spec menus.rules).
             if (closesMenu && TryDecodeWindow(el.Identity.Window, out var pid, out _, out _) && MenuWindows(pid) is { IsKnown: true, Value: 0 })
                 return await MenusGoneAsync(el, stepRoute, deadline, cancellationToken).ConfigureAwait(false) with { Delivery = Delivery.NotDelivered };
+            // A popup's own state may say nothing when it opens; its menu coming on screen does.
+            int? menus = request.Action == AccessibleAction.Expand && step.Mechanism == "action" && TryDecodeWindow(el.Identity.Window, out var owner, out _, out _) && MenuWindows(owner) is { IsKnown: true } m ? m.Value : null;
             var result = await AxCall.Run(() => Evidence<AXError>.Known(act()), deadline, cancellationToken).ConfigureAwait(false);
             if (!result.IsKnown)
                 return Outcome.Uncertain(stepRoute, result.Reason);
@@ -397,6 +399,8 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             {
                 case AXError.Success:
                     break;
+                case AXError.CannotComplete when menus is not null:
+                    break; // an app that is showing a menu answers the press only once the menu closes: read what came of it
                 case AXError.ActionUnsupported or AXError.AttributeUnsupported or AXError.IllegalArgument or AXError.NotImplemented:
                     return Outcome.Refused(RefusalCode.ActionUnsupported, stepRoute, $"The app refused the call ({result.Value}); nothing changed.");
                 case AXError.CannotComplete:
@@ -408,7 +412,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             if (closesMenu)
                 return await MenusGoneAsync(el, stepRoute, deadline, cancellationToken).ConfigureAwait(false);
             var sent = Stopwatch.StartNew();
-            return await Readback.VerifyAsync(request, stepRoute, before,
+            var outcome = await Readback.VerifyAsync(request, stepRoute, before,
                 async c => await AxCall.Run(() =>
                 {
                     // Dropped while the window animates (spec repeat): set again, then read.
@@ -421,6 +425,10 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
                 }, deadline, c).ConfigureAwait(false),
                 async c => await AxCall.Run(() => WindowGone(el), deadline, c).ConfigureAwait(false),
                 deadline, cancellationToken, verify, step.Repeat is { } r ? TimeSpan.FromMilliseconds(r.ForMs) : null).ConfigureAwait(false);
+            if (outcome.Effect == ActionEffect.Confirmed || menus is null) return outcome;
+            if (TryDecodeWindow(el.Identity.Window, out var shows, out _, out _) && MenuWindows(shows) is { IsKnown: true } open && open.Value > menus)
+                return new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, stepRoute, [new EvidenceItem("menu", "its menu is on screen")]);
+            return result.Value == AXError.CannotComplete ? Outcome.Uncertain(stepRoute, "the app did not answer in time (AXError.CannotComplete)") : outcome;
         }
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No AX route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}.");
     }
@@ -474,7 +482,16 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
                     _ => null,
                 };
                 if (value is null) return null;
-                return ($"{on}{step.Target}={arg}", () => { using (value) return AX.AXUIElementSetAttributeValue(target.Ptr, CF.Str(step.Target), value.Ptr); });
+                var focus = step.FocusFirstInPage && !targetFacts.Is("AXFocused", "true") && InPage(target);
+                return ($"{on}{step.Target}={arg}", () =>
+                {
+                    using (value)
+                    {
+                        // Refused focus: the value could land in another field, so it is not sent.
+                        if (focus && AX.AXUIElementSetAttributeValue(target.Ptr, CF.Str("AXFocused"), CF.True) is not AXError.Success and var refused) return refused;
+                        return AX.AXUIElementSetAttributeValue(target.Ptr, CF.Str(step.Target), value.Ptr);
+                    }
+                });
             }
             case "parent_set_attribute":
             {

@@ -186,6 +186,7 @@ internal sealed partial class Generator(string schemaDir, string header)
                         case "or": any.AddRange(val.Entries().Select(e => Cond("AttributeEquals", e.Key, Scalar(e.Value)))); break;
                         case "subrole": all.Add(Cond("Subrole", Scalar(val))); break;
                         case "not_settable": all.Add(Cond("AttributeSettable", Scalar(val), null, true)); break;
+                        case "listed": all.Add(Cond("AttributeListed", Scalar(val))); break;
                         case "settable": all.Add(Cond("AttributeSettable", Scalar(val))); break;
                         case "computed": case "also": hooks.Add(Scalar(val)); break;
                     }
@@ -724,7 +725,8 @@ internal sealed partial class Generator(string schemaDir, string header)
             if (mech != "set_attribute") throw new InvalidOperationException("Only a set_attribute step may repeat.");
             repeat = $", Repeat: new({int.Parse(rep.Str("every_ms")!, System.Globalization.CultureInfo.InvariantCulture)}, {int.Parse(rep.Str("for_ms")!, System.Globalization.CultureInfo.InvariantCulture)})";
         }
-        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative}, {when}{owner}{repeat})";
+        var focus = s.Str("focus_first") is null ? "" : ", FocusFirstInPage: true";
+        return $"new({Q(mech)}, {Q(target)}, {(s.Str("call") is { } call ? Q(call) : "null")}, {Arr(args)}, {(s.Flag("verify") ? "true" : "false")}, {(child is null ? "null" : Q(child))}, {onlyRole}, {onlyNative}, {when}{owner}{repeat}{focus})";
     }
 
     private string AtspiNumbers()
@@ -1087,11 +1089,13 @@ internal sealed partial class Generator(string schemaDir, string header)
                     case "interface": list.Add(Cond("Interface", Scalar(v))); break;
                     case "toolkit": list.Add(Cond("Toolkit", Scalar(v))); break;
                     case "xml_role": list.Add(Cond("XmlRole", string.Join("|", Yaml.Strings(v)))); break;
+                    case "attribute_listed": list.Add(Cond("AttributeListed", Scalar(v))); break;
                     case "attribute_settable": list.Add(Cond("AttributeSettable", Scalar(v))); break;
                     case "attribute_equals": list.AddRange(v.Entries().Select(e => Cond("AttributeEquals", e.Key, Scalar(e.Value)))); break;
                     case "parent_role": list.Add(Cond("ParentRole", Scalar(v))); break;
                     case "action_name": list.Add(Cond("ActionName", Scalar(v))); break;
                     case "native_role": list.Add(Cond("NativeRole", Scalar(v))); break;
+                    case "not_native_role": list.Add(Cond("NativeRole", Scalar(v), null, true)); break;
                     case "note": case "verify": break;
                     default: throw new InvalidOperationException($"Unknown condition '{k}'.");
                 }

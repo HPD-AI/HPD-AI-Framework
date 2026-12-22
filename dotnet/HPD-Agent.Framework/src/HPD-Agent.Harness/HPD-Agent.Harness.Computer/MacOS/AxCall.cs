@@ -77,6 +77,15 @@ internal static class AxCall
         return Render(r.Ptr);
     }
 
+    public static unsafe Evidence<HashSet<string>> AttributeNames(nint element)
+    {
+        nint names;
+        var e = AX.AXUIElementCopyAttributeNames(element, &names);
+        if (e != AXError.Success) return Classify<HashSet<string>>(e);
+        using var list = CFRef.Own(names);
+        return Evidence<HashSet<string>>.Known(CF.ToStringList(names).ToHashSet(StringComparer.Ordinal));
+    }
+
     public static unsafe Evidence<bool> Settable(nint element, string attribute)
     {
         byte settable;

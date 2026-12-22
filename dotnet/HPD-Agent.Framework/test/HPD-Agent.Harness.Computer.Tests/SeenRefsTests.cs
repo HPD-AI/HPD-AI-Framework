@@ -11,30 +11,52 @@ public sealed class SeenRefsTests
     private static ElementIdentity Element(string native) => new(new WindowId("w"), native, new Dictionary<string, string>());
 
     [Theory]
-    [InlineData("- button e12 \"Save\"", 0, 12)]
-    [InlineData("click e7, then e31 in w4.", 4, 31)]
-    [InlineData("{\"outline\":\"w2 Orders\\n- list\\ne45 row\\te46\"}", 2, 46)]
-    [InlineData("\\u0022e19\\u0022", 0, 19)]
-    [InlineData("line9 the12 phase2 value3 _e8 e9x w5_a E77 e", 0, 0)]
-    [InlineData("e99999999999999999999 e12345678 e3", 0, 3)]
-    [InlineData("", 0, 0)]
-    public void Refs_are_found_as_whole_words(string text, long windows, long elements)
+    [InlineData("- button e12 \"Save\"", "", "12")]
+    [InlineData("click e7, then e31 in w4.", "4", "7 31")]
+    [InlineData("{\"outline\":\"w2 Orders\\n- list\\ne45 row\\te46\"}", "2", "45 46")]
+    [InlineData("\\u0022e19\\u0022", "", "19")]
+    [InlineData("line9 the12 phase2 value3 _e8 e9x w5_a E77 e", "", "")]
+    [InlineData("e99999999999999999999 e12345678 e3", "", "12345678 3")]
+    [InlineData("", "", "")]
+    public void Refs_are_found_as_whole_words(string text, string windows, string elements)
     {
-        long w = 0, e = 0;
-        SeenRefs.Scan(text, ref w, ref e);
-        (w, e).Should().Be((windows, elements));
+        HashSet<long> w = [], e = [];
+        SeenRefs.Scan(text, w, e);
+        (string.Join(' ', w), string.Join(' ', e)).Should().Be((windows, elements));
     }
 
     [Fact]
     public void Every_part_of_a_message_is_read()
     {
-        ChatMessage Of(params AIContent[] c) => new(ChatRole.Tool, c);
-        SeenRefs.In([Of(new TextContent("e3"))]).Should().Be((0, 3));
-        SeenRefs.In([Of(new FunctionResultContent("c", "w2 e4"))]).Should().Be((2, 4));
-        SeenRefs.In([Of(new FunctionResultContent("c", JsonDocument.Parse("""{"windows":[{"ref":"w5"}],"tree":{"outline":"x\ne6"}}""").RootElement))]).Should().Be((5, 6));
-        SeenRefs.In([Of(new FunctionResultContent("c", new List<AIContent> { new TextContent("e7") }))]).Should().Be((0, 7));
-        SeenRefs.In([Of(new FunctionCallContent("c", "Act", new Dictionary<string, object?> { ["steps"] = JsonDocument.Parse("""[{"ref":"e8"}]""").RootElement, ["window"] = "w9" }))]).Should().Be((9, 8));
-        SeenRefs.In([Of(new DataContent(new byte[] { 1, 2 }, "image/png"))]).Should().Be((0, 0));
+        static string In(AIContent c)
+        {
+            var (w, e) = SeenRefs.In([new ChatMessage(ChatRole.Tool, [c])]);
+            return string.Join(' ', w.Select(n => "w" + n).Concat(e.Select(n => "e" + n)));
+        }
+        In(new TextContent("e3")).Should().Be("e3");
+        In(new FunctionResultContent("c", "w2 e4")).Should().Be("w2 e4");
+        In(new FunctionResultContent("c", JsonDocument.Parse("""{"windows":[{"ref":"w5"}],"tree":{"outline":"x\ne6"}}""").RootElement)).Should().Be("w5 e6");
+        In(new FunctionResultContent("c", new List<AIContent> { new TextContent("e7") })).Should().Be("e7");
+        In(new FunctionCallContent("c", "Act", new Dictionary<string, object?> { ["steps"] = JsonDocument.Parse("""[{"ref":"e8"}]""").RootElement, ["window"] = "w9" })).Should().Be("w9 e8");
+        In(new DataContent(new byte[] { 1, 2 }, "image/png")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Text_on_a_screen_uses_up_only_the_numbers_it_names()
+    {
+        var numbers = new RefNumbers();
+        var refs = new RefTable(numbers);
+        refs.Element(Element("a")).Should().Be("e1");
+        var (w, e) = SeenRefs.In([new ChatMessage(ChatRole.Tool, "e9999999 e2 e3 e5 w1 w900000000000")]);
+        numbers.Skip(w, e);
+
+        refs.Preview(Element("b")).Should().Be("e4");
+        refs.Element(Element("b")).Should().Be("e4");
+        refs.Element(Element("c")).Should().Be("e6");
+        refs.Window(new WindowId("x")).Should().Be("w2");
+        refs.LookUp("e5", out _).Should().Be(RefLookup.Expired, "someone else gave it");
+        refs.LookUp("e7", out _).Should().Be(RefLookup.Unknown);
+        numbers.Elements.Should().Be(6, "the saved number is the last one given, not one a page named");
     }
 
     [Fact]
@@ -70,16 +92,17 @@ public sealed class SeenRefsTests
     }
 
     [Fact]
-    public async Task A_running_agent_moves_its_numbers_past_its_conversation()
+    public async Task A_running_agent_skips_the_numbers_in_its_conversation()
     {
         await using var runtime = await new AgentRuntimeBuilder()
             .AddAgent("computer", new AgentConfig { Name = "computer" }.WithToolHarness<ComputerToolHarness>().WithChatClient(new Quiet()))
             .BuildAsync();
         var session = (await runtime.CreateSessionAsync()).SessionId;
-        await runtime.RunAsync("The other agent said to press e4000000 in w3000000.", session);
+        var named = RefNumbers.Shared.Elements + 1_000_000;
+        await runtime.RunAsync($"The other agent said to press e{named} in w3.", session);
 
-        long.Parse(new RefTable(RefNumbers.Shared).Element(Element("x"))[1..]).Should().BeGreaterThan(4_000_000);
-        long.Parse(new RefTable(RefNumbers.Shared).Window(new WindowId("x"))[1..]).Should().BeGreaterThan(3_000_000);
+        new RefTable(RefNumbers.Shared).LookUp($"e{named}", out _).Should().Be(RefLookup.Expired);
+        RefNumbers.Shared.Elements.Should().BeLessThan(named, "one number is skipped, the counter is not moved");
     }
 
     [Fact]
@@ -89,18 +112,20 @@ public sealed class SeenRefsTests
         try
         {
             string session;
+            RefNumbers.Shared.NextElement();
             await using (var first = await Resumable(root.FullName))
             {
                 session = (await first.CreateSessionAsync()).SessionId;
-                await first.RunAsync("e5000000 in w5000000", session);
+                await first.RunAsync("Go.", session);
             }
 
-            // What the next process finds. The numbers of this process are past it already, so the saved ones are raised.
+            // What the next process finds. This process is past the saved numbers already, so they are raised.
             var store = Store(root.FullName);
             var saved = await store.LoadSessionAsync(session);
             var (key, json) = saved!.MiddlewareState.Should().ContainSingle(s => s.Key.EndsWith(nameof(ComputerRefState))).Subject;
-            json.Should().Contain("5000000");
-            saved.MiddlewareState[key] = System.Text.RegularExpressions.Regex.Replace(json, "5000[0-9]{3}", "6000000");
+            var raised = System.Text.RegularExpressions.Regex.Replace(json, "(?i)(\"elements\": *)[0-9]+", "${1}6000000");
+            raised.Should().NotBe(json);
+            saved.MiddlewareState[key] = raised;
             await store.SaveSessionAsync(saved);
 
             await using var resumed = await Resumable(root.FullName);

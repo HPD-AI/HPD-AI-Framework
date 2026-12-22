@@ -49,6 +49,9 @@ public enum ConditionKind
     /// <summary>AX: an attribute is settable (Name = attribute).</summary>
     AttributeSettable,
 
+    /// <summary>AX: the element lists an attribute among its own (Name = attribute). Some apps answer for attributes they do not list.</summary>
+    AttributeListed,
+
     /// <summary>AX: an attribute equals Value (Name = attribute).</summary>
     AttributeEquals,
 
@@ -99,7 +102,8 @@ internal sealed record StepRepeat(int EveryMs, int ForMs);
 /// <param name="OnlyNativeRole">The step applies only to an element of this native role (spec <c>only_native_role</c>).</param>
 /// <param name="When">Preconditions in the role-rule grammar (spec <c>when</c>); every one must read Known true.</param>
 /// <param name="Owner">AT-SPI: the step acts on the nearest ancestor of this role, by the element's index in its parent (spec <c>owner_role</c>).</param>
-internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null, NativeCondition[]? When = null, Role? Owner = null, StepRepeat? Repeat = null)
+/// <param name="FocusFirstInPage">AX: inside a web page the element takes the focus before the call (spec <c>focus_first</c>).</param>
+internal sealed record ActionStep(string Mechanism, string Target, string? Call, string[] Arguments, bool Unproven, string? Child = null, Role? OnlyRole = null, string? OnlyNativeRole = null, NativeCondition[]? When = null, Role? Owner = null, StepRepeat? Repeat = null, bool FocusFirstInPage = false)
 {
     /// <summary>
     /// Whether the step's limits and preconditions allow it on this element. A precondition that cannot be

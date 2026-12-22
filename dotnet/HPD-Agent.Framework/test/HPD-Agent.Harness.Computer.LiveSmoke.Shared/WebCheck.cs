@@ -29,6 +29,10 @@ internal static class WebCheck
             // A page still loading says busy; what it shows until then is not its content.
             var first = await app.OutlineAsync();
             for (var i = 0; i < 40 && first.Contains("[busy", StringComparison.Ordinal); i++, await Task.Delay(250)) first = await app.OutlineAsync();
+            // Safari's page comes from its own process, with nothing that says it is on its way: looked for again, and the wait is told.
+            var clock = Stopwatch.StartNew();
+            for (; safari && clock.Elapsed.TotalSeconds < 15 && !first.Contains("Include drafts", StringComparison.Ordinal); await Task.Delay(250)) first = await app.OutlineAsync();
+            if (safari) Console.WriteLine($"  (the page was there after {clock.ElapsedMilliseconds} ms)");
             app.Check(first.Contains("Include drafts", StringComparison.Ordinal), "the first look at the window holds the page", first);
             for (var i = 0; i < 20 && await app.OneAsync("checkbox", "Include drafts") is null; i++) await Task.Delay(250);
 
@@ -45,7 +49,9 @@ internal static class WebCheck
             await app.UseAsync("switching a tab", "tab Week", new ActSelect { Find = AppCheck.Find("tab", "Week") });
             await app.ConfirmAsync("opening a dropdown", new ActExpand { Find = AppCheck.Find("combobox", "Region") });
             await app.ConfirmAsync("closing a dropdown", new ActCollapse { Find = AppCheck.Find("combobox", "Region") });
-            await app.UseAsync("choosing a dropdown's option", "region West", new ActSelect { Find = AppCheck.Find("menuitem", "West") });
+            // On macOS the options exist only while the dropdown is open.
+            ActStep choose = new ActSelect { Find = AppCheck.Find("menuitem", "West") };
+            await app.UseAsync("choosing a dropdown's option", "region West", OperatingSystem.IsMacOS() ? [new ActExpand { Find = AppCheck.Find("combobox", "Region") }, choose] : [choose]);
             await app.UseAsync("typing into a field", "city Oslo", new ActType { Find = AppCheck.Find("textbox", "City"), Text = "Oslo" }, new ActKeys { Keys = "tab" });
             // Chrome lets nobody set a field through accessibility on Linux: the refusal has to name the way that works.
             var set = await app.Act(new ActSetValue { Find = AppCheck.Find("textbox", "City"), Value = "Rome" });

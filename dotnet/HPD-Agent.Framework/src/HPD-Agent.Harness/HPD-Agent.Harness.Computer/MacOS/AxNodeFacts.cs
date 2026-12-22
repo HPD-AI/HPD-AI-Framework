@@ -14,7 +14,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 internal sealed class AxNodeFacts : INativeFacts
 {
     private static readonly string[] BackendAttributes =
-        ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXHelp", "AXIdentifier", "AXRoleDescription", "AXMinValue", "AXMaxValue"];
+        ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXHelp", "AXIdentifier", "AXRoleDescription", "AXMinValue", "AXMaxValue", "AXFocused"];
 
     /// <summary>Every condition the generated AX tables test: role and state rules, and route-step preconditions.</summary>
     private static IEnumerable<NativeCondition> RuleConditions() =>
@@ -31,6 +31,10 @@ internal sealed class AxNodeFacts : INativeFacts
     internal static readonly string[] SettableChecks = RuleConditions()
         .Where(c => c.Kind == ConditionKind.AttributeSettable).Select(c => c.Name)
         .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+
+    /// <summary>Attributes whose presence in the element's own list the generated tables test.</summary>
+    private static readonly HashSet<string> ListedChecks = RuleConditions()
+        .Where(c => c.Kind == ConditionKind.AttributeListed).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
 
     private readonly Dictionary<string, Evidence<string>> _attrs;
     private readonly Dictionary<string, Evidence<bool>> _settable;
@@ -49,6 +53,8 @@ internal sealed class AxNodeFacts : INativeFacts
     }
 
     public CFRef Element { get; }
+    /// <summary>The element's own attribute names: read only when it answers one whose listing is tested.</summary>
+    private Evidence<HashSet<string>> _listed = Evidence<HashSet<string>>.Absent("not read");
     /// <summary>The element's id (<see cref="AxElements"/>), taken while the reference is alive.</summary>
     public string Token { get; }
     public string? NativeRole { get; }
@@ -79,6 +85,7 @@ internal sealed class AxNodeFacts : INativeFacts
     public Evidence<bool> Test(NativeCondition c) => c.Kind switch
     {
         ConditionKind.AttributeEquals => Attr(c.Name).Map(v => string.Equals(v, c.Value, StringComparison.OrdinalIgnoreCase)),
+        ConditionKind.AttributeListed => Attr(c.Name).IsKnown ? _listed.Map(l => l.Contains(c.Name)) : Evidence<bool>.Known(false),
         ConditionKind.AttributeSettable => _settable.TryGetValue(c.Name, out var s) ? s : Evidence<bool>.Unknown("settability not read"),
         _ => Evidence<bool>.Absent("not an AX condition"),
     };
@@ -109,6 +116,7 @@ internal sealed class AxNodeFacts : INativeFacts
                 : Evidence<Rect>.Absent("empty bounds")
             : pos.IsAbsent || size.IsAbsent ? Evidence<Rect>.Absent("no position or size") : Evidence<Rect>.Unknown("bounds unreadable");
         var facts = new AxNodeFacts(element, attrs, settable, actions, bounds, parentRole);
+        if (ListedChecks.Any(a => attrs.TryGetValue(a, out var v) && v.IsKnown)) facts._listed = AxCall.AttributeNames(el);
         // Phase 2: secure through the generated rules (fail-safe: unknown counts as secure); only then the value.
         facts.Secure = StateResolver.Resolve(AccessibilityPlatform.Ax, RoleResolver.Resolve(AccessibilityPlatform.Ax, facts).Role, facts).MayBeSecure;
         attrs["AXValue"] = facts.Secure ? Evidence<string>.Absent("secure: never read") : AxCall.CopyText(el, "AXValue");

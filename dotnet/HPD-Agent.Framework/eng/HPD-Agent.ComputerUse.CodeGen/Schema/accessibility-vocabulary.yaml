@@ -622,6 +622,7 @@ states:
     ax:   # AXExpanded = false alone proves nothing: WebKit and Finder answer it for every element (census: Safari, all 224 nodes "collapsed").
           # An element that can expand has the attribute settable, or is a native popup.
       - { settable: AXExpanded, attribute_equals: { AXExpanded: false } }
+      - { listed: AXExpanded, attribute_equals: { AXExpanded: false }, note: "web engines list AXExpanded only on what expands (a web disclosure is an AXButton)" }
       - { attribute_equals: { AXExpanded: false }, applies_to_roles: [AXPopUpButton, AXComboBox, AXMenuButton] }
       - { settable: AXDisclosing, attribute_equals: { AXDisclosing: false } }
       - { attribute_equals: { AXValue: 0 }, applies_to_roles: [AXDisclosureTriangle] }
@@ -877,26 +878,26 @@ actions:
     disabled: refuse
     uia:   { route: [{ pattern: ExpandCollapse, call: Expand }], foreground: "may", note: "popup-opening expands can take focus" }
     atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", expand, toggle, open, click, activate, press], when: [{ state: EXPANDABLE }] }, { interface: Action, call: DoAction, action_name: [press], only_role: combobox }], note: "A GTK dropdown has only `press`, which toggles its popup; its popup showing is its expanded state (computed). Else only on an EXPANDABLE element: GtkExpander offers just `activate`, which on other roles means Enter. Action names are GetName(i), never GetActions (localized)." }
-    ax:    { route: [{ set_attribute: { AXDisclosing: true } }, { set_attribute: { AXExpanded: true } }, { action: AXPress, only_native_role: AXDisclosureTriangle }, { action: AXShowMenu }], note: "a disclosure triangle has only AXPress; pressing toggles, so an expanded one is not pressed (state check before acting)" }
+    ax:    { route: [{ action: AXPress, only_role: combobox, when: [{ not_native_role: AXComboBox }] }, { action: AXPress, only_role: menubutton }, { action: AXPress, only_native_role: AXDisclosureTriangle }, { action: AXPress, only_native_role: AXButton, when: [{ attribute_listed: AXExpanded }] }, { set_attribute: { AXDisclosing: true }, only_native_role: AXRow }, { set_attribute: { AXExpanded: true } }], note: "Pressing toggles, so an expanded one is not pressed (state check before acting). A web engine takes AXExpanded or AXDisclosing on what it does not open that way, and does nothing. Never AXShowMenu: on a web page and on most controls it opens the context menu, which then takes the keyboard (live Safari and Chrome run)." }
     readback: { proof: state_present, state: expanded }
   collapse:
     disabled: refuse
     uia:   { route: [{ pattern: ExpandCollapse, call: Collapse }] }
     atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", collapse, toggle, close, open, activate, press], when: [{ state: EXPANDABLE }] }, { interface: Action, call: DoAction, action_name: [press], only_role: combobox }], note: "Only on an EXPANDABLE element, or a dropdown (see expand)." }
-    ax:    { route: [{ set_attribute: { AXDisclosing: false } }, { set_attribute: { AXExpanded: false } }, { action: AXPress, only_native_role: AXDisclosureTriangle }, { action: AXCancel }] }
+    ax:    { route: [{ action: AXPress, only_native_role: AXDisclosureTriangle }, { child_role: menu, action: AXCancel }, { action: AXPress, only_native_role: AXButton, when: [{ attribute_listed: AXExpanded }] }, { set_attribute: { AXDisclosing: false }, only_native_role: AXRow }, { set_attribute: { AXExpanded: false } }, { action: AXCancel }] }
     readback: { proof: state_present, state: collapsed }
   select:
     disabled: refuse
     uia:   { route: [{ pattern: SelectionItem, call: Select }, { pattern: SelectionItem, call: AddToSelection, note: "for a multi-select container" }] }
     atspi: { route: [{ interface: Action, call: DoAction, action_name: [switch, click, press, doDefault], only_role: tab }, { owner_interface: Selection, owner_role: combobox, call: SelectChild, by: index_in_parent }, { interface: Action, call: DoAction, action_name: [select] }, { parent_interface: Selection, call: SelectChild, by: index_in_parent }], note: "A dropdown's option is chosen through the dropdown. Its menu's own Selection only highlights the item, and the item then reads SELECTED while the dropdown keeps its old value (GTK 3, agent task run)." }
-    ax:    { route: [{ set_attribute: { AXSelected: true } }, { parent_set_attribute: AXSelectedChildren }, { parent_set_attribute: AXSelectedRows }, { action: AXPress, only_role: tab }], note: "an AppKit tab is selected by pressing it (live AX run)" }
+    ax:    { route: [{ action: AXPress, only_role: tab }, { action: AXPress, only_role: menuitem }, { set_attribute: { AXSelected: true } }, { parent_set_attribute: AXSelectedChildren }, { parent_set_attribute: AXSelectedRows }], note: "A tab is selected by pressing it: AppKit has no other way, and a web engine takes AXSelected and does nothing. A dropdown's option is a menu item: AXSelected only highlights it." }
     readback: { proof: state_present, state: selected }
   set_value:
     disabled: refuse
     note: "Replaces the whole value. Text insertion at the caret is physical typing (other layer)."
     uia:   { route: [{ pattern: Value, call: SetValue, when: [{ property_equals: { ValueIsReadOnly: false } }] }, { pattern: RangeValue, call: SetValue }, { pattern: LegacyIAccessible, call: SetValue }] }
     atspi: { route: [{ interface: EditableText, call: SetTextContents, when: [{ not_state: READ_ONLY }] }, { interface: Value, set_property: CurrentValue }] }
-    ax:    { route: [{ set_attribute: { AXValue: "$value" }, when: [{ attribute_settable: AXValue }] }] }
+    ax:    { route: [{ set_attribute: { AXValue: "$value" }, when: [{ attribute_settable: AXValue }], focus_first: page }], note: "focus_first: in a web page the field takes the focus first. An engine puts the value in as typing, into whatever has the focus: without it the field stays as it was, and another could be written over." }
     readback: { proof: value_equals, secure: unverifiable }
   focus:
     disabled: refuse

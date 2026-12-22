@@ -64,7 +64,7 @@ internal sealed class RefTable(RefNumbers? numbers = null)
     public string Preview(ElementIdentity identity)
     {
         lock (_gate)
-            return _elementRefs.TryGetValue(Key(identity), out var known) ? known : "e" + (_numbers.Elements + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return _elementRefs.TryGetValue(Key(identity), out var known) ? known : "e" + _numbers.ComingElement.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public bool TryWindow(string? reference, out WindowId window)
@@ -105,7 +105,7 @@ internal sealed class RefTable(RefNumbers? numbers = null)
         lock (_gate)
         {
             if (_elements.TryGetValue(reference ?? "", out identity!)) return RefLookup.Found;
-            return reference is ['e', .. var digits] && long.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= _numbers.Elements
+            return reference is ['e', .. var digits] && long.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && _numbers.ElementGiven(n)
                 ? RefLookup.Expired
                 : RefLookup.Unknown;
         }
@@ -119,41 +119,88 @@ internal sealed class RefTable(RefNumbers? numbers = null)
 
 /// <summary>
 /// The numbers refs are made from, never given twice. Every agent of the process shares one: a ref from a desktop that is
-/// gone, or from another agent, is then refused, never read as another element here. Before a model reads its conversation
-/// the numbers are moved past the refs in it (<see cref="SeenRefs"/>), which covers what an earlier process gave.
+/// gone, or from another agent, is then refused, never read as another element here. A number a conversation already shows
+/// (<see cref="SeenRefs"/>) is skipped, one by one: text on a screen can use up the numbers it names, and no more.
 /// </summary>
 internal sealed class RefNumbers
 {
     public static readonly RefNumbers Shared = new();
 
-    /// <summary>The last window number given.</summary>
-    public long Windows => Interlocked.Read(ref _windows);
+    private readonly Lock _gate = new();
+    private readonly Sequence _windows = new(), _elements = new();
 
-    /// <summary>The next numbers are higher than these.</summary>
+    /// <summary>The last window number given.</summary>
+    public long Windows { get { lock (_gate) return _windows.Last; } }
+
+    /// <summary>The last element number given.</summary>
+    public long Elements { get { lock (_gate) return _elements.Last; } }
+
+    /// <summary>The element number given next.</summary>
+    public long ComingElement { get { lock (_gate) return _elements.Coming; } }
+
+    /// <summary>The next numbers are higher than these: what an earlier process gave last.</summary>
     public void Past(long windows, long elements)
     {
-        Raise(ref _windows, windows);
-        Raise(ref _elements, elements);
-
-        static void Raise(ref long field, long to)
-        {
-            for (var now = Interlocked.Read(ref field); now < to;)
-            {
-                var was = Interlocked.CompareExchange(ref field, to, now);
-                if (was == now) return;
-                now = was;
-            }
-        }
+        lock (_gate) { _windows.Past(windows); _elements.Past(elements); }
     }
 
-    private long _windows, _elements;
+    /// <summary>These numbers are never given.</summary>
+    public void Skip(IEnumerable<long> windows, IEnumerable<long> elements)
+    {
+        lock (_gate) { _windows.Skip(windows); _elements.Skip(elements); }
+    }
 
-    /// <summary>The highest element number given.</summary>
-    public long Elements => Interlocked.Read(ref _elements);
+    /// <summary>Whether an element number was given, here or, as a conversation shows it, by someone else.</summary>
+    public bool ElementGiven(long number)
+    {
+        lock (_gate) return number >= 1 && (number <= _elements.Last || _elements.IsSkipped(number));
+    }
 
-    public long NextWindow() => Interlocked.Increment(ref _windows);
+    public long NextWindow() { lock (_gate) return _windows.Next(); }
 
-    public long NextElement() => Interlocked.Increment(ref _elements);
+    public long NextElement() { lock (_gate) return _elements.Next(); }
+
+    private sealed class Sequence
+    {
+        /// <summary>Only numbers still ahead: one already passed is never given anyway.</summary>
+        private readonly SortedSet<long> _skipped = [];
+
+        public long Last { get; private set; }
+
+        public long Coming
+        {
+            get
+            {
+                var n = Last + 1;
+                foreach (var s in _skipped)
+                {
+                    if (s != n) break;
+                    n++;
+                }
+                return n;
+            }
+        }
+
+        public long Next()
+        {
+            Past(Coming);
+            return Last;
+        }
+
+        public void Past(long number)
+        {
+            if (number <= Last) return;
+            Last = number;
+            while (_skipped.Count > 0 && _skipped.Min <= number) _skipped.Remove(_skipped.Min);
+        }
+
+        public void Skip(IEnumerable<long> numbers)
+        {
+            foreach (var n in numbers) if (n > Last) _skipped.Add(n);
+        }
+
+        public bool IsSkipped(long number) => _skipped.Contains(number);
+    }
 }
 
 internal enum RefLookup { Found, Expired, Unknown }

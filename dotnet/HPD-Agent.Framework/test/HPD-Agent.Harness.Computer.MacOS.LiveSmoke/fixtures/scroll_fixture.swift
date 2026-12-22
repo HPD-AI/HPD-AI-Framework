@@ -37,6 +37,8 @@ terms.string = (1...80).map { "Clause \($0) of the terms, which nobody reads to 
 terms.isEditable = false
 terms.isHorizontallyResizable = true
 terms.minSize = NSSize(width: 900, height: 1400)
+terms.autoresizingMask = []
+terms.textContainer?.widthTracksTextView = false
 terms.setAccessibilityLabel("Terms")
 area(terms, "terms", height: 140)
 

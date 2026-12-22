@@ -4,18 +4,17 @@ using Microsoft.Extensions.AI;
 namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>
-/// The highest window and element numbers a conversation already shows. New refs are numbered past them, so a ref the
-/// model can still read is either the element it was given for or refused, never another one: after the app restarted, in
+/// The window and element numbers a conversation already shows. New refs skip them, so a ref the model can still read is either the element it was given for or refused, never another one: after the app restarted, in
 /// a copied conversation, after a crash, and for a ref another agent passed on.
 /// </summary>
 internal static class SeenRefs
 {
-    /// <summary>Longer numbers are not refs: text on a screen must not be able to use the numbers up.</summary>
-    private const int MostDigits = 7;
+    /// <summary>Longer numbers do not fit a ref.</summary>
+    private const int MostDigits = 18;
 
-    public static (long Windows, long Elements) In(IEnumerable<ChatMessage> messages)
+    public static (HashSet<long> Windows, HashSet<long> Elements) In(IEnumerable<ChatMessage> messages)
     {
-        long windows = 0, elements = 0;
+        HashSet<long> windows = [], elements = [];
         foreach (var message in messages)
             foreach (var content in message.Contents) Content(content);
         return (windows, elements);
@@ -24,8 +23,8 @@ internal static class SeenRefs
         {
             switch (value)
             {
-                case string s: Scan(s, ref windows, ref elements); break;
-                case TextContent t: Scan(t.Text, ref windows, ref elements); break;
+                case string s: Scan(s, windows, elements); break;
+                case TextContent t: Scan(t.Text, windows, elements); break;
                 case FunctionResultContent r: Content(r.Result); break;
                 case FunctionCallContent { Arguments: { } arguments }:
                     foreach (var a in arguments.Values) Content(a);
@@ -36,7 +35,7 @@ internal static class SeenRefs
                     foreach (var c in many) Content(c);
                     break;
                 case null: break;
-                default: Scan(value.ToString() ?? "", ref windows, ref elements); break;
+                default: Scan(value.ToString() ?? "", windows, elements); break;
             }
         }
 
@@ -44,14 +43,14 @@ internal static class SeenRefs
         {
             switch (j.ValueKind)
             {
-                case JsonValueKind.String: Scan(j.GetString()!, ref windows, ref elements); break;
+                case JsonValueKind.String: Scan(j.GetString()!, windows, elements); break;
                 case JsonValueKind.Array: foreach (var item in j.EnumerateArray()) Json(item); break;
                 case JsonValueKind.Object: foreach (var p in j.EnumerateObject()) Json(p.Value); break;
             }
         }
     }
 
-    internal static void Scan(ReadOnlySpan<char> text, ref long windows, ref long elements)
+    internal static void Scan(ReadOnlySpan<char> text, HashSet<long> windows, HashSet<long> elements)
     {
         for (var i = 0; i < text.Length - 1; i++)
         {
@@ -62,8 +61,7 @@ internal static class SeenRefs
             if (digits.Length <= MostDigits && (end == text.Length || !char.IsLetter(text[end]) && text[end] != '_'))
             {
                 var n = long.Parse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture);
-                if (text[i] == 'e') elements = Math.Max(elements, n);
-                else windows = Math.Max(windows, n);
+                (text[i] == 'e' ? elements : windows).Add(n);
             }
             i = end - 1;
         }
