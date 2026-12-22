@@ -5,7 +5,8 @@ namespace HPD.Media.Architecture.Tests;
 /// <summary>
 /// The WebRTC and LiveKit routes answer an offered RTX (<c>AudioSdpFormatRules.WithRtx</c>); SIP shares <c>AudioSdpFormatRules.Default</c>, which has no
 /// RTX, so a SIP answer never carries one (design section 7, R13). No source file of the WebRTC and LiveKit routes may pass the rules without RTX where a
-/// rule set is meant, and the SIP route may not pass the one with it.
+/// rule set is meant, and the SIP route may not pass the one with it. The video rules hold no RTX, so the WebRTC and LiveKit routes pass them only
+/// composed with the audio rules, and SIP, which has no video, never names them.
 /// </summary>
 public sealed class RuleSetRegistrationTests
 {
@@ -49,6 +50,28 @@ public sealed class RuleSetRegistrationTests
             .ToArray();
 
         Assert.True(offenders.Length == 0, $"SIP offers and answers stay byte-identical: {string.Join(", ", offenders)} use the rules with RTX.");
+    }
+
+    [Fact]
+    public void WebRtcAndLiveKitRoutes_NeverPassTheVideoRulesAlone()
+    {
+        string[] offenders = SourceFiles(WebRtcRoutes)
+            .Where(static file => File.ReadAllText(file).Contains("FormatRules = VideoSdpFormatRules", StringComparison.Ordinal))
+            .Select(RelativeName)
+            .ToArray();
+
+        Assert.True(offenders.Length == 0, $"These sources use the video rules alone, which have no audio and no RTX: {string.Join(", ", offenders)}.");
+    }
+
+    [Fact]
+    public void TheSipRoute_NeverUsesTheVideoRules()
+    {
+        string[] offenders = SourceFiles(["HPD-Calls.Sip", "HPD-Media.Sip"])
+            .Where(static file => File.ReadAllText(file).Contains("VideoSdpFormatRules", StringComparison.Ordinal))
+            .Select(RelativeName)
+            .ToArray();
+
+        Assert.True(offenders.Length == 0, $"SIP has no video: {string.Join(", ", offenders)} use the video rules.");
     }
 
     private static string[] SourceFiles(string[] projects)

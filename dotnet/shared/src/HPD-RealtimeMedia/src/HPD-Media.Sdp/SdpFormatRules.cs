@@ -105,7 +105,10 @@ public sealed class SdpFormatRules
     /// <summary>Gets rules with no entries and no static payload types: every encoding follows <see cref="SdpCodecFormatRules"/>.</summary>
     public static SdpFormatRules Empty { get; } = new(new Dictionary<string, ISdpFormatRules>(StringComparer.OrdinalIgnoreCase), []);
 
-    /// <summary>Returns rules that also apply <paramref name="rules"/> to the encoding <paramref name="encodingName"/>.</summary>
+    /// <summary>
+    /// Returns rules that also apply <paramref name="rules"/> to the encoding <paramref name="encodingName"/>. An entry the
+    /// encoding already has is replaced; <see cref="With(SdpFormatRules)"/>, which merges two sets, refuses that instead.
+    /// </summary>
     public SdpFormatRules With(string encodingName, ISdpFormatRules rules)
     {
         ArgumentException.ThrowIfNullOrEmpty(encodingName);
@@ -115,6 +118,47 @@ public sealed class SdpFormatRules
             [encodingName] = rules
         };
         return new SdpFormatRules(copy, staticPayloadTypes);
+    }
+
+    /// <summary>
+    /// Returns the composition of these rules and <paramref name="other"/>, such as the audio and the video rules of one
+    /// session. An encoding that both sets list must have the same <see cref="ISdpFormatRules"/> instance in both, as the
+    /// shared <see cref="RtxSdpFormatRules.Instance"/> does. The static payload type tables are united.
+    /// </summary>
+    /// <param name="other">The rules to merge with these.</param>
+    /// <exception cref="ArgumentException">
+    /// The sets have different rules for an encoding, or bind a static payload type to different formats.
+    /// </exception>
+    public SdpFormatRules With(SdpFormatRules other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        var copy = new Dictionary<string, ISdpFormatRules>(byName, StringComparer.OrdinalIgnoreCase);
+        foreach ((string name, ISdpFormatRules rules) in other.byName)
+        {
+            if (copy.TryGetValue(name, out ISdpFormatRules? known) && !ReferenceEquals(known, rules))
+            {
+                throw new ArgumentException($"Both rule sets have rules for the encoding \"{name}\", and they are different.", nameof(other));
+            }
+
+            copy[name] = rules;
+        }
+
+        var maps = new List<SdpRtpMap>(staticPayloadTypes);
+        foreach (SdpRtpMap map in other.staticPayloadTypes)
+        {
+            if (!TryGetStaticPayloadType(map.PayloadType, out SdpRtpMap known))
+            {
+                maps.Add(map);
+            }
+            else if (!SdpFormatText.SameEncoding(known, map))
+            {
+                throw new ArgumentException(
+                    string.Create(CultureInfo.InvariantCulture, $"Both rule sets bind the static payload type {map.PayloadType}, to {known.EncodingName} and to {map.EncodingName}."),
+                    nameof(other));
+            }
+        }
+
+        return new SdpFormatRules(copy, [.. maps]);
     }
 
     /// <summary>
@@ -300,17 +344,57 @@ public sealed class RtxSdpFormatRules : ISdpFormatRules
     }
 }
 
-/// <summary>Text helpers shared by the format rules.</summary>
-internal static class SdpFormatText
+/// <summary>The text helpers of format rules: comparing encodings and reading fmtp parameters.</summary>
+public static class SdpFormatText
 {
+    /// <summary>
+    /// Returns whether two rtpmaps name the same encoding: the same name (case-insensitive), clock rate and channel count,
+    /// an absent channel count meaning one (RFC 8866 section 6.6). The payload types are not compared.
+    /// </summary>
+    /// <param name="offered">One rtpmap.</param>
+    /// <param name="local">The other rtpmap.</param>
     public static bool SameEncoding(in SdpRtpMap offered, in SdpRtpMap local) =>
         offered.EncodingName.Equals(local.EncodingName, StringComparison.OrdinalIgnoreCase) &&
         offered.ClockRate == local.ClockRate &&
         (offered.ChannelCount ?? 1) == (local.ChannelCount ?? 1);
 
+    /// <summary>Returns <paramref name="text"/>, or null when it is empty: a format written without an fmtp line.</summary>
+    /// <param name="text">The fmtp text.</param>
     public static string? NullIfEmpty(string? text) => string.IsNullOrEmpty(text) ? null : text;
 
+    /// <summary>
+    /// Finds a parameter of an fmtp written as <c>name=value</c> items separated by <c>;</c>. Names compare without case,
+    /// spaces around a name and a value are ignored, and the first item of a name counts. An item with no <c>=</c> is a
+    /// parameter with an empty value.
+    /// </summary>
+    /// <param name="fmtp">The fmtp text, or null.</param>
+    /// <param name="name">The parameter's name.</param>
+    /// <param name="value">The parameter's value, a part of <paramref name="fmtp"/>.</param>
+    /// <returns>True when the fmtp has the parameter.</returns>
+    public static bool TryGetParameter(string? fmtp, string name, out ReadOnlySpan<char> value)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ReadOnlySpan<char> text = fmtp;
+        foreach (Range part in text.Split(';'))
+        {
+            ReadOnlySpan<char> item = text[part];
+            int equals = item.IndexOf('=');
+            ReadOnlySpan<char> key = equals < 0 ? item : item[..equals];
+            if (key.Trim().Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = equals < 0 ? [] : item[(equals + 1)..].Trim();
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
     /// <summary>Reads <c>apt=&lt;payload type&gt;</c> from an RTX fmtp (<c>apt=96;rtx-time=3000</c>).</summary>
+    /// <param name="fmtp">The fmtp text, or null.</param>
+    /// <param name="apt">The payload type the RTX format retransmits.</param>
+    /// <returns>True when the fmtp names a payload type of 0 to 127.</returns>
     public static bool TryGetApt(string? fmtp, out byte apt)
     {
         apt = 0;
