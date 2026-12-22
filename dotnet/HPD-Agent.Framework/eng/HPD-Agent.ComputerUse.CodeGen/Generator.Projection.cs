@@ -130,6 +130,8 @@ internal sealed partial class Generator
         b.Append("    public static readonly TrimGuard[] NeverTrim = [").Append(string.Join(", ", budget.List("never_trim").Select(t =>
             TrimGuards.Contains(t) ? "TrimGuard." + Pascal(t) : throw new InvalidOperationException($"projection.budget.never_trim: '{t}' is not a guard")))).AppendLine("];\n");
         b.Append("    public const int WalkMaxNodes = ").Append(Num(p.Map("walk")!, "max_nodes", "walk")).AppendLine(";");
+        b.AppendLine("    /// <summary>An element in one of these states shows its description on its line, unless that repeats its name.</summary>");
+        b.Append("    public static readonly State[] DescribeStates = ").Append(States((p.Map("describe") ?? throw new InvalidOperationException("projection.describe is required")).Get("when_states"), "describe.when_states")).AppendLine(";\n");
         b.Append("    public const int ClipChars = ").Append(p.Str("clip_chars") ?? throw new InvalidOperationException("projection.clip_chars is required")).AppendLine(";\n}");
         return b.ToString();
     }

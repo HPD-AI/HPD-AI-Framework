@@ -88,8 +88,8 @@ e1 window "HPD census page"
   e86 toolbar
     e87 button "show sidebar"
     e88 menubutton "Tab Group picker"
-    e89 button "Go back" [disabled]
-    e90 button "Go forward" [disabled]
+    e89 button "Go back" [disabled] (app says: "Show the previous page")
+    e90 button "Go forward" [disabled] (app says: "Show the next page")
     e91 button "Page Menu"
     e92 button "Add page to Reading List" [disabled]
     e93 textbox "smart search field" = "file:///Users/runner/work/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Fr…"

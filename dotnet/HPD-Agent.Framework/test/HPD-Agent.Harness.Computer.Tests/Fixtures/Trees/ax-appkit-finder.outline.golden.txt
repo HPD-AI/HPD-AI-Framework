@@ -164,7 +164,7 @@ e1 window "Applications" (unknown: value)
         e163 radio "column view" = "0"
         e164 radio "gallery view" = "0"
     e165 menubutton "Group"
-    e166 button "Share" [disabled]
+    e166 button "Share" [disabled] (app says: "Share the selected items")
     e167 button "Edit Tags" [disabled]
     e168 menubutton "Action"
     e169 button "Search"

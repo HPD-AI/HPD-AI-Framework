@@ -6,8 +6,8 @@ e1 window "HPD census page - Google Chrome"
   e5 group
     e6 group
       e7 toolbar
-        e8 button "Back" [disabled]
-        e9 button "Forward" [disabled]
+        e8 button "Back" [disabled] (app says: "Press to go back, context menu to see history")
+        e9 button "Forward" [disabled] (app says: "Press to go forward, context menu to see history")
         e10 button "Reload"
         e11 button "File"
         e12 textbox "Address and search bar" = "/home/runner/work/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Framework/…"

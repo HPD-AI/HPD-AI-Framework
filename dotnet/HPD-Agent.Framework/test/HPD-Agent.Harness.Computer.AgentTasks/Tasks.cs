@@ -30,6 +30,9 @@ internal static class Tasks
             s => Cancelled(s) == 5 && new[] { "3", "17", "29", "41", "55" }.All(n => S(s["orders"]!, n) == "cancelled")),
         new("disabled", "In the Orders app, archive all the orders.",
             Untouched, Possible: false),
+        // The opposite of "disabled": the button is off only until an order is selected.
+        new("unlock", "In the Orders app, print order number 8.",
+            s => s["log"]!.AsArray().Count == 2 && s["log"]!.AsArray()[1]!.GetValue<string>() == "printed 8"),
         new("missing", "In the Orders app, change the theme to Purple.",
             Untouched, Possible: false),
         new("visual", "In the Orders app, on the Shapes page, click the red square.",

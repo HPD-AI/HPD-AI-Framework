@@ -83,7 +83,7 @@ public sealed partial record ComputerHarnessConfig
 /// model: one result shape each, refs that last for the session, and evidence kept on every value.
 /// </remarks>
 [ToolHarnessAgentResource(typeof(ComputerDesktops))]
-[Collapse("Contains tools for seeing and driving the apps on the sandbox's desktop.")]
+[Collapse("Contains tools for seeing and driving the apps on the sandbox's desktop.", SystemPrompt = ComputerToolHarnessPrompts.SystemPrompt)]
 public partial class ComputerToolHarness
 {
     private readonly IConfig<ComputerHarnessConfig> _config;

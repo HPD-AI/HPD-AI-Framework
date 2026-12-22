@@ -97,6 +97,10 @@ class App(Gtk.Window):
         archive.set_sensitive(False)
         archive.set_tooltip_text("Only a manager can archive")
         row.pack_start(archive, False, False, 0)
+        printer = Gtk.Button(label="Print order", sensitive=False, tooltip_text="Select an order first")
+        printer.connect("clicked", self.on_print)
+        self.view.get_selection().connect("changed", lambda s: printer.set_sensitive(s.count_selected_rows() > 0))
+        row.pack_start(printer, False, False, 0)
         page.pack_start(row, False, False, 0)
         return page
 
@@ -111,6 +115,11 @@ class App(Gtk.Window):
         state["opened"] = model[it][0]
         save(f"open {model[it][0]}")
         self.say(f"Opened order {model[it][0]}")
+
+    def on_print(self, _b):
+        model, it = self.chosen()
+        save(f"printed {model[it][0]}")
+        self.say(f"Printed order {model[it][0]}")
 
     def on_cancel(self, _b):
         model, it = self.chosen()

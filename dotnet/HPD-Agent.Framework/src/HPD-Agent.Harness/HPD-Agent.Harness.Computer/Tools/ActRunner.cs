@@ -443,7 +443,7 @@ internal static class ActRunner
             if (step is ActSetValue && outcome.Refusal == RefusalCode.ActionUnsupported)
                 outcome = outcome with { Hint = $"{outcome.Hint} If it is a text field that can be edited, type into it with mode replace.".Trim() };
             if (outcome.Refusal == RefusalCode.ElementDisabled && await ReasonAsync(live!, ct).ConfigureAwait(false) is { } reason)
-                outcome = outcome with { Hint = $"{outcome.Hint ?? RefusalInfo.Meaning(RefusalCode.ElementDisabled)} The app says about it: \"{reason}\"." };
+                outcome = outcome with { Hint = $"The element is disabled; nothing sent. The app says about it: \"{reason}\". If that rules out what was asked, stop and say so." };
             // set_value ends the edit with the field's own gesture and proves the app took the value.
             if (step is ActSetValue setValue && outcome.Committed is null)
                 outcome = await Commits.AfterSetValueAsync(host.A11y, host.Input, live!, setValue.Value, outcome, await AppAsync(id!.Window, ct).ConfigureAwait(false),

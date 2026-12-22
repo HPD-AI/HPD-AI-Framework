@@ -1318,6 +1318,9 @@ projection:
     never_trim: [root, focused_path, state, surface, landmark, disambiguator]
   walk:   # D13: what a read walks, whatever the view asks
     max_nodes: 2000
+  describe:   # an element in one of these states shows its description on its line, unless that repeats its name
+    when_states: [disabled]
+    note: "Why it is disabled is often only in its tooltip. An agent shown a bare [disabled] spent its turns looking for what enables it (agent runs). Other descriptions stay out of the outline: Observe read gives them."
   clip_chars: 80
 
 # ---------------------------------------------------------------------------

@@ -28,7 +28,7 @@ def ask(_button):
 button = Gtk.Button(label="Ask")
 button.connect("clicked", ask)
 grid.attach(button, 0, 0, 1, 1)
-off = Gtk.Button(label="Unavailable", sensitive=False)
+off = Gtk.Button(label="Unavailable", sensitive=False, tooltip_text="Only on weekdays")
 grid.attach(off, 1, 0, 1, 1)
 city = Gtk.Label(label="City")
 entry = Gtk.Entry()

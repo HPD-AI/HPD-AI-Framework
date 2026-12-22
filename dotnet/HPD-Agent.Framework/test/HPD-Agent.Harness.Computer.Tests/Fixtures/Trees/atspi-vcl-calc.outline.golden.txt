@@ -38,10 +38,10 @@ e1 window "Untitled 1 — LibreOffice Calc"
           e37 table "Sheet Sheet1" [focused, multiselectable] (not walked: the toolkit manages its descendants)
         e38 splitter
         e39 splitter
-        e40 button "Move To Home" [disabled]
-        e41 button "Move Left" [disabled]
-        e42 button "Move Right" [disabled]
-        e43 button "Move To End" [disabled]
+        e40 button "Move To Home" [disabled] (app says: "Scroll to first sheet")
+        e41 button "Move Left" [disabled] (app says: "Scroll to previous sheet")
+        e42 button "Move Right" [disabled] (app says: "Scroll to next sheet")
+        e43 button "Move To End" [disabled] (app says: "Scroll to last sheet")
         e44 button "Add"
         e45 tablist
           e46 tab "Sheet1" [selected]

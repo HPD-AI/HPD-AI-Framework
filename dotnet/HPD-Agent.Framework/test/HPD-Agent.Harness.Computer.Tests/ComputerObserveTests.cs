@@ -495,6 +495,17 @@ public sealed class ComputerObserveTests
     }
 }
 
+public class DisabledReasonTests
+{
+    [Theory]
+    [InlineData("disabled", "Only a manager can send", "e1 button \"Send\" [disabled] (app says: \"Only a manager can send\")\n")]
+    [InlineData("disabled", "Send", "e1 button \"Send\" [disabled]\n")]
+    [InlineData("disabled", null, "e1 button \"Send\" [disabled]\n")]
+    [InlineData("focused", "Only a manager can send", "e1 button \"Send\" [focused]\n")]
+    public void Only_a_disabled_element_shows_its_description_when_that_adds_something(string state, string? description, string line) =>
+        ComputerObserver.Outline([new ElementView("e1", "button", "Send", null, description, [state], null, null, 0, null)]).Should().Be(line);
+}
+
 public class WindowRootRefTests
 {
     [Fact]

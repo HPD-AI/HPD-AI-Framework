@@ -37,7 +37,10 @@ internal static class ToolkitCheck
 
             var off = await Act(main, new ActPress { Find = Find("button", "Unavailable") });
             if (off.Steps[0].Error?.Code != "element_disabled") return $"toolkit: pressing a disabled button: {Show(off)}";
-            Ok("a disabled button is refused");
+            if (off.Steps[0].Error!.Message.Contains("Only on weekdays", StringComparison.Ordinal) != true && off.Steps[0].Error!.Hint?.Contains("Only on weekdays", StringComparison.Ordinal) != true)
+                return $"toolkit: refusing a disabled button does not give the app's reason: {Show(off)}";
+            if (!tree.Contains("button \"Unavailable\" [disabled] (app says: \"Only on weekdays\")", StringComparison.Ordinal)) return $"toolkit: the tree does not say why the button is disabled:\n{tree}";
+            Ok("a disabled button is refused, and the tree already says why");
 
             var open = await Act(main, new ActExpand { Find = Find("combobox", "Plan") });
             if (open.Steps[0].Effect != "confirmed") return $"toolkit: expanding the dropdown: {Show(open)}";

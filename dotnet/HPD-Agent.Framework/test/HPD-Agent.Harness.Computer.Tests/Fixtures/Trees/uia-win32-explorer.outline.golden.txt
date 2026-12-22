@@ -91,12 +91,12 @@ e1 window "Windows - File Explorer"
       e88 textbox " Search Windows"
     e89 toolbar [collapsed]
       e90 menubutton "New" [collapsed]
-      e91 button "Cut" [disabled]
-      e92 button "Copy" [disabled]
-      e93 button "Paste" [disabled]
-      e94 button "Rename" [disabled]
+      e91 button "Cut" [disabled] (app says: "Move the selected items to the Clipboard.")
+      e92 button "Copy" [disabled] (app says: "Copy the selected items to the Clipboard.")
+      e93 button "Paste" [disabled] (app says: "Paste the contents of the Clipboard to the current location.")
+      e94 button "Rename" [disabled] (app says: "Rename the selected item.")
       e95 button "Share" [disabled]
-      e96 button "Delete" [disabled]
+      e96 button "Delete" [disabled] (app says: "Move the selected items to the Recycle Bin or permanently delete them.")
       e97 menubutton "Sort" [collapsed]
       e98 menubutton "View" [collapsed]
       e99 button "More options"

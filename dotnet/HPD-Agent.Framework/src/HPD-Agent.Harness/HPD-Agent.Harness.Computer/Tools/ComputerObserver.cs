@@ -551,7 +551,7 @@ internal static class ComputerObserver
             n.Bounds.IsKnown ? View(n.Bounds.Value) : null, parent, n.Depth, unknown.Count > 0 ? unknown : null);
     }
 
-    /// <summary>One line per element, indented by depth: <c>e12 button "Save" [focused] = "value"</c>.</summary>
+    /// <summary>One line per element, indented by depth: <c>e12 button "Save" [focused] = "value"</c>, or <c>e13 button "Send" [disabled] (app says: "Add a recipient")</c>.</summary>
     internal static string Outline(IReadOnlyList<ElementView> elements) => string.Concat(OutlineLines(elements));
 
     private static IEnumerable<string> OutlineLines(IReadOnlyList<ElementView> elements)
@@ -560,12 +560,15 @@ internal static class ComputerObserver
         foreach (var e in elements) yield return new string(' ', 2 * (e.Depth - minDepth)) + Line(e) + "\n";
     }
 
+    private static readonly HashSet<string> DescribeStates = ProjectionRules.DescribeStates.Select(StateInfo.Token).ToHashSet(StringComparer.Ordinal);
+
     private static string Line(ElementView e)
     {
         var sb = new StringBuilder().Append(e.Ref).Append(' ').Append(e.Role);
         if (e.Name is { } name) sb.Append(" \"").Append(Clip(name)).Append('"');
         if (e.States.Count > 0) sb.Append(" [").Append(string.Join(", ", e.States)).Append(']');
         if (e.Value is { Length: > 0 } value && value != e.Name) sb.Append(" = \"").Append(Clip(value)).Append('"');
+        if (e.Description is { Length: > 0 } says && says != e.Name && e.States.Any(DescribeStates.Contains)) sb.Append(" (app says: \"").Append(Clip(says)).Append("\")");
         if (e.Unknown is { Count: > 0 } unknown) sb.Append(" (unknown: ").Append(string.Join(", ", unknown)).Append(')');
         return sb.ToString();
     }
