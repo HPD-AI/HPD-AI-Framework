@@ -599,8 +599,7 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
     }
 
     /// <summary>
-    /// macOS: a click after a menu was opened and closed lands. When it does not, the same click after different ways of
-    /// leaving the menu says what takes it.
+    /// macOS: a click after a menu step lands, however the step ended.
     /// </summary>
     private async Task ClickAfterMenuAsync(WindowInfo window)
     {
@@ -625,28 +624,21 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             return false;
         }
 
-        var lands = await LandsAsync();
-        Check(lands, "act: a click after a menu was opened and closed lands");
-        if (lands) return;
-
-        // The steps before it again, one more each time: which of them makes the next click miss.
-        Console.WriteLine($"  info click: lost; {said}");
-        async Task TryAsync(string after, params ActStep[] steps)
+        // Each way of leaving a menu, then a click that must reach the window: a menu left open takes it (macOS).
+        async Task TryAsync(string after, params string[][] paths)
         {
-            foreach (var step in steps) await desk.ActAsync(new ActRequest { Window = w, Steps = [step] });
-            var ok = await LandsAsync();
-            Console.WriteLine($"  info click after {after}: {(ok ? "landed" : "lost")}; {said}");
+            var menus = new List<string>();
+            foreach (var path in paths)
+            {
+                var step = (await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActMenu { Path = path }] })).Steps.FirstOrDefault();
+                menus.Add(string.Join("; ", step?.Evidence?.Select(e => e.Detail) ?? []) + step?.Error?.Code);
+            }
+            Check(await LandsAsync(), $"act: a click after {after} lands", $"{string.Join(" | ", menus)}; {said}");
         }
-        ActStep Menu(params string[] path) => new ActMenu { Path = path };
-        ActStep Commit(string text) => new ActSetValue { Find = new ActQuery { Role = "textbox", Name = "Fixture entry" }, Value = text };
-        await TryAsync("nothing");
-        await TryAsync("a missing item", Menu("File", "No such item"));
-        await TryAsync("a disabled item", Menu("File", "Disabled item"));
-        await TryAsync("a run item", Menu("File", "Open"));
-        await TryAsync("a run item two levels deep", Menu("File", "Recent", "Report.txt"));
-        await TryAsync("a run item, then a missing one", Menu("File", "Recent", "Report.txt"), Menu("File", "No such item"));
-        await TryAsync("a committed value", Commit("again"));
-        await TryAsync("a committed value, a run item, a missing one", Commit("once more"), Menu("File", "Open"), Menu("File", "Recent", "Report.txt"), Menu("File", "Disabled item"), Menu("File", "No such item"));
+        await TryAsync("the menus above");
+        await TryAsync("a menu item ran", ["File", "Open"]);
+        await TryAsync("an item two levels deep ran", ["File", "Recent", "Report.txt"]);
+        await TryAsync("two items ran and two failed", ["File", "Open"], ["File", "Recent", "Report.txt"], ["File", "Disabled item"], ["File", "No such item"]);
     }
 
     private readonly record struct CheckState(bool? Checked, RectView? Bounds);

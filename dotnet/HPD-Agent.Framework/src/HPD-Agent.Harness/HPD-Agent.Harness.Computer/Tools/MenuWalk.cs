@@ -90,7 +90,10 @@ internal static class MenuWalk
             if (last)
             {
                 var evidence = done.Evidence.Count > 0 ? done.Evidence : [new EvidenceItem("menu", $"{string.Join(" > ", path)} activated")];
-                return new(done with { Route = stepRoute, Evidence = evidence }, match.Identity, done.Delivery == Delivery.DeliveryUncertain);
+                var (left, note) = done.Delivery == Delivery.NotDelivered || target is not null || opened.Count == 0 ? (false, null)
+                    : await CloseLeftOpenAsync(a11y, close, opened[0], deadline).ConfigureAwait(false);
+                if (note is not null) evidence = [.. evidence, new EvidenceItem("menu", note)];
+                return new(done with { Route = stepRoute, Evidence = evidence }, match.Identity, left || done.Delivery == Delivery.DeliveryUncertain);
             }
             if (done.Delivery is Delivery.NotDelivered or Delivery.DeliveryUncertain)
             {
@@ -236,6 +239,28 @@ internal static class MenuWalk
         // A walk that opened anything sent input: the refusal is not "nothing happened", and it is not safe to retry.
         var refused = Outcome.Refused(code, route, hint);
         return new(opened.Count == 0 ? refused : refused with { Delivery = Delivery.DeliveredUnverified }, null, mayBeOpen);
+    }
+
+    /// <summary>
+    /// After the last item ran: a menu that stays open takes the next click for itself (macOS, vocabulary menus.rules), so an
+    /// outermost item still read with its open state is closed. One that cannot be read (its window or app went with the
+    /// command) is not said to be open.
+    /// </summary>
+    private static async Task<(bool MayBeOpen, string? Note)> CloseLeftOpenAsync(IAccessibilityBackend a11y, AccessibleAction? close, ElementIdentity outermost, Deadline deadline)
+    {
+        if (close is not { } action || NativeMenus.OpenState(a11y.Platform) is not { } openState) return (false, null);
+        for (var until = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(300); ; await Task.Delay(50).ConfigureAwait(false))
+        {
+            var read = await a11y.ReadTreeAsync(outermost.Window, new TreeQuery(MaxNodes: 1, MaxDepth: 0, Root: outermost), deadline, CancellationToken.None).ConfigureAwait(false);
+            if (read.Nodes.Count == 0 || !read.Nodes[0].States.Present.Contains(openState)) return (false, null);
+            if (deadline.Expired || DateTimeOffset.UtcNow >= until) break;
+        }
+        var live = await a11y.ResolveAsync(outermost, deadline, CancellationToken.None).ConfigureAwait(false);
+        if (!live.IsKnown) return (false, null);
+        await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(action), deadline, CancellationToken.None).ConfigureAwait(false);
+        return await ClosedAsync(a11y, outermost, openState, deadline).ConfigureAwait(false)
+            ? (false, "the menu was still open after the item ran; closed")
+            : (true, "the menu is still open after the item ran");
     }
 
     /// <summary>Whether the item is read without its open state within a second (menus fade out). An item that cannot be read proves nothing.</summary>

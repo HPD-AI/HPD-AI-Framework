@@ -99,6 +99,25 @@ public sealed class MenuWalkTests
     }
 
     [Fact]
+    public async Task On_AX_a_menu_left_open_by_the_item_that_ran_is_closed_and_one_that_closed_is_left_alone()
+    {
+        var (desk, host) = await StartAsync(AccessibilityPlatform.Ax);
+        var result = await Menu(host, "File", "Recent", "Report.txt");
+        result.Ok.Should().BeTrue(result.Steps[0].Error?.Message);
+        desk.Performed.Should().Equal("win:raise", "File:press", "Recent:press", "Report.txt:press", "File:cancel");
+        result.Steps[0].Warning.Should().BeNull("it was closed");
+
+        desk.Performed.Clear();
+        desk.LeafCloses = true;
+        (await Menu(host, "File", "Open")).Ok.Should().BeTrue();
+        desk.Performed.Should().Equal("win:raise", "File:press", "Open:press");
+
+        desk.LeafCloses = false;
+        desk.CancelDoesNothing = true;
+        (await Menu(host, "File", "Open")).Steps[0].Warning.Should().Contain("may still be open");
+    }
+
+    [Fact]
     public async Task Menus_that_open_as_windows_are_searched_one_level_at_a_time()
     {
         // WinForms: each dropdown is a window of the app whose top node is a menu named after its item.
@@ -152,6 +171,8 @@ public sealed class MenuWalkTests
         public bool HasBar = true;
         /// <summary>A cancel that answers success and leaves the menu open.</summary>
         public bool CancelDoesNothing;
+        /// <summary>Activating an item closes the menus it is in.</summary>
+        public bool LeafCloses;
         /// <summary>An opened menu's items are in a window of their own (classic Win32), not under the item.</summary>
         public bool Popups;
         /// <summary>The menu under an opened item is named after it (UIA's view of a WinForms dropdown).</summary>
@@ -246,6 +267,7 @@ public sealed class MenuWalkTests
             var id = element.Identity.NativeId;
             Performed.Add($"{id}:{AccessibleActionInfo.Token(request.Action)}");
             if (request.Action is AccessibleAction.Expand || (request.Action == AccessibleAction.Press && All.First(a => a.Id == id).Role == Role.Menu)) _open.Add(id);
+            else if (LeafCloses && request.Action == AccessibleAction.Press) _open.Clear();
             if (request.Action is AccessibleAction.Collapse or AccessibleAction.Cancel && !CancelDoesNothing) _open.Remove(id);
             return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake." + AccessibleActionInfo.Token(request.Action), []));
         }

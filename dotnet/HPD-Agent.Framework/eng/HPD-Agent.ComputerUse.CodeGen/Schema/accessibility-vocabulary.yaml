@@ -1219,6 +1219,7 @@ menus:
     - "A level is searched only among the opened item's own items: the item's subtree to level_depth, then menus that opened as windows of the same app (a classic Win32 menu is a top-level #32768 window). A closed menu is never walked: on macOS reading a closed menu's items runs the app's menu code and can hang it (Chrome's Share submenu, CUA)."
     - "Two items matching one label refuse as menu_item_ambiguous and a disabled one as menu_item_disabled, with nothing activated; both close what was opened."
     - "A failed walk closes what it opened, innermost first, and says whether a menu may still be open. Where close names closed_when_not, the outermost opened item is read back until it no longer has that state; a menu that still has it, or cannot be read, may still be open."
+    - "Activating the last item may leave its menus open: AXPress runs the item and AppKit goes on tracking the menu, so the next click only closes it and never reaches the app (live AX run; CUA invoke_menu names the same state). Where close names closed_when_not, the outermost opened item is read back after the activation too, and closed when it still has that state."
     - "With a target, the walk starts in the menu the element's show_menu opens (a context menu), not the menu bar."
   item_roles: [menuitem, menu]
   level_depth: 2   # an opened item's items sit at most two levels below it (item -> menu -> items on AT-SPI and AX; item -> items on UIA)
