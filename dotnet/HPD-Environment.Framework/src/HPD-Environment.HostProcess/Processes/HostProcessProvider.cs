@@ -333,7 +333,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
 
         try
         {
-            if (!process.Start())
+            if (!ProcessStarter.Start(process))
                 throw new InvalidOperationException(
                     "Failed to start Host Process.");
         }

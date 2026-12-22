@@ -473,7 +473,8 @@ internal sealed partial class Generator(string schemaDir, string header)
                      .Append(", PropertySourceKind.").Append(Pascal(kind)).Append(", ").Append(Arr(members)).Append(", ")
                      .Append(src.Str("key") is { } key ? Q(key) : "null").Append(", ").Append(gate).Append(", ")
                      .Append(src.Str("decode") is { } dec ? Q(dec) : "null").Append(", ")
-                     .Append(src.Flag("count") ? "true" : "false").Append(", ").Append(src.Flag("verify") ? "true" : "false").AppendLine("),");
+                     .Append(src.Flag("count") ? "true" : "false").Append(", ").Append(src.Flag("verify") ? "true" : "false")
+                     .Append(src.Get("not_native_roles") is { } except ? ", " + Arr(Yaml.Strings(except)) : "").AppendLine("),");
                 }
         b.AppendLine("    ];\n");
         b.AppendLine("    public static IEnumerable<PropertySource> For(AccessibilityPlatform platform, Property property) =>");

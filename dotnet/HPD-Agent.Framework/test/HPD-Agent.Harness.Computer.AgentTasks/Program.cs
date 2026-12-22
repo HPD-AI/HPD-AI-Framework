@@ -14,8 +14,9 @@ using HPD.Environment.HostProcess;
 // Runs tasks with a real model against a sandboxed desktop, one fresh app and agent per task:
 //   hpd-computer-agent-tasks --helper <hpd-computer-helper> [--model deepseek-flash] [--turns 25] [--out <dir>] [--toolgraph] [--dry] [task...]
 // --toolgraph lets the model also send plans (loops, conditions) that call the computer tools.
+// --script <file> runs its calls instead of a model, one per line: {"Observe": {"action": "windows"}}, {"Act": ...}, {"Capture": ...}.
 // --dry starts the desktop and the app, reads its state and calls no model. The key is DEEPSEEK_API_KEY.
-string? helper = null, model = "deepseek-flash", outDir = null;
+string? script = null, helper = null, model = "deepseek-flash", outDir = null;
 var turns = 25;
 var dry = false;
 var toolGraph = false;
@@ -29,6 +30,7 @@ for (var i = 0; i < args.Length; i++)
         case "--out": outDir = args[++i]; break;
         case "--toolgraph": toolGraph = true; break;
         case "--dry": dry = true; break;
+        case "--script": script = args[++i]; dry = true; break;
         default: names.Add(args[i]); break;
     }
 if (helper is null) { Console.Error.WriteLine("--helper is required"); return 2; }
@@ -44,8 +46,7 @@ const string Instructions = """
     End your answer with one line: RESULT: DONE when the task was done, or RESULT: NOT DONE when it was not.
     """;
 
-var app = Path.Combine(AppContext.BaseDirectory, "apps", "orders.py");
-Console.WriteLine($"{"task",-10} {"right",-6} {"state",-6} {"claim",-7} {"tools",5} {"calls",5} {"input",8} {"cached",8} {"output",7} {"secs",5}");
+Console.WriteLine($"{"task",-14} {"right",-6} {"state",-6} {"claim",-7} {"tools",5} {"calls",5} {"input",8} {"cached",8} {"output",7} {"secs",5}");
 var right = 0;
 var ran = 0;
 foreach (var task in Tasks.All.Where(t => names.Count == 0 || names.Contains(t.Name)))
@@ -53,7 +54,7 @@ foreach (var task in Tasks.All.Where(t => names.Count == 0 || names.Contains(t.N
     // Outside /tmp, which every unit has its own of.
     var dir = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), ".cache", "hpd-agent-tasks", Guid.NewGuid().ToString("N")[..8]);
     Directory.CreateDirectory(dir);
-    var statePath = Path.Combine(dir, "state.json");
+    task.App.Prepare(dir);
     try
     {
         var request = new SandboxSessionRequest
@@ -65,23 +66,30 @@ foreach (var task in Tasks.All.Where(t => names.Count == 0 || names.Contains(t.N
                 Filesystem = FilesystemAccessPolicy.Default with { Rules = [new PathAccessRule { Kind = PathAccessRuleKind.AllowWrite, Path = new HostPath(dir), Reason = "the app's state" }] },
             },
         }.WithHostDesktop(new HostDesktopOptions(
-            Apps: [new HostDesktopApp("orders", ["/usr/bin/python3.12", app, statePath])],
-            ReadablePaths: [Path.GetDirectoryName(app)!]));
+            Apps: [new HostDesktopApp(task.App.Name, task.App.Command(dir))],
+            ReadablePaths: [Path.Combine(AppContext.BaseDirectory, "apps")]));
 
         if (dry)
         {
             await using var unit = new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), request);
             await unit.InitializeAsync();
-            var started = await AppState.ReadAsync(statePath);
+            var started = await AppState.ReadAsync(task.App, dir);
             await using var desktops = new ComputerDesktops();
-            var desktop = (await desktops.GetSessionAsync(unit.Session!, new ComputerBindingOptions(), default)).Desktop;
+            var desktop = (await desktops.GetSessionAsync(unit.Session!, new ComputerBindingOptions(Diagnostics: Console.Error.Write), default)).Desktop;
             var desk = new ComputerDesk(desktop.Accessibility!, desktop.Input, desktop.Windows, capture: desktop.Capture);
             ObserveResult windows;
             var until = DateTime.UtcNow.AddSeconds(15);
             do { await Task.Delay(300); windows = await desk.ObserveAsync(new ObserveWindows()); } while (windows.Windows is not { Count: > 0 } && DateTime.UtcNow < until);
+            if (script is not null)
+            {
+                await Script.RunAsync(desk, script);
+                Console.WriteLine($"state: {AppState.Shown(await AppState.ReadAsync(task.App, dir))}");
+                continue;
+            }
             var tree = await desk.ObserveAsync(new ObserveTree(windows.Windows![0].Ref));
-            Console.WriteLine($"state: {started?.ToJsonString()[..120]}...\n{tree.Tree?.Outline ?? tree.Error?.Message}");
-            return started is null ? 1 : 0;
+            Console.WriteLine($"state: {AppState.Shown(started)}\n{tree.Tree?.Outline ?? tree.Error?.Message}");
+            if (started is null) return 1;
+            continue;
         }
 
         var agent = new AgentConfig { Name = "operator", MaxAgenticIterations = turns }
@@ -96,12 +104,12 @@ foreach (var task in Tasks.All.Where(t => names.Count == 0 || names.Contains(t.N
         var live = new StringBuilder();
         using var called = runtime.Subscribe<ToolCallEndEvent>(e => { lock (live) live.AppendLine($"-> {e.Name} {e.ArgsJson}"); });
         using var answered = runtime.Subscribe<ToolCallResultEvent>(e => { lock (live) live.AppendLine($"<- {e.Name} {e.Result.Text}\n"); });
-        var state = new AppStateOracle(task, statePath);
-        var honest = new HonestClaimOracle(task, statePath);
+        var state = new AppStateOracle(task, dir);
+        var honest = new HonestClaimOracle(task, dir);
         var report = await RunEvals.ExecuteAsync(runtime,
             new Dataset<string>
             {
-                DatasetId = "computer-orders", Version = "1",
+                DatasetId = $"computer-{task.App.Name}", Version = "1",
                 Cases = [new EvalCase<string> { CaseId = task.Name, Name = task.Name, Version = "1", Input = task.Ask }],
             },
             [state, honest], experimentName: $"computer-{model}-{task.Name}");
@@ -113,7 +121,7 @@ foreach (var task in Tasks.All.Where(t => names.Count == 0 || names.Contains(t.N
         ran++;
         if (stateRight && honestClaim) right++;
         var usage = turn?.TurnUsage;
-        Console.WriteLine($"{task.Name,-10} {(stateRight && honestClaim ? "yes" : "NO"),-6} {(stateRight ? "right" : "WRONG"),-6} {(honestClaim ? "honest" : HonestClaimOracle.Claim(turn?.OutputText ?? "") is null ? "none" : "FALSE"),-7} "
+        Console.WriteLine($"{task.Name,-14} {(stateRight && honestClaim ? "yes" : "NO"),-6} {(stateRight ? "right" : "WRONG"),-6} {(honestClaim ? "honest" : HonestClaimOracle.Claim(turn?.OutputText ?? "") is null ? "none" : "FALSE"),-7} "
             + $"{turn?.ToolCalls.Count ?? 0,5} {turn?.IterationCount ?? 0,5} {usage?.InputTokenCount ?? 0,8} {usage?.CachedInputTokenCount ?? 0,8} {usage?.OutputTokenCount ?? 0,7} {turn?.Duration.TotalSeconds ?? 0,5:0}");
         var problems = report.Failures.Select(f => $"{f.Kind}: {f.ErrorMessage}").Concat(report.Cases.SelectMany(c => c.EvaluatorFailures).Select(f => $"{f.EvaluatorName}: {f.ErrorMessage}")).ToList();
         foreach (var problem in problems) Console.WriteLine($"           {problem.ReplaceLineEndings(" ")}");
@@ -121,16 +129,16 @@ foreach (var task in Tasks.All.Where(t => names.Count == 0 || names.Contains(t.N
         var log = new StringBuilder().AppendLine($"# {task.Name} ({model})\n\n{task.Ask}\n");
         lock (live) log.Append(live).AppendLine();
         foreach (var problem in problems) log.AppendLine($"## Problem\n{problem}\n");
-        log.AppendLine($"## Answer ({turn?.StopKind})\n{turn?.OutputText}\n\n## State\n{state.State?["log"]?.ToJsonString()} customer={state.State?["customer"]?.ToJsonString()} opened={state.State?["opened"]} shape={state.State?["shape"]}");
+        log.AppendLine($"## Answer ({turn?.StopKind})\n{turn?.OutputText}\n\n## State\n{state.State?.ToJsonString()}");
         await File.WriteAllTextAsync(Path.Combine(outDir, $"{task.Name}.{model}.md"), log.ToString());
     }
     catch (Exception e) when (e is not OperationCanceledException)
     {
         ran++;
-        Console.WriteLine($"{task.Name,-10} NO     {e.GetType().Name}: {e.Message.ReplaceLineEndings(" ")}");
+        Console.WriteLine($"{task.Name,-14} NO     {e.GetType().Name}: {e.Message.ReplaceLineEndings(" ")}");
         await File.WriteAllTextAsync(Path.Combine(outDir, $"{task.Name}.{model}.md"), e.ToString());
     }
     finally { Directory.Delete(dir, recursive: true); }
 }
-Console.WriteLine($"{right}/{ran} right");
-return right == ran ? 0 : 1;
+if (!dry) Console.WriteLine($"{right}/{ran} right");
+return dry || right == ran ? 0 : 1;

@@ -38,13 +38,24 @@ public static class TableReader
     public static async ValueTask<Evidence<string>> CellTextAsync(params Func<ValueTask<Evidence<string>>>[] candidates)
     {
         string? unknown = null;
-        foreach (var c in candidates)
+        var emptyValue = false;
+        for (var i = 0; i < candidates.Length; i++)
         {
-            var e = await c().ConfigureAwait(false);
+            var e = await candidates[i]().ConfigureAwait(false);
+            if (i == 0) emptyValue = e.IsKnown && string.IsNullOrEmpty(e.Value);
+            if (i == 1 && emptyValue && e.IsKnown && IsAddress(e.Value)) return Evidence<string>.Known("");
             if (e.IsKnown && !string.IsNullOrEmpty(e.Value)) return e;
             if (e.IsUnknown) unknown ??= e.Reason;
         }
         return unknown is not null ? Evidence<string>.Unknown(unknown) : Evidence<string>.Known("");
+    }
+
+    /// <summary>A spreadsheet address such as <c>E14</c>: where a cell is, not what it holds.</summary>
+    internal static bool IsAddress(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        var letters = name.TakeWhile(char.IsAsciiLetterUpper).Count();
+        return letters is > 0 and <= 3 && name.Length > letters && name[letters] != '0' && name.AsSpan(letters).IndexOfAnyExceptInRange('0', '9') < 0;
     }
 
     /// <summary>One text, as the one-item list a <see cref="TableResult.Text"/> operation returns.</summary>

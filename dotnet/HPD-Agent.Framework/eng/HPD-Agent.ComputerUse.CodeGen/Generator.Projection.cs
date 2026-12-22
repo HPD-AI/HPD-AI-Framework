@@ -109,7 +109,9 @@ internal sealed partial class Generator
         b.AppendLine("        && !(parent is { } up && Array.IndexOf(WalkSkipNotUnder, up) >= 0);\n");
         var notRendered = p.Map("hidden") ?? throw new InvalidOperationException("projection.hidden is required");
         b.AppendLine("    /// <summary>An element in one of these states is not rendered: it and what it holds are counted at its parent.</summary>");
-        b.Append("    public static readonly State[] HiddenStates = ").Append(States(notRendered.Get("states"), "hidden.states")).AppendLine(";\n");
+        b.Append("    public static readonly State[] HiddenStates = ").Append(States(notRendered.Get("states"), "hidden.states")).AppendLine(";");
+        b.AppendLine("    /// <summary>These are not rendered when they have no width or no height.</summary>");
+        b.Append("    public static readonly Role[] HiddenWhenZeroSize = ").Append(Roles(notRendered.Get("zero_size_roles"), "hidden.zero_size_roles")).AppendLine(";\n");
         var hidden = p.Map("hidden_documents") ?? throw new InvalidOperationException("projection.hidden_documents is required");
         b.AppendLine("    /// <summary>A document out of view outside the focused path is one line (a background tab).</summary>");
         b.Append("    public static readonly Role[] HiddenDocumentRoles = ").Append(Roles(hidden.Get("roles"), "hidden_documents.roles")).AppendLine(";");
@@ -131,7 +133,9 @@ internal sealed partial class Generator
             TrimGuards.Contains(t) ? "TrimGuard." + Pascal(t) : throw new InvalidOperationException($"projection.budget.never_trim: '{t}' is not a guard")))).AppendLine("];\n");
         b.Append("    public const int WalkMaxNodes = ").Append(Num(p.Map("walk")!, "max_nodes", "walk")).AppendLine(";");
         b.AppendLine("    /// <summary>An element in one of these states shows its description on its line, unless that repeats its name.</summary>");
-        b.Append("    public static readonly State[] DescribeStates = ").Append(States((p.Map("describe") ?? throw new InvalidOperationException("projection.describe is required")).Get("when_states"), "describe.when_states")).AppendLine(";\n");
+        b.Append("    public static readonly State[] DescribeStates = ").Append(States((p.Map("describe") ?? throw new InvalidOperationException("projection.describe is required")).Get("when_states"), "describe.when_states")).AppendLine(";");
+        b.AppendLine("    /// <summary>An interactive element without a name shows its description whatever its state.</summary>");
+        b.Append("    public const bool DescribeUnnamed = ").Append(p.Map("describe")!.Flag("when_unnamed") ? "true" : "false").AppendLine(";\n");
         b.Append("    public const int ClipChars = ").Append(p.Str("clip_chars") ?? throw new InvalidOperationException("projection.clip_chars is required")).AppendLine(";\n}");
         return b.ToString();
     }

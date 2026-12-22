@@ -4,130 +4,6 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>
-/// Facts about a walk that every stage shares and no request changes (TreeDistillation.Proposal.md 5.1): children,
-/// which elements are wrappers with nothing of their own (D1), which sit in web content, and each element's semantic
-/// parent, its nearest ancestor that is not a wrapper. Refs, find, waits and changes see the real elements; these only
-/// decide what the outline shows.
-/// </summary>
-internal sealed class TreeShape
-{
-    public IReadOnlyList<ObservedNode> Nodes { get; }
-    public AccessibilityPlatform Platform { get; }
-    public List<int>[] Children { get; }
-    public bool[] Foldable { get; }
-    public bool[] InWeb { get; }
-
-    public TreeShape(IReadOnlyList<ObservedNode> nodes, AccessibilityPlatform platform)
-    {
-        Nodes = nodes;
-        Platform = platform;
-        Children = new List<int>[nodes.Count];
-        Foldable = new bool[nodes.Count];
-        InWeb = new bool[nodes.Count];
-        for (var i = 0; i < nodes.Count; i++) Children[i] = [];
-        for (var i = 0; i < nodes.Count; i++)
-        {
-            if (nodes[i].Parent is { } p && p >= 0 && p < nodes.Count && p != i)
-            {
-                Children[p].Add(i);
-                InWeb[i] = InWeb[p] || nodes[p].Role.Role is Role.WebArea or Role.Document;
-            }
-        }
-        for (var i = 0; i < nodes.Count; i++) Foldable[i] = IsWrapper(i);
-    }
-
-    /// <summary>D1: a neutral container whose name, description and value are known empty, with no state and only ubiquitous actions.</summary>
-    private bool IsWrapper(int i)
-    {
-        var n = Nodes[i];
-        if (!ProjectionRules.FoldRoles.Contains(n.Role.Role)) return false;
-        if (!Empty(n, ProjectionRules.FoldRequiresEmpty)) return false;
-        if (ProjectionRules.FoldRequiresNoStates && (n.States.Present.Any(OwnState) || n.States.Unknown.Any(OwnState))) return false;
-        // A scroll area with a scrollbar scrolls: it is not a wrapper.
-        if (n.Role.Role == Role.ScrollArea && Children[i].Any(c => Nodes[c].Role.Role == Role.ScrollBar)) return false;
-        return OnlyUbiquitousActions(i);
-    }
-
-    /// <summary>A state of the element's own: not where it is (offscreen, hidden).</summary>
-    public static bool OwnState(State s) => !ProjectionRules.VisibilityStates.Contains(s);
-
-    /// <summary>Known empty (or answered absent) for each field; a field that could not be read is not empty.</summary>
-    public bool Empty(ObservedNode n, IReadOnlyList<string> fields)
-    {
-        foreach (var f in fields)
-        {
-            var e = f switch
-            {
-                "name" => n.Name,
-                "description" => n.Description,
-                _ => n.Properties.TryGetValue(Property.Value, out var v) ? v : Evidence<string>.Unknown("not read"),
-            };
-            if (e.IsUnknown || (e.IsKnown && !string.IsNullOrEmpty(e.Value))) return false;
-        }
-        return true;
-    }
-
-    /// <summary>The element's native actions are all ones every element has (D3); actions that could not be read are not.</summary>
-    public bool OnlyUbiquitousActions(int i)
-    {
-        var u = ProjectionRules.Ubiquitous(Platform);
-        if (!Nodes[i].NativeDetail.TryGetValue(u.Detail, out var actions)) return false;
-        var routed = ProjectionRules.RoutedActions(Platform);
-        return actions.All(a => u.Tokens.Contains(a, StringComparer.Ordinal) || (InWeb[i] && u.UnderWeb.Contains(a, StringComparer.Ordinal))
-                                || (ProjectionRules.UnroutedActionsAreUbiquitous && !routed.Contains(a)));
-    }
-
-    /// <summary>The nearest ancestor that is not a wrapper: what an element's parent is for changes and rows.</summary>
-    public int? SemanticParent(int i)
-    {
-        var p = Nodes[i].Parent;
-        while (p is { } k && k >= 0 && k < Nodes.Count && Foldable[k]) p = Nodes[k].Parent;
-        return p is { } q && q >= 0 && q < Nodes.Count ? q : null;
-    }
-
-    /// <summary>The children of <paramref name="i"/> with wrappers flattened away, in walk order (what from pages).</summary>
-    public List<int> SemanticChildren(int i, Func<int, bool> include, Func<int, bool>? wrapper = null)
-    {
-        var list = new List<int>();
-        wrapper ??= c => Foldable[c];
-        void Add(int c)
-        {
-            if (!include(c)) return;
-            if (wrapper(c)) { foreach (var g in Children[c]) Add(g); }
-            else list.Add(c);
-        }
-        foreach (var c in Children[i]) Add(c);
-        return list;
-    }
-
-    /// <summary>Levels below <paramref name="root"/> that count for maxDepth: wrappers do not (D2).</summary>
-    public int[] LogicalDepth(int root)
-    {
-        var depth = new int[Nodes.Count];
-        Array.Fill(depth, -1);
-        depth[root] = 0;
-        var stack = new Stack<int>();
-        stack.Push(root);
-        while (stack.Count > 0)
-        {
-            var i = stack.Pop();
-            foreach (var c in Children[i])
-            {
-                depth[c] = depth[i] + (i != root && Foldable[i] ? 0 : 1);
-                stack.Push(c);
-            }
-        }
-        return depth;
-    }
-
-    public bool Descends(int node, int ancestor)
-    {
-        for (var p = Nodes[node].Parent; p is { } k; p = Nodes[k].Parent) if (k == ancestor) return true;
-        return false;
-    }
-}
-
-/// <summary>
 /// What one omission hid, under which element, and the read that shows it (D12). The read is made from the element's
 /// ref once refs are issued: a ref is only known for an element the result delivers.
 /// </summary>
@@ -204,9 +80,9 @@ internal sealed class TreeProjection
             var virtualized = cut.Kind == WalkCut.Virtualized;
             var count = cut.Children is { } c ? $"{c} children, " : "";
             item.Suffix.Add(virtualized ? $"(not walked: {count}{cut.Detail})" : $"(children not read: {count}{cut.Detail})");
-            // A virtualized table is read by its visible rows; anything else by walking it again from there.
+            // A virtualized table is read a block of cells at a time; anything else by walking it again from there.
             Func<string, ObserveRequest> next = n.Role.Role is Role.Table or Role.Grid && virtualized
-                ? r => new ObserveTable(r, "visible_rows")
+                ? r => new ObserveTable(r, ComputerObserver.TableCells)
                 : r => new ObserveTree(_windowRef, Root: r, MaxDepth: 1);
             Omissions.Add(new Omission(virtualized ? "virtualized" : "not_walked", i, cut.Children ?? 0, cut.ToString(), next));
         }
@@ -241,11 +117,8 @@ internal sealed class TreeProjection
         {
             var c = kids[k];
             if (_fold && NotRendered(c) is { } within) { hiddenCount += within; continue; }
-            if (_fold && _shape.Children[c].Count(x => _inView[x]) == 0)
-            {
-                if (IsEcho(c, i)) { echo++; continue; }
-                if (IsDecorative(c)) { decorative++; continue; }
-            }
+            if (_fold && EchoWithin(c, i) is { } repeated) { echo += repeated; continue; }
+            if (_fold && _shape.Children[c].Count(x => _inView[x]) == 0 && IsDecorative(c)) { decorative++; continue; }
             shown.Add((c, k));
         }
         if (hiddenCount > 0) Omissions.Add(new Omission("hidden", i, hiddenCount, "elements not rendered", r => new ObserveTree(_windowRef, Root: r, Fold: false)));
@@ -354,7 +227,8 @@ internal sealed class TreeProjection
     /// <summary>An element not rendered (projection.hidden), as itself and its elements in view; null when it is rendered or holds the focus.</summary>
     private int? NotRendered(int i)
     {
-        if (!ProjectionRules.HiddenStates.Any(N(i).States.Present.Contains)) return null;
+        if (!ProjectionRules.HiddenStates.Any(N(i).States.Present.Contains)
+            && !(ProjectionRules.HiddenWhenZeroSize.Contains(N(i).Role.Role) && N(i).Bounds is { IsKnown: true, Value: { Width: <= 0 } or { Height: <= 0 } })) return null;
         var count = 1;
         var focused = N(i).States.Present.Contains(State.Focused);
         void Walk(int c)
@@ -392,14 +266,17 @@ internal sealed class TreeProjection
         return focused || inside == 0 ? null : inside;
     }
 
-    /// <summary>D5: a leaf repeating its shown parent's name: a text leaf, or a leaf in the parent's own role, with nothing of its own.</summary>
-    private bool IsEcho(int c, int parent)
+    /// <summary>An echo with nothing under it but echoes and decoration: GTK's grid nests a whole named cell in each cell. Null when it is not one.</summary>
+    private int? EchoWithin(int c, int parent)
     {
-        var n = N(c);
-        var role = ProjectionRules.EchoRoles.Contains(n.Role.Role) || (ProjectionRules.EchoSameRoleAsParent && n.Role.Role == N(parent).Role.Role);
-        return role && n.Name.IsKnown && N(parent).Name.IsKnown
-               && Normal(n.Name.Value) is { Length: > 0 } a && a == Normal(N(parent).Name.Value)
-               && n.States.Present.Count == 0 && n.States.Unknown.Count == 0 && _shape.OnlyUbiquitousActions(c);
+        if (!_shape.IsEcho(c, parent)) return null;
+        var count = 1;
+        foreach (var k in _shape.SemanticChildren(c, x => _inView[x], Wrapper))
+        {
+            if (_shape.Children[k].Any(x => _inView[x]) || !(_shape.IsEcho(k, c) || IsDecorative(k))) return null;
+            count++;
+        }
+        return count;
     }
 
     /// <summary>An unnamed image or separator leaf with nothing of its own.</summary>
@@ -459,7 +336,6 @@ internal sealed class TreeProjection
 
     public bool IsDisambiguator(int i) => _disambiguators.Contains(i);
 
-    private static string Normal(string? s) => (s ?? "").Trim().ToLowerInvariant();
 
     // ------------------------------------------------------------------ the structural budget (D9, D10)
 

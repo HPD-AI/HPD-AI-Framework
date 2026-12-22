@@ -309,14 +309,19 @@ internal static class ActRunner
         /// <summary>Windows where a step of this batch proved a change: captures of them taken before the batch are stale.</summary>
         private readonly HashSet<WindowId> _changed = [];
         private WindowId? _current;
+        /// <summary>No step or request named the current window yet: it is the one last worked in.</summary>
+        private bool _assumed;
         private ChangeFeed? _feed;
         private readonly Dictionary<WindowId, string?> _apps = [];
         /// <summary>Typed fields whose committed waits for focus to leave them: the result index, the field, the value after typing.</summary>
         private readonly List<(int Index, ElementIdentity Field, string Value)> _pending = [];
 
+        private void Now(WindowId window) => (_current, _assumed) = (window, false);
+
         public async Task<ActResult> RunAsync(CancellationToken ct)
         {
             if (request.Window is { } start && _refs.TryWindow(start, out var startId)) _current = startId;
+            else if (request.Window is null && host.Observed.WorkedIn is { } worked && _refs.TryWindow(worked, out var workedId)) (_current, _assumed) = (workedId, true);
             if (_current is { } c0) _touched.Add(c0);
             // Started before the first input, so a settle wait sees the changes that input causes.
             _feed = await host.State.FeedAsync(ct).ConfigureAwait(false);
@@ -356,6 +361,7 @@ internal static class ActRunner
             var after = await host.A11y.ListWindowsAsync(deadline.Expired ? Deadline.After(TimeSpan.FromSeconds(2)) : deadline, ct).ConfigureAwait(false);
             if (_pending.Count > 0) await ResolveCommitsAsync(results, ct).ConfigureAwait(false);
             var windows = Windows(before, after);
+            if (_current is { } ended && !_assumed) host.Observed.WorkedIn = _refs.Window(ended);
             // What answering a dialog did shows in its app's other windows (those the model has read), whichever has focus.
             if (windows.Closed.Count > 0)
             {
@@ -479,7 +485,15 @@ internal static class ActRunner
             {
                 var (focused, fail) = await FocusedInCurrentAsync("type", ct).ConfigureAwait(false);
                 if (fail is not null) return fail;
-                var resolved = await host.A11y.ResolveAsync(focused!.Identity, deadline, ct).ConfigureAwait(false);
+                if (focused!.Identity.IsWindowOnly)
+                {
+                    if (p.Mode == TypingMode.Replace)
+                        return new(Outcome.Refused(RefusalCode.FocusUnproven, "type", "This app gives no accessibility information, so what replace would overwrite cannot be read. Nothing sent."));
+                    // An app without accessibility: the text goes where the keyboard is, and nothing can read it back.
+                    var sent = await host.Input.SendAsync(new TextInput(step.Text), focused.Identity.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+                    return new(sent, ReadbackProof.None, null, focused.Identity.Window, Note: "This app gives no accessibility information, so what arrived is not read back: capture the window to see it.");
+                }
+                var resolved = await host.A11y.ResolveAsync(focused.Identity, deadline, ct).ConfigureAwait(false);
                 if (!resolved.IsKnown) return new(Outcome.Refused(RefusalCode.FocusUnproven, "type", $"The focused element could not be found again ({resolved.Reason})."));
                 (live, id) = (resolved.Value!, focused.Identity);
             }
@@ -511,7 +525,9 @@ internal static class ActRunner
                 DragInput d => d.Path[0].CaptureId,
                 _ => throw new InvalidOperationException(request.GetType().Name),
             };
-            var window = host.Capture!.Ledger.WindowOf(capture) ?? _current;
+            var window = host.Capture!.Ledger.WindowOf(capture) ?? (_assumed ? null : _current);
+            if (window is null)
+                return new(Outcome.Refused(RefusalCode.WindowChanged, p.Kind, $"{capture} shows the display, not one window; nothing sent. Capture the window and use a point in that, or give Act the window the point is in."));
             if (window is { } w && _changed.Contains(w))
                 return new(Outcome.Refused(RefusalCode.LayoutChanged, p.Kind, $"an earlier step of this batch changed the window since {capture}; capture again"), Window: window);
             var o = await host.Input.SendAsync(request, window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
@@ -567,11 +583,12 @@ internal static class ActRunner
         {
             WindowId window;
             if (step.Window is { } r) _refs.TryWindow(r, out window);
-            else if (_current is { } c) window = c;
+            // What closes is named, never guessed.
+            else if (_current is { } c && !(_assumed && p.Subject == WindowSubject.Close)) window = c;
             else return new(Outcome.Refused(RefusalCode.WindowChanged, p.Kind, "The batch has no current window; name the window."));
             var placement = step is ActPlace place ? new Rect(place.X, place.Y, place.Width, place.Height) : (Rect?)null;
             var o = await WindowOperations.RunAsync(System(), host.Windows, host.A11y, window, new WindowRequest(p.Subject!.Value, placement), host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
-            if (p.Subject == WindowSubject.Activate && o.Effect == ActionEffect.Confirmed) _current = window;
+            if (p.Subject == WindowSubject.Activate && o.Effect == ActionEffect.Confirmed) Now(window);
             // A window state that should have flipped and did not stops the batch.
             return new(o, ReadbackProof.StatePresent, null, window);
         }
@@ -582,7 +599,7 @@ internal static class ActRunner
                 return new(Outcome.Refused(RefusalCode.ActionUnsupported, "open", "This desktop has no sandbox to start apps in."));
             var opened = await DesktopApps.OpenAsync(start, host.A11y, host.Settings.Apps, open.App, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
             if (opened.Process is { } process) host.State.Opened?.Invoke(process);
-            if (opened.Window is { } w) _current = w.Id;
+            if (opened.Window is { } w) Now(w.Id);
             return new(opened.Outcome, ReadbackProof.None, null, opened.Window?.Id, opened.Window is { } ow ? _refs.Window(ow.Id) : null);
         }
 
@@ -593,7 +610,7 @@ internal static class ActRunner
             if (!r.Satisfied)
                 return new(Outcome.Refused(r.Refusal ?? RefusalCode.WaitTimeout, "wait", r.Note ?? r.Detail));
             // A window that appeared becomes the current window.
-            if (wait.Until.Window is { Gone: false } && r.Window is { } w) _current = w;
+            if (wait.Until.Window is { Gone: false } && r.Window is { } w) Now(w);
             return new(new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, "wait", [new("wait", r.Detail)]), ReadbackProof.None, null, r.Window, r.Matched, r.Note);
         }
 
@@ -629,7 +646,7 @@ internal static class ActRunner
             if (!live.IsKnown)
                 return (null, null, new(Outcome.Refused(RefusalCode.StaleElement, route, $"The element could not be found again ({live.Reason}); it is gone or changed. Observe again."),
                     Target: _refs.Element(identity), Window: identity.Window));
-            _current = identity.Window;
+            Now(identity.Window);
             return (live.Value, identity, null);
         }
 
@@ -642,8 +659,21 @@ internal static class ActRunner
             var focus = await host.A11y.PerformAsync(live, new AccessibleActionRequest(AccessibleAction.Focus), deadline, CancellationToken.None).ConfigureAwait(false);
             if (focus.Delivery == Delivery.DeliveryUncertain || (focus.Effect == ActionEffect.Refused && focus.Refusal != RefusalCode.ActionUnsupported))
                 return new(focus with { Route = $"{route}/{focus.Route}" }, Target: _refs.Element(id), Window: id.Window);
-            return null;
+            // It cannot be given focus: input still reaches it when it, something in it, or what holds it has the keyboard.
+            if (focus.Refusal != RefusalCode.ActionUnsupported) return null;
+            var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
+            if (!held.IsKnown || held.Value!.Identity.IsWindowOnly || held.Value.Identity.Key == id.Key
+                || await HoldsAsync(id, held.Value.Identity).ConfigureAwait(false) || await HoldsAsync(held.Value.Identity, id).ConfigureAwait(false)) return null;
+            var at = held.Value;
+            return new(Outcome.Refused(RefusalCode.FocusUnproven, route,
+                $"{_refs.Element(id)} cannot be given keyboard focus, and the keyboard is in {_refs.Element(at.Identity)} {RoleInfo.Token(at.Role.Role)}{(at.Name is { IsKnown: true, Value.Length: > 0 } n ? $" \"{n.Value}\"" : "")}; nothing sent. Click it first (Capture its window), or use an action it offers (showMenu, press)."),
+                Target: _refs.Element(id), Window: id.Window);
         }
+
+        /// <summary>Whether <paramref name="inner"/> is under <paramref name="outer"/>. False when it cannot be shown.</summary>
+        private async Task<bool> HoldsAsync(ElementIdentity outer, ElementIdentity inner) =>
+            outer.Window == inner.Window
+            && (await host.A11y.ReadTreeAsync(outer.Window, new TreeQuery(Root: outer), deadline, CancellationToken.None).ConfigureAwait(false)).Nodes.Any(n => n.Identity.Key == inner.Key);
 
         /// <summary>
         /// For keys and text without a target: keyboard focus must be shown to be in the current window. Focus in another

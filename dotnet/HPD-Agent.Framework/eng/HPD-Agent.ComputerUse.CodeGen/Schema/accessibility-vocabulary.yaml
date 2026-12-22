@@ -684,6 +684,7 @@ properties:
   #   method:   AT-SPI Interface.Method        attribute: AX attribute (two for a range/rect)
   #   key:      object-attribute key (Accessible.GetAttributes), or relation (Accessible.GetRelationSet: its targets' names)
   #   gate:     { pattern: P } | { interface: I } | { native_role: R } | { state: S } (AT-SPI): read only when the element has it
+  #   not_native_roles: never read for these native roles (AT-SPI), whatever the gate says
   #   decode:   heading_level (HeadingLevelN -> N, HeadingLevel_None -> absent)
   #             range_location (an AX CFRange; the property is its location)
   #   computed: bus_process_id (pid of the app's bus name), table_row_of_child /
@@ -708,7 +709,7 @@ properties:
     type: text
     secure: never_read
     uia:   [{ property: ValueValue, gate: { pattern: Value } }, { property: RangeValueValue, gate: { pattern: RangeValue } }]
-    atspi: [{ method: Text.GetText, gate: { interface: Text } }, { property: Value.CurrentValue, gate: { interface: Value } }, { method: Selection.GetSelectedChild, gate: { native_role: COMBO_BOX }, note: "the chosen option's name" }, { property: Accessible.Name, key: when_labelled, gate: { native_role: COMBO_BOX }, note: "Qt names a dropdown after its choice and has no Selection; read only where a label names the element" }]
+    atspi: [{ method: Text.GetText, gate: { interface: Text } }, { property: Value.CurrentValue, gate: { interface: Value }, not_native_roles: [BUTTON, PUSH_BUTTON_MENU, TOGGLE_BUTTON, SEPARATOR, TOOL_BAR, PANEL, FILLER], note: "LibreOffice gives every toolbar item a Value of 0 in 0..1; pressed is a state" }, { method: Selection.GetSelectedChild, gate: { native_role: COMBO_BOX }, note: "the chosen option's name" }, { property: Accessible.Name, key: when_labelled, gate: { native_role: COMBO_BOX }, note: "Qt names a dropdown after its choice and has no Selection; read only where a label names the element" }]
     ax:    [{ attribute: AXValue }]
   native_id:
     type: text
@@ -1109,7 +1110,8 @@ tables:
     - "Some spreadsheets expose neither Grid nor Table (LibreOffice through IAccessible2 on Windows). Reach visible cells by hit-testing the viewport, one probe per cell, bounded (HCU UiaSpreadsheetGrid.cs)."
   # Cell position, spans and headers are properties (see properties: row_index, column_index).
   # The operations read a table without walking it (a table may manage its descendants):
-  #   returns: text (one cell's text: its value, else its name, else its first named child's),
+  #   returns: text (one cell's text: its value, else its name, else its first named child's; a cell with an empty
+  #            value named by its A1 address is empty: LibreOffice names every cell so),
   #            texts (one per item), indexes (row numbers).
   # Selecting a row or cell is the select action on that row or cell (actions: select).
   # A step: call (pattern | interface method) or attribute (AX; parameterized_attribute takes the
@@ -1214,7 +1216,7 @@ search:
     - "A search over a cut-short walk reports its total as a lower bound."
   native:
     uia:   { method: [IUIAutomationElement.FindAllBuildCache, IUIAutomation.CreatePropertyCondition, IUIAutomation.CreateAndCondition], matches: [role, name, state], note: "control type and Name as property conditions; text and value filters run on the results" }
-    atspi: { member: Collection.GetMatches, matches: [role, state], gate: { interface: Collection }, note: "the match rule takes roles, states and interfaces, not names: name and text filters run on the results. Toolkits without Collection fall back to the walk" }
+    atspi: { route: [], note: "The helper filters a walk. Collection.GetMatches is not used: the toolkit's side visits every descendant and cannot be told to skip a container that manages its own, so one call over a spreadsheet window visits a billion cells and freezes the app for half a minute (live run: Calc)." }
     ax:    { route: [], note: "AX has no general search: the helper filters a walk" }
 
 menus:
@@ -1293,6 +1295,7 @@ projection:
     note: "Census: GTK3 Mousepad lists 175 of 321 nodes inside closed menus (items VISIBLE without SHOWING = offscreen); LibreOffice Calc 1352 of 1872 (VCL items not VISIBLE at all = hidden). UIA builds a dropdown only when it opens; macOS's menu bar is outside window walks."
   hidden:   # an element not rendered at all, with what it holds, is counted at its parent, not shown (unless it holds the focus)
     states: [hidden]
+    zero_size_roles: [menubar]   # with no width or no height it is not on screen, whatever its states say (LibreOffice's own menu bar beside the GTK one)
     note: "Census: Chrome lists 100 unnamed hidden alerts and links in its toolbar and a hidden bookmarks bar; Mousepad a hidden toolbar. Offscreen is not hidden: offscreen content is scrolled away and stays shown. Read them with tree root=<parent> fold=false."
   hidden_documents:   # a document out of view outside the focused path is one line: a background tab, never the page being read
     roles: [document, webarea]
@@ -1320,6 +1323,7 @@ projection:
     max_nodes: 2000
   describe:   # an element in one of these states shows its description on its line, unless that repeats its name
     when_states: [disabled]
+    when_unnamed: true   # an actionable element without a name shows it whatever its state: it is all that says what the element is (LibreOffice's icon buttons)
     note: "Why it is disabled is often only in its tooltip. An agent shown a bare [disabled] spent its turns looking for what enables it (agent runs). Other descriptions stay out of the outline: Observe read gives them."
   clip_chars: 80
 

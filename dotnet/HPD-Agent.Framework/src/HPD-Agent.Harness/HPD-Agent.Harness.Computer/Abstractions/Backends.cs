@@ -81,6 +81,12 @@ public sealed record ElementIdentity(WindowId Window, string NativeId, IReadOnly
     /// </summary>
     public const string Unique = "unique";
 
+    /// <summary>
+    /// The window itself stands for whatever in it has the keyboard: its application gives no accessibility information, so
+    /// no element in it can be named, found again or read back.
+    /// </summary>
+    public bool IsWindowOnly => NativeId == Window.Value;
+
     /// <summary>For an element others look like: the row it was seen in and that row's label. Kept by the tools; backends do not read it.</summary>
     public RowEvidence? Row { get; init; }
 

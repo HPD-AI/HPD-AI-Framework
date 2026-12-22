@@ -5,78 +5,16 @@ using Tmds.DBus.Protocol;
 
 namespace HPD.Agent.ToolHarness.Computer.Linux;
 
-// Search (Collection.GetMatches), the focused element and the menu bar (accessibility-vocabulary.yaml search, menus;
+// Search, the focused element and the menu bar (accessibility-vocabulary.yaml search, menus;
 // window-vocabulary.yaml queries.focused_element).
 public sealed partial class AtspiBackend
 {
-    // AtspiCollectionMatchType and AtspiCollectionSortOrder (at-spi2-core atspi-constants.h).
-    private const int MatchAll = 1, MatchAny = 2;
-    private const uint SortCanonical = 1;
-
-    private static readonly Dictionary<string, uint> RoleNumbers = Numbers(AtspiNumbers.RoleName);
-    private static readonly Dictionary<string, uint> StateNumbers = Numbers(AtspiNumbers.StateName);
-
-    private static Dictionary<string, uint> Numbers(Func<uint, string?> name)
-    {
-        var map = new Dictionary<string, uint>(StringComparer.Ordinal);
-        for (uint i = 0; i < 256; i++)
-            if (name(i) is { } n) map.TryAdd(n, i);
-        return map;
-    }
-
-    public async ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(search);
-        if (!TryDecodeWindow(window, out var pid, out var start, out var bus, out var path))
-            return new SearchResult(window, [], 0, false, "not an AT-SPI window id", "native");
-        if (ProcessStart(pid) != start)
-            return new SearchResult(window, [], 0, false, "the window's process exited or was restarted", "native");
-        var (scopeBus, scopePath) = (bus, new ObjectPath(path));
-        if (search.Root is { } root)
-        {
-            if (root.Window != window || !TrySplit(root.NativeId, out scopeBus, out scopePath))
-                return new SearchResult(window, [], 0, false, TreeQuery.StaleRoot, "native");
-        }
-        var scope = await AtspiNodeFacts.ReadAsync(_a11y, scopeBus, scopePath, null, children: false, deadline, cancellationToken).ConfigureAwait(false);
-        if (scope.NativeRole is null) return new SearchResult(window, [], 0, false, TreeQuery.StaleRoot, "native");
-        // Toolkits without Collection are walked (spec search.native.atspi.gate).
-        if (!scope.Implements("Collection")) return await ElementSearchRunner.WalkAsync(this, window, search, deadline, cancellationToken).ConfigureAwait(false);
-
-        var roles = (search.Roles ?? new HashSet<Role>())
-            .SelectMany(r => NativeRoleRules.Atspi.Where(rule => rule.Role == r).Select(rule => rule.NativeRole))
-            .Select(n => RoleNumbers.TryGetValue(n, out var v) ? (uint?)v : null).OfType<uint>().Distinct().ToArray();
-        if (search.Roles is { Count: > 0 } && roles.Length == 0) return new SearchResult(window, [], 0, true, null, "native"); // no native role maps to them
-        var found = await GetMatchesAsync(scopeBus, scopePath, roles, [], deadline, cancellationToken).ConfigureAwait(false);
-        if (!found.IsKnown)
-            return await ElementSearchRunner.WalkAsync(this, window, search, deadline, cancellationToken).ConfigureAwait(false);
-
-        // Names, states and the roles that depend on more than the native role are matched here (spec: the match rule takes no names).
-        var nodes = new List<ObservedNode>();
-        string? incomplete = null;
-        foreach (var (b, p) in found.Value!)
-        {
-            if (nodes.Count >= search.MaxNodes) { incomplete = "max_nodes"; break; }
-            if (deadline.Expired) { incomplete = "deadline"; break; }
-            if (await NodeAsync(window, b, p, null, "", search.Properties, deadline, cancellationToken).ConfigureAwait(false) is { } node) nodes.Add(node);
-        }
-        return ElementSearchRunner.Select(window, nodes, search, incomplete is null, incomplete, "native");
-    }
-
-    /// <summary>Collection.GetMatches with roles matched as any-of and states as all-of; null when the call fails.</summary>
-    private async Task<Evidence<(string, ObjectPath)[]>> GetMatchesAsync(string bus, ObjectPath path, uint[] roles, string[] states, Deadline d, CancellationToken ct)
-    {
-        var stateNumbers = states.Select(s => StateNumbers.TryGetValue(s, out var v) ? (uint?)v : null).OfType<uint>().ToArray();
-        var rule = (Bits(stateNumbers), MatchAll, new Dictionary<string, string>(), MatchAll, Bits(roles), roles.Length > 0 ? MatchAny : MatchAll, Array.Empty<string>(), MatchAll, false);
-        return await AtspiCall.Run(() => new Collection(_a11y, bus, path).GetMatchesAsync(rule, SortCanonical, 0, true), d, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>A bit set as AT-SPI encodes it: bit N of the set is bit N%32 of integer N/32.</summary>
-    private static int[] Bits(uint[] values)
-    {
-        var bits = new int[Math.Max(2, values.Length == 0 ? 0 : (int)(values.Max() / 32) + 1)];
-        foreach (var v in values) bits[v / 32] |= 1 << (int)(v % 32);
-        return bits;
-    }
+    /// <summary>
+    /// A filtered walk (spec search.native.atspi): the toolkit's own search visits every descendant, a spreadsheet's billion
+    /// cells included, with the app frozen until it is done.
+    /// </summary>
+    public ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken cancellationToken = default) =>
+        ElementSearchRunner.WalkAsync(this, window, search, deadline, cancellationToken);
 
     /// <summary>One element as an observed node, or null when it is gone.</summary>
     private async Task<ObservedNode?> NodeAsync(WindowId window, string bus, ObjectPath path, Role? parentRole, string index, IReadOnlySet<Property>? properties, Deadline d, CancellationToken ct)
@@ -115,8 +53,8 @@ public sealed partial class AtspiBackend
 
     /// <summary>
     /// The focused element. AT-SPI has no "what has focus" query (window-vocabulary.yaml queries.focused_element): the last
-    /// element a focus event named is kept from the first call on, and checked against its FOCUSED state before it is returned;
-    /// with nothing tracked the active window is searched for the FOCUSED state.
+    /// element a focus event named is kept from the connection on, and checked against its FOCUSED state before it is returned;
+    /// with nothing tracked what the active window shows is searched for the FOCUSED state.
     /// </summary>
     public async ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken cancellationToken = default)
     {
@@ -126,6 +64,11 @@ public sealed partial class AtspiBackend
 
         (string Bus, string Path)? tracked;
         lock (_focusGate) tracked = _lastFocused;
+        // The keyboard is in a window accessibility does not know: what an accessible app last said is not the answer.
+        var front = _frames?.Windows().FirstOrDefault(w => w.Active);
+        if (front is not null && tracked is { } last
+            && await AtspiCall.Run(() => _daemon.GetConnectionUnixProcessIDAsync(last.Bus), deadline, cancellationToken).ConfigureAwait(false) is { IsKnown: true } owner
+            && owner.Value != front.ProcessId) tracked = null;
         if (tracked is { } t && await FocusedNodeAsync(t.Bus, new ObjectPath(t.Path), deadline, cancellationToken).ConfigureAwait(false) is { } node)
             return Evidence<ObservedNode>.Known(node);
 
@@ -136,19 +79,41 @@ public sealed partial class AtspiBackend
         foreach (var w in active)
         {
             if (!TryDecodeWindow(w.Id, out _, out _, out var bus, out var path)) continue;
-            var found = await GetMatchesAsync(bus, new ObjectPath(path), [], ["FOCUSED"], deadline, cancellationToken).ConfigureAwait(false);
-            if (found is { IsKnown: true, Value.Length: > 0 })
-            {
-                var (b, p) = found.Value[0];
-                if (await NodeAsync(w.Id, b, p, null, "", null, deadline, cancellationToken).ConfigureAwait(false) is { } hit)
-                    return Evidence<ObservedNode>.Known(hit);
-            }
-            // Toolkits without Collection are walked. A Qt tab bar's current tab says FOCUSED whatever holds the keyboard: anything else goes first.
-            var walked = await ElementSearchRunner.WalkAsync(this, w.Id, new ElementSearch(States: new HashSet<State> { State.Focused }), deadline, cancellationToken).ConfigureAwait(false);
-            if ((walked.Matches.FirstOrDefault(m => m.Role.Role != Role.Tab) ?? walked.Matches.FirstOrDefault()) is { } focused)
+            if (bus == DisplayOnly) return Evidence<ObservedNode>.Known(DisplayNode(w));
+            if (await FocusedUnderAsync(bus, new ObjectPath(path), deadline, cancellationToken).ConfigureAwait(false) is { } found
+                && await NodeAsync(w.Id, found.Bus, found.Path, null, "", null, deadline, cancellationToken).ConfigureAwait(false) is { } focused)
                 return Evidence<ObservedNode>.Known(focused);
         }
         return Evidence<ObservedNode>.Unknown("nothing in the active window reports focus");
+    }
+
+    /// <summary>
+    /// The first element under a window that says FOCUSED, among those showing: closed menus and other pages cannot have the
+    /// keyboard. A container that manages its descendants is asked itself, never its children.
+    /// </summary>
+    private async Task<(string Bus, ObjectPath Path)?> FocusedUnderAsync(string bus, ObjectPath window, Deadline d, CancellationToken ct)
+    {
+        (string, ObjectPath)? tab = null;
+        var stack = new Stack<(string Bus, ObjectPath Path)>([(bus, window)]);
+        for (var visited = 0; stack.Count > 0 && visited < 5000 && !d.Expired; visited++)
+        {
+            var (b, p) = stack.Pop();
+            var a = new Accessible(_a11y, b, p);
+            var states = (await AtspiCall.Run(a.GetStateAsync, d, ct).ConfigureAwait(false)).Map(AtspiNodeFacts.StateNames);
+            if (!states.IsKnown || (visited > 0 && !states.Value!.Contains("SHOWING"))) continue;
+            if (visited > 0 && states.Value!.Contains("FOCUSED"))
+            {
+                // A Qt tab bar's current tab says FOCUSED whatever holds the keyboard: anything else goes first.
+                var role = await AtspiCall.Run(a.GetRoleAsync, d, ct).ConfigureAwait(false);
+                if (!role.IsKnown || AtspiNumbers.RoleName(role.Value) != "PAGE_TAB") return (b, p);
+                tab ??= (b, p);
+            }
+            if (states.Value!.Contains("MANAGES_DESCENDANTS")) continue;
+            var children = await AtspiCall.Run(a.GetChildrenAsync, d, ct).ConfigureAwait(false);
+            if (!children.IsKnown) continue;
+            for (var i = children.Value!.Length - 1; i >= 0; i--) stack.Push((children.Value[i].Item1, children.Value[i].Item2));
+        }
+        return tab;
     }
 
     /// <summary>The element as a node in its window, when it still reports FOCUSED.</summary>

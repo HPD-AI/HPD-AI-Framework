@@ -37,6 +37,9 @@ run() {
     a11y-bus)
       exec /usr/libexec/at-spi-bus-launcher --launch-immediately ;;
     a11y-registry)
+      # Before any app starts: Chromium asks once, at startup, whether accessibility is on, and Qt likewise.
+      dbus-send --session --dest=org.a11y.Bus --print-reply /org/a11y/bus org.freedesktop.DBus.Properties.Set \
+        string:org.a11y.Status string:IsEnabled variant:boolean:true >/dev/null
       exec /usr/libexec/at-spi2-registryd ;;
     window-manager)
       exec openbox --sm-disable ;;

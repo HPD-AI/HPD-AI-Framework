@@ -181,6 +181,6 @@ Routes per window system; `✗` is unsupported (`os` or `compositor`).
 
 | | UIA | AT-SPI | AX |
 |---|---|---|---|
-| native search | role, name, state | role, state | walk |
+| native search | role, name, state | walk | walk |
 | menu bar | window | window | application |
 | menu close | accessibility | key | accessibility |

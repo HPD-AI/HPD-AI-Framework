@@ -40,6 +40,7 @@ internal static class ComputerCapturer
             if (!refs.TryWindow(windowRef, out var window)) return UnknownRef(windowRef, "window");
             target = new CaptureTarget(CaptureTargetKind.Window, window);
             of = new CaptureOf(Window: windowRef);
+            state.WorkedIn = windowRef;
         }
         else if (request.Element is { } elementRef)
         {
@@ -57,6 +58,7 @@ internal static class ComputerCapturer
                 return CaptureResult.Fail(RefusalInfo.Token(RefusalCode.CaptureUnavailable), $"{elementRef} has no bounds on screen ({bounds}).", "Capture its window instead.");
             target = new CaptureTarget(CaptureTargetKind.Window, identity.Window, Crop: bounds.Value);
             of = new CaptureOf(Window: refs.WindowOf(identity), Element: elementRef);
+            state.WorkedIn = of.Window;
         }
         else if (request.Display is { } display)
         {

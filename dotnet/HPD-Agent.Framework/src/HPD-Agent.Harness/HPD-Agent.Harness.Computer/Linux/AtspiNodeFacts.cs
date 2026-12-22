@@ -48,23 +48,35 @@ internal sealed class AtspiNodeFacts : INativeFacts
     {
         var f = new AtspiNodeFacts(bus, path) { ParentRole = parentRole };
         var acc = new Accessible(c, bus, path);
-        var role = await AtspiCall.Run(acc.GetRoleAsync, d, ct).ConfigureAwait(false);
+        // Asked together: one round trip instead of seven. The app answers them in turn all the same.
+        var roleRead = AtspiCall.Run(acc.GetRoleAsync, d, ct);
+        var nameRead = AtspiCall.Run(acc.GetNameAsync, d, ct);
+        var descriptionRead = AtspiCall.Run(acc.GetDescriptionAsync, d, ct);
+        var idRead = AtspiCall.Run(acc.GetAccessibleIdAsync, d, ct);
+        var statesRead = AtspiCall.Run(acc.GetStateAsync, d, ct);
+        var interfacesRead = AtspiCall.Run(acc.GetInterfacesAsync, d, ct);
+        var attributesRead = AtspiCall.Run(acc.GetAttributesAsync, d, ct);
+        await Task.WhenAll(roleRead, nameRead, descriptionRead, idRead, statesRead, interfacesRead, attributesRead).ConfigureAwait(false);
+        var role = await roleRead.ConfigureAwait(false);
         if (role.IsKnown) { f.RoleNumber = role.Value; f.NativeRole = AtspiNumbers.RoleName(role.Value); }
-        f.OwnName = f.Name = await AtspiCall.Run(acc.GetNameAsync, d, ct).ConfigureAwait(false);
-        f.Description = await AtspiCall.Run(acc.GetDescriptionAsync, d, ct).ConfigureAwait(false);
-        f.AccessibleId = await AtspiCall.Run(acc.GetAccessibleIdAsync, d, ct).ConfigureAwait(false);
-        f.States = (await AtspiCall.Run(acc.GetStateAsync, d, ct).ConfigureAwait(false)).Map(StateNames);
-        f.Interfaces = (await AtspiCall.Run(acc.GetInterfacesAsync, d, ct).ConfigureAwait(false)).Map(i => i.Select(Short).ToHashSet(StringComparer.Ordinal));
-        f.Attributes = await AtspiCall.Run(acc.GetAttributesAsync, d, ct).ConfigureAwait(false);
+        f.OwnName = f.Name = await nameRead.ConfigureAwait(false);
+        f.Description = await descriptionRead.ConfigureAwait(false);
+        f.AccessibleId = await idRead.ConfigureAwait(false);
+        f.States = (await statesRead.ConfigureAwait(false)).Map(StateNames);
+        f.Interfaces = (await interfacesRead.ConfigureAwait(false)).Map(i => i.Select(Short).ToHashSet(StringComparer.Ordinal));
+        f.Attributes = await attributesRead.ConfigureAwait(false);
+        // The next round, likewise: what depends on the interfaces and the states.
+        var boundsRead = f.Implements("Component") ? AtspiCall.Run(() => new Component(c, bus, path).GetExtentsAsync(0), d, ct) : null; // 0 = ATSPI_COORD_TYPE_SCREEN
+        var ownChildren = children && Virtualization.Detect(AccessibilityPlatform.Atspi, null, f).IsFalse();
+        var childrenRead = ownChildren ? AtspiCall.Run(acc.GetChildrenAsync, d, ct) : null;
         if (f.Implements("Action"))
             f.Actions = await ReadActionNamesAsync(new Atspi.Bindings.Action(c, bus, path), d, ct).ConfigureAwait(false);
         else if (f.Interfaces.IsKnown)
             f.Actions = Evidence<string[]>.Known([]); // the interface list is known and has no Action: it has none
         await f.NameAsync(c, d, ct).ConfigureAwait(false);
-        if (f.Implements("Component"))
-            f.Bounds = (await AtspiCall.Run(() => new Component(c, bus, path).GetExtentsAsync(0), d, ct).ConfigureAwait(false)) // 0 = ATSPI_COORD_TYPE_SCREEN
-                .Map(e => new Rect(e.Item1, e.Item2, e.Item3, e.Item4));
-        if (children && !Virtualization.Detect(AccessibilityPlatform.Atspi, null, f).IsFalse())
+        if (boundsRead is not null)
+            f.Bounds = (await boundsRead.ConfigureAwait(false)).Map(e => new Rect(e.Item1, e.Item2, e.Item3, e.Item4));
+        if (children && childrenRead is null)
         {
             // Never enumerate a container that manages its descendants without asking its size first
             // (vocabulary virtualization.rules; a Calc sheet reports ~1.07 billion). Small ones are walked.
@@ -74,8 +86,8 @@ internal sealed class AtspiNodeFacts : INativeFacts
                 ? await AtspiCall.Run(acc.GetChildrenAsync, d, ct).ConfigureAwait(false)
                 : Evidence<(string, ObjectPath)[]>.Unknown(count.IsKnown ? $"manages_descendants: {count.Value} children" : "manages_descendants: child count unreadable");
         }
-        else if (children)
-            f.Children = await AtspiCall.Run(acc.GetChildrenAsync, d, ct).ConfigureAwait(false);
+        else if (childrenRead is not null)
+            f.Children = await childrenRead.ConfigureAwait(false);
         return f;
     }
 
@@ -145,7 +157,7 @@ internal sealed class AtspiNodeFacts : INativeFacts
     };
 
     /// <summary>AT-SPI state is two 32-bit words; bit n is AtspiStateType n.</summary>
-    private static HashSet<string> StateNames(uint[] words)
+    internal static HashSet<string> StateNames(uint[] words)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
         for (var w = 0; w < words.Length; w++)

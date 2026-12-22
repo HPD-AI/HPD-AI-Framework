@@ -139,7 +139,7 @@ public sealed class RemoteDesktop : IAsyncDisposable
             while (!_stop.IsCancellationRequested)
             {
                 var frame = await Frames.ReadAsync(_read, _stop.Token).ConfigureAwait(false);
-                if (frame is null) { Closed ??= "the helper closed the connection"; break; }
+                if (frame is null) { Closed ??= (_read as IHelperOutput)?.Ending ?? "the helper closed the connection"; break; }
                 var (kind, id, _, payload) = frame.Value;
                 if (kind == FrameKind.Response && _pending.TryRemove(id, out var tcs))
                     tcs.TrySetResult((payload.Length > 0 && payload[0] == 0, payload.Length > 0 ? payload[1..] : []));
@@ -158,7 +158,7 @@ public sealed class RemoteDesktop : IAsyncDisposable
             Closed ??= e.Message;
         }
         Closed ??= "the helper connection ended";
-        foreach (var t in _pending.Values) t.TrySetResult((false, new WireOut().Str("the helper connection ended").ToArray()));
+        foreach (var t in _pending.Values) t.TrySetResult((false, new WireOut().Str(Closed).ToArray()));
     }
 
     public async ValueTask DisposeAsync()
@@ -401,4 +401,11 @@ internal sealed class RemoteWindowSystem(RemoteDesktop d, WindowSystem system, I
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+/// <summary>A helper's output that can say why it ended.</summary>
+internal interface IHelperOutput
+{
+    /// <summary>Why the output ended, with the last the helper wrote to its diagnostics.</summary>
+    string Ending { get; }
 }

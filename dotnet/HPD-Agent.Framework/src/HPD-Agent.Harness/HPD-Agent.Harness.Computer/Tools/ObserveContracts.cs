@@ -64,9 +64,11 @@ public sealed record ObserveText(
 [AIFunctionAction("table")]
 public sealed record ObserveTable(
     [property: Description("Element ref of a table or grid.")] string Ref,
-    [property: Description("cell_at, column_headers, row_headers, visible_rows or selected_rows.")] string Operation,
-    [property: Description("0-based row; required for cell_at.")] int? Row = null,
-    [property: Description("0-based column; required for cell_at.")] int? Column = null)
+    [property: Description("cells (the text of a block of cells), cell_at, column_headers, row_headers, visible_rows or selected_rows (row numbers only).")] string Operation,
+    [property: Description("0-based row; required for cell_at, the block's first row for cells (default 0).")] int? Row = null,
+    [property: Description("0-based column; required for cell_at, the block's first column for cells (default 0).")] int? Column = null,
+    [property: Description("Rows in the block, for cells: 1 to 100, default 20.")] int? Rows = null,
+    [property: Description("Columns in the block, for cells: 1 to 50, default 10. At most 1000 cells in all.")] int? Columns = null)
     : ObserveRequest;
 
 /// <summary>Waits, reading only, until a condition holds on two reads in a row (the same conditions as Act's wait step).</summary>
@@ -116,6 +118,12 @@ public sealed record ObserveResult
 
     /// <summary>The table action: the cells or headers read.</summary>
     public IReadOnlyList<string>? Cells { get; init; }
+
+    /// <summary>For <c>table</c> cells: the block's rows, without the empty ones and without the empty cells a row ends in.</summary>
+    public IReadOnlyList<TableRowView>? Rows { get; init; }
+
+    /// <summary>For <c>table</c> cells: what the block does not show (empty rows left out, the table's end, a cell that could not be read).</summary>
+    public string? Note { get; init; }
 
     /// <summary>The wait action.</summary>
     public WaitView? Wait { get; init; }
@@ -206,6 +214,9 @@ public sealed record PropertyView(string Name, string Kind, string? Value, strin
 
 /// <summary>How a wait ended: satisfied or not (a timeout, or a settle that saw nothing change), with the ref of what matched.</summary>
 public sealed record WaitView(bool Satisfied, string? Matched, string? Window, string Detail, int ElapsedMs, string? Note);
+
+/// <summary>One row of a table block: its 0-based number and its cells' text from the block's first column on (null: could not be read).</summary>
+public sealed record TableRowView(int Row, IReadOnlyList<string?> Cells);
 
 /// <summary>A page of text, with the total length and where the next page starts (absent at the end).</summary>
 public sealed record TextView(string Text, int Start, int Total, int? Next);

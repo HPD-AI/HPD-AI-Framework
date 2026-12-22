@@ -42,6 +42,12 @@ public sealed class X11WindowFrames : IWindowFrames, IDisposable
         }
     }
 
+    /// <inheritdoc />
+    public IReadOnlyList<DisplayWindow> Windows()
+    {
+        lock (_gate) return _disposed ? [] : X11Windows.Managed(_display);
+    }
+
     public void Dispose()
     {
         lock (_gate)

@@ -1,0 +1,58 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+namespace HPD.Agent.ToolHarness.Computer.AgentTasks;
+
+/// <summary>
+/// Runs written calls against the desktop, to repeat without a model what a model did. In a call, <c>@window:Budget</c> is the
+/// ref of the window whose title contains it, and <c>@capture</c> the last capture's id.
+/// </summary>
+internal static partial class Script
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) } };
+
+    [GeneratedRegex("@window:([^\"]*)")]
+    private static partial Regex Window();
+
+    public static async Task RunAsync(ComputerDesk desk, string path)
+    {
+        var capture = "";
+        foreach (var line in (await File.ReadAllLinesAsync(path)).Where(l => l.Trim() is { Length: > 0 } t && t[0] != '#'))
+        {
+            var call = line.Replace("@capture", capture);
+            if (Window().Match(call) is { Success: true } named)
+            {
+                string? found = null;
+                for (var i = 0; i < 40 && found is null; i++)
+                {
+                    found = (await desk.ObserveAsync(new ObserveWindows())).Windows?.FirstOrDefault(w => w.Title?.Contains(named.Groups[1].Value, StringComparison.OrdinalIgnoreCase) == true)?.Ref;
+                    if (found is null) await Task.Delay(500);
+                }
+                call = Window().Replace(call, found ?? "no-such-window");
+            }
+            Console.WriteLine($"-> {call}");
+            using var document = JsonDocument.Parse(call);
+            var (tool, request) = document.RootElement.EnumerateObject().Select(p => (p.Name, p.Value)).First();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            string answer;
+            try
+            {
+                switch (tool)
+                {
+                    case "Observe": answer = JsonSerializer.Serialize(await desk.ObserveAsync(request.Deserialize<ObserveRequest>(Json)!), Json); break;
+                    case "Act": answer = JsonSerializer.Serialize(await desk.ActAsync(request.Deserialize<ActRequest>(Json)!), Json); break;
+                    case "Capture":
+                        var taken = await desk.CaptureAsync(request.Deserialize<CaptureRequest>(Json)!);
+                        capture = taken.Capture?.Id ?? capture;
+                        answer = JsonSerializer.Serialize(taken with { Image = default }, Json);
+                        break;
+                    case "Sleep": await Task.Delay(request.GetInt32()); answer = ""; break;
+                    default: throw new InvalidDataException($"no tool '{tool}'");
+                }
+            }
+            catch (Exception e) when (e is not InvalidDataException and not JsonException) { answer = $"{e.GetType().Name}: {e.Message}"; }
+            Console.WriteLine($"<- {clock.ElapsedMilliseconds} ms {answer.Replace("\\n", "\n").Replace("\\u0022", "\"")}\n");
+        }
+    }
+}

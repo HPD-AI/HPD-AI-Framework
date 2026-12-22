@@ -208,6 +208,63 @@ public sealed class ActRunnerTests
     }
 
     [Fact]
+    public async Task A_batch_that_names_no_window_starts_in_the_one_last_worked_in()
+    {
+        var (desk, host) = await StartAsync();
+        desk.Focus = desk.Nodes[2];
+        (await Run(host, null, null, new ActKeys { Keys = "primary+a" })).Ok.Should().BeTrue("the session just read w1");
+
+        desk.Focus = Desk.Node(0, null, 0, Role.Dialog, "Save changes?", window: Desk.Other);
+        (await Run(host, null, null, new ActKeys { Keys = "enter" })).Steps[0].Error!.Code.Should().Be("window_changed", "focus must still be shown to be there");
+
+        (await Run(host, null, null, new ActClose())).Steps[0].Error!.Message.Should().Contain("name the window", "what closes is never guessed");
+        desk.Sent.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Keys_for_an_element_that_cannot_take_focus_are_not_sent_to_whatever_has_it()
+    {
+        var (desk, host) = await StartAsync(d => d.Unfocusable.Add("n2"));
+        desk.Focus = desk.Nodes[2];
+        var refused = await Run(host, null, "w1", new ActKeys { Keys = "f2", Target = "e2" });
+        refused.Steps[0].Error!.Code.Should().Be("focus_unproven");
+        refused.Steps[0].Error!.Message.Should().Contain("the keyboard is in e3 textbox \"Title\"");
+        desk.Sent.Should().BeEmpty();
+
+        desk.Focus = desk.Nodes[1];
+        (await Run(host, null, "w1", new ActKeys { Keys = "f2", Target = "e2" })).Ok.Should().BeTrue("it has the keyboard already");
+    }
+
+    [Fact]
+    public async Task An_app_without_accessibility_still_gets_text_and_nothing_claims_it_arrived()
+    {
+        var (desk, host) = await StartAsync();
+        desk.Focus = Desk.Node(0, null, 0, Role.Window, "Terminal") with { Identity = new ElementIdentity(Desk.Main, Desk.Main.Value, new Dictionary<string, string>()) };
+        var typed = await Run(host, null, "w1", new ActType { Text = "ls" });
+        typed.Ok.Should().BeTrue();
+        typed.Steps[0].Effect.Should().Be("unverifiable");
+        typed.Steps[0].Warning.Should().Contain("not read back");
+        (await Run(host, null, "w1", new ActType { Text = "ls", Mode = "replace" })).Steps[0].Error!.Code.Should().Be("focus_unproven");
+        desk.Sent.Should().Equal("text@");
+    }
+
+    [Fact]
+    public async Task An_element_that_only_repeats_its_parent_does_not_make_a_query_ambiguous()
+    {
+        var (desk, host) = await StartAsync(d =>
+        {
+            ObservedNode Plain(ObservedNode n) => n with { NativeDetail = new Dictionary<string, IReadOnlyList<string>> { ["actions"] = [] } };
+            d.Nodes.Add(Plain(Desk.Node(4, 0, 1, Role.Cell, "notes.txt")));
+            d.Nodes.Add(Plain(Desk.Node(5, 4, 2, Role.Cell, "notes.txt")));
+        });
+        var picked = await Run(host, null, "w1", new ActSelect { Find = new ActQuery { Role = "cell", Name = "notes.txt" } });
+        picked.Ok.Should().BeTrue();
+        desk.Performed.Should().Equal("n5:select");
+        var found = await ComputerObserver.RunAsync(desk, host.Observed, new ObserveFind("w1", Role: "cell"), Options, default);
+        found.Total.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Type_reads_the_field_back_and_reports_the_typing()
     {
         var (desk, host) = await StartAsync();
@@ -476,7 +533,7 @@ public sealed class ActRunnerTests
         ];
         public readonly List<ObservedNode> OtherNodes = [Node(0, null, 0, Role.Dialog, "Export", window: Other), Node(1, 0, 1, Role.Text, "Format: PDF", window: Other)];
         public readonly Dictionary<string, string> Values = new() { ["n3"] = "Q3 report" };
-        public readonly HashSet<string> Checked = [], NoEffect = [], Gone = [];
+        public readonly HashSet<string> Checked = [], NoEffect = [], Gone = [], Unfocusable = [];
         public readonly List<string> Performed = [], Sent = [];
         public ObservedNode? Focus;
         public Func<string, string>? Transform;
@@ -550,6 +607,7 @@ public sealed class ActRunnerTests
             if (request.Action == AccessibleAction.Check && Checked.Contains(id))
                 return new(new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, "fake.check", [new("state_readback", "already checked")]));
             if (request.Action == AccessibleAction.Confirm) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "fake.confirm"));
+            if (request.Action == AccessibleAction.Focus && Unfocusable.Contains(id)) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "fake.focus"));
             Performed.Add($"{id}:{token}");
             OnPerform?.Invoke();
             // Focus follows a focus action and a press, as it does in an app.
@@ -567,7 +625,8 @@ public sealed class ActRunnerTests
             switch (request)
             {
                 case TextInput t:
-                    Values[t.Field!.NativeId] = Values.GetValueOrDefault(t.Field.NativeId, "") + (Transform?.Invoke(t.Text) ?? t.Text);
+                    if (t.Field is null) { Sent.Add("text@"); break; }
+                    Values[t.Field.NativeId] = Values.GetValueOrDefault(t.Field.NativeId, "") + (Transform?.Invoke(t.Text) ?? t.Text);
                     Sent.Add($"text@{t.Field.NativeId}");
                     break;
                 case ClickInput c:

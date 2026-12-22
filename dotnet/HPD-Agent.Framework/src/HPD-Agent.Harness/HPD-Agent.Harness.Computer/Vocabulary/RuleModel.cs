@@ -215,7 +215,8 @@ public enum PropertySourceKind
 /// <param name="Gate">Read only when this holds (a UIA pattern or AT-SPI interface).</param>
 /// <param name="Decode">A named decoder (<c>heading_level</c>).</param>
 /// <param name="Count">The attribute is an array and the property is its length.</param>
-public sealed record PropertySource(Property Property, AccessibilityPlatform Platform, PropertySourceKind Kind, IReadOnlyList<string> Members, string? Key, NativeCondition? Gate, string? Decode, bool Count, bool Unproven);
+/// <param name="NotNativeRoles">Never read for these native roles, whatever the gate says.</param>
+public sealed record PropertySource(Property Property, AccessibilityPlatform Platform, PropertySourceKind Kind, IReadOnlyList<string> Members, string? Key, NativeCondition? Gate, string? Decode, bool Count, bool Unproven, IReadOnlyList<string>? NotNativeRoles = null);
 
 /// <summary>How a backend hears a native event.</summary>
 public enum EventMechanism

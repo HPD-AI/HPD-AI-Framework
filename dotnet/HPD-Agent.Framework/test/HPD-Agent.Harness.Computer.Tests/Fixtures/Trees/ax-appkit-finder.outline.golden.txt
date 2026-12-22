@@ -169,6 +169,6 @@ e1 window "Applications" (unknown: value)
     e168 menubutton "Action"
     e169 button "Search"
   e170 button
-  e171 button
+  e171 button (app says: "this button also has an action to zoom the window")
   e172 button
   e173 text "Applications"

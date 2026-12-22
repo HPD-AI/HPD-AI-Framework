@@ -61,7 +61,7 @@ public class ActAndWindowVocabularyTests
         NativeMenus.Steps.Single(s => s.Platform == AccessibilityPlatform.Atspi).Close.Should().BeNull();
         NativeMenus.Steps.Single(s => s.Platform == AccessibilityPlatform.Uia).Leaf!.Target.Should().Be("Invoke");
         NativeSearches.All.Single(s => s.Platform == AccessibilityPlatform.Ax).Methods.Should().BeEmpty();
-        NativeSearches.All.Single(s => s.Platform == AccessibilityPlatform.Atspi).GateInterface.Should().Be("Collection");
+        NativeSearches.All.Single(s => s.Platform == AccessibilityPlatform.Atspi).Methods.Should().BeEmpty("its search visits every cell of a spreadsheet");
     }
 
     [Fact]

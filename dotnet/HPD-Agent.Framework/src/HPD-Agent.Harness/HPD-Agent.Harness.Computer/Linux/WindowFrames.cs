@@ -18,8 +18,13 @@ public readonly record struct FrameInsets(int Left, int Right, int Top, int Bott
     }
 }
 
+/// <summary>A window as the display server shows it: its application may not be on the accessibility bus at all.</summary>
+/// <param name="Id">The display server's id for it.</param>
+/// <param name="Active">Whether it has the keyboard.</param>
+public sealed record DisplayWindow(string Id, int ProcessId, string? Title, Rect Bounds, bool Active);
+
 /// <summary>
-/// Where a toplevel's frame and client area differ. Under a reparenting window manager GTK reports a window's frame
+/// What the display server knows of windows and accessibility does not. Where a toplevel's frame and client area differ. Under a reparenting window manager GTK reports a window's frame
 /// through AT-SPI (GetExtents) but applies a requested size to the client area (SetExtents); the display server knows
 /// both rectangles (lessons ledger O47).
 /// </summary>
@@ -30,4 +35,7 @@ public interface IWindowFrames
     /// <see cref="FrameInsets.None"/> without a window manager, null when no such window is found.
     /// </summary>
     FrameInsets? Insets(int processId, Rect frame);
+
+    /// <summary>The applications' windows on the desktop, minimized ones included; not menus, tooltips or the window manager's own.</summary>
+    IReadOnlyList<DisplayWindow> Windows();
 }

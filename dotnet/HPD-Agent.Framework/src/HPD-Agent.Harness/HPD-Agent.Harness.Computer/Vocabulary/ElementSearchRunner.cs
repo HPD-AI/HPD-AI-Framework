@@ -15,7 +15,9 @@ public static class ElementSearchRunner
         ArgumentNullException.ThrowIfNull(backend);
         ArgumentNullException.ThrowIfNull(search);
         var tree = await backend.ReadTreeAsync(window, new TreeQuery(MaxNodes: search.MaxNodes, Properties: search.Properties, Root: search.Root), deadline, ct).ConfigureAwait(false);
-        return Select(window, tree.Nodes, search, tree.Complete, tree.IncompleteReason, "walk");
+        var shape = new TreeShape(tree.Nodes, backend.Platform);
+        var nodes = tree.Nodes.Where((n, i) => !(shape.Repeats(i) && Matches(tree.Nodes[n.Parent!.Value], search)));
+        return Select(window, nodes, search, tree.Complete, tree.IncompleteReason, "walk");
     }
 
     /// <summary>Filters candidates, ranks exact name matches first (stable otherwise), and keeps <see cref="ElementSearch.Limit"/>.</summary>

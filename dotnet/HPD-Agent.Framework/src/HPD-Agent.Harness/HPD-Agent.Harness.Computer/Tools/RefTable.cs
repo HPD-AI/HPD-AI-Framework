@@ -220,6 +220,14 @@ internal sealed class ObserveState
     public int BaselineCapacity { get; init; } = 64;
 
     private readonly Dictionary<string, ObserveTree> _lastTree = new(StringComparer.Ordinal);
+    private string? _worked;
+
+    /// <summary>The window last read, captured or acted in: where a batch that names no window starts.</summary>
+    public string? WorkedIn
+    {
+        get { lock (_gate) return _worked; }
+        set { lock (_gate) _worked = value; }
+    }
 
     /// <summary>The last tree read of a window, as it was asked: Act reports what changed against it.</summary>
     public ObserveTree? LastTree(string window)
@@ -229,7 +237,11 @@ internal sealed class ObserveState
 
     public void ReadTree(ObserveTree request)
     {
-        lock (_gate) _lastTree[request.Window] = request with { Changes = false };
+        lock (_gate)
+        {
+            _lastTree[request.Window] = request with { Changes = false };
+            _worked = request.Window;
+        }
     }
 
     private readonly Queue<HashSet<string>> _given = new();

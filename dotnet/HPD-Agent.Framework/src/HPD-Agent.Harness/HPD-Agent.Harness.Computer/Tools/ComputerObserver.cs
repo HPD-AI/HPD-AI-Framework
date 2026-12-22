@@ -382,6 +382,7 @@ internal static class ComputerObserver
     {
         var refs = observed.Refs;
         if (!refs.TryWindow(request.Window, out var window)) return UnknownRef(request.Window, "window");
+        observed.WorkedIn = request.Window;
         Role? role = null;
         if (request.Role is { Length: > 0 } roleToken)
         {
@@ -398,6 +399,8 @@ internal static class ComputerObserver
         var nodes = LookAlikes.Mark(tree.Nodes);
         tree = tree with { Nodes = nodes };
         var limit = Math.Clamp(request.Limit, 1, MaxMatches);
+        var shape = new TreeShape(nodes, a11y.Platform);
+        var hits = new HashSet<int>();
         var matched = new List<ElementView>();
         var total = 0;
         for (var i = 0; i < nodes.Count; i++)
@@ -407,6 +410,8 @@ internal static class ComputerObserver
             if (state is { } wantState && !node.States.Present.Contains(wantState)) continue;
             if (request.Name is { Length: > 0 } name && !Contains(NonEmpty(node.Name), name)) continue;
             if (request.Text is { Length: > 0 } text && !Contains(NonEmpty(node.Name), text) && !Contains(ValueOf(node), text) && !Contains(NonEmpty(node.Description), text)) continue;
+            if (shape.Repeats(i) && hits.Contains(node.Parent!.Value)) continue; // the element it repeats is found
+            hits.Add(i);
             // Refs only for what is returned: a wide search must not push out the refs the model holds.
             if (++total <= limit)
             {
@@ -458,8 +463,9 @@ internal static class ComputerObserver
 
     private static async Task<ObserveResult> TableAsync(IAccessibilityBackend a11y, RefTable refs, ObserveTable request, Deadline deadline, CancellationToken ct)
     {
+        if (request.Operation == TableCells) return await CellsAsync(a11y, refs, request, deadline, ct).ConfigureAwait(false);
         if (!TableOperationInfo.TryParse(request.Operation, out var operation))
-            return ObserveResult.Fail("invalid_argument", $"'{request.Operation}' is not a table operation.", "Operations: " + string.Join(", ", TableOperationInfo.All.Select(TableOperationInfo.Token)));
+            return ObserveResult.Fail("invalid_argument", $"'{request.Operation}' is not a table operation.", "Operations: cells, " + string.Join(", ", TableOperationInfo.All.Select(TableOperationInfo.Token)));
         if (operation == TableOperation.CellAt && (request.Row is not { } row || request.Column is not { } column))
             return ObserveResult.Fail("invalid_argument", "cell_at needs a row and a column (0-based).");
         if (request.Row is < 0 || request.Column is < 0) return ObserveResult.Fail("invalid_argument", "Rows and columns are 0-based and cannot be negative.");
@@ -469,6 +475,54 @@ internal static class ComputerObserver
         return cells.IsKnown
             ? new ObserveResult { Ok = true, Cells = cells.Value }
             : ObserveResult.Fail(cells.IsAbsent ? "no_table" : "table_unknown", $"The table could not be read ({cells.Reason}).");
+    }
+
+    /// <summary>The table operation this layer adds to the platform's: a block of cells, read one by one through cell_at.</summary>
+    internal const string TableCells = "cells";
+
+    /// <summary>
+    /// A block of a table's cells as text. A row or column past the table's end stops it; a cell that cannot be read is
+    /// null, never empty text.
+    /// </summary>
+    private static async Task<ObserveResult> CellsAsync(IAccessibilityBackend a11y, RefTable refs, ObserveTable request, Deadline deadline, CancellationToken ct)
+    {
+        int row0 = request.Row ?? 0, column0 = request.Column ?? 0, rows = request.Rows ?? 20, columns = request.Columns ?? 10;
+        if (row0 < 0 || column0 < 0) return ObserveResult.Fail("invalid_argument", "Rows and columns are 0-based and cannot be negative.");
+        if (rows is < 1 or > 100 || columns is < 1 or > 50 || rows * columns > 1000)
+            return ObserveResult.Fail("invalid_argument", "A block is 1 to 100 rows by 1 to 50 columns, at most 1000 cells.");
+        var (element, failure) = await ResolveAsync(a11y, refs, request.Ref, deadline, ct).ConfigureAwait(false);
+        if (failure is not null) return failure;
+        var read = new List<TableRowView>();
+        var notes = new List<string>();
+        string? unread = null;
+        var empty = 0;
+        for (var r = 0; r < rows; r++)
+        {
+            if (deadline.Expired) { notes.Add($"time ran out before row {row0 + r}"); break; }
+            var cells = new List<string?>();
+            for (var c = 0; c < columns; c++)
+            {
+                var cell = await a11y.ReadTableAsync(element!, TableOperation.CellAt, new TableCellAddress(row0 + r, column0 + c), deadline, ct).ConfigureAwait(false);
+                if (cell.IsAbsent)
+                {
+                    if (c > 0) { columns = c; break; } // the table's last column
+                    if (r == 0) return ObserveResult.Fail("no_table", $"No cell at row {row0}, column {column0} ({cell.Reason}).");
+                    notes.Add($"the table ends at row {row0 + r - 1}");
+                    r = rows;
+                    break;
+                }
+                if (!cell.IsKnown) unread ??= cell.Reason ?? "unknown";
+                cells.Add(cell.IsKnown ? string.Join(' ', cell.Value!) : null);
+            }
+            if (r >= rows) break;
+            while (cells.Count > 0 && cells[^1] is "") cells.RemoveAt(cells.Count - 1);
+            if (cells.Count == 0) empty++;
+            else read.Add(new TableRowView(row0 + r, cells));
+        }
+        if (read.Count > 0 && read.All(r => r.Cells.All(c => c is null))) return ObserveResult.Fail("table_unknown", $"The cells could not be read ({unread}).");
+        if (empty > 0) notes.Add($"empty rows left out: {empty}");
+        if (unread is not null) notes.Add($"null cells could not be read ({unread})");
+        return new ObserveResult { Ok = true, Rows = read, Note = notes.Count > 0 ? string.Join("; ", notes) : null };
     }
 
     /// <summary>
@@ -562,13 +616,16 @@ internal static class ComputerObserver
 
     private static readonly HashSet<string> DescribeStates = ProjectionRules.DescribeStates.Select(StateInfo.Token).ToHashSet(StringComparer.Ordinal);
 
+    private static bool Describes(ElementView e) => e.States.Any(DescribeStates.Contains)
+        || (ProjectionRules.DescribeUnnamed && e.Name is null && RoleInfo.TryParse(e.Role, out var role) && RoleInfo.Kind(role) == RoleKind.Interactive);
+
     private static string Line(ElementView e)
     {
         var sb = new StringBuilder().Append(e.Ref).Append(' ').Append(e.Role);
         if (e.Name is { } name) sb.Append(" \"").Append(Clip(name)).Append('"');
         if (e.States.Count > 0) sb.Append(" [").Append(string.Join(", ", e.States)).Append(']');
         if (e.Value is { Length: > 0 } value && value != e.Name) sb.Append(" = \"").Append(Clip(value)).Append('"');
-        if (e.Description is { Length: > 0 } says && says != e.Name && e.States.Any(DescribeStates.Contains)) sb.Append(" (app says: \"").Append(Clip(says)).Append("\")");
+        if (e.Description is { Length: > 0 } says && says != e.Name && Describes(e)) sb.Append(" (app says: \"").Append(Clip(says)).Append("\")");
         if (e.Unknown is { Count: > 0 } unknown) sb.Append(" (unknown: ").Append(string.Join(", ", unknown)).Append(')');
         return sb.ToString();
     }

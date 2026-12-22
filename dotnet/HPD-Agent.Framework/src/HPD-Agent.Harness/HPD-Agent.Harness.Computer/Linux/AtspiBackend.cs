@@ -72,7 +72,10 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         if (!a11yAddress.IsKnown) { session.Dispose(); throw new InvalidOperationException($"The AT-SPI bus address is unavailable ({a11yAddress})."); }
         var a11y = new DBusConnection(a11yAddress.Value!);
         await a11y.ConnectAsync().AsTask().WaitAsync(deadline.Remaining, cancellationToken).ConfigureAwait(false);
-        return new AtspiBackend(session, a11y, frames);
+        var backend = new AtspiBackend(session, a11y, frames);
+        // AT-SPI cannot be asked what has focus: the events are followed from the start.
+        backend._focusTracking = backend.TrackFocusAsync(deadline);
+        return backend;
     }
 
     // ---------------------------------------------------------------- windows
@@ -83,11 +86,13 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         if (!apps.IsKnown) return new WindowInventory([], false, [$"registry: {apps}"]);
         var windows = new List<WindowInfo>();
         var issues = new List<string>();
+        var answering = new HashSet<int>();
         foreach (var (bus, path) in apps.Value!)
         {
             var pid = await AtspiCall.Run(() => _daemon.GetConnectionUnixProcessIDAsync(bus), deadline, cancellationToken).ConfigureAwait(false);
             var tops = await AtspiCall.Run(new Accessible(_a11y, bus, path).GetChildrenAsync, deadline, cancellationToken).ConfigureAwait(false);
             if (!pid.IsKnown || !tops.IsKnown) { issues.Add($"{bus}: pid {pid}, windows {tops}"); continue; }
+            answering.Add((int)pid.Value);
             var start = ProcessStart((int)pid.Value);
             // The application's accessible names the app (window-vocabulary.yaml queries.window_app, linux).
             var app = (await AtspiCall.Run(new Accessible(_a11y, bus, path).GetNameAsync, deadline, cancellationToken).ConfigureAwait(false))
@@ -99,7 +104,34 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                     f.States.Map(s => s.Contains("ACTIVE")), app));
             }
         }
-        return new WindowInventory(windows, issues.Count == 0, issues);
+        var complete = issues.Count == 0;
+        // On the display and not on the accessibility bus: listed all the same, to be captured and given pointer and keys.
+        foreach (var w in Unlisted(answering, windows))
+        {
+            windows.Add(new WindowInfo(EncodeWindow(w.ProcessId, ProcessStart(w.ProcessId), DisplayOnly, w.Id), w.ProcessId,
+                w.Title is { } title ? Evidence<string>.Known(title) : Evidence<string>.Absent("no title"), Evidence<Rect>.Known(w.Bounds),
+                Evidence<bool>.Known(w.Active), Evidence<string>.Unknown(NoAccessibility)));
+            issues.Add($"\"{w.Title}\" (process {w.ProcessId}) {NoAccessibility}");
+        }
+        return new WindowInventory(windows, complete, issues);
+    }
+
+    /// <summary>In a window id, the bus of a window only the display server knows; its path is the server's id.</summary>
+    private const string DisplayOnly = "display";
+    private const string NoAccessibility = "gives no accessibility information: use Capture on its window, then pointer steps or keys. An app that was started before accessibility was turned on may give it after a restart";
+
+    private IEnumerable<DisplayWindow> Unlisted(HashSet<int> answering, List<WindowInfo> listed) =>
+        (_frames?.Windows() ?? []).Where(w => !answering.Contains(w.ProcessId)
+            // The same title under another process id: a sandboxed app, whose id differs inside and outside.
+            && !listed.Any(l => l.Title.IsKnown && l.Title.Value is { Length: > 0 } t && t == w.Title)).ToList();
+
+    /// <summary>A window only the display server knows, as one element: what keys without a target go to.</summary>
+    private static ObservedNode DisplayNode(WindowInfo w)
+    {
+        var none = new HashSet<State>();
+        return new ObservedNode(0, null, 0, new RoleResolution(Role.Window, null, true, false, false), new StateResolution(none, new HashSet<State> { State.Secure }, none),
+            w.Title, Evidence<string>.Unknown(NoAccessibility), w.Bounds, new ElementIdentity(w.Id, w.Id.Value, new Dictionary<string, string>()), null, null,
+            new Dictionary<string, IReadOnlyList<string>>(), NoProperties);
     }
 
     private readonly ConcurrentDictionary<WindowId, AccessibleWindow> _lastSeen = new();
@@ -109,6 +141,13 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     public async ValueTask<AccessibleWindow?> ReadWindowAsync(WindowId window, Deadline deadline, CancellationToken cancellationToken = default)
     {
         if (!TryDecodeWindow(window, out var pid, out var start, out var bus, out var path) || ProcessStart(pid) != start) return null;
+        if (bus == DisplayOnly)
+        {
+            var own = (_frames?.Windows() ?? []).Where(w => w.ProcessId == pid).ToList();
+            return own.FirstOrDefault(w => w.Id == path) is { } it
+                ? _lastSeen[window] = new AccessibleWindow(it.Title, it.Bounds, it.Active, own.Count, own.Count(w => w.Title == it.Title) - 1)
+                : _lastSeen.TryGetValue(window, out var gone) ? gone with { Listed = false } : null;
+        }
         var f = await AtspiNodeFacts.ReadAsync(_a11y, bus, new ObjectPath(path), null, children: false, deadline, cancellationToken).ConfigureAwait(false);
         var tops = await AtspiCall.Run(new Accessible(_a11y, bus, RootPath).GetChildrenAsync, deadline, cancellationToken).ConfigureAwait(false);
         var listed = !tops.IsKnown || tops.Value!.Any(t => t.Item1 == bus && t.Item2.ToString() == path);
@@ -130,6 +169,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             return new ObservedTree(window, [], false, "not an AT-SPI window id");
         if (ProcessStart(pid) != start)
             return new ObservedTree(window, [], false, "the window's process exited or was restarted");
+        if (bus == DisplayOnly) return new ObservedTree(window, [], false, "the application " + NoAccessibility);
 
         var nodes = new List<ObservedNode>();
         string? incomplete = null;
@@ -307,7 +347,8 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
 
     public async ValueTask<Evidence<LiveElement>> ResolveAsync(ElementIdentity identity, Deadline deadline, CancellationToken cancellationToken = default)
     {
-        if (!TryDecodeWindow(identity.Window, out var pid, out var start, out _, out _)) return Evidence<LiveElement>.Absent("not an AT-SPI window id");
+        if (!TryDecodeWindow(identity.Window, out var pid, out var start, out var bus, out _)) return Evidence<LiveElement>.Absent("not an AT-SPI window id");
+        if (bus == DisplayOnly) return Evidence<LiveElement>.Absent("the application " + NoAccessibility);
         if (ProcessStart(pid) != start) return Evidence<LiveElement>.Absent("stale: the window's process exited or was restarted");
         var sep = identity.NativeId.IndexOf('|');
         if (sep < 0) return Evidence<LiveElement>.Absent("not an AT-SPI element id");
@@ -361,12 +402,15 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         }
         if (Readback.Disabled(request, AccessibilityPlatform.Atspi, el.Role.Role, route, before) is { } disabled) return disabled;
 
+        string? declined = null;
         foreach (var step in ladder.Steps)
         {
             var attempt = await TryStepAsync(el, step, stand, bar, edge, request, valueBefore, deadline, cancellationToken).ConfigureAwait(false);
             if (attempt is null) continue; // this rung does not apply to this element
             var (delivered, how) = attempt.Value;
             var stepRoute = $"{route}:{step.Target}.{how}";
+            // The app answered that it has no such call (GTK4 lists focus on elements it does not implement it for): nothing ran.
+            if (delivered.IsAbsent && delivered.Reason != "gone") { declined ??= $"{how}: {delivered.Reason}"; continue; }
             if (!delivered.IsKnown)
                 return Outcome.Uncertain(stepRoute, delivered.Reason);
             if (!delivered.Value && step.Owner is not null) continue; // the owner declined: nothing changed, the next rung may do it
@@ -383,7 +427,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 ? verified with { Effect = ActionEffect.Confirmed, Evidence = [new EvidenceItem("scroll_readback", $"already as far {request.Value} as it goes")], Hint = null }
                 : verified;
         }
-        return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No AT-SPI route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}.");
+        return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No AT-SPI route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}{(declined is null ? "" : $" (the app answered {declined})")}.");
     }
 
     /// <summary>Runs one ladder rung. Null: the rung does not apply. Otherwise whether the toolkit accepted it.</summary>

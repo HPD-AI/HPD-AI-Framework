@@ -1,55 +1,50 @@
-w1 "share"  walked 319 (complete)  shown 53  folded 131  omitted 36 in 25 places
+w1 "share"  walked 319 (complete)  shown 48  folded 101  omitted 41 in 20 places
 e1 window "share"
   e2 group "share"
     e3 scrollarea
       e4 table
         e5 cell "GConf"
-          e6 cell "GConf"
-        e7 cell "ImageMagick-6"
-          e8 cell "ImageMagick-6"
-        e9 cell "KDE"
-          e10 cell "KDE"
+        e6 cell "ImageMagick-6"
+        e7 cell "KDE"
         … 11 more cell 4-14 [tree root=e4 from=3]
-        e11 cell "base-files"
-          e12 cell "base-files"
-        e13 cell "base-passwd"
-          e14 cell "base-passwd"
-      e15 scrollbar = "0"
-        e16 group = "0"
-  e17 toolbar
-    e18 button "Back" [disabled]
-    e19 button "Forward" [disabled]
-    e20 scrollarea [focused]
-      e21 button "Ubuntu"
-      e22 text "/"
-      e23 button "usr"
-      e24 text "/"
-      e25 button "share"
-    e26 menubutton "Current Folder Menu" [haspopup]
-      e27 button "Current Folder Menu"
-    e28 button "Search Current Folder"
-    e29 group "List View"
-      e30 button "View Options"
-      e31 menubutton "View Options" [haspopup]
-        e32 button "View Options"
-    e33 button "Minimize"
-    e34 button "Maximize"
-    e35 button "Close"
-  e36 list "Sidebar"
-    e37 listbox
-      e38 option "Recent Files"
-        e39 text "Recent"
-      e40 option "Starred Files"
-        e41 text "Starred"
-      e42 option "Open Personal Folder"
-        e43 text "Home"
-      e44 option "Open the contents of your desktop in a folder"
-        e45 text "Desktop"
-      e46 option "Open Trash"
-        e47 text "Trash"
-      e48 option "Show Other Locations"
-        e49 text "Other Locations"
-  e50 button "Search Everywhere"
-  e51 text "Files"
-  e52 menubutton "Main Menu" [haspopup]
-    e53 button "Main Menu"
+        e8 cell "base-files"
+        e9 cell "base-passwd"
+      e10 scrollbar = "0"
+        e11 group = "0"
+  e12 toolbar
+    e13 button "Back" [disabled]
+    e14 button "Forward" [disabled]
+    e15 scrollarea [focused]
+      e16 button "Ubuntu"
+      e17 text "/"
+      e18 button "usr"
+      e19 text "/"
+      e20 button "share"
+    e21 menubutton "Current Folder Menu" [haspopup]
+      e22 button "Current Folder Menu"
+    e23 button "Search Current Folder"
+    e24 group "List View"
+      e25 button "View Options"
+      e26 menubutton "View Options" [haspopup]
+        e27 button "View Options"
+    e28 button "Minimize"
+    e29 button "Maximize"
+    e30 button "Close"
+  e31 list "Sidebar"
+    e32 listbox
+      e33 option "Recent Files"
+        e34 text "Recent"
+      e35 option "Starred Files"
+        e36 text "Starred"
+      e37 option "Open Personal Folder"
+        e38 text "Home"
+      e39 option "Open the contents of your desktop in a folder"
+        e40 text "Desktop"
+      e41 option "Open Trash"
+        e42 text "Trash"
+      e43 option "Show Other Locations"
+        e44 text "Other Locations"
+  e45 button "Search Everywhere"
+  e46 text "Files"
+  e47 menubutton "Main Menu" [haspopup]
+    e48 button "Main Menu"

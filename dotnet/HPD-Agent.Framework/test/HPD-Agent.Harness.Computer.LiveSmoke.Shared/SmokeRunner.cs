@@ -755,9 +755,9 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
         var found = await backend.FindAsync(window.Id, new ElementSearch(Roles: new HashSet<Role> { Role.Button }, Name: "Fixture button", NameExact: true, Limit: 5), d);
         var hit = found.Matches.FirstOrDefault();
         Check(hit is not null && button is not null && hit.Identity.NativeId == button.Identity.NativeId && hit.Role.Role == Role.Button && hit.Name.Value == "Fixture button" && found.Total == 1,
-            $"find the button by role and exact name ({(os == SmokeOs.MacOS ? "walk" : "native")} search)",
+            $"find the button by role and exact name ({(os == SmokeOs.Windows ? "native" : "walk")} search)",
             $"{found.Total} via {found.Route}, complete {found.Complete} {found.IncompleteReason}: {string.Join(", ", found.Matches.Select(m => $"{m.Name.Value}#{m.Identity.NativeId}"))}");
-        Check(found.Route == (os == SmokeOs.MacOS ? "walk" : "native"), "search runs where the spec says", found.Route);
+        Check(found.Route == (os == SmokeOs.Windows ? "native" : "walk"), "search runs where the spec says", found.Route);
         if (hit is not null)
         {
             var live = await backend.ResolveAsync(hit.Identity, d);

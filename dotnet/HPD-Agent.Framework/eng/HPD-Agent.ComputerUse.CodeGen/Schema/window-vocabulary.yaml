@@ -283,9 +283,9 @@ queries:
           note: "For windows UIA does not reach: the focused HWND of the foreground thread, mapped to an element through IUIAutomation.ElementFromHandle.", uia_method: IUIAutomation.ElementFromHandle }
     linux_x11: &atspi_focus
       - { route: atspi_focus_tracked, atspi_member: Accessible.GetState,
-          note: "AT-SPI has no 'get focus' call; screen readers follow focus events. The accessibility layer's focus_changed subscription (from the first call of a session) keeps the last focused element, checked against its FOCUSED state before it is returned." }
-      - { route: atspi_focus_search, atspi_member: [Collection.GetMatches, Accessible.GetState],
-          note: "When nothing was tracked: search the active window for the FOCUSED state through Collection (one call, matched in the app). Toolkits without Collection are walked." }
+          note: "AT-SPI has no 'get focus' call; screen readers follow focus events. The accessibility layer's focus_changed subscription (from the helper's start) keeps the last focused element, checked against its FOCUSED state before it is returned." }
+      - { route: atspi_focus_search, atspi_member: [Accessible.GetState, Accessible.GetChildren],
+          note: "When nothing was tracked: walk what is showing in the active window for the FOCUSED state. Not Collection.GetMatches: it also visits every cell of a spreadsheet, and the app is frozen meanwhile." }
     linux_wayland: *atspi_focus
     macos:
       - { route: ax_focused, ax_attr: AXFocusedUIElement, ax_function: AXUIElementCreateSystemWide, requires: [tcc_accessibility] }

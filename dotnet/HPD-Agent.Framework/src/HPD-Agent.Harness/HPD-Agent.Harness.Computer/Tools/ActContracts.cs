@@ -10,7 +10,7 @@ namespace HPD.Agent.ToolHarness.Computer;
 /// </summary>
 public sealed record ActRequest
 {
-    [Description("Window ref the batch starts in (e.g. \"w1\"). Steps without a target (keys, type without target) go to it and queries search it. Omit to start in the window of the first step's target.")]
+    [Description("Window ref the batch starts in (e.g. \"w1\"). Steps without a target (keys, type without target) go to it and queries search it. Omit to start in the window you last read, captured or acted in.")]
     public string? Window { get; init; }
 
     [Description("1 to 64 steps, run in order. The batch stops at a step that failed, was refused, timed out, or did nothing where its read-back should have shown a change.")]

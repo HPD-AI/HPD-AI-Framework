@@ -39,7 +39,7 @@ e1 window "report.rtf"
   e38 checkbox "highlight" = "0"
   e39 menubutton "highlight color"
   e40 button
-  e41 button
+  e41 button (app says: "this button also has an action to zoom the window")
   e42 button
   e43 menubutton "document actions" [disabled]
   e44 image "report.rtf"

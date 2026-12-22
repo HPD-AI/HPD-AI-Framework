@@ -21,8 +21,8 @@ public sealed partial class AtspiBackend
         if (window is { } w)
         {
             if (!TryDecodeWindow(w, out var p, out _, out var bus, out _)) throw new ArgumentException("Not an AT-SPI window id.", nameof(window));
-            appBus = bus;
-            pid = p;
+            // A window only the display server knows sends nothing itself: any application's signals are listened to.
+            if (bus != DisplayOnly) (appBus, pid) = (bus, p);
         }
 
         var feed = new ChangeFeed();

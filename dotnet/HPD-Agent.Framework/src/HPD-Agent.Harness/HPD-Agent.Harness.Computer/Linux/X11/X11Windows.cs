@@ -33,6 +33,34 @@ internal static class X11Windows
         return found;
     }
 
+    /// <summary>
+    /// Every application window: one a window manager manages (WM_STATE), or, where none runs, a viewable window that is not
+    /// override-redirect. Only windows that name their process.
+    /// </summary>
+    public static unsafe IReadOnlyList<DisplayWindow> Managed(nint display)
+    {
+        var pidAtom = Xlib.XInternAtom(display, "_NET_WM_PID", 1);
+        if (pidAtom == 0) return [];
+        var state = Xlib.XInternAtom(display, "WM_STATE", 0);
+        var attrs = stackalloc byte[Xlib.AttributesSize];
+        nuint focus;
+        int revert;
+        Xlib.XGetInputFocus(display, &focus, &revert);
+        var focused = Ancestry(display, focus);
+        var found = new List<(DisplayWindow Window, bool Managed)>();
+        foreach (var w in TopLevels(display).Distinct())
+        {
+            if (WindowPid(display, w, pidAtom) is not (> 0 and <= int.MaxValue and var pid) || Xlib.XGetWindowAttributes(display, w, attrs) == 0) continue;
+            var visible = *(int*)(attrs + Xlib.MapStateOffset) == Xlib.IsViewable;
+            var popup = *(int*)(attrs + Xlib.OverrideRedirectOffset) != 0;
+            var managed = HasProperty(display, w, state);
+            if (popup || !(visible || managed) || !TryBounds(display, Frame(display, w), out var frame)) continue;
+            found.Add((new DisplayWindow("0x" + ((ulong)w).ToString("x", CultureInfo.InvariantCulture), (int)pid, Title(display, w), frame, focused.Contains(w)), managed));
+        }
+        var any = found.Any(f => f.Managed);
+        return [.. found.Where(f => f.Managed || !any).Select(f => f.Window)];
+    }
+
     /// <summary>A window and its ancestors below the root (the focus is often a child of the client window).</summary>
     private static unsafe HashSet<nuint> Ancestry(nint display, nuint window)
     {

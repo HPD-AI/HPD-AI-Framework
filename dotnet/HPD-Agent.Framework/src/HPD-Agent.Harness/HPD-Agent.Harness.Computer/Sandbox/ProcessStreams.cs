@@ -1,3 +1,4 @@
+using HPD.Agent.ToolHarness.Computer.Remote;
 using System.Threading.Channels;
 using HPD.Environment.Contracts;
 
@@ -41,7 +42,7 @@ internal sealed class ProcessStdin(IProcessInvocationHandle process) : Stream
 }
 
 /// <summary>Reads the process stdout; stderr chunks go to the diagnostics callback (the helper logs there).</summary>
-internal sealed class ProcessStdout : Stream
+internal sealed class ProcessStdout : Stream, IHelperOutput
 {
     private readonly IProcessInvocationHandle _process;
     private readonly Action<string>? _stderr;
@@ -50,6 +51,11 @@ internal sealed class ProcessStdout : Stream
     private readonly Task _pump;
     private byte[] _current = [];
     private int _offset;
+    private string _said = "";
+    private string? _failed;
+
+    /// <inheritdoc/>
+    public string Ending => string.Join(": ", new[] { "the helper process ended", _failed, _said.Trim() is { Length: > 0 } said ? said[Math.Max(0, said.Length - 400)..].ReplaceLineEndings(" ") : null }.Where(p => p is not null));
 
     public ProcessStdout(IProcessInvocationHandle process, Action<string>? stderr)
     {
@@ -96,11 +102,18 @@ internal sealed class ProcessStdout : Stream
             {
                 if (chunk.Bytes.IsEmpty) continue;
                 if (chunk.Stream == ProcessOutputStream.Stdout) await _chunks.Writer.WriteAsync(chunk.Bytes.ToArray(), _stop.Token).ConfigureAwait(false);
-                else _stderr?.Invoke(System.Text.Encoding.UTF8.GetString(chunk.Bytes.Span));
+                else
+                {
+                    var text = System.Text.Encoding.UTF8.GetString(chunk.Bytes.Span);
+                    // Its last words say why it ended.
+                    var said = _said + text;
+                    _said = said.Length > 2000 ? said[^2000..] : said;
+                    _stderr?.Invoke(text);
+                }
             }
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
-        catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { _stderr?.Invoke($"helper output ended: {e.Message}"); }
+        catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { _failed = e.Message; _stderr?.Invoke($"helper output ended: {e.Message}"); }
         finally { _chunks.Writer.TryComplete(); }
     }
 

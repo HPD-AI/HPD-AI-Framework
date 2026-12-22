@@ -29,6 +29,7 @@ public static class PropertyResolver
         var sawEmpty = false;
         foreach (var source in sources)
         {
+            if (source.NotNativeRoles is { } except && facts.NativeRole is { } native && except.Contains(native, StringComparer.Ordinal)) continue;
             if (source.Gate is { } gate)
             {
                 var open = Condition.Evaluate(gate, facts);

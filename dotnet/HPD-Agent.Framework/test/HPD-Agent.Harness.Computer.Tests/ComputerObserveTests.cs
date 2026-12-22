@@ -121,6 +121,33 @@ public sealed class ComputerObserveTests
     }
 
     [Fact]
+    public async Task A_block_of_cells_comes_as_rows_of_text()
+    {
+        var (a11y, refs) = (new Desk(), new ObserveState());
+        await ComputerObserver.RunAsync(a11y, refs, new ObserveWindows(), Options, default);
+        await ComputerObserver.RunAsync(a11y, refs, new ObserveTree("w1"), Options, default);
+
+        var block = await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", 2), Options, default);
+        block.Rows!.Select(r => $"{r.Row}: {string.Join('|', r.Cells)}").Should().Equal("2: 2,0|2,1", "4: 4,0|4,1", "5: 5,0|5,1");
+        block.Note.Should().Be("the table ends at row 5; empty rows left out: 1");
+        (await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", 9), Options, default)).Error!.Code.Should().Be("no_table");
+        (await ComputerObserver.RunAsync(a11y, refs, new ObserveTable("e1", "cells", Rows: 100, Columns: 50), Options, default)).Error!.Code.Should().Be("invalid_argument");
+    }
+
+    [Theory]
+    [InlineData("", "E14", "")]          // an empty cell a spreadsheet names by its address
+    [InlineData("", "January", "January")]
+    [InlineData(null, "E14", "E14")]     // no value to read: the name is all there is
+    [InlineData("7", "E14", "7")]
+    public async Task A_cells_address_is_not_its_text(string? value, string name, string expected)
+    {
+        var text = await TableReader.CellTextAsync(
+            () => new(value is null ? Evidence<string>.Absent("no Text") : Evidence<string>.Known(value)),
+            () => new(Evidence<string>.Known(name)));
+        text.Value.Should().Be(expected);
+    }
+
+    [Fact]
     public async Task Without_accessibility_the_result_says_so()
     {
         var result = await ComputerObserver.RunAsync(null, new ObserveState(), new ObserveWindows(), Options, default);
@@ -471,7 +498,10 @@ public sealed class ComputerObserveTests
                 : Evidence<string>.Known(p == Property.Placeholder ? "p:" + element.Identity.NativeId : "v")));
 
         public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
-            new(Evidence<IReadOnlyList<string>>.Known([$"{cell.Row},{cell.Column}"]));
+            // Six rows by three columns; row 3 and the last column are empty.
+            new(cell is { Row: < 6, Column: < 3 }
+                ? Evidence<IReadOnlyList<string>>.Known([cell.Row == 3 || cell.Column == 2 ? "" : $"{cell.Row},{cell.Column}"])
+                : Evidence<IReadOnlyList<string>>.Absent("no such cell"));
 
         public ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default) =>
             new(operation switch
