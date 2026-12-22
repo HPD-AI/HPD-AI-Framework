@@ -238,6 +238,7 @@ public static class HPDAIFunctionFactory
             Validator = source.Validator,
             ArgumentBinder = source.ArgumentBinder,
             SchemaProvider = source.SchemaProvider,
+            InputSchema = source.InputSchema,
             AdditionalProperties = source.AdditionalProperties is null
                 ? null
                 : new Dictionary<string, object?>(source.AdditionalProperties, StringComparer.Ordinal)
@@ -346,6 +347,15 @@ public static class HPDAIFunctionFactory
         protected override ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken)
             => throw new InvalidOperationException("HPD functions require FunctionExecutionContext. Invoke them through the agent runtime or call InvokeAsync(arguments, functionContext, cancellationToken).");
 
+        /// <summary>The error with the shape the refused object should have had, when the schema and the arguments decide it.</summary>
+        /// <param name="error">The error.</param>
+        /// <param name="arguments">The refused arguments, without an invocation envelope.</param>
+        internal ValidationError WithExpected(ValidationError error, JsonElement arguments)
+        {
+            error.Expected ??= InputSchemaText.Expected(JsonSchema, arguments, error.Property, UsesInvocationEnvelope);
+            return error;
+        }
+
         private async ValueTask<object?> InvokeCoreAsync(
             AIFunctionArguments arguments,
             FunctionExecutionContext functionContext,
@@ -414,7 +424,9 @@ public static class HPDAIFunctionFactory
                 // 3. Return structured error on failure.
                 var errorResponse = new ValidationErrorResponse();
                 foreach (var error in validationErrors)
-                    errorResponse.Errors.Add(error);
+                {
+                    errorResponse.Errors.Add(WithExpected(error, validationJsonArgs));
+                }
                 return JsonSerializer.SerializeToElement(errorResponse, HPDJsonContext.Default.ValidationErrorResponse);
             }
 
@@ -868,6 +880,9 @@ public class HPDAIFunctionFactoryOptions
 
     public Func<JsonElement>? SchemaProvider { get; set; }
 
+    /// <summary>Gets or sets how much of the input schema the model is sent. Null when the author says nothing: the agent's default applies.</summary>
+    public InputSchemaMode? InputSchema { get; set; }
+
     // Additional metadata properties for ToolHarness Collapsing and other features
     public Dictionary<string, object?>? AdditionalProperties { get; set; }
 }
@@ -973,4 +988,9 @@ public class ValidationError
     /// <summary>Gets or sets the closed set of values accepted by a rejected discriminator.</summary>
     [JsonPropertyName("allowed_values")]
     public string[]? AllowedValues { get; set; }
+
+    /// <summary>Gets or sets the shape of the object that holds the rejected property, as short type text; null when it is not known.</summary>
+    [JsonPropertyName("expected")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Expected { get; set; }
 }

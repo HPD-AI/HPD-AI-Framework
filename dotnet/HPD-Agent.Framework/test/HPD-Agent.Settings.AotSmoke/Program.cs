@@ -39,6 +39,13 @@ Check(Throws<AgentRunConfigurationException>(() => Settings.FromJson<ToolOutputS
     "an unknown member is a strict error");
 Check(Settings.Describe<ToolOutputSettings>().Schema.Count > 0, "Settings.Describe builds a schema");
 
+// A map of enum values, merged by key
+var inputs = Settings.FromJson<ToolInputSettings>(JsonDocument.Parse("""{ "default": "compact", "tools": { "A": "hidden" } }""").RootElement, "toolInputs");
+Check(inputs.Default == InputSchemaMode.Compact && inputs.Tools!["A"] == InputSchemaMode.Hidden, "a map of modes is read");
+Check(Settings.ToJson(inputs).GetProperty("tools").GetProperty("A").GetString() == "hidden", "a map of modes is written");
+var merged = AgentRunConfig.Layer(new AgentRunConfig { ToolInputs = inputs }, new AgentRunConfig { ToolInputs = new ToolInputSettings().Use(InputSchemaMode.Full, "B") });
+Check(merged.ToolInputs is { Default: InputSchemaMode.Compact, Tools.Count: 2 }, "layers merge tool modes by name");
+
 // The agent definition
 var config = new AgentConfig { Name = "a", ToolOutputs = new ToolOutputSettings { MaxInlineResultBytes = 1024 } };
 var json = HpdAgentConfigSerializer.Serialize(config);

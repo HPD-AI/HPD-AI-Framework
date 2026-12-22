@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:8bd2379bdbdfa6460bd9b635ebc00d4635783936010b138c66838896c39dacd2",
+  "sourceOpenApiSha256": "sha256:ae18ddfc5e3cb9d930cb1a7d641e36ad63a70b16686960b6efe5a49158def9c9",
   "eventDigest": "dbe75af4eecdcb85bee31db0f65b3ee0cd5e55793836e0d8ed75f5dd0fc6dd97",
   "inputDigest": "sha256:ee51e51b01558baa0f71e851c629fd436ef407364aa1ea7b054077e82178a9f5",
   "api": {
@@ -2459,6 +2459,15 @@
             }
           },
           {
+            "name": "toolInputs",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/ToolInputSettings"
+            }
+          },
+          {
             "name": "toolHarnesses",
             "required": false,
             "type": {
@@ -2857,6 +2866,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/ToolOutputSettings"
+            }
+          },
+          {
+            "name": "toolInputs",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/ToolInputSettings"
             }
           },
           {
@@ -3524,6 +3542,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/ToolOutputSettings"
+            }
+          },
+          {
+            "name": "toolInputs",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/ToolInputSettings"
             }
           },
           {
@@ -158876,6 +158903,15 @@
             }
           },
           {
+            "name": "toolInputs",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_toolInputs"
+            }
+          },
+          {
             "name": "resets",
             "required": false,
             "type": {
@@ -166210,6 +166246,15 @@
             }
           },
           {
+            "name": "toolInputs",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolInputs"
+            }
+          },
+          {
             "name": "context",
             "required": false,
             "type": {
@@ -170746,6 +170791,55 @@
       }
     },
     {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolInputs",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "default",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "full",
+                "compact",
+                "hidden"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "tools",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "enum",
+                "nullable": false,
+                "enumValues": [
+                  "full",
+                  "compact",
+                  "hidden"
+                ]
+              },
+              "objectModel": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolOutputs",
       "schema": {
         "kind": "object",
@@ -170813,6 +170907,19 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_descendantDefaults_toolOutputs_retrievalLimits"
+            }
+          },
+          {
+            "name": "maxModelMedia",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -174727,6 +174834,55 @@
       }
     },
     {
+      "componentId": "Inline_SubAgentRunConfigCollection_Item_toolInputs",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "default",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "full",
+                "compact",
+                "hidden"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "tools",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "enum",
+                "nullable": false,
+                "enumValues": [
+                  "full",
+                  "compact",
+                  "hidden"
+                ]
+              },
+              "objectModel": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_SubAgentRunConfigCollection_Item_toolOutputs",
       "schema": {
         "kind": "object",
@@ -174794,6 +174950,19 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_toolOutputs_retrievalLimits"
+            }
+          },
+          {
+            "name": "maxModelMedia",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {
@@ -189382,6 +189551,55 @@
       }
     },
     {
+      "componentId": "ToolInputSettings",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "default",
+            "required": false,
+            "type": {
+              "kind": "enum",
+              "nullable": true,
+              "enumValues": [
+                "full",
+                "compact",
+                "hidden"
+              ],
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          },
+          {
+            "name": "tools",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "enum",
+                "nullable": false,
+                "enumValues": [
+                  "full",
+                  "compact",
+                  "hidden"
+                ]
+              },
+              "objectModel": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "ToolOutputSettings",
       "schema": {
         "kind": "object",
@@ -189449,6 +189667,19 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_ToolOutputSettings_retrievalLimits"
+            }
+          },
+          {
+            "name": "maxModelMedia",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "nullable": true,
+              "annotations": {
+                "x-combine": "replace",
+                "x-runSettable": true
+              }
             }
           },
           {

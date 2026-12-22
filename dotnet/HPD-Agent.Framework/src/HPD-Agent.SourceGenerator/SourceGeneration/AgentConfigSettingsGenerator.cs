@@ -454,9 +454,11 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
             return member;
         }
         if (type is INamedTypeSymbol { OriginalDefinition: { Name: "ImmutableDictionary", ContainingNamespace: { Name: "Immutable" } }, TypeArguments.Length: 2 } map
-            && map.TypeArguments.All(argument => argument.SpecialType == SpecialType.System_String))
+            && map.TypeArguments[0].SpecialType == SpecialType.System_String && map.TypeArguments[1].NullableAnnotation != NullableAnnotation.Annotated
+            && ScalarCodec(map.TypeArguments[1]) is { } mapValue)
         {
             if (type.NullableAnnotation != NullableAnnotation.Annotated) return null;
+            member.Codec = mapValue; member.ItemTypeText = map.TypeArguments[1].ToDisplayString(TypeFormat);
             member.Kind = Kind.Map; member.Nullable = true; member.TypeText = member.PropertyType;
             return member;
         }
@@ -537,7 +539,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
                 case Kind.ProcessLocal:
                     call = $"global::HPD.Agent.SettingsMember.ProcessLocal<{self}, {m.TypeText}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {(m.Nullable ? "true" : "false")}, {get}, {set}, {clear}, {isSet}, {(m.OutOfBand ? "true" : "false")})"; break;
                 case Kind.Map:
-                    call = $"global::HPD.Agent.SettingsMember.Map<{self}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {get}, {set}, {clear}, {isSet})"; break;
+                    call = $"global::HPD.Agent.SettingsMember.Map<{self}, {m.ItemTypeText}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {get}, {set}, {clear}, {isSet}, {m.Codec})"; break;
                 case Kind.ObjectMap:
                     call = $"global::HPD.Agent.SettingsMember.ObjectMap<{self}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {get}, {set}, {clear}, {isSet})"; break;
                 case Kind.List:

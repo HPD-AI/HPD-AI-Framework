@@ -203,10 +203,10 @@ public static class SettingsMember
         where T : class where G : class, ISettings<G>, new()
         => new GroupMember<T, G>(name, property, run, get, set);
 
-    /// <summary>A nullable <see cref="ImmutableDictionary{TKey, TValue}"/> of strings entry combined by replacement.</summary>
-    public static SettingsMember<T> Map<T>(string name, string property, bool run, ulong bit, Func<T, ImmutableDictionary<string, string>?> get,
-        Func<T, ImmutableDictionary<string, string>?, T> set, Func<T, T> clear, Func<T, bool> isSet) where T : class
-        => new TypedMember<T, ImmutableDictionary<string, string>?>(name, property, run, Combine.Replace, true, get, set, clear, isSet, SettingsCodecs.StringMap, null,
+    /// <summary>A nullable <see cref="ImmutableDictionary{TKey, TValue}"/> of names to scalar values, combined by replacement.</summary>
+    public static SettingsMember<T> Map<T, V>(string name, string property, bool run, ulong bit, Func<T, ImmutableDictionary<string, V>?> get,
+        Func<T, ImmutableDictionary<string, V>?, T> set, Func<T, T> clear, Func<T, bool> isSet, SettingsCodec<V> value) where T : class
+        => new TypedMember<T, ImmutableDictionary<string, V>?>(name, property, run, Combine.Replace, true, get, set, clear, isSet, SettingsCodecs.Map(value), null,
             (x, y) => MapEquals(x, y),
             x => { if (x is null) return 0; var hash = 0; foreach (var pair in x) hash ^= HashCode.Combine(pair.Key, pair.Value); return hash; });
 
@@ -226,12 +226,12 @@ public static class SettingsMember
         return true;
     }
 
-    private static bool MapEquals(ImmutableDictionary<string, string>? x, ImmutableDictionary<string, string>? y)
+    private static bool MapEquals<V>(ImmutableDictionary<string, V>? x, ImmutableDictionary<string, V>? y)
     {
         if (ReferenceEquals(x, y)) return true;
         if (x is null || y is null || x.Count != y.Count) return false;
         foreach (var pair in x)
-            if (!y.TryGetValue(pair.Key, out var other) || !string.Equals(pair.Value, other, StringComparison.Ordinal)) return false;
+            if (!y.TryGetValue(pair.Key, out var other) || !EqualityComparer<V>.Default.Equals(pair.Value, other)) return false;
         return true;
     }
 

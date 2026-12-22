@@ -100,6 +100,9 @@ internal class FunctionCapability : BaseCapability
     /// <summary>Whether the function is declared read-only.</summary>
     public bool ReadOnly { get; set; }
 
+    /// <summary>The declared input schema mode; null when the attribute does not name one.</summary>
+    public string? InputSchema { get; set; }
+
     /// <summary>
     /// Whether this function has any conditional parameters.
     /// </summary>
@@ -237,6 +240,8 @@ $@"({asyncKeyword} (arguments, functionContext, cancellationToken) =>
         options.AppendLine($"                Replay = global::ReplayPolicy.{Replay},");
         if (ReadOnly)
             options.AppendLine("                ReadOnly = true,");
+        if (InputSchema is not null)
+            options.AppendLine($"                InputSchema = global::HPD.Agent.InputSchemaMode.{InputSchema},");
         var operationContract = GenerateOperationContractCode(relevantParams);
         if (operationContract is not null)
         {

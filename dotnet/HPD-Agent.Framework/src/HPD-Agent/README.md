@@ -416,6 +416,8 @@ troubleshooting.
 For explicit native result offloading and the bounded `Content` retrieval tool,
 see [Native tool outputs and retrieval](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent/Tools/TOOL_OUTPUTS.md).
 
+To send the model less of a tool's input schema, see [Tool input schemas](Tools/TOOL_INPUTS.md).
+
 ## Compatibility
 
 HPD-Agent is in pre-1.0 stabilization. Public APIs, serialized events, and

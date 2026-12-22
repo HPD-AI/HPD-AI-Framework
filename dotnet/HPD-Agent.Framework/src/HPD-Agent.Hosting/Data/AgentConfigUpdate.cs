@@ -63,6 +63,8 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ToolOutputSettings ToolOutputs { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ToolInputSettings ToolInputs { get; init; } = null!;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<ToolHarnessReference> ToolHarnesses { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HPD.Agent.MCP.AgentMcpConfig Mcp { get; init; } = null!;

@@ -51,6 +51,7 @@ internal static class AgentConfigCopies
         new SectionAccess<ToolGraphSettings>("toolGraph", static c => c.ToolGraph, static (c, v) => c.ToolGraph = v),
         new SectionAccess<Goals.GoalSettings>("goals", static c => c.Goals, static (c, v) => c.Goals = v),
         new SectionAccess<AgentToolsSettings>("tools", static c => c.Tools, static (c, v) => c.Tools = v!),
+        new SectionAccess<ToolInputSettings>("toolInputs", static c => c.ToolInputs, static (c, v) => c.ToolInputs = v!),
         new SectionAccess<ToolOutputSettings>("toolOutputs", static c => c.ToolOutputs, static (c, v) => c.ToolOutputs = v!),
         new SectionAccess<VoiceSettings>("voice", static c => c.Voice, static (c, v) => c.Voice = v),
         new SectionAccess<StreamingSettings>("streaming", static c => c.Streaming, static (c, v) => c.Streaming = v!),

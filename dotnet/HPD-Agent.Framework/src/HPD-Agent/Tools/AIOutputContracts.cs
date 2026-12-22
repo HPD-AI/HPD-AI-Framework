@@ -410,6 +410,36 @@ internal static class ResultShapeText
         return text.Substring(0, cut) + Ellipsis;
     }
 
+    internal static string PropertyName(string name)
+    {
+        var simple = name.Length != 0 && (char.IsAsciiLetter(name[0]) || name[0] is '_' or '$');
+        for (var index = 1; simple && index < name.Length; index++)
+            simple = char.IsAsciiLetterOrDigit(name[index]) || name[index] is '_' or '$';
+        return simple ? name : Literal(name);
+    }
+
+    internal static string Literal(string value)
+    {
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, LiteralWriterOptions))
+            writer.WriteStringValue(value);
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    internal static string Literal(JsonElement value)
+    {
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, LiteralWriterOptions))
+            value.WriteTo(writer);
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    internal static string Escape(string segment) =>
+        segment.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);
+
+    internal static string Unescape(string segment) =>
+        segment.Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal);
+
     /// <summary>A rendered value: its non-null union members, and whether it also admits null.</summary>
     private readonly record struct Piece(string[] Members, bool Nullable = false)
     {
@@ -734,35 +764,5 @@ internal static class ResultShapeText
                 schema.EnumerateObject().Where(static property => property.Name is not
                     ("$defs" or "definitions" or "$schema" or "$id" or "title" or "description"));
         }
-
-        private static string PropertyName(string name)
-        {
-            var simple = name.Length != 0 && (char.IsAsciiLetter(name[0]) || name[0] is '_' or '$');
-            for (var index = 1; simple && index < name.Length; index++)
-                simple = char.IsAsciiLetterOrDigit(name[index]) || name[index] is '_' or '$';
-            return simple ? name : Literal(name);
-        }
-
-        private static string Literal(string value)
-        {
-            var buffer = new System.Buffers.ArrayBufferWriter<byte>();
-            using (var writer = new Utf8JsonWriter(buffer, LiteralWriterOptions))
-                writer.WriteStringValue(value);
-            return Encoding.UTF8.GetString(buffer.WrittenSpan);
-        }
-
-        private static string Literal(JsonElement value)
-        {
-            var buffer = new System.Buffers.ArrayBufferWriter<byte>();
-            using (var writer = new Utf8JsonWriter(buffer, LiteralWriterOptions))
-                value.WriteTo(writer);
-            return Encoding.UTF8.GetString(buffer.WrittenSpan);
-        }
-
-        private static string Escape(string segment) =>
-            segment.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);
-
-        private static string Unescape(string segment) =>
-            segment.Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal);
     }
 }

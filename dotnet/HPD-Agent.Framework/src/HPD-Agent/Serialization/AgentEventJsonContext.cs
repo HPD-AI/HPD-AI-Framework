@@ -46,6 +46,7 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(MiddlewareRunOverride))]
 [JsonSerializable(typeof(List<MiddlewareRunOverride>))]
 [JsonSerializable(typeof(ToolOutputSettings))]
+[JsonSerializable(typeof(ToolInputSettings))]
 [JsonSerializable(typeof(ToolOutputFailureMode))]
 [JsonSerializable(typeof(ContentRetrievalLimits))]
 [JsonSerializable(typeof(ContentResult))]

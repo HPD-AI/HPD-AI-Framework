@@ -373,6 +373,22 @@ public sealed class HPDAgentOpenApiDocumentTests
     }
 
     [Fact]
+    public async Task ToolInputSettings_IsOneSchema_WithAModePerToolName()
+    {
+        using var server = CreateFullFeatureServer();
+        using var client = server.CreateClient();
+        using var document = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync("/openapi/hpd-agent-v1.json"));
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        Assert.Contains("#/components/schemas/ToolInputSettings", schemas.GetProperty("AgentConfig").GetProperty("properties").GetProperty("toolInputs").GetRawText(), StringComparison.Ordinal);
+        Assert.Contains("#/components/schemas/ToolInputSettings", schemas.GetProperty("AgentRunConfig").GetProperty("properties").GetProperty("toolInputs").GetRawText(), StringComparison.Ordinal);
+        var settings = schemas.GetProperty("ToolInputSettings");
+        Assert.False(settings.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(new[] { "default", "tools" }, settings.GetProperty("properties").EnumerateObject().Select(static property => property.Name).ToArray());
+        Assert.Contains("\"compact\"", settings.GetProperty("properties").GetProperty("tools").GetProperty("additionalProperties").GetRawText().Contains("$ref", StringComparison.Ordinal)
+            ? schemas.GetRawText() : settings.GetProperty("properties").GetProperty("tools").GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ToolOutputSettings_IsOneSchema_UsedByTheAgentConfigAndTheRunConfig()
     {
         using var server = CreateFullFeatureServer();
@@ -396,7 +412,7 @@ public sealed class HPDAgentOpenApiDocumentTests
         Assert.False(settings.GetProperty("additionalProperties").GetBoolean());
         var properties = settings.GetProperty("properties");
         Assert.Equal(
-            new[] { "enabled", "maxInlineResultBytes", "failureMode", "contentRetrievalEnabled", "retrievalLimits", "showResultShape" },
+            new[] { "enabled", "maxInlineResultBytes", "failureMode", "contentRetrievalEnabled", "retrievalLimits", "maxModelMedia", "showResultShape" },
             properties.EnumerateObject().Select(static property => property.Name).ToArray());
         Assert.False(properties.TryGetProperty("presence", out _));
         Assert.Equal("boolean", properties.GetProperty("enabled").GetProperty("type").GetString());

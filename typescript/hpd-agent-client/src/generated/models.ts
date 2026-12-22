@@ -334,6 +334,7 @@ export interface AgentConfig {
   collapsing?: CollapsingSettings | null;
   skills?: SkillRuntimeOptions | null;
   toolOutputs?: ToolOutputSettings | null;
+  toolInputs?: ToolInputSettings | null;
   toolHarnesses?: Array<ToolHarnessReference> | null;
   mcp?: null | AgentMcpConfig;
   middlewares?: Array<MiddlewareReference> | null;
@@ -372,6 +373,7 @@ export interface AgentConfigUpdate {
   collapsing?: CollapsingSettings | null;
   skills?: SkillRuntimeOptions | null;
   toolOutputs?: ToolOutputSettings | null;
+  toolInputs?: ToolInputSettings | null;
   toolHarnesses?: Array<ToolHarnessReference> | null;
   mcp?: AgentMcpConfig | null;
   middlewares?: Array<MiddlewareReference> | null;
@@ -450,6 +452,7 @@ export interface AgentRunConfig {
   harnesses?: Array<null | HarnessRunOverride> | null;
   middlewares?: Array<null | MiddlewareRunOverride> | null;
   toolOutputs?: ToolOutputSettings | null;
+  toolInputs?: ToolInputSettings | null;
   resets?: Array<string | null> | null;
   allowUserQuestions?: boolean | null;
   enableParentCommunication?: boolean | null;
@@ -18389,6 +18392,7 @@ export interface InlineSubAgentRunConfigCollectionItem {
   harnesses?: Array<InlineSubAgentRunConfigCollectionItemHarnessesItem> | null;
   middlewares?: Array<InlineSubAgentRunConfigCollectionItemMiddlewaresItem> | null;
   toolOutputs?: InlineSubAgentRunConfigCollectionItemToolOutputs | null;
+  toolInputs?: InlineSubAgentRunConfigCollectionItemToolInputs | null;
   resets?: Array<string> | null;
   allowUserQuestions?: boolean | null;
   enableParentCommunication?: boolean | null;
@@ -19197,6 +19201,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaults {
   harnesses?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsHarnessesItem> | null;
   middlewares?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsMiddlewaresItem> | null;
   toolOutputs?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputs | null;
+  toolInputs?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolInputs | null;
   context?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext | null;
   collapsing?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCollapsing | null;
   toolGraph?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolGraph | null;
@@ -19706,12 +19711,18 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolGrap
   excludedTools?: Array<string> | null;
 }
 
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolInputs {
+  default?: "full" | "compact" | "hidden" | null;
+  tools?: Record<string, "full" | "compact" | "hidden"> | null;
+}
+
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputs {
   enabled?: boolean | null;
   maxInlineResultBytes?: number | null;
   failureMode?: "failClosed" | "preserveInline" | null;
   contentRetrievalEnabled?: boolean | null;
   retrievalLimits?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputsRetrievalLimits | null;
+  maxModelMedia?: number | null;
   showResultShape?: boolean | null;
 }
 
@@ -20172,12 +20183,18 @@ export interface InlineSubAgentRunConfigCollectionItemToolGraph {
   excludedTools?: Array<string> | null;
 }
 
+export interface InlineSubAgentRunConfigCollectionItemToolInputs {
+  default?: "full" | "compact" | "hidden" | null;
+  tools?: Record<string, "full" | "compact" | "hidden"> | null;
+}
+
 export interface InlineSubAgentRunConfigCollectionItemToolOutputs {
   enabled?: boolean | null;
   maxInlineResultBytes?: number | null;
   failureMode?: "failClosed" | "preserveInline" | null;
   contentRetrievalEnabled?: boolean | null;
   retrievalLimits?: InlineSubAgentRunConfigCollectionItemToolOutputsRetrievalLimits | null;
+  maxModelMedia?: number | null;
   showResultShape?: boolean | null;
 }
 
@@ -21788,12 +21805,18 @@ export interface ToolHarnessFunctionDescriptorDto {
   requiresApproval: boolean;
 }
 
+export interface ToolInputSettings {
+  default?: "full" | "compact" | "hidden" | null;
+  tools?: Record<string, "full" | "compact" | "hidden"> | null;
+}
+
 export interface ToolOutputSettings {
   enabled?: boolean | null;
   maxInlineResultBytes?: number | null;
   failureMode?: "failClosed" | "preserveInline" | null;
   contentRetrievalEnabled?: boolean | null;
   retrievalLimits?: InlineToolOutputSettingsRetrievalLimits | null;
+  maxModelMedia?: number | null;
   showResultShape?: boolean | null;
 }
 

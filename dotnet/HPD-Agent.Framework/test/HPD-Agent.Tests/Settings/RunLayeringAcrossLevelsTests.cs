@@ -58,6 +58,7 @@ public class RunLayeringAcrossLevelsTests
     private static readonly Row[] Rows =
     [
         Make(RunSections.ToolOutputs, static layer => new ToolOutputSettings { MaxInlineResultBytes = 100 + layer }, static value => (int?)value.MaxInlineResultBytes - 100, "/toolOutputs/maxInlineResultBytes"),
+        Make(RunSections.ToolInputs, static layer => new ToolInputSettings { Default = layer % 2 == 1 ? InputSchemaMode.Compact : InputSchemaMode.Full }, static value => value.Default == InputSchemaMode.Compact ? 1 : 0, "/toolInputs/default", Parity),
         Make(RunSections.Voice, static layer => new VoiceSettings { Turn = new VoiceTurnSettings { CompleteThreshold = layer / 10.0 } }, static value => (int?)Math.Round(value.Turn.CompleteThreshold * 10), "/voice/turn/completeThreshold"),
         Make(RunSections.Compaction, static layer => new CompactionSettings { Automatic = Policy(10 + layer) }, static value => (value.Automatic?.Trigger as TurnCountCompactionTrigger)?.Turns - 10, "/compaction/automatic"),
         Make(RunSections.Collapsing, static layer => new CollapsingSettings { EnableErrorRecovery = layer % 2 == 1 }, static value => value.EnableErrorRecovery ? 1 : 0, "/collapsing/enableErrorRecovery", Parity),

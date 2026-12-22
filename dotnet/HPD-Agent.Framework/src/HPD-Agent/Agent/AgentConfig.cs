@@ -246,6 +246,9 @@ public class AgentConfig
     /// <summary>Gets or sets native tool-output offloading and retrieval behavior.</summary>
     public ToolOutputSettings ToolOutputs { get; set; } = new();
 
+    /// <summary>Gets or sets how much of each tool's input schema the model is sent.</summary>
+    public ToolInputSettings ToolInputs { get; set; } = new();
+
     /// <summary>
     /// ToolHarnesses to include, each named by its exact activation identity (<c>Assembly:Namespace:ClassName</c>).
     /// Supports both simple identity strings and rich references. Checked against the runtime's composition

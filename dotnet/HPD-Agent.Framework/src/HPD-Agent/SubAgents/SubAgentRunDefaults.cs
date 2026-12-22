@@ -20,6 +20,8 @@ public sealed record SubAgentRunDefaults
     public List<MiddlewareRunOverride> Middlewares { get; set; } = [];
     [JsonConverter(typeof(RunSettingsJsonConverter<ToolOutputSettings>))]
     public ToolOutputSettings? ToolOutputs { get; set; }
+    [JsonConverter(typeof(RunSettingsJsonConverter<ToolInputSettings>))]
+    public ToolInputSettings? ToolInputs { get; set; }
     [JsonConverter(typeof(RunSettingsJsonConverter<AgentContextSettings>))]
     public AgentContextSettings? Context { get; set; }
     [JsonConverter(typeof(RunSettingsJsonConverter<CollapsingSettings>))]

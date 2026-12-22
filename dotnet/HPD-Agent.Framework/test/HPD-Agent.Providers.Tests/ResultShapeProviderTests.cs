@@ -24,7 +24,7 @@ using OpenAI;
 namespace HPD.Agent.Providers.Tests.ToolGraphSchemas;
 
 /// <summary>
-/// Result shapes in tool descriptions (058): the options ResultShapedTools shapes, sent by AgentTurn, go through each provider's real
+/// Result shapes in tool descriptions (058): the options ModelFacingTools shapes, sent by AgentTurn, go through each provider's real
 /// request-building path, and the tool description on the wire carries the <c>Returns:</c> line exactly when the
 /// setting is on.
 /// </summary>
@@ -60,7 +60,7 @@ public sealed class ResultShapeProviderTests
     [MemberData(nameof(Providers))]
     public async Task WireDescription_CarriesTheReturnsLine_OnlyWhenOn(string provider, bool on)
     {
-        var sent = await SentDescription(provider, on);
+        var (sent, _) = await Sent(provider, new(LookupFunction.Value, new AgentConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = on } }, on));
 
         var expected = on
             ? Description + "\n" + ResultShapeText.DescriptionLine(LookupFunction.Value.ReturnJsonSchema)
@@ -68,7 +68,37 @@ public sealed class ResultShapeProviderTests
         Assert.Equal(expected, sent);
     }
 
-    private static Task<string?> SentDescription(string provider, bool on) => provider switch
+    public static TheoryData<string> ProviderNames => [.. ToolGraphSchemaProviderTests.PassThroughProviders.Cast<object[]>().Select(static row => (string)row[0]), "bedrock", "gemini"];
+
+    [Theory]
+    [MemberData(nameof(ProviderNames))]
+    public async Task WireTool_CarriesTheCompactText_AndIsNotStrict(string provider)
+    {
+        var tool = Assert.Single(CompactProbeHarnessRegistration.CreateToolHarness(new CompactProbeHarness()));
+        var text = InputSchemaText.Shown(tool.JsonSchema, InputSchemaMode.Compact)!.Value.GetProperty("properties").GetProperty("filter").GetProperty("description").GetString()!;
+        Assert.Contains("At most this many levels.", text, StringComparison.Ordinal);
+
+        var (_, sent) = await Sent(provider, new(tool, new AgentConfig { ToolInputs = new ToolInputSettings { Default = InputSchemaMode.Compact } }, true));
+
+        // The whole text arrives, and the nested schema it replaces does not.
+        Assert.Contains(Strings(JsonNode.Parse(sent)), value => value == text);
+        Assert.DoesNotContain("\"levels\":", sent, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"strict\":true", sent, StringComparison.Ordinal);
+    }
+
+    private static IEnumerable<string> Strings(JsonNode? node) => node switch
+    {
+        JsonObject record => record.SelectMany(static member => Strings(member.Value)),
+        JsonArray list => list.SelectMany(Strings),
+        JsonValue value when value.TryGetValue<string>(out var text) => [text],
+        _ => []
+    };
+
+    /// <summary>One tool, the agent that sends it, and whether it is sent differently from how it is declared.</summary>
+    private sealed record Probe(AIFunction Tool, AgentConfig Agent, bool Shaped);
+
+    /// <summary>The description and the whole tool on the wire.</summary>
+    private static Task<(string? Description, string Tool)> Sent(string provider, Probe on) => provider switch
     {
         "openai-chat" => Http(on, Path("function", "description"), (http, _) =>
             new OpenAIClient(new ApiKeyCredential("test"), new OpenAIClientOptions { Transport = new HttpClientPipelineTransport(http) })
@@ -138,15 +168,15 @@ public sealed class ResultShapeProviderTests
 
     private static string[] Path(params string[] path) => path;
 
-    /// <summary>Shapes the request as the agent does (ResultShapedTools) and sends it through AgentTurn to <paramref name="client"/>, which may fail once it has sent it.</summary>
-    private static async Task Send(IChatClient client, bool on, bool strict = false)
+    /// <summary>Shapes the request as the agent does (ModelFacingTools) and sends it through AgentTurn to <paramref name="client"/>, which may fail once it has sent it.</summary>
+    private static async Task Send(IChatClient client, Probe on, bool strict = false)
     {
-        var options = new ChatOptions { Tools = [LookupFunction.Value], ModelId = "fixture" };
+        var options = new ChatOptions { Tools = [on.Tool], ModelId = "fixture" };
         if (strict)
             options.AdditionalProperties = new AdditionalPropertiesDictionary { ["strict"] = true };
-        var shaped = new ResultShapedTools().Apply(
-            options, new AgentConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = on } }, null);
-        if (on)
+        var shaped = new ModelFacingTools().Apply(
+            options, on.Agent, null);
+        if (on.Shaped)
             Assert.NotSame(options, shaped);
         else
             Assert.Same(options, shaped);
@@ -163,7 +193,7 @@ public sealed class ResultShapeProviderTests
         Assert.Equal(Description, LookupFunction.Value.Description);
     }
 
-    private static async Task<string?> Http(bool on, string[] path, Func<HttpClient, List<IDisposable>, IChatClient> create, bool strict = false)
+    private static async Task<(string? Description, string Tool)> Http(Probe on, string[] path, Func<HttpClient, List<IDisposable>, IChatClient> create, bool strict = false)
     {
         using var capture = new CaptureRequest();
         using var http = new HttpClient(capture);
@@ -184,28 +214,37 @@ public sealed class ResultShapeProviderTests
         JsonNode? tool = Assert.Single(tools);
         foreach (var name in path)
             tool = tool![name];
-        return tool?.GetValue<string>();
+        return (tool?.GetValue<string>(), Assert.Single(tools)!.ToJsonString(Plain));
     }
 
-    private static async Task<string?> Bedrock(bool on)
+    private static async Task<(string? Description, string Tool)> Bedrock(Probe on)
     {
         using var sdk = new CaptureBedrockRequest();
         using var client = new ToolSchemaCompatibilityChatClient(sdk.AsIChatClient("fixture"), HPD.Agent.Providers.Bedrock.BedrockProvider.ToolSchemas);
         await Send(client, on);
 
         var tools = Assert.IsType<ToolConfiguration>(sdk.ToolConfig).Tools;
-        return Assert.Single(tools).ToolSpec.Description;
+        var tool = Assert.Single(tools).ToolSpec;
+        return (tool.Description, Tree(tool.InputSchema.Json).ToJsonString(Plain));
     }
 
-    private static async Task<string?> Gemini(bool on)
+    private static async Task<(string? Description, string Tool)> Gemini(Probe on)
     {
         var simulation = new GeminiCapture();
         await Send(simulation.Client, on);
 
         var declaration = Assert.Single(simulation.Body!["tools"]![0]!["functionDeclarations"]!.AsArray())!;
-        Assert.Equal("LookupProbeOrder", declaration["name"]!.GetValue<string>());
-        return declaration["description"]?.GetValue<string>();
+        Assert.Equal(on.Tool.Name, declaration["name"]!.GetValue<string>());
+        return (declaration["description"]?.GetValue<string>(), declaration.ToJsonString(Plain));
     }
+
+    private static readonly JsonSerializerOptions Plain = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static JsonNode Tree(Amazon.Runtime.Documents.Document document) =>
+        document.IsDictionary() ? new JsonObject(document.AsDictionary().Select(static pair => KeyValuePair.Create(pair.Key, (JsonNode?)Tree(pair.Value))))
+        : document.IsList() ? new JsonArray([.. document.AsList().Select(Tree)])
+        : document.IsString() ? JsonValue.Create(document.AsString())
+        : JsonValue.Create(document.ToString()!);
 
     private sealed class CaptureRequest : HttpMessageHandler
     {
@@ -298,4 +337,15 @@ public partial class ShapeProbeHarness
     [AIFunction]
     [System.ComponentModel.Description("Looks up an order by id.")]
     public ShapeProbeOrder LookupProbeOrder(string id) => new(id, 1);
+}
+
+public sealed record CompactProbeFilter(
+    [property: System.ComponentModel.Description("Text in the name.")] string Name,
+    [property: System.ComponentModel.Description("At most this many levels.")] int? Levels = null);
+
+public partial class CompactProbeHarness
+{
+    [AIFunction]
+    [System.ComponentModel.Description("Finds orders.")]
+    public string FindProbeOrders([System.ComponentModel.Description("Which orders.")] CompactProbeFilter filter) => filter.Name;
 }

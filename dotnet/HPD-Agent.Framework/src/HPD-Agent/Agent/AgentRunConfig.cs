@@ -118,9 +118,16 @@ public partial class AgentRunConfig
     public ToolOutputSettings? ToolOutputs { get; set; }
 
     /// <summary>
+    /// Gets or sets how much of each tool's input schema the model is sent in this run. A tool this layer names takes the mode given here;
+    /// the agent's entries for other tools are kept.
+    /// </summary>
+    [JsonConverter(typeof(RunSettingsJsonConverter<ToolInputSettings>))]
+    public ToolInputSettings? ToolInputs { get; set; }
+
+    /// <summary>
     /// Gets or sets absolute RFC 6901 pointers that return run settings to the agent's value, for example
     /// <c>/toolOutputs/maxInlineResultBytes</c> or <c>/voice/turn/completeSilence</c>. The first segment names a setting section
-    /// (<c>toolOutputs</c>, <c>voice</c>, <c>compaction</c>, <c>collapsing</c>, <c>clients</c>, <c>systemInstructions</c>, <c>tools</c>, <c>context</c>, <c>streaming</c>, <c>security</c>, <c>goals</c> or <c>toolGraph</c>) and the rest names a member, at any depth of nested groups, or a
+    /// (<c>toolOutputs</c>, <c>toolInputs</c>, <c>voice</c>, <c>compaction</c>, <c>collapsing</c>, <c>clients</c>, <c>systemInstructions</c>, <c>tools</c>, <c>context</c>, <c>streaming</c>, <c>security</c>, <c>goals</c> or <c>toolGraph</c>) and the rest names a member, at any depth of nested groups, or a
     /// whole group. A reset undoes any value a lower run layer set for that member; a layer cannot both set and reset one.
     /// </summary>
     public List<string>? Resets { get; set; }

@@ -8,7 +8,7 @@ namespace HPD.Agent.Tests.Tools;
 
 /// <summary>
 /// Result shapes in tool descriptions (058): what the model call receives when the setting is on or off, through a
-/// real agent run, and how ResultShapedTools shapes a request.
+/// real agent run, and how ModelFacingTools shapes a request.
 /// </summary>
 public sealed class ResultShapeModelCallTests
 {
@@ -195,13 +195,13 @@ public sealed class ResultShapeModelCallTests
         Assert.All(onRequest.Tools!.OfType<AIFunctionDeclaration>(), tool => Assert.True(IsShaped(tool)));
     }
 
-    // ── ResultShapedTools ────────────────────────────────────────────────────
+    // ── ModelFacingTools ────────────────────────────────────────────────────
 
     [Fact]
     public void Apply_SettingOff_ReturnsTheSameOptions()
     {
         var options = new ChatOptions { Tools = [Originals[LookupName], Originals[FireName]] };
-        var shapedTools = new ResultShapedTools();
+        var shapedTools = new ModelFacingTools();
 
         Assert.Same(options, shapedTools.Apply(options, new AgentConfig(), null));
         Assert.Same(options, shapedTools.Apply(options, null, null));
@@ -223,7 +223,7 @@ public sealed class ResultShapeModelCallTests
         var nonFunction = new HostedWebSearchTool();
         var options = new ChatOptions { Tools = [Originals[LookupName], nonFunction], ModelId = "m" };
         var agent = new AgentConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = true } };
-        var shapedTools = new ResultShapedTools();
+        var shapedTools = new ModelFacingTools();
 
         var first = shapedTools.Apply(options, agent, null);
         var second = shapedTools.Apply(options, agent, null);
@@ -264,7 +264,7 @@ public sealed class ResultShapeModelCallTests
         var declaration = new BareDeclaration();
         var options = new ChatOptions { Tools = [declaration] };
 
-        var shapedOptions = new ResultShapedTools()
+        var shapedOptions = new ModelFacingTools()
             .Apply(options, new AgentConfig { ToolOutputs = new ToolOutputSettings { ShowResultShape = true } }, null);
 
         var sent = Assert.IsAssignableFrom<AIFunctionDeclaration>(Assert.Single(shapedOptions.Tools!));
@@ -290,7 +290,7 @@ public sealed class ResultShapeModelCallTests
     private static AIFunctionDeclaration Function(IReadOnlyList<AITool> tools, string name) =>
         Assert.Single(tools.OfType<AIFunctionDeclaration>(), tool => tool.Name == name);
 
-    private static bool IsShaped(AITool tool) => tool.GetType().DeclaringType == typeof(ResultShapedTools);
+    private static bool IsShaped(AITool tool) => tool.GetType().DeclaringType == typeof(ModelFacingTools);
 
     private static AgentConfig Definition(bool? showResultShape = null) => new AgentConfig
     {

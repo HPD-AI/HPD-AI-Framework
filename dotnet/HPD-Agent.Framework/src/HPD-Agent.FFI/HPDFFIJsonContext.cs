@@ -63,6 +63,7 @@ namespace HPD.Agent.FFI;
 [JsonSerializable(typeof(VoiceRecordingSettings))]
 [JsonSerializable(typeof(VoiceUploadsSettings))]
 [JsonSerializable(typeof(ToolOutputSettings))]
+[JsonSerializable(typeof(ToolInputSettings))]
 [JsonSerializable(typeof(ContentRetrievalLimits))]
 [JsonSerializable(typeof(ToolOutputFailureMode))]
 [JsonSerializable(typeof(ProviderReference))]

@@ -176,6 +176,13 @@ public sealed class AIFunctionAttribute<TMetadata> : Attribute where TMetadata :
     /// changing state. Replay safety does not imply read-only; it is stated separately.
     /// </summary>
     public bool ReadOnly { get; set; }
+
+    /// <summary>
+    /// Gets or sets how much of this function's input schema the model is sent, unless the agent or a run names the function in
+    /// <see cref="HPD.Agent.AgentConfig.ToolInputs"/>. What the function accepts and how a call is checked do not change. When it is not
+    /// written, the agent's default applies.
+    /// </summary>
+    public InputSchemaMode InputSchema { get; set; } = InputSchemaMode.Full;
 }
 
 /// <summary>
@@ -223,4 +230,11 @@ public sealed class AIFunctionAttribute : Attribute
     /// changing state. Replay safety does not imply read-only; it is stated separately.
     /// </summary>
     public bool ReadOnly { get; set; }
+
+    /// <summary>
+    /// Gets or sets how much of this function's input schema the model is sent, unless the agent or a run names the function in
+    /// <see cref="HPD.Agent.AgentConfig.ToolInputs"/>. What the function accepts and how a call is checked do not change. When it is not
+    /// written, the agent's default applies.
+    /// </summary>
+    public InputSchemaMode InputSchema { get; set; } = InputSchemaMode.Full;
 }

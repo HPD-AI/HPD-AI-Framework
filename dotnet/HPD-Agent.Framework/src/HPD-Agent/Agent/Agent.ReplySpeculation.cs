@@ -45,7 +45,7 @@ internal sealed partial class Agent
                 loaded, inputMessages, chatOptions, Name, cancellationToken, catalogLease?.Snapshot.Functions)
                 .ConfigureAwait(false);
             // The same tools a turn's request carries, result shapes included, so the turn can take this reply.
-            var options = _resultShapedTools.Apply(
+            var options = _modelFacingTools.Apply(
                 ComposeFirstIterationOptions(turn with { CatalogLease = catalogLease }, runConfig), Config, runConfig);
             var messages = ProjectMessagesForModelHistory(turn.MessagesForLLM, Config?.IncludeReasoningInModelHistory == true);
 

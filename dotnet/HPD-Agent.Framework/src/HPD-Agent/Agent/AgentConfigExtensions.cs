@@ -533,6 +533,29 @@ public static class AgentConfigVoiceExtensions
 public static class AgentConfigToolGraphExtensions
 {
     /// <summary>
+    /// Sets how much of each tool's input schema the model is sent (<see cref="AgentConfig.ToolInputs"/>): for named tools, MCP and
+    /// client tools included, or for every tool whose author declared nothing. What a tool accepts and how a call is checked do not change.
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="configure">Receives the current settings and returns the settings to use.</param>
+    /// <returns>The same definition.</returns>
+    /// <exception cref="InvalidOperationException"><paramref name="configure"/> returned null.</exception>
+    /// <example>
+    /// <code>
+    /// config.WithToolInputs(t => t.Use(InputSchemaMode.Compact, "SearchIssues", "CreateIssue"));
+    /// config.WithToolInputs(t => t with { Default = InputSchemaMode.Compact });
+    /// </code>
+    /// </example>
+    public static AgentConfig WithToolInputs(this AgentConfig config, Func<ToolInputSettings, ToolInputSettings> configure)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(configure);
+        config.ToolInputs = configure(config.ToolInputs ?? new ToolInputSettings()) ?? throw new InvalidOperationException(
+            "The WithToolInputs callback returned null. Return the settings to use, such as t => t.Use(InputSchemaMode.Compact, \"name\").");
+        return config;
+    }
+
+    /// <summary>
     /// Sets how the agent runs ToolGraph plans (<see cref="AgentConfig.ToolGraph"/>): the most steps of one plan, how
     /// many run at once, and how long one plan may run.
     /// </summary>

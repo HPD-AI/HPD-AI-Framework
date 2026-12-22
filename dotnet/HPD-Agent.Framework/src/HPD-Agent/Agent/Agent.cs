@@ -65,7 +65,7 @@ internal sealed partial class Agent : IAsyncDisposable
     private readonly FunctionExecutionCore _functionExecutionCore;
     private readonly FunctionCallProcessor _functionCallProcessor;
     private readonly AgentTurn _agentTurn;
-    private readonly ResultShapedTools _resultShapedTools = new();
+    private readonly ModelFacingTools _modelFacingTools = new();
     private readonly ChatModelTurnExecutor _chatModelTurnExecutor;
     private readonly RealtimeProviderProtocolParticipantV1 _realtimeProviderProtocolParticipant;
     private readonly HPD.Events.IEventCoordinator _eventCoordinator;
@@ -4285,8 +4285,8 @@ internal sealed partial class Agent : IAsyncDisposable
                             ChatModel = chatModel,
                             RealtimeModel = realtimeModel,
                             Messages = modelMessages,
-                            // Result shapes (058): the visible tools carry their Returns: line for both transports.
-                            Options = _resultShapedTools.Apply(CollapsedOptions, Config, effectiveRunConfig),
+                            // Both transports send the visible tools as the model is to see them: result shapes (058), input schema modes (065).
+                            Options = _modelFacingTools.Apply(CollapsedOptions, Config, effectiveRunConfig),
                             State = agentContext.State,
                             Iteration = state.Iteration,
                             EventFlows = eventCoordinator!.EventFlows,
@@ -10253,64 +10253,6 @@ internal class MessageProcessor
     }
 }
 
-#endregion
-
-#region ResultShapedTools
-/// <summary>
-/// Puts each tool's result shape on the description the model receives (058): when result shapes are on for the agent
-/// and run, every function of a model-turn request is replaced, for that request only, by an internal delegating
-/// function whose description ends with its <c>Returns:</c> line. Wrappers are cached per function, so repeated
-/// requests and reply speculation send the same tools.
-/// </summary>
-internal sealed class ResultShapedTools
-{
-    private readonly ConditionalWeakTable<AIFunctionDeclaration, AIFunctionDeclaration> _shaped = new();
-
-    /// <summary>
-    /// The options to send: <paramref name="options"/> itself when result shapes are off or it has no tools, otherwise
-    /// a copy whose functions carry their lines. Input schema, result schema, binding and invocation stay the
-    /// function's own.
-    /// </summary>
-    public ChatOptions Apply(ChatOptions options, AgentConfig? agent, AgentRunConfig? run)
-    {
-        if (options.Tools is not { Count: > 0 } tools || !ResultShapeSetting.ResultShapesOn(agent, run))
-            return options;
-        var shaped = new AITool[tools.Count];
-        for (var index = 0; index < tools.Count; index++)
-            shaped[index] = tools[index] is AIFunctionDeclaration declaration
-                ? _shaped.GetValue(declaration, static declaration => declaration is AIFunction function
-                    ? new ShapedFunction(function)
-                    : new ShapedDeclaration(declaration))
-                : tools[index];
-        var copy = options.Clone();
-        copy.Tools = shaped;
-        return copy;
-    }
-
-    private static string ShapedDescription(AIFunctionDeclaration declaration)
-    {
-        var line = ResultShapeText.DescriptionLine(declaration.ReturnJsonSchema);
-        return string.IsNullOrEmpty(declaration.Description) ? line : declaration.Description + "\n" + line;
-    }
-
-    private sealed class ShapedFunction(AIFunction inner) : DelegatingAIFunction(inner)
-    {
-        private readonly string _description = ShapedDescription(inner);
-        public override string Description => _description;
-    }
-
-    private sealed class ShapedDeclaration(AIFunctionDeclaration inner) : AIFunctionDeclaration
-    {
-        private readonly string _description = ShapedDescription(inner);
-        public override string Name => inner.Name;
-        public override string Description => _description;
-        public override JsonElement JsonSchema => inner.JsonSchema;
-        public override JsonElement? ReturnJsonSchema => inner.ReturnJsonSchema;
-        public override IReadOnlyDictionary<string, object?> AdditionalProperties => inner.AdditionalProperties;
-        public override object? GetService(Type serviceType, object? serviceKey = null) =>
-            base.GetService(serviceType, serviceKey) ?? inner.GetService(serviceType, serviceKey);
-    }
-}
 #endregion
 
 #region AgentTurn
