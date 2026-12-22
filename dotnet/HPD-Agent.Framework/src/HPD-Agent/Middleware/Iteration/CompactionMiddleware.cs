@@ -11,6 +11,8 @@ namespace HPD.Agent;
 /// </summary>
 public sealed class CompactionMiddleware : IAgentMiddleware
 {
+    private static readonly ModelFacingTools ModelFacing = new();
+
     public required CompactionSettings Config { get; init; }
     public IThreadCompactionEngine Engine { get; init; } = new ThreadCompactionEngine();
 
@@ -242,6 +244,10 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         };
     }
 
+    // The tools as the request sends them (058, 065): an anchor records those, and a tool's own schema may be many times what is sent.
+    private static List<AITool> SentTools(BeforeIterationContext context) =>
+        ModelFacing.Apply(context.Options, context.AgentConfig, context.RunConfig).Tools?.ToList() ?? [];
+
     /// <summary>
     /// Measures a message list as this iteration's whole request: <see cref="ContextMeasurer"/> over the latest anchor,
     /// which applies only while its model, provider, instructions basis and message prefix still match, and the estimator
@@ -256,7 +262,7 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         var providerKey = identity?.ProviderKey;
         var modelId = context.Options.ModelId ?? identity?.ModelName;
         var instructions = context.Options.Instructions ?? "";
-        var tools = context.Options.Tools?.ToList() ?? [];
+        var tools = SentTools(context);
         return messages =>
         {
             var measurement = ContextMeasurer.Measure(
@@ -280,7 +286,7 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         var providerKey = identity?.ProviderKey;
         var modelId = context.Options.ModelId ?? identity?.ModelName;
         var instructions = context.Options.Instructions ?? "";
-        var tools = context.Options.Tools?.ToList() ?? [];
+        var tools = SentTools(context);
         return async (messages, ct) =>
         {
             var measurement = await ContextMeasurer.MeasureAsync(

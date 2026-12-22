@@ -60,6 +60,25 @@ public sealed class CompactionAnchoredMeasurementTests
     }
 
     [Fact]
+    public async Task ToolsAreMeasuredAsTheyAreSent_NotAsTheyAreDeclared()
+    {
+        // The nested schema is far larger than its compact text: counting it again on top of the reported usage would fire the trigger.
+        using var schema = System.Text.Json.JsonDocument.Parse("{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"object\",\"properties\":{" +
+            string.Join(",", Enumerable.Range(0, 200).Select(static i => $"\"f{i}\":{{\"type\":\"string\",\"description\":\"{new string('d', 200)}\"}}")) + "}}}}");
+        var options = new ChatOptions { ModelId = Model, Tools = [AIFunctionFactory.CreateDeclaration("big", "Big.", schema.RootElement.Clone())] };
+        var run = new AgentRunConfig { ToolInputs = new ToolInputSettings { Default = InputSchemaMode.Compact } };
+        var history = new List<ChatMessage> { Msg("m1", ChatRole.User, 100) };
+        var sent = new ModelFacingTools().Apply(options, null, run).Tools!;
+        Assert.NotSame(options.Tools[0], sent[0]);
+        var anchor = AnchorOf(history, 1_000) with { Anchor = ContextAnchor.Create(history, "", [.. sent], "test", Model) };
+        var (middleware, prepared, engine, _) = Create(TokenTrigger(1_000), history, anchor);
+
+        await middleware.BeforeIterationAsync(prepared.Base.AsBeforeIteration(0, history, options, run), default);
+
+        engine.LastContext!.Automatic!.Measure!(history).Tokens.Should().BeInRange(1_000, 1_020);
+    }
+
+    [Fact]
     public async Task WithoutAnAnchor_TheSameHistoryDoesNotFire()
     {
         var history = new List<ChatMessage> { Msg("m1", ChatRole.User, 100), Msg("m2", ChatRole.Assistant, 100) };
