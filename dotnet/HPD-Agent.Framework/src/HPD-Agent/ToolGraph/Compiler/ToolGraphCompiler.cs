@@ -365,7 +365,7 @@ internal sealed partial class ToolGraphCompiler
         if (unit.Run is { } run)
         {
             if (run.Each is { } each)
-                CollectString(each, paths);
+                Collect(each, paths);
             if (run.Repeat is { } repeat)
                 Collect(repeat.Until, paths);
         }

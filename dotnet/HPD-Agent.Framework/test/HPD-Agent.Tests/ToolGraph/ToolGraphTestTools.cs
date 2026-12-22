@@ -26,6 +26,13 @@ internal sealed class ToolGraphTestCatalog : IToolGraphCatalog
         public sealed record Owner(string Name, string Email);
         public sealed record Work(string Id, Owner Owner, int? Estimate, System.DateTimeOffset Due);
 
+        [System.Text.Json.Serialization.JsonPolymorphic(TypeDiscriminatorPropertyName = "action")]
+        [System.Text.Json.Serialization.JsonDerivedType(typeof(MoveChange), "move")]
+        [System.Text.Json.Serialization.JsonDerivedType(typeof(RenameChange), "rename")]
+        public abstract record ChangeRequest;
+        [AIFunctionAction("move")] public sealed record MoveChange(string Id, int Row) : ChangeRequest;
+        [AIFunctionAction("rename")] public sealed record RenameChange(string Id, string Title) : ChangeRequest;
+
         public partial class PlanHarness
         {
             [AIFunction(ReadOnly = true)] public Task<Page> SearchIssues(string query, string? state = null) => Task.FromResult(new Page { Items = [] });
@@ -37,6 +44,7 @@ internal sealed class ToolGraphTestCatalog : IToolGraphCatalog
             [AIFunction] public Task<Done> SetLabels(string id, IReadOnlyList<string> labels, int priority = 1) => Task.FromResult(new Done(id));
             [AIFunction] public Task<Done> CloseAll(IReadOnlyList<string> ids) => Task.FromResult(new Done(""));
             [AIFunction] public object Raw() => 1;
+            [AIFunction] public Task<Done> Change(ChangeRequest request) => Task.FromResult(new Done(""));
             [AIFunction(Name = "execute_tool_graph")] public Task<Done> Self(string steps) => Task.FromResult(new Done(""));
             [AIFunction] public Task<Done> Parent(string message) => Task.FromResult(new Done(""));
             [AIFunction] public Task<Done> Secret(string message) => Task.FromResult(new Done(""));

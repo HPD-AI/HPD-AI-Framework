@@ -11,10 +11,35 @@ namespace HPD.Agent.ToolGraph;
 internal sealed record ToolGraphRepair(string Path, string Description);
 
 /// <summary>
-/// A repair the plan checker can offer because it knows the item shape: the string at <paramref name="Path"/> (a JSON path of the plan:
-/// <c>steps[1].filter.gt[0]</c>) is a bare field name that should read the item.
+/// A repair the plan checker can offer because it knows the tools and the shapes: what to write instead of the value at
+/// <paramref name="Path"/> (a JSON path of the plan: <c>steps[1].filter.gt[0]</c>).
 /// </summary>
-internal sealed record ToolGraphFix(string Path, string From, string To);
+internal abstract record ToolGraphFix(string Path)
+{
+    /// <summary>What was changed, written for the model.</summary>
+    public abstract string Description { get; }
+
+    /// <summary>The value to write instead; null when the value is not the one the fix was made for.</summary>
+    public abstract JsonNode? Apply(JsonNode? current);
+}
+
+/// <summary>A bare field name that should read the item.</summary>
+internal sealed record ToolGraphFieldFix(string Path, string From, string To) : ToolGraphFix(Path)
+{
+    public override string Description => $"rewrote the field name \"{From}\" as \"{To}\" (inside this item context a bare name is text, not the item's field)";
+
+    public override JsonNode? Apply(JsonNode? current) =>
+        current is JsonValue value && value.TryGetValue<string>(out var text) && text == From ? JsonValue.Create(To) : null;
+}
+
+/// <summary>The fields of a tool's one object argument written directly in <c>args</c>: they belong under its name.</summary>
+internal sealed record ToolGraphWrapFix(string Path, string Name) : ToolGraphFix(Path)
+{
+    public override string Description => $"put the arguments under \"{Name}\", the tool's one argument";
+
+    public override JsonNode? Apply(JsonNode? current) =>
+        current is JsonObject fields && !fields.ContainsKey(Name) ? new JsonObject { [Name] = fields.DeepClone() } : null;
+}
 
 /// <summary>A plan after repair and the repairs that produced it.</summary>
 /// <param name="Plan">The repaired plan; the input itself when nothing was repaired.</param>
@@ -89,8 +114,8 @@ internal sealed class ToolGraphPlanRepair
     }
 
     /// <summary>
-    /// Applies the fixes the checker offered: each rewrites the string at its path when that string is still the bare field name.
-    /// A fix whose path does not lead to that string is skipped.
+    /// Applies the fixes the checker offered: each rewrites the value at its path when that is still what the fix was made for.
+    /// A fix whose path does not lead there is skipped.
     /// </summary>
     public static ToolGraphRepairResult ApplyFixes(JsonElement plan, IReadOnlyList<ToolGraphFix> fixes)
     {
@@ -107,7 +132,7 @@ internal sealed class ToolGraphPlanRepair
         foreach (var fix in fixes)
         {
             if (root is not null && TryReplace(root, fix))
-                applied.Add(new ToolGraphRepair(fix.Path, $"rewrote the field name \"{fix.From}\" as \"{fix.To}\" (inside this item context a bare name is text, not the item's field)"));
+                applied.Add(new ToolGraphRepair(fix.Path, fix.Description));
         }
         if (applied.Count == 0)
             return new(plan, []);
@@ -115,7 +140,7 @@ internal sealed class ToolGraphPlanRepair
         return new(document.RootElement.Clone(), applied);
     }
 
-    // Follows steps[0].filter.lt[1] through objects and arrays and replaces the string found there.
+    // Follows steps[0].filter.lt[1] through objects and arrays and replaces the value found there.
     private static bool TryReplace(JsonNode root, ToolGraphFix fix)
     {
         JsonNode? current = root;
@@ -142,12 +167,12 @@ internal sealed class ToolGraphPlanRepair
                 at = close + 1;
             }
         }
-        if (Text(current) != fix.From)
+        if (fix.Apply(current) is not { } replacement)
             return false;
         if (parent is JsonObject owner && key is not null)
-            owner[key] = JsonValue.Create(fix.To);
+            owner[key] = replacement;
         else if (parent is JsonArray list && position >= 0)
-            list[position] = JsonValue.Create(fix.To);
+            list[position] = replacement;
         else
             return false;
         return true;
@@ -242,7 +267,9 @@ internal sealed class ToolGraphPlanRepair
             Replace(step, "filter", Condition, path + ".filter");
             Replace(step, "from", BareReferences, path + ".from");
         }
-        Replace(step, "each", BareReferences, path + ".each");
+        // A list written in each is data: a text in it that looks like a path stays text.
+        if (step["each"] is not JsonArray)
+            Replace(step, "each", BareReferences, path + ".each");
         Replace(step, "args", ArgumentValues, path + ".args");
         Replace(step, "value", Operand, path + ".value");
     }
@@ -524,7 +551,7 @@ internal sealed class ToolGraphPlanRepair
         return ToolGraphPath.TryParse(inner, out var path, out _) && _known.Contains(path!.Scope) ? "${" + inner + "}" : null;
     }
 
-    // from and each: a bare path "open.items" where a reference is required, or a list of them.
+    // from and each: a bare path "open.items" where a reference is required (for from, also a list of them).
     private JsonNode? BareReferences(JsonNode? node, string path)
     {
         if (node is JsonArray list)

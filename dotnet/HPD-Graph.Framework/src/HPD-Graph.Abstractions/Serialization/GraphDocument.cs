@@ -194,7 +194,7 @@ internal static class GraphDocument
         return node;
     }
 
-    // map: { over, each, maxParallel, onError } is a map node over a list, running `each` for every item. `each` is one
+    // map: { over or items, each, maxParallel, onError } is a map node over a list (another node's, or written there), running `each` for every item. `each` is one
     // node, or a whole graph.
     private static void ExpandMap(string id, JsonObject node)
     {
@@ -204,7 +204,7 @@ internal static class GraphDocument
             throw new JsonException($"Node '{id}' is a map; what it runs goes under 'each'.");
         foreach (var (key, _) in map)
         {
-            if (key is not ("over" or "each" or "maxParallel" or "onError"))
+            if (key is not ("over" or "items" or "each" or "maxParallel" or "onError"))
                 throw new JsonException($"Node '{id}': '{key}' is not a setting of a map.");
         }
 
@@ -223,6 +223,8 @@ internal static class GraphDocument
         node["mapProcessorGraph"] = processor;
         if (map["over"] is { } over)
             node["mapOver"] = over.DeepClone();
+        if (map["items"] is { } items)
+            node["mapItems"] = items.DeepClone();
         if (map["maxParallel"] is { } maximum)
             node["maxParallelMapTasks"] = maximum.DeepClone();
         if (map["onError"] is { } onError)

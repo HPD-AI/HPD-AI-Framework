@@ -152,6 +152,7 @@ public sealed class GraphConfigCompiler
             MaxParallelMapTasks = config.MaxParallelMapTasks,
             MapInputChannel = config.MapInputChannel,
             MapOver = config.MapOver,
+            MapItems = config.MapItems,
             MapOutputChannel = config.MapOutputChannel,
             MapErrorMode = CompileMapErrorMode(config.MapErrorMode),
             MapItemType = config.MapItemType,

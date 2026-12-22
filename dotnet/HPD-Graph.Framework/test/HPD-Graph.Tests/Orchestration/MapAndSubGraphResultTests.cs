@@ -127,6 +127,43 @@ public class MapAndSubGraphResultTests
     }
 
     [Fact]
+    public async Task AMapRunsOverAListWrittenInTheGraph_AlsoWhenSaved()
+    {
+        var config = GraphConfigSerializer.DeserializeConfig(
+            """
+            graphId: m
+            name: m
+            start: [each]
+            nodes:
+              each:
+                map: { items: [a, b], each: { handler: upper } }
+            edges: []
+            """,
+            HpdConfigFormat.Yaml)!;
+        var again = GraphConfigSerializer.DeserializeConfig(
+            GraphConfigSerializer.SerializeConfig(config, HpdConfigFormat.Json), HpdConfigFormat.Json)!;
+        var graph = new GraphConfigCompiler().Compile(again);
+
+        GraphValidator.Validate(graph).Errors.Should().BeEmpty();
+        var context = await Run(graph, UpperStep);
+        ((List<object?>)Output(context, "each")["results"]).Cast<Dictionary<string, object>>().Select(item => item["text"]).Should().Equal("A", "B");
+    }
+
+    [Fact]
+    public void AMapOverBothAWrittenListAndAnotherIsRefused()
+    {
+        var graph = new GraphBuilder()
+            .WithName("bad")
+            .AddHandlerNode("list", "list", "list")
+            .AddMapNode("each", Upper(), over: "files", configure: node => node.WithMapItems(System.Text.Json.JsonDocument.Parse("[1]").RootElement))
+            .Start("list")
+            .From("list").To("each").Done()
+            .Build();
+
+        GraphValidator.Validate(graph).Errors.Should().Contain(error => error.Message.Contains("not both"));
+    }
+
+    [Fact]
     public void AMapOverAnUnknownNodeIsRefused()
     {
         var graph = new GraphBuilder()

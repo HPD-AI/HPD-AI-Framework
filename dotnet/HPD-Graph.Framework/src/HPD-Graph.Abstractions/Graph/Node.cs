@@ -207,6 +207,12 @@ public sealed record Node
     public string? MapOver { get; init; }
 
     /// <summary>
+    /// The list a map node runs over, written in the graph itself: a JSON array, its elements taken as data. Not together
+    /// with <see cref="MapOver"/>.
+    /// </summary>
+    public System.Text.Json.JsonElement? MapItems { get; init; }
+
+    /// <summary>
     /// Channel name to read input items from (for Map nodes).
     /// If not specified, reads from "node_output:{previousNodeId}:port:0".
     /// Input must be IEnumerable&lt;T&gt;.

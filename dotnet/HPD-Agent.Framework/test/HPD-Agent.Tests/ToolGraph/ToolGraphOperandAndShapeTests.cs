@@ -103,6 +103,19 @@ public sealed class ToolGraphOperandAndShapeTests
     }
 
     [Fact]
+    public void Each_TakesAListWrittenInThePlan_AndChecksWhatReadsItsItems()
+    {
+        Clean("""{"each":["1","2"],"call":"GetBuildStatus","args":{"buildId":"${item}"}}""");
+        Clean("""{"each":[3,17],"as":"n","call":"GetBuildLogs","args":{"buildId":"b","tail":"${n}"}}""");
+        Clean("""{"each":[{"id":"a","note":"x"},{"id":"b"}],"call":"AddComment","args":{"id":"${item.id}","text":"t"}}""");
+        Clean("""{"each":[],"call":"GetBuildStatus","args":{"buildId":"x"}}""");
+        Reports("""{"each":["1"],"call":"GetBuildLogs","args":{"buildId":"b","tail":"${item}"}}""", "type_mismatch", "steps[0].args.tail");
+        Reports("""{"each":[{"id":"a"}],"call":"AddComment","args":{"id":"${item.nope}","text":"t"}}""", "invalid_path", "steps[0].args.id");
+        Reports("""@open,{"each":["${open.items.0.id}"],"call":"GetBuildStatus","args":{"buildId":"${item}"}}""", "invalid_plan", "steps[1].each");
+        Reports("""{"each":{"a":1},"call":"GetBuildStatus","args":{"buildId":"x"}}""", "invalid_plan", "steps[0].each");
+    }
+
+    [Fact]
     public void CommaListOptions_AreAcceptedAsAListOfTheirValues()
     {
         Clean("""@build,{"call":"Raw","when":{"matches":["${build.url}","^http",{"options":["ignoreCase","multiline"]}]}}""");

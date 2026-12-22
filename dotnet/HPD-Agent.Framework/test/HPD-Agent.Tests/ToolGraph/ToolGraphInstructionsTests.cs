@@ -248,8 +248,8 @@ public sealed class ToolGraphInstructionsTests(ITestOutputHelper output)
     {
         using var stream = typeof(ToolGraphInstructions).Assembly.GetManifestResourceStream(ToolGraphInstructions.ResourceName);
         Assert.NotNull(stream);
-        Assert.Equal(9809, stream.Length);
-        Assert.Equal("4e0026d6b6a68590cc938355fb8765902e0ada35", ToolGraphInstructions.SourceDocsCommit);
+        Assert.Equal(9835, stream.Length);
+        Assert.Equal("b122a8f4fc47799d2f9b7cf2f7442ef91a0ea4f1", ToolGraphInstructions.SourceDocsCommit);
         Assert.StartsWith("flowchart TD", Diagram, StringComparison.Ordinal);
         // The model is not told when to prefer a plan over direct calls: the entry node only says what the tool is.
         Assert.Contains("START[\"execute_tool_graph runs a plan of tool calls\"]", Diagram, StringComparison.Ordinal);

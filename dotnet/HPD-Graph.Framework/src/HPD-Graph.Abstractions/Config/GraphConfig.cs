@@ -65,6 +65,8 @@ public sealed record NodeConfig
     public int? MaxParallelMapTasks { get; init; }
     public string? MapInputChannel { get; init; }
     public string? MapOver { get; init; }
+    /// <summary>See <see cref="HPD.Graph.Abstractions.Graph.Node.MapItems"/>.</summary>
+    public System.Text.Json.JsonElement? MapItems { get; init; }
     public string? MapOutputChannel { get; init; }
     public MapErrorModeConfig? MapErrorMode { get; init; }
     public string? MapItemType { get; init; }

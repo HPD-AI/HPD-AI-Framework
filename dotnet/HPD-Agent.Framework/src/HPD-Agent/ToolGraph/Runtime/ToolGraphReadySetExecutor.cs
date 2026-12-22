@@ -115,9 +115,11 @@ internal sealed class ToolGraphReadySetExecutor(ToolGraphRuntime runtime, ToolGr
         try
         {
             var config = node.Node.Config!.Value;
-            var list = runtime.Binder.Evaluate(JsonNode.Parse(config.GetProperty("each").GetRawText())!, run.Items);
+            var each = config.GetProperty("each");
+            // A list written in the plan is data: nothing in it is evaluated.
+            var list = each.ValueKind == JsonValueKind.Array ? each.Clone() : runtime.Binder.Evaluate(JsonNode.Parse(each.GetRawText())!, run.Items);
             if (list.ValueKind != JsonValueKind.Array)
-                throw new ToolGraphStepException("type_mismatch", $"'{config.GetProperty("each").GetString()}' is not a list.");
+                throw new ToolGraphStepException("type_mismatch", $"'{each.GetString()}' is not a list.");
             runtime.State.Eaches[ToolGraphRuntime.EachKey(outer, node.Path)] = new EachRun(list, config.GetProperty("as").GetString()!);
             return true;
         }
