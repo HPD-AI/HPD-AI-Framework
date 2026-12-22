@@ -65,6 +65,7 @@ internal static unsafe partial class AX
     [LibraryImport(Lib)] internal static partial AXError AXUIElementSetAttributeValue(nint element, nint attribute, nint value);
     [LibraryImport(Lib)] internal static partial AXError AXUIElementGetAttributeValueCount(nint element, nint attribute, nint* count);
     [LibraryImport(Lib)] internal static partial AXError AXUIElementPerformAction(nint element, nint action);
+    [LibraryImport(Lib)] internal static partial AXError AXUIElementCopyElementAtPosition(nint application, float x, float y, nint* element);
     [LibraryImport(Lib)] internal static partial AXError AXUIElementGetPid(nint element, int* pid);
     [LibraryImport(Lib)] internal static partial AXError AXUIElementSetMessagingTimeout(nint element, float timeoutInSeconds);
     [LibraryImport(Lib)] internal static partial nuint AXValueGetTypeID();

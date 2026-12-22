@@ -426,6 +426,8 @@ internal static class ActRunner
                 outcome = await DropdownKeys.SelectAsync(host.A11y, input, id!, host.Settings.Allowed, deadline, ct).ConfigureAwait(false) ?? outcome;
             if (step is ActSetValue && outcome.Refusal == RefusalCode.ActionUnsupported)
                 outcome = outcome with { Hint = $"{outcome.Hint} If it is a text field that can be edited, type into it with mode replace.".Trim() };
+            if (outcome.Refusal == RefusalCode.ElementDisabled && await ReasonAsync(live!, ct).ConfigureAwait(false) is { } reason)
+                outcome = outcome with { Hint = $"{outcome.Hint ?? RefusalInfo.Meaning(RefusalCode.ElementDisabled)} The app says about it: \"{reason}\"." };
             // set_value ends the edit with the field's own gesture and proves the app took the value.
             if (step is ActSetValue setValue && outcome.Committed is null)
                 outcome = await Commits.AfterSetValueAsync(host.A11y, host.Input, live!, setValue.Value, outcome, await AppAsync(id!.Window, ct).ConfigureAwait(false),
@@ -433,6 +435,15 @@ internal static class ActRunner
             // check and uncheck are composites: proven by "on" flipping.
             var proof = ActionReadback.For(action)?.Proof ?? ReadbackProof.StateFlips;
             return new(outcome, proof, _refs.Element(id!), id!.Window);
+        }
+
+        /// <summary>What the app itself says about an element (its tooltip or description): often why it is disabled.</summary>
+        private async Task<string?> ReasonAsync(LiveElement live, CancellationToken ct)
+        {
+            var read = await host.A11y.ReadPropertiesAsync(live, [Property.Help, Property.Description], deadline, ct).ConfigureAwait(false);
+            foreach (var p in new[] { Property.Help, Property.Description })
+                if (read.TryGetValue(p, out var v) && v.IsKnown && !string.IsNullOrWhiteSpace(v.Value)) return TextUnits.Slice(v.Value, 0, 200);
+            return null;
         }
 
         private async Task<StepRun> TypeAsync(ActType step, Planned p, CancellationToken ct)

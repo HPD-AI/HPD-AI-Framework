@@ -258,7 +258,7 @@ internal sealed partial class Generator
         var mech = Mechanisms.First(m => s.Get(m) is not null);
         var node = s.Get(mech);
         var target = node is YamlMappingNode m ? m.Entries().First().Key : Scalar(node);
-        return $"{mech}:{target}.{s.Str("call")}";
+        return $"{mech}:{target}.{s.Str("call")}@{s.Str("child_role")}{s.Str("child_subrole")}{(s.Str("on_screen") is { } shown ? "screen:" + shown : "")}";
     }
 
     private static string OptStep(YamlNode? n) => n is YamlMappingNode m && HasMechanism(m) ? Step(m) : "null";

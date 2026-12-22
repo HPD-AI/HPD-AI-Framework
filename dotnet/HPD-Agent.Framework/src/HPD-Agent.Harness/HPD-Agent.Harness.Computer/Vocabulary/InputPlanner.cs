@@ -157,15 +157,22 @@ public static class TextTyping
             return cleared ? sent with { Hint = $"{sent.Hint} The field was emptied first and nothing was typed.".Trim() } : sent;
         if (secure)
             return sent with { Effect = ActionEffect.Unverifiable, Typing = TypingOutcome.Unverifiable, Hint = "Secure field: the value is never read back." };
-        var after = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
+        var total = TextUnits.CodePoints(text);
+        // An app shows typed text a moment after it arrives: read until it is there, or the read-back window ends.
+        Evidence<string> after;
+        string? inserted;
+        for (var until = DateTimeOffset.UtcNow + Readback.Window; ; await Task.Delay(Readback.Poll, ct).ConfigureAwait(false))
+        {
+            after = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
+            // What the typing put there: the replaced value, or the middle that differs between before and after (the caret
+            // can be anywhere). Without a reading from before, insert can only look for the text in the value.
+            inserted = !after.IsKnown ? null : mode == TypingMode.Replace ? after.Value! : before.IsKnown ? Inserted(before.Value!, after.Value!) : null;
+            if (!after.IsKnown || Holds() || DateTimeOffset.UtcNow >= until || deadline.Expired) break;
+        }
+        bool Holds() => inserted is null ? after.Value!.Contains(text, StringComparison.Ordinal) : inserted == text;
         if (!after.IsKnown)
             return sent with { Effect = ActionEffect.Unverifiable, Typing = TypingOutcome.Unverifiable, Hint = $"field unreadable after typing ({after.Reason})" };
-        var total = TextUnits.CodePoints(text);
-        // What the typing put there: the replaced value, or the middle that differs between before and after (the caret
-        // can be anywhere). Without a reading from before, insert can only look for the text in the value.
-        var inserted = mode == TypingMode.Replace ? after.Value! : before.IsKnown ? Inserted(before.Value!, after.Value!) : null;
-        var holds = inserted is null ? after.Value!.Contains(text, StringComparison.Ordinal) : inserted == text;
-        if (holds)
+        if (Holds())
             return sent with
             {
                 Delivery = Delivery.DeliveredVerified,

@@ -9,9 +9,11 @@ internal static class RevealPlan
     /// <summary>What one page moves, of the visible length: the rest stays in view, to keep context.</summary>
     public const double PageShare = 0.9;
 
+    private const double Flat = 2;
+
     /// <summary>
     /// The part to reveal, or null when nothing lies beyond that edge. <paramref name="parts"/> are in document order. Some
-    /// engines give parts out of view their real place, others flatten them against the edge (at most a point long): those
+    /// engines give parts out of view their real place, others flatten them against the edge (a point long, two once rounded to whole points): those
     /// are counted in rows, and as they come to the middle when revealed, half a view is already half a page.
     /// </summary>
     public static int? Pick(Rect view, string direction, IReadOnlyList<Rect> parts)
@@ -33,7 +35,7 @@ internal static class RevealPlan
         {
             var (from, size) = (From(parts[i]), Long(parts[i]));
             var to = from + size;
-            if (size <= 1)
+            if (size <= Flat)
             {
                 // Flattened: before the parts in view it is above, after them below.
                 if (forward ? seen : !seen) { flat.Add(i); firstFlat ??= i; lastFlat = i; }
@@ -57,7 +59,7 @@ internal static class RevealPlan
         for (var i = 0; i < parts.Count; i++)
         {
             var r = parts[i];
-            if (r.Width > 1 && r.Height > 1 && r.Y + r.Height > view.Y + 1 && r.Y < view.Y + view.Height - 1 && r.X + r.Width > view.X + 1 && r.X < view.X + view.Width - 1)
+            if (r.Width > Flat && r.Height > Flat && r.Y + r.Height > view.Y + 1 && r.Y < view.Y + view.Height - 1 && r.X + r.Width > view.X + 1 && r.X < view.X + view.Width - 1)
                 return FormattableString.Invariant($"part {i + 1} at {r.X - view.X:0.#},{r.Y - view.Y:0.#}");
         }
         return null;

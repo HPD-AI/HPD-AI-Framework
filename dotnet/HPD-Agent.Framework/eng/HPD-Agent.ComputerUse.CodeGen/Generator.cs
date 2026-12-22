@@ -702,9 +702,9 @@ internal sealed partial class Generator(string schemaDir, string header)
 
     private static string Step(YamlNode s)
     {
-        // A step acts through one mechanism, optionally on a child of the element (child_role / child_subrole):
+        // A step acts through one mechanism, optionally on a child of the element (child_role / child_subrole) or the app's menu on screen (on_screen):
         // { child_subrole: AXCloseButton, action: AXPress } presses the close button, not the window.
-        var child = s.Str("child_role") is { } cr ? "role:" + cr : s.Str("child_subrole") is { } cs ? "subrole:" + cs : null;
+        var child = s.Str("child_role") is { } cr ? "role:" + cr : s.Str("child_subrole") is { } cs ? "subrole:" + cs : s.Str("on_screen") is { } shown ? "screen:" + shown : null;
         var mech = Mechanisms.FirstOrDefault(m => s.Get(m) is not null) ?? throw new InvalidOperationException("A route step needs a mechanism.");
         var node = s.Get(mech);
         string target; var args = new List<string>();

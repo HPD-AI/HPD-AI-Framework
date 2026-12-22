@@ -123,9 +123,7 @@ public sealed partial class AxCaptureBackend : ICaptureBackend
             {
                 var dict = CF.CFArrayGetValueAtIndex(info, i);
                 if (Number(dict, "kCGWindowOwnerPID") != pid || Number(dict, "kCGWindowLayer") != 0) continue;
-                var b = CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowBounds"));
-                if (b == 0) continue;
-                var r = new Rect(Number(b, "X") ?? -1, Number(b, "Y") ?? -1, Number(b, "Width") ?? -1, Number(b, "Height") ?? -1);
+                if (Frame(dict) is not { } r) continue;
                 if (Math.Abs(r.X - frame.X) <= 1 && Math.Abs(r.Y - frame.Y) <= 1 && Math.Abs(r.Width - frame.Width) <= 1 && Math.Abs(r.Height - frame.Height) <= 1)
                     return (uint?)Number(dict, "kCGWindowNumber");
             }
@@ -133,6 +131,12 @@ public sealed partial class AxCaptureBackend : ICaptureBackend
         }
         finally { CF.CFRelease(info); }
     }
+
+    /// <summary>A window list entry's frame.</summary>
+    internal static Rect? Frame(nint dict) =>
+        CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowBounds")) is var b && b != 0
+            ? new Rect(Number(b, "X") ?? -1, Number(b, "Y") ?? -1, Number(b, "Width") ?? -1, Number(b, "Height") ?? -1)
+            : null;
 
     private static double? Number(nint dict, string key)
     {

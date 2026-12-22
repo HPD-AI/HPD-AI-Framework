@@ -28,6 +28,13 @@ public sealed class RevealPlanTests
     public void A_part_about_a_page_away_is_picked(double scrolled, string direction, bool flat, int row) =>
         RevealPlan.Pick(View, direction, Rows(scrolled, flat)).Should().Be(row);
 
+    [Fact]
+    public void Rows_flattened_to_two_points_are_still_out_of_view()
+    {
+        var rows = Rows(0, true).ConvertAll(r => r.Height == 1 ? r with { Y = r.Y - 1, Height = 2 } : r);
+        RevealPlan.Pick(View, "down", rows).Should().Be(5);
+    }
+
     [Theory]
     [InlineData(0, "up", false)]
     [InlineData(0, "up", true)]

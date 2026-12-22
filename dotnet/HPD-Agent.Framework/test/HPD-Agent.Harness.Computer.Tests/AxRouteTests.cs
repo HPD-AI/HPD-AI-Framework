@@ -41,6 +41,22 @@ public class AxRouteTests
     }
 
     [Theory]
+    [InlineData(AccessibleAction.Expand, "true")]
+    [InlineData(AccessibleAction.Collapse, "false")]
+    public void A_disclosure_triangle_without_a_press_goes_through_what_it_opens(AccessibleAction action, string state)
+    {
+        var steps = NativeActionRoutes.All.Single(r => r.Action == action && r.Platform == AccessibilityPlatform.Ax).Steps
+            .Where(s => s.Child is null && s.AppliesTo(Role.Button, new FakeFacts("AXDisclosureTriangle"))).ToList();
+        Assert.Equal("AXPress", steps[0].Target);
+        Assert.Equal(("parent_set_attribute", "AXExpanded", state), (steps[1].Mechanism, steps[1].Target, steps[1].Arguments[0]));
+    }
+
+    [Fact]
+    public void An_open_dropdown_is_closed_at_the_menu_on_screen() =>
+        Assert.Equal(("screen:menu", "AXCancel"), (NativeActionRoutes.All.Single(r => r.Action == AccessibleAction.Collapse && r.Platform == AccessibilityPlatform.Ax).Steps[0].Child,
+            NativeActionRoutes.All.Single(r => r.Action == AccessibleAction.Collapse && r.Platform == AccessibilityPlatform.Ax).Steps[0].Target));
+
+    [Theory]
     [InlineData(Role.Tab, "AXRadioButton")]
     [InlineData(Role.MenuItem, "AXMenuItem")]
     public void Tabs_and_options_are_pressed(Role role, string native) => Assert.Equal("AXPress", First(AccessibleAction.Select, role, new(native)));

@@ -32,7 +32,7 @@ internal sealed class AppCheck(string kind, ComputerDesk desk, string window)
     public static ActQuery Find(string role, string name) => new() { Role = role, Name = name };
 
     public static string Show(ActResult r) =>
-        string.Join("; ", r.Steps.Select(s => $"{s.Step} {s.Effect}/{s.Delivery} via {s.Route} {s.Error?.Code} {s.Error?.Message}{s.Warning}")) + r.Error?.Message;
+        string.Join("; ", r.Steps.Select(s => $"{s.Step} {s.Effect}/{s.Delivery} via {s.Route} {s.Error?.Code} {s.Error?.Message}{s.Warning} {string.Join(", ", (s.Evidence ?? []).Select(e => e.Detail))}")) + r.Error?.Message;
 
     public Task<ActResult> Act(params ActStep[] steps) => desk.ActAsync(new ActRequest { Window = window, Steps = steps });
 

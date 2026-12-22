@@ -66,22 +66,46 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
     // ---------------------------------------------------------------- windows
 
     /// <summary>How many menus of a process are on screen: windows at the spec's menus.close layer. Unknown when the window list cannot be read.</summary>
-    internal static Evidence<int> MenuWindows(int pid)
+    internal static Evidence<int> MenuWindows(int pid) => MenuFrames(pid).Map(f => f.Count);
+
+    private static Evidence<List<Rect>> MenuFrames(int pid)
     {
         var info = CG.CGWindowListCopyWindowInfo(CG.OnScreenOnly | CG.ExcludeDesktopElements, 0);
-        if (info == 0) return Evidence<int>.Unknown("the window list could not be read");
+        if (info == 0) return Evidence<List<Rect>>.Unknown("the window list could not be read");
         using var list = CFRef.Own(info);
         var owner = pid.ToString(CultureInfo.InvariantCulture);
         var menuLayer = NativeMenus.OpenLayer(AccessibilityPlatform.Ax)?.ToString(CultureInfo.InvariantCulture);
-        var menus = 0;
+        var menus = new List<Rect>();
         var n = CF.CFArrayGetCount(info);
         for (nint i = 0; i < n; i++)
         {
             var dict = CF.CFArrayGetValueAtIndex(info, i);
             if (AxCall.Render(CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowLayer"))) is { IsKnown: true } layer && layer.Value == menuLayer
-                && AxCall.Render(CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowOwnerPID"))) is { IsKnown: true } p && p.Value == owner) menus++;
+                && AxCall.Render(CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowOwnerPID"))) is { IsKnown: true } p && p.Value == owner) menus.Add(AxCaptureBackend.Frame(dict) ?? new Rect(0, 0, 0, 0));
         }
-        return Evidence<int>.Known(menus);
+        return Evidence<List<Rect>>.Known(menus);
+    }
+
+    /// <summary>The outermost open menu of an app, found where its window is on screen: a browser's open dropdown is nowhere in the page.</summary>
+    private static unsafe CFRef? MenuOnScreen(int pid)
+    {
+        if (MenuFrames(pid) is not { IsKnown: true, Value: var frames }) return null;
+        using var app = App(pid);
+        foreach (var f in frames)
+        {
+            nint hit;
+            if (AX.AXUIElementCopyElementAtPosition(app.Ptr, (float)(f.X + f.Width / 2), (float)(f.Y + f.Height / 2), &hit) != AXError.Success || hit == 0) continue;
+            CFRef? menu = null;
+            var at = CFRef.Own(hit);
+            for (var up = 0; up < 20; up++)
+            {
+                if (AxCall.CopyText(at.Ptr, "AXRole") is { IsKnown: true, Value: "AXMenu" }) menu = at;
+                if (AxCall.Copy(at.Ptr, "AXParent") is not { IsKnown: true } parent) break;
+                at = parent.Value!;
+            }
+            if (menu is not null) return menu;
+        }
+        return null;
     }
 
     /// <summary>Process ids that own an on-screen window in the normal layer (CGWindowList).</summary>
@@ -399,7 +423,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             {
                 case AXError.Success:
                     break;
-                case AXError.CannotComplete when menus is not null:
+                case AXError.CannotComplete when menus is not null || closesMenu:
                     break; // an app that is showing a menu answers the press only once the menu closes: read what came of it
                 case AXError.ActionUnsupported or AXError.AttributeUnsupported or AXError.IllegalArgument or AXError.NotImplemented:
                     return Outcome.Refused(RefusalCode.ActionUnsupported, stepRoute, $"The app refused the call ({result.Value}); nothing changed.");
@@ -460,7 +484,9 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         if (step.Child is { } child)
         {
             // { child_subrole: AXCloseButton, action: AXPress }: act on the child, never on the element itself.
-            var found = FindChild(el.Facts.Element.Ptr, child);
+            var found = child.StartsWith("screen:", StringComparison.Ordinal)
+                ? TryDecodeWindow(el.Identity.Window, out var pid, out _, out _) && MenuOnScreen(pid) is { } open ? (open, AxNodeFacts.Read(open, null)) : ((CFRef, AxNodeFacts)?)null
+                : FindChild(el.Facts.Element.Ptr, child);
             if (found is null) return null;
             (target, targetFacts) = found.Value;
             on = $"{child}.";
@@ -498,10 +524,13 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
                 var parent = AxCall.Copy(el.Facts.Element.Ptr, "AXParent");
                 if (!parent.IsKnown) return null;
                 var p = parent.Value!;
+                var state = step.Arguments.FirstOrDefault(); // a state of the parent; without one, its list of chosen children
                 if (AxCall.Settable(p.Ptr, step.Target) is not { IsKnown: true, Value: true }) { p.Dispose(); return null; }
                 return ($"Parent.{step.Target}", () =>
                 {
                     using (p)
+                    if (state is not null) return AX.AXUIElementSetAttributeValue(p.Ptr, CF.Str(step.Target), state == "true" ? CF.True : CF.False);
+                    else
                     using (var list = CFRef.Own(CF.CreateArray(el.Facts.Element.Ptr)))
                         return AX.AXUIElementSetAttributeValue(p.Ptr, CF.Str(step.Target), list.Ptr);
                 });

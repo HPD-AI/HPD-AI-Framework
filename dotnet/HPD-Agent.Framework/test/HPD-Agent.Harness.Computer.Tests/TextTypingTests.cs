@@ -10,18 +10,21 @@ public class TextTypingTests
         public string Value = value;
         public Func<string, string>? Transform; // what the app makes of typed text (autocorrect, a dropped tail)
         public bool SetValueWorks = true;
+        public int LateReads; // readings after typing that still show the old value, as an app that updates late
+        private string? _old;
         public LiveElement Element { get; } = new RemoteTests.FakeElement(new ElementIdentity(new WindowId("w"), "f", new Dictionary<string, string>()));
 
         public IReadOnlyList<InputRoute> AvailableRoutes => [];
         public ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken ct = default)
         {
             var t = ((TextInput)request).Text;
+            _old = Value;
             Value += Transform?.Invoke(t) ?? t;
             return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", []));
         }
 
         public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) =>
-            new(new Dictionary<Property, Evidence<string>> { [Property.Value] = secure ? Evidence<string>.Absent(TextOperations.SecureReason) : Evidence<string>.Known(Value) });
+            new(new Dictionary<Property, Evidence<string>> { [Property.Value] = secure ? Evidence<string>.Absent(TextOperations.SecureReason) : Evidence<string>.Known(_old is not null && LateReads-- > 0 ? _old : Value) });
 
         public ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken ct = default)
         {
@@ -53,6 +56,15 @@ public class TextTypingTests
         var f = new Field("hello");
         var o = await Type(f, " world");
         (o.Typing, o.Effect, o.Count).Should().Be((TypingOutcome.Confirmed, ActionEffect.Confirmed, new PartialCount(6, 6)));
+    }
+
+    [Theory]
+    [InlineData(TypingMode.Insert)]
+    [InlineData(TypingMode.Replace)]
+    public async Task Text_that_shows_a_moment_later_is_confirmed(TypingMode mode)
+    {
+        var o = await Type(new Field("old") { LateReads = 3 }, "Rome", mode);
+        (o.Typing, o.Effect).Should().Be((TypingOutcome.Confirmed, ActionEffect.Confirmed));
     }
 
     [Fact]

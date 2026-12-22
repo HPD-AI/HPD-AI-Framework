@@ -27,7 +27,7 @@ public sealed partial class AxBackend
         var s = found.Value!;
         var forward = request.Value is "down" or "right";
         var before = await AxCall.Run(() => Stands(s), deadline, ct).ConfigureAwait(false);
-        Outcome AtTheEnd() => new(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new EvidenceItem("scroll_readback", $"already as far {request.Value} as it goes")]);
+        Outcome AtTheEnd() => new(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new EvidenceItem("scroll_readback", $"already as far {request.Value} as it goes: {Extent(s)}")]);
         if (s.Bar is not null && (forward ? s.Value >= 1 : s.Value <= 0)) return AtTheEnd();
         // All of the content in view: the bar is there and has nothing to move.
         if (s.Bar is not null && s.Content is not null && await AxCall.Run(() => Bounds(s.Content) is { } all ? Evidence<bool>.Known(request.Value is "up" or "down" ? all.Height <= s.View.Height : all.Width <= s.View.Width) : Evidence<bool>.Unknown("no bounds"), deadline, ct).ConfigureAwait(false) is { IsKnown: true, Value: true }) return AtTheEnd();
@@ -56,6 +56,11 @@ public sealed partial class AxBackend
         }
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"This {el.Facts.NativeRole} does not let itself be scrolled.");
     }
+
+    /// <summary>What the end was judged by.</summary>
+    private static string Extent(Scroller s) => s.Bar is not null
+        ? FormattableString.Invariant($"bar at {s.Value:0.###}, view {s.View.Width:0.#}x{s.View.Height:0.#}, content {(s.Content is not null && Bounds(s.Content) is { } all ? FormattableString.Invariant($"{all.Width:0.#}x{all.Height:0.#}") : "unread")}")
+        : FormattableString.Invariant($"{s.Parts.Count} parts, view {s.View.Y:0.#}+{s.View.Height:0.#}, last part {(s.Parts.Count > 0 && Bounds(s.Parts[^1]) is { } last ? FormattableString.Invariant($"{last.Y:0.#}+{last.Height:0.#}") : "unread")}");
 
     private static ElementSnapshot Shown(AxElement el, Evidence<string> stands) =>
         new(new StateResolution(new HashSet<State>(), new HashSet<State>(), new HashSet<State>()), Evidence<string>.Unknown("not read"), Evidence<double>.Unknown("not read"), stands, el.Facts.Secure) { Bounds = el.Facts.Bounds };
