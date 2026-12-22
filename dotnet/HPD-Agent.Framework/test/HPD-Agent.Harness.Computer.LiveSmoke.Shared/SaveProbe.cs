@@ -6,8 +6,8 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 /// <summary>
 /// What a real editor shows and writes around a save: a change left alone, a save, a save with nothing to write, two files
-/// of one name, and a file that had no name yet. It prints what it sees and judges nothing: the rules for reporting a save
-/// are written from these records.
+/// of one name, and a file that had no name yet. It prints what it sees, and compares what Act said of each save with what
+/// was written on the disk.
 /// <code>--save-probe app [arguments, {} is the file]</code>
 /// </summary>
 internal static class SaveProbe
@@ -16,7 +16,8 @@ internal static class SaveProbe
 
     /// <param name="facts">What else the system says about a process's windows, e.g. the document a window names.</param>
     /// <param name="idle">How long a change is left unsaved.</param>
-    public static async Task RunAsync(IAccessibilityBackend a11y, IInputBackend? input, IWindowSystem? windows, ICaptureBackend? capture, string[] command, Func<int, string>? facts = null, int idle = 40)
+    /// <returns>How many saves Act reported otherwise than the disk has them.</returns>
+    public static async Task<int> RunAsync(IAccessibilityBackend a11y, IInputBackend? input, IWindowSystem? windows, ICaptureBackend? capture, string[] command, IDocumentFiles documents, Func<int, string>? facts = null, int idle = 40)
     {
         var home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
         var root = Path.Combine(home, "hpd-save-probe-" + Guid.NewGuid().ToString("N")[..6]);
@@ -30,25 +31,30 @@ internal static class SaveProbe
         var clock = Stopwatch.StartNew();
         using var watch = new Watch(home, root);
         Console.WriteLine($"  (watching the home directory took {clock.ElapsedMilliseconds} ms to start)");
-        var desk = new ComputerDesk(a11y, input, windows, TimeSpan.FromSeconds(10), InputRouteCatalog.Allowed("headed"), capture);
+        var desk = new ComputerDesk(a11y, input, windows, TimeSpan.FromSeconds(10), InputRouteCatalog.Allowed("headed"), capture, documents);
+        var wrong = 0;
         var before = (await WindowsAsync()).Select(w => w.Ref).ToHashSet();
         var started = new List<Process>();
+        var letters = new List<string>();
         try
         {
             Start(files[0]);
-            if (await WaitAsync(1) is not [var first, ..]) { Console.WriteLine("  no window appeared"); return; }
+            if (await WaitAsync(1) is not [var first, ..]) { Console.WriteLine("  no window appeared"); return 0; }
             await Task.Delay(4000);
             await ShowAsync("opened");
+            // A first start greets with a window or a tip, which has the keyboard.
+            for (var i = 0; i < 4 && (await MineAsync()).FirstOrDefault(w => w.Focused == true) is { Title: { } title } && !title.Contains("probe-notes", StringComparison.Ordinal); i++)
+                await StepAsync($"\"{title}\" put away", 1500, new ActKeys { Keys = "escape" });
             await StepAsync("a change", 3000, new ActKeys { Keys = "primary+end" }, new ActType { Text = "x" });
-            await StepAsync("saved", 2500, new ActKeys { Keys = "primary+s" });
-            await StepAsync("saved again, nothing new", 2500, new ActKeys { Keys = "primary+s" });
+            await SaveAsync("saved");
+            await SaveAsync("saved again, nothing new");
             await StepAsync($"a change left alone for {idle} s", idle * 1000, new ActType { Text = "y" });
-            await StepAsync("saved", 2500, new ActKeys { Keys = "primary+s" });
+            await SaveAsync("saved");
             Start(files[1]);
             await Task.Delay(6000);
             await ShowAsync("a second file of the same name");
             await StepAsync("a change in it", 1500, new ActKeys { Keys = "primary+end" }, new ActType { Text = "z" });
-            await StepAsync("saved", 2500, new ActKeys { Keys = "primary+s" });
+            await SaveAsync("saved");
             await StepAsync("a new document", 2500, new ActKeys { Keys = "primary+n" });
             await StepAsync("text in it", 1500, new ActType { Text = "hello" });
             await StepAsync("saved without a name", 3000, new ActKeys { Keys = "primary+s" });
@@ -65,7 +71,9 @@ internal static class SaveProbe
             await Task.Delay(1000);
             foreach (var left in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) Console.WriteLine($"  left: {Path.GetRelativePath(root, left)}");
             try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+            foreach (var letter in letters.Distinct().Where(f => !f.StartsWith(root, StringComparison.Ordinal))) File.Delete(letter);
         }
+        return wrong;
 
         void Start(string file)
         {
@@ -86,17 +94,33 @@ internal static class SaveProbe
             return [];
         }
 
-        async Task StepAsync(string what, int wait, params ActStep[] steps)
+        // A save, and the answer to what the app asks about it (LibreOffice: whether to keep a text file's format).
+        async Task SaveAsync(string what)
+        {
+            if (await StepAsync(what, 2500, new ActKeys { Keys = "primary+s" })) await StepAsync("its question answered", 2500, new ActKeys { Keys = "enter" });
+        }
+
+        // Whether the app asked something about a save.
+        async Task<bool> StepAsync(string what, int wait, params ActStep[] steps)
         {
             watch.Take();
-            var mine = await MineAsync();
-            if ((mine.FirstOrDefault(w => w.Focused == true) ?? mine.LastOrDefault()) is not { } window) { Console.WriteLine($"  -- {what}: no window"); return; }
+            var start = DateTime.UtcNow;
             var time = Stopwatch.StartNew();
             watch.Restart();
-            var r = await desk.ActAsync(new ActRequest { Window = window.Ref, Steps = steps });
+            var r = await desk.ActAsync(new ActRequest { Steps = steps });
             var acted = time.ElapsedMilliseconds;
             await Task.Delay(wait);
-            await ShowAsync($"{what} (in {window.Ref}, {acted} ms, {(r.Ok ? "ok" : AppCheck.Show(r))})");
+            var written = watch.Files().Where(f => Path.GetFileName(f).StartsWith("probe-", StringComparison.Ordinal) && !f.Contains(".sb-", StringComparison.Ordinal) && File.Exists(f) && File.GetLastWriteTimeUtc(f) >= start.AddMilliseconds(-20)).Distinct().ToList();
+            var last = r.Steps.LastOrDefault();
+            await ShowAsync($"{what} (in {last?.Window}, {acted} ms, {(r.Ok ? "ok" : AppCheck.Show(r))})");
+            var asked = last?.Warning?.Contains("asks something", StringComparison.Ordinal) == true;
+            if (steps[^1] is not ActKeys { Keys: "primary+s" or "enter" }) return asked;
+            var said = last?.Evidence?.FirstOrDefault(e => e.Kind == "file_written")?.Detail;
+            var right = said is null ? written.Count == 0 : written.Any(f => said.StartsWith(f + " was written", StringComparison.Ordinal));
+            if (!right) wrong++;
+            Console.WriteLine($"  {(right ? "ok  " : "FAIL")} Act: {last?.Effect} {said ?? last?.Warning ?? last?.Error?.Message ?? "(nothing)"}; on the disk: {(written.Count == 0 ? "nothing written" : string.Join(", ", written))}");
+            letters.AddRange(written.Where(f => Path.GetFileName(f).StartsWith("probe-letter", StringComparison.Ordinal)));
+            return asked;
         }
 
         async Task ShowAsync(string what)
@@ -134,6 +158,9 @@ internal static class SaveProbe
             _watcher.Error += (_, e) => Add($"lost events: {e.GetException().Message}", documents);
             _watcher.EnableRaisingEvents = true;
         }
+
+        /// <summary>Every file an event named since <see cref="Take"/>.</summary>
+        public IReadOnlyList<string> Files() => [.. _seen.Select(e => e.Path).Distinct()];
 
         public void Restart() => _clock = Stopwatch.StartNew();
 

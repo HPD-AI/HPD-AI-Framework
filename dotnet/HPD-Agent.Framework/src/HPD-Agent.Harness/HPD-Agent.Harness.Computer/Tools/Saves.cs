@@ -12,8 +12,12 @@ internal static class Saves
 
     /// <param name="Confirmed">What proves the save; null when nothing does.</param>
     /// <param name="Note">What a caller should know when nothing does.</param>
-    /// <param name="Asked">A window opened: the save waits for its answer.</param>
-    public sealed record Result(EvidenceItem? Confirmed, string? Note, bool Asked = false);
+    /// <param name="Asked">Where the app asks something the save waits for.</param>
+    public sealed record Result(EvidenceItem? Confirmed, string? Note, Asked Asked = Asked.Nothing);
+
+    public enum Asked { Nothing, InItsOwnWindow, InTheDocuments }
+
+    private const string Asks = "The app asks something: nothing is saved until it is answered.";
 
     /// <summary>A shortcut that saves, or a button or menu item whose label starts with a word for it.</summary>
     public static bool IsSave(string os, ActStep step, KeyChordInput? chord, string? label) => step switch
@@ -45,8 +49,9 @@ internal static class Saves
     /// Looks until the save shows, a window opened to ask something, or the time is up. <paramref name="before"/> is the
     /// window list from just before the step.
     /// </summary>
-    /// <param name="answer">The step answers a save's question: no save when its window closes and nothing is written, and none to speak of when it stays.</param>
-    public static async Task<Result> AfterAsync(IDocumentFiles files, IAccessibilityBackend a11y, WindowInventory before, WindowId window, DateTimeOffset sentAt, bool answer, Deadline deadline, CancellationToken ct)
+    /// <param name="press">The step pressed a button: a question inside the window may be the one it answered, so it counts only when it stays.</param>
+    /// <param name="question">The save's question the step answers: no save when it closes and nothing is written, and none to speak of when it stays.</param>
+    public static async Task<Result> AfterAsync(IDocumentFiles files, IAccessibilityBackend a11y, WindowInventory before, WindowId window, DateTimeOffset sentAt, bool press, SaveQuestion? question, Deadline deadline, CancellationToken ct)
     {
         if (before.Windows.FirstOrDefault(w => w.Id == window) is not { } was) return new(null, null);
         var marked = was.Title.IsKnown && IsMarked(was.Title.Value!);
@@ -56,20 +61,22 @@ internal static class Saves
         {
             var now = await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
             if (await WrittenAsync(files, Titles(before, now, was.ProcessId), was.ProcessId, sentAt, limit, ct).ConfigureAwait(false) is var (proof, written) && proof is not null) return new(proof, null);
-            var asks = now.Windows.Any(w => w.ProcessId == was.ProcessId && before.Windows.All(b => b.Id != w.Id));
-            if (asks) return new(null, "A window opened: nothing is saved until it is answered.", Asked: true);
+            if (now.Windows.Any(w => w.ProcessId == was.ProcessId && before.Windows.All(b => b.Id != w.Id))) return new(null, Asks, Asked.InItsOwnWindow);
+            if (written.Asking && !press && question is null) return new(null, Asks, Asked.InTheDocuments);
             var title = now.Windows.FirstOrDefault(w => w.Id == window) is { Title: { IsKnown: true } t } ? t.Value : null;
             var cleared = marked && title is not null && !IsMarked(title);
             unmarked = cleared ? unmarked ?? DateTimeOffset.UtcNow : null;
             if (unmarked is { } since && (DateTimeOffset.UtcNow - since).TotalMilliseconds >= SaveRules.MarkMs)
                 return new(new EvidenceItem(MarkGone, "the title's mark for unsaved changes went away"), null);
-            closed = answer && now.Windows.All(w => w.Id != window) ? closed ?? DateTimeOffset.UtcNow : null;
+            var open = question is { Within: not null } ? written.Asking : now.Windows.Any(w => w.Id == window);
+            closed = question is not null && !open ? closed ?? DateTimeOffset.UtcNow : null;
             if (closed is { } gone && (DateTimeOffset.UtcNow - gone).TotalMilliseconds >= SaveRules.MarkMs) return new(null, null);
-            if (limit.Expired && answer) return new(null, null, Asked: now.Windows.Any(w => w.Id == window));
+            if (limit.Expired && question is not null) return new(null, null, !open ? Asked.Nothing : question.Within is null ? Asked.InItsOwnWindow : Asked.InTheDocuments);
+            if (limit.Expired && written.Asking) return new(null, Asks, Asked.InTheDocuments);
             if (limit.Expired)
                 return new(null, title is not null && IsMarked(title)
                     ? "Not saved, as far as can be seen: the window's title still marks unsaved changes."
-                    : $"No file named in the window's title was seen written{(written.Complete ? "" : $" ({written.Reason})")}. The app may have had nothing new to save; looking at its window again will not tell more.");
+                    : $"No write of the window's file was seen{(written.Complete ? "" : $" ({written.Reason})")}. The app may have had nothing new to save; looking at its window again will not tell more.");
             await Task.Delay(SaveRules.PollMs, ct).ConfigureAwait(false);
         }
     }

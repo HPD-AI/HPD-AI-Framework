@@ -105,9 +105,9 @@ if (web is not null || qt || saveProbe is not null)
     await using var appWindows = X11WindowSystem.TryOpen(appBackend);
     if (saveProbe is not null)
     {
-        await SaveProbe.RunAsync(appBackend, appInput, appWindows, appCapture, saveProbe, idle: 10);
+        var wrong = await SaveProbe.RunAsync(appBackend, appInput, appWindows, appCapture, saveProbe, HPD.Agent.ToolHarness.Computer.Linux.LinuxDocuments.Create(), idle: 10);
         try { wm?.Kill(); } catch (InvalidOperationException) { }
-        return 0;
+        return wrong == 0 ? 0 : 1;
     }
     var failed = web is not null
         ? await WebCheck.RunAsync(appBackend, appInput, appWindows, appCapture, web, Path.Combine(AppContext.BaseDirectory, "fixtures", "web_fixture.html"))

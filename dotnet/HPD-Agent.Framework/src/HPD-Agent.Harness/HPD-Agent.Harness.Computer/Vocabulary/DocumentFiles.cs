@@ -15,7 +15,8 @@ public sealed record DocumentPlaces(IReadOnlyList<string> In, IReadOnlySet<strin
 /// </summary>
 /// <param name="places">Where to look, read again for each walk: mounts come and go.</param>
 /// <param name="opened">The files a process was started with; null when the OS does not say.</param>
-public sealed class DocumentFiles(Func<DocumentPlaces> places, Func<int, IReadOnlyList<string>>? opened = null) : IDocumentFiles
+/// <param name="extensionsHidden">Whether titles leave a file's extension out, so "report" may be report.docx; null for never.</param>
+public sealed class DocumentFiles(Func<DocumentPlaces> places, Func<int, IReadOnlyList<string>>? opened = null, Func<bool>? extensionsHidden = null) : IDocumentFiles
 {
     /// <summary>A file system stamps a write with the time of its last clock tick, a little before the write.</summary>
     private static readonly TimeSpan ClockTick = TimeSpan.FromMilliseconds(10);
@@ -43,13 +44,16 @@ public sealed class DocumentFiles(Func<DocumentPlaces> places, Func<int, IReadOn
     {
         var names = titles.SelectMany(Names).ToHashSet(PathComparer);
         if (names.Count == 0) return new([], true, null);
+        var bare = extensionsHidden?.Invoke() == true;
         foreach (var path in opened?.Invoke(processId) ?? [])
-            if (Path.GetFileName(path) is { Length: > 0 } name && names.Contains(name)) Remember(name, path);
+            if (names.Contains(Path.GetFileName(path)) || (bare && names.Contains(Path.GetFileNameWithoutExtension(path)))) Remember(path, bare);
+        foreach (var path in titles.SelectMany(Paths).Take(MaxPlaces))
+            if (File.Exists(path)) Remember(path, bare);
         var known = Written(names.SelectMany(n => _places.TryGetValue(n, out var at) ? at.Keys : []), from);
         if (known.Count > 0) return new(known, true, null);
         // A file already found is looked at every time; only one that is new under its name needs another walk, so walks take turns with a rest.
         if (_walked is { } last && names.IsSubsetOf(last.Names) && System.Environment.TickCount64 - last.EndedAt < SaveRules.SearchMs) return new([], last.Reason is null, last.Reason);
-        var (found, reason) = Walk(names, from, deadline, ct);
+        var (found, reason) = Walk(names, bare, from, deadline, ct);
         var written = Written(found, from);
         _walked = written.Count == 0 ? (names, System.Environment.TickCount64, reason) : null;
         return new(written, reason is null, reason);
@@ -59,7 +63,7 @@ public sealed class DocumentFiles(Func<DocumentPlaces> places, Func<int, IReadOn
     /// Every directory below the roots, nearest first and hidden ones last, for files of these names. It ends early once a
     /// file with an extension was found written: a word of the title that is not a file name has none.
     /// </summary>
-    private (IReadOnlyList<string> Found, string? Reason) Walk(HashSet<string> names, DateTime from, Deadline deadline, CancellationToken ct)
+    private (IReadOnlyList<string> Found, string? Reason) Walk(HashSet<string> names, bool bare, DateTime from, Deadline deadline, CancellationToken ct)
     {
         var clock = Stopwatch.StartNew();
         var found = new List<string>();
@@ -67,22 +71,36 @@ public sealed class DocumentFiles(Func<DocumentPlaces> places, Func<int, IReadOn
         var visited = new HashSet<string>(except, PathComparer);
         Queue<string> next = new(roots), hidden = new();
         var lookup = names.GetAlternateLookup<ReadOnlySpan<char>>();
-        while (next.TryDequeue(out var directory) || hidden.TryDequeue(out directory))
+        var inHidden = false;
+        while (true)
         {
+            if (!next.TryDequeue(out var directory))
+            {
+                if (!hidden.TryDequeue(out directory)) break;
+                inHidden = true; // and all below it
+            }
             ct.ThrowIfCancellationRequested();
             if (clock.ElapsedMilliseconds > SaveRules.SearchMs || deadline.Expired) return (found, $"looking took longer than {SaveRules.SearchMs} ms, so not every directory was looked at");
             if (!visited.Add(directory)) continue;
             try
             {
-                var entries = new FileSystemEnumerable<(string Path, bool IsDirectory)>(directory, (ref FileSystemEntry e) => (e.ToFullPath(), e.IsDirectory), Options)
+                // Apps keep files named like themselves in their own, hidden directories: there only the full name counts.
+                var stems = bare && !inHidden;
+                var entries = new FileSystemEnumerable<(string Path, bool IsDirectory, FileAttributes Attributes)>(directory, (ref FileSystemEntry e) => (e.ToFullPath(), e.IsDirectory, e.IsDirectory ? e.Attributes : default), Options)
                 {
-                    // A link is not followed: what it points to is found where it is, and a cycle is not walked.
-                    ShouldIncludePredicate = (ref FileSystemEntry e) => e.IsDirectory ? (e.Attributes & FileAttributes.ReparsePoint) == 0 : lookup.Contains(e.FileName),
+                    ShouldIncludePredicate = (ref FileSystemEntry e) => e.IsDirectory || lookup.Contains(e.FileName) || (stems && lookup.Contains(Path.GetFileNameWithoutExtension(e.FileName))),
                 };
-                foreach (var (path, isDirectory) in entries)
+                foreach (var (path, isDirectory, attributes) in entries)
                 {
-                    if (isDirectory) { (Path.GetFileName(path).StartsWith('.') ? hidden : next).Enqueue(path); continue; }
-                    Remember(Path.GetFileName(path), path);
+                    if (isDirectory)
+                    {
+                        // A link is not followed: what it points to is found where it is, and a cycle is not walked. A directory a
+                        // cloud service keeps in step carries the same attribute and is no link.
+                        if ((attributes & FileAttributes.ReparsePoint) != 0 && new DirectoryInfo(path).LinkTarget is not null) continue;
+                        (Path.GetFileName(path).StartsWith('.') || (attributes & FileAttributes.Hidden) != 0 ? hidden : next).Enqueue(path);
+                        continue;
+                    }
+                    Remember(path, bare);
                     found.Add(path);
                     if (Path.GetExtension(path).Length > 1 && WrittenAt(path) >= from) return (found, null);
                 }
@@ -94,13 +112,19 @@ public sealed class DocumentFiles(Func<DocumentPlaces> places, Func<int, IReadOn
 
     private static readonly EnumerationOptions Options = new() { IgnoreInaccessible = true, AttributesToSkip = 0, RecurseSubdirectories = false };
 
+    private void Remember(string path, bool bare)
+    {
+        Remember(Path.GetFileName(path), path);
+        if (bare) Remember(Path.GetFileNameWithoutExtension(path), path);
+    }
+
     private void Remember(string name, string path)
     {
         var at = _places.GetOrAdd(name, _ => new(PathComparer));
         if (at.Count < MaxPlaces) at[path] = true;
     }
 
-    private static List<DocumentWrite> Written(IEnumerable<string> paths, DateTime from)
+    internal static List<DocumentWrite> Written(IEnumerable<string> paths, DateTime from)
     {
         var now = DateTime.UtcNow;
         return [.. paths.Distinct(PathComparer).Select(p => (Path: p, At: WrittenAt(p) ?? DateTime.MinValue))
@@ -114,10 +138,24 @@ public sealed class DocumentFiles(Func<DocumentPlaces> places, Func<int, IReadOn
         try
         {
             var file = new FileInfo(path);
+            if (file.LinkTarget is { } link && link.StartsWith(@"\\", StringComparison.Ordinal)) return null; // another machine
             if (file.LinkTarget is not null && file.ResolveLinkTarget(returnFinalTarget: true) is FileInfo target) file = target;
             return file.Exists ? file.LastWriteTimeUtc : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>A full path on this machine. Never a network share: only asking whether one exists signs in to the machine it names.</summary>
+    internal static bool IsLocal(string path) => OperatingSystem.IsWindows()
+        ? path.Length > 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/'
+        : path is ['/', not '/', ..];
+
+    /// <summary>The full paths a title shows, longest first.</summary>
+    internal static IEnumerable<string> Paths(string title)
+    {
+        var t = title.Length > MaxTitle ? title[..MaxTitle] : title;
+        return Enumerable.Range(0, t.Length).Where(s => (s == 0 || Before.Contains(t[s - 1])) && IsLocal(t[s..]))
+            .SelectMany(s => Enumerable.Range(s + 1, t.Length - s).Reverse().Where(e => (e == t.Length || After.Contains(t[e])) && t[e - 1] != ' ').Select(e => t[s..e]));
     }
 
     /// <summary>What in a title can be a file's name: every run of it that starts and ends where a name can.</summary>

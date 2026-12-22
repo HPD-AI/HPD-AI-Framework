@@ -720,6 +720,9 @@ act:
       - "No write proves nothing: an app may skip a save with nothing new, and a title may not name its file. The step then stays unverifiable, and its warning says what was looked at."
       - "A title's unsaved mark proves a save only when it is seen to go away; a title without one proves nothing."
       - "A window that opens after the step is taken as the app's question: the file is not saved until it is answered."
+      - "A question can be a part of the document's window (a macOS sheet, AXSheet): it counts the same."
+      - "macOS: the window names its document itself (AXDocument, a file URL). No directory is searched: that would have the system ask the user about each protected folder."
+      - "Windows: a title leaves the extension out where Explorer hides extensions, so the name without it counts there. A full path in a title is looked at directly, a network path never: only asking whether it exists signs in to that machine."
     chords: [primary+s, primary+shift+s]
     label_words: [save]   # the first word of a button's or menu item's label; another language's label is not recognised, and its step stays unverifiable
     unsaved_marks: ["*", "•", "●"]   # at an end of the title, or against one word of it; between spaces it is a separator

@@ -87,6 +87,11 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             var list = new List<(UiaNodeFacts Facts, nint Hwnd)>();
             for (var w = _walker.GetFirstChildElementBuildCache(root, _cache); w is not null; w = _walker.GetNextSiblingElementBuildCache(w, _cache))
                 list.Add((UiaNodeFacts.FromCache(w, null), Hwnd(w)));
+            // UI Automation shows an owned window, such as a dialog, inside its owner only. It is a window of its own: it has
+            // the focus, and input is sent to it.
+            foreach (var hwnd in OwnedWindows().Except(list.Select(l => l.Hwnd)).ToList())
+                try { list.Add((UiaNodeFacts.FromCache(_automation.ElementFromHandleBuildCache(new HWND(hwnd), _cache), null), hwnd)); }
+                catch (COMException) { } // it closed since
             return list;
         }, deadline, cancellationToken).ConfigureAwait(false);
         if (!tops.IsKnown) return new WindowInventory([], false, [$"desktop: {tops}"]);
@@ -102,6 +107,19 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             windows.Add(new WindowInfo(EncodeWindow((int)pid.Value, start, hwnd), (int)pid.Value, f.Name, f.Bounds, Evidence<bool>.Known(hwnd == foreground), ProcessName((int)pid.Value)));
         }
         return new WindowInventory(windows, issues.Count == 0, issues);
+    }
+
+    /// <summary>The visible windows with a title bar that another window owns, front to back. A menu, tooltip or drop-down has none.</summary>
+    private static unsafe List<nint> OwnedWindows()
+    {
+        const int Limit = 5000; // the order can change while it is read
+        var owned = new List<nint>();
+        var seen = 0;
+        for (var w = PInvoke.GetTopWindow(default); !w.IsNull && seen < Limit; w = PInvoke.GetWindow(w, GET_WINDOW_CMD.GW_HWNDNEXT), seen++)
+            if (PInvoke.IsWindowVisible(w) && !PInvoke.GetWindow(w, GET_WINDOW_CMD.GW_OWNER).IsNull
+                && ((uint)PInvoke.GetWindowLong(w, WINDOW_LONG_PTR_INDEX.GWL_STYLE) & (uint)WINDOW_STYLE.WS_CAPTION) == (uint)WINDOW_STYLE.WS_CAPTION
+                && !owned.Contains((nint)w.Value)) owned.Add((nint)w.Value);
+        return owned;
     }
 
     // ---------------------------------------------------------------- tree

@@ -48,6 +48,7 @@ try
     else if (OperatingSystem.IsWindowsVersionAtLeast(10))
     {
         a11y = await UiaBackend.ConnectAsync(deadline);
+        documents = WindowsDocuments.Create();
 #if WINDOWS
         // Windows.Graphics.Capture first (published for win-*): a window's own pixels, covered or GPU-drawn. It
         // answers for itself whether it works here; GDI is next when it does not.
@@ -65,6 +66,7 @@ try
     else if (OperatingSystem.IsMacOS())
     {
         a11y = AxBackend.Connect();
+        documents = new MacDocuments();
         capture = new AxCaptureBackend();
         keys = new AxInputBackend(capture.Ledger);
         windows = new AppKitWindowSystem();

@@ -365,7 +365,7 @@ internal static class ActRunner
                     last = (i, sentAt);
                     if (unsaved is not null && run.Window is { } document && o.Refusal is null && (saves || Asks(unsaved, document)))
                     {
-                        run = await SavedAsync(run, unsaved, document, sentAt, answers, ct).ConfigureAwait(false);
+                        run = await SavedAsync(run, unsaved, document, sentAt, p.Step is ActPress or ActConfirm, ct).ConfigureAwait(false);
                         o = run.Outcome;
                         saved = o.Effect == ActionEffect.Confirmed;
                     }
@@ -455,14 +455,15 @@ internal static class ActRunner
 
         /// <summary>The window is one its app opened when a save was asked for.</summary>
         private bool Asks(WindowInventory windows, WindowId window) =>
-            host.State.SaveAsked is { } asked && !asked.Before.Contains(window) && windows.Windows.Any(w => w.Id == window && w.ProcessId == asked.ProcessId);
+            host.State.SaveAsked is { } asked && (asked.Within is { } within ? within == window : !asked.Before.Contains(window)) && windows.Windows.Any(w => w.Id == window && w.ProcessId == asked.ProcessId);
 
-        private async Task<StepRun> SavedAsync(StepRun run, WindowInventory before, WindowId window, DateTimeOffset sentAt, bool answer, CancellationToken ct)
+        private async Task<StepRun> SavedAsync(StepRun run, WindowInventory before, WindowId window, DateTimeOffset sentAt, bool press, CancellationToken ct)
         {
-            var answered = Asks(before, window); // the button may be named for the save, too
-            var save = await Saves.AfterAsync(host.Documents!, host.A11y, before, window, sentAt, answer || answered, deadline, ct).ConfigureAwait(false);
-            if (!save.Asked) host.State.SaveAsked = null;
-            else if (!answered && before.Windows.FirstOrDefault(w => w.Id == window) is { } app) host.State.SaveAsked = (app.ProcessId, before.Windows.Select(w => w.Id).ToHashSet());
+            var question = Asks(before, window) ? host.State.SaveAsked : null;
+            var save = await Saves.AfterAsync(host.Documents!, host.A11y, before, window, sentAt, press, question, deadline, ct).ConfigureAwait(false);
+            if (save.Asked == Saves.Asked.Nothing) host.State.SaveAsked = null;
+            else if (question is null && before.Windows.FirstOrDefault(w => w.Id == window) is { } app)
+                host.State.SaveAsked = new(app.ProcessId, before.Windows.Select(w => w.Id).ToHashSet(), save.Asked == Saves.Asked.InTheDocuments ? window : null);
             if (save.Confirmed is { } proof) return run with { Outcome = Proven(run.Outcome, proof) };
             return save.Note is null ? run : run with { Note = $"{save.Note} {run.Note}".Trim() };
         }

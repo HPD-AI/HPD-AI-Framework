@@ -366,7 +366,7 @@ internal sealed class RemoteDocumentFiles(RemoteDesktop d) : IDocumentFiles
     {
         var o = new WireOut().Int(processId).List(titles, (w, t) => w.Str(t)).Ms(since).Deadline(deadline);
         var r = await d.CallAsync(Op.DocumentsWritten, o.ToArray(), deadline, ct).ConfigureAwait(false);
-        return r is null ? new([], false, "the computer helper did not answer") : new(r.List(x => new DocumentWrite(x.Str(), x.Ms())), r.Bool(), r.NStr());
+        return r is null ? new([], false, "the computer helper did not answer") : new(r.List(x => new DocumentWrite(x.Str(), x.Ms())), r.Bool(), r.NStr(), r.Bool());
     }
 }
 

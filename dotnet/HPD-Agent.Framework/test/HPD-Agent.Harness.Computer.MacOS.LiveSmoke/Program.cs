@@ -38,8 +38,7 @@ internal static class Main
             await using var screen = new AxCaptureBackend();
             await using var keys = new AxInputBackend(screen.Ledger);
             await using var system = new AppKitWindowSystem();
-            await SaveProbe.RunAsync(a11y, keys, system, screen, editor, DocumentFacts.Of);
-            return 0;
+            return await SaveProbe.RunAsync(a11y, keys, system, screen, editor, new MacDocuments(), DocumentFacts.Of) == 0 ? 0 : 1;
         }
         string? fixture = null, record = null, hostHelper = null, account = null, outside = null;
         string[]? remote = null;

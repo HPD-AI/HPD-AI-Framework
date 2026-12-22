@@ -40,8 +40,8 @@ internal sealed class ActState
     /// </summary>
     public WindowId? Clicked { get; set; }
 
-    /// <summary>A save its app asked something about, until it is answered: the app, and the windows that were there before it asked.</summary>
-    public (int ProcessId, IReadOnlySet<WindowId> Before)? SaveAsked { get; set; }
+    /// <summary>A save its app asked something about, until it is answered.</summary>
+    public SaveQuestion? SaveAsked { get; set; }
 
     /// <summary>Called with each app Act opened: it stops with the session.</summary>
     public Action<IProcessInvocationHandle>? Opened { get; init; }
@@ -63,6 +63,10 @@ internal sealed class ActState
 
     private async Task<ChangeFeed?> Start() => await _subscribe!(CancellationToken.None).ConfigureAwait(false);
 }
+
+/// <param name="Before">The windows that were there before it asked: the question is in one that was not.</param>
+/// <param name="Within">Or in this one, when the question is a part of the document's window.</param>
+internal sealed record SaveQuestion(int ProcessId, IReadOnlySet<WindowId> Before, WindowId? Within);
 
 /// <summary>
 /// Act results by function call id, kept <see cref="ActRules.ReplayKeepMs"/> (physical-vocabulary.yaml act.replay): the

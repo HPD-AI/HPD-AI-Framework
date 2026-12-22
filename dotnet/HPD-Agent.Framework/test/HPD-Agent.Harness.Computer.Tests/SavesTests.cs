@@ -126,7 +126,76 @@ public sealed class SavesTests : IDisposable
     [InlineData("a.ts - work", false)]
     public void An_unsaved_mark_is_told_from_a_separator(string title, bool marked) => Saves.IsMarked(title).Should().Be(marked);
 
+    [Fact]
+    public async Task A_title_without_the_extension_names_the_file_where_the_system_hides_them()
+    {
+        var report = Write("work/report.docx");
+        Write(".app/report.log"); // the app's own
+        DocumentFiles Bare(bool hidden) => new(() => new([_root], new HashSet<string>()), null, () => hidden);
+        (await Found(Bare(true), "report - Editor")).Should().Equal(report);
+        (await Found(Bare(false), "report - Editor")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_full_path_in_the_title_is_looked_at_directly()
+    {
+        var path = Write("my work/notes.txt");
+        (await Found(new DocumentFiles(() => new([], new HashSet<string>())), $"*{path} - Editor")).Should().Equal(path);
+    }
+
+    [Theory]
+    [InlineData("\\\\server\\share\\a.txt")]
+    [InlineData("\\\\?\\C:\\a.txt")]
+    [InlineData("//server/share/a.txt")]
+    [InlineData("a.txt")]
+    public void A_network_or_relative_path_is_never_asked_for(string path)
+    {
+        DocumentFiles.IsLocal(path).Should().BeFalse();
+        DocumentFiles.Paths($"*{path} - Editor").Should().NotContain(path);
+    }
+
+    [Theory]
+    [InlineData("file:///Users/me/my%20work/a.txt", "/Users/me/my work/a.txt")]
+    [InlineData("file://localhost/Users/me/a.txt", "/Users/me/a.txt")]
+    [InlineData("file://server/a.txt", null)]
+    [InlineData("https://example.com/a.txt", null)]
+    [InlineData("", null)]
+    public void A_window_names_its_document_by_a_file_address(string url, string? path) => HPD.Agent.ToolHarness.Computer.MacOS.MacDocuments.FilePath(url).Should().Be(path);
+
     // ------------------------------------------------------------------ Act
+
+    /// <summary>An app whose save question is a part of its window: no window opens, and the files' side says that one asks.</summary>
+    private sealed class Sheet : IDocumentFiles
+    {
+        public bool Asking;
+        public DateTime? Written;
+
+        public ValueTask<DocumentWrites> WrittenAsync(int processId, IReadOnlyList<string> titles, TimeSpan since, Deadline deadline, CancellationToken ct = default) =>
+            new(new DocumentWrites(Written is { } at && DateTime.UtcNow - at <= since ? [new("/letter.txt", DateTime.UtcNow - at)] : [], true, null, Asking));
+    }
+
+    [Fact]
+    public async Task A_question_inside_the_window_is_followed_through_its_answer()
+    {
+        var files = new Sheet();
+        var (desk, host) = await StartAsync(files, "Untitled");
+        desk.OnKey = _ => files.Asking = true;
+        (await Run(host, new ActKeys { Keys = "ctrl+s" })).Steps[0].Warning.Should().Contain("asks something");
+        host.State.SaveAsked!.Within.Should().NotBeNull();
+        desk.OnKey = _ => Task.Delay(400).ContinueWith(_ => { files.Asking = false; files.Written = DateTime.UtcNow; }, TaskScheduler.Default);
+        var answer = (await Run(host, new ActKeys { Keys = "enter" })).Steps[0];
+        (answer.Effect, answer.Evidence!.Single().Kind).Should().Be(("confirmed", Saves.FileWritten));
+        host.State.SaveAsked.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_save_button_in_a_question_already_open_is_not_taken_for_a_new_question()
+    {
+        var files = new Sheet { Asking = true };
+        var (desk, host) = await StartAsync(files, "Untitled");
+        desk.OnPerform = () => Task.Delay(400).ContinueWith(_ => { files.Asking = false; files.Written = DateTime.UtcNow; }, TaskScheduler.Default);
+        (await Run(host, new ActPress { Find = new ActQuery { Role = "button", Name = "Save" } })).Steps[0].Effect.Should().Be("confirmed");
+    }
 
     private static async Task<(ActRunnerTests.Desk Desk, ActHost Host)> StartAsync(IDocumentFiles files, string title)
     {

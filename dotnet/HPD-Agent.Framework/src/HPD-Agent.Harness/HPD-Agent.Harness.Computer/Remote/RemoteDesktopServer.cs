@@ -101,7 +101,7 @@ public sealed class RemoteDesktopServer
                 var titles = r.List(x => x.Str());
                 var since = r.Ms();
                 var written = await _documents.WrittenAsync(processId, titles, since, r.Deadline(), ct).ConfigureAwait(false);
-                o.List(written.Files, (w, f) => w.Str(f.Path).Ms(f.Age)).Bool(written.Complete).NStr(written.Reason);
+                o.List(written.Files, (w, f) => w.Str(f.Path).Ms(f.Age)).Bool(written.Complete).NStr(written.Reason).Bool(written.Asking);
                 break;
             }
             case Op.WindowRun:
