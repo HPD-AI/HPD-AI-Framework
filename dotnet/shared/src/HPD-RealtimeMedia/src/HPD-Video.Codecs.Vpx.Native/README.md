@@ -2,7 +2,8 @@
 
 libvpx 1.17.0 (VP8 encoder and decoder) for `HPD-Video.Codecs.Vpx`, built from the pinned
 upstream source. With this package referenced, the VP8 provider loads the bundled library; no
-system libvpx or library path is needed. The package is not published yet.
+system libvpx or library path is needed. The package is not published yet: it ships with
+`VideoPipeline` (V-S4).
 
 ## Bundled runtimes
 

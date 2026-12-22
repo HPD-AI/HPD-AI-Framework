@@ -10,4 +10,4 @@ frames with their leases, a recycling frame pool, and borrowing and owning frame
 - `RecyclingVideoFramePool` is the default `IVideoFramePool`: renting and returning allocate nothing in steady state.
 - `IVideoFrameSink` borrows a frame for the call. `IOwnedVideoFrameSink` takes the lease when it returns true.
 
-The package is not published yet: it ships with the video pipeline.
+The package is not published yet: it ships with `VideoPipeline` (V-S4).

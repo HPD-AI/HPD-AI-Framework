@@ -3,6 +3,7 @@
 H.264 encoding and decoding for HPD realtime media: a binding to an OpenH264 library that the application supplies, through
 unmanaged function pointers (Native AOT compatible). **This package contains no OpenH264 binary, and HPD ships none.**
 VP8 (`HPD-Video.Codecs.Vpx`) is the default video codec; H.264 is opt-in.
+The package is not published yet: it ships with `VideoPipeline` (V-S4).
 
 ## Licence and patents
 
@@ -44,7 +45,7 @@ With no `LibraryPath`, the system names are searched (`libopenh264.so.8`, `libop
 
 ## What it does
 
-- **Encoding:** Constrained Baseline from I420 frames of even size, for the Baseline, Constrained Baseline and Main
+- **Encoding:** Constrained Baseline from I420 frames of even size, 16 to 4096 pixels a side (NV12 is refused), for the Baseline, Constrained Baseline and Main
   profiles, packetization modes 0 and 1. Each output is one Annex B access unit, with SPS and PPS before every IDR.
   In mode 0, `VideoEncoderConfiguration.MaxEncodedUnitSize` is the payload limit of one RTP packet (more than 400 bytes;
   1188 when null).
