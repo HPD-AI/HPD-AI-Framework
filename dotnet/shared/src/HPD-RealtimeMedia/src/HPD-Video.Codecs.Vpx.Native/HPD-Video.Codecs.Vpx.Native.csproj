@@ -2,9 +2,10 @@
 
   <!--
     libvpx built from the pinned upstream release, one shared library per RID under
-    runtimes/<rid>/native. The libraries are staged into obj/VpxPack by pack/prepare-libvpx.cs, which
-    does not exist yet (design V-S3 section 7); until then the project carries no native asset.
-    Packing fails until every RID in VpxRequiredRuntimes is staged.
+    runtimes/<rid>/native. Stage the libraries into obj/VpxPack with pack/prepare-libvpx.cs before
+    building or packing; README.md has the command. Each platform stages its own RIDs (macOS stages
+    both macOS RIDs). Packing fails until every RID in VpxRequiredRuntimes is staged. The project is
+    not packable until HPD-Video.Codecs.Vpx has a consumer (design V-S3 section 2).
   -->
   <PropertyGroup>
     <RootNamespace>HPD.Video.Codecs.Vpx.Native</RootNamespace>
@@ -27,6 +28,7 @@
   <ItemGroup>
     <Compile Remove="pack/**/*.cs" />
     <None Remove="pack/**" />
+    <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" />
   </ItemGroup>
 
   <!-- Staged libraries: packed as runtimes/<rid>/native, and copied to the output of projects that
