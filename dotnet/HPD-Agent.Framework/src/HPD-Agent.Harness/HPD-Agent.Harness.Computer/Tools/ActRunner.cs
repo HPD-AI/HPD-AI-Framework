@@ -5,7 +5,8 @@ namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>What one Act call runs against: the session's backends, refs and state, and the host's settings.</summary>
 /// <param name="Capture">The desktop's capture backend: its ledger validates pointer steps' capture ids before any input.</param>
-internal sealed record ActHost(IAccessibilityBackend A11y, IInputBackend? Input, IWindowSystem? Windows, ObserveState Observed, ActState State, ActSettings Settings, ICaptureBackend? Capture = null);
+/// <param name="Documents">The files the desktop's apps save; null when the helper cannot look for them, and a save is then unproven.</param>
+internal sealed record ActHost(IAccessibilityBackend A11y, IInputBackend? Input, IWindowSystem? Windows, ObserveState Observed, ActState State, ActSettings Settings, ICaptureBackend? Capture = null, IDocumentFiles? Documents = null);
 
 /// <param name="Allowed">The input effects steps may have (clipboard effects stay off until permissions exist).</param>
 /// <param name="Start">Starts a declared app's command in the sandbox's unit; null when there is none.</param>
@@ -335,11 +336,17 @@ internal static class ActRunner
             var results = new List<ActStepResult>();
             var emitted = false;
             int? stoppedAt = null;
+            (int Index, DateTimeOffset SentAt)? last = null;
+            var saved = false;
             for (var i = 0; i < planned.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 var p = planned[i];
                 StepRun run;
+                // The windows as they are before a step that saves: its mark for unsaved changes may have come with this batch.
+                var saves = host.Documents is not null && Saves.IsSave(Os(host.A11y.Platform), p.Step, p.Chord, Label(p.Step));
+                var answers = !saves && host.Documents is not null && host.State.SaveAsked is not null && Saves.IsAnswer(p.Step, p.Chord);
+                var unsaved = saves || answers ? await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false) : null;
                 var sentAt = DateTimeOffset.UtcNow;
                 if (deadline.Expired)
                     run = new(Outcome.Refused(RefusalCode.WaitTimeout, p.Kind, $"The call's {ActRules.MaxBatchMs / 1000} s ran out before this step."));
@@ -355,6 +362,13 @@ internal static class ActRunner
                     // Keys and text stay where a click put the keyboard; anything else may move it.
                     if (p.Step is ActClick) host.State.Clicked = run.Window;
                     else if (p.Step is not (ActKeys or ActType) || run.Target is not null) host.State.Clicked = null;
+                    last = (i, sentAt);
+                    if (unsaved is not null && run.Window is { } document && o.Refusal is null && (saves || Asks(unsaved, document)))
+                    {
+                        run = await SavedAsync(run, unsaved, document, sentAt, answers, ct).ConfigureAwait(false);
+                        o = run.Outcome;
+                        saved = o.Effect == ActionEffect.Confirmed;
+                    }
                 }
                 var stops = ActRules.Stops(o.Delivery, o.Effect, run.Proof) || (o.Refusal is { } refusal && ActRules.Stops(refusal));
                 results.Add(View(i, p.Kind, run, stops));
@@ -368,6 +382,7 @@ internal static class ActRunner
             var after = await host.A11y.ListWindowsAsync(deadline.Expired ? Deadline.After(TimeSpan.FromSeconds(2)) : deadline, ct).ConfigureAwait(false);
             if (_pending.Count > 0) await ResolveCommitsAsync(results, ct).ConfigureAwait(false);
             var windows = Windows(before, after);
+            if (!saved && last is { } step && windows.Closed.Count > 0) await AnsweredAsync(results, step.Index, step.SentAt, before, after, ct).ConfigureAwait(false);
             if (_current is { } ended && !_assumed) host.Observed.WorkedIn = _refs.Window(ended);
             // What answering a dialog did shows in its app's other windows (those the model has read), whichever has focus.
             if (windows.Closed.Count > 0)
@@ -428,6 +443,45 @@ internal static class ActRunner
                 default:
                     return new(Outcome.Refused(RefusalCode.ActionUnsupported, p.Kind, $"{p.Kind} is not a step this harness runs."));
             }
+        }
+
+        /// <summary>The label a step names its button or menu item by, or the one its ref was issued with.</summary>
+        private string? Label(ActStep step) => step switch
+        {
+            ActElementStep { Find.Name: { } name } => name,
+            ActElementStep { Target: { } target } when _refs.LookUp(target, out var id) == RefLookup.Found => id.Fields.GetValueOrDefault("name"),
+            _ => null,
+        };
+
+        /// <summary>The window is one its app opened when a save was asked for.</summary>
+        private bool Asks(WindowInventory windows, WindowId window) =>
+            host.State.SaveAsked is { } asked && !asked.Before.Contains(window) && windows.Windows.Any(w => w.Id == window && w.ProcessId == asked.ProcessId);
+
+        private async Task<StepRun> SavedAsync(StepRun run, WindowInventory before, WindowId window, DateTimeOffset sentAt, bool answer, CancellationToken ct)
+        {
+            var answered = Asks(before, window); // the button may be named for the save, too
+            var save = await Saves.AfterAsync(host.Documents!, host.A11y, before, window, sentAt, answer || answered, deadline, ct).ConfigureAwait(false);
+            if (!save.Asked) host.State.SaveAsked = null;
+            else if (!answered && before.Windows.FirstOrDefault(w => w.Id == window) is { } app) host.State.SaveAsked = (app.ProcessId, before.Windows.Select(w => w.Id).ToHashSet());
+            if (save.Confirmed is { } proof) return run with { Outcome = Proven(run.Outcome, proof) };
+            return save.Note is null ? run : run with { Note = $"{save.Note} {run.Note}".Trim() };
+        }
+
+        private static Outcome Proven(Outcome o, EvidenceItem proof) =>
+            o with { Delivery = Delivery.DeliveredVerified, Effect = ActionEffect.Confirmed, Evidence = [.. o.Evidence, proof], Hint = null };
+
+        /// <summary>A dialog closed in this batch: when that wrote the document its app now shows, the last step says so, whatever its label.</summary>
+        private async Task AnsweredAsync(List<ActStepResult> results, int index, DateTimeOffset sentAt, WindowInventory before, WindowInventory after, CancellationToken ct)
+        {
+            if (host.Documents is null) return;
+            var open = after.Windows.Select(w => w.Id).ToHashSet();
+            var budget = deadline.Expired ? Deadline.After(TimeSpan.FromSeconds(1)) : deadline;
+            foreach (var app in before.Windows.Where(w => !open.Contains(w.Id)).Select(w => w.ProcessId).Distinct().Where(p => after.Windows.Any(w => w.ProcessId == p)))
+                if (await Saves.AnsweredAsync(host.Documents, before, after, app, sentAt, budget, ct).ConfigureAwait(false) is { } proof)
+                {
+                    results[index] = results[index] with { Evidence = [.. results[index].Evidence ?? [], new EvidenceView(proof.Kind, proof.Detail)] };
+                    return;
+                }
         }
 
         private async Task<StepRun> SemanticAsync(ActElementStep step, Planned p, CancellationToken ct)

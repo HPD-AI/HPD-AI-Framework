@@ -22,6 +22,7 @@ IAccessibilityBackend? a11y = null;
 IInputBackend? keys = null;
 ICaptureBackend? capture = null;
 IWindowSystem? windows = null;
+IDocumentFiles? documents = null;
 try
 {
     var deadline = Deadline.After(TimeSpan.FromSeconds(15));
@@ -31,6 +32,7 @@ try
         // backends which of an application's windows is meant. On X11 the server tells it where frame and client differ.
         var desk = await AtspiBackend.ConnectAsync(deadline, frames: string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ? X11WindowFrames.TryOpen() : null);
         a11y = desk;
+        documents = LinuxDocuments.Create();
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
         {
             capture = WaylandCaptureBackend.TryOpen(desk);
@@ -71,7 +73,7 @@ try
     }
     Console.Error.WriteLine($"hpd-computer-helper: accessibility {a11y?.Platform.ToString() ?? "none"}, input [{string.Join(", ", keys?.AvailableRoutes.Select(r => r.Id) ?? [])}], capture [{string.Join(", ", capture?.AvailableRoutes.Select(r => r.Id) ?? [])}]");
     Console.Error.WriteLine($"hpd-computer-helper: window system {windows?.System.ToString() ?? "none"} [{string.Join(", ", windows?.Requirements ?? new HashSet<string>())}]");
-    await new RemoteDesktopServer(a11y, keys, capture, windows).RunAsync(input, output);
+    await new RemoteDesktopServer(a11y, keys, capture, windows, documents).RunAsync(input, output);
     return 0;
 }
 catch (Exception e)

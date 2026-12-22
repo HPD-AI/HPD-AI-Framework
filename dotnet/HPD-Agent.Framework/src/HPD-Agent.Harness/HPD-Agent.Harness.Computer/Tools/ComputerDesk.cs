@@ -18,14 +18,17 @@ public sealed class ComputerDesk
     private readonly IReadOnlyList<DesktopApp> _apps;
     private readonly Effect _allowed;
     private readonly ICaptureBackend? _capture;
+    private readonly IDocumentFiles? _documents;
 
     /// <param name="observeTimeout">The budget of one Observe read (default 10 s).</param>
     /// <param name="apps">The apps Act's open may start; none here, since no sandbox starts them.</param>
     /// <param name="allowed">The effects input may have: default the spec's default policy (headed).</param>
     /// <param name="capture">The desktop's capture backend, for Capture and Act's pointer steps (share its ledger with <paramref name="input"/>).</param>
+    /// <param name="documents">The files the desktop's apps save, so Act can say that a save wrote one.</param>
     public ComputerDesk(IAccessibilityBackend accessibility, IInputBackend? input = null, IWindowSystem? windows = null, TimeSpan? observeTimeout = null, Effect? allowed = null,
-        ICaptureBackend? capture = null)
+        ICaptureBackend? capture = null, IDocumentFiles? documents = null)
     {
+        _documents = documents;
         _capture = capture;
         _allowed = allowed ?? InputRouteCatalog.Allowed(InputRouteCatalog.DefaultPolicy);
         _a11y = accessibility ?? throw new ArgumentNullException(nameof(accessibility));
@@ -44,7 +47,7 @@ public sealed class ComputerDesk
 
     /// <summary>Runs one Act batch, as the tool does. A <paramref name="callId"/> seen before returns its stored result.</summary>
     public Task<ActResult> ActAsync(ActRequest request, string? callId = null, CancellationToken cancellationToken = default) =>
-        ActRunner.RunAsync(new ActHost(_a11y, _input, _windows, _observed, _act, new ActSettings(_allowed, _apps, null, _options), _capture),
+        ActRunner.RunAsync(new ActHost(_a11y, _input, _windows, _observed, _act, new ActSettings(_allowed, _apps, null, _options), _capture, _documents),
             request, callId, cancellationToken);
 
     /// <summary>Takes one capture, as the tool does; the image is in <see cref="CaptureResult.Image"/>.</summary>

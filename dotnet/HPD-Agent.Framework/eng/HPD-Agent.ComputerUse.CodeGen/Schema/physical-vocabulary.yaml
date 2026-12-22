@@ -713,6 +713,21 @@ act:
     settle_quiet_ms: 400
     settle_no_change: fails
     settle_still_changing: passes_with_note
+  saves:
+    rules:
+      - "After a step that saves, the file the window's title names is looked for where the app can write, and when it was written after the step the step is confirmed (file_written). No app rule is needed: the name in the title is the file's."
+      - "What is reported is that the file was written after the step. A write says nothing about an earlier edit, and an app that saves by itself writes the same way."
+      - "No write proves nothing: an app may skip a save with nothing new, and a title may not name its file. The step then stays unverifiable, and its warning says what was looked at."
+      - "A title's unsaved mark proves a save only when it is seen to go away; a title without one proves nothing."
+      - "A window that opens after the step is taken as the app's question: the file is not saved until it is answered."
+    chords: [primary+s, primary+shift+s]
+    label_words: [save]   # the first word of a button's or menu item's label; another language's label is not recognised, and its step stays unverifiable
+    unsaved_marks: ["*", "•", "●"]   # at an end of the title, or against one word of it; between spaces it is a separator
+    wait_ms: 2000
+    poll_ms: 100
+    mark_ms: 500       # the mark went away and no write was found: how long the write is still looked for
+    search_ms: 700     # one walk over the directories the app can write
+    source: "Measured 2026-12-22 (ledger O122 to O124): Mousepad, GNOME Text Editor, LibreOffice and Kate write the title's file 0.04 to 0.6 s after the step"
 
 refusals:
   policy_denied:          { meaning: "The route needs an effect the policy does not allow; nothing sent." }

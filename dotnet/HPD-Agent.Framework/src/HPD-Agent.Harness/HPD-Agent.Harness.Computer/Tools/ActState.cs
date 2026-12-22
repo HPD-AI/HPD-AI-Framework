@@ -40,6 +40,9 @@ internal sealed class ActState
     /// </summary>
     public WindowId? Clicked { get; set; }
 
+    /// <summary>A save its app asked something about, until it is answered: the app, and the windows that were there before it asked.</summary>
+    public (int ProcessId, IReadOnlySet<WindowId> Before)? SaveAsked { get; set; }
+
     /// <summary>Called with each app Act opened: it stops with the session.</summary>
     public Action<IProcessInvocationHandle>? Opened { get; init; }
 

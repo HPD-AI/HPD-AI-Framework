@@ -474,7 +474,8 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
                 new ActKeys { Find = new ActQuery { Role = "textbox", Name = "Fixture entry" }, Keys = "end" },
             ]);
         // Select all, then type over it: the field holds the text once only if the shortcut arrived as one (read back below).
-        if (input is not null && os != SmokeOs.MacOS) // the macOS fixture has no Edit menu, which is what answers the shortcut there
+        // Not on macOS, whose fixture has no Edit menu to answer the shortcut, nor on a hidden Windows desktop, where a posted key has no modifiers.
+        if (input is not null && os != SmokeOs.MacOS && !(hiddenDesktop && os == SmokeOs.Windows))
             steps.AddRange([
                 new ActKeys { Find = new ActQuery { Role = "textbox", Name = "Fixture entry" }, Keys = "primary+a" },
                 new ActType { Find = new ActQuery { Role = "textbox", Name = "Fixture entry" }, Text = "act text" },

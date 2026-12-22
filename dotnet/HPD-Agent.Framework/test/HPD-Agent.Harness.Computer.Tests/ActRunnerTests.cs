@@ -609,7 +609,7 @@ public sealed class ActRunnerTests
         public Action? OnPerform;
         public Func<bool>? OnList;
         public bool SignalOnPerform;
-        public string App = "Editor";
+        public string App = "Editor", MainTitle = "Report - Editor";
         /// <summary>What the app does when a key ends an edit (a field that reverts on Tab).</summary>
         public Action<string>? OnKey;
         /// <summary>The one cell of a table. Typing into it opens an editor, whose text the cell takes on Return.</summary>
@@ -631,7 +631,7 @@ public sealed class ActRunnerTests
         public ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default)
         {
             AppName = App;
-            var windows = new List<WindowInfo> { Window(Main, "Report - Editor") };
+            var windows = new List<WindowInfo> { Window(Main, MainTitle) };
             if (_otherOpen || OnList?.Invoke() == true) windows.Add(Window(Other, "Export PDF"));
             return new(new WindowInventory(windows, true, []));
         }

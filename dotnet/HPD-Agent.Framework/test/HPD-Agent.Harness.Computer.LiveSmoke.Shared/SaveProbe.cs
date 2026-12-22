@@ -55,7 +55,7 @@ internal static class SaveProbe
             await StepAsync("a name typed", 1000, new ActKeys { Keys = "primary+a" }, new ActType { Text = "probe-letter" });
             await StepAsync("the dialog answered", 4000, new ActKeys { Keys = "enter" });
             foreach (var file in files)
-                Console.WriteLine($"  {Path.GetRelativePath(root, file)}: {(await File.ReadAllTextAsync(file)).ReplaceLineEndings("|")}");
+                Console.WriteLine($"  {Path.GetRelativePath(root, file)}: {(await ReadAsync(file)).ReplaceLineEndings("|")}");
         }
         finally
         {
@@ -149,5 +149,16 @@ internal static class SaveProbe
         }
 
         public void Dispose() => _watcher.Dispose();
+    }
+
+    /// <summary>A file an editor may still hold open.</summary>
+    private static async Task<string> ReadAsync(string path)
+    {
+        try
+        {
+            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            return await reader.ReadToEndAsync();
+        }
+        catch (IOException e) { return $"(not readable: {e.Message})"; }
     }
 }

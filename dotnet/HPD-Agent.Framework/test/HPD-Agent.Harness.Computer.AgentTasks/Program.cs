@@ -100,7 +100,7 @@ foreach (var task in Tasks.All.Where(t => names.Count == 0 || names.Contains(t.N
             var started = await AppState.ReadAsync(task.App, dir);
             await using var desktops = new ComputerDesktops();
             var desktop = (await desktops.GetSessionAsync(unit.Session!, new ComputerBindingOptions(Diagnostics: Console.Error.Write), default)).Desktop;
-            var desk = new ComputerDesk(desktop.Accessibility!, desktop.Input, desktop.Windows, capture: desktop.Capture);
+            var desk = new ComputerDesk(desktop.Accessibility!, desktop.Input, desktop.Windows, capture: desktop.Capture, documents: desktop.Documents);
             ObserveResult windows;
             var until = DateTime.UtcNow.AddSeconds(15);
             do { await Task.Delay(300); windows = await desk.ObserveAsync(new ObserveWindows()); } while (windows.Windows is not { Count: > 0 } && DateTime.UtcNow < until);

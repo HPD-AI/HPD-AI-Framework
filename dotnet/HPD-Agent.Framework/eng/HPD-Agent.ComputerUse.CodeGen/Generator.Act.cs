@@ -117,7 +117,34 @@ internal sealed partial class Generator
         b.Append("    public const bool SettleNoChangeFails = ").Append(wait.Str("settle_no_change") == "fails" ? "true" : "false").AppendLine(";");
         b.Append("    public const bool SettleStillChangingPasses = ").Append(wait.Str("settle_still_changing") == "passes_with_note" ? "true" : "false").AppendLine(";\n}\n");
         CommitRules(b);
+        SaveRules(b, act.Map("saves")!);
         return b.ToString();
+    }
+
+    private static void SaveRules(StringBuilder b, YamlNode saves)
+    {
+        b.AppendLine("/// <summary>Which steps save a document, and how a save is looked for (physical-vocabulary.yaml <c>act.saves</c>).</summary>");
+        b.AppendLine("public static partial class SaveRules\n{");
+        b.AppendLine("    public static readonly KeyChordInput[] Chords =\n    [");
+        foreach (var chord in saves.List("chords")!)
+        {
+            var parts = chord.Split('+');
+            b.Append("        new([").Append(string.Join(", ", parts[..^1].Select(m => "Modifier." + Pascal(m)))).Append("], Key.").Append(Pascal(parts[^1])).AppendLine("),");
+        }
+        b.AppendLine("    ];\n");
+        b.AppendLine("    /// <summary>The first word, lower case, of a button's or menu item's label that saves.</summary>");
+        b.Append("    public static readonly string[] LabelWords = [").Append(string.Join(", ", saves.List("label_words").Select(Q))).AppendLine("];\n");
+        b.AppendLine("    /// <summary>What a title shows while its document has unsaved changes.</summary>");
+        b.Append("    public const string UnsavedMarks = ").Append(Q(string.Concat(saves.List("unsaved_marks")))).AppendLine(";\n");
+        foreach (var (key, doc) in new[]
+        {
+            ("wait_ms", "How long after a saving step its file is looked for."),
+            ("poll_ms", "Between two looks."),
+            ("mark_ms", "How long the file is still looked for once the title's mark went away."),
+            ("search_ms", "The most one walk over the directories takes."),
+        })
+            b.Append("    /// <summary>").Append(doc).AppendLine("</summary>").Append("    public const int ").Append(Pascal(key)).Append(" = ").Append(Int(saves, key)).AppendLine(";");
+        b.AppendLine("}\n");
     }
 
     private static string Int(YamlNode n, string key) =>

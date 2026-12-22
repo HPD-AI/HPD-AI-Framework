@@ -61,6 +61,22 @@ public class RemoteTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
+    private sealed class FakeDocuments : IDocumentFiles
+    {
+        public ValueTask<DocumentWrites> WrittenAsync(int processId, IReadOnlyList<string> titles, TimeSpan since, Deadline deadline, CancellationToken ct = default) =>
+            new(new DocumentWrites([new($"/{processId}/{string.Join('+', titles)}", since / 2)], false, "slow"));
+    }
+
+    [Fact]
+    public async Task Written_documents_cross_the_wire_with_their_age()
+    {
+        var (d, _, _, _) = await ConnectAsync();
+        await using var _d = d;
+        var w = await d.Documents!.WrittenAsync(7, ["a", "b"], TimeSpan.FromMilliseconds(400), Deadline.After(TimeSpan.FromSeconds(5)));
+        w.Files.Should().Equal(new DocumentWrite("/7/a+b", TimeSpan.FromMilliseconds(200)));
+        (w.Complete, w.Reason).Should().Be((false, "slow"));
+    }
+
     internal sealed class FakeCapture : ICaptureBackend
     {
         public IReadOnlyList<InputRoute> AvailableRoutes { get; } = InputRouteCatalog.All.Where(r => r.Id == "x11_getimage").ToList();
@@ -88,7 +104,7 @@ public class RemoteTests
         var toServer = new Pipe();
         var toClient = new Pipe();
         var a11y = new FakeA11y();
-        var server = Task.Run(() => new RemoteDesktopServer(a11y, null, new FakeCapture()).RunAsync(toServer.Reader.AsStream(), toClient.Writer.AsStream()));
+        var server = Task.Run(() => new RemoteDesktopServer(a11y, null, new FakeCapture(), documents: new FakeDocuments()).RunAsync(toServer.Reader.AsStream(), toClient.Writer.AsStream()));
         var desktop = await RemoteDesktop.ConnectAsync(toClient.Reader.AsStream(), toServer.Writer.AsStream(), Deadline.After(TimeSpan.FromSeconds(5)));
         return (desktop, toServer, server, a11y);
     }

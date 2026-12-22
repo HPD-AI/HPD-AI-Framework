@@ -1,4 +1,4 @@
-version = 7
+version = 8
 AccessibilityPlatform.Uia = 0
 AccessibilityPlatform.Atspi = 1
 AccessibilityPlatform.Ax = 2
@@ -217,6 +217,7 @@ Op.WindowRead = 17
 Op.ClipboardRead = 18
 Op.ClipboardWrite = 19
 Op.Cell = 20
+Op.DocumentsWritten = 21
 PointerButton.Left = 0
 PointerButton.Right = 1
 PointerButton.Middle = 2

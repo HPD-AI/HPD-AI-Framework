@@ -47,6 +47,9 @@ public sealed class RemoteDesktop : IAsyncDisposable
     public ICaptureBackend? Capture { get; private set; }
     public IWindowSystem? Windows { get; private set; }
 
+    /// <summary>The files the desktop's apps save, looked for where the helper runs.</summary>
+    public IDocumentFiles? Documents { get; private set; }
+
     /// <summary>Why the connection ended, when it has.</summary>
     public string? Closed { get; private set; }
 
@@ -91,6 +94,7 @@ public sealed class RemoteDesktop : IAsyncDisposable
         bool hasWindows = r.Bool();
         var system = (WindowSystem)r.Int();
         var requirements = r.List(x => x.Str()).ToHashSet(StringComparer.Ordinal);
+        if (r.Bool()) d.Documents = new RemoteDocumentFiles(d);
         if (hasA11y) d.Accessibility = events
             ? new RemoteAccessibilityEventsBackend(d, (AccessibilityPlatform)platform, new BackendCapabilities(actions, notes))
             : new RemoteAccessibilityBackend(d, (AccessibilityPlatform)platform, new BackendCapabilities(actions, notes));
@@ -354,6 +358,16 @@ internal sealed class RemoteCaptureBackend(RemoteDesktop d, IReadOnlyList<InputR
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+internal sealed class RemoteDocumentFiles(RemoteDesktop d) : IDocumentFiles
+{
+    public async ValueTask<DocumentWrites> WrittenAsync(int processId, IReadOnlyList<string> titles, TimeSpan since, Deadline deadline, CancellationToken ct = default)
+    {
+        var o = new WireOut().Int(processId).List(titles, (w, t) => w.Str(t)).Ms(since).Deadline(deadline);
+        var r = await d.CallAsync(Op.DocumentsWritten, o.ToArray(), deadline, ct).ConfigureAwait(false);
+        return r is null ? new([], false, "the computer helper did not answer") : new(r.List(x => new DocumentWrite(x.Str(), x.Ms())), r.Bool(), r.NStr());
+    }
 }
 
 internal sealed class RemoteWindowSystem(RemoteDesktop d, WindowSystem system, IReadOnlySet<string> requirements) : IWindowSystem

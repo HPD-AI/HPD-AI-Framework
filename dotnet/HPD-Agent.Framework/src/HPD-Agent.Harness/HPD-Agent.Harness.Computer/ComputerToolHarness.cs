@@ -157,7 +157,7 @@ public partial class ComputerToolHarness
             };
         var host = new ActHost(a11y, session.Desktop.Input, session.Desktop.Windows, session.Observed, session.Act,
             new ActSettings(allowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions()),
-            session.Desktop.Capture);
+            session.Desktop.Capture, session.Desktop.Documents);
         var replayKey = string.IsNullOrEmpty(context.CallId) ? null : $"{context.ThreadId}\u0001{context.CallId}";
         return await ActRunner.RunAsync(host, request, replayKey, cancellationToken).ConfigureAwait(false);
     }

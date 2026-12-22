@@ -16,6 +16,7 @@ public sealed class RemoteDesktopServer
     private readonly IInputBackend? _input;
     private readonly ICaptureBackend? _capture;
     private readonly IWindowSystem? _windows;
+    private readonly IDocumentFiles? _documents;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly object _gate = new();
     private readonly Dictionary<long, LiveElement> _handles = [];
@@ -24,8 +25,9 @@ public sealed class RemoteDesktopServer
     private long _nextHandle;
     private uint _nextSubscription;
 
-    public RemoteDesktopServer(IAccessibilityBackend? accessibility, IInputBackend? input, ICaptureBackend? capture, IWindowSystem? windows = null)
+    public RemoteDesktopServer(IAccessibilityBackend? accessibility, IInputBackend? input, ICaptureBackend? capture, IWindowSystem? windows = null, IDocumentFiles? documents = null)
     {
+        _documents = documents;
         _windows = windows;
         _a11y = accessibility;
         _input = input;
@@ -90,7 +92,18 @@ public sealed class RemoteDesktopServer
                 o.List(_capture?.AvailableRoutes.Select(x => x.Id).ToArray() ?? [], (w, x) => w.Str(x));
                 o.Bool(_a11y is IAccessibilityEvents);
                 o.Bool(_windows is not null).Int((int)(_windows?.System ?? 0)).List(_windows?.Requirements.ToArray() ?? [], (w, x) => w.Str(x));
+                o.Bool(_documents is not null);
                 break;
+            case Op.DocumentsWritten:
+            {
+                if (_documents is null) throw new NotSupportedException("no document files");
+                var processId = r.Int();
+                var titles = r.List(x => x.Str());
+                var since = r.Ms();
+                var written = await _documents.WrittenAsync(processId, titles, since, r.Deadline(), ct).ConfigureAwait(false);
+                o.List(written.Files, (w, f) => w.Str(f.Path).Ms(f.Age)).Bool(written.Complete).NStr(written.Reason);
+                break;
+            }
             case Op.WindowRun:
             {
                 if (_windows is null) throw new NotSupportedException("no window system");
