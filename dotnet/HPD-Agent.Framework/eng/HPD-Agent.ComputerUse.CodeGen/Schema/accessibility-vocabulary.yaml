@@ -919,7 +919,7 @@ actions:
   scroll:
     uia:   { route: [{ pattern: Scroll, call: Scroll }, { pattern: Scroll, call: SetScrollPercent }] }
     atspi: { route: [{ interface: Action, call: DoAction, action_by_direction: { up: scrollUp, down: scrollDown, left: scrollLeft, right: scrollRight } }, { child_role: scrollbar, interface: Value, set_property: CurrentValue }, { interface: Component, call: ScrollTo }], note: "Chrome offers the actions on whatever scrolls; other toolkits show the scroll bar of the direction, moved by the element's visible size. Firefox has neither: the first part not wholly in view that way is brought to the opposite edge." }
-    ax:    { route: [{ child_role: scrollbar, set_attribute: { AXValue: "$position" } }, { child_role: scrollbar, action: AXIncrement }], verify: true }
+    ax:    { route: [{ child_role: scrollbar, set_attribute: { AXValue: "$position" } }, { child_role: scrollbar, action: AXIncrement, action_by_direction: { up: AXDecrement, down: AXIncrement, left: AXDecrement, right: AXIncrement } }, { action: AXScrollToVisible }], verify: true, note: "The bar is the area's AXVerticalScrollBar or AXHorizontalScrollBar, its value 0 to 1 over what does not fit; the content's place proves the move. A web region has no bar: a part about one page away is revealed. AXScrollDownByPage and its kin are not used: apps answer them with errors and some move the other way." }
     readback: { proof: scroll_position_changes, note: "unchanged at a boundary is a no-op, not a failure" }
   scroll_into_view:
     uia:   { route: [{ pattern: VirtualizedItem, call: Realize, note: "returns before the item is usable: the readback re-reads it; reaches combo boxes without a Scroll pattern (agent-desktop select_container.rs)" },

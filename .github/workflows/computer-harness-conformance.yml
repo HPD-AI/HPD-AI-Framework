@@ -263,6 +263,11 @@ jobs:
           dotnet publish "$SMOKE" -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/smoke-aot"
           "$SMOKE/macos-grant-accessibility.sh" "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke"
           "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --fixture "$RUNNER_TEMP/hpd-ax-fixture"
+      - name: Other apps through the tools (AppKit scrolling, Safari and Chrome; Native AOT)
+        if: always()
+        run: |
+          swiftc "$SMOKE/fixtures/scroll_fixture.swift" -o "$RUNNER_TEMP/hpd-scroll-fixture"
+          perl -e 'alarm shift; exec @ARGV' 600 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --scroll "$RUNNER_TEMP/hpd-scroll-fixture" --web Safari --web "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

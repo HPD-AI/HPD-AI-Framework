@@ -29,6 +29,8 @@ internal static class Main
             await using var censusBackend = AxBackend.Connect();
             return await CensusRun.RunAsync(censusBackend, "macos census, CI runner console session", censusApp, toolkit, outDir, command);
         }
+        string? scroll = null;
+        var web = new List<string>();
         string? fixture = null, record = null, hostHelper = null, account = null, outside = null;
         string[]? remote = null;
         for (var i = 0; i < args.Length && remote is null; i++)
@@ -37,6 +39,8 @@ internal static class Main
                 case "--fixture": fixture = args[++i]; break;
                 case "--record": record = args[++i]; break;
                 case "--host-desktop": hostHelper = args[++i]; break;
+                case "--scroll": scroll = args[++i]; break;
+                case "--web": web.Add(args[++i]); break;
                 case "--account": account = args[++i]; break;
                 case "--outside": outside = args[++i]; break;
                 case "--remote": remote = args[(i + 1)..]; break;
@@ -47,6 +51,23 @@ internal static class Main
         {
             if (fixture is null || account is null) { Console.Error.WriteLine("--host-desktop needs --fixture and --account"); return 2; }
             return await HostDesktop.RunAsync(hostHelper, fixture, account, outside, record);
+        }
+        if (scroll is not null || web.Count > 0)
+        {
+            // Apps used through the tools' own code, as an agent would.
+            await using var a11y = AxBackend.Connect();
+            await using var screen = new AxCaptureBackend();
+            await using var keys = new AxInputBackend(screen.Ledger);
+            await using var system = new AppKitWindowSystem();
+            var failed = new List<string>();
+            if (scroll is not null && await ScrollCheck.RunAsync(a11y, keys, system, screen, scroll) is { } s) failed.Add(s);
+            foreach (var browser in web)
+            {
+                Console.WriteLine($"  -- {Path.GetFileName(browser)}");
+                if (await WebCheck.RunAsync(a11y, keys, system, screen, browser, Path.Combine(AppContext.BaseDirectory, "fixtures", "web_fixture.html")) is { } w) failed.Add($"{Path.GetFileName(browser)} {w}");
+            }
+            Console.WriteLine(failed.Count == 0 ? "APP SMOKE OK" : $"APP SMOKE FAILED: {string.Join(" | ", failed)}");
+            return failed.Count == 0 ? 0 : 1;
         }
         if (fixture is null) { Console.Error.WriteLine("--fixture or --remote <command> is required"); return 2; }
 

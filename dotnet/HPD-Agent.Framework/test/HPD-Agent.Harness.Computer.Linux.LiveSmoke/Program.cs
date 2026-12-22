@@ -102,7 +102,7 @@ if (web is not null || qt)
     await using var appInput = X11InputBackend.TryOpen(appCapture?.Ledger, appBackend);
     await using var appWindows = X11WindowSystem.TryOpen(appBackend);
     var failed = web is not null
-        ? await WebCheck.RunAsync(appBackend, appInput, appWindows, appCapture, web, Path.Combine(fixtures, "web_fixture.html"))
+        ? await WebCheck.RunAsync(appBackend, appInput, appWindows, appCapture, web, Path.Combine(AppContext.BaseDirectory, "fixtures", "web_fixture.html"))
         : await QtCheck.RunAsync(appBackend, appInput, appWindows, appCapture, python, Path.Combine(fixtures, "qt_fixture.py"));
     try { wm?.Kill(); } catch (InvalidOperationException) { }
     Console.WriteLine(failed is null ? "APP SMOKE OK" : $"APP SMOKE FAILED: {failed}");

@@ -134,6 +134,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
             }, deadline, cancellationToken).ConfigureAwait(false);
             if (!read.IsKnown) { issues.Add($"pid {pid.ToString(CultureInfo.InvariantCulture)}: {read}"); continue; }
             var start = LibC.ProcessStart(pid);
+            if (read.Value!.Count > 0) _ = WebContent.Ask(pid, start); // so its page is there when a window is read
             // The running application's name: the application element's title (window-vocabulary.yaml queries.window_app.macos).
             var app = await AxCall.Run(() => { using var a = App(pid); return AxCall.CopyText(a.Ptr, "AXTitle"); }, deadline, cancellationToken).ConfigureAwait(false);
             foreach (var f in read.Value!)
@@ -150,6 +151,8 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
     {
         if (!TryDecodeWindow(window, out var pid, out var start, out var index)) return new ObservedTree(window, [], false, "not an AX window id");
         if (LibC.ProcessStart(pid) != start) return new ObservedTree(window, [], false, "the window's process exited or was restarted");
+        await WebContent.Ask(pid, start).WaitAsync(deadline.Expired ? TimeSpan.Zero : deadline.Remaining / 2, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        cancellationToken.ThrowIfCancellationRequested();
         var root = await AxCall.Run(() => WindowAt(window), deadline, cancellationToken).ConfigureAwait(false);
         if (!root.IsKnown) return new ObservedTree(window, [], false, $"window: {root}");
 
@@ -375,6 +378,8 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         if (verify is null && Readback.AlreadyDone(request, route, before) is { } done) return done;
         if (Readback.Disabled(request, AccessibilityPlatform.Ax, el.Role.Role, route, before) is { } disabled) return disabled;
 
+        if (request.Action == AccessibleAction.Scroll) return await ScrollAsync(el, request, route, ladder, deadline, cancellationToken).ConfigureAwait(false);
+
         foreach (var step in ladder.Steps)
         {
             var rung = await AxCall.Run(() => Evidence<(string, Func<AXError>)?>.Known(Rung(el, step, request)), deadline, cancellationToken).ConfigureAwait(false);
@@ -464,7 +469,7 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
                 {
                     "true" => CFRef.Retain(CF.True),
                     "false" => CFRef.Retain(CF.False),
-                    "$value" or "$position" when request.Value is { } v => ValueFor(targetFacts, step.Target, v),
+                    "$value" when request.Value is { } v => ValueFor(targetFacts, step.Target, v),
                     "$point" or "$size" when Readback.TryPair(request.Value, out var a, out var b) => GeometryValue(arg, a, b),
                     _ => null,
                 };

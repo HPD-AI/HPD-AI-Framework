@@ -92,7 +92,7 @@ Generated from the pinned vocabularies. A count is the number of native rules or
 | `focus` | 1 | 1 | 1 |
 | `increment` | 1 | 1 | 1 |
 | `decrement` | 1 | 1 | 1 |
-| `scroll` | 2 | 3 | 2 |
+| `scroll` | 2 | 3 | 3 |
 | `scroll_into_view` | 2 | 1 | 1 |
 | `show_menu` | 2 | 2 | 2 |
 | `confirm` | — | — | 1 |

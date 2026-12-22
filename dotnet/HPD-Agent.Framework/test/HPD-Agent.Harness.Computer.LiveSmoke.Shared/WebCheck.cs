@@ -15,8 +15,10 @@ internal static class WebCheck
         // The basic password store: else the desktop's keyring asks for a password in a dialog that takes the keyboard.
         string[] arguments = firefox
             ? ["--no-remote", "--profile", profile, new Uri(page).AbsoluteUri]
-            : [$"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--password-store=basic", new Uri(page).AbsoluteUri];
-        using var process = Process.Start(new ProcessStartInfo(browser, arguments) { RedirectStandardError = true })!;
+            : [$"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--use-mock-keychain", new Uri(page).AbsoluteUri];
+        // Safari takes a page only through the system's opener.
+        var safari = Path.GetFileName(browser) == "Safari";
+        using var process = Process.Start(new ProcessStartInfo(safari ? "/usr/bin/open" : browser, safari ? ["-a", "Safari", page] : arguments) { RedirectStandardError = true })!;
         process.ErrorDataReceived += (_, _) => { };
         process.BeginErrorReadLine();
         try
@@ -63,6 +65,7 @@ internal static class WebCheck
         }
         finally
         {
+            if (safari) foreach (var own in Process.GetProcessesByName("Safari")) own.Kill();
             try { process.Kill(entireProcessTree: true); process.WaitForExit(5000); } catch (InvalidOperationException) { }
             try { Directory.Delete(profile, recursive: true); } catch (IOException) { }
         }

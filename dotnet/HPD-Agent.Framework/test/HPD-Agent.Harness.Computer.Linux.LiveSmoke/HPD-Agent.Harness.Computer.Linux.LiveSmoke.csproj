@@ -22,6 +22,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="fixtures/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../HPD-Agent.Harness.Computer.LiveSmoke.Shared/web/**" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- The shared runner and the one expectation table for all three OSes. -->

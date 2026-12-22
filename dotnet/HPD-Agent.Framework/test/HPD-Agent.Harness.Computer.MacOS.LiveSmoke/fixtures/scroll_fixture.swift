@@ -1,0 +1,57 @@
+// An AppKit window whose scroll areas say where they stand ("Said: ..."), used through the tools as an agent would.
+import AppKit
+
+final class Lines: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    func numberOfRows(in tableView: NSTableView) -> Int { 100 }
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? { NSTextField(labelWithString: "Entry \(row + 1)") }
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let window = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 460, height: 420), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+window.title = "Scroll fixture"
+let said = NSTextField(labelWithString: "Said: nothing")
+let stack = NSStackView()
+stack.orientation = .vertical
+stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+stack.addArrangedSubview(said)
+
+func area(_ document: NSView, _ what: String, height: CGFloat) {
+    let scroll = NSScrollView()
+    scroll.documentView = document
+    scroll.hasVerticalScroller = true
+    scroll.hasHorizontalScroller = true
+    scroll.translatesAutoresizingMaskIntoConstraints = false
+    scroll.widthAnchor.constraint(equalToConstant: 420).isActive = true
+    scroll.heightAnchor.constraint(equalToConstant: height).isActive = true
+    scroll.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main) { _ in
+        let at = scroll.contentView.bounds.origin
+        said.stringValue = "Said: \(what) at \(Int(at.x.rounded())),\(Int(at.y.rounded()))"
+    }
+    stack.addArrangedSubview(scroll)
+}
+
+let terms = NSTextView(frame: NSRect(x: 0, y: 0, width: 900, height: 1400))
+terms.string = (1...80).map { "Clause \($0) of the terms, which nobody reads to the end." }.joined(separator: "\n")
+terms.isEditable = false
+terms.isHorizontallyResizable = true
+terms.minSize = NSSize(width: 900, height: 1400)
+terms.setAccessibilityLabel("Terms")
+area(terms, "terms", height: 140)
+
+let lines = Lines()
+let table = NSTableView()
+let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("entry"))
+column.width = 380
+table.addTableColumn(column)
+table.headerView = nil
+table.dataSource = lines
+table.delegate = lines
+table.setAccessibilityLabel("Entries")
+area(table, "entries", height: 140)
+
+window.contentView = stack
+window.makeKeyAndOrderFront(nil)
+app.activate(ignoringOtherApps: true)
+app.run()
