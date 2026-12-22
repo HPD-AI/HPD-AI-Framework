@@ -28,6 +28,16 @@ internal static class Main
             await using var censusBackend = await UiaBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
             return await CensusRun.RunAsync(censusBackend, "windows census, CI runner desktop", censusApp, toolkit, outDir, command);
         }
+        // What a real editor shows and writes around a save (SaveProbe).
+        if (args is ["--save-probe", .. var editor] && editor.Length > 0)
+        {
+            await using var a11y = await UiaBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
+            await using var screen = new Win32CaptureBackend();
+            await using var keys = new Win32InputBackend(screen.Ledger);
+            await using var system = new Win32WindowSystem();
+            await SaveProbe.RunAsync(a11y, keys, system, screen, editor);
+            return 0;
+        }
         string? fixture = null, record = null, hostDesktop = null, sessionAccount = null;
         for (var i = 0; i < args.Length; i++)
             switch (args[i])

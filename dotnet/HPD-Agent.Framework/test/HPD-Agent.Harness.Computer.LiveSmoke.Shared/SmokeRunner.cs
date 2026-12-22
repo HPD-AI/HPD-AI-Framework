@@ -473,6 +473,12 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
                 new ActType { Find = new ActQuery { Role = "textbox", Name = "Fixture entry" }, Text = "act text", Mode = "replace" },
                 new ActKeys { Find = new ActQuery { Role = "textbox", Name = "Fixture entry" }, Keys = "end" },
             ]);
+        // Select all, then type over it: the field holds the text once only if the shortcut arrived as one (read back below).
+        if (input is not null && os != SmokeOs.MacOS) // the macOS fixture has no Edit menu, which is what answers the shortcut there
+            steps.AddRange([
+                new ActKeys { Find = new ActQuery { Role = "textbox", Name = "Fixture entry" }, Keys = "primary+a" },
+                new ActType { Find = new ActQuery { Role = "textbox", Name = "Fixture entry" }, Text = "act text" },
+            ]);
         var batch = Show("batch", await desk.ActAsync(new ActRequest { Window = w, Steps = steps }, "smoke-1"));
         Check(batch.Ok && batch.Completed == steps.Count, "act: a batch of query targets runs to the end", batch.Steps.LastOrDefault(s => s.Error is not null)?.Error?.Message);
         Check(batch.Steps[0].Effect == "confirmed" && batch.Steps[1].Effect == "confirmed", "act: check and setValue are read back", $"{batch.Steps[0].Effect}, {batch.Steps.ElementAtOrDefault(1)?.Effect}");

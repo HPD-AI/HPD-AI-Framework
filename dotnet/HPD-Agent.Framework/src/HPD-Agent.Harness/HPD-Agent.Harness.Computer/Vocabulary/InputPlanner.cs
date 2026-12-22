@@ -1,4 +1,5 @@
 using System.Globalization;
+using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
 
 namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 
@@ -82,12 +83,28 @@ public static class InputPlanner
     /// <summary>What a rung answers when its requirements do not hold: try the next one.</summary>
     public static Outcome Skip(string why) => Outcome.Refused(RefusalCode.BackgroundUnavailable, SkipRoute, why);
 
+    /// <summary>
+    /// The request with <see cref="Modifier.Primary"/> as the modifier it is on this OS. Every backend sends this one: a key
+    /// table has no code for primary, and a route that masks modifiers would send the wrong one.
+    /// </summary>
+    public static InputRequest Resolved(string os, InputRequest request)
+    {
+        IReadOnlyList<Modifier> On(IReadOnlyList<Modifier> all) =>
+            all.Contains(Modifier.Primary) ? [.. all.Select(m => m == Modifier.Primary ? NativeKeyCodes.Primary(os == "macos") : m)] : all;
+        return request switch
+        {
+            KeyChordInput k => k with { Modifiers = On(k.Modifiers) },
+            ClickInput { Modifiers: { } held } c => c with { Modifiers = On(held) },
+            _ => request,
+        };
+    }
+
     /// <summary>Whether a chord is on this OS's generated blocked list (key equal, held modifiers a superset).</summary>
     public static bool IsBlocked(string os, KeyChordInput chord)
     {
         ArgumentNullException.ThrowIfNull(chord);
         var list = os switch { "windows" => BlockedCombos.Windows, "macos" => BlockedCombos.MacOs, _ => BlockedCombos.Linux };
-        var held = chord.Modifiers.Select(Generic).ToHashSet();
+        var held = ((KeyChordInput)Resolved(os, chord)).Modifiers.Select(Generic).ToHashSet();
         foreach (var combo in list)
             foreach (var (mods, key) in Expand(combo))
                 if (key == chord.Key && mods.All(held.Contains)) return true;
@@ -154,6 +171,8 @@ public static class TextTyping
             cleared = refused is null;
             if (!secure) before = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
         }
+        // Typing replaces what is selected, so what it put there shows against the value without the selection.
+        var kept = mode == TypingMode.Insert && before.IsKnown && before.Value!.Length > 0 ? await UnselectedAsync(accessibility, field, before.Value, deadline, ct).ConfigureAwait(false) : null;
         var sent = await input.SendAsync(new TextInput(text) { Field = field.Identity }, window, allowed, deadline, ct).ConfigureAwait(false);
         // A refusal after the field was emptied is not "nothing happened": the old content is gone.
         if (sent.Delivery == Delivery.NotDelivered)
@@ -170,7 +189,7 @@ public static class TextTyping
             after = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
             // What the typing put there: the replaced value, or the middle that differs between before and after (the caret
             // can be anywhere). Without a reading from before, insert can only look for the text in the value.
-            inserted = !after.IsKnown ? null : mode == TypingMode.Replace ? after.Value! : before.IsKnown ? Inserted(before.Value!, after.Value!) : null;
+            inserted = !after.IsKnown ? null : mode == TypingMode.Replace ? after.Value! : before.IsKnown ? Typed(before.Value!, after.Value!) : null;
             if (after.IsKnown && Holds()) break;
             if (await OpensEditorAsync().ConfigureAwait(false))
             {
@@ -194,6 +213,8 @@ public static class TextTyping
             };
         }
         async ValueTask<bool> OpensEditorAsync() => opensEditor ??= await RoleOfAsync(accessibility, field.Identity, deadline, ct).ConfigureAwait(false) is { } role && TypingRules.OpensEditor.Contains(role);
+        string Typed(string old, string now) => Inserted(old, now) is var plain && (kept is null || plain == text) ? plain
+            : Inserted(kept, now) is var over && (over == text || now != old) ? over : "";
         bool Holds() => inserted is null ? after.Value!.Contains(text, StringComparison.Ordinal) : inserted == text;
         if (!after.IsKnown)
             return sent with { Effect = ActionEffect.Unverifiable, Typing = TypingOutcome.Unverifiable, Hint = $"field unreadable after typing ({after.Reason})" };
@@ -258,6 +279,14 @@ public static class TextTyping
 
     private static async ValueTask<Evidence<string>> ValueAsync(IAccessibilityBackend a11y, LiveElement field, Deadline d, CancellationToken ct) =>
         (await a11y.ReadPropertiesAsync(field, [Property.Value], d, ct).ConfigureAwait(false))[Property.Value];
+
+    /// <summary>The value without its selected part; null when nothing is selected or the field does not say.</summary>
+    private static async ValueTask<string?> UnselectedAsync(IAccessibilityBackend a11y, LiveElement field, string value, Deadline d, CancellationToken ct)
+    {
+        var selection = await a11y.TextAsync(field, TextOperation.ReadSelection, default, d, ct).ConfigureAwait(false);
+        if (selection is not { IsKnown: true, Value: { Start: { } start, Length: { } length } } || length <= 0 || start < 0 || start + length > TextUnits.CodePoints(value)) return null;
+        return value[..TextUnits.Utf16Index(value, start)] + value[TextUnits.Utf16Index(value, start + length)..];
+    }
 
     /// <summary>Empties the field for a replace, or leaves its content selected so typing replaces it; a refusal when neither works.</summary>
     private static async ValueTask<Outcome?> ClearAsync(IAccessibilityBackend a11y, LiveElement field, Evidence<string> before, Deadline d, CancellationToken ct)

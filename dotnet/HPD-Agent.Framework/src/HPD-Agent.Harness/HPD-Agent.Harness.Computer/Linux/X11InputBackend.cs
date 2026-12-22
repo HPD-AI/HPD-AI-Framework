@@ -64,6 +64,7 @@ public sealed class X11InputBackend : IInputBackend
         ObjectDisposedException.ThrowIf(_disposed, this);
         var kind = InputPlanner.KindOf(request);
         var where = $"{Platform}.{kind.ToString().ToLowerInvariant()}";
+        request = InputPlanner.Resolved("linux", request);
         if (request is KeyChordInput chord && InputPlanner.IsBlocked("linux", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, where);
         if (target is null) return Outcome.Refused(RefusalCode.ForegroundUnavailable, where, "input needs the target window");
         if (!X11Windows.TryPid(target.Value, out var pid)) return Outcome.Refused(RefusalCode.StaleElement, where, "not an AT-SPI window id");
@@ -102,6 +103,8 @@ public sealed class X11InputBackend : IInputBackend
             {
                 case KeyChordInput chord:
                 {
+                    foreach (var m in chord.Modifiers)
+                        if (NativeKeyCodes.X11Keysym(m) is null) return Outcome.Refused(RefusalCode.UnsupportedKey, route, $"no key for {m}");
                     uint state = 0;
                     foreach (var m in chord.Modifiers) state |= m switch
                     {

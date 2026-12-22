@@ -61,6 +61,7 @@ public sealed class WaylandInputBackend : IInputBackend
         ObjectDisposedException.ThrowIf(_disposed, this);
         var kind = InputPlanner.KindOf(request);
         var where = $"{Platform}.{kind.ToString().ToLowerInvariant()}";
+        request = InputPlanner.Resolved("linux", request);
         if (request is KeyChordInput chord && InputPlanner.IsBlocked("linux", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, where);
         if (target is null || !X11Windows.TryPid(target.Value, out _)) return Outcome.Refused(RefusalCode.ForegroundUnavailable, where, "input needs an AT-SPI window id");
         var id = target.Value;
@@ -97,6 +98,8 @@ public sealed class WaylandInputBackend : IInputBackend
         {
             case KeyChordInput chord:
             {
+                foreach (var m in chord.Modifiers)
+                    if (NativeKeyCodes.Evdev(m) is null) return Outcome.Refused(RefusalCode.UnsupportedKey, route, $"no key for {m}");
                 // A named key on its evdev keycode in the pc+us map; a key without one as an extra keysym.
                 var map = new XkbKeymap();
                 int code;

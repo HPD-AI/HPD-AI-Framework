@@ -31,6 +31,16 @@ internal static class Main
         }
         string? scroll = null;
         var web = new List<string>();
+        // What a real editor shows and writes around a save (SaveProbe).
+        if (args is ["--save-probe", .. var editor] && editor.Length > 0)
+        {
+            await using var a11y = AxBackend.Connect();
+            await using var screen = new AxCaptureBackend();
+            await using var keys = new AxInputBackend(screen.Ledger);
+            await using var system = new AppKitWindowSystem();
+            await SaveProbe.RunAsync(a11y, keys, system, screen, editor, DocumentFacts.Of);
+            return 0;
+        }
         string? fixture = null, record = null, hostHelper = null, account = null, outside = null;
         string[]? remote = null;
         for (var i = 0; i < args.Length && remote is null; i++)

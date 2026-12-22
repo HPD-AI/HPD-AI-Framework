@@ -36,6 +36,7 @@ public sealed class AxInputBackend : IInputBackend
         var kind = InputPlanner.KindOf(request);
         if (AvailableRoutes.Count == 0) return Outcome.Refused(RefusalCode.PermissionMissing, $"{Platform}.{kind.ToString().ToLowerInvariant()}");
         var where = $"{Platform}.{kind.ToString().ToLowerInvariant()}";
+        request = InputPlanner.Resolved("macos", request);
         if (request is KeyChordInput chord && InputPlanner.IsBlocked("macos", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, where);
         if (target is null || !TryPid(target.Value, out var pid)) return Outcome.Refused(RefusalCode.ForegroundUnavailable, where, "needs an AX window id");
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -245,6 +246,7 @@ public sealed class AxInputBackend : IInputBackend
         Modifier.Shift or Modifier.LeftShift or Modifier.RightShift => CG.FlagShift,
         Modifier.Ctrl or Modifier.LeftCtrl or Modifier.RightCtrl => CG.FlagControl,
         Modifier.Alt or Modifier.LeftAlt or Modifier.RightAlt => CG.FlagAlternate,
+        Modifier.Fn => CG.FlagSecondaryFn,
         _ => CG.FlagCommand,
     };
 

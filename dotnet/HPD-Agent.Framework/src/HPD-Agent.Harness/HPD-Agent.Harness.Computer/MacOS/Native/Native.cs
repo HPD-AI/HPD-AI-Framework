@@ -206,6 +206,7 @@ internal static unsafe partial class CG
     internal const ulong FlagShift = 0x20000;       // kCGEventFlagMaskShift
     internal const ulong FlagControl = 0x40000;     // kCGEventFlagMaskControl
     internal const ulong FlagAlternate = 0x80000;   // kCGEventFlagMaskAlternate
+    internal const ulong FlagSecondaryFn = 0x800000; // kCGEventFlagMaskSecondaryFn
     internal const ulong FlagCommand = 0x100000;    // kCGEventFlagMaskCommand
 
     [LibraryImport(Lib)] internal static partial nint CGEventCreateKeyboardEvent(nint source, ushort virtualKey, byte keyDown);

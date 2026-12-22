@@ -33,6 +33,7 @@ string? hostDesktop = null;
 var windowManager = true;
 var openbox = false;
 string? web = null;
+string[]? saveProbe = null;
 var qt = false;
 for (var i = 0; i < args.Length; i++)
     switch (args[i])
@@ -48,6 +49,7 @@ for (var i = 0; i < args.Length; i++)
         case "--no-window-manager": windowManager = false; break;
         case "--openbox": openbox = true; break;
         case "--web": web = args[++i]; break;
+        case "--save-probe": saveProbe = [.. args.Skip(i + 1).TakeWhile(a => a != "--fixture")]; i += saveProbe.Length; break;
         case "--qt": qt = true; break;
         default: Console.Error.WriteLine($"unknown argument {args[i]}"); return 2;
     }
@@ -93,7 +95,7 @@ if (hostDesktop is not null)
 // An EWMH window manager on the smoke's own display, for the window layer's managed routes.
 using var wm = openbox ? Process.Start(new ProcessStartInfo("openbox", ["--sm-disable"]) { UseShellExecute = false }) : null;
 if (wm is not null) await Task.Delay(1500);
-if (web is not null || qt)
+if (web is not null || qt || saveProbe is not null)
 {
     var fixtures = Path.GetDirectoryName(Path.GetFullPath(fixture))!;
     using var appFrames = X11WindowFrames.TryOpen();
@@ -101,6 +103,12 @@ if (web is not null || qt)
     await using var appCapture = X11CaptureBackend.TryOpen(appBackend);
     await using var appInput = X11InputBackend.TryOpen(appCapture?.Ledger, appBackend);
     await using var appWindows = X11WindowSystem.TryOpen(appBackend);
+    if (saveProbe is not null)
+    {
+        await SaveProbe.RunAsync(appBackend, appInput, appWindows, appCapture, saveProbe, idle: 10);
+        try { wm?.Kill(); } catch (InvalidOperationException) { }
+        return 0;
+    }
     var failed = web is not null
         ? await WebCheck.RunAsync(appBackend, appInput, appWindows, appCapture, web, Path.Combine(AppContext.BaseDirectory, "fixtures", "web_fixture.html"))
         : await QtCheck.RunAsync(appBackend, appInput, appWindows, appCapture, python, Path.Combine(fixtures, "qt_fixture.py"));

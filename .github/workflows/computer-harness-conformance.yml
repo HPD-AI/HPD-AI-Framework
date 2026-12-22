@@ -11,6 +11,8 @@ name: Computer harness conformance
 #   framework-macos    AX backend live smoke (JIT and Native AOT) on the AppKit fixture
 #                      A push whose commit message contains [macos] also runs framework-macos, with
 #                      Linux and Windows, so one commit is checked on all three.
+#                      A push whose commit message contains [save-probe] also records what real editors show and
+#                      write around a save, on Windows and, with [macos], on macOS.
 #   framework-macos-second-session  the macOS host desktop (SandboxDesktop.WithMacHostDesktop): an agent account
 #                      logged in behind the console, its session launcher starting the Seatbelt-confined fixture and
 #                      the helper, the live smoke through them, and a sentinel on the console counting any event that
@@ -151,6 +153,13 @@ jobs:
           dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r win-x64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
           "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" \
             --host-desktop "$RUNNER_TEMP/helper-aot/hpd-computer-helper.exe" --fixture "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe"
+      - name: What real editors show and write around a save (a record, nothing is judged)
+        if: always() && contains(github.event.head_commit.message, '[save-probe]')
+        run: |
+          choco install notepadplusplus libreoffice-fresh -y --no-progress | tail -3
+          for editor in notepad.exe "/c/Program Files/Notepad++/notepad++.exe" "/c/Program Files/LibreOffice/program/soffice.exe"; do
+            timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --save-probe "$(cygpath -w "$(command -v "$editor" || echo "$editor")")" '{}' || true
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: uia-dump, path: "${{ runner.temp }}/uia-dump.json", if-no-files-found: ignore }
@@ -268,6 +277,13 @@ jobs:
         run: |
           swiftc "$SMOKE/fixtures/scroll_fixture.swift" -o "$RUNNER_TEMP/hpd-scroll-fixture"
           perl -e 'alarm shift; exec @ARGV' 600 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --scroll "$RUNNER_TEMP/hpd-scroll-fixture" --web Safari --web "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+      - name: What real editors show and write around a save (a record, nothing is judged)
+        if: always() && contains(github.event.head_commit.message, '[save-probe]')
+        run: |
+          probe() { perl -e 'alarm shift; exec @ARGV' 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --save-probe "$@" || true; }
+          probe /usr/bin/open -a TextEdit '{}'
+          brew install --cask libreoffice > /dev/null 2>&1 || true
+          probe /Applications/LibreOffice.app/Contents/MacOS/soffice '{}'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

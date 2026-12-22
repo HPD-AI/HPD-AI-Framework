@@ -39,6 +39,21 @@ public class InputPlannerTests
         InputPlanner.IsBlocked("linux", new KeyChordInput([Modifier.Ctrl, Modifier.Alt], Key.F7)).Should().BeTrue("ctrl+alt+f1-f12");
         InputPlanner.IsBlocked("macos", new KeyChordInput([Modifier.Meta], Key.Q)).Should().BeTrue();
         InputPlanner.IsBlocked("macos", new KeyChordInput([Modifier.Meta], Key.C)).Should().BeFalse();
+        InputPlanner.IsBlocked("macos", new KeyChordInput([Modifier.Primary], Key.Q)).Should().BeTrue("primary is Command there");
+        InputPlanner.IsBlocked("linux", new KeyChordInput([Modifier.Primary, Modifier.Alt], Key.F7)).Should().BeTrue("primary is Ctrl there");
+    }
+
+    [Theory]
+    [InlineData("macos", Modifier.Meta)]
+    [InlineData("windows", Modifier.Ctrl)]
+    [InlineData("linux", Modifier.Ctrl)]
+    public void Primary_is_sent_as_the_modifier_it_is_on_this_os(string os, Modifier expected)
+    {
+        InputPlanner.Resolved(os, new KeyChordInput([Modifier.Primary, Modifier.Shift], Key.Z)).Should().BeOfType<KeyChordInput>()
+            .Which.Modifiers.Should().Equal(expected, Modifier.Shift);
+        InputPlanner.Resolved(os, new ClickInput(default, Modifiers: [Modifier.Primary])).Should().BeOfType<ClickInput>().Which.Modifiers.Should().Equal(expected);
+        var plain = new TextInput("primary");
+        InputPlanner.Resolved(os, plain).Should().BeSameAs(plain);
     }
 
     [Fact]

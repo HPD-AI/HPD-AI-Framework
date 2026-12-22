@@ -13,6 +13,8 @@ public class TextTypingTests
         public int LateReads; // readings after typing that still show the old value, as an app that updates late
         public string? Editor; // an open cell editor's text: typing goes there and the field shows it only once it closes
         public bool IsCell;
+        public (int Start, int Length)? Selected; // typing replaces it
+        public bool Deaf; // the text never arrives
         private string? _old;
         public LiveElement Element { get; } = new RemoteTests.FakeElement(new ElementIdentity(new WindowId("w"), "f", new Dictionary<string, string>()));
 
@@ -22,7 +24,9 @@ public class TextTypingTests
             var t = ((TextInput)request).Text;
             if (IsCell) { Editor = (Editor ?? "") + (Transform?.Invoke(t) ?? t); return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", [])); }
             _old = Value;
-            Value += Transform?.Invoke(t) ?? t;
+            if (Deaf) return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", []));
+            var (at, over) = Selected ?? (Value.Length, 0);
+            Value = Value[..at] + (Transform?.Invoke(t) ?? t) + Value[(at + over)..];
             return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", []));
         }
 
@@ -54,7 +58,7 @@ public class TextTypingTests
 
         public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) => throw new NotSupportedException();
         public ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default) =>
-            new(Evidence<TextAnswer>.Absent("no text interface"));
+            new(operation == TextOperation.ReadSelection && Selected is { } s ? Evidence<TextAnswer>.Known(new TextAnswer(Start: s.Start, Length: s.Length)) : Evidence<TextAnswer>.Absent("no text interface"));
         public ValueTask DisposeAsync() => default;
     }
 
@@ -67,6 +71,32 @@ public class TextTypingTests
         var f = new Field("hello");
         var o = await Type(f, " world");
         (o.Typing, o.Effect, o.Count).Should().Be((TypingOutcome.Confirmed, ActionEffect.Confirmed, new PartialCount(6, 6)));
+    }
+
+    [Theory]
+    [InlineData("8080", "port = 8080")] // shares its last character with what it replaces
+    [InlineData("3000", "port = 3000")] // the same text again
+    [InlineData("30001", "port = 30001")]
+    public async Task Typing_over_a_selection_is_confirmed_even_when_the_two_share_characters(string text, string value)
+    {
+        var f = new Field("port = 3000") { Selected = (7, 4) };
+        var o = await Type(f, text);
+        f.Value.Should().Be(value);
+        (o.Typing, o.Effect).Should().Be((TypingOutcome.Confirmed, ActionEffect.Confirmed));
+    }
+
+    [Fact]
+    public async Task Typing_over_a_selection_that_drops_text_says_how_much_arrived()
+    {
+        var o = await Type(new Field("port = 3000") { Selected = (7, 4), Transform = t => t[..3] }, "8080");
+        (o.Typing, o.Count).Should().Be((TypingOutcome.Partial, new PartialCount(3, 4)));
+    }
+
+    [Fact]
+    public async Task Typing_over_a_selection_that_changes_nothing_is_not_confirmed()
+    {
+        var o = await Type(new Field("port = 3000") { Selected = (7, 4), Deaf = true }, "8080");
+        o.Effect.Should().Be(ActionEffect.SuspectedNoop);
     }
 
     [Theory]

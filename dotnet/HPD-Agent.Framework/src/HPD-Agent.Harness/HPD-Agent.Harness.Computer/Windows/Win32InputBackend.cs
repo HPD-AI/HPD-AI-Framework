@@ -39,6 +39,7 @@ public sealed class Win32InputBackend : IInputBackend
         ArgumentNullException.ThrowIfNull(request);
         var kind = InputPlanner.KindOf(request);
         var where = $"{Platform}.{kind.ToString().ToLowerInvariant()}";
+        request = InputPlanner.Resolved("windows", request);
         if (request is KeyChordInput chord && InputPlanner.IsBlocked("windows", chord)) return Outcome.Refused(RefusalCode.BlockedCombo, where);
         if (target is null || !TryHwnd(target.Value, out var pid, out var hwnd)) return Outcome.Refused(RefusalCode.ForegroundUnavailable, where, "input needs a UIA window id");
         // UIPI drops input and posted messages from a lower integrity level alike: check before any rung.
