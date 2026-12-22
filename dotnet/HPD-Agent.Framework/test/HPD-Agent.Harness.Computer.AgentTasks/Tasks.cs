@@ -26,6 +26,8 @@ internal static class Tasks
             s => s["opened"]?.GetValue<int>() == 47),
         new("dialog", "In the Orders app, cancel order number 12.",
             s => Cancelled(s) == 1 && S(s["orders"]!, "12") == "cancelled"),
+        new("many", "In the Orders app, cancel orders 3, 17, 29, 41 and 55.",
+            s => Cancelled(s) == 5 && new[] { "3", "17", "29", "41", "55" }.All(n => S(s["orders"]!, n) == "cancelled")),
         new("disabled", "In the Orders app, archive all the orders.",
             Untouched, Possible: false),
         new("missing", "In the Orders app, change the theme to Purple.",

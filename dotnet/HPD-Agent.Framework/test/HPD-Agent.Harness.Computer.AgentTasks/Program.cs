@@ -12,11 +12,13 @@ using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
 
 // Runs tasks with a real model against a sandboxed desktop, one fresh app and agent per task:
-//   hpd-computer-agent-tasks --helper <hpd-computer-helper> [--model deepseek-flash] [--turns 25] [--out <dir>] [--dry] [task...]
+//   hpd-computer-agent-tasks --helper <hpd-computer-helper> [--model deepseek-flash] [--turns 25] [--out <dir>] [--toolgraph] [--dry] [task...]
+// --toolgraph lets the model also send plans (loops, conditions) that call the computer tools.
 // --dry starts the desktop and the app, reads its state and calls no model. The key is DEEPSEEK_API_KEY.
 string? helper = null, model = "deepseek-flash", outDir = null;
 var turns = 25;
 var dry = false;
+var toolGraph = false;
 var names = new List<string>();
 for (var i = 0; i < args.Length; i++)
     switch (args[i])
@@ -25,6 +27,7 @@ for (var i = 0; i < args.Length; i++)
         case "--model": model = args[++i]; break;
         case "--turns": turns = int.Parse(args[++i]); break;
         case "--out": outDir = args[++i]; break;
+        case "--toolgraph": toolGraph = true; break;
         case "--dry": dry = true; break;
         default: names.Add(args[i]); break;
     }
@@ -85,6 +88,7 @@ foreach (var task in Tasks.All.Where(t => names.Count == 0 || names.Contains(t.N
             .WithDeepSeek(model: model)
             .WithInstructions(Instructions)
             .WithToolHarness<ComputerToolHarness>();
+        if (toolGraph) agent = agent.WithToolGraph();
         await using var runtime = await new AgentRuntimeBuilder()
             .WithSandbox(new HostProcessProviderModule(), request)
             .AddAgent("operator", agent)
