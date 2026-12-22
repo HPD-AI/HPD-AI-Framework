@@ -1,19 +1,19 @@
 w1 "HPD census page - Google Chrome"  walked 395 (complete)  shown 81  folded 53  omitted 190 in 18 places
 e1 window "HPD census page - Google Chrome"
-  e2 link "Minimize"
-  e3 link "Maximize"
-  e4 link "Close"
+  e2 button "Minimize"
+  e3 button "Maximize"
+  e4 button "Close"
   e5 group
     e6 group
       e7 toolbar
-        e8 link "Back" [disabled]
-        e9 link "Forward" [disabled]
-        e10 link "Reload"
-        e11 link "File"
+        e8 button "Back" [disabled]
+        e9 button "Forward" [disabled]
+        e10 button "Reload"
+        e11 button "File"
         e12 textbox "Address and search bar" = "/home/runner/work/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Framework/…"
-        e13 link "Bookmark this tab"
-        e14 link "Sign in to Chrome?" [haspopup]
-        e15 link "Chrome" [haspopup]
+        e13 button "Bookmark this tab"
+        e14 button "Sign in to Chrome?" [haspopup]
+        e15 button "Chrome" [haspopup]
     e16 group
       e17 webarea "HPD census page" [focused]
         e18 banner
@@ -33,8 +33,8 @@ e1 window "HPD census page - Google Chrome"
               e32 text "Region "
               e33 combobox "Region" [collapsed, haspopup] (closed: 3 items, selected "South")
             e34 checkbox "Include drafts" [checked]
-            e35 link "Apply"
-            e36 link "Reset"
+            e35 button "Apply"
+            e36 button "Reset"
           e37 region "Items"
             e38 list
               e39 listitem = "• Item 1"
@@ -76,8 +76,8 @@ e1 window "HPD census page - Google Chrome"
               e74 text "Read the help" [offscreen]
             e75 text "." [offscreen]
     e76 group
-      e77 link "Tab search" [haspopup]
+      e77 button "Tab search" [haspopup]
       e78 tablist [multiselectable]
         e79 tab "HPD census page - Memory usage - 23.8 MB" [selected]
-          e80 link "Close"
-      e81 link "New Tab"
+          e80 button "Close"
+      e81 button "New Tab"

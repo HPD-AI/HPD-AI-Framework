@@ -121,8 +121,9 @@ public class GtkFixtureReplayTests
             // A recorded state set is complete, so a missing bit is a known false.
             ConditionKind.State => Evidence<bool>.Known(States.Contains(c.Name)),
             ConditionKind.Interface => Evidence<bool>.Known(Interfaces.Contains(c.Name)),
-            ConditionKind.ActionName => Evidence<bool>.Known(Actions.Contains(c.Name, StringComparer.Ordinal)),
+            ConditionKind.ActionName => Evidence<bool>.Known(Actions.Contains(c.Name, StringComparer.OrdinalIgnoreCase)),
             // The dump has no object attributes: xml-roles could not be read.
+            ConditionKind.Toolkit => Evidence<bool>.Known(string.Equals(c.Name, "gtk", StringComparison.Ordinal)), // a GTK 3 dump
             ConditionKind.XmlRole => Evidence<bool>.Unknown("object attributes not recorded"),
             _ => Evidence<bool>.Absent("not an AT-SPI condition"),
         };

@@ -6,6 +6,31 @@ namespace HPD.Agent.ToolHarness.Computer.Tests;
 public class ResolverTests
 {
     [Fact]
+    public void A_button_with_a_hyperlink_is_a_link_only_in_gtk()
+    {
+        // Browsers put Hyperlink on every embedded object, their plain buttons too.
+        RoleResolver.Resolve(AccessibilityPlatform.Atspi, new FakeFacts("BUTTON").With("Hyperlink", "gtk")).Role.Should().Be(Role.Link);
+        RoleResolver.Resolve(AccessibilityPlatform.Atspi, new FakeFacts("BUTTON").With("Hyperlink")).Role.Should().Be(Role.Button);
+        RoleResolver.Resolve(AccessibilityPlatform.Atspi, new FakeFacts("BUTTON").With("Hyperlink", "HAS_POPUP")).Role.Should().Be(Role.MenuButton);
+    }
+
+    [Fact]
+    public void A_tab_that_cannot_be_selected_is_selected_when_it_is_the_focused_one()
+    {
+        StateResolver.Resolve(AccessibilityPlatform.Atspi, Role.Tab, new FakeFacts("PAGE_TAB").With("FOCUSED")).Present.Should().Contain(State.Selected);
+        StateResolver.Resolve(AccessibilityPlatform.Atspi, Role.Tab, new FakeFacts("PAGE_TAB").With("FOCUSED", "SELECTABLE")).Present.Should().NotContain(State.Selected);
+        StateResolver.Resolve(AccessibilityPlatform.Atspi, Role.Button, new FakeFacts("BUTTON").With("FOCUSED")).Present.Should().NotContain(State.Selected);
+    }
+
+    [Fact]
+    public void A_read_only_field_is_not_set()
+    {
+        var step = Vocabulary.Native.NativeActionRoutes.All.Single(r => r.Action == AccessibleAction.SetValue && r.Platform == AccessibilityPlatform.Atspi).Steps.Single(s => s.Target == "EditableText");
+        step.AppliesTo(Role.TextBox, new FakeFacts("TEXT")).Should().BeTrue();
+        step.AppliesTo(Role.TextBox, new FakeFacts("TEXT").With("READ_ONLY")).Should().BeFalse();
+    }
+
+    [Fact]
     public void Uia_button_with_expand_collapse_is_a_menu_button()
     {
         var r = RoleResolver.Resolve(AccessibilityPlatform.Uia, new FakeFacts("Button").With("ExpandCollapse"));

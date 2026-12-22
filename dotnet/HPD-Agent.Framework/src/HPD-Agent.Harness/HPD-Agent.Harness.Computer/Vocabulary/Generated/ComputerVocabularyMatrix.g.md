@@ -81,18 +81,18 @@ Generated from the pinned vocabularies. A count is the number of native rules or
 
 | Action | UIA | AT-SPI | AX |
 |---|---|---|---|
-| `press` | 4 | 1 | 1 |
+| `press` | 4 | 7 | 1 |
 | `toggle` | 1 | 1 | 1 |
 | `check` | composite | composite | composite |
 | `uncheck` | composite | composite | composite |
 | `expand` | 1 | 2 | 4 |
 | `collapse` | 1 | 2 | 4 |
-| `select` | 2 | 2 | 4 |
+| `select` | 2 | 4 | 4 |
 | `set_value` | 3 | 2 | 1 |
 | `focus` | 1 | 1 | 1 |
 | `increment` | 1 | 1 | 1 |
 | `decrement` | 1 | 1 | 1 |
-| `scroll` | 2 | 1 | 2 |
+| `scroll` | 2 | 2 | 2 |
 | `scroll_into_view` | 2 | 1 | 1 |
 | `show_menu` | 2 | 2 | 2 |
 | `confirm` | — | — | 1 |

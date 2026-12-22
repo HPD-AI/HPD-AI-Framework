@@ -1,6 +1,6 @@
-# source HPD-AI/HPD-Agent-InternalDocs@aab9e5b71c435d2333efd47a6215a72224657193
+# source HPD-AI/HPD-Agent-InternalDocs@6e71c3e13adcac559c5950c0cd00f6ba62e45579
 # Regenerate with sync-schema.sh; the generator refuses files whose hash differs.
-1bb67ede35e015dfbfc1b165e99aae9a070e8a0d44f144f0ea0144e17256db4c  accessibility-vocabulary.yaml
+aaee85ad4a9c8a18c5533abef4db7de87de30104acf066320b7882a81ed5ad70  accessibility-vocabulary.yaml
 87ea279a60121f2feab922c1eeee9f7c984a87be31e68a1d5775ce854294dfbd  atspi_relation_numbers.txt
 ff8e77e207470e92a347a6b9c51acd1e98d65b1d0ddfdad52e52e3dec3b0d0dd  atspi_role_numbers.txt
 6db5a8edd66babc419c932b52131ab079599f81ac7eb894e45d7926533bb2f8a  atspi_state_numbers.txt

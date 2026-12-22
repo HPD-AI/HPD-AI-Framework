@@ -233,7 +233,9 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             async Task<Evidence<string>> Number(Func<Task<double>> get) => (await AtspiCall.Run(get, d, ct).ConfigureAwait(false)).Map(PropertyFormat.Number);
             switch (source.Members[0])
             {
-                case "Accessible.Name": return f.OwnName;
+                case "Accessible.Name":
+                    // As a value: only where the name shown comes from elsewhere, or the two would say the same thing.
+                    return source.Key == "when_labelled" && f.OwnName.IsKnown && f.Name.IsKnown && f.OwnName.Value == f.Name.Value ? Evidence<string>.Absent("the name is no value") : f.OwnName;
                 case "Accessible.GetRelationSet": return await f.RelatedNamesAsync(_a11y, source.Key ?? "", d, ct).ConfigureAwait(false);
                 case "Selection.GetSelectedChild":
                 {
@@ -343,14 +345,17 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
 
         var proof = ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None;
         var stand = await StandInAsync(el, request.Action, ladder, deadline, cancellationToken).ConfigureAwait(false);
-        var before = (await SnapshotAsync(el, el.Facts, proof, stand, deadline, cancellationToken).ConfigureAwait(false)).Value!;
+        var bar = request.Action == AccessibleAction.Scroll ? await ScrollBarAsync(el, request.Value, deadline, cancellationToken).ConfigureAwait(false) : null;
+        var before = (await SnapshotAsync(el, el.Facts, proof, stand, bar, deadline, cancellationToken).ConfigureAwait(false)).Value!;
         double? valueBefore = el.Facts.Implements("Value") ? before.Number.ValueOr(double.NaN) : null;
         if (verify is null && Readback.AlreadyDone(request, route, before) is { } done) return done;
+        if (bar is not null && Math.Clamp(bar.Value + bar.Page, bar.Minimum, bar.Maximum) == bar.Value)
+            return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new EvidenceItem("scroll_readback", $"already as far {request.Value} as it goes")]);
         if (Readback.Disabled(request, AccessibilityPlatform.Atspi, el.Role.Role, route, before) is { } disabled) return disabled;
 
         foreach (var step in ladder.Steps)
         {
-            var attempt = await TryStepAsync(el, step, stand, request, valueBefore, deadline, cancellationToken).ConfigureAwait(false);
+            var attempt = await TryStepAsync(el, step, stand, bar, request, valueBefore, deadline, cancellationToken).ConfigureAwait(false);
             if (attempt is null) continue; // this rung does not apply to this element
             var (delivered, how) = attempt.Value;
             var stepRoute = $"{route}:{step.Target}.{how}";
@@ -363,7 +368,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 async c =>
                 {
                     var now = await AtspiNodeFacts.ReadAsync(_a11y, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, c).ConfigureAwait(false);
-                    return now.NativeRole is null ? Evidence<ElementSnapshot>.Absent("gone") : await SnapshotAsync(el, now, proof, stand, deadline, c).ConfigureAwait(false);
+                    return now.NativeRole is null ? Evidence<ElementSnapshot>.Absent("gone") : await SnapshotAsync(el, now, proof, stand, bar, deadline, c).ConfigureAwait(false);
                 },
                 windowGone: null, deadline, cancellationToken, verify).ConfigureAwait(false);
         }
@@ -371,20 +376,33 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     }
 
     /// <summary>Runs one ladder rung. Null: the rung does not apply. Otherwise whether the toolkit accepted it.</summary>
-    private async Task<(Evidence<bool> Delivered, string How)?> TryStepAsync(AtspiElement el, ActionStep step, StandIn? stand, AccessibleActionRequest request, double? valueBefore, Deadline d, CancellationToken ct)
+    private async Task<(Evidence<bool> Delivered, string How)?> TryStepAsync(AtspiElement el, ActionStep step, StandIn? stand, ScrollBar? bar, AccessibleActionRequest request, double? valueBefore, Deadline d, CancellationToken ct)
     {
         var f = el.Facts;
-        // A step on a child (scroll through the child scrollbar) must never run on the element itself.
-        if (step.Child is not null) return null;
+        if (step.Child is not null)
+        {
+            // A step on a child must never run on the element itself: here, scrolling through the scroll bar.
+            if (bar is null) return null;
+            var moved = Math.Clamp(bar.Value + bar.Page, bar.Minimum, bar.Maximum);
+            return (await ActuateAsync(bar.Bus, async (c, bus) => { await new AtspiValue(c, bus, bar.Path).SetCurrentValueAsync(moved).ConfigureAwait(false); return true; }, d, ct).ConfigureAwait(false),
+                $"scrollbar.CurrentValue={moved.ToString(CultureInfo.InvariantCulture)}");
+        }
         if (!step.AppliesTo(el.Role.Role, f)) return null; // role limits and preconditions (spec when:)
         switch (step.Mechanism, step.Target)
         {
             case ("interface", "Action") when f.Actions.IsKnown:
             {
                 // Arguments list acceptable action names in preference order.
-                foreach (var name in step.Arguments)
+                foreach (var argument in step.Arguments)
                 {
-                    var index = Array.IndexOf(f.Actions.Value!, name);
+                    // A scroll action is named per direction ("down=scrollDown").
+                    var name = argument;
+                    if (request.Action == AccessibleAction.Scroll)
+                    {
+                        if (!argument.StartsWith(request.Value + "=", StringComparison.Ordinal)) continue;
+                        name = argument[(request.Value!.Length + 1)..];
+                    }
+                    var index = Array.FindIndex(f.Actions.Value!, a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
                     if (index >= 0)
                         return (await ActuateAsync(f.Bus, (c, bus) => new Atspi.Bindings.Action(c, bus, f.Path).DoActionAsync(index), d, ct).ConfigureAwait(false), $"DoAction({name})");
                 }
@@ -439,7 +457,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 return (await ActuateAsync(pbus, (c, bus) => new Selection(c, bus, ppath).SelectChildAsync(index.Value), d, ct).ConfigureAwait(false), $"Parent.SelectChild({index.Value})");
             }
             default:
-                return null; // rungs this backend does not drive yet (e.g. scroll through a child scrollbar)
+                return null; // a rung this backend does not drive
         }
     }
 
@@ -496,6 +514,70 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         return null;
     }
 
+    /// <summary>The scroll bar that moves an element in one direction. <paramref name="Page"/> is signed: what one page adds to the value.</summary>
+    private sealed record ScrollBar(string Bus, ObjectPath Path, double Value, double Minimum, double Maximum, double Page);
+
+    /// <summary>
+    /// The scroll bar of a direction: under the element or the nearest container around it (a GTK list scrolls through the
+    /// scroll pane it is in, a Qt scroll area keeps its bars one level down). A page is the bar's own length, less a little to
+    /// keep context: toolkits count a scrolled area in pixels. Null when there is none.
+    /// </summary>
+    private async Task<ScrollBar?> ScrollBarAsync(AtspiElement el, string? direction, Deadline d, CancellationToken ct)
+    {
+        var vertical = direction is "up" or "down";
+        if (!vertical && direction is not ("left" or "right")) return null;
+        var (bus, path) = (el.Facts.Bus, el.Facts.Path);
+        for (var up = 0; up < 3; up++)
+        {
+            if (await UnderAsync(bus, path, 0).ConfigureAwait(false) is { } found) return found;
+            var parent = await AtspiCall.Run(new Accessible(_a11y, bus, path).GetParentAsync, d, ct).ConfigureAwait(false);
+            if (!parent.IsKnown || parent.Value.Item2.ToString() == NullPath) return null;
+            (bus, path) = parent.Value;
+        }
+        return null;
+
+        async Task<ScrollBar?> UnderAsync(string b, ObjectPath p, int depth)
+        {
+            // Containers of many children (a list's rows) hold no scroll bar among them.
+            var count = await AtspiCall.Run(new Accessible(_a11y, b, p).GetChildCountAsync, d, ct).ConfigureAwait(false);
+            if (count is not { IsKnown: true, Value: > 0 and <= 16 }) return null;
+            var children = await AtspiCall.Run(new Accessible(_a11y, b, p).GetChildrenAsync, d, ct).ConfigureAwait(false);
+            foreach (var (cb, cp) in children.ValueOr([])!)
+            {
+                var role = await AtspiCall.Run(new Accessible(_a11y, cb, cp).GetRoleAsync, d, ct).ConfigureAwait(false);
+                if (!role.IsKnown) continue;
+                if (AtspiNumbers.RoleName(role.Value) != "SCROLL_BAR")
+                {
+                    if (depth == 0 && await UnderAsync(cb, cp, 1).ConfigureAwait(false) is { } deeper) return deeper;
+                    continue;
+                }
+                var f = await AtspiNodeFacts.ReadAsync(_a11y, cb, cp, null, children: false, d, ct).ConfigureAwait(false);
+                if (!f.Implements("Value") || !f.Bounds.IsKnown) continue;
+                // Qt gives its bars no orientation state: their shape tells.
+                var upright = f.Has("VERTICAL") || !f.Has("HORIZONTAL") && f.Bounds.Value.Height >= f.Bounds.Value.Width;
+                if (upright != vertical) continue;
+                var v = new AtspiValue(_a11y, cb, cp);
+                var now = await AtspiCall.Run(v.GetCurrentValueAsync, d, ct).ConfigureAwait(false);
+                var min = await AtspiCall.Run(v.GetMinimumValueAsync, d, ct).ConfigureAwait(false);
+                var max = await AtspiCall.Run(v.GetMaximumValueAsync, d, ct).ConfigureAwait(false);
+                if (!now.IsKnown || !min.IsKnown || !max.IsKnown || max.Value <= min.Value) continue;
+                var page = Math.Max(1, (vertical ? f.Bounds.Value.Height : f.Bounds.Value.Width) * 0.9);
+                return new(cb, cp, now.Value, min.Value, max.Value, direction is "down" or "right" ? page : -page);
+            }
+            return null;
+        }
+    }
+
+    /// <summary>Where an element is scrolled to: its scroll bar's value, else where its first child stands.</summary>
+    private async Task<Evidence<string>> ScrollPositionAsync(AtspiNodeFacts f, ScrollBar? bar, Deadline d, CancellationToken ct)
+    {
+        if (bar is not null)
+            return (await AtspiCall.Run(new AtspiValue(_a11y, bar.Bus, bar.Path).GetCurrentValueAsync, d, ct).ConfigureAwait(false)).Map(v => v.ToString(CultureInfo.InvariantCulture));
+        var child = await AtspiCall.Run(() => new Accessible(_a11y, f.Bus, f.Path).GetChildAtIndexAsync(0), d, ct).ConfigureAwait(false);
+        if (!child.IsKnown || child.Value.Item2.ToString() == NullPath) return Evidence<string>.Unknown("no child to tell the scroll position by");
+        return (await AtspiCall.Run(() => new Component(_a11y, child.Value.Item1, child.Value.Item2).GetExtentsAsync(0), d, ct).ConfigureAwait(false)).Map(e => $"first child at {e.Item1},{e.Item2}");
+    }
+
     private async Task<FrameInsets> FrameInsetsAsync(AtspiNodeFacts f, Deadline d, CancellationToken ct)
     {
         if (_frames is null || !f.Bounds.IsKnown) return FrameInsets.None;
@@ -525,7 +607,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     /// The element in canonical terms for <see cref="Readback"/>. The text is read only when the
     /// proof needs it, and never for an element that is (or may be) secure.
     /// </summary>
-    private async Task<Evidence<ElementSnapshot>> SnapshotAsync(AtspiElement el, AtspiNodeFacts f, ReadbackProof proof, StandIn? stand, Deadline d, CancellationToken ct)
+    private async Task<Evidence<ElementSnapshot>> SnapshotAsync(AtspiElement el, AtspiNodeFacts f, ReadbackProof proof, StandIn? stand, ScrollBar? bar, Deadline d, CancellationToken ct)
     {
         var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, el.Role.Role, f);
         if (stand is not null) states = await stand.ApplyAsync(_a11y, states, d, ct).ConfigureAwait(false);
@@ -540,7 +622,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             var count = await AtspiCall.Run(t.GetCharacterCountAsync, d, ct).ConfigureAwait(false);
             text = count.IsKnown ? await AtspiCall.Run(() => t.GetTextAsync(0, count.Value), d, ct).ConfigureAwait(false) : Evidence<string>.Unknown(count.Reason);
         }
-        return Evidence<ElementSnapshot>.Known(new ElementSnapshot(states, text, number, Evidence<string>.Absent("no scroll position on AT-SPI elements"), secure) { Bounds = f.Bounds });
+        return Evidence<ElementSnapshot>.Known(new ElementSnapshot(states, text, number, proof == ReadbackProof.ScrollPositionChanges ? await ScrollPositionAsync(f, bar, d, ct).ConfigureAwait(false) : Evidence<string>.Absent("not asked"), secure) { Bounds = f.Bounds });
     }
 
     // ---------------------------------------------------------------- identity helpers

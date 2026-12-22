@@ -64,7 +64,7 @@ jobs:
       - name: Install headless accessible desktop
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q xvfb dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0 sway bubblewrap x11-utils openbox
+          sudo apt-get install -y -q xvfb dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0 sway bubblewrap x11-utils openbox python3-pyqt6
           # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; the Host Process sandbox (bubblewrap) needs them.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Generated vocabulary is up to date
@@ -83,6 +83,14 @@ jobs:
           test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3
           # The window layer's EWMH routes need a window manager: the same smoke under openbox.
           test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --openbox
+      - name: Other toolkits through the tools (Chrome, Firefox and Qt; Native AOT)
+        run: |
+          failed=0
+          app() { test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --openbox "$@" || failed=1; }
+          app --web google-chrome
+          app --web firefox
+          app --qt
+          exit $failed
       - name: Wayland smoke (headless sway, Native AOT)
         run: |
           test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-wayland.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3

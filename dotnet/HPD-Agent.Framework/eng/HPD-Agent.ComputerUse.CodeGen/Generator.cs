@@ -710,6 +710,7 @@ internal sealed partial class Generator(string schemaDir, string header)
         if (node is YamlMappingNode m) { var e = m.Entries().First(); target = e.Key; args.Add(Scalar(e.Value)); }
         else target = Scalar(node);
         args.AddRange(s.List("action_name"));
+        if (s.Map("action_by_direction") is { } directions) args.AddRange(directions.Entries().Select(d => $"{d.Key}={Scalar(d.Value)}"));
         if (s.Str("value") is { } val) args.Add(val);
         if (s.Str("by") is { } by) args.Add(by);
         args.AddRange(s.List("flags"));
@@ -1082,7 +1083,9 @@ internal sealed partial class Generator(string schemaDir, string header)
                     case "property_equals": list.AddRange(v.Entries().Select(e => Cond("PropertyEquals", e.Key, Scalar(e.Value)))); break;
                     case "property_in": list.AddRange(v.Entries().Select(e => Cond("PropertyIn", e.Key, string.Join("|", Yaml.Strings(e.Value))))); break;
                     case "state": list.Add(Cond("State", Scalar(v))); break;
+                    case "not_state": list.Add(Cond("State", Scalar(v), null, true)); break;
                     case "interface": list.Add(Cond("Interface", Scalar(v))); break;
+                    case "toolkit": list.Add(Cond("Toolkit", Scalar(v))); break;
                     case "xml_role": list.Add(Cond("XmlRole", string.Join("|", Yaml.Strings(v)))); break;
                     case "attribute_settable": list.Add(Cond("AttributeSettable", Scalar(v))); break;
                     case "attribute_equals": list.AddRange(v.Entries().Select(e => Cond("AttributeEquals", e.Key, Scalar(e.Value)))); break;

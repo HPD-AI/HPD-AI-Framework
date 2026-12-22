@@ -40,6 +40,9 @@ public enum ConditionKind
     /// <summary>AT-SPI: the object implements an interface (Name = short name, e.g. <c>Selection</c>).</summary>
     Interface,
 
+    /// <summary>AT-SPI: the <c>toolkit</c> object attribute is Name; an element without one has no such toolkit.</summary>
+    Toolkit,
+
     /// <summary>AT-SPI: the <c>xml-roles</c> object attribute is one of Name (<c>|</c>-separated).</summary>
     XmlRole,
 

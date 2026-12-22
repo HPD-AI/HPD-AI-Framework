@@ -422,6 +422,10 @@ internal static class ActRunner
                 var value = step is ActSetValue set ? set.Value : null;
                 outcome = await host.A11y.PerformAsync(live!, new AccessibleActionRequest(action, value), deadline, CancellationToken.None).ConfigureAwait(false);
             }
+            if (step is ActSelect && outcome.Refusal == RefusalCode.ActionUnsupported && host.Input is { } input)
+                outcome = await DropdownKeys.SelectAsync(host.A11y, input, id!, host.Settings.Allowed, deadline, ct).ConfigureAwait(false) ?? outcome;
+            if (step is ActSetValue && outcome.Refusal == RefusalCode.ActionUnsupported)
+                outcome = outcome with { Hint = $"{outcome.Hint} If it is a text field that can be edited, type into it with mode replace.".Trim() };
             // set_value ends the edit with the field's own gesture and proves the app took the value.
             if (step is ActSetValue setValue && outcome.Committed is null)
                 outcome = await Commits.AfterSetValueAsync(host.A11y, host.Input, live!, setValue.Value, outcome, await AppAsync(id!.Window, ct).ConfigureAwait(false),

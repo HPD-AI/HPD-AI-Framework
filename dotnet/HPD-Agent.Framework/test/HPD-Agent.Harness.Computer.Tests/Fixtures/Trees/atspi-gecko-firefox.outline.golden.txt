@@ -13,7 +13,7 @@ e1 window "HPD census page — Mozilla Firefox"
     e12 tablist [multiselectable]
       e13 tab "HPD census page" [selected]
       e14 tab "Firefox Privacy Notice — Mozilla"
-        e15 link "Close tab"
+        e15 button "Close tab"
       e16 menubutton "Open a new tab (Ctrl+T)" [haspopup] (closed: 1 items)
     e17 button "Search and manage tabs"
   e18 toolbar "Navigation"
@@ -22,9 +22,9 @@ e1 window "HPD census page — Mozilla Firefox"
     e21 menubutton "Forward" [disabled, haspopup] (closed: 1 items)
     e22 button "Reload"
     e23 group
-      e24 link "View site information"
+      e24 button "View site information"
       e25 combobox "Search with Google or enter address" [collapsed, haspopup] = "file:///home/runner/work/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Fra…"
-      e26 link "Bookmark this page (Ctrl+D)"
+      e26 button "Bookmark this page (Ctrl+D)"
     e27 button "Account"
     e28 button "Extensions"
     e29 button "Firefox"
@@ -45,8 +45,8 @@ e1 window "HPD census page — Mozilla Firefox"
             e44 combobox "Region" [collapsed, haspopup] (closed: 3 items, selected "South")
           e45 text "Include drafts"
             e46 checkbox "Include drafts" [checked]
-          e47 link "Apply"
-          e48 link "Reset"
+          e47 button "Apply"
+          e48 button "Reset"
         e49 region "Items"
           e50 list
             e51 listitem "• Item 1"

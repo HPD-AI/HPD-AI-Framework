@@ -67,6 +67,8 @@ rules:
 #   atspi: state: <STATE>              interface: <org.a11y.atspi.X short name>
 #          xml_role: [<aria token>...]  (object attribute "xml-roles")
 #          action_name: <name>          (an Action interface action, e.g. "toggle")
+#          not_state: <STATE>           (AT-SPI, the state is absent)
+#          toolkit: <name>              (object attribute "toolkit": GTK 3 says "gtk"; browsers say nothing)
 #   ax:    subrole: <AXSubrole>        attribute_settable: <AXAttribute>
 #          (in a state row: settable: <AXAttribute>, the attribute is settable on the element)
 #          attribute_equals: {<AXAttribute>: <value>}
@@ -89,7 +91,7 @@ roles:
     uia:
       - { control_type: Button, unless: [{ pattern: ExpandCollapse }, { property_equals: { ClassName: ToggleSwitch } }] }
     atspi:
-      - { role: BUTTON, unless: [{ state: HAS_POPUP }, { interface: Hyperlink }] }
+      - { role: BUTTON, note: "the plain rule: menubutton and link claim theirs by condition" }
       - { role: TOGGLE_BUTTON }
       - { role: TOGGLE_BUTTON, when: [{ state: EXPANDABLE }], variant: disclosure, note: "GTK 3 GtkExpander (probe: action 'activate', EXPANDABLE)" }
       - { role: DESKTOP_ICON, variant: dock }
@@ -133,7 +135,7 @@ roles:
     uia:   [{ control_type: Hyperlink }]
     atspi:
       - { role: LINK }
-      - { role: BUTTON, when: [{ interface: Hyperlink }], note: "GTK 3 GtkLinkButton reports BUTTON with the Hyperlink interface (probe)" }
+      - { role: BUTTON, when: [{ interface: Hyperlink }, { toolkit: gtk }], note: "GTK 3 GtkLinkButton reports BUTTON with the Hyperlink interface (probe). Browsers put Hyperlink on every embedded object, their plain buttons too, so the toolkit decides (live Chrome run)" }
     ax:    [{ role: AXLink, verify: true, note: "WebKit-emitted; not an AppKit constant" }]
 
   textbox:
@@ -602,7 +604,9 @@ states:
     ax:    { attribute_equals: { AXValue: 1 }, applies_to_roles: [AXButton, AXCheckBox], note: "an AppKit toggle button is AXCheckBox + AXToggle (live AX run)" }
   selected:
     uia:   { gate: { pattern: SelectionItem }, property_true: SelectionItemIsSelected }
-    atspi: { state: SELECTED }
+    atspi:
+      - { state: SELECTED }
+      - { states: [FOCUSED], not_states: [SELECTABLE], applies_to: [tab], note: "a Qt tab bar marks its current tab FOCUSED, whatever holds the keyboard, and no tab SELECTABLE (live Qt 6 run)" }
     ax:
       - { attribute_equals: { AXSelected: true } }
       - { attribute_equals: { AXValue: 1 }, applies_to_roles: [AXRadioButton], applies_to: [tab], note: "an AppKit tab (AXTabButton) reports selection in AXValue (live AX run)" }
@@ -703,7 +707,7 @@ properties:
     type: text
     secure: never_read
     uia:   [{ property: ValueValue, gate: { pattern: Value } }, { property: RangeValueValue, gate: { pattern: RangeValue } }]
-    atspi: [{ method: Text.GetText, gate: { interface: Text } }, { property: Value.CurrentValue, gate: { interface: Value } }, { method: Selection.GetSelectedChild, gate: { native_role: COMBO_BOX }, note: "the chosen option's name" }]
+    atspi: [{ method: Text.GetText, gate: { interface: Text } }, { property: Value.CurrentValue, gate: { interface: Value } }, { method: Selection.GetSelectedChild, gate: { native_role: COMBO_BOX }, note: "the chosen option's name" }, { property: Accessible.Name, key: when_labelled, gate: { native_role: COMBO_BOX }, note: "Qt names a dropdown after its choice and has no Selection; read only where a label names the element" }]
     ax:    [{ attribute: AXValue }]
   native_id:
     type: text
@@ -848,14 +852,15 @@ actions:
       route: [{ pattern: Invoke, call: Invoke }, { pattern: SelectionItem, call: Select }, { pattern: Toggle, call: Toggle }, { pattern: LegacyIAccessible, call: DoDefaultAction }]
       note: "Microsoft HCU distrusts bridged LegacyIAccessible selection; route a selection-only result to readback."
     atspi:
-      route: [{ interface: Action, call: DoAction, action_name: [click, press, activate, jump] }]
+      route: [{ interface: Action, call: DoAction, action_name: [click, press, activate, jump, open, select, switch, check, uncheck, toggle] }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: button }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: menubutton }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: link }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: tab }, { interface: Action, call: DoAction, action_name: [ShowMenu], only_role: menuitem }, { interface: Action, call: DoAction, action_name: [ShowMenu], only_role: menu }]
+      note: "Browsers name an element's one default action after what it does (Chrome and Firefox live: a checkbox offers only check or uncheck, a tab switch, an option select, a dropdown open); doDefault is Chrome's name for an unnamed one. Chrome puts it on plain text and containers too, so it presses only what is pressable; clickAncestor is likewise on anything inside something clickable and is no press of its own. Action names are compared without regard to case: Qt says Press and Toggle, and its menus open only by ShowMenu."
     ax:
       route: [{ action: AXPress }]
     readback: { proof: none, note: "window/tree change; no generic proof" }
   toggle:
     disabled: refuse
     uia:   { route: [{ pattern: Toggle, call: Toggle }] }
-    atspi: { route: [{ interface: Action, call: DoAction, action_name: [toggle, click, press] }] }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: [toggle, click, press, check, uncheck] }] }
     ax:    { route: [{ action: AXPress }] }
     readback: { proof: state_flips, states: [checked, pressed] }
   check:
@@ -871,26 +876,26 @@ actions:
   expand:
     disabled: refuse
     uia:   { route: [{ pattern: ExpandCollapse, call: Expand }], foreground: "may", note: "popup-opening expands can take focus" }
-    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, click, activate], when: [{ state: EXPANDABLE }] }, { interface: Action, call: DoAction, action_name: [press], only_role: combobox }], note: "A GTK dropdown has only `press`, which toggles its popup; its popup showing is its expanded state (computed). Else only on an EXPANDABLE element: GtkExpander offers just `activate`, which on other roles means Enter. Action names are GetName(i), never GetActions (localized)." }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, open, click, activate, press], when: [{ state: EXPANDABLE }] }, { interface: Action, call: DoAction, action_name: [press], only_role: combobox }], note: "A GTK dropdown has only `press`, which toggles its popup; its popup showing is its expanded state (computed). Else only on an EXPANDABLE element: GtkExpander offers just `activate`, which on other roles means Enter. Action names are GetName(i), never GetActions (localized)." }
     ax:    { route: [{ set_attribute: { AXDisclosing: true } }, { set_attribute: { AXExpanded: true } }, { action: AXPress, only_native_role: AXDisclosureTriangle }, { action: AXShowMenu }], note: "a disclosure triangle has only AXPress; pressing toggles, so an expanded one is not pressed (state check before acting)" }
     readback: { proof: state_present, state: expanded }
   collapse:
     disabled: refuse
     uia:   { route: [{ pattern: ExpandCollapse, call: Collapse }] }
-    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, activate], when: [{ state: EXPANDABLE }] }, { interface: Action, call: DoAction, action_name: [press], only_role: combobox }], note: "Only on an EXPANDABLE element, or a dropdown (see expand)." }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", toggle, close, open, activate, press], when: [{ state: EXPANDABLE }] }, { interface: Action, call: DoAction, action_name: [press], only_role: combobox }], note: "Only on an EXPANDABLE element, or a dropdown (see expand)." }
     ax:    { route: [{ set_attribute: { AXDisclosing: false } }, { set_attribute: { AXExpanded: false } }, { action: AXPress, only_native_role: AXDisclosureTriangle }, { action: AXCancel }] }
     readback: { proof: state_present, state: collapsed }
   select:
     disabled: refuse
     uia:   { route: [{ pattern: SelectionItem, call: Select }, { pattern: SelectionItem, call: AddToSelection, note: "for a multi-select container" }] }
-    atspi: { route: [{ owner_interface: Selection, owner_role: combobox, call: SelectChild, by: index_in_parent }, { parent_interface: Selection, call: SelectChild, by: index_in_parent }], note: "A dropdown's option is chosen through the dropdown. Its menu's own Selection only highlights the item, and the item then reads SELECTED while the dropdown keeps its old value (GTK 3, agent task run)." }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: [switch, click, press, doDefault], only_role: tab }, { owner_interface: Selection, owner_role: combobox, call: SelectChild, by: index_in_parent }, { interface: Action, call: DoAction, action_name: [select] }, { parent_interface: Selection, call: SelectChild, by: index_in_parent }], note: "A dropdown's option is chosen through the dropdown. Its menu's own Selection only highlights the item, and the item then reads SELECTED while the dropdown keeps its old value (GTK 3, agent task run)." }
     ax:    { route: [{ set_attribute: { AXSelected: true } }, { parent_set_attribute: AXSelectedChildren }, { parent_set_attribute: AXSelectedRows }, { action: AXPress, only_role: tab }], note: "an AppKit tab is selected by pressing it (live AX run)" }
     readback: { proof: state_present, state: selected }
   set_value:
     disabled: refuse
     note: "Replaces the whole value. Text insertion at the caret is physical typing (other layer)."
     uia:   { route: [{ pattern: Value, call: SetValue, when: [{ property_equals: { ValueIsReadOnly: false } }] }, { pattern: RangeValue, call: SetValue }, { pattern: LegacyIAccessible, call: SetValue }] }
-    atspi: { route: [{ interface: EditableText, call: SetTextContents }, { interface: Value, set_property: CurrentValue }] }
+    atspi: { route: [{ interface: EditableText, call: SetTextContents, when: [{ not_state: READ_ONLY }] }, { interface: Value, set_property: CurrentValue }] }
     ax:    { route: [{ set_attribute: { AXValue: "$value" }, when: [{ attribute_settable: AXValue }] }] }
     readback: { proof: value_equals, secure: unverifiable }
   focus:
@@ -913,7 +918,7 @@ actions:
     readback: { proof: value_decreases }
   scroll:
     uia:   { route: [{ pattern: Scroll, call: Scroll }, { pattern: Scroll, call: SetScrollPercent }] }
-    atspi: { route: [{ child_role: scrollbar, interface: Value, set_property: CurrentValue }], verify: true }
+    atspi: { route: [{ interface: Action, call: DoAction, action_by_direction: { up: scrollUp, down: scrollDown, left: scrollLeft, right: scrollRight } }, { child_role: scrollbar, interface: Value, set_property: CurrentValue }], note: "Chrome offers the actions on whatever scrolls; other toolkits show the scroll bar of the direction, moved by the element's visible size." }
     ax:    { route: [{ child_role: scrollbar, set_attribute: { AXValue: "$position" } }, { child_role: scrollbar, action: AXIncrement }], verify: true }
     readback: { proof: scroll_position_changes, note: "unchanged at a boundary is a no-op, not a failure" }
   scroll_into_view:
@@ -925,7 +930,7 @@ actions:
   show_menu:
     aliases: [context_menu]
     uia:   { route: [{ pattern: ExpandCollapse, call: Expand, only_role: menuitem }, { method: IUIAutomationElement3.ShowContextMenu, note: "Windows 8 and later; an element method, not a pattern. The menu opens as a surface" }] }
-    atspi: { route: [{ interface: Action, call: DoAction, action_name: [click], only_role: menu }, { interface: Action, call: DoAction, action_name: [menu, "show menu"], verify: true }], note: "The menu of a menu is itself: a menu bar's entry opens." }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: [click], only_role: menu }, { interface: Action, call: DoAction, action_name: [menu, "show menu", ShowMenu, showContextMenu] }], note: "The menu of a menu is itself: a menu bar's entry opens." }
     ax:    { route: [{ action: AXPress, only_native_role: AXMenuBarItem }, { action: AXShowMenu }] }
     readback: { proof: none, note: "a menu surface opening is observed on the window, not the element" }
   confirm:
@@ -1271,7 +1276,7 @@ projection:
   ubiquitous_actions:   # actions every element has: they neither block a fold nor make an element actionable
     unrouted: true   # an action no canonical action route names is one too (GTK4 lists app GActions such as clipboard.copy and view.zoom-in on labels and containers)
     uia:   { detail: patterns, tokens: [LegacyIAccessible, ScrollItem, VirtualizedItem, SynchronizedInput] }
-    atspi: { detail: actions, tokens: [], under_web: [doDefault], note: "AD L16-12: Chromium gives 195 of 236 web nodes doDefault" }
+    atspi: { detail: actions, tokens: [doDefault, showContextMenu], under_web: [], note: "Chrome lists both on plain text and containers, in the page and in its own frame. AD L16-12: Chromium gives 195 of 236 web nodes doDefault" }
     ax:    { detail: actions, tokens: [AXShowMenu, AXScrollToVisible] }
   closed_menus:   # D4: a menu nobody opened is its item and a count
     roles: [menu, menubutton, button, combobox]   # a button can hold its popup's items too (census: LibreOffice's sidebar "Menu" button); a collapsed combobox is a closed dropdown

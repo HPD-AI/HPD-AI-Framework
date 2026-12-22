@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Web fixture</title>
+<style>
+  body { font: 16px sans-serif; }
+  #list { height: 120px; width: 260px; overflow: auto; border: 1px solid; }
+  #list div { height: 30px; }
+  .far { height: 2500px; }
+</style>
+<h1>Web fixture</h1>
+<p role="status" id="said">Said: nothing</p>
+<p><button id="save">Save</button>
+<button disabled>Unavailable</button>
+<a href="#there" id="go">Go there</a></p>
+<p><label><input type="checkbox" id="drafts"> Include drafts</label>
+<label><input type="checkbox" id="alerts" checked> Send alerts</label></p>
+<p><label><input type="radio" name="size" value="Small" checked> Small</label>
+<label><input type="radio" name="size" value="Large"> Large</label></p>
+<p><label>Region <select id="region"><option>North<option>South<option>West</select></label></p>
+<p><label>City <input id="city"></label></p>
+<div role="tablist" aria-label="Views"><button role="tab" aria-selected="true">Day</button><button role="tab" aria-selected="false">Week</button></div>
+<details><summary>More</summary><p>Hidden words</p></details>
+<div id="list" tabindex="0" role="region" aria-label="Log"></div>
+<div class="far"></div>
+<p id="there"><button id="last">At the end</button></p>
+<script>
+  // Every control says what reached it, so a check sees the page's own word and not the browser's.
+  const say = text => document.getElementById('said').textContent = 'Said: ' + text;
+  for (let i = 1; i <= 60; i++) document.getElementById('list').insertAdjacentHTML('beforeend', `<div>Entry ${i}</div>`);
+  document.getElementById('save').onclick = () => say('saved');
+  document.getElementById('last').onclick = () => say('end');
+  document.getElementById('go').onclick = () => say('went');
+  document.getElementById('drafts').onchange = e => say('drafts ' + e.target.checked);
+  document.getElementById('alerts').onchange = e => say('alerts ' + e.target.checked);
+  document.querySelectorAll('[name=size]').forEach(r => r.onchange = e => say('size ' + e.target.value));
+  document.getElementById('region').onchange = e => say('region ' + e.target.value);
+  document.getElementById('city').onchange = e => say('city ' + e.target.value);
+  document.querySelectorAll('[role=tab]').forEach(t => t.onclick = () => {
+    document.querySelectorAll('[role=tab]').forEach(o => o.setAttribute('aria-selected', o === t));
+    say('tab ' + t.textContent);
+  });
+  document.getElementById('list').onscroll = e => say('log at ' + Math.round(e.target.scrollTop));
+</script>

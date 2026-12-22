@@ -143,6 +143,10 @@ public sealed partial class AtspiBackend
                 if (await NodeAsync(w.Id, b, p, null, "", null, deadline, cancellationToken).ConfigureAwait(false) is { } hit)
                     return Evidence<ObservedNode>.Known(hit);
             }
+            // Toolkits without Collection are walked. A Qt tab bar's current tab says FOCUSED whatever holds the keyboard: anything else goes first.
+            var walked = await ElementSearchRunner.WalkAsync(this, w.Id, new ElementSearch(States: new HashSet<State> { State.Focused }), deadline, cancellationToken).ConfigureAwait(false);
+            if ((walked.Matches.FirstOrDefault(m => m.Role.Role != Role.Tab) ?? walked.Matches.FirstOrDefault()) is { } focused)
+                return Evidence<ObservedNode>.Known(focused);
         }
         return Evidence<ObservedNode>.Unknown("nothing in the active window reports focus");
     }

@@ -137,7 +137,8 @@ internal sealed class AtspiNodeFacts : INativeFacts
         // A state set that was read is complete: a missing bit is a known false.
         ConditionKind.State => States.Map(s => s.Contains(c.Name)),
         ConditionKind.Interface => Interfaces.Map(s => s.Contains(c.Name)),
-        ConditionKind.ActionName => Actions.IsAbsent ? Evidence.False : Actions.Map(a => a.Contains(c.Name, StringComparer.Ordinal)),
+        ConditionKind.ActionName => Actions.IsAbsent ? Evidence.False : Actions.Map(a => a.Contains(c.Name, StringComparer.OrdinalIgnoreCase)),
+        ConditionKind.Toolkit => Attributes.Map(a => a.TryGetValue("toolkit", out var toolkit) && string.Equals(toolkit, c.Name, StringComparison.OrdinalIgnoreCase)),
         ConditionKind.XmlRole => Attributes.Map(a => a.TryGetValue("xml-roles", out var roles)
             && roles.Split(' ', StringSplitOptions.RemoveEmptyEntries).Intersect(c.Name.Split('|')).Any()),
         _ => Evidence<bool>.Absent("not an AT-SPI condition"),
