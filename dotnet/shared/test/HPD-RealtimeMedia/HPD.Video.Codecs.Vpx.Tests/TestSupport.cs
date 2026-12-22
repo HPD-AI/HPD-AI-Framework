@@ -320,3 +320,35 @@ internal sealed class FakeDecoderProvider : IVp8DecoderProvider
 
     public void Dispose() => Disposed = true;
 }
+
+/// <summary>Measures managed allocation of a steady-state step on the current thread.</summary>
+internal static class SteadyState
+{
+    /// <summary>
+    /// Runs <paramref name="step"/> past the tiered-compilation thresholds, then measures windows of
+    /// <paramref name="iterations"/> calls, each after a settle pause, and returns the smallest. Background tier-up
+    /// can touch the calling thread once (a few KB on .NET 11); a step that allocates per call never measures 0.
+    /// </summary>
+    public static long AllocatedBytes(Action step, int iterations = 100, int windows = 5)
+    {
+        for (int i = 0; i < 200; i++)
+        {
+            step();
+        }
+
+        long smallest = long.MaxValue;
+        for (int w = 0; w < windows && smallest != 0; w++)
+        {
+            Thread.Sleep(250);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < iterations; i++)
+            {
+                step();
+            }
+
+            smallest = Math.Min(smallest, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        return smallest;
+    }
+}

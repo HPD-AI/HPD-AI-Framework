@@ -234,20 +234,12 @@ public sealed class Vp8EncoderTests
     {
         var encoder = Configured();
         var frame = Video.Frame(640, 360);
-        for (int i = 0; i < 100; i++)
-        {
-            encoder.Encode(frame, sink);
-        }
-
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
+        Assert.Equal(0, SteadyState.AllocatedBytes(() =>
         {
             encoder.SetRates(new VideoEncoderRates(default, 30));
             encoder.RequestKeyFrame();
             encoder.Encode(frame, sink);
-        }
-
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }));
     }
 
     private Vp8Encoder Configured()

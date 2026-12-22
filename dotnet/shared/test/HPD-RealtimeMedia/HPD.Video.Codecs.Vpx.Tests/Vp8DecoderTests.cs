@@ -104,23 +104,12 @@ public sealed class Vp8DecoderTests
         using var owned = new OwnedSink();
         EncodedVideoFrame key = Encoded(Key);
         EncodedVideoFrame delta = Encoded(Delta);
-        // Past the tiered-compilation call threshold (30), then a pause so the background tier-1 compile and its
-        // call-counting stubs settle before the measured window.
-        for (int i = 0; i < 100; i++)
-        {
-            decoder.Decode(key, borrowing);
-            decoder.Decode(delta, owned);
-        }
-
-        Thread.Sleep(200);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
+        decoder.Decode(key, borrowing);
+        Assert.Equal(0, SteadyState.AllocatedBytes(() =>
         {
             decoder.Decode(delta, borrowing);
             decoder.Decode(delta, owned);
-        }
-
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }));
     }
 
     // Both sides, the width alone and the height alone. The area alone is in the next test.
