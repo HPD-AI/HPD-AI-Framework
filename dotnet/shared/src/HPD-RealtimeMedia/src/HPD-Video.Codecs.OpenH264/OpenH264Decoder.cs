@@ -220,8 +220,9 @@ public sealed class OpenH264Decoder : IVideoDecoder
                 return false;
             }
 
-            if (sps.Width > options.MaxDecodeWidth || sps.Height > options.MaxDecodeHeight ||
-                (long)sps.Width * sps.Height > options.MaxDecodePixels)
+            // The library allocates for the coded picture, whatever the cropping leaves of it.
+            if (sps.CodedWidth > options.MaxDecodeWidth || sps.CodedHeight > options.MaxDecodeHeight ||
+                (long)sps.CodedWidth * sps.CodedHeight > options.MaxDecodePixels)
             {
                 refusal = "its pictures are larger than the decode limits";
                 return false;

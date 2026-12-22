@@ -10,16 +10,14 @@ namespace HPD.Video.Codecs.OpenH264;
 /// </summary>
 public sealed class OpenH264Options
 {
-    /// <summary>The default of <see cref="MaxSliceSize"/>: a 1,200-byte RTP packet less its 12-byte header.</summary>
-    public const int DefaultMaxSliceSize = 1188;
-
     private readonly int maxDecodeWidth = 3840;
-    private readonly int maxDecodeHeight = 2160;
+    private readonly int maxDecodeHeight = 3840;
     private readonly long maxDecodePixels = 3840L * 2160;
 
     /// <summary>
-    /// Gets the widest picture a decoder accepts, in pixels after cropping; 3840 by default. A sequence parameter set that
-    /// declares more is refused before it reaches OpenH264, so that the network cannot choose what the decoder allocates.
+    /// Gets the widest coded picture a decoder accepts, in pixels before cropping; 3840 by default. A sequence parameter set
+    /// that declares more is refused before it reaches OpenH264, so that the network cannot choose what the decoder
+    /// allocates. The coded size is a whole number of macroblocks: 1920 × 1080 video is coded as 1920 × 1088.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
     public int MaxDecodeWidth
@@ -29,8 +27,8 @@ public sealed class OpenH264Options
     }
 
     /// <summary>
-    /// Gets the tallest picture a decoder accepts, in pixels after cropping; 2160 by default. A portrait stream taller than
-    /// this is refused.
+    /// Gets the tallest coded picture a decoder accepts, in pixels before cropping; 3840 by default, so portrait 4K
+    /// (2160 × 3840) is accepted; <see cref="MaxDecodePixels"/> bounds the area.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
     public int MaxDecodeHeight
@@ -39,7 +37,7 @@ public sealed class OpenH264Options
         init => maxDecodeHeight = Positive(value, nameof(MaxDecodeHeight));
     }
 
-    /// <summary>Gets the most luma pixels of a picture a decoder accepts, after cropping; 3840 × 2160 by default.</summary>
+    /// <summary>Gets the most luma pixels of a coded picture a decoder accepts, before cropping; 3840 × 2160 by default.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
     public long MaxDecodePixels
     {
@@ -53,13 +51,6 @@ public sealed class OpenH264Options
     /// <c>openh264.dll</c>, <c>openh264-2.7.0-win64.dll</c>).
     /// </summary>
     public string? LibraryPath { get; init; }
-
-    /// <summary>
-    /// Gets the payload limit of one RTP packet, in bytes, for packetization mode 0, where every NAL unit travels in a packet
-    /// of its own. It is the packetiser's single-packet limit, and it must be more than 400. OpenH264 keeps each slice under
-    /// it. Mode 1 does not use it.
-    /// </summary>
-    public int MaxSliceSize { get; init; } = DefaultMaxSliceSize;
 
     /// <summary>
     /// Gets where decoded frames come from. When null, each <see cref="OpenH264CodecFactory"/> or directly built
