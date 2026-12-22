@@ -91,3 +91,4 @@ HPDOS/backend/.hpdos/**/*.sqlite-wal
 
 # Real Twilio call settings (credentials)
 **/twilio-real-call.env
+__pycache__/

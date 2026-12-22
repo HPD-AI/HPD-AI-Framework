@@ -26,9 +26,6 @@
 # why: `os` (the platform has no way), `compositor` (only some Wayland compositors offer one) or
 # `not_built` (the OS has one; HPD has not built it).
 #
-# Seeded from the references: HCU (microsoft/Hybrid-Computer-Use native/), AD (vercel-labs/agent-desktop
-# crates/{windows,linux,macos}), CUA (trycua/cua libs/cua-driver), and the specs themselves: EWMH
-# (freedesktop wm-spec 1.5), ICCCM 2.0, the Wayland protocol XML, the Win32 and AppKit documentation.
 
 version: 0.2.0
 
@@ -110,7 +107,7 @@ operations:
       - { route: win32_foreground, win32: [SetForegroundWindow, GetForegroundWindow, ShowWindowAsync], win32_const: [SW_RESTORE],
           note: "Restores a minimized window first. Succeeds only when the foreground lock permits (the caller's process owns the foreground or received the last input)." }
       - { route: win32_attach_input, win32: [AttachThreadInput, GetWindowThreadProcessId, SetForegroundWindow, BringWindowToTop],
-          note: "Attaches to the foreground thread's input queue for the call, then detaches. The documented way around the lock for a process that already has input; HCU's fallback (250 ms direct, 750 ms total)." }
+          note: "Attaches to the foreground thread's input queue for the call, then detaches. The documented way around the lock for a process that already has input." }
     linux_x11:
       - { route: ewmh_active_window, requires: [ewmh_window_manager], x11_request: [SendEvent, GetProperty], x11_atom: [_NET_ACTIVE_WINDOW, _NET_SUPPORTED],
           note: "A client message to the root window with source indication 2 (pager), which window managers honour over focus-stealing prevention." }
@@ -354,10 +351,10 @@ clipboard:
 # Refusals this layer adds to physical-vocabulary.yaml's vocabulary.
 # ---------------------------------------------------------------------------
 refusals:
-  foreground_denied:      { meaning: "The OS declined to bring the window forward; nothing was retried.", from: { CUA: foreground_unavailable } }
+  foreground_denied:      { meaning: "The OS declined to bring the window forward; nothing was retried." }
   compositor_unsupported: { meaning: "This Wayland compositor offers no protocol for the operation; nothing sent.", hpd: true }
   no_window_manager:      { meaning: "The desktop has no window manager, so the window has no such state; nothing sent.", hpd: true }
-  close_pending:          { meaning: "The window was asked to close and is waiting on a dialog (a save prompt); the dialog is in the result.", from: { AD: dialog_pending } }
+  close_pending:          { meaning: "The window was asked to close and is waiting on a dialog (a save prompt); the dialog is in the result." }
   close_unsupported:      { meaning: "The window offers no polite close (no WM_DELETE_WINDOW); it is never killed instead.", hpd: true }
   clipboard_busy:         { meaning: "Another app holds the clipboard; try again shortly.", hpd: true }
   clipboard_shared:       { meaning: "The desktop's clipboard is the user's (a Windows desktop unit shares the user's window station); nothing read or written.", hpd: true }
@@ -365,7 +362,7 @@ refusals:
   app_not_declared:       { meaning: "The app is not one the host declared for this desktop; nothing started. The declared apps are listed.", hpd: true }
 
 timing:
-  activate_ms:     { default: 750, source: "HCU: 250 ms direct, 750 ms total before foreground_denied." }
+  activate_ms:     { default: 750 }
   close_ms:        { default: 3000, note: "How long a closing window may take before close_pending or unverified." }
   state_change_ms: { default: 1000, note: "Minimize, maximize, restore and move/resize read-back budget (compositor animations)." }
   open_ms:

@@ -11,12 +11,6 @@
 # Physical input (SendInput, CGEvent, XTest, portals) and screen capture are a
 # separate layer and are deliberately absent.
 #
-# Provenance: mappings are seeded from vercel-labs/agent-desktop
-# (crates/{windows,macos,linux}/src/tree/roles.rs, states.rs, core/src/tree/role.rs,
-# state.rs, actions/capability.rs). Entries marked `hpd:` are HPD decisions that
-# differ from that seed; entries with `verify: true` are not yet proven on a live
-# desktop. Every native token is checked against the OS metadata snapshots in
-# ./os-constants/ by validate_vocabulary.py.
 
 version: 0.4.0
 
@@ -233,7 +227,7 @@ roles:
     uia:
       - { control_type: DataItem, when: [{ pattern: GridItem }] }
       - { control_type: DataItem, when: [{ pattern: TableItem }] }
-      - { control_type: Custom, when: [{ pattern: GridItem }], note: "WPF DataGrid reports cells as Custom (agent-desktop A16-10)" }
+      - { control_type: Custom, when: [{ pattern: GridItem }], note: "WPF DataGrid reports cells as Custom" }
     atspi: [{ role: TABLE_CELL }]
     ax:    [{ role: AXCell }]
 
@@ -852,7 +846,7 @@ actions:
     aliases: [click, activate, invoke]
     uia:
       route: [{ pattern: Invoke, call: Invoke }, { pattern: SelectionItem, call: Select }, { pattern: Toggle, call: Toggle }, { pattern: LegacyIAccessible, call: DoDefaultAction }]
-      note: "Microsoft HCU distrusts bridged LegacyIAccessible selection; route a selection-only result to readback."
+      note: "route a selection-only result to readback."
     atspi:
       route: [{ interface: Action, call: DoAction, action_name: [click, press, activate, jump, open, select, switch, check, uncheck, toggle] }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: button }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: menubutton }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: link }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: tab }, { interface: Action, call: DoAction, action_name: [ShowMenu], only_role: menuitem }, { interface: Action, call: DoAction, action_name: [ShowMenu], only_role: menu }]
       selects_in: combobox   # pressing a dropdown's option is choosing it: the option's own action only highlights it (Chrome live, agent task run)
@@ -925,7 +919,7 @@ actions:
     ax:    { route: [{ child_role: scrollbar, set_attribute: { AXValue: "$position" } }, { child_role: scrollbar, action: AXIncrement, action_by_direction: { up: AXDecrement, down: AXIncrement, left: AXDecrement, right: AXIncrement } }, { action: AXScrollToVisible }], verify: true, note: "The bar is the area's AXVerticalScrollBar or AXHorizontalScrollBar, its value 0 to 1 over what does not fit; the content's place proves the move. A web region has no bar: a part about one page away is revealed. AXScrollDownByPage and its kin are not used: apps answer them with errors and some move the other way." }
     readback: { proof: scroll_position_changes, note: "unchanged at a boundary is a no-op, not a failure" }
   scroll_into_view:
-    uia:   { route: [{ pattern: VirtualizedItem, call: Realize, note: "returns before the item is usable: the readback re-reads it; reaches combo boxes without a Scroll pattern (agent-desktop select_container.rs)" },
+    uia:   { route: [{ pattern: VirtualizedItem, call: Realize, note: "returns before the item is usable: the readback re-reads it; reaches combo boxes without a Scroll pattern" },
                      { pattern: ScrollItem, call: ScrollIntoView }] }
     atspi: { route: [{ interface: Component, call: ScrollTo }] }
     ax:    { route: [{ action: AXScrollToVisible, verify: true }] }
@@ -946,7 +940,7 @@ actions:
     disabled: refuse
     uia:   { route: [] }
     atspi: { route: [] }
-    ax:    { route: [{ child_role: menu, action: AXCancel }, { action: AXCancel }], note: "a menu item's menu is its AXMenu child, and that is what closes: AXCancel on the item answers success and leaves the menu open, tracking, where it swallows every click and Escape (live run, macOS 26 AppKit; AD menu_open.rs cancels the menu)" }
+    ax:    { route: [{ child_role: menu, action: AXCancel }, { action: AXCancel }], note: "a menu item's menu is its AXMenu child, and that is what closes: AXCancel on the item answers success and leaves the menu open, tracking, where it swallows every click and Escape" }
     readback: { proof: none }
   raise:
     note: "Window level. Always a foreground effect."
@@ -995,19 +989,6 @@ actions:
     # Restored = neither minimized nor maximized (a proof of 'not minimized' alone confirmed a window still full screen: live AX run).
     readback: { proof: state_absent, states: [minimized, maximized] }
 
-# ===========================================================================
-# v0.2 additions: text, tables, virtualization, window operations, events.
-# These sections use typed keys so every native token is validated:
-#   uia_pattern / uia_property / uia_event / win32      (Windows)
-#   atspi: Interface.Member / atspi_state / atspi_event (Linux)
-#   ax_attr / ax_action / ax_notification               (macOS)
-# Seeded from Microsoft HCU (native/windows/*Text*, *Selection*, *Spreadsheet*;
-# native/linux/provider/ax_select.py, ax_virtual_table.py, ui_events.py;
-# native/macos/AXTextSelection.swift), agent-desktop (windows/src/actions/
-# select_container.rs, tree/text_selection.rs, system/window/window_op.rs,
-# core/src/wait/event_kind.rs) and cua-driver (tools/set_window_frame.rs,
-# core/src/damage_settle.rs).
-# ===========================================================================
 
 # ---------------------------------------------------------------------------
 # Text: read, page, select, caret. The model never sees native offsets.
@@ -1015,18 +996,16 @@ actions:
 text:
   units:
     canonical: unicode_code_points
-    note: >
-      Offsets the model sees count Unicode code points (HCU's public contract).
-      Each OS counts differently, so the generated layer converts at the edge.
-    uia:   { native: text_range_objects, note: "No offsets: use FindText/Move on ranges. Never turn UTF-16 offsets into provider offsets (HCU UiaProvider.Selection.cs)." }
+    note: "Offsets the model sees count Unicode code points. Each OS counts differently, so the generated layer converts at the edge."
+    uia:   { native: text_range_objects, note: "No offsets: use FindText/Move on ranges. Never turn UTF-16 offsets into provider offsets." }
     atspi: { native: characters, note: "AT-SPI Text offsets count characters (code points).", verify: true }
-    ax:    { native: utf16_code_units, note: "AXSelectedTextRange / AXStringForRange count UTF-16 units (HCU AXTextSelection.swift; agent-desktop text_selection.rs)." }
+    ax:    { native: utf16_code_units, note: "AXSelectedTextRange / AXStringForRange count UTF-16 units." }
   rules:
     - "Select by a unique exact substring, not by offsets. Absent or repeated text fails before any input."
     - "Every selection write is read back: exact range and exact selected text, or the result is effect_unknown."
     - "Secure fields are never read; a write to one is never echoed and its readback is unverifiable."
-    - "Pages are at most 4000 code points and carry `total` and a next-page call (HCU read_text). A length change during one read fails the read."
-    - "A native read can be silently capped: UIA/MSAA Value of an Edit control stops at 4096 UTF-16 units, so native Edit/RichEdit reads use WM_GETTEXT (HCU WindowsTextReadNative.cs)."
+    - "Pages are at most 4000 code points and carry `total` and a next-page call. A length change during one read fails the read."
+    - "A native read can be silently capped: UIA/MSAA Value of an Edit control stops at 4096 UTF-16 units, so native Edit/RichEdit reads use WM_GETTEXT."
   # The generated operations. Offsets and lengths are code points at this layer; each backend
   # converts to its native unit (text.units). Steps are tried in order and the first that answers
   # wins, as in tables.operations:
@@ -1099,16 +1078,16 @@ text:
       note: "Already visible is done without sending (the proof holds before). AX has no text-range scroll; selecting the range scrolls an NSTextView, which is select_range's effect. GtkEntry's ScrollSubstringTo returns false (live run)."
   # Not generated yet (prose; the native members are the starting point):
   planned:
-    select_across_elements: { uia: "container DocumentRange spanning both (verify)", atspi: "unsupported: one object only; HCU uses the caret and Ctrl+Shift+Down", ax: "unsupported (HCU refuses)" }
+    select_across_elements: { uia: "container DocumentRange spanning both (verify)", atspi: "unsupported: one object only.", ax: "unsupported" }
     native_edit_read:       { uia: "WM_GETTEXT via SendMessageTimeoutW for native Edit/RichEdit (the 4096-unit Value cap)", atspi: null, ax: null }
 
 # ---------------------------------------------------------------------------
 tables:
   rules:
-    - "A cell's identity includes its text: a ref goes stale after its own write or a row move (agent-desktop). Re-find the cell by row/column."
+    - "A cell's identity includes its text: a ref goes stale after its own write or a row move. Re-find the cell by row/column."
     - "Never enumerate a container that manages its descendants (see virtualization). Address cells by row/column."
-    - "Spreadsheet cells are named by A1 address; the tree shows `cell \"A1\" = value` (HCU)."
-    - "Some spreadsheets expose neither Grid nor Table (LibreOffice through IAccessible2 on Windows). Reach visible cells by hit-testing the viewport, one probe per cell, bounded (HCU UiaSpreadsheetGrid.cs)."
+    - "Spreadsheet cells are named by A1 address; the tree shows `cell \"A1\" = value`."
+    - "Some spreadsheets expose neither Grid nor Table (LibreOffice through IAccessible2 on Windows). Reach visible cells by hit-testing the viewport, one probe per cell, bounded."
   # Cell position, spans and headers are properties (see properties: row_index, column_index).
   # The operations read a table without walking it (a table may manage its descendants):
   #   returns: text (one cell's text: its value, else its name, else its first named child's; a cell with an empty
@@ -1166,7 +1145,6 @@ virtualization:
   rules:
     - "Never walk all children of a virtualized container; it is either huge or only the realized part."
     - "A thin or short tree does not prove absence: the item may not be realized yet."
-    - "Bound every probe: HCU renders at most 1200 cells per self-managed table (~37x21 viewport in ~0.12 s)."
   # Realizing an item is the scroll_into_view action (UIA VirtualizedItem.Realize is its first rung).
   # Not generated yet (prose; the native members are the starting point):
   planned:
@@ -1174,13 +1152,9 @@ virtualization:
     find_unrealized: { uia: "ItemContainer.FindItemByProperty(Name)", atspi: "Table.GetAccessibleAt by row/column (tables: cell_at)", ax: "unsupported: scroll the scroll area and re-read",
                        note: "Not generated: a found but unrealized UIA item has no observed identity to act on; address it with cell_at and realize it with scroll_into_view." }
 
-# ---------------------------------------------------------------------------
-# Window operations. On Windows and Linux these are window-manager calls, not
-# accessibility calls: both agent-desktop and cua-driver use Win32/X11 here.
-# ---------------------------------------------------------------------------
 window_ops:
   rules:
-    - "Every write is followed by a placement read-back, with a small tolerance for compositor animation (agent-desktop A21-5)."
+    - "Every write is followed by a placement read-back, with a small tolerance for compositor animation."
     - "Refuse a write to a window that is not dispatching messages (Windows: IsHungAppWindow), so a hung app is not reported as moved."
     - "Units: points on macOS, pixels on Windows and Linux; the result names its unit."
     - "Move and resize never activate the window."
@@ -1199,7 +1173,7 @@ window_ops:
 # reuse row widgets: the row must still hold the label it had.
 resolution:
   row_roles: [row, listitem, treeitem, option, tab]   # the containers an element among look-alikes is told apart by
-  note: "UIA A7-3 (agent-desktop): Explorer's row-index AutomationIds re-resolved 29 of 29 after a delete, 5 on another file. AX M1-3: a removed element's reference dies, it does not land on the row that shifted into its place."
+  note: "UIA A7-3: Explorer's row-index AutomationIds re-resolved 29 of 29 after a delete, 5 on another file. AX M1-3: a removed element's reference dies, it does not land on the row that shifted into its place."
 
 tree:
   rules:
@@ -1213,7 +1187,7 @@ tree:
 search:
   rules:
     - "Search runs inside the app where the OS offers it, and in the helper over a walk where it does not; the agent never receives the elements that did not match."
-    - "Name and text filters are case-insensitive contains, and exact when asked; an exact match ranks before a contains match (CUA run_steps)."
+    - "Name and text filters are case-insensitive contains, and exact when asked; an exact match ranks before a contains match."
     - "A search over a cut-short walk reports its total as a lower bound."
   native:
     uia:   { method: [IUIAutomationElement.FindAllBuildCache, IUIAutomation.CreatePropertyCondition, IUIAutomation.CreateAndCondition], matches: [role, name, state], note: "control type and Name as property conditions; text and value filters run on the results" }
@@ -1222,10 +1196,10 @@ search:
 
 menus:
   rules:
-    - "A menu path names labels from the menu bar down, 1 to 8 levels. Each level is opened through accessibility and waited for; a missing label closes what was opened and refuses with the labels present (menu_item_not_found). Never pixels (CUA invoke_menu)."
+    - "A menu path names labels from the menu bar down, 1 to 8 levels. Each level is opened through accessibility and waited for; a missing label closes what was opened and refuses with the labels present (menu_item_not_found). Never pixels."
     - "A label matches exactly, then ignoring a trailing ellipsis (… or ...), mnemonic markers (_ and &) and a shortcut after a tab (Save\tCtrl+S). Matching is case-insensitive."
-    - "Each level is found again in the live tree after the level above opened, never from an earlier read: opening a menu changes the tree, and closed submenus can stay listed (CUA invoke_menu MACOS.md)."
-    - "A level is searched only among the opened item's own items: the item's subtree to level_depth, then menus that opened as windows of the same app (a classic Win32 menu is a top-level #32768 window). A closed menu is never walked, only the levels a path names are read: on macOS reading a closed menu's items runs the app's menu code and can hang it (Chrome's Share submenu, CUA)."
+    - "Each level is found again in the live tree after the level above opened, never from an earlier read: opening a menu changes the tree, and closed submenus can stay listed."
+    - "A level is searched only among the opened item's own items: the item's subtree to level_depth, then menus that opened as windows of the same app (a classic Win32 menu is a top-level #32768 window). A closed menu is never walked, only the levels a path names are read: on macOS reading a closed menu's items runs the app's menu code and can hang it."
     - "Two items matching one label refuse as menu_item_ambiguous and a disabled one as menu_item_disabled, with nothing activated; both close what was opened."
     - "Where open names unopened, a path is first looked for without opening anything, one named level at a time, and its last item is activated in its closed menu: no menu appears, and none is left to close. Levels are opened only when an item is missing or disabled that way (menus that fill in or enable on opening). An ambiguous label is refused at once."
     - "A failed walk closes what it opened, innermost first, and says whether a menu may still be open. Where close names closed_when_no_layer, only the outermost menu is closed (its submenus end with it) and the proof is that the app has no window at that layer: the element's own state is not one (live run: an item read as not selected while its menu stayed on screen for three seconds)."
@@ -1235,7 +1209,7 @@ menus:
   item_roles: [menuitem, menu]
   level_depth: 2   # an opened item's items sit at most two levels below it (item -> menu -> items on AT-SPI and AX; item -> items on UIA)
   activate_window:
-    ax: { reason: "The on-screen menu bar belongs to the frontmost application: the window is activated first, or its items may be disabled or the bar another app's (CUA invoke_menu)." }
+    ax: { reason: "The on-screen menu bar belongs to the frontmost application: the window is activated first, or its items may be disabled or the bar another app's." }
   bar:
     uia:   { from: window, child_control_type: MenuBar }
     atspi: { from: window, child_role: MENU_BAR }
@@ -1249,11 +1223,6 @@ menus:
     atspi: { note: "Escape to the menu's window (physical key)" }
     ax:    { child_role: menu, action: AXCancel, closed_when_no_layer: 101, settle_ms: 800, note: "kCGPopUpMenuWindowLevel; a success from AXCancel proves nothing" }
 
-# ---------------------------------------------------------------------------
-# Projection: what the model is shown of a walked window (Proposal/TreeDistillation.Proposal.md).
-# The walk and the view are the real elements; the presentation is built from them by these rules. Thresholds start
-# from HCU's and are set from the census captures (HPD-Agent.Harness.Computer.Tests/Fixtures/Trees).
-# ---------------------------------------------------------------------------
 projection:
   rules:
     - "Presentation never changes identity, refs, find, waits or changes: those see the real elements, the outline is built from them."
@@ -1270,7 +1239,7 @@ projection:
     ignore_states: [offscreen, hidden]   # visibility is where an element is, not something of its own (census: Mousepad's hidden toolbar wraps each button in an offscreen group)
     actions: ubiquitous
     never: [root, disambiguator]
-    note: "Census: GTK4 Files 196 of 319 nodes are such groups, Text Editor 47 of 63 (AD L16-10: Files had 0 actionable controls by raw depth)."
+    note: "Census: GTK4 Files 196 of 319 nodes are such groups, Text Editor 47 of 63."
   decorative:   # an unnamed image or separator leaf: no line, counted
     roles: [image, separator]
     requires_empty: [name, description]
@@ -1280,7 +1249,7 @@ projection:
   ubiquitous_actions:   # actions every element has: they neither block a fold nor make an element actionable
     unrouted: true   # an action no canonical action route names is one too (GTK4 lists app GActions such as clipboard.copy and view.zoom-in on labels and containers)
     uia:   { detail: patterns, tokens: [LegacyIAccessible, ScrollItem, VirtualizedItem, SynchronizedInput] }
-    atspi: { detail: actions, tokens: [doDefault, showContextMenu], under_web: [], note: "Chrome lists both on plain text and containers, in the page and in its own frame. AD L16-12: Chromium gives 195 of 236 web nodes doDefault" }
+    atspi: { detail: actions, tokens: [doDefault, showContextMenu], under_web: [], note: "Chrome lists both on plain text and containers, in the page and in its own frame." }
     ax:    { detail: actions, tokens: [AXShowMenu, AXScrollToVisible] }
   closed_menus:   # D4: a menu nobody opened is its item and a count
     roles: [menu, menubutton, button, combobox]   # a button can hold its popup's items too (census: LibreOffice's sidebar "Menu" button); a collapsed combobox is a closed dropdown
@@ -1291,7 +1260,7 @@ projection:
       roles: [menu, menuitem]
       when_states: [offscreen, hidden]
       not_under: [combobox]   # a dropdown's options are few and its selected one is the combobox's value (census: Chrome's <select> value is a lone U+FFFC)
-      note: "Not HCU's 'the menu bar has no selected item': GTK3 never sets SELECTED on an open menu, so that rule would skip open menus. An open GTK3 popup is SHOWING; an open VCL item is VISIBLE."
+      note: "An open GTK3 popup is SHOWING; an open VCL item is VISIBLE."
     or_states: [collapsed]
     note: "Census: GTK3 Mousepad lists 175 of 321 nodes inside closed menus (items VISIBLE without SHOWING = offscreen); LibreOffice Calc 1352 of 1872 (VCL items not VISIBLE at all = hidden). UIA builds a dropdown only when it opens; macOS's menu bar is outside window walks."
   hidden:   # an element not rendered at all, with what it holds, is counted at its parent, not shown (unless it holds the focus)
@@ -1333,17 +1302,14 @@ projection:
 # ---------------------------------------------------------------------------
 events:
   settle:
-    quiet_ms: 400        # a change after the input, then this long with no further change (HCU)
+    quiet_ms: 400
     backlog_limit: 2000  # more queued signals than this: mark every app dirty instead of trusting a partial count
   rules:
-    - >
-      An event is a dirty bit, not data: it means "something in this app may have
-      changed, re-read". Never update a value from an event payload; some apps
-      change properties without an event on the changed object (HCU ui_events.py).
-    - "If the event backlog cannot be drained within budget, mark every app dirty rather than trust a partial count (HCU: a LibreOffice dialog queues ~2500 events)."
-    - "A repaint is not readiness: a changed frame ends a sleep early but never proves the UI is ready (cua damage_settle.rs)."
-    - "settle = a change after the input, then 400 ms with no further change; fail with `no change` only when nothing changed (HCU)."
-    - "Window-level events (opened/closed/focus) are what waits key on; agent-desktop exposes exactly these seven: window-opened, window-closed, app-launched, app-terminated, focus-changed, surface-appeared, surface-dismissed."
+    - "An event is a dirty bit, not data: it means \"something in this app may have changed, re-read\". Never update a value from an event payload; some apps change properties without an event on the changed object."
+    - "If the event backlog cannot be drained within budget, mark every app dirty rather than trust a partial count."
+    - "A repaint is not readiness: a changed frame ends a sleep early but never proves the UI is ready."
+    - "settle = a change after the input, then 400 ms with no further change; fail with `no change` only when nothing changed."
+    - "Window-level events (opened/closed/focus) are what waits key on."
   kinds:
     focus_changed:
       uia:   { uia_event: AutomationFocusChanged }

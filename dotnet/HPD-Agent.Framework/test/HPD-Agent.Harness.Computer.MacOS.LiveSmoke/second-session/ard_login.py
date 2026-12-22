@@ -2,7 +2,7 @@
 """Log a local account into a GUI session through the Mac's own Screen Sharing service (CI spike only).
 
 Speaks just enough RFB to authenticate with Apple's legacy security type 30 (Diffie-Hellman, the shared secret
-MD5'd into an AES-128 key, a 128-byte credential block encrypted ECB). Offstage measured that this type logs the
+MD5'd into an AES-128 key, a 128-byte credential block encrypted ECB). This type logs the
 authenticating user in on the console (a second loginwindow, a session that persists after disconnect), which on a
 desktop takes the user's screen; on a CI runner that is the point: it is the only way to start a GUI session for a
 second account with nobody at the keyboard. Logging in a second account afterwards moves the first one off the
