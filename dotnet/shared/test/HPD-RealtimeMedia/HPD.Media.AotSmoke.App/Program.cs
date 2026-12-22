@@ -24,6 +24,7 @@ using HPD.Media.Rtcp.Feedback;
 using HPD.Media.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Rtp.Audio.Sdp;
+using HPD.Media.Rtp.Video;
 using HPD.Media.RtpTransport;
 using HPD.Media.TestSupport;
 using HPD.Media.Sdes;
@@ -33,6 +34,9 @@ using HPD.Media.Stun;
 using HPD.Media.Transport;
 using HPD.Media.WebRTC;
 using HPD.RealtimeMedia;
+using HPD.Video.Codecs;
+using HPD.Video.Codecs.Vpx;
+using HPD.Video.Primitives;
 
 const string BrowserAudioOffer = """
 v=0
@@ -74,6 +78,7 @@ SmokeSrtpAndKeySchedule();
 SmokeSrtpMatchesLibsrtp();
 SmokeDtlsSrtpHandshake();
 SmokeLibOpus();
+SmokeVp8EncodeDecode();
 SmokeBundledPeerConnection();
 SmokeTurnStreamRelays();
 SmokePlainMediaSessions();
@@ -726,6 +731,82 @@ static void SmokeLibOpus()
                 decodedLength == 960 * 4,
                 "libopus did not round-trip a 20 ms stereo frame.");
         }
+    }
+}
+
+static void SmokeVp8EncodeDecode()
+{
+    // Only when HPD_LIBVPX_PATH names a libvpx 1.17: not every runner builds one.
+    string? path = Environment.GetEnvironmentVariable("HPD_LIBVPX_PATH");
+    if (string.IsNullOrEmpty(path))
+    {
+        Console.WriteLine("VP8 smoke skipped: HPD_LIBVPX_PATH is not set.");
+        return;
+    }
+
+    Require(
+        LibVpxProviderFactory.TryCreate(new LibVpxOptions { LibraryPath = path }, out LibVpxProviderFactory? library, out string? error),
+        $"libvpx did not load from HPD_LIBVPX_PATH: {error}");
+    using (library)
+    {
+        Console.WriteLine($"VP8 smoke: {library!.Implementation}");
+        const int Width = 320;
+        const int Height = 240;
+        var format = new EncodedVideoFormat { Encoding = VideoEncoding.Vp8 };
+        var codecs = new VpxCodecFactory(library);
+        var configuration = new VideoEncoderConfiguration { Format = format, Width = Width, Height = Height, MaxFrameRate = 30 };
+        Require(codecs.TryCreateEncoder(format, configuration, out IVideoEncoder? encoder, out string? reason), $"No VP8 encoder: {reason}");
+        Require(codecs.TryCreateDecoder(format, out IVideoDecoder? decoder, out reason), $"No VP8 decoder: {reason}");
+
+        var frameFormat = new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = Width, Height = Height };
+        VideoFrame source = VideoFrame.CreateContiguous(frameFormat, new byte[frameFormat.ByteLength]);
+        RtpVideoPayloadFormat payloads = RtpVideoPayloadFormats.Create(format);
+        var limits = new RtpVideoPayloadLimits { MaxPayloadLength = 1188 };
+        var packet = new byte[limits.MaxPayloadLength];
+        var sink = new SmokeVideoSink();
+        for (int index = 0; index < 10; index++)
+        {
+            for (int i = 0; i < source.Y.Data.Length; i++)
+            {
+                source.Y.Data.Span[i] = (byte)((i % Width) + (i / Width) + (index * 4));
+            }
+
+            source.U.Data.Span.Fill(128);
+            source.V.Data.Span.Fill(128);
+            sink.Length = 0;
+            Require(encoder!.Encode(source, sink) == VideoCodecStatus.Success && sink.Length > 0, "VP8 did not encode a frame.");
+            Require(sink.Frame.IsKeyFrame == (index == 0), "Only the first VP8 frame is a keyframe.");
+
+            Require(payloads.Packetizer.Begin(sink.Frame, limits) == VideoCodecStatus.Success, "The VP8 frame was not packetised.");
+            int assembled = 0;
+            bool keyFrame = false;
+            bool ended = false;
+            while (payloads.Packetizer.TryNext(packet, out int length, out bool marker))
+            {
+                ended = marker;
+                Require(
+                    payloads.Depacketizer.TryParse(packet.AsSpan(0, length), marker, out RtpVideoPacketInfo info) &&
+                    info.TryWriteFrameData(sink.Received.AsSpan(assembled), out int written),
+                    "A VP8 payload was not read.");
+                keyFrame |= info.IsKeyFrameStart;
+                assembled += info.FrameDataLength;
+            }
+
+            Require(ended && assembled == sink.Length && keyFrame == (index == 0), "The VP8 frame did not survive its packets.");
+            var received = new EncodedVideoFrame
+            {
+                Format = format,
+                Data = sink.Received.AsMemory(0, assembled),
+                IsKeyFrame = keyFrame,
+                Width = 0,
+                Height = 0
+            };
+            Require(decoder!.Decode(received, sink) == VideoCodecStatus.Success, "VP8 did not decode a frame.");
+            Require(sink.Decoded == index + 1 && sink.DecodedWidth == Width && sink.DecodedHeight == Height, "VP8 decoded another size.");
+        }
+
+        encoder!.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        decoder!.DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
 }
 
@@ -2476,4 +2557,49 @@ internal sealed class SmokeSrtpProvider : IWebRtcPacketProtectorFactoryProvider
 {
     public IPacketProtectorFactory Create(SrtpProtectionMaterial material, int replayWindowSize) =>
         new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
+}
+
+file sealed class SmokeVideoSink : IEncodedVideoFrameSink, IVideoFrameSink
+{
+    private readonly byte[] encoded = new byte[1 << 20];
+
+    public byte[] Received { get; } = new byte[1 << 20];
+
+    public EncodedVideoFrame Frame { get; private set; }
+
+    public int Length { get; set; }
+
+    public int Decoded { get; private set; }
+
+    public int DecodedWidth { get; private set; }
+
+    public int DecodedHeight { get; private set; }
+
+    public bool TryWrite(in EncodedVideoFrame frame)
+    {
+        frame.Data.Span.CopyTo(encoded);
+        Length = frame.Data.Length;
+        Frame = new EncodedVideoFrame
+        {
+            Format = frame.Format,
+            Data = encoded.AsMemory(0, Length),
+            IsKeyFrame = frame.IsKeyFrame,
+            Width = frame.Width,
+            Height = frame.Height,
+            CodecInfo = frame.CodecInfo
+        };
+        return true;
+    }
+
+    public void FrameDropped(uint rtpTimestamp)
+    {
+    }
+
+    public bool TryWrite(in VideoFrame frame)
+    {
+        Decoded++;
+        DecodedWidth = frame.Format.Width;
+        DecodedHeight = frame.Format.Height;
+        return true;
+    }
 }
