@@ -456,18 +456,9 @@ internal sealed class McpRuntime : IAsyncDisposable
                                 serverConfig.Name,
                                 originalAIFunction.Name,
                                 invocationContext);
-                            if (originalAIFunction is HPDAIFunctionFactory.HPDAIFunction hpdFunction &&
-                                invocationContext is not null)
-                            {
-                                return await hpdFunction.InvokeAsync(
-                                    invocationArgs,
-                                    invocationContext,
-                                    invocationToken).ConfigureAwait(false);
-                            }
-
-                            return await originalAIFunction.InvokeAsync(
+                            return McpToolResults.ToModel(await tool.CallAsync(
                                 McpToolInvocationRuntime.CreateExternalArguments(invocationArgs),
-                                invocationToken).ConfigureAwait(false);
+                                cancellationToken: invocationToken).ConfigureAwait(false));
                         }
                     };
 
