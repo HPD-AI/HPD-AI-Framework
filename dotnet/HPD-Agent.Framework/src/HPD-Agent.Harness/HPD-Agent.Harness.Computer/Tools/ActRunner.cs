@@ -298,8 +298,11 @@ internal static class ActRunner
 
     private sealed class Batch(ActHost host, ActRequest request, List<Planned> planned, Deadline deadline)
     {
-        /// <summary>From a window opening or closing to reading what it shows and what it left behind.</summary>
-        private static readonly TimeSpan WindowSettle = TimeSpan.FromMilliseconds(150);
+        /// <summary>
+        /// After the last input, before reading what the batch did: how long the app has to start changing, how long it must
+        /// then be quiet, and the most that is waited for an app that never is.
+        /// </summary>
+        private static readonly TimeSpan FirstChange = TimeSpan.FromMilliseconds(150), Quiet = TimeSpan.FromMilliseconds(100), SettleLimit = TimeSpan.FromMilliseconds(600);
 
         private readonly RefTable _refs = host.Observed.Refs;
         private readonly HashSet<WindowId> _touched = [];
@@ -348,15 +351,18 @@ internal static class ActRunner
                 if (stops) { stoppedAt = i; break; }
             }
 
+            // The app is still at work when an input returns: its dialog comes or goes a moment later.
+            if (emitted) await SettleAsync(ct).ConfigureAwait(false);
             var after = await host.A11y.ListWindowsAsync(deadline.Expired ? Deadline.After(TimeSpan.FromSeconds(2)) : deadline, ct).ConfigureAwait(false);
             if (_pending.Count > 0) await ResolveCommitsAsync(results, ct).ConfigureAwait(false);
             var windows = Windows(before, after);
-            // The app is still at work when its dialog comes or goes; and what the answer did shows in the window behind it.
-            if (request.Changes && (windows.Opened.Count > 0 || windows.Closed.Count > 0))
+            // What answering a dialog did shows in its app's other windows (those the model has read), whichever has focus.
+            if (windows.Closed.Count > 0)
             {
-                await Task.Delay(WindowSettle, ct).ConfigureAwait(false);
-                if (after.Windows.FirstOrDefault(w => w.Focused.IsTrue()) is { } front) _touched.Add(front.Id);
-                _touched.IntersectWith(after.Windows.Select(w => w.Id).ToHashSet());
+                var open = after.Windows.Select(w => w.Id).ToHashSet();
+                var apps = before.Windows.Where(w => !open.Contains(w.Id)).Select(w => w.ProcessId).ToHashSet();
+                foreach (var w in after.Windows.Where(w => apps.Contains(w.ProcessId))) _touched.Add(w.Id);
+                _touched.IntersectWith(open);
             }
             var (changes, surfaces) = request.Changes ? await ChangesAsync(windows.Opened, ct).ConfigureAwait(false) : (null, null);
             return new ActResult
@@ -725,6 +731,13 @@ internal static class ActRunner
                 Warning = warning?.Trim() is { Length: > 0 } wt ? wt : null,
                 Error = error,
             };
+        }
+
+        private async Task SettleAsync(CancellationToken ct)
+        {
+            if (_feed is null) { await Task.Delay(FirstChange, ct).ConfigureAwait(false); return; }
+            if (await _feed.SettleAsync(host.State.LastInput, Deadline.After(FirstChange), Quiet, ct).ConfigureAwait(false) == SettleResult.StillChanging)
+                await _feed.SettleAsync(host.State.LastInput, Deadline.After(SettleLimit), Quiet, ct).ConfigureAwait(false);
         }
 
         private ActWindows Windows(WindowInventory before, WindowInventory after)

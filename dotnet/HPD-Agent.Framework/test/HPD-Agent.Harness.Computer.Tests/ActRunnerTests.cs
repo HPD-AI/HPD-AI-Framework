@@ -394,6 +394,36 @@ public sealed class ActRunnerTests
     }
 
     [Fact]
+    public async Task A_window_that_opens_a_moment_after_the_input_is_still_reported()
+    {
+        var (desk, host) = await StartAsync();
+        desk.SignalOnPerform = true;
+        desk.OnPerform = () => _ = Task.Run(async () => { await Task.Delay(50); desk.OpenOther(); });
+
+        var result = await Run(host, null, "w1", new ActPress { Target = "e2" });
+
+        result.Windows!.Opened.Should().Equal("w2");
+        result.Changes!.Select(c => c.Window).Should().Contain("w2");
+    }
+
+    [Fact]
+    public async Task Closing_a_dialog_shows_what_changed_in_its_apps_other_window_though_nothing_has_focus()
+    {
+        var (desk, host) = await StartAsync();
+        desk.OpenOther();
+        await ComputerObserver.RunAsync(desk, host.Observed, new ObserveWindows(), Options, default);
+        await ComputerObserver.RunAsync(desk, host.Observed, new ObserveTree("w1"), Options, default);
+        await ComputerObserver.RunAsync(desk, host.Observed, new ObserveTree("w2"), Options, default);
+        desk.OnPerform = () => { desk.CloseOther(); desk.Values["n3"] = "Exported"; };
+
+        // The step runs in the dialog; the change it makes is in the editor.
+        var result = await Run(host, null, "w2", new ActPress { Find = new ActQuery { Name = "Format: PDF" } });
+
+        result.Windows!.Closed.Should().Equal("w2");
+        result.Changes.Should().ContainSingle().Which.Window.Should().Be("w1");
+    }
+
+    [Fact]
     public async Task A_window_that_opened_is_not_read_when_changes_are_off()
     {
         var (desk, host) = await StartAsync();
@@ -460,6 +490,7 @@ public sealed class ActRunnerTests
         private readonly ChangeFeed _feed = new();
 
         public void OpenOther() => _otherOpen = true;
+        public void CloseOther() => _otherOpen = false;
 
         public ValueTask<ChangeFeed?> Subscribe(CancellationToken ct) => new(_feed);
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """What agents met in a real GTK 3 app and the main fixture does not have: a dialog run inside a button's handler, a
 disabled button, a field and a dropdown named only by the label linked to them, a table whose rows are selected."""
+import time
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -18,6 +20,7 @@ def ask(_button):
     dialog.add_button("Refuse", Gtk.ResponseType.NO)
     dialog.add_button("Accept", Gtk.ResponseType.YES)
     answer = dialog.run()  # does not return, nor does the handler, until the dialog is answered
+    time.sleep(0.05)  # an app at work: the dialog is still there when the press returns
     dialog.destroy()
     status.set_text("Answer: accepted" if answer == Gtk.ResponseType.YES else "Answer: refused")
 
