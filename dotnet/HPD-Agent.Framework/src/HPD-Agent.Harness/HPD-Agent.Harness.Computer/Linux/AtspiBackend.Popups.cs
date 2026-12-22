@@ -20,11 +20,21 @@ public sealed partial class AtspiBackend
     private async Task<PopupDropdown?> PopupDropdownAsync(AtspiNodeFacts f, Deadline d, CancellationToken ct)
     {
         if (f.NativeRole != "COMBO_BOX" || !f.Attributes.IsKnown || f.Attributes.Value!.GetValueOrDefault("tag") != "select") return null;
-        var toolkit = await AtspiCall.Run(new Application(_a11y, f.Bus, new ObjectPath(RootPath)).GetToolkitNameAsync, d, ct).ConfigureAwait(false);
-        if (!toolkit.IsKnown || !string.Equals(toolkit.Value, "Gecko", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!await IsGeckoAsync(f.Bus, d, ct).ConfigureAwait(false)) return null;
         if (await WindowOfAsync(f.Bus, f.Path, d, ct).ConfigureAwait(false) is not { } window || !TryDecodeWindow(window, out _, out _, out _, out var path)) return null;
         return new(f.Bus, f.Path, new ObjectPath(path), [.. (await DropdownRowsAsync(f.Bus, f.Path, d, ct).ConfigureAwait(false)).Select(r => r.Name)]);
     }
+
+    /// <summary>
+    /// Whether a child of the window is the popup of a page's dropdown. A walk leaves it out: it repeats the options the
+    /// page's dropdown already has, so each would be found twice, and choosing the page's option goes through it.
+    /// </summary>
+    private async Task<bool> IsDropdownPopupAsync(AtspiNodeFacts child, Deadline d, CancellationToken ct) =>
+        child.NativeRole == "COMBO_BOX" && await IsGeckoAsync(child.Bus, d, ct).ConfigureAwait(false);
+
+    private async Task<bool> IsGeckoAsync(string bus, Deadline d, CancellationToken ct) =>
+        await AtspiCall.Run(new Application(_a11y, bus, new ObjectPath(RootPath)).GetToolkitNameAsync, d, ct).ConfigureAwait(false) is { IsKnown: true } toolkit
+        && string.Equals(toolkit.Value, "Gecko", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A dropdown's options: the children of its one list.</summary>
     private async Task<List<(ObjectPath Path, string Name)>> DropdownRowsAsync(string bus, ObjectPath dropdown, Deadline d, CancellationToken ct)

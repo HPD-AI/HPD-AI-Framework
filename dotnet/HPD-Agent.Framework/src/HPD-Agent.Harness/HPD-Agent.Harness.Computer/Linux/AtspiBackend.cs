@@ -190,6 +190,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             if (deadline.Expired) { incomplete = "deadline"; break; }
             var (b, p, parent, depth, parentRole, index) = stack.Pop();
             var f = await AtspiNodeFacts.ReadAsync(_a11y, b, p, parentRole, children: true, deadline, cancellationToken, query.MaxManagedChildren).ConfigureAwait(false);
+            if (query.Root is null && depth == 1 && await IsDropdownPopupAsync(f, deadline, cancellationToken).ConfigureAwait(false)) continue;
             var role = RoleResolver.Resolve(AccessibilityPlatform.Atspi, f);
             var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, role.Role, f);
             var me = nodes.Count;
