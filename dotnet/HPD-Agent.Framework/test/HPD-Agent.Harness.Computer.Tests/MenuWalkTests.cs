@@ -136,6 +136,14 @@ public sealed class MenuWalkTests
     }
 
     [Fact]
+    public async Task On_AX_a_menu_that_vanished_before_it_was_closed_may_still_be_open()
+    {
+        var (desk, host) = await StartAsync(AccessibilityPlatform.Ax);
+        desk.Vanishes = true;
+        (await Menu(host, "File", "Nope")).Steps[0].Error!.Message.Should().Contain("may still be open").And.NotContain("were closed");
+    }
+
+    [Fact]
     public async Task Menus_that_open_as_windows_are_searched_one_level_at_a_time()
     {
         // WinForms: each dropdown is a window of the app whose top node is a menu named after its item.
@@ -191,6 +199,8 @@ public sealed class MenuWalkTests
         public bool CancelDoesNothing;
         /// <summary>AX: a menu's items exist only once it is opened (most are there all along).</summary>
         public bool Lazy;
+        /// <summary>AX: an opened menu leaves the screen by itself.</summary>
+        public bool Vanishes;
         /// <summary>AX: a walk that meets a closed menu reads its child count, not its items.</summary>
         public bool SkipsClosed;
         /// <summary>An opened menu's items are in a window of their own (classic Win32), not under the item.</summary>
@@ -294,7 +304,7 @@ public sealed class MenuWalkTests
             if (request.Action is AccessibleAction.Expand || (request.Action == AccessibleAction.Press && All.First(a => a.Id == id).Role == Role.Menu)) _open.Add(id);
             if (request.Action is AccessibleAction.Collapse or AccessibleAction.Cancel && !CancelDoesNothing) _open.Remove(id);
             if (request.Action == AccessibleAction.Cancel)
-                return new(new Outcome(Delivery.DeliveredVerified, _open.Contains(id) ? ActionEffect.SuspectedNoop : ActionEffect.Confirmed, "fake.cancel", []));
+                return new(new Outcome(Vanishes ? Delivery.NotDelivered : Delivery.DeliveredVerified, _open.Contains(id) ? ActionEffect.SuspectedNoop : ActionEffect.Confirmed, "fake.cancel", []));
             return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake." + AccessibleActionInfo.Token(request.Action), []));
         }
 

@@ -215,6 +215,12 @@ internal sealed partial class Generator
             if (menus.Map("close")!.Get(AxOs[i])?.Str("closed_when_no_layer") is { } layer)
                 b.Append("        AccessibilityPlatform.").Append(PlatformName[i]).Append(" => ").Append(int.Parse(layer, System.Globalization.CultureInfo.InvariantCulture)).AppendLine(",");
         b.AppendLine("        _ => null,\n    };\n");
+        b.AppendLine("    /// <summary>How long after a menu left the screen another can be opened safely, in milliseconds.</summary>");
+        b.AppendLine("    public static int SettleMs(AccessibilityPlatform platform) => platform switch\n    {");
+        for (var i = 0; i < AxOs.Length; i++)
+            if (menus.Map("close")!.Get(AxOs[i])?.Str("settle_ms") is { } settle)
+                b.Append("        AccessibilityPlatform.").Append(PlatformName[i]).Append(" => ").Append(int.Parse(settle, System.Globalization.CultureInfo.InvariantCulture)).AppendLine(",");
+        b.AppendLine("        _ => 0,\n    };\n");
         b.AppendLine("    /// <summary>Whether a closed menu's items can be read and activated, so a path runs without opening a menu.</summary>");
         var unopened = Enumerable.Range(0, AxOs.Length).Where(i => menus.Map("open")!.Get(AxOs[i])?.Str("unopened") == "true").Select(i => "platform == AccessibilityPlatform." + PlatformName[i]).ToList();
         b.Append("    public static bool Unopened(AccessibilityPlatform platform) => ").Append(unopened.Count == 0 ? "false" : string.Join(" || ", unopened)).AppendLine(";\n");

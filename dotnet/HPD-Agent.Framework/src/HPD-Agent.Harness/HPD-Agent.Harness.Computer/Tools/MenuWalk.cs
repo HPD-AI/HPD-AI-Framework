@@ -238,7 +238,8 @@ internal static class MenuWalk
             else closed = Outcome.Refused(RefusalCode.ActionUnsupported, "menu.close");
             if (closed.Delivery is Delivery.NotDelivered or Delivery.DeliveryUncertain && closed.Effect != ActionEffect.Confirmed) mayBeOpen = true;
             // Success is no proof there: the backend confirms a close by the menu being off the screen.
-            if (layered && closed.Effect != ActionEffect.Confirmed) mayBeOpen = true;
+            // One that was gone before it was closed may still be tracked by the app.
+            if (layered && (closed.Effect != ActionEffect.Confirmed || closed.Delivery == Delivery.NotDelivered)) mayBeOpen = true;
         }
         var hint = why + (opened.Count == 0 ? " Nothing was opened."
             : mayBeOpen ? " A menu it opened may still be open: observe, and send escape before other input."

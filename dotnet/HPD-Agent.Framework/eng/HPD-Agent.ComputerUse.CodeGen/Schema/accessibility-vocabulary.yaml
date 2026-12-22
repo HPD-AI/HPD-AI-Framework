@@ -1220,6 +1220,7 @@ menus:
     - "Two items matching one label refuse as menu_item_ambiguous and a disabled one as menu_item_disabled, with nothing activated; both close what was opened."
     - "Where open names unopened, a path is first looked for without opening anything, one named level at a time, and its last item is activated in its closed menu: no menu appears, and none is left to close. Levels are opened only when an item is missing or disabled that way (menus that fill in or enable on opening). An ambiguous label is refused at once."
     - "A failed walk closes what it opened, innermost first, and says whether a menu may still be open. Where close names closed_when_no_layer, only the outermost menu is closed (its submenus end with it) and the proof is that the app has no window at that layer: the element's own state is not one (live run: an item read as not selected while its menu stayed on screen for three seconds)."
+    - "A menu opened within settle_ms of another's close can vanish by itself while the app goes on tracking it, taking the next click (live run: lost after gaps of 126 to 250 ms, never after 300 ms or more). So a close ends only settle_ms after the menu left the screen, and a menu that was gone before the walk closed it may still be open."
     - "Activating an item in an opened menu can leave the menu open: the app goes on tracking it and takes the next click for itself, and opening another menu then leaves the app tracking with no menu on screen, every later click lost (live run). So menus opened for an item are closed after it ran, too."
     - "With a target, the walk starts in the menu the element's show_menu opens (a context menu), not the menu bar."
   item_roles: [menuitem, menu]
@@ -1237,7 +1238,7 @@ menus:
   close:
     uia:   { pattern: ExpandCollapse, call: Collapse }
     atspi: { note: "Escape to the menu's window (physical key)" }
-    ax:    { child_role: menu, action: AXCancel, closed_when_no_layer: 101, note: "kCGPopUpMenuWindowLevel; a success from AXCancel proves nothing" }
+    ax:    { child_role: menu, action: AXCancel, closed_when_no_layer: 101, settle_ms: 800, note: "kCGPopUpMenuWindowLevel; a success from AXCancel proves nothing" }
 
 # ---------------------------------------------------------------------------
 # Projection: what the model is shown of a walked window (Proposal/TreeDistillation.Proposal.md).
