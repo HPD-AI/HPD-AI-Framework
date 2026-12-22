@@ -12,6 +12,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.MCP/HPD-Agent.MCP.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Evaluations/HPD-Agent.Evaluations.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.DeepSeek/HPD-Agent.Providers.DeepSeek.csproj" />
     <ProjectReference Include="../../../HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj" />

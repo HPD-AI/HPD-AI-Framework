@@ -13,10 +13,13 @@ using HPD.Environment.HostProcess;
 
 // Runs tasks with a real model against a sandboxed desktop, one fresh app and agent per task:
 //   hpd-computer-agent-tasks --helper <hpd-computer-helper> [--model deepseek-flash] [--turns 25] [--out <dir>] [--toolgraph] [--dry] [task...]
+//   hpd-computer-agent-tasks --mcp <manifest> [--instructions <file>] ...
 // --toolgraph lets the model also send plans (loops, conditions) that call the computer tools.
+// --mcp gives the model the manifest's MCP server, run in the desktop, instead of the computer harness;
+// --instructions appends a file to the instructions (such a server's own guide).
 // --script <file> runs its calls instead of a model, one per line: {"Observe": {"action": "windows"}}, {"Act": ...}, {"Capture": ...}.
 // --dry starts the desktop and the app, reads its state and calls no model. The key is DEEPSEEK_API_KEY.
-string? script = null, helper = null, model = "deepseek-flash", outDir = null;
+string? script = null, helper = null, mcp = null, guide = null, model = "deepseek-flash", outDir = null;
 var turns = 25;
 var dry = false;
 var toolGraph = false;
@@ -29,13 +32,15 @@ for (var i = 0; i < args.Length; i++)
         case "--turns": turns = int.Parse(args[++i]); break;
         case "--out": outDir = args[++i]; break;
         case "--toolgraph": toolGraph = true; break;
+        case "--mcp": mcp = Path.GetFullPath(args[++i]); break;
+        case "--instructions": guide = File.ReadAllText(args[++i]); break;
         case "--dry": dry = true; break;
         case "--script": script = args[++i]; dry = true; break;
         default: names.Add(args[i]); break;
     }
-if (helper is null) { Console.Error.WriteLine("--helper is required"); return 2; }
+if (helper is null && mcp is null) { Console.Error.WriteLine("--helper or --mcp is required"); return 2; }
 if (names.FirstOrDefault(n => Tasks.All.All(t => t.Name != n)) is { } unknown) { Console.Error.WriteLine($"no task '{unknown}': {string.Join(", ", Tasks.All.Select(t => t.Name))}"); return 2; }
-System.Environment.SetEnvironmentVariable(HelperLocator.EnvironmentVariable, Path.GetFullPath(helper));
+if (helper is not null) System.Environment.SetEnvironmentVariable(HelperLocator.EnvironmentVariable, Path.GetFullPath(helper));
 outDir = Path.GetFullPath(outDir ?? "agent-tasks");
 Directory.CreateDirectory(outDir);
 
@@ -66,8 +71,24 @@ foreach (var task in Tasks.All.Where(t => names.Count == 0 || names.Contains(t.N
                 Filesystem = FilesystemAccessPolicy.Default with { Rules = [new PathAccessRule { Kind = PathAccessRuleKind.AllowWrite, Path = new HostPath(dir), Reason = "the app's state" }] },
             },
         }.WithHostDesktop(new HostDesktopOptions(
-            Apps: [new HostDesktopApp(task.App.Name, task.App.Command(dir))],
-            ReadablePaths: [Path.Combine(AppContext.BaseDirectory, "apps")]));
+            Apps: [new HostDesktopApp(task.App.Name, task.App.Command(dir)), .. mcp is null ? [] : new[] { McpDesktop.Server(mcp) }],
+            ReadablePaths: [Path.Combine(AppContext.BaseDirectory, "apps"), .. mcp is null ? [] : new[] { McpDesktop.ReadablePath(mcp) }]));
+        // The task says the app is open, so the desktop is ready once a window shows.
+        request = request with
+        {
+            Unit = request.Unit! with
+            {
+                Services =
+                [
+                    .. request.Unit.Services,
+                    new SandboxServiceRequest
+                    {
+                        Name = "window", Command = ["/bin/sleep", "infinity"], Restart = SandboxServiceRestart.Never,
+                        ReadinessCommand = ["/bin/sh", "-c", "xprop -root _NET_CLIENT_LIST | grep -q 0x"], ReadinessTimeout = TimeSpan.FromSeconds(60),
+                    },
+                ],
+            },
+        };
 
         if (dry)
         {
@@ -94,11 +115,18 @@ foreach (var task in Tasks.All.Where(t => names.Count == 0 || names.Contains(t.N
 
         var agent = new AgentConfig { Name = "operator", MaxAgenticIterations = turns }
             .WithDeepSeek(model: model)
-            .WithInstructions(Instructions)
-            .WithToolHarness<ComputerToolHarness>();
+            .WithInstructions(guide is null ? Instructions : $"{Instructions}\n{guide}");
+        await using var other = mcp is null ? null : new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), request);
+        if (other is null) agent = agent.WithToolHarness<ComputerToolHarness>();
+        else
+        {
+            await other.InitializeAsync();
+            agent = agent.WithMcpDesktop(mcp!, other.Session!);
+        }
         if (toolGraph) agent = agent.WithToolGraph();
-        await using var runtime = await new AgentRuntimeBuilder()
-            .WithSandbox(new HostProcessProviderModule(), request)
+        var builder = new AgentRuntimeBuilder();
+        if (other is null) builder = builder.WithSandbox(new HostProcessProviderModule(), request);
+        await using var runtime = await builder
             .AddAgent("operator", agent)
             .BuildAsync();
         var live = new StringBuilder();
