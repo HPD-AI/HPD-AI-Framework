@@ -633,8 +633,19 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
                 if (menuWatch() is var now && now != last) Console.WriteLine($"  watch: {last = now}");
         });
 
+        await using var heard = menuWatch is not null && backend is IAccessibilityEvents listen
+            ? await listen.SubscribeAsync(window.Id, new HashSet<EventKind> { EventKind.MenuOpened, EventKind.MenuClosed }, Deadline.After(TimeSpan.FromSeconds(5))) : null;
+        var hearing = heard is null ? Task.CompletedTask : Task.Run(async () =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                foreach (var signal in heard.Feed.Drain(out _)) Console.WriteLine($"  watch: heard {signal.Kind}");
+                await heard.Feed.NextAsync(TimeSpan.FromMilliseconds(100));
+            }
+        });
+
         // Each way of leaving a menu, then a click that must reach the window: a menu left open takes it (macOS).
-        async Task TryAsync(string after, params string[][] paths)
+        async Task TryAsync(string after, bool pause, params string[][] paths)
         {
             var menus = new List<string>();
             foreach (var path in paths)
@@ -643,15 +654,23 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
                 var step = (await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActMenu { Path = path }] })).Steps.FirstOrDefault();
                 menus.Add(string.Join("; ", step?.Evidence?.Select(e => e.Detail) ?? []) + step?.Error?.Code);
             }
+            if (pause)
+            {
+                Console.WriteLine("  watch: a pause without input");
+                await Task.Delay(1500);
+            }
             Console.WriteLine("  watch: click");
             Check(await LandsAsync(), $"act: a click after {after} lands", $"{string.Join(" | ", menus)}; {said}");
         }
-        await TryAsync("the menus above");
-        await TryAsync("a menu item ran", ["File", "Open"]);
-        await TryAsync("an item two levels deep ran", ["File", "Recent", "Report.txt"]);
-        await TryAsync("two items ran and two failed", ["File", "Open"], ["File", "Recent", "Report.txt"], ["File", "Disabled item"], ["File", "No such item"]);
+        await TryAsync("the menus above", false);
+        await TryAsync("a menu item ran", false, ["File", "Open"]);
+        await TryAsync("an item two levels deep ran", false, ["File", "Recent", "Report.txt"]);
+        await TryAsync("a missing item and a pause", true, ["File", "No such item"]);
+        await TryAsync("a missing item", false, ["File", "No such item"]);
+        await TryAsync("a disabled item", false, ["File", "Disabled item"]);
+        await TryAsync("two items ran and two failed", false, ["File", "Open"], ["File", "Recent", "Report.txt"], ["File", "Disabled item"], ["File", "No such item"]);
         stop.Cancel();
-        await watching;
+        await Task.WhenAll(watching, hearing);
     }
 
     private readonly record struct CheckState(bool? Checked, RectView? Bounds);

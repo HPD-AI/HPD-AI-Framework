@@ -88,33 +88,51 @@ public sealed class MenuWalkTests
     }
 
     [Fact]
-    public async Task On_AX_a_closed_menu_is_read_back_and_one_that_stays_open_is_said()
+    public async Task On_AX_an_item_runs_in_its_closed_menu_and_nothing_is_opened()
     {
         var (desk, host) = await StartAsync(AccessibilityPlatform.Ax);
-        (await Menu(host, "File", "Nope")).Steps[0].Error!.Message.Should().Contain("were closed");
-        desk.Performed.Should().Equal("win:raise", "File:press", "File:cancel");
+        var result = await Menu(host, "File", "Recent", "Report.txt");
+        result.Ok.Should().BeTrue(result.Steps[0].Error?.Message);
+        desk.Performed.Should().Equal("win:raise", "Report.txt:press");
+        desk.ReadUnder.Should().NotContain("Open", "only the levels the path names are read");
 
-        desk.CancelDoesNothing = true; // the call answers success, as AXCancel on the item does
-        (await Menu(host, "File", "Nope")).Steps[0].Error!.Message.Should().Contain("may still be open").And.NotContain("were closed");
+        desk.Performed.Clear();
+        (await Menu(host, "File", "Copy")).Steps[0].Error!.Code.Should().Be("menu_item_ambiguous");
+        desk.Performed.Should().Equal("win:raise");
     }
 
     [Fact]
-    public async Task On_AX_a_menu_left_open_by_the_item_that_ran_is_closed_and_one_that_closed_is_left_alone()
+    public async Task On_AX_a_closed_submenu_the_walk_skips_is_read_by_itself()
     {
         var (desk, host) = await StartAsync(AccessibilityPlatform.Ax);
+        desk.SkipsClosed = true;
+        (await Menu(host, "File", "Recent", "Report.txt")).Ok.Should().BeTrue();
+        desk.Performed.Should().Equal("win:raise", "Report.txt:press");
+    }
+
+    [Fact]
+    public async Task On_AX_a_menu_that_fills_in_when_opened_is_opened_and_closed_after_its_item_ran()
+    {
+        var (desk, host) = await StartAsync(AccessibilityPlatform.Ax);
+        desk.Lazy = true;
         var result = await Menu(host, "File", "Recent", "Report.txt");
         result.Ok.Should().BeTrue(result.Steps[0].Error?.Message);
         desk.Performed.Should().Equal("win:raise", "File:press", "Recent:press", "Report.txt:press", "File:cancel");
         result.Steps[0].Warning.Should().BeNull("it was closed");
 
-        desk.Performed.Clear();
-        desk.LeafCloses = true;
-        (await Menu(host, "File", "Open")).Ok.Should().BeTrue();
-        desk.Performed.Should().Equal("win:raise", "File:press", "Open:press");
-
-        desk.LeafCloses = false;
         desk.CancelDoesNothing = true;
         (await Menu(host, "File", "Open")).Steps[0].Warning.Should().Contain("may still be open");
+    }
+
+    [Fact]
+    public async Task On_AX_only_a_menu_gone_from_the_screen_is_said_to_be_closed()
+    {
+        var (desk, host) = await StartAsync(AccessibilityPlatform.Ax);
+        (await Menu(host, "File", "Nope")).Steps[0].Error!.Message.Should().Contain("were closed");
+        desk.Performed.Should().Equal("win:raise", "File:press", "File:cancel");
+
+        desk.CancelDoesNothing = true; // the call answers success all the same
+        (await Menu(host, "File", "Nope")).Steps[0].Error!.Message.Should().Contain("may still be open").And.NotContain("were closed");
     }
 
     [Fact]
@@ -171,8 +189,10 @@ public sealed class MenuWalkTests
         public bool HasBar = true;
         /// <summary>A cancel that answers success and leaves the menu open.</summary>
         public bool CancelDoesNothing;
-        /// <summary>Activating an item closes the menus it is in.</summary>
-        public bool LeafCloses;
+        /// <summary>AX: a menu's items exist only once it is opened (most are there all along).</summary>
+        public bool Lazy;
+        /// <summary>AX: a walk that meets a closed menu reads its child count, not its items.</summary>
+        public bool SkipsClosed;
         /// <summary>An opened menu's items are in a window of their own (classic Win32), not under the item.</summary>
         public bool Popups;
         /// <summary>The menu under an opened item is named after it (UIA's view of a WinForms dropdown).</summary>
@@ -215,7 +235,7 @@ public sealed class MenuWalkTests
         /// <summary>A submenu's items exist only while it is open (GTK builds them lazily).</summary>
         private bool Shown((string Id, string? Parent, Role Role, string? Name, bool Disabled) n)
         {
-            if (GtkSubmenus) return true;
+            if (GtkSubmenus || platform == AccessibilityPlatform.Ax && !Lazy) return true;
             for (var p = n.Parent; p is not null; p = All.First(a => a.Id == p).Parent)
                 if (All.First(a => a.Id == p) is { Role: Role.Menu, Name: not null } item && !_open.Contains(item.Id)) return false;
             return true;
@@ -234,6 +254,11 @@ public sealed class MenuWalkTests
                 var name = n.Name ?? (NamedDropdowns && n.Id.EndsWith("-popup", StringComparison.Ordinal) ? All.First(a => a.Id == n.Parent).Name : null);
                 nodes.Add(Node(index, parent, depth, n.Role, name, n.Id, n.Disabled, platform == AccessibilityPlatform.Ax && _open.Contains(n.Id)));
                 if (depth >= query.MaxDepth) return;
+                if (SkipsClosed && depth > 0 && n.Id.EndsWith("-popup", StringComparison.Ordinal) && !_open.Contains(n.Parent!))
+                {
+                    nodes[index] = nodes[index] with { Unwalked = new WalkCut(WalkCut.ClosedMenu, 1, "a menu nobody opened") };
+                    return;
+                }
                 // With popups, an opened item's menu is in its own window, not under it.
                 if (Popups && n.Role == Role.Menu && n.Name is not null && depth > 0 || Popups && n.Role == Role.Menu && n.Name is not null && popupOf is null && depth == 0 && id != "win") return;
                 foreach (var child in All.Where(a => a.Parent == id && Shown(a)))
@@ -267,8 +292,9 @@ public sealed class MenuWalkTests
             var id = element.Identity.NativeId;
             Performed.Add($"{id}:{AccessibleActionInfo.Token(request.Action)}");
             if (request.Action is AccessibleAction.Expand || (request.Action == AccessibleAction.Press && All.First(a => a.Id == id).Role == Role.Menu)) _open.Add(id);
-            else if (LeafCloses && request.Action == AccessibleAction.Press) _open.Clear();
             if (request.Action is AccessibleAction.Collapse or AccessibleAction.Cancel && !CancelDoesNothing) _open.Remove(id);
+            if (request.Action == AccessibleAction.Cancel)
+                return new(new Outcome(Delivery.DeliveredVerified, _open.Contains(id) ? ActionEffect.SuspectedNoop : ActionEffect.Confirmed, "fake.cancel", []));
             return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake." + AccessibleActionInfo.Token(request.Action), []));
         }
 

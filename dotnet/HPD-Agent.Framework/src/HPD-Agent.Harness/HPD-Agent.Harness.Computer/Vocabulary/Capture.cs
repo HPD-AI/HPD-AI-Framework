@@ -283,7 +283,7 @@ public static class CaptureCore
     public static CaptureShot NoFrame<T>(Evidence<T> settled) =>
         CaptureShot.Refused(RefusalCode.CaptureUnavailable, settled.Reason ?? "no frame");
 
-    /// <summary>The image budget in base64 characters (spec capture.rules: HCU 480,000).</summary>
+    /// <summary>The image budget in base64 characters (spec capture.rules: 480,000).</summary>
     public const int ImageBudgetBase64 = 480_000;
 
     /// <summary>JPEG qualities tried in order when PNG is over budget (spec capture.rules).</summary>

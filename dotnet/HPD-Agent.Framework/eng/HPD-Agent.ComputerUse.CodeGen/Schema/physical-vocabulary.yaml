@@ -700,10 +700,10 @@ results:
     suspected_noop: "The readable state did not change. Not proof that nothing happened."
     refused:        "Deliberately not delivered; the refusal code says why."
   retry:
-    rule: "safe only when delivery is not_delivered; any other delivery is unsafe, and an uncertain one is never repeated before the state is read (AD disposition.retry)."
+    rule: "safe only when delivery is not_delivered; any other delivery is unsafe, and an uncertain one is never repeated before the state is read."
     values: [safe, unsafe]
   committed:
-    rule: "For set_value and typing: whether the app took the value, shown by the value surviving the end of the edit. Many fields revert when the edit ends (CUA committed). Committed is not saved to disk."
+    rule: "For set_value and typing: whether the app took the value, shown by the value surviving the end of the edit. Many fields revert when the edit ends. Committed is not saved to disk."
     values: [committed, not_committed, unproven]
 
 # ---------------------------------------------------------------------------
@@ -720,9 +720,9 @@ commit:
   no_gesture_inside: [document]
   browser_apps: [chrome, chromium, google-chrome, msedge, firefox, safari, brave, opera, vivaldi, arc]
   gestures:   # first matching rule; a rule names roles and, optionally, a variant
-    - { roles: [textbox], variant: multiline, gesture: [], reason: "a multi-line field has no end-of-edit gesture: Return and Tab are text there (CUA AXTextArea)" }
+    - { roles: [textbox], variant: multiline, gesture: [], reason: "a multi-line field has no end-of-edit gesture: Return and Tab are text there" }
     - { roles: [textbox], variant: search, gesture: [{ key: enter }], reason: "a search field ends its edit on Return" }
-    - { roles: [textbox, combobox, spinbutton], gesture: [{ action: confirm }, { key: tab }], reason: "AXConfirm where the field offers it, else Tab moves focus on (CUA ValueThenConfirm, ValueThenKey tab)" }
+    - { roles: [textbox, combobox, spinbutton], gesture: [{ action: confirm }, { key: tab }], reason: "AXConfirm where the field offers it, else Tab moves focus on" }
 
 # ---------------------------------------------------------------------------
 # The Act batch (Computer Harness/Proposal/Act.Proposal.md): limits and the stop rule as data.

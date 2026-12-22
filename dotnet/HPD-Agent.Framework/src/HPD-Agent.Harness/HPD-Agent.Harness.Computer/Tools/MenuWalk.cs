@@ -38,6 +38,11 @@ internal static class MenuWalk
         var known = before.Select(w => w.Id).ToHashSet();
         var opened = new List<ElementIdentity>();
 
+        // Without opening a menu where the platform allows it: nothing appears, and nothing is left open to take the next click.
+        if (target is null && NativeMenus.Unopened(platform)
+            && await RunUnopenedAsync(a11y, window, path, leaf, route, deadline, ct).ConfigureAwait(false) is { } direct)
+            return direct;
+
         // The first level: the menu bar's items, or the context menu the target opens.
         Level level;
         if (target is null)
@@ -90,9 +95,8 @@ internal static class MenuWalk
             if (last)
             {
                 var evidence = done.Evidence.Count > 0 ? done.Evidence : [new EvidenceItem("menu", $"{string.Join(" > ", path)} activated")];
-                var (left, note) = done.Delivery == Delivery.NotDelivered || target is not null || opened.Count == 0 ? (false, null)
-                    : await CloseLeftOpenAsync(a11y, close, opened[0], deadline).ConfigureAwait(false);
-                if (note is not null) evidence = [.. evidence, new EvidenceItem("menu", note)];
+                var left = done.Delivery != Delivery.NotDelivered && target is null && opened.Count > 0
+                    && await LeftOpenAsync(a11y, close, opened[0], deadline).ConfigureAwait(false);
                 return new(done with { Route = stepRoute, Evidence = evidence }, match.Identity, left || done.Delivery == Delivery.DeliveryUncertain);
             }
             if (done.Delivery is Delivery.NotDelivered or Delivery.DeliveryUncertain)
@@ -138,6 +142,9 @@ internal static class MenuWalk
     private static async Task<IReadOnlyList<ObservedNode>> ItemsAsync(IAccessibilityBackend a11y, Level level, int? pid, HashSet<WindowId> known, Deadline deadline, CancellationToken ct)
     {
         var tree = await a11y.ReadTreeAsync(level.Root.Window, new TreeQuery(MaxNodes: 400, MaxDepth: level.Depth, Root: level.Root), deadline, ct).ConfigureAwait(false);
+        // A closed menu the walk did not enter, directly under the level's own item: the level is that menu.
+        if (tree.Nodes.Skip(1).FirstOrDefault(n => n.Parent == 0 && n.Unwalked?.Kind == WalkCut.ClosedMenu && !(n.Name.ValueOr("") is { Length: > 0 })) is { } cut && tree.Nodes.Count == 2)
+            tree = await a11y.ReadTreeAsync(level.Root.Window, new TreeQuery(MaxNodes: 400, MaxDepth: 1, Root: cut.Identity), deadline, ct).ConfigureAwait(false);
         var items = Direct(LookAlikes.Mark(tree.Nodes), 0).ToList();
         if (items.Count == 0 && level.Popups && pid is { } p)
         {
@@ -208,7 +215,8 @@ internal static class MenuWalk
         WindowId window, Effect allowed, Deadline deadline, string route, RefusalCode code, string why)
     {
         var mayBeOpen = false;
-        for (var i = opened.Count - 1; i >= 0; i--)
+        var layered = target is null && NativeMenus.OpenLayer(a11y.Platform) is not null;
+        for (var i = layered ? Math.Min(0, opened.Count - 1) : opened.Count - 1; i >= 0; i--)
         {
             Outcome closed;
             // A context menu is not closed by its element's collapse: Escape closes it.
@@ -229,10 +237,9 @@ internal static class MenuWalk
             }
             else closed = Outcome.Refused(RefusalCode.ActionUnsupported, "menu.close");
             if (closed.Delivery is Delivery.NotDelivered or Delivery.DeliveryUncertain && closed.Effect != ActionEffect.Confirmed) mayBeOpen = true;
+            // Success is no proof there: the backend confirms a close by the menu being off the screen.
+            if (layered && closed.Effect != ActionEffect.Confirmed) mayBeOpen = true;
         }
-        // A close that answered success can leave the menu open (macOS): the outermost item is read back where the spec names its open state.
-        if (!mayBeOpen && target is null && opened.Count > 0 && NativeMenus.OpenState(a11y.Platform) is { } openState)
-            mayBeOpen = !await ClosedAsync(a11y, opened[0], openState, deadline).ConfigureAwait(false);
         var hint = why + (opened.Count == 0 ? " Nothing was opened."
             : mayBeOpen ? " A menu it opened may still be open: observe, and send escape before other input."
             : " The menus it opened were closed.");
@@ -242,37 +249,45 @@ internal static class MenuWalk
     }
 
     /// <summary>
-    /// After the last item ran: a menu that stays open takes the next click for itself (macOS, vocabulary menus.rules), so an
-    /// outermost item still read with its open state is closed. One that cannot be read (its window or app went with the
-    /// command) is not said to be open.
+    /// The path through closed menus: each named level read once, the last item activated where it is. Null when an item is
+    /// missing, disabled or cannot be found again that way: some menus fill in or enable only when opened.
     /// </summary>
-    private static async Task<(bool MayBeOpen, string? Note)> CloseLeftOpenAsync(IAccessibilityBackend a11y, AccessibleAction? close, ElementIdentity outermost, Deadline deadline)
+    private static async Task<MenuWalkResult?> RunUnopenedAsync(IAccessibilityBackend a11y, WindowId window, IReadOnlyList<string> path, AccessibleAction leaf, string route, Deadline deadline, CancellationToken ct)
     {
-        if (close is not { } action || NativeMenus.OpenState(a11y.Platform) is not { } openState) return (false, null);
-        for (var until = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(300); ; await Task.Delay(50).ConfigureAwait(false))
+        var bar = await a11y.MenuBarAsync(window, deadline, ct).ConfigureAwait(false);
+        if (!bar.IsKnown || path.Count == 0) return null;
+        var level = new Level(bar.Value!.Identity, 1, Popups: false);
+        for (var i = 0; ; i++)
         {
-            var read = await a11y.ReadTreeAsync(outermost.Window, new TreeQuery(MaxNodes: 1, MaxDepth: 0, Root: outermost), deadline, CancellationToken.None).ConfigureAwait(false);
-            if (read.Nodes.Count == 0 || !read.Nodes[0].States.Present.Contains(openState)) return (false, null);
-            if (deadline.Expired || DateTimeOffset.UtcNow >= until) break;
+            var (match, items, failure) = await FindAsync(a11y, level, path[i], null, [], TimeSpan.Zero, null, deadline, ct).ConfigureAwait(false);
+            if (failure == RefusalCode.MenuItemAmbiguous)
+                return new(Outcome.Refused(RefusalCode.MenuItemAmbiguous, route, $"Several items at level {i + 1} match \"{path[i]}\". Items there: {string.Join(", ", items.Select(n => $"\"{n.Name.Value}\"").Distinct())}. Nothing was opened."), null, false);
+            if (failure is not null) return null;
+            if (i < path.Count - 1)
+            {
+                level = new Level(match!.Identity, NativeMenus.LevelDepth, Popups: false);
+                continue;
+            }
+            var live = await a11y.ResolveAsync(match!.Identity, deadline, ct).ConfigureAwait(false);
+            if (!live.IsKnown) return null;
+            var done = await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(leaf), deadline, CancellationToken.None).ConfigureAwait(false);
+            IReadOnlyList<EvidenceItem> evidence = done.Evidence.Count > 0 ? done.Evidence : [new EvidenceItem("menu", $"{string.Join(" > ", path)} activated without opening a menu")];
+            // An item that opens a submenu shows it when it is activated: that one may be open.
+            return new(done with { Route = $"{route}/{string.Join(">", path)}:{done.Route}", Evidence = evidence }, match.Identity,
+                done.Delivery == Delivery.DeliveryUncertain || i == 0 && match.Role.Role == Role.Menu);
         }
-        var live = await a11y.ResolveAsync(outermost, deadline, CancellationToken.None).ConfigureAwait(false);
-        if (!live.IsKnown) return (false, null);
-        await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(action), deadline, CancellationToken.None).ConfigureAwait(false);
-        return await ClosedAsync(a11y, outermost, openState, deadline).ConfigureAwait(false)
-            ? (false, "the menu was still open after the item ran; closed")
-            : (true, "the menu is still open after the item ran");
     }
 
-    /// <summary>Whether the item is read without its open state within a second (menus fade out). An item that cannot be read proves nothing.</summary>
-    private static async Task<bool> ClosedAsync(IAccessibilityBackend a11y, ElementIdentity item, State openState, Deadline deadline)
+    /// <summary>
+    /// After an item in an opened menu ran, whether the menu is left open. It gets a moment to close by itself, then is closed.
+    /// One whose item is gone (its window or app went with the command) is not said to be open.
+    /// </summary>
+    private static async Task<bool> LeftOpenAsync(IAccessibilityBackend a11y, AccessibleAction? close, ElementIdentity outermost, Deadline deadline)
     {
-        for (var until = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(1); ;)
-        {
-            var read = await a11y.ReadTreeAsync(item.Window, new TreeQuery(MaxNodes: 1, MaxDepth: 0, Root: item), deadline, CancellationToken.None).ConfigureAwait(false);
-            if (read.Nodes.Count > 0 && read.Nodes[0].States is var s && !s.Present.Contains(openState) && !s.Unknown.Contains(openState)) return true;
-            if (deadline.Expired || DateTimeOffset.UtcNow >= until) return false;
-            await Task.Delay(50).ConfigureAwait(false);
-        }
+        if (close is not { } action || NativeMenus.OpenLayer(a11y.Platform) is null) return false;
+        await Task.Delay(300).ConfigureAwait(false);
+        var live = await a11y.ResolveAsync(outermost, deadline, CancellationToken.None).ConfigureAwait(false);
+        return live.IsKnown && (await a11y.PerformAsync(live.Value!, new AccessibleActionRequest(action), deadline, CancellationToken.None).ConfigureAwait(false)).Effect != ActionEffect.Confirmed;
     }
 
     private static (AccessibleAction Open, AccessibleAction Leaf, AccessibleAction? Close)? MenuActions(AccessibilityPlatform platform) =>

@@ -4,7 +4,7 @@ namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>
 /// One change signal: "something in this app may have changed, re-read". It carries no value
-/// from the event payload, on purpose (spec events.rules; HCU ui_events.py).
+/// from the event payload, on purpose (spec events.rules).
 /// </summary>
 /// <param name="Native">The native event, for diagnostics (<c>Object:StateChanged</c>, <c>StructureChanged</c>).</param>
 public sealed record ChangeSignal(EventKind Kind, int? ProcessId, string Native, DateTimeOffset At);

@@ -60,8 +60,8 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         new HashSet<string> { "read back after every action", "process generation checked before every action", "AutoSetFocus off" });
 
     /// <summary>
-    /// Creates the UIA client. Pattern calls do not move focus (AutoSetFocus off; agent-desktop
-    /// A31) and a hung provider fails after two seconds instead of thirty.
+    /// Creates the UIA client. Pattern calls do not move focus (AutoSetFocus off)
+    /// and a hung provider fails after two seconds instead of thirty.
     /// </summary>
     public static async Task<UiaBackend> ConnectAsync(Deadline deadline, CancellationToken cancellationToken = default)
     {

@@ -9,10 +9,10 @@ namespace HPD.Agent.ToolHarness.Computer;
 /// </summary>
 internal static class ComputerCapturer
 {
-    /// <summary>The stillness wait: HCU's default, and the spec's ceiling (physical-vocabulary.yaml timing.stillness).</summary>
+    /// <summary>The stillness wait: the default, and the spec's ceiling (physical-vocabulary.yaml timing.stillness).</summary>
     public const int DefaultSettleMs = 800, MaxSettleMs = 3000;
 
-    /// <summary>The smallest zoom box side, in the parent image's pixels (HCU).</summary>
+    /// <summary>The smallest zoom box side, in the parent image's pixels.</summary>
     public const int MinZoomSide = 8;
 
     public static async Task<CaptureResult> RunAsync(IAccessibilityBackend? a11y, ICaptureBackend? capture, ObserveState state, CaptureRequest request, TimeSpan timeout, CancellationToken ct)

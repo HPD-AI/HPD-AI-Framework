@@ -6,7 +6,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 
 /// <summary>
 /// Element ids for macOS. AX gives an element no id a client can keep, only a reference that CFEqual compares, and a reference
-/// to an element that was removed answers "invalid" instead of naming what took its place (agent-desktop M1-3). So every
+/// to an element that was removed answers "invalid" instead of naming what took its place. So every
 /// element read is retained here under a token, and equal references share one. Tokens carry a random generation: one from an
 /// earlier helper process names nothing here. Bounded: past <see cref="Capacity"/> the least recently seen are released.
 /// </summary>

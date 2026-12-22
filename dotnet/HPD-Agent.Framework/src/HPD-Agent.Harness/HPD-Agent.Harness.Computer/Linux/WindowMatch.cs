@@ -22,7 +22,7 @@ internal sealed record WindowCandidate<T>(T Id, string? Title, IReadOnlyList<Rec
 
 /// <summary>
 /// Which display-server window an accessible window is. AT-SPI carries no X or compositor id, so the window is told apart by
-/// process, title, place and activity, in that order (agent-desktop L8-4, L8-5). When these do not single one out the answer
+/// process, title, place and activity, in that order. When these do not single one out the answer
 /// is none, with the reason, never the likeliest; none without a reason means the window is gone: input sent to a sibling window changes the wrong document.
 /// </summary>
 internal static class WindowMatch

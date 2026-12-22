@@ -76,7 +76,7 @@ public sealed class Win32InputBackend : IInputBackend
 
     // ---------------------------------------------------------------- background: window messages
 
-    /// <summary>Window classes whose input does not come from posted messages (spec win_postmessage notes: CUA would_be_silently_dropped).</summary>
+    /// <summary>Window classes whose input does not come from posted messages (spec win_postmessage notes).</summary>
     private static readonly string[] MessageDeaf = ["Chrome_WidgetWin_", "CefBrowser", "HwndWrapper", "TkTopLevel", "TkChild", "gdkWindow", "TApplication", "TForm"];
 
     private static unsafe string ClassOf(HWND h)
@@ -107,7 +107,7 @@ public sealed class Win32InputBackend : IInputBackend
         return HWND.Null;
     }
 
-    /// <summary>Text into a native Edit/RichEdit control as WM_CHAR, one UTF-16 unit each (spec win_wm_char_edit; HCU).</summary>
+    /// <summary>Text into a native Edit/RichEdit control as WM_CHAR, one UTF-16 unit each (spec win_wm_char_edit).</summary>
     private static unsafe Outcome WmChar(nint hwnd, string text, ElementIdentity? field, string route, Deadline deadline)
     {
         var focus = FocusOf(hwnd, field);

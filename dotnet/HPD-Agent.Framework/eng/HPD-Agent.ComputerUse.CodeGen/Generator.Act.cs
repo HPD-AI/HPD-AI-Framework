@@ -209,12 +209,15 @@ internal sealed partial class Generator
                     b.Append("        AccessibilityPlatform.").Append(PlatformName[i]).Append(" => AccessibleAction.").Append(Pascal(action)).AppendLine(",");
             b.AppendLine("        _ => null,\n    };\n");
         }
-        b.AppendLine("    /// <summary>The state an opened item has while its menu is open, read back after a close (null: the close action's own read-back is the proof).</summary>");
-        b.AppendLine("    public static State? OpenState(AccessibilityPlatform platform) => platform switch\n    {");
+        b.AppendLine("    /// <summary>The window layer of an open menu: a menu is closed when its app has no window there (null: the close action's own read-back is the proof).</summary>");
+        b.AppendLine("    public static int? OpenLayer(AccessibilityPlatform platform) => platform switch\n    {");
         for (var i = 0; i < AxOs.Length; i++)
-            if (menus.Map("close")!.Get(AxOs[i])?.Str("closed_when_not") is { } state)
-                b.Append("        AccessibilityPlatform.").Append(PlatformName[i]).Append(" => State.").Append(Pascal(state)).AppendLine(",");
+            if (menus.Map("close")!.Get(AxOs[i])?.Str("closed_when_no_layer") is { } layer)
+                b.Append("        AccessibilityPlatform.").Append(PlatformName[i]).Append(" => ").Append(int.Parse(layer, System.Globalization.CultureInfo.InvariantCulture)).AppendLine(",");
         b.AppendLine("        _ => null,\n    };\n");
+        b.AppendLine("    /// <summary>Whether a closed menu's items can be read and activated, so a path runs without opening a menu.</summary>");
+        var unopened = Enumerable.Range(0, AxOs.Length).Where(i => menus.Map("open")!.Get(AxOs[i])?.Str("unopened") == "true").Select(i => "platform == AccessibilityPlatform." + PlatformName[i]).ToList();
+        b.Append("    public static bool Unopened(AccessibilityPlatform platform) => ").Append(unopened.Count == 0 ? "false" : string.Join(" || ", unopened)).AppendLine(";\n");
         var activate = menus.Map("activate_window");
         b.AppendLine("    /// <summary>Whether the window is activated before a walk (the menu bar is the frontmost app's).</summary>");
         var activating = Enumerable.Range(0, AxOs.Length).Where(i => activate?.Get(AxOs[i]) is not null).Select(i => "platform == AccessibilityPlatform." + PlatformName[i]).ToList();

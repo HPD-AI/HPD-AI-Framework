@@ -21,7 +21,7 @@ namespace HPD.Agent.ToolHarness.Computer.Windows.GraphicsCapture;
 /// <summary>
 /// Windows.Graphics.Capture (spec route <c>win_wgc</c>): a window's own pixels, covered or not, through a one-frame
 /// capture session on a D3D11 device; the frame is copied to a CPU-readable texture. Gated on
-/// GraphicsCaptureSession.IsSupported, never on the OS build (spec win_wgc notes, AD A22-1). A window's pixels cover
+/// GraphicsCaptureSession.IsSupported, never on the OS build (spec win_wgc notes). A window's pixels cover
 /// its DWM extended frame, not GetWindowRect (which includes the invisible resize borders).
 /// </summary>
 [SupportedOSPlatform("windows10.0.19041.0")]

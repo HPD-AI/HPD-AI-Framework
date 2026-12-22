@@ -65,19 +65,20 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
 
     // ---------------------------------------------------------------- windows
 
-    /// <summary>How many menus of a process are on screen: windows at kCGPopUpMenuWindowLevel (CUA windows.rs menu_window_ids). Unknown when the window list cannot be read.</summary>
+    /// <summary>How many menus of a process are on screen: windows at the spec's menus.close layer. Unknown when the window list cannot be read.</summary>
     internal static Evidence<int> MenuWindows(int pid)
     {
         var info = CG.CGWindowListCopyWindowInfo(CG.OnScreenOnly | CG.ExcludeDesktopElements, 0);
         if (info == 0) return Evidence<int>.Unknown("the window list could not be read");
         using var list = CFRef.Own(info);
         var owner = pid.ToString(CultureInfo.InvariantCulture);
+        var menuLayer = NativeMenus.OpenLayer(AccessibilityPlatform.Ax)?.ToString(CultureInfo.InvariantCulture);
         var menus = 0;
         var n = CF.CFArrayGetCount(info);
         for (nint i = 0; i < n; i++)
         {
             var dict = CF.CFArrayGetValueAtIndex(info, i);
-            if (AxCall.Render(CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowLayer"))) is { IsKnown: true, Value: "101" }
+            if (AxCall.Render(CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowLayer"))) is { IsKnown: true } layer && layer.Value == menuLayer
                 && AxCall.Render(CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowOwnerPID"))) is { IsKnown: true } p && p.Value == owner) menus++;
         }
         return Evidence<int>.Known(menus);
@@ -395,6 +396,8 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
                 default:
                     return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: $"The call returned {result.Value}; read the element before retrying.");
             }
+            if (request.Action == AccessibleAction.Cancel && step.Child is not null && NativeMenus.OpenLayer(AccessibilityPlatform.Ax) is not null)
+                return await MenusGoneAsync(el, stepRoute, deadline, cancellationToken).ConfigureAwait(false);
             var sent = Stopwatch.StartNew();
             return await Readback.VerifyAsync(request, stepRoute, before,
                 async c => await AxCall.Run(() =>
@@ -411,6 +414,19 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
                 deadline, cancellationToken, verify, step.Repeat is { } r ? TimeSpan.FromMilliseconds(r.ForMs) : null).ConfigureAwait(false);
         }
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No AX route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}.");
+    }
+
+    /// <summary>Whether the app's menus leave the screen within a second of the close (they fade): the only proof, the elements' states are none.</summary>
+    private static async Task<Outcome> MenusGoneAsync(AxElement el, string route, Deadline deadline, CancellationToken cancellationToken)
+    {
+        if (!TryDecodeWindow(el.Identity.Window, out var pid, out _, out _)) return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, []);
+        for (var until = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(1); ; await Task.Delay(25, cancellationToken).ConfigureAwait(false))
+        {
+            var open = MenuWindows(pid);
+            if (open is { IsKnown: true, Value: 0 }) return new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, route, [new EvidenceItem("menu", "no menu of the app is on screen")]);
+            if (deadline.Expired || DateTimeOffset.UtcNow >= until)
+                return new Outcome(Delivery.DeliveredUnverified, open.IsKnown ? ActionEffect.SuspectedNoop : ActionEffect.Unverifiable, route, [new EvidenceItem("menu", open.IsKnown ? $"{open.Value} menus of the app are still on screen" : open.Reason ?? "")]);
+        }
     }
 
     /// <summary>The call for one ladder rung, or null when the rung does not apply. Runs AX reads: call through AxCall.</summary>

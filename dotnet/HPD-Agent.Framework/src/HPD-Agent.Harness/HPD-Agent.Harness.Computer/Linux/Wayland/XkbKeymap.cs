@@ -6,7 +6,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux.Wayland;
 /// <summary>
 /// The XKB keymap for a virtual keyboard: a full evdev keymap (pc+us), so named keys and modifiers sit on their real
 /// evdev keycodes where toolkits expect them, plus the characters one request needs on spare keycodes past 600
-/// (spec keys.wayland_rules: add missing characters to a copy of a real keymap, as CUA does on niri). A bare keymap
+/// (spec keys.wayland_rules: add missing characters to a copy of a real keymap). A bare keymap
 /// with only the needed keysyms typed printable text but GTK ignored BackSpace, arrows and Ctrl chords (live run).
 /// </summary>
 internal sealed class XkbKeymap

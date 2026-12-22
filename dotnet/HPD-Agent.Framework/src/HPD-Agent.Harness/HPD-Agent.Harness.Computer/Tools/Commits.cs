@@ -4,7 +4,7 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>
-/// Whether the app took a value (physical-vocabulary.yaml <c>commit</c>; CUA set_value write plans). set_value ends the
+/// Whether the app took a value (physical-vocabulary.yaml <c>commit</c>). set_value ends the
 /// edit with the field's own end-of-edit gesture from the generated <see cref="CommitRules"/> and reads the value back;
 /// typed text is keystrokes and is judged later, when focus is seen to leave the field. A field in web content or a
 /// browser gets no gesture (a key there can accept a suggestion) and stays unproven.

@@ -11,7 +11,7 @@ namespace HPD.Agent.ToolHarness.Computer.MacOS;
 /// </summary>
 public sealed partial class AxCaptureBackend
 {
-    private static readonly TimeSpan SckTimeout = TimeSpan.FromSeconds(5); // spec mac_sck notes: HCU's 5 s timeout
+    private static readonly TimeSpan SckTimeout = TimeSpan.FromSeconds(5); // spec mac_sck notes
 
     private static readonly bool SckAvailable = LoadSck();
 

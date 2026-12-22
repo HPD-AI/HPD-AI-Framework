@@ -8,8 +8,7 @@ namespace HPD.Agent.ToolHarness.Computer.Linux.Wayland;
 
 /// <summary>
 /// sway's IPC (i3-ipc framing on $SWAYSOCK): the window geometry and focus that Wayland does not give clients, and
-/// focusing a window. Compositor-specific by nature (spec coordinates.spaces.desktop_logical; CUA reads the same
-/// from compositor IPC). JsonDocument only, so parsing stays trim- and AOT-safe.
+/// focusing a window. Compositor-specific by nature (spec coordinates.spaces.desktop_logical). JsonDocument only, so parsing stays trim- and AOT-safe.
 /// </summary>
 internal static class SwayIpc
 {

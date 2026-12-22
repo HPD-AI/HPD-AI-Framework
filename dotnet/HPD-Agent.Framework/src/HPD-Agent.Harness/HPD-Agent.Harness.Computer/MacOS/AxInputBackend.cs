@@ -19,8 +19,8 @@ public sealed class AxInputBackend : IInputBackend
 {
     private const string Platform = "macos";
     private static readonly HashSet<string> Implemented = new(StringComparer.Ordinal) { InputRouteIds.MacCgeventHid, InputRouteIds.MacCgeventUnicodePid, InputRouteIds.MacCgeventPid };
-    private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(8); // spec timing.key_gap_ms, CUA_mac
-    private const int ChunkUnits = 64; // spec text.rules: HCU macOS chunk size
+    private static readonly TimeSpan KeyGap = TimeSpan.FromMilliseconds(8); // spec timing.key_gap_ms
+    private const int ChunkUnits = 64; // spec text.rules
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CaptureLedger? _ledger;
 
@@ -55,7 +55,7 @@ public sealed class AxInputBackend : IInputBackend
                     {
                         // Keys only: AppKit ignores public post-to-pid clicks (spec mac_cgevent_pid notes, live run).
                         if (request is not KeyChordInput key) return InputPlanner.Skip("AppKit ignores clicks posted to a process");
-                        // The exact window must be the app's key window, or a key can land in a sibling (spec mac_cgevent_pid; CUA).
+                        // The exact window must be the app's key window, or a key can land in a sibling (spec mac_cgevent_pid).
                         if (!IsKeyWindow(target.Value)) return InputPlanner.Skip("the target is not the app's key window");
                         return await ChordAsync(key, r.Id, cancellationToken, pid).ConfigureAwait(false);
                     }
@@ -115,9 +115,9 @@ public sealed class AxInputBackend : IInputBackend
                 for (var i = 1; i <= c.Count; i++)
                 {
                     MouseEvent(down, at, button, i, flags, pid, window); // click state 1..N on each pair (spec pointer.multi_click.macos)
-                    await Task.Delay(28, ct).ConfigureAwait(false); // spec timing.click_hold_ms, CUA_mac
+                    await Task.Delay(28, ct).ConfigureAwait(false); // spec timing.click_hold_ms
                     MouseEvent(up, at, button, i, flags, pid, window);
-                    if (i < c.Count) await Task.Delay(80, ct).ConfigureAwait(false); // spec timing.multi_click_gap_ms, CUA_mac
+                    if (i < c.Count) await Task.Delay(80, ct).ConfigureAwait(false); // spec timing.multi_click_gap_ms
                 }
                 return Delivered(route, $"clicked {c.Count}x at {at.X:0.#},{at.Y:0.#}");
             }

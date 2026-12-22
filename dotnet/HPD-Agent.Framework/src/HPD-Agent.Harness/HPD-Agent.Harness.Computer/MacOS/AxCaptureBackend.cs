@@ -7,7 +7,7 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 namespace HPD.Agent.ToolHarness.Computer.MacOS;
 
 /// <summary>
-/// Capture on macOS through the <c>screencapture</c> tool (spec route <c>mac_screencapture_cli</c>, AD's route;
+/// Capture on macOS through the <c>screencapture</c> tool (spec route <c>mac_screencapture_cli</c>;
 /// ScreenCaptureKit is the first rung still to build). A window is captured by its window-server number, found by
 /// owner pid and frame; it needs the Screen Recording permission (refused as permission_missing without it).
 /// Pixels are Retina backing pixels; native bounds are global points, the input coordinate space. A window capture

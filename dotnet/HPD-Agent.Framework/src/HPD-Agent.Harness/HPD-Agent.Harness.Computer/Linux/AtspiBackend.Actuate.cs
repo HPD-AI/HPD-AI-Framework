@@ -52,7 +52,7 @@ public sealed partial class AtspiBackend
         try
         {
             await connection.ConnectAsync().AsTask().WaitAsync(d.Remaining < DirectConnect ? d.Remaining : DirectConnect, ct).ConfigureAwait(false);
-            // LibreOffice advertises an address its main loop never serves (CUA Driver): a harmless read has to be answered
+            // LibreOffice advertises an address its main loop never serves: a harmless read has to be answered
             // before anything that acts is sent this way, so an action is never lost here and never sent twice.
             _ = await new Accessible(connection, null!, RootPath).GetRoleAsync().WaitAsync(d.Remaining < DirectConnect ? d.Remaining : DirectConnect, ct).ConfigureAwait(false);
             return connection;
