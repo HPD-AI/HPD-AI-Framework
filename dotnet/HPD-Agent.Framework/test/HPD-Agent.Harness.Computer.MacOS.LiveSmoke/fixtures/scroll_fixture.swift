@@ -32,13 +32,18 @@ func area(_ document: NSView, _ what: String, height: CGFloat) {
     stack.addArrangedSubview(scroll)
 }
 
-let terms = NSTextView(frame: NSRect(x: 0, y: 0, width: 900, height: 1400))
-terms.string = (1...80).map { "Clause \($0) of the terms, which nobody reads to the end." }.joined(separator: "\n")
-terms.isEditable = false
+// Lines that do not wrap and are longer than the view: else the text view takes the view's width and nothing scrolls sideways.
+let terms = NSTextView(frame: NSRect(x: 0, y: 0, width: 420, height: 140))
+let endless = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+terms.maxSize = endless
+terms.isVerticallyResizable = true
 terms.isHorizontallyResizable = true
-terms.minSize = NSSize(width: 900, height: 1400)
 terms.autoresizingMask = []
 terms.textContainer?.widthTracksTextView = false
+terms.textContainer?.containerSize = endless
+terms.isEditable = false
+terms.string = (1...80).map { "Clause \($0) of the terms, " + String(repeating: "which nobody reads to the end, ", count: 6) }.joined(separator: "\n")
+terms.sizeToFit()
 terms.setAccessibilityLabel("Terms")
 area(terms, "terms", height: 140)
 
