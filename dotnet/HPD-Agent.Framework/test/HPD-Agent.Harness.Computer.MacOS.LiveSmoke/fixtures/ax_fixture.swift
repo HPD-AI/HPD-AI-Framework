@@ -171,6 +171,12 @@ stack.addArrangedSubview(items)
 
 window.contentView = stack
 window.makeKeyAndOrderFront(nil)
+// When AppKit starts and ends tracking a menu: while it does, a press is the menu's.
+for (name, what) in [(NSMenu.didBeginTrackingNotification, "begins"), (NSMenu.didEndTrackingNotification, "ends")] {
+    NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+        FileHandle.standardError.write("  fixture: tracking \(what) \((note.object as? NSMenu)?.title ?? "?")\n".data(using: .utf8)!)
+    }
+}
 // The mouse presses this app is given, for a click that does not land: where, on what, and whether the window could take it.
 NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
     let hit = event.window?.contentView?.superview?.hitTest(event.locationInWindow)

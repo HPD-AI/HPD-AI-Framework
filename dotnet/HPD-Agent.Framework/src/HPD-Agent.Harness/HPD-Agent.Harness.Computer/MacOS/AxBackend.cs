@@ -65,6 +65,24 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
 
     // ---------------------------------------------------------------- windows
 
+    /// <summary>How many menus of a process are on screen: windows at kCGPopUpMenuWindowLevel (CUA windows.rs menu_window_ids). Unknown when the window list cannot be read.</summary>
+    internal static Evidence<int> MenuWindows(int pid)
+    {
+        var info = CG.CGWindowListCopyWindowInfo(CG.OnScreenOnly | CG.ExcludeDesktopElements, 0);
+        if (info == 0) return Evidence<int>.Unknown("the window list could not be read");
+        using var list = CFRef.Own(info);
+        var owner = pid.ToString(CultureInfo.InvariantCulture);
+        var menus = 0;
+        var n = CF.CFArrayGetCount(info);
+        for (nint i = 0; i < n; i++)
+        {
+            var dict = CF.CFArrayGetValueAtIndex(info, i);
+            if (AxCall.Render(CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowLayer"))) is { IsKnown: true, Value: "101" }
+                && AxCall.Render(CF.CFDictionaryGetValue(dict, CF.Str("kCGWindowOwnerPID"))) is { IsKnown: true } p && p.Value == owner) menus++;
+        }
+        return Evidence<int>.Known(menus);
+    }
+
     /// <summary>Process ids that own an on-screen window in the normal layer (CGWindowList).</summary>
     private static List<int> WindowOwners()
     {

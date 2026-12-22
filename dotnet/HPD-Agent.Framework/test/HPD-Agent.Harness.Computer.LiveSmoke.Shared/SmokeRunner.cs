@@ -17,7 +17,8 @@ namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
 /// display check expects the honest refusal instead.
 /// </param>
 public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int fixtureProcessId, IInputBackend? input = null, ICaptureBackend? capture = null,
-    bool hiddenDesktop = false, IWindowSystem? windows = null, Func<IWindowSystem?>? anotherApp = null)
+    bool hiddenDesktop = false, IWindowSystem? windows = null, Func<IWindowSystem?>? anotherApp = null,
+    Func<string>? menuWatch = null)
 {
     private readonly List<string> _failures = [];
     private ObservedTree _tree = null!;
@@ -624,21 +625,33 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             return false;
         }
 
+        // What the system shows of the menus meanwhile, beside what the fixture says of their tracking.
+        using var stop = new CancellationTokenSource();
+        var watching = menuWatch is null ? Task.CompletedTask : Task.Run(async () =>
+        {
+            for (string? last = null; !stop.IsCancellationRequested; await Task.Delay(10))
+                if (menuWatch() is var now && now != last) Console.WriteLine($"  watch: {last = now}");
+        });
+
         // Each way of leaving a menu, then a click that must reach the window: a menu left open takes it (macOS).
         async Task TryAsync(string after, params string[][] paths)
         {
             var menus = new List<string>();
             foreach (var path in paths)
             {
+                Console.WriteLine($"  watch: step {string.Join(" > ", path)}");
                 var step = (await desk.ActAsync(new ActRequest { Window = w, Steps = [new ActMenu { Path = path }] })).Steps.FirstOrDefault();
                 menus.Add(string.Join("; ", step?.Evidence?.Select(e => e.Detail) ?? []) + step?.Error?.Code);
             }
+            Console.WriteLine("  watch: click");
             Check(await LandsAsync(), $"act: a click after {after} lands", $"{string.Join(" | ", menus)}; {said}");
         }
         await TryAsync("the menus above");
         await TryAsync("a menu item ran", ["File", "Open"]);
         await TryAsync("an item two levels deep ran", ["File", "Recent", "Report.txt"]);
         await TryAsync("two items ran and two failed", ["File", "Open"], ["File", "Recent", "Report.txt"], ["File", "Disabled item"], ["File", "No such item"]);
+        stop.Cancel();
+        await watching;
     }
 
     private readonly record struct CheckState(bool? Checked, RectView? Bounds);
