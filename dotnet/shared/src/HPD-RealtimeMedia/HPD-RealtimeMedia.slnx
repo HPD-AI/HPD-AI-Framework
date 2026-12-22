@@ -126,6 +126,7 @@
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Video.Codecs.Tests/HPD.Video.Codecs.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Video.Codecs.Vpx.Tests/HPD.Video.Codecs.Vpx.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Video.Codecs.OpenH264.Tests/HPD.Video.Codecs.OpenH264.Tests.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Video.RoundTrip.Tests/HPD.Video.RoundTrip.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Rtp.Video.Tests.Vectors/HPD.Media.Rtp.Video.Tests.Vectors.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Rtp.Video.Sdp.Tests.Vectors/HPD.Media.Rtp.Video.Sdp.Tests.Vectors.csproj" />
   </Folder>

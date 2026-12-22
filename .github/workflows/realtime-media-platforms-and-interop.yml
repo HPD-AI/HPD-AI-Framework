@@ -185,15 +185,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest, rid: osx-arm64, lib: libvpx.dylib }
-          - { os: ubuntu-24.04, rid: linux-x64, lib: libvpx.so }
-          - { os: ubuntu-24.04-arm, rid: linux-arm64, lib: libvpx.so }
+          - { os: macos-latest, rid: osx-arm64, lib: libvpx.dylib, openh264: libopenh264.dylib, aot: true }
+          - { os: ubuntu-24.04, rid: linux-x64, lib: libvpx.so, openh264: libopenh264.so, aot: true }
+          - { os: ubuntu-24.04-arm, rid: linux-arm64, lib: libvpx.so, openh264: libopenh264.so }
           - { os: windows-2025, rid: win-x64, lib: vpx.dll }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       VPX_NATIVE: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native
       VPX_TESTS: dotnet/shared/test/HPD-RealtimeMedia/HPD.Video.Codecs.Vpx.Tests
+      OPENH264_TESTS: dotnet/shared/test/HPD-RealtimeMedia/HPD.Video.Codecs.OpenH264.Tests
+      ROUNDTRIP_TESTS: dotnet/shared/test/HPD-RealtimeMedia/HPD.Video.RoundTrip.Tests
+      AOT_SMOKE: dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.AotSmoke.App
     steps:
       - uses: actions/checkout@v4
 
@@ -234,15 +237,63 @@ jobs:
           dir obj\VpxPack\runtimes\win-x64\native
           type obj\VpxPack\libvpx-manifest.json
 
-      - name: VP8 tests against the built library
+      # A test fixture only, never packed or uploaded: HPD ships no OpenH264 binary. Windows has no fixture build.
+      - name: Build the OpenH264 test fixture (Linux, macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          R="$RUNNER_TEMP/openh264"
+          mkdir -p "$R/src"
+          curl -fsSL --retry 3 -o "$R/openh264.tar.gz" https://github.com/cisco/openh264/archive/refs/tags/v2.7.0.tar.gz
+          echo "5178775c8b440073e70920e97d195efff721c0e56d0a78cc82c919e95d54924d  $R/openh264.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$R/openh264.tar.gz" -C "$R/src" --strip-components=1
+          symbols="WelsCreateSVCEncoder WelsDestroySVCEncoder WelsCreateDecoder WelsDestroyDecoder WelsGetCodecVersion WelsGetCodecVersionEx"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            for symbol in $symbols; do echo "_$symbol"; done > "$R/openh264.exp"
+            shldflags="-Wl,-exported_symbols_list,$R/openh264.exp"
+          else
+            { echo '{'; echo '  global:'; for symbol in $symbols; do echo "    $symbol;"; done; echo '  local: *;'; echo '};'; } > "$R/openh264.ver"
+            shldflags="-Wl,-soname,libopenh264.so.8 -Wl,--version-script=$R/openh264.ver"
+          fi
+          cd "$R/src"
+          make -j"$(getconf _NPROCESSORS_ONLN)" BUILDTYPE=Release libraries SHLDFLAGS="$shldflags" > "$R/make.log" 2>&1 || { tail -50 "$R/make.log"; exit 1; }
+          ls -la libopenh264*
+
+      - name: Codec and round-trip tests against the built libraries
         shell: bash
         run: |
           export HPD_LIBVPX_PATH="$GITHUB_WORKSPACE/$VPX_NATIVE/obj/VpxPack/runtimes/${{ matrix.rid }}/native/${{ matrix.lib }}"
-          for tfm in net10.0 net11.0; do
-            dotnet test "$VPX_TESTS" -c Release -f $tfm 2>&1 | tee "vpx-tests-$tfm.log" | grep -E "Passed!|Failed!|^\s+Failed |Skipped [A-Z]" || true
-            grep -q "Passed!" "vpx-tests-$tfm.log" || exit 1
-            ! grep -q "Skipped " "vpx-tests-$tfm.log" || { echo "::error::native VP8 tests were skipped: the library did not load"; exit 1; }
+          projects="$VPX_TESTS $ROUNDTRIP_TESTS"
+          if [ "$RUNNER_OS" != "Windows" ]; then
+            export HPD_OPENH264_PATH="$RUNNER_TEMP/openh264/src/${{ matrix.openh264 }}"
+            projects="$projects $OPENH264_TESTS"
+          fi
+          for project in $projects; do
+            for tfm in net10.0 net11.0; do
+              log="video-tests-$(basename "$project")-$tfm.log"
+              dotnet test "$project" -c Release -f $tfm 2>&1 | tee "$log" | grep -E "Passed!|Failed!|^\s+Failed |Skipped [A-Z]" || true
+              grep -q "Passed!" "$log" || exit 1
+              # Only Windows, which has no OpenH264, skips anything, and only its H.264 tests.
+              skipped=$(grep "Skipped [A-Z]" "$log" || true)
+              if [ "$RUNNER_OS" = "Windows" ]; then skipped=$(printf '%s' "$skipped" | grep -v "H264" || true); fi
+              [ -z "$skipped" ] || { echo "::error::native tests were skipped: a library did not load"; echo "$skipped"; exit 1; }
+            done
           done
+
+      - name: Turn off timer coalescing (macOS)
+        if: matrix.aot && runner.os == 'macOS'
+        # As in the suite job: the smoke runs calls, whose timers the runner's background QoS would batch.
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+
+      - name: Native AOT smoke with libvpx
+        if: matrix.aot
+        shell: bash
+        run: |
+          export HPD_LIBVPX_PATH="$GITHUB_WORKSPACE/$VPX_NATIVE/obj/VpxPack/runtimes/${{ matrix.rid }}/native/${{ matrix.lib }}"
+          dotnet publish "$AOT_SMOKE" -c Release -r ${{ matrix.rid }} -f net10.0 -p:PublishAot=true -o aot 2>&1 | tee video-aot.log
+          if grep -E "warning (IL|AOT)[0-9]+" video-aot.log; then echo "::error::AOT warnings"; exit 1; fi
+          ./aot/HPD.Media.AotSmoke.App 2>&1 | tee video-aot-run.log
+          grep -q "^VP8 smoke: " video-aot-run.log || { echo "::error::the VP8 smoke did not run"; exit 1; }
 
       - name: Upload
         if: always()
@@ -252,7 +303,8 @@ jobs:
           path: |
             ${{ env.VPX_NATIVE }}/obj/VpxPack/libvpx-manifest.json
             ${{ env.VPX_NATIVE }}/obj/VpxPack/runtimes/
-            vpx-tests-*.log
+            video-tests-*.log
+            video-aot*.log
 
   linux-interop:
     name: Linux Docker interop (LiveKit, PBX)
