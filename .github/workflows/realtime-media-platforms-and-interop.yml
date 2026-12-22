@@ -179,6 +179,81 @@ jobs:
           name: chrome-interop-${{ matrix.rid }}
           path: ${{ runner.temp }}/chrome-interop
 
+  video-natives:
+    name: Video natives (${{ matrix.rid }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, rid: osx-arm64, lib: libvpx.dylib }
+          - { os: ubuntu-24.04, rid: linux-x64, lib: libvpx.so }
+          - { os: ubuntu-24.04-arm, rid: linux-arm64, lib: libvpx.so }
+          - { os: windows-2025, rid: win-x64, lib: vpx.dll }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      VPX_NATIVE: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native
+      VPX_TESTS: dotnet/shared/test/HPD-RealtimeMedia/HPD.Video.Codecs.Vpx.Tests
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install nasm
+
+      - name: Tools (Linux x64)
+        if: matrix.rid == 'linux-x64'
+        run: sudo apt-get update && sudo apt-get install -y nasm
+
+      - name: Build libvpx (Linux, macOS)
+        if: runner.os != 'Windows'
+        working-directory: ${{ env.VPX_NATIVE }}
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then dotnet run --file pack/prepare-libvpx.cs -- --output-root obj/VpxPack; else dotnet run --file pack/prepare-libvpx.cs -- --output-root obj/VpxPack --rid ${{ matrix.rid }}; fi
+          ls -la obj/VpxPack/runtimes/*/native/
+          cat obj/VpxPack/libvpx-manifest.json
+
+      - name: Build libvpx (Windows, MSVC)
+        if: runner.os == 'Windows'
+        working-directory: ${{ env.VPX_NATIVE }}
+        shell: cmd
+        run: |
+          choco install nasm -y
+          C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed make perl diffutils"
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VSDIR=%%i"
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat"
+          set "PATH=C:\Program Files\NASM;%PATH%"
+          dotnet run --file pack/prepare-libvpx.cs -- --output-root obj/VpxPack --rid win-x64
+          dir obj\VpxPack\runtimes\win-x64\native
+          type obj\VpxPack\libvpx-manifest.json
+
+      - name: VP8 tests against the built library
+        shell: bash
+        run: |
+          export HPD_LIBVPX_PATH="$GITHUB_WORKSPACE/$VPX_NATIVE/obj/VpxPack/runtimes/${{ matrix.rid }}/native/${{ matrix.lib }}"
+          for tfm in net10.0 net11.0; do
+            dotnet test "$VPX_TESTS" -c Release -f $tfm 2>&1 | tee "vpx-tests-$tfm.log" | grep -E "Passed!|Failed!|^\s+Failed |Skipped [A-Z]" || true
+            grep -q "Passed!" "vpx-tests-$tfm.log" || exit 1
+            ! grep -q "Skipped " "vpx-tests-$tfm.log" || { echo "::error::native VP8 tests were skipped: the library did not load"; exit 1; }
+          done
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-natives-${{ matrix.rid }}
+          path: |
+            ${{ env.VPX_NATIVE }}/obj/VpxPack/libvpx-manifest.json
+            ${{ env.VPX_NATIVE }}/obj/VpxPack/runtimes/
+            vpx-tests-*.log
+
   linux-interop:
     name: Linux Docker interop (LiveKit, PBX)
     runs-on: ubuntu-24.04
