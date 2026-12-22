@@ -345,17 +345,25 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
 
         var proof = ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None;
         var stand = await StandInAsync(el, request.Action, ladder, deadline, cancellationToken).ConfigureAwait(false);
+        if (request.Action == AccessibleAction.Select && await SelectInPopupAsync(el, deadline, cancellationToken).ConfigureAwait(false) is { } chosen) return chosen;
         var bar = request.Action == AccessibleAction.Scroll ? await ScrollBarAsync(el, request.Value, deadline, cancellationToken).ConfigureAwait(false) : null;
         var before = (await SnapshotAsync(el, el.Facts, proof, stand, bar, deadline, cancellationToken).ConfigureAwait(false)).Value!;
         double? valueBefore = el.Facts.Implements("Value") ? before.Number.ValueOr(double.NaN) : null;
         if (verify is null && Readback.AlreadyDone(request, route, before) is { } done) return done;
         if (bar is not null && Math.Clamp(bar.Value + bar.Page, bar.Minimum, bar.Maximum) == bar.Value)
             return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new EvidenceItem("scroll_readback", $"already as far {request.Value} as it goes")]);
+        ScrollEdge? edge = null;
+        if (request.Action == AccessibleAction.Scroll && bar is null && !el.Facts.Actions.ValueOr([])!.Contains("scroll" + request.Value, StringComparer.OrdinalIgnoreCase))
+        {
+            edge = await ScrollEdgeAsync(el, request.Value, deadline, cancellationToken).ConfigureAwait(false);
+            if (edge is { Path: null })
+                return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new EvidenceItem("scroll_readback", $"already as far {request.Value} as it goes")]);
+        }
         if (Readback.Disabled(request, AccessibilityPlatform.Atspi, el.Role.Role, route, before) is { } disabled) return disabled;
 
         foreach (var step in ladder.Steps)
         {
-            var attempt = await TryStepAsync(el, step, stand, bar, request, valueBefore, deadline, cancellationToken).ConfigureAwait(false);
+            var attempt = await TryStepAsync(el, step, stand, bar, edge, request, valueBefore, deadline, cancellationToken).ConfigureAwait(false);
             if (attempt is null) continue; // this rung does not apply to this element
             var (delivered, how) = attempt.Value;
             var stepRoute = $"{route}:{step.Target}.{how}";
@@ -364,19 +372,22 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             if (!delivered.Value && step.Owner is not null) continue; // the owner declined: nothing changed, the next rung may do it
             if (!delivered.Value)
                 return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, stepRoute, [], Hint: "The toolkit reported that the action failed; read the element before retrying.");
-            return await Readback.VerifyAsync(request, stepRoute, before,
+            var verified = await Readback.VerifyAsync(request, stepRoute, before,
                 async c =>
                 {
                     var now = await AtspiNodeFacts.ReadAsync(_a11y, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, c).ConfigureAwait(false);
                     return now.NativeRole is null ? Evidence<ElementSnapshot>.Absent("gone") : await SnapshotAsync(el, now, proof, stand, bar, deadline, c).ConfigureAwait(false);
                 },
                 windowGone: null, deadline, cancellationToken, verify).ConfigureAwait(false);
+            return edge is { Rounding: true } && verified.Effect == ActionEffect.SuspectedNoop
+                ? verified with { Effect = ActionEffect.Confirmed, Evidence = [new EvidenceItem("scroll_readback", $"already as far {request.Value} as it goes")], Hint = null }
+                : verified;
         }
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No AT-SPI route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}.");
     }
 
     /// <summary>Runs one ladder rung. Null: the rung does not apply. Otherwise whether the toolkit accepted it.</summary>
-    private async Task<(Evidence<bool> Delivered, string How)?> TryStepAsync(AtspiElement el, ActionStep step, StandIn? stand, ScrollBar? bar, AccessibleActionRequest request, double? valueBefore, Deadline d, CancellationToken ct)
+    private async Task<(Evidence<bool> Delivered, string How)?> TryStepAsync(AtspiElement el, ActionStep step, StandIn? stand, ScrollBar? bar, ScrollEdge? edge, AccessibleActionRequest request, double? valueBefore, Deadline d, CancellationToken ct)
     {
         var f = el.Facts;
         if (step.Child is not null)
@@ -387,6 +398,9 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             return (await ActuateAsync(bar.Bus, async (c, bus) => { await new AtspiValue(c, bus, bar.Path).SetCurrentValueAsync(moved).ConfigureAwait(false); return true; }, d, ct).ConfigureAwait(false),
                 $"scrollbar.CurrentValue={moved.ToString(CultureInfo.InvariantCulture)}");
         }
+        if (stand?.Popup is { } dropdown && request.Action == AccessibleAction.Collapse)
+            return await PopupOfAsync(dropdown, d, ct).ConfigureAwait(false) is { IsKnown: true, Value: { } popup }
+                && await NamedActionAsync(dropdown.Bus, popup, "close", d, ct).ConfigureAwait(false) is { } closed ? (closed, "popup.DoAction(close)") : null;
         if (!step.AppliesTo(el.Role.Role, f)) return null; // role limits and preconditions (spec when:)
         switch (step.Mechanism, step.Target)
         {
@@ -441,6 +455,10 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             }
             case ("interface", "Component") when f.Implements("Component") && step.Call == "GrabFocus":
                 return (await ActuateAsync(f.Bus, (c, bus) => new Component(c, bus, f.Path).GrabFocusAsync(), d, ct).ConfigureAwait(false), "GrabFocus");
+            case ("interface", "Component") when request.Action == AccessibleAction.Scroll:
+                return edge is { Path: { } part }
+                    ? (await ActuateAsync(edge.Bus, (c, bus) => new Component(c, bus, part).ScrollToAsync(edge.Edge), d, ct).ConfigureAwait(false), "part.ScrollTo")
+                    : null;
             case ("interface", "Component") when f.Implements("Component") && step.Call == "ScrollTo":
                 return (await AtspiCall.Run(() => new Component(_a11y, f.Bus, f.Path).ScrollToAsync(0), d, ct).ConfigureAwait(false), "ScrollTo");
             case ("owner_interface", "Selection") when stand is { Index: { } at }:
@@ -469,8 +487,14 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     /// <param name="Index">The option's index in the owner's selection; null for a dropdown's popup.</param>
     private sealed record StandIn(string Bus, ObjectPath Path, int? Index)
     {
+        /// <summary>A dropdown whose popup is a separate element: open while <see cref="Open"/> finds it.</summary>
+        public PopupDropdown? Popup { get; init; }
+        public Func<Deadline, CancellationToken, Task<Evidence<bool>>>? Open { get; init; }
+
         public async Task<StateResolution> ApplyAsync(DBusConnection c, StateResolution states, Deadline d, CancellationToken ct)
         {
+            if (Open is not null)
+                return With(states, await Open(d, ct).ConfigureAwait(false), State.Expanded, State.Collapsed);
             if (Index is { } index)
                 return With(states, await AtspiCall.Run(() => new Selection(c, Bus, Path).IsChildSelectedAsync(index), d, ct).ConfigureAwait(false), State.Selected, null);
             var popup = await AtspiNodeFacts.ReadAsync(c, Bus, Path, null, children: false, d, ct).ConfigureAwait(false);
@@ -495,6 +519,8 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var f = el.Facts;
         if (action is AccessibleAction.Expand or AccessibleAction.Collapse)
         {
+            if (await PopupDropdownAsync(f, d, ct).ConfigureAwait(false) is { } dropdown)
+                return new(f.Bus, f.Path, null) { Popup = dropdown, Open = async (dl, c) => (await PopupOfAsync(dropdown, dl, c).ConfigureAwait(false)).Map(p => p is not null) };
             if (el.Role.Role != Role.ComboBox || !f.States.IsKnown || f.Has("EXPANDABLE")) return null;
             var children = await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetChildrenAsync, d, ct).ConfigureAwait(false);
             return children is { IsKnown: true, Value.Length: > 0 } ? new(children.Value![0].Item1, children.Value[0].Item2, null) : null;
@@ -575,7 +601,11 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             return (await AtspiCall.Run(new AtspiValue(_a11y, bar.Bus, bar.Path).GetCurrentValueAsync, d, ct).ConfigureAwait(false)).Map(v => v.ToString(CultureInfo.InvariantCulture));
         var child = await AtspiCall.Run(() => new Accessible(_a11y, f.Bus, f.Path).GetChildAtIndexAsync(0), d, ct).ConfigureAwait(false);
         if (!child.IsKnown || child.Value.Item2.ToString() == NullPath) return Evidence<string>.Unknown("no child to tell the scroll position by");
-        return (await AtspiCall.Run(() => new Component(_a11y, child.Value.Item1, child.Value.Item2).GetExtentsAsync(0), d, ct).ConfigureAwait(false)).Map(e => $"first child at {e.Item1},{e.Item2}");
+        var at = await AtspiCall.Run(() => new Component(_a11y, child.Value.Item1, child.Value.Item2).GetExtentsAsync(0), d, ct).ConfigureAwait(false);
+        // Against the element's own place, or the page scrolling under it would read as this element scrolling. A document moves whole: against its window.
+        if (f.NativeRole?.StartsWith("DOCUMENT", StringComparison.Ordinal) == true) return at.Map(e => $"first child at {e.Item1},{e.Item2}");
+        var self = await AtspiCall.Run(() => new Component(_a11y, f.Bus, f.Path).GetExtentsAsync(0), d, ct).ConfigureAwait(false);
+        return self.IsKnown ? at.Map(e => $"first child at {e.Item1 - self.Value.Item1},{e.Item2 - self.Value.Item2}") : Evidence<string>.Unknown(self.Reason);
     }
 
     private async Task<FrameInsets> FrameInsetsAsync(AtspiNodeFacts f, Deadline d, CancellationToken ct)

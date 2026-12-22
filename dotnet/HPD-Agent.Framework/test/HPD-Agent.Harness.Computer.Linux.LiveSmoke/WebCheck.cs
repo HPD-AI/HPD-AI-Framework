@@ -24,7 +24,9 @@ internal static class WebCheck
             if (await AppCheck.OpenAsync("web", a11y, input, windows, capture, "Web fixture") is not { } app) return "web: the browser window did not appear";
 
             // The first look must hold the page: a browser builds its tree only once someone asks.
+            // A page still loading says busy; what it shows until then is not its content.
             var first = await app.OutlineAsync();
+            for (var i = 0; i < 40 && first.Contains("[busy", StringComparison.Ordinal); i++, await Task.Delay(250)) first = await app.OutlineAsync();
             app.Check(first.Contains("Include drafts", StringComparison.Ordinal), "the first look at the window holds the page", first);
             for (var i = 0; i < 20 && await app.OneAsync("checkbox", "Include drafts") is null; i++) await Task.Delay(250);
 
@@ -51,7 +53,10 @@ internal static class WebCheck
             app.Check(more.Ok && await app.OneAsync(null, text: "Hidden words") is not null, "opening a disclosure", AppCheck.Show(more));
 
             await app.MoveAsync("scrolling a region down", "log at ", new ActScroll { Find = new ActQuery { Name = "Log" }, Direction = "down" });
-            await app.UseAsync("scrolling a region back up", "log at 0", new ActScroll { Find = new ActQuery { Name = "Log" }, Direction = "up", Amount = 5 });
+            // At the top the first row is wholly in view; the list's border may leave one pixel to go.
+            var up = await app.Act(new ActScroll { Find = new ActQuery { Name = "Log" }, Direction = "up", Amount = 5 });
+            var top = await app.SaidAsync();
+            app.Check(up.Ok && (top is "log at 0" or "log at 1"), "scrolling a region back up", $"{top}; {AppCheck.Show(up)}");
             await app.UseAsync("scrolling to a button far below and pressing it", "end", new ActScrollIntoView { Find = AppCheck.Find("button", "At the end") }, new ActPress { Find = AppCheck.Find("button", "At the end") });
             if (app.Failed is not null) Console.WriteLine(await app.OutlineAsync());
             return app.Failed;
