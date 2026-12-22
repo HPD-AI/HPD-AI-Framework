@@ -13,6 +13,21 @@ public sealed partial class PublishWorkflowTests
 {
     private const string SourcePrefix = "dotnet/shared/src/HPD-RealtimeMedia/src/";
 
+    /// <summary>
+    /// The video projects of V-S3. They build and are tested on main but are not packed until the video pipeline consumes them
+    /// (V-S3 design section 2). V-S4 removes this list with its pin test.
+    /// </summary>
+    private static readonly string[] UnpackedUntilConsumed =
+    [
+        SourcePrefix + "HPD-Media.Rtp.Video.Sdp/HPD-Media.Rtp.Video.Sdp.csproj",
+        SourcePrefix + "HPD-Media.Rtp.Video/HPD-Media.Rtp.Video.csproj",
+        SourcePrefix + "HPD-Video.Codecs.OpenH264/HPD-Video.Codecs.OpenH264.csproj",
+        SourcePrefix + "HPD-Video.Codecs.Vpx.Native/HPD-Video.Codecs.Vpx.Native.csproj",
+        SourcePrefix + "HPD-Video.Codecs.Vpx/HPD-Video.Codecs.Vpx.csproj",
+        SourcePrefix + "HPD-Video.Codecs/HPD-Video.Codecs.csproj",
+        SourcePrefix + "HPD-Video.Primitives/HPD-Video.Primitives.csproj",
+    ];
+
     [Fact]
     public void PublishWorkflow_PacksEveryPackableSourceProject()
     {
@@ -74,11 +89,43 @@ public sealed partial class PublishWorkflowTests
     public void SourceProjects_AreAllPackableWithTheirFileNameAsPackageId()
     {
         string[] problems = LoadSourceProjects()
-            .Where(static project => !project.IsPackable || project.PackageId != Path.GetFileNameWithoutExtension(project.RelativePath) || !project.HasDescription)
+            .Where(static project => (!project.IsPackable && !UnpackedUntilConsumed.Contains(project.RelativePath, StringComparer.Ordinal)) ||
+                                     project.PackageId != Path.GetFileNameWithoutExtension(project.RelativePath) || !project.HasDescription)
             .Select(static project => $"{project.RelativePath} (IsPackable={project.IsPackable}, PackageId={project.PackageId ?? "<none>"}, Description={(project.HasDescription ? "set" : "missing")})")
             .ToArray();
 
         Assert.True(problems.Length == 0, $"Every src/ project ships as a package named after its project file, with a description: {string.Join("; ", problems)}.");
+    }
+
+    [Fact]
+    public void VideoPackagesStayUnpackedUntilTheirConsumer()
+    {
+        SourceProject[] projects = LoadSourceProjects();
+
+        // The allow-list is exactly the video projects on disk: a new one, or one made packable early, fails here.
+        string[] video = projects
+            .Select(static project => project.RelativePath)
+            .Where(static path => path.Contains("/HPD-Video.", StringComparison.Ordinal) || path.Contains("/HPD-Media.Rtp.Video", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(7, UnpackedUntilConsumed.Length);
+        Assert.Equal(UnpackedUntilConsumed.Order(StringComparer.Ordinal), video);
+        Assert.Equal(
+            UnpackedUntilConsumed.Order(StringComparer.Ordinal),
+            projects.Where(static project => !project.IsPackable).Select(static project => project.RelativePath).Order(StringComparer.Ordinal));
+
+        // None of them is published, listed as a framework component or in the generated props.
+        string framework = Path.Combine(FindRepositoryRoot().FullName, "dotnet", "HPD-AI");
+        string workflow = File.ReadAllText(Path.Combine(FindRepositoryRoot().FullName, ".github", "workflows", "publish-realtime-media-nuget.yml"));
+        string manifest = File.ReadAllText(Path.Combine(framework, "manifest", "components.json"));
+        string props = File.ReadAllText(Path.Combine(framework, "HPD-AI.Components.props"));
+        foreach (string path in UnpackedUntilConsumed)
+        {
+            string file = Path.GetFileName(path);
+            Assert.DoesNotContain(file, workflow, StringComparison.Ordinal);
+            Assert.DoesNotContain(file, manifest, StringComparison.Ordinal);
+            Assert.DoesNotContain(file, props, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

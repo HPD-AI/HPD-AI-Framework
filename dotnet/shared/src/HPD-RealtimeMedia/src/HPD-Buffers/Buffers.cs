@@ -25,10 +25,24 @@ public interface IByteBufferPool
 /// <summary>
 /// Rents byte buffers from <see cref="ArrayPool{T}"/> for retained media payload ownership.
 /// </summary>
+/// <remarks>
+/// <para>
+/// The pool recycles its lease objects, so renting and returning allocate nothing once the pool has as many leases as are
+/// ever outstanding at once and the backing <see cref="ArrayPool{T}"/> holds an array of the size. Renting and disposing
+/// are safe from any thread.
+/// </para>
+/// <para>
+/// A disposed lease is poisoned: reading <see cref="IByteBufferLease.Memory"/> or disposing it again throws
+/// <see cref="ObjectDisposedException"/>. The pool hands the same object out again on a later rent, so a lease must be
+/// dropped once it is disposed: a reference kept past that rent is the next owner's lease.
+/// </para>
+/// </remarks>
 public sealed class ArrayPoolByteBufferPool : IByteBufferPool
 {
     private readonly ArrayPool<byte> pool;
     private readonly bool clearOnReturn;
+    private readonly Lock sync = new();
+    private readonly Stack<ArrayPoolByteBufferLease> free = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ArrayPoolByteBufferPool"/> class.
@@ -43,39 +57,58 @@ public sealed class ArrayPoolByteBufferPool : IByteBufferPool
     public IByteBufferLease Rent(int minimumLength)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(minimumLength);
-        return new ArrayPoolByteBufferLease(pool, pool.Rent(minimumLength), clearOnReturn);
+        byte[] buffer = pool.Rent(minimumLength);
+        ArrayPoolByteBufferLease? lease;
+        lock (sync)
+        {
+            free.TryPop(out lease);
+        }
+
+        lease ??= new ArrayPoolByteBufferLease(this);
+        lease.Attach(buffer);
+        return lease;
+    }
+
+    internal void Return(ArrayPoolByteBufferLease lease, byte[] buffer)
+    {
+        pool.Return(buffer, clearOnReturn);
+        lock (sync)
+        {
+            free.Push(lease);
+        }
     }
 }
 
 /// <summary>
-/// Owns one byte array rented from an <see cref="ArrayPool{T}"/>.
+/// Owns one byte array rented from an <see cref="ArrayPool{T}"/>. <see cref="ArrayPoolByteBufferPool"/> recycles the object.
 /// </summary>
 public sealed class ArrayPoolByteBufferLease : IByteBufferLease
 {
-    private ArrayPool<byte>? pool;
+    private readonly ArrayPoolByteBufferPool owner;
     private byte[]? buffer;
-    private readonly bool clearOnReturn;
 
-    internal ArrayPoolByteBufferLease(ArrayPool<byte> pool, byte[] buffer, bool clearOnReturn)
+    internal ArrayPoolByteBufferLease(ArrayPoolByteBufferPool owner) => this.owner = owner;
+
+    /// <inheritdoc />
+    /// <exception cref="ObjectDisposedException">The lease was disposed.</exception>
+    public Memory<byte> Memory
     {
-        this.pool = pool;
-        this.buffer = buffer;
-        this.clearOnReturn = clearOnReturn;
+        get
+        {
+            byte[]? current = Volatile.Read(ref buffer);
+            ObjectDisposedException.ThrowIf(current is null, this);
+            return current;
+        }
     }
 
-    /// <inheritdoc />
-    public Memory<byte> Memory => buffer ?? Memory<byte>.Empty;
-
-    /// <inheritdoc />
+    /// <summary>Returns the array to the pool and poisons the lease.</summary>
+    /// <exception cref="ObjectDisposedException">The lease was already disposed.</exception>
     public void Dispose()
     {
-        byte[]? returnedBuffer = Interlocked.Exchange(ref buffer, null);
-        ArrayPool<byte>? returnedPool = Interlocked.Exchange(ref pool, null);
-        if (returnedBuffer is null || returnedPool is null)
-        {
-            return;
-        }
-
-        returnedPool.Return(returnedBuffer, clearOnReturn);
+        byte[]? returned = Interlocked.Exchange(ref buffer, null);
+        ObjectDisposedException.ThrowIf(returned is null, this);
+        owner.Return(this, returned);
     }
+
+    internal void Attach(byte[] rented) => Volatile.Write(ref buffer, rented);
 }

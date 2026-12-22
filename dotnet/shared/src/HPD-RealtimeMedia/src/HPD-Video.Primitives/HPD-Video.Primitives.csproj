@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Video.Primitives</RootNamespace>
+    <AssemblyName>HPD.Video.Primitives</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <PackageId>HPD-Video.Primitives</PackageId>
+    <Description>Decoded video frames, pixel formats, a recycling frame pool and frame sink contracts for HPD realtime media infrastructure.</Description>
+    <PackageTags>hpd;video;primitives;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Buffers\HPD-Buffers.csproj" />
+  </ItemGroup>
+
+</Project>

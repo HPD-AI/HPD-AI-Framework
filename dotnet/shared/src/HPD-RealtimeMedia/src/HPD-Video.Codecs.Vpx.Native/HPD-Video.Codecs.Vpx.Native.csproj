@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    libvpx built from the pinned upstream release, one shared library per RID under
+    runtimes/<rid>/native. The libraries are staged into obj/VpxPack by pack/prepare-libvpx.cs, which
+    does not exist yet (design V-S3 section 7); until then the project carries no native asset.
+    Packing fails until every RID in VpxRequiredRuntimes is staged.
+  -->
+  <PropertyGroup>
+    <RootNamespace>HPD.Video.Codecs.Vpx.Native</RootNamespace>
+    <AssemblyName>HPD.Video.Codecs.Vpx.Native</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <PackageId>HPD-Video.Codecs.Vpx.Native</PackageId>
+    <Description>libvpx 1.17.0 built from the pinned upstream source for HPD-Video.Codecs.Vpx, one shared library per runtime identifier.</Description>
+    <PackageTags>hpd;video;codec;vp8;libvpx;native;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <!-- The package carries native assets only. -->
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <VpxPackRoot>$(MSBuildProjectDirectory)/obj/VpxPack/</VpxPackRoot>
+    <VpxRequiredRuntimes>osx-arm64;osx-x64;linux-x64;linux-arm64;win-x64</VpxRequiredRuntimes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="pack/**/*.cs" />
+    <None Remove="pack/**" />
+  </ItemGroup>
+
+  <!-- Staged libraries: packed as runtimes/<rid>/native, and copied to the output of projects that
+       reference this one, where HPD-Video.Codecs.Vpx finds them. -->
+  <ItemGroup Condition="Exists('$(VpxPackRoot)runtimes')">
+    <None Include="$(VpxPackRoot)runtimes/**/*"
+          Pack="true"
+          PackagePath="runtimes/"
+          Link="runtimes/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          Visible="false" />
+    <None Include="$(VpxPackRoot)libvpx-manifest.json;$(VpxPackRoot)libvpx-LICENSE.txt;$(VpxPackRoot)libvpx-PATENTS.txt;$(VpxPackRoot)libvpx-AUTHORS.txt" Pack="true" PackagePath="" Visible="false" />
+  </ItemGroup>
+
+  <Target Name="ValidateVpxRuntimes" BeforeTargets="GenerateNuspec">
+    <ItemGroup>
+      <_VpxRequiredRuntime Include="$(VpxRequiredRuntimes)" />
+      <_VpxMissingRuntime Include="@(_VpxRequiredRuntime)" Condition="!Exists('$(VpxPackRoot)runtimes/%(Identity)/native')" />
+    </ItemGroup>
+    <Error Condition="'@(_VpxMissingRuntime)' != ''"
+           Text="libvpx is not staged for: @(_VpxMissingRuntime). Stage each RID into obj/VpxPack before packing HPD-Video.Codecs.Vpx.Native." />
+  </Target>
+
+</Project>
