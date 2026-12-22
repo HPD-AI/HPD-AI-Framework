@@ -227,7 +227,7 @@ public sealed class SandboxBindingTests
         }
     }
 
-    private static readonly ProcessIsolationPolicy MacSession = ProcessIsolationPolicy.Default with
+    internal static readonly ProcessIsolationPolicy MacSession = ProcessIsolationPolicy.Default with
     {
         Mode = ProcessIsolationMode.Isolated,
         Interactive = ProcessInteractivePolicy.Default with { SessionAccount = "hpdagent" },

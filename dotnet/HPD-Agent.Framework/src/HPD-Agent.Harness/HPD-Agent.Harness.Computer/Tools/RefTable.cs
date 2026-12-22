@@ -112,17 +112,40 @@ internal sealed class RefTable(RefNumbers? numbers = null)
     }
 
     /// <summary>What the model is told about a ref that is <see cref="RefLookup.Expired"/>.</summary>
-    public static string ExpiredMessage(string reference) => $"{reference} has expired: many elements were seen since, or it is from an earlier desktop.";
+    public static string ExpiredMessage(string reference) => $"{reference} has expired: many elements were seen since, or it is from an earlier desktop or run, or from another agent.";
 
     private static string Key(ElementIdentity identity) => identity.Key;
 }
 
 /// <summary>
-/// The numbers refs are made from, never given twice. The desktops of one agent share one: a ref the model still holds from
-/// a desktop that is gone is then refused, never read as another element of the new one.
+/// The numbers refs are made from, never given twice. Every agent of the process shares one: a ref from a desktop that is
+/// gone, or from another agent, is then refused, never read as another element here. Before a model reads its conversation
+/// the numbers are moved past the refs in it (<see cref="SeenRefs"/>), which covers what an earlier process gave.
 /// </summary>
 internal sealed class RefNumbers
 {
+    public static readonly RefNumbers Shared = new();
+
+    /// <summary>The last window number given.</summary>
+    public long Windows => Interlocked.Read(ref _windows);
+
+    /// <summary>The next numbers are higher than these.</summary>
+    public void Past(long windows, long elements)
+    {
+        Raise(ref _windows, windows);
+        Raise(ref _elements, elements);
+
+        static void Raise(ref long field, long to)
+        {
+            for (var now = Interlocked.Read(ref field); now < to;)
+            {
+                var was = Interlocked.CompareExchange(ref field, to, now);
+                if (was == now) return;
+                now = was;
+            }
+        }
+    }
+
     private long _windows, _elements;
 
     /// <summary>The highest element number given.</summary>

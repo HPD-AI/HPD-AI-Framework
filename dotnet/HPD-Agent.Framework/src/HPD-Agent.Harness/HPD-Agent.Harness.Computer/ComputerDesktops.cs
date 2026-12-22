@@ -25,7 +25,8 @@ public sealed record ComputerBindingOptions(
 /// in the sandbox's unit as a desktop client the first time a session's desktop is asked for, then reused by every
 /// turn of that session, and stopped when the agent stops. A run that never asks starts nothing. A session is
 /// forgotten when its helper's connection ends (the session went, or the helper exited); asked again, it gets a new one, which keeps
-/// the refs and replays of the last (<see cref="DesktopMemory"/>). Ref numbers are never reused by any desktop of the agent.
+/// the refs and replays of the last (<see cref="DesktopMemory"/>). No two elements ever get the same ref number, whichever desktop,
+/// agent or run they are from, as far as a model can still see the first (<see cref="RefNumbers"/>).
 /// </summary>
 /// <remarks>
 /// <see cref="ComputerToolHarness"/> declares it as its agent resource, so registering the harness is all it takes:
@@ -39,7 +40,7 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
     private readonly Dictionary<ISandboxSession, Task<ComputerSession>> _desktops = new(ReferenceEqualityComparer.Instance);
     /// <summary>Kept with the sandbox session, not with its helper; gone when the sandbox session is.</summary>
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ISandboxSession, DesktopMemory> _memories = new();
-    private readonly RefNumbers _numbers = new();
+    private readonly RefNumbers _numbers;
     private readonly object _gate = new();
     private bool _disposed;
 
@@ -48,8 +49,32 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
 
     /// <param name="start">How a session's desktop is reached (tests); by default the helper is started in the session's
     /// execution unit as a desktop client (<see cref="SandboxComputer"/>, <see cref="SandboxDesktop.ClientIsolation(ISandboxSession)"/>).</param>
-    internal ComputerDesktops(Func<ISandboxSession, ComputerBindingOptions, CancellationToken, Task<RemoteDesktop>>? start) =>
+    internal ComputerDesktops(Func<ISandboxSession, ComputerBindingOptions, CancellationToken, Task<RemoteDesktop>>? start, RefNumbers? numbers = null)
+    {
         _start = start ?? StartHelperAsync;
+        _numbers = numbers ?? RefNumbers.Shared;
+    }
+
+    /// <summary>
+    /// New refs are numbered past every ref the conversation already shows, and past the last number saved with the
+    /// session. The conversation covers a run that ended before it could save; the saved number covers old results the
+    /// conversation no longer shows but the model can still open.
+    /// </summary>
+    public Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.GetMiddlewareState<ComputerRefState>() is { } saved) _numbers.Past(saved.Windows, saved.Elements);
+        Seen(context.Messages);
+        var now = new ComputerRefState { Windows = _numbers.Windows, Elements = _numbers.Elements };
+        if (now != (context.GetMiddlewareState<ComputerRefState>() ?? new())) context.UpdateMiddlewareState<ComputerRefState>(_ => now);
+        return Task.CompletedTask;
+    }
+
+    internal void Seen(IEnumerable<Microsoft.Extensions.AI.ChatMessage> messages)
+    {
+        var (windows, elements) = SeenRefs.In(messages);
+        _numbers.Past(windows, elements);
+    }
 
     /// <summary>The run's sandbox session, or why the run has no desktop.</summary>
     public static ISandboxSession RequireSession(IRuntimeCapabilityRegistry capabilities)
