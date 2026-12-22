@@ -16,4 +16,4 @@ formats share. The codecs themselves are in separate packages.
 `H264Nal` (Annex B scanning and emulation prevention), `H264Sps.TryParse` and `H264Pps.TryParse` read
 without allocating. They follow ITU-T H.264 section 7.
 
-The package is not published yet: it ships with the video pipeline.
+The package is not published yet: it ships with `VideoPipeline` (V-S4).
