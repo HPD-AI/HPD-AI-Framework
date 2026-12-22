@@ -352,6 +352,9 @@ internal static class ActRunner
                 {
                     emitted = true;
                     host.State.LastInput = sentAt;
+                    // Keys and text stay where a click put the keyboard; anything else may move it.
+                    if (p.Step is ActClick) host.State.Clicked = run.Window;
+                    else if (p.Step is not (ActKeys or ActType) || run.Target is not null) host.State.Clicked = null;
                 }
                 var stops = ActRules.Stops(o.Delivery, o.Effect, run.Proof) || (o.Refusal is { } refusal && ActRules.Stops(refusal));
                 results.Add(View(i, p.Kind, run, stops));
@@ -489,17 +492,17 @@ internal static class ActRunner
             {
                 var (focused, fail) = await FocusedInCurrentAsync("type", ct).ConfigureAwait(false);
                 if (fail is not null) return fail;
-                if (focused!.Identity.IsWindowOnly)
+                if (focused!.IsWindowOnly)
                 {
                     if (p.Mode == TypingMode.Replace)
-                        return new(Outcome.Refused(RefusalCode.FocusUnproven, "type", "This app gives no accessibility information, so what replace would overwrite cannot be read. Nothing sent."));
-                    // An app without accessibility: the text goes where the keyboard is, and nothing can read it back.
-                    var sent = await host.Input.SendAsync(new TextInput(step.Text), focused.Identity.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
-                    return new(sent, ReadbackProof.None, null, focused.Identity.Window, Note: "This app gives no accessibility information, so what arrived is not read back: capture the window to see it.");
+                        return new(Outcome.Refused(RefusalCode.FocusUnproven, "type", "The app does not say what has the keyboard, so what replace would overwrite cannot be read. Nothing sent."));
+                    // An app or a field without accessibility: the text goes where the keyboard is, and nothing can read it back.
+                    var sent = await host.Input.SendAsync(new TextInput(step.Text), focused.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+                    return new(sent, ReadbackProof.None, null, focused.Window, Note: "The app does not say what has the keyboard, so what arrived is not read back: capture the window to see it.");
                 }
-                var resolved = await host.A11y.ResolveAsync(focused.Identity, deadline, ct).ConfigureAwait(false);
+                var resolved = await host.A11y.ResolveAsync(focused, deadline, ct).ConfigureAwait(false);
                 if (!resolved.IsKnown) return new(Outcome.Refused(RefusalCode.FocusUnproven, "type", $"The focused element could not be found again ({resolved.Reason})."));
-                (live, id) = (resolved.Value!, focused.Identity);
+                (live, id) = (resolved.Value!, focused);
             }
             var o = await TextTyping.TypeAsync(host.Input, host.A11y, live, id.Window, step.Text, host.Settings.Allowed, deadline, CancellationToken.None, p.Mode).ConfigureAwait(false);
             if (o.Delivery == Delivery.NotDelivered) return new(o, ReadbackProof.ValueEquals, _refs.Element(id), id.Window);
@@ -557,8 +560,8 @@ internal static class ActRunner
             {
                 var (focused, fail) = await FocusedInCurrentAsync("keys", ct).ConfigureAwait(false);
                 if (fail is not null) return fail;
-                chord = chord with { Field = focused!.Identity };
-                window = focused.Identity.Window;
+                chord = chord with { Field = focused };
+                window = focused!.Window;
             }
             var o = await host.Input.SendAsync(chord, window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
             return new(o, ReadbackProof.None, target, window);
@@ -667,23 +670,44 @@ internal static class ActRunner
         }
 
         /// <summary>
-        /// Gives a targeted keys or type step's element keyboard focus. An element that offers no focus action is left to the
-        /// input route (which names it as the field); a focus that may or may not have landed stops the step.
+        /// Gives a targeted keys or type step's element keyboard focus, and has it shown before anything is sent: an app can
+        /// accept the request and leave the keyboard where it was, in another field. Refused when the keyboard is somewhere
+        /// else, or when the element says it does not have it and nothing in its window does.
         /// </summary>
         private async Task<StepRun?> FocusFirstAsync(LiveElement live, ElementIdentity id, string route)
         {
-            var focus = await host.A11y.PerformAsync(live, new AccessibleActionRequest(AccessibleAction.Focus), deadline, CancellationToken.None).ConfigureAwait(false);
-            if (focus.Delivery == Delivery.DeliveryUncertain || (focus.Effect == ActionEffect.Refused && focus.Refusal != RefusalCode.ActionUnsupported))
-                return new(focus with { Route = $"{route}/{focus.Route}" }, Target: _refs.Element(id), Window: id.Window);
-            // It cannot be given focus: input still reaches it when it, something in it, or what holds it has the keyboard.
-            if (focus.Refusal != RefusalCode.ActionUnsupported) return null;
-            var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
-            if (!held.IsKnown || held.Value!.Identity.IsWindowOnly || held.Value.Identity.Key == id.Key
-                || await HoldsAsync(id, held.Value.Identity).ConfigureAwait(false) || await HoldsAsync(held.Value.Identity, id).ConfigureAwait(false)) return null;
-            var at = held.Value;
-            return new(Outcome.Refused(RefusalCode.FocusUnproven, route,
-                $"{_refs.Element(id)} cannot be given keyboard focus, and the keyboard is in {_refs.Element(at.Identity)} {RoleInfo.Token(at.Role.Role)}{(at.Name is { IsKnown: true, Value.Length: > 0 } n ? $" \"{n.Value}\"" : "")}; nothing sent. Click it first (Capture its window), or use an action it offers (showMenu, press)."),
-                Target: _refs.Element(id), Window: id.Window);
+            for (var activated = false; ; activated = true)
+            {
+                var focus = await host.A11y.PerformAsync(live, new AccessibleActionRequest(AccessibleAction.Focus), deadline, CancellationToken.None).ConfigureAwait(false);
+                if (focus.Delivery == Delivery.DeliveryUncertain || (focus.Effect == ActionEffect.Refused && focus.Refusal != RefusalCode.ActionUnsupported))
+                    return new(focus with { Route = $"{route}/{focus.Route}" }, Target: _refs.Element(id), Window: id.Window);
+                if (focus.Effect == ActionEffect.Confirmed) return null;
+
+                // Not shown to have it. In a window that is not in front no element may say so: bring it there and ask again.
+                var windows = await host.A11y.ListWindowsAsync(deadline, CancellationToken.None).ConfigureAwait(false);
+                if (windows.Windows.FirstOrDefault(w => w.Id == id.Window) is { Focused: { IsKnown: true, Value: false } })
+                {
+                    if (activated) return null;
+                    var front = await WindowOperations.RunAsync(System(), host.Windows, host.A11y, id.Window, new WindowRequest(WindowSubject.Activate, null), host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+                    // It stays behind (not allowed here, or the desktop declined): the input route decides what can reach it.
+                    if (front.Effect != ActionEffect.Confirmed) return null;
+                    continue;
+                }
+
+                // The element, something in it (a cell's editor), or what holds it (a sheet) may be what reports the keyboard.
+                var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
+                if (held.IsKnown && (held.Value!.Identity.IsWindowOnly || held.Value.Identity.Key == id.Key
+                    || await HoldsAsync(id, held.Value.Identity).ConfigureAwait(false) || await HoldsAsync(held.Value.Identity, id).ConfigureAwait(false))) return null;
+                if (!held.IsKnown && focus.Effect != ActionEffect.SuspectedNoop) return null;
+                var element = _refs.Element(id);
+                var why = focus.Refusal == RefusalCode.ActionUnsupported ? $"{element} cannot be given keyboard focus" : $"The app did not move the keyboard to {element}";
+                var where = held.IsKnown
+                    ? $"the keyboard is in {_refs.Element(held.Value!.Identity)} {RoleInfo.Token(held.Value.Role.Role)}{(held.Value.Name is { IsKnown: true, Value.Length: > 0 } n ? $" \"{n.Value}\"" : "")}"
+                    : "it does not say what has it";
+                return new(Outcome.Refused(RefusalCode.FocusUnproven, route,
+                    $"{why}, and {where}; nothing sent. Click it first (Capture its window), or use an action it offers (showMenu, press)."),
+                    Target: element, Window: id.Window);
+            }
         }
 
         /// <summary>Whether <paramref name="inner"/> is under <paramref name="outer"/>. False when it cannot be shown.</summary>
@@ -694,20 +718,24 @@ internal static class ActRunner
         /// <summary>
         /// For keys and text without a target: keyboard focus must be shown to be in the current window. Focus in another
         /// window (a dialog that opened) is window_changed, and focus that cannot be read is focus_unproven: input would land
-        /// where nothing proves it should.
+        /// where nothing proves it should. After a click into the window it goes where the click put it: then the window itself
+        /// is the answer.
         /// </summary>
-        private async Task<(ObservedNode? Node, StepRun? Fail)> FocusedInCurrentAsync(string route, CancellationToken ct)
+        private async Task<(ElementIdentity? Id, StepRun? Fail)> FocusedInCurrentAsync(string route, CancellationToken ct)
         {
             if (_current is not { } current)
                 return (null, new(Outcome.Refused(RefusalCode.FocusUnproven, route, "The batch has no current window; start it in one, or give the step a target.")));
             var focused = await host.A11y.FocusedAsync(deadline, ct).ConfigureAwait(false);
+            if (!focused.IsKnown && host.State.Clicked == current
+                && (await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows.FirstOrDefault(w => w.Id == current) is { } clicked && clicked.Focused.IsTrue())
+                return (new ElementIdentity(current, current.Value, new Dictionary<string, string>()), null);
             if (!focused.IsKnown)
                 return (null, new(Outcome.Refused(RefusalCode.FocusUnproven, route, $"Keyboard focus could not be read ({focused.Reason}); nothing sent. Give the step a target (the element the input is for).")));
-            var node = focused.Value!;
-            if (node.Identity.Window != current)
+            var id = focused.Value!.Identity;
+            if (id.Window != current)
                 return (null, new(Outcome.Refused(RefusalCode.WindowChanged, route,
-                    $"Keyboard focus is in {_refs.Window(node.Identity.Window)}, not {_refs.Window(current)}; nothing sent. Wait for that window or target an element in it."), Window: node.Identity.Window));
-            return (node, null);
+                    $"Keyboard focus is in {_refs.Window(id.Window)}, not {_refs.Window(current)}; nothing sent. Wait for that window or target an element in it."), Window: id.Window));
+            return (id, null);
         }
 
         /// <summary>

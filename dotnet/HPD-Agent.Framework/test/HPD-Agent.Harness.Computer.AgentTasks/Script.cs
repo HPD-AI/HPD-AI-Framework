@@ -7,6 +7,7 @@ namespace HPD.Agent.ToolHarness.Computer.AgentTasks;
 /// <summary>
 /// Runs written calls against the desktop, to repeat without a model what a model did. In a call, <c>@window:Budget</c> is the
 /// ref of the window whose title contains it, and <c>@capture</c> the last capture's id.
+/// Captures are saved beside the script.
 /// </summary>
 internal static partial class Script
 {
@@ -18,6 +19,7 @@ internal static partial class Script
     public static async Task RunAsync(ComputerDesk desk, string path)
     {
         var capture = "";
+        var shots = 0;
         foreach (var line in (await File.ReadAllLinesAsync(path)).Where(l => l.Trim() is { Length: > 0 } t && t[0] != '#'))
         {
             var call = line.Replace("@capture", capture);
@@ -45,6 +47,7 @@ internal static partial class Script
                     case "Capture":
                         var taken = await desk.CaptureAsync(request.Deserialize<CaptureRequest>(Json)!);
                         capture = taken.Capture?.Id ?? capture;
+                        if (taken.Capture is not null) await File.WriteAllBytesAsync($"{path}.{++shots}.png", taken.Image.ToArray());
                         answer = JsonSerializer.Serialize(taken with { Image = default }, Json);
                         break;
                     case "Sleep": await Task.Delay(request.GetInt32()); answer = ""; break;

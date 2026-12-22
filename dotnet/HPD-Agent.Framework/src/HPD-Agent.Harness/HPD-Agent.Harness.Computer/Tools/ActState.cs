@@ -34,6 +34,12 @@ internal sealed class ActState
         set => Interlocked.Exchange(ref _lastInputTicks, value.UtcTicks);
     }
 
+    /// <summary>
+    /// The window a click was last sent into, while nothing but keys and text followed it: the click chose where the keyboard
+    /// is, so input may follow it there when the app does not say what has focus.
+    /// </summary>
+    public WindowId? Clicked { get; set; }
+
     /// <summary>Called with each app Act opened: it stops with the session.</summary>
     public Action<IProcessInvocationHandle>? Opened { get; init; }
 

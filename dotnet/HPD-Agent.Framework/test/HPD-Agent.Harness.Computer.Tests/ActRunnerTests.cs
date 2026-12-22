@@ -271,6 +271,38 @@ public sealed class ActRunnerTests
     }
 
     [Fact]
+    public async Task Nothing_is_typed_when_the_app_leaves_the_keyboard_where_it_was()
+    {
+        var (desk, host) = await StartAsync(d => d.Ignoring.Add("n2"));
+        desk.Focus = null;
+        foreach (var step in new ActStep[] { new ActKeys { Keys = "enter", Target = "e2" }, new ActType { Text = "=1", Target = "e2" } })
+        {
+            var refused = await Run(host, null, "w1", step);
+            refused.Steps[0].Error!.Code.Should().Be("focus_unproven");
+            refused.Steps[0].Error!.Message.Should().Contain("did not move the keyboard to e2").And.Contain("does not say what has it");
+        }
+        desk.Focus = desk.Nodes[2];
+        (await Run(host, null, "w1", new ActKeys { Keys = "enter", Target = "e2" })).Steps[0].Error!.Message.Should().Contain("the keyboard is in e3");
+        desk.Sent.Should().BeEmpty();
+
+        desk.Focus = desk.Nodes[1];
+        (await Run(host, null, "w1", new ActKeys { Keys = "enter", Target = "e2" })).Ok.Should().BeTrue("something reports it there");
+    }
+
+    [Fact]
+    public async Task Keys_and_text_follow_a_click_into_a_place_that_reports_no_focus()
+    {
+        var (desk, host) = await StartAsync();
+        desk.Focus = null;
+        host.State.Clicked = Desk.Main;
+        (await Run(host, null, "w1", new ActKeys { Keys = "primary+a" }, new ActType { Text = "B14" }, new ActKeys { Keys = "enter" })).Ok.Should().BeTrue();
+        desk.Sent.Should().HaveCount(3);
+
+        (await Run(host, null, "w1", new ActSelect { Target = "e2" })).Ok.Should().BeTrue();
+        (await Run(host, null, "w1", new ActKeys { Keys = "enter" })).Steps[0].Error!.Code.Should().Be("focus_unproven", "the step may have moved it");
+    }
+
+    [Fact]
     public async Task An_app_without_accessibility_still_gets_text_and_nothing_claims_it_arrived()
     {
         var (desk, host) = await StartAsync();
@@ -569,6 +601,8 @@ public sealed class ActRunnerTests
         public readonly List<ObservedNode> OtherNodes = [Node(0, null, 0, Role.Dialog, "Export", window: Other), Node(1, 0, 1, Role.Text, "Format: PDF", window: Other)];
         public readonly Dictionary<string, string> Values = new() { ["n3"] = "Q3 report" };
         public readonly HashSet<string> Checked = [], NoEffect = [], Gone = [], Unfocusable = [];
+        /// <summary>Accepts focus and does not take it.</summary>
+        public readonly HashSet<string> Ignoring = [];
         public readonly List<string> Performed = [], Sent = [];
         public ObservedNode? Focus;
         public Func<string, string>? Transform;
@@ -603,7 +637,7 @@ public sealed class ActRunnerTests
         }
 
         private static WindowInfo Window(WindowId id, string title) =>
-            new(id, 7, Evidence<string>.Known(title), Evidence<Rect>.Known(new Rect(0, 0, 100, 100)), Evidence.False, Evidence<string>.Known(AppName));
+            new(id, 7, Evidence<string>.Known(title), Evidence<Rect>.Known(new Rect(0, 0, 100, 100)), id == Main ? Evidence.True : Evidence.False, Evidence<string>.Known(AppName));
 
         private static string AppName = "Editor";
 
@@ -647,6 +681,7 @@ public sealed class ActRunnerTests
                 return new(new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, "fake.check", [new("state_readback", "already checked")]));
             if (request.Action == AccessibleAction.Confirm) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "fake.confirm"));
             if (request.Action == AccessibleAction.Focus && Unfocusable.Contains(id)) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "fake.focus"));
+            if (request.Action == AccessibleAction.Focus && Ignoring.Contains(id)) return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, "fake.focus", []));
             Performed.Add($"{id}:{token}");
             OnPerform?.Invoke();
             // Focus follows a focus action and a press, as it does in an app.
