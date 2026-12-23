@@ -8,7 +8,7 @@ using HPD.ML.Core;
 /// Same scoring as spike detection but with martingale-based alerting
 /// and martingale reset on alert (cooldown).
 /// </summary>
-public sealed class SsaChangePointDetector : IScanTransform<SsaAnomalyState>
+public sealed class SsaChangePointDetector : IScanTransform<SsaAnomalyState>, IRequiresColumns
 {
     private readonly SsaModelParameters _params;
     private readonly string _inputColumn;
@@ -54,6 +54,9 @@ public sealed class SsaChangePointDetector : IScanTransform<SsaAnomalyState>
         RequiresOrdering = true,
         PreservesRowCount = true
     };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

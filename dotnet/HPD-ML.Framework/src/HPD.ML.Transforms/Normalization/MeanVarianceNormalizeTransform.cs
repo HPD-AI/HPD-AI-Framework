@@ -7,7 +7,7 @@ using HPD.ML.Core;
 /// Normalizes to zero mean and unit variance (z-score normalization).
 /// Formula: (value - mean) / stddev
 /// </summary>
-public sealed class MeanVarianceNormalizeTransform : ITransform
+public sealed class MeanVarianceNormalizeTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string? _outputColumnName;
@@ -32,6 +32,9 @@ public sealed class MeanVarianceNormalizeTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -77,7 +80,7 @@ public sealed class MeanVarianceNormalizeTransform : ITransform
 /// <summary>
 /// Fits a MeanVarianceNormalizeTransform by computing column statistics.
 /// </summary>
-public sealed class MeanVarianceNormalizeLearner : ILearner
+public sealed class MeanVarianceNormalizeLearner : ILearner, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string? _outputColumnName;
@@ -91,6 +94,9 @@ public sealed class MeanVarianceNormalizeLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
         => new MeanVarianceNormalizeTransform(_columnName, 0, 1, _outputColumnName)

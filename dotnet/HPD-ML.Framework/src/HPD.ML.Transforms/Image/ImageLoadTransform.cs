@@ -6,7 +6,7 @@ using HPD.ML.Core;
 /// <summary>
 /// Loads image files referenced by a path column into byte arrays.
 /// </summary>
-public sealed class ImageLoadTransform : ITransform
+public sealed class ImageLoadTransform : ITransform, IRequiresColumns
 {
     private readonly string _pathColumn;
     private readonly string _outputColumn;
@@ -21,6 +21,9 @@ public sealed class ImageLoadTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_pathColumn, ColumnKind.Text)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

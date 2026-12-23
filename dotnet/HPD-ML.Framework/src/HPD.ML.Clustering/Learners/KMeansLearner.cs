@@ -27,7 +27,7 @@ public sealed record KMeansOptions
 /// <summary>
 /// Batch K-Means clustering via Lloyd's algorithm.
 /// </summary>
-public sealed class KMeansLearner : ILearner
+public sealed class KMeansLearner : ILearner, IRequiresColumns
 {
     private readonly string _featureColumn;
     private readonly KMeansOptions _options;
@@ -40,6 +40,9 @@ public sealed class KMeansLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
         => new ClusteringScoringTransform(

@@ -10,7 +10,7 @@ using HPD.ML.Core;
 /// No training needed — computes FFT spectral residual on each window.
 /// Window size must be a power of 2.
 /// </summary>
-public sealed class SpectralResidualDetector : IScanTransform<SpectralResidualState>
+public sealed class SpectralResidualDetector : IScanTransform<SpectralResidualState>, IRequiresColumns
 {
     private readonly string _inputColumn;
     private readonly int _windowSize;
@@ -45,6 +45,9 @@ public sealed class SpectralResidualDetector : IScanTransform<SpectralResidualSt
         RequiresOrdering = true,
         PreservesRowCount = true
     };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

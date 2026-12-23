@@ -7,7 +7,7 @@ using HPD.ML.Core;
 /// Assigns each row a cluster ID and a distance vector to all centroids.
 /// Output: PredictedLabel (uint, 1-indexed), Score (float[K] distances).
 /// </summary>
-public sealed class ClusteringScoringTransform : ITransform
+public sealed class ClusteringScoringTransform : ITransform, IRequiresColumns
 {
     private readonly ClusteringModelParameters _params;
     private readonly string _featureColumn;
@@ -22,6 +22,9 @@ public sealed class ClusteringScoringTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

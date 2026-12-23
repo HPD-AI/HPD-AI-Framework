@@ -7,7 +7,7 @@ using HPD.ML.Core;
 /// Resizes images (as byte arrays) to target width and height.
 /// Concrete implementation deferred to platform-specific image library.
 /// </summary>
-public sealed class ImageResizeTransform : ITransform
+public sealed class ImageResizeTransform : ITransform, IRequiresColumns
 {
     private readonly string _imageColumn;
     private readonly int _width;
@@ -32,6 +32,9 @@ public sealed class ImageResizeTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_imageColumn, ColumnKind.Bytes)];
+
     public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
 
     public IDataHandle Apply(IDataHandle input)

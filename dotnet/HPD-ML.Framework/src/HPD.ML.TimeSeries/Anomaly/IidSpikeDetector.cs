@@ -8,7 +8,7 @@ using HPD.ML.Core;
 /// No model — the input value IS the raw anomaly score.
 /// Applies KDE p-value and optional martingale scoring.
 /// </summary>
-public sealed class IidSpikeDetector : IScanTransform<IidAnomalyState>
+public sealed class IidSpikeDetector : IScanTransform<IidAnomalyState>, IRequiresColumns
 {
     private readonly string _inputColumn;
     private readonly AlertingMode _alerting;
@@ -46,6 +46,9 @@ public sealed class IidSpikeDetector : IScanTransform<IidAnomalyState>
         RequiresOrdering = true,
         PreservesRowCount = true
     };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

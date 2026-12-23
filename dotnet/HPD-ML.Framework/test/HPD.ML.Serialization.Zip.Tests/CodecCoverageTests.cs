@@ -144,6 +144,7 @@ public class CodecCoverageTests
             hpd.ml.mutual-info-parameters
             hpd.ml.neural-network-parameters
             hpd.ml.one-hot-parameters
+            hpd.ml.pipeline-parameters
             hpd.ml.ssa-parameters
             hpd.ml.text-featurize-parameters
             hpd.ml.tree-ensemble-parameters

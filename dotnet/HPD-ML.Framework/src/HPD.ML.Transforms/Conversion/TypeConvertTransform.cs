@@ -6,7 +6,7 @@ using HPD.ML.Core;
 /// <summary>
 /// Converts a column from one CLR type to another using Convert.ChangeType.
 /// </summary>
-public sealed class TypeConvertTransform : ITransform
+public sealed class TypeConvertTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly Type _targetType;
@@ -23,6 +23,9 @@ public sealed class TypeConvertTransform : ITransform
     public static TypeConvertTransform To<T>(string columnName) => new(columnName, typeof(T));
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

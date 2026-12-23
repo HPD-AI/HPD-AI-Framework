@@ -9,7 +9,7 @@ using HPD.ML.Core;
 /// Output column: "Score" (float).
 /// For Poisson: applies exp() to the linear score.
 /// </summary>
-public sealed class RegressionScoringTransform : ITransform
+public sealed class RegressionScoringTransform : ITransform, IRequiresColumns
 {
     private readonly LinearModelParameters _params;
     private readonly string _featureColumn;
@@ -30,6 +30,9 @@ public sealed class RegressionScoringTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

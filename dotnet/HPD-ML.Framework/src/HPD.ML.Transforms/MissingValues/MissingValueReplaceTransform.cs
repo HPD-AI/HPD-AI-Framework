@@ -6,7 +6,7 @@ using HPD.ML.Core;
 /// <summary>
 /// Replaces missing/NaN/null values with a replacement value.
 /// </summary>
-public sealed class MissingValueReplaceTransform : ITransform
+public sealed class MissingValueReplaceTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly ReplacementValue _replacement;
@@ -21,6 +21,9 @@ public sealed class MissingValueReplaceTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName)];
 
     public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
 
@@ -66,7 +69,7 @@ public sealed record ReplacementValue(object Value)
 /// <summary>
 /// Fits a MissingValueReplaceTransform by computing mean/median/mode.
 /// </summary>
-public sealed class MissingValueReplaceLearner : ILearner
+public sealed class MissingValueReplaceLearner : ILearner, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly ReplacementStrategy _strategy;
@@ -78,6 +81,9 @@ public sealed class MissingValueReplaceLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName, ColumnKind.Number)];
+
     public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
 
     public IModel Fit(LearnerInput input)

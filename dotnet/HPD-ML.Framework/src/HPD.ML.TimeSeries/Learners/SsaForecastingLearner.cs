@@ -17,7 +17,7 @@ public sealed record SsaForecastOptions
 /// Trains an SSA model for forecasting.
 /// Identical SVD training to SsaAnomalyLearner, but returns a SsaForecaster transform.
 /// </summary>
-public sealed class SsaForecastingLearner : ILearner
+public sealed class SsaForecastingLearner : ILearner, IRequiresColumns
 {
     private readonly string _inputColumn;
     private readonly SsaForecastOptions _options;
@@ -32,6 +32,9 @@ public sealed class SsaForecastingLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

@@ -58,9 +58,12 @@ internal static class RoundTrip
         var rows = new List<string>();
         using var cursor = data.GetCursor(names);
         while (cursor.MoveNext())
-            rows.Add(string.Join("|", names.Select(n => Text(cursor.Current.GetValue<object>(n)))));
+            rows.Add(Row(cursor.Current, data.Schema));
         return rows;
     }
+
+    public static string Row(IRow row, ISchema schema)
+        => string.Join("|", schema.Columns.Select(c => Text(row.GetValue<object>(c.Name))));
 
     private static string Text(object? value) => value switch
     {

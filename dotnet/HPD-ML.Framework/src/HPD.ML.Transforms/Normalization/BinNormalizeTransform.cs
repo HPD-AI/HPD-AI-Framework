@@ -7,7 +7,7 @@ using HPD.ML.Core;
 /// Assigns values to bins using equal-density (quantile) binning.
 /// Output is the bin index normalized to [0, 1].
 /// </summary>
-public sealed class BinNormalizeTransform : ITransform
+public sealed class BinNormalizeTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string? _outputColumnName;
@@ -28,6 +28,9 @@ public sealed class BinNormalizeTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -75,7 +78,7 @@ public sealed class BinNormalizeTransform : ITransform
 /// <summary>
 /// Fits a BinNormalizeTransform by computing quantile boundaries.
 /// </summary>
-public sealed class BinNormalizeLearner : ILearner
+public sealed class BinNormalizeLearner : ILearner, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string? _outputColumnName;
@@ -89,6 +92,9 @@ public sealed class BinNormalizeLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
         => new BinNormalizeTransform(_columnName, [], _outputColumnName)

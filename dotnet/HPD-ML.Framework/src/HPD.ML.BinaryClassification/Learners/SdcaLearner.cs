@@ -15,7 +15,7 @@ using HPD.ML.Core;
 /// Unlike L-BFGS, SDCA doesn't need to hold the full gradient in memory —
 /// it updates one dual variable at a time, making it efficient for large datasets.
 /// </summary>
-public sealed class SdcaLearner : ILearner
+public sealed class SdcaLearner : ILearner, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string _featureColumn;
@@ -33,6 +33,9 @@ public sealed class SdcaLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
         => new LinearScoringTransform(

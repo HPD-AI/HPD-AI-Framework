@@ -18,7 +18,7 @@ public sealed record MiniBatchKMeansOptions
 /// Mini-Batch K-Means (Sculley, 2010).
 /// Samples a mini-batch per iteration instead of full dataset passes.
 /// </summary>
-public sealed class MiniBatchKMeansLearner : ILearner
+public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
 {
     private readonly string _featureColumn;
     private readonly MiniBatchKMeansOptions _options;
@@ -31,6 +31,9 @@ public sealed class MiniBatchKMeansLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
         => new ClusteringScoringTransform(

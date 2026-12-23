@@ -11,7 +11,7 @@ using HPD.ML.Core;
 ///
 /// Supports online learning via InitialModel — resume training on new data.
 /// </summary>
-public sealed class AveragedPerceptronLearner : ILearner
+public sealed class AveragedPerceptronLearner : ILearner, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string _featureColumn;
@@ -29,6 +29,9 @@ public sealed class AveragedPerceptronLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
         => new LinearScoringTransform(

@@ -8,7 +8,7 @@ using HPD.ML.Core;
 /// Same as IidSpikeDetector but defaults to martingale alerting
 /// and resets martingale on alert.
 /// </summary>
-public sealed class IidChangePointDetector : IScanTransform<IidAnomalyState>
+public sealed class IidChangePointDetector : IScanTransform<IidAnomalyState>, IRequiresColumns
 {
     private readonly string _inputColumn;
     private readonly AlertingMode _alerting;
@@ -46,6 +46,9 @@ public sealed class IidChangePointDetector : IScanTransform<IidAnomalyState>
         RequiresOrdering = true,
         PreservesRowCount = true
     };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

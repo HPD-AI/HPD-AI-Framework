@@ -9,7 +9,7 @@ using HPD.ML.Core;
 /// MI(X,Y) = Σ p(x,y) * log(p(x,y) / (p(x) * p(y)))
 /// Discretizes continuous features into bins before computing MI.
 /// </summary>
-public sealed class MutualInfoFeatureSelectionTransform : ITransform
+public sealed class MutualInfoFeatureSelectionTransform : ITransform, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly IReadOnlyList<string> _selectedColumns;
@@ -26,6 +26,9 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => _selectedColumns.Select(name => new ColumnRequirement(name));
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -59,7 +62,7 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform
 /// Fits a MutualInfoFeatureSelectionTransform by computing mutual information
 /// between each feature column and the label, then selecting top-K.
 /// </summary>
-public sealed class MutualInfoFeatureSelectionLearner : ILearner
+public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string[] _featureColumns;
@@ -80,8 +83,12 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner
 
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
 
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => _featureColumns.Append(_labelColumn).Select(name => new ColumnRequirement(name, ColumnKind.Number));
+
     public ISchema GetOutputSchema(ISchema inputSchema)
-        => new MutualInfoFeatureSelectionTransform(_labelColumn, _featureColumns.Take(_topK).ToList())
+        // Which features are kept depends on the data, so every candidate is still possible here.
+        => new MutualInfoFeatureSelectionTransform(_labelColumn, _featureColumns)
             .GetOutputSchema(inputSchema);
 
     public IModel Fit(LearnerInput input)

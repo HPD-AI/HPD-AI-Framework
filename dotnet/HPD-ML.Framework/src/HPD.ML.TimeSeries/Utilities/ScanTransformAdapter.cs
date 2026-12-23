@@ -10,7 +10,7 @@ namespace HPD.ML.TimeSeries;
 /// Adapts an IScanTransform&lt;TState&gt; into an ITransform by managing state internally.
 /// The DataHandle returned by Apply() processes rows sequentially, maintaining state.
 /// </summary>
-public sealed class ScanTransformAdapter<TState> : ITransform
+public sealed class ScanTransformAdapter<TState> : ITransform, IRequiresColumns
 {
     private readonly IScanTransform<TState> _scan;
 
@@ -19,6 +19,9 @@ public sealed class ScanTransformAdapter<TState> : ITransform
     public ScanTransformAdapter(IScanTransform<TState> scan) => _scan = scan;
 
     public TransformProperties Properties => _scan.Properties;
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => (_scan as IRequiresColumns)?.RequiredColumns ?? [];
 
     public ISchema GetOutputSchema(ISchema inputSchema) => _scan.GetOutputSchema(inputSchema);
 

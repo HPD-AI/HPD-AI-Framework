@@ -6,7 +6,7 @@ using HPD.ML.Abstractions;
 /// Copies a column under a new name. Useful for preserving original values
 /// before a destructive transform.
 /// </summary>
-public sealed class ColumnCopyTransform : ITransform
+public sealed class ColumnCopyTransform : ITransform, IRequiresColumns
 {
     private readonly string _sourceName;
     private readonly string _destinationName;
@@ -21,6 +21,9 @@ public sealed class ColumnCopyTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_sourceName)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

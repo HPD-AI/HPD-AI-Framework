@@ -11,7 +11,7 @@ using HPD.ML.Core;
 /// PEGASOS alternates between SGD steps on the hinge loss
 /// and projection to the L2 ball of radius 1/√λ.
 /// </summary>
-public sealed class LinearSvmLearner : ILearner
+public sealed class LinearSvmLearner : ILearner, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string _featureColumn;
@@ -29,6 +29,9 @@ public sealed class LinearSvmLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
         => new LinearScoringTransform(

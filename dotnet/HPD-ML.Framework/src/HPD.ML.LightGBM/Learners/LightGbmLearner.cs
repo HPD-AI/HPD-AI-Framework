@@ -10,7 +10,7 @@ using HPD.ML.LightGBM.Native;
 /// Supports binary classification, multiclass, regression, and ranking
 /// via a single class with configurable objective.
 /// </summary>
-public sealed class LightGbmLearner : ILearner
+public sealed class LightGbmLearner : ILearner, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string _featureColumn;
@@ -28,6 +28,11 @@ public sealed class LightGbmLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => _options.Objective == LightGbmObjective.Ranking
+            ? [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number), new("GroupId")]
+            : [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

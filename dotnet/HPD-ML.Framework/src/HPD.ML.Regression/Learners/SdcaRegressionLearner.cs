@@ -28,7 +28,7 @@ public sealed record SdcaRegressionOptions
 /// Each step maximizes D exactly over one αᵢ:
 /// Δαᵢ = (yᵢ - w·xᵢ - b - αᵢ) / (1 + ‖(xᵢ, 1)‖²/(λn)).
 /// </summary>
-public sealed class SdcaRegressionLearner : ILearner
+public sealed class SdcaRegressionLearner : ILearner, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string _featureColumn;
@@ -46,6 +46,9 @@ public sealed class SdcaRegressionLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

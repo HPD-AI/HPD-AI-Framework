@@ -8,7 +8,7 @@ using HPD.ML.Core;
 /// Output shape: [channels, height, width] (CHW format for ONNX/PyTorch).
 /// Concrete implementation deferred to platform-specific image library.
 /// </summary>
-public sealed class ImagePixelExtractTransform : ITransform
+public sealed class ImagePixelExtractTransform : ITransform, IRequiresColumns
 {
     private readonly string _imageColumn;
     private readonly string _outputColumn;
@@ -41,6 +41,9 @@ public sealed class ImagePixelExtractTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_imageColumn, ColumnKind.Bytes)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

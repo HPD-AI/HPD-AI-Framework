@@ -5,7 +5,7 @@ using HPD.ML.Abstractions;
 /// <summary>
 /// Renames columns. Schema-only operation — no data movement.
 /// </summary>
-public sealed class ColumnRenameTransform : ITransform
+public sealed class ColumnRenameTransform : ITransform, IRequiresColumns
 {
     private readonly IReadOnlyDictionary<string, string> _renames; // old -> new
 
@@ -18,6 +18,9 @@ public sealed class ColumnRenameTransform : ITransform
         : this(new Dictionary<string, string> { [oldName] = newName }) { }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => _renames.Keys.Select(name => new ColumnRequirement(name));
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

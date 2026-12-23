@@ -7,7 +7,7 @@ using HPD.ML.Core;
 /// IScanTransform for SSA-based spike detection.
 /// Each observation: predict → score → p-value → alert.
 /// </summary>
-public sealed class SsaSpikeDetector : IScanTransform<SsaAnomalyState>
+public sealed class SsaSpikeDetector : IScanTransform<SsaAnomalyState>, IRequiresColumns
 {
     private readonly SsaModelParameters _params;
     private readonly string _inputColumn;
@@ -53,6 +53,9 @@ public sealed class SsaSpikeDetector : IScanTransform<SsaAnomalyState>
         RequiresOrdering = true,
         PreservesRowCount = true
     };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

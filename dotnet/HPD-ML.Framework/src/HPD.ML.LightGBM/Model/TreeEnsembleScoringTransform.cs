@@ -7,7 +7,7 @@ using HPD.ML.Core;
 /// Scores new data using a trained tree ensemble.
 /// All prediction happens in managed code — no native LightGBM dependency at inference time.
 /// </summary>
-public sealed class TreeEnsembleScoringTransform : ITransform
+public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
 {
     public enum OutputMode { Regression, BinaryClassification, Multiclass }
 
@@ -34,6 +34,9 @@ public sealed class TreeEnsembleScoringTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

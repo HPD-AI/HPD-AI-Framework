@@ -35,5 +35,20 @@ internal static class CoreCodecs
             r => r.ReadBoolean()
                 ? ColumnSelectTransform.Keep(r.ReadStringArray())
                 : ColumnSelectTransform.Drop(r.ReadStringArray()));
+
+        s.Parameters<PipelineParameters>("hpd.ml.pipeline-parameters",
+            (p, w) =>
+            {
+                w.Write(p.Learners.Count);
+                foreach (var learner in p.Learners)
+                    w.WriteParameters(learner);
+            },
+            r =>
+            {
+                var learners = new ILearnedParameters[r.ReadCount(sizeof(int))];
+                for (int i = 0; i < learners.Length; i++)
+                    learners[i] = r.ReadParameters<ILearnedParameters>();
+                return new PipelineParameters(learners);
+            });
     }
 }

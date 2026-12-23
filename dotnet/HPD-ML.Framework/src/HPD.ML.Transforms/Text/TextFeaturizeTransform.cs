@@ -6,7 +6,7 @@ using HPD.ML.Core;
 /// <summary>
 /// All-in-one text featurization: tokenize, lowercase, remove stopwords, n-grams, TF-IDF.
 /// </summary>
-public sealed class TextFeaturizeLearner : ILearner
+public sealed class TextFeaturizeLearner : ILearner, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string _outputColumnName;
@@ -23,6 +23,9 @@ public sealed class TextFeaturizeLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName, ColumnKind.Text)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -90,7 +93,7 @@ public sealed class TextFeaturizeLearner : ILearner
     }
 }
 
-public sealed class TextFeaturizeTransform : ITransform
+public sealed class TextFeaturizeTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string _outputColumnName;
@@ -119,6 +122,9 @@ public sealed class TextFeaturizeTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName, ColumnKind.Text)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

@@ -7,7 +7,7 @@ using HPD.ML.Core;
 /// IScanTransform for SSA-based multi-step forecasting.
 /// Each observation: consume → update state → forecast h steps ahead.
 /// </summary>
-public sealed class SsaForecaster : IScanTransform<SsaForecastState>
+public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresColumns
 {
     private readonly SsaModelParameters _params;
     private readonly string _inputColumn;
@@ -37,6 +37,9 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>
         RequiresOrdering = true,
         PreservesRowCount = true
     };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

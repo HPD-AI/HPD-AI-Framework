@@ -10,7 +10,7 @@ using HPD.ML.Core;
 /// Probability >= threshold.
 /// Used by SVM and Perceptron which don't produce calibrated outputs natively.
 /// </summary>
-public sealed class CalibratorTransform : ITransform
+public sealed class CalibratorTransform : ITransform, IRequiresColumns
 {
     private readonly double _a;
     private readonly double _b;
@@ -31,6 +31,9 @@ public sealed class CalibratorTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_scoreColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
 

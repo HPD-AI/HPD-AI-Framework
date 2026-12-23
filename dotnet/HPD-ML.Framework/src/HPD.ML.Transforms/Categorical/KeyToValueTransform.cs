@@ -7,7 +7,7 @@ using HPD.ML.Core;
 /// Maps integer keys back to original string values.
 /// The inverse of ValueToKeyTransform.
 /// </summary>
-public sealed class KeyToValueTransform : ITransform
+public sealed class KeyToValueTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string? _outputColumnName;
@@ -28,6 +28,9 @@ public sealed class KeyToValueTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

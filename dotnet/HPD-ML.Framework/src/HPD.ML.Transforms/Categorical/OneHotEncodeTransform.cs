@@ -7,7 +7,7 @@ using HPD.ML.Core;
 /// Encodes a categorical column as indicator (one-hot) vectors.
 /// Unknown values map to all-zeros.
 /// </summary>
-public sealed class OneHotEncodeTransform : ITransform
+public sealed class OneHotEncodeTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string _outputColumnName;
@@ -30,6 +30,9 @@ public sealed class OneHotEncodeTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -83,7 +86,7 @@ public sealed class OneHotEncodeTransform : ITransform
 /// <summary>
 /// Fits a OneHotEncodeTransform by scanning for unique values.
 /// </summary>
-public sealed class OneHotEncodeLearner : ILearner
+public sealed class OneHotEncodeLearner : ILearner, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string? _outputColumnName;
@@ -100,6 +103,9 @@ public sealed class OneHotEncodeLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
         => new OneHotEncodeTransform(_columnName, new Dictionary<string, int>(), _outputColumnName)

@@ -7,7 +7,7 @@ using HPD.ML.Core;
 /// Scores rows using w·x + b, then applies sigmoid for probability.
 /// Adds "Score" (raw), "Probability" (sigmoid), and "PredictedLabel" columns.
 /// </summary>
-public sealed class LinearScoringTransform : ITransform
+public sealed class LinearScoringTransform : ITransform, IRequiresColumns
 {
     private readonly LinearModelParameters _params;
     private readonly string _featureColumn;
@@ -28,6 +28,9 @@ public sealed class LinearScoringTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

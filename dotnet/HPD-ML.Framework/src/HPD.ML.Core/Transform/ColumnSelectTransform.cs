@@ -5,7 +5,7 @@ using HPD.ML.Abstractions;
 /// <summary>
 /// Keeps or drops columns by name.
 /// </summary>
-public sealed class ColumnSelectTransform : ITransform
+public sealed class ColumnSelectTransform : ITransform, IRequiresColumns
 {
     private readonly string[] _columns;
     private readonly bool _keep;
@@ -26,6 +26,9 @@ public sealed class ColumnSelectTransform : ITransform
         => new(columns, false);
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => _keep ? _columns.Select(name => new ColumnRequirement(name)) : [];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

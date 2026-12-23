@@ -22,7 +22,7 @@ public sealed record SsaAnomalyOptions
 /// Trains an SSA model for anomaly detection (spike or change point).
 /// Fit() computes SVD of the trajectory matrix from training data.
 /// </summary>
-public sealed class SsaAnomalyLearner : ILearner
+public sealed class SsaAnomalyLearner : ILearner, IRequiresColumns
 {
     private readonly string _inputColumn;
     private readonly SsaAnomalyOptions _options;
@@ -37,6 +37,9 @@ public sealed class SsaAnomalyLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_inputColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

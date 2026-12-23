@@ -6,7 +6,7 @@ using HPD.ML.Core;
 /// <summary>
 /// Hashes column values to a fixed-size integer range (feature hashing / hashing trick).
 /// </summary>
-public sealed class HashTransform : ITransform
+public sealed class HashTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string? _outputColumnName;
@@ -27,6 +27,9 @@ public sealed class HashTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

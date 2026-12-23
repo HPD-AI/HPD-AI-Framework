@@ -17,7 +17,7 @@ public sealed record OnlineGradientDescentOptions
 /// Online gradient descent for regression with squared loss.
 /// Processes one sample at a time, supports weight averaging and warm-start.
 /// </summary>
-public sealed class OnlineGradientDescentLearner : ILearner
+public sealed class OnlineGradientDescentLearner : ILearner, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string _featureColumn;
@@ -35,6 +35,9 @@ public sealed class OnlineGradientDescentLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {

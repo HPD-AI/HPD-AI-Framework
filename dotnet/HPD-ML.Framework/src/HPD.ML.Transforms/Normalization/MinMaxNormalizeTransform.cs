@@ -7,7 +7,7 @@ using HPD.ML.Core;
 /// Scales column values to [scaleMin, scaleMax] range.
 /// Formula: (value - dataMin) / (dataMax - dataMin) * (scaleMax - scaleMin) + scaleMin
 /// </summary>
-public sealed class MinMaxNormalizeTransform : ITransform
+public sealed class MinMaxNormalizeTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string? _outputColumnName;
@@ -40,6 +40,9 @@ public sealed class MinMaxNormalizeTransform : ITransform
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
     {
@@ -90,7 +93,7 @@ public sealed class MinMaxNormalizeTransform : ITransform
 /// <summary>
 /// Fits a MinMaxNormalizeTransform by scanning data for min/max.
 /// </summary>
-public sealed class MinMaxNormalizeLearner : ILearner
+public sealed class MinMaxNormalizeLearner : ILearner, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string? _outputColumnName;
@@ -110,6 +113,9 @@ public sealed class MinMaxNormalizeLearner : ILearner
     }
 
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
+
+    IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
+        => [new(_columnName, ColumnKind.Number)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
         => new MinMaxNormalizeTransform(_columnName, 0, 1, _scaleMin, _scaleMax, _outputColumnName)

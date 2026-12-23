@@ -64,6 +64,11 @@ public class LearnerRoundTripTests
         })),
         Case("MutualInfoFeatureSelection", new MutualInfoFeatureSelectionLearner("Target", ["X", "Count", "Key"], topK: 2)),
 
+        Case("Pipeline", ILearner.Pipeline(
+            ILearner.Pipeline(new MinMaxNormalizeLearner("X"), new ColumnCopyTransform("X", "Y")),
+            new OneHotEncodeLearner("Colour"),
+            new LinearSvmLearner("IsPositive", "Inputs", new LinearSvmOptions { Seed = 1 })), Validation),
+
         // Training needs a backend or a native library that a test machine may not have.
         ("NeuralNetwork, hand-made", typeof(NeuralNetworkLearner), Models.NeuralNetwork),
         ("LightGbm regression, hand-made", typeof(LightGbmLearner), () => Models.Trees(TreeEnsembleScoringTransform.OutputMode.Regression, 1)),
@@ -92,6 +97,49 @@ public class LearnerRoundTripTests
         var model = new Model(
             TransformComposer.Compose(new ColumnCopyTransform("X", "Kept"), fitted.Transform), fitted.Parameters);
         RoundTrip.AssertSame(model, RoundTrip.SaveAndLoad(model), Test);
+    }
+
+    [Theory]
+    [MemberData(nameof(CaseNames))]
+    public void PredictOne_GivesTheBatchResult_OrRefusesAStatefulModel(string name)
+    {
+        var model = Cases.Single(c => c.Name == name).Fit();
+        var batch = RoundTrip.Rows(model.Apply(Test));
+        using var cursor = Test.GetCursor(Test.Schema.Columns.Select(c => c.Name));
+        for (int i = 0; i < 20; i++)
+        {
+            Assert.True(cursor.MoveNext());
+            var values = Test.Schema.Columns
+                .Select(c => (c.Name, cursor.Current.GetValue<object>(c.Name))).ToArray();
+
+            if (name.StartsWith("Ssa"))
+            {
+                Assert.Throws<NotSupportedException>(() => model.PredictOne(values));
+                continue;
+            }
+
+            var predicted = model.PredictOne(values);
+            Assert.Equal(batch[i], RoundTrip.Row(predicted, predicted.Schema));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(CaseNames))]
+    public void PredictOne_NeedsNoLabel(string name)
+    {
+        if (name.StartsWith("Ssa"))
+            return;
+        string[] labels = ["IsPositive", "Target", "Count"];
+        var model = Cases.Single(c => c.Name == name).Fit();
+        using var cursor = Test.GetCursor(Test.Schema.Columns.Select(c => c.Name));
+        cursor.MoveNext();
+
+        // Feature selection with "Count" as a feature is the one case that reads a label column as input.
+        var values = Test.Schema.Columns.Select(c => c.Name)
+            .Where(c => !labels.Contains(c) || (name.StartsWith("MutualInfo") && c == "Count"))
+            .Select(c => (c, cursor.Current.GetValue<object>(c))).ToArray();
+
+        Assert.NotEmpty(model.PredictOne(values).Schema.Columns);
     }
 
     [Fact]
