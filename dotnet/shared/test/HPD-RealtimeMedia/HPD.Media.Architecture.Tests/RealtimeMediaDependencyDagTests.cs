@@ -77,7 +77,9 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Video.Codecs.OpenH264"] = ["HPD.Video.Codecs", "HPD.Video.Primitives"],
             // The video payload formats and their SDP rules. The rules need only the codec types, not the packetisers.
             ["HPD.Media.Rtp.Video"] = ["HPD.Video.Codecs", "HPD.Media.Rtp"],
-            ["HPD.Media.Rtp.Video.Sdp"] = ["HPD.Video.Codecs", "HPD.Media.Sdp"]
+            ["HPD.Media.Rtp.Video.Sdp"] = ["HPD.Video.Codecs", "HPD.Media.Sdp"],
+            // The video pipeline (V-S4): payload formats, their SDP rules and the RTP transport, over the codec contracts alone.
+            ["HPD.Video.Pipeline"] = ["HPD.Video.Codecs", "HPD.Video.Primitives", "HPD.Media.Rtp", "HPD.Media.Rtp.Video", "HPD.Media.Rtp.Video.Sdp", "HPD.Media.RtpTransport", "HPD.Buffers"]
         };
 
         Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), projects.Keys.Order(StringComparer.Ordinal));
@@ -206,6 +208,14 @@ public sealed class RealtimeMediaDependencyDagTests
             name is not ("HPD.Video.Codecs" or "HPD.Video.Primitives" or "HPD.Buffers" or "HPD.Media.Rtp" or "HPD.Media.Diagnostics" or "HPD.Events"));
         AssertNoTransitiveReference(projects, "HPD.Media.Rtp.Video.Sdp", name =>
             name is not ("HPD.Video.Codecs" or "HPD.Video.Primitives" or "HPD.Buffers" or "HPD.Media.Sdp"));
+
+        // The video pipeline takes codecs through their contracts, so it reaches no backend, and it is neutral to the route: no
+        // audio, call, peer connection, SIP or LiveKit project (V-S4 design section 2).
+        AssertNoTransitiveReference(projects, "HPD.Video.Pipeline", name =>
+            name.StartsWith("HPD.Audio.", StringComparison.Ordinal) ||
+            name.StartsWith("HPD.Calls", StringComparison.Ordinal) ||
+            name.StartsWith("HPD.Video.Codecs.", StringComparison.Ordinal) ||
+            name is "HPD.Media.WebRTC" or "HPD.Media.Sip" or "HPD.Media.LiveKit");
 
         // Video codecs know no media project.
         string[] codecs = projects.Keys.Where(name => name.StartsWith("HPD.Video.Codecs", StringComparison.Ordinal)).ToArray();

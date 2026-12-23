@@ -33,7 +33,7 @@ public sealed partial class EventIdRangeTests
         ("HPD-RealtimeMedia.AspNetCore", 6100, 6199),
         ("HPD-Media.Congestion", 7000, 7049),
         ("HPD-Media.Rtp.Video", 7100, 7199),
-        // 7200-7299 is kept for the video pipeline.
+        ("HPD-Video.Pipeline", 7200, 7299),
         ("HPD-Video.Codecs.Vpx", 7300, 7349),
         ("HPD-Video.Codecs.OpenH264", 7350, 7399),
     ];

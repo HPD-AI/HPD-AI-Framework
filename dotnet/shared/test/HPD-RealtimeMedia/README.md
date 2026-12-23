@@ -33,6 +33,7 @@ HPD.Video.Codecs.Tests                H.264 NAL, SPS and PPS vectors, encoder li
 HPD.Video.Codecs.Vpx.Tests            the libvpx binding: adapters over fake providers, ABI and layout checks, and native tests with HPD_LIBVPX_PATH
 HPD.Video.Codecs.OpenH264.Tests       the OpenH264 binding: adapters over fake providers, decode limits, and native tests with HPD_OPENH264_PATH
 HPD.Video.RoundTrip.Tests             encode, packetise, depacketise and decode for VP8 and H.264: PSNR, bitrate, keyframes, loss, allocation (needs both paths)
+HPD.Video.Pipeline.Tests              the video media map, frame assembly and reference rules, H.264 parameter sets, a loss simulator, fuzzing, allocation gates
 HPD.Media.Rtp.Repair.Tests.Vectors
 HPD.Media.Rtcp.Tests.Vectors
 HPD.Media.Rtcp.Feedback.Tests.Vectors

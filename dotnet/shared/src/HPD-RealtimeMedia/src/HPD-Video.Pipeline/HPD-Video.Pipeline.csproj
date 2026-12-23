@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Video.Pipeline</RootNamespace>
+    <AssemblyName>HPD.Video.Pipeline</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <PackageId>HPD-Video.Pipeline</PackageId>
+    <Description>The video pipeline of HPD realtime media: the media map of a negotiated video section, assembly of whole frames from RTP, and the proof that a frame's references were decoded before it reaches a decoder.</Description>
+    <PackageTags>hpd;video;rtp;vp8;h264;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Video.Pipeline.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Video.Codecs\HPD-Video.Codecs.csproj" />
+    <ProjectReference Include="..\HPD-Video.Primitives\HPD-Video.Primitives.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp\HPD-Media.Rtp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp.Video\HPD-Media.Rtp.Video.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp.Video.Sdp\HPD-Media.Rtp.Video.Sdp.csproj" />
+    <ProjectReference Include="..\HPD-Media.RtpTransport\HPD-Media.RtpTransport.csproj" />
+    <ProjectReference Include="..\HPD-Buffers\HPD-Buffers.csproj" />
+  </ItemGroup>
+
+</Project>

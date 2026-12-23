@@ -62,6 +62,7 @@
     <Project Path="src/HPD-Video.Codecs.OpenH264/HPD-Video.Codecs.OpenH264.csproj" />
     <Project Path="src/HPD-Media.Rtp.Video/HPD-Media.Rtp.Video.csproj" />
     <Project Path="src/HPD-Media.Rtp.Video.Sdp/HPD-Media.Rtp.Video.Sdp.csproj" />
+    <Project Path="src/HPD-Video.Pipeline/HPD-Video.Pipeline.csproj" />
   </Folder>
   <Folder Name="/Tools/">
     <Project Path="tools/HPD-RealtimeMedia.SDK.Contract/HPD-RealtimeMedia.SDK.Contract.csproj" />
@@ -127,6 +128,7 @@
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Video.Codecs.Vpx.Tests/HPD.Video.Codecs.Vpx.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Video.Codecs.OpenH264.Tests/HPD.Video.Codecs.OpenH264.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Video.RoundTrip.Tests/HPD.Video.RoundTrip.Tests.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Video.Pipeline.Tests/HPD.Video.Pipeline.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Rtp.Video.Tests.Vectors/HPD.Media.Rtp.Video.Tests.Vectors.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Rtp.Video.Sdp.Tests.Vectors/HPD.Media.Rtp.Video.Sdp.Tests.Vectors.csproj" />
   </Folder>

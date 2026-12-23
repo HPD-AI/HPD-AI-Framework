@@ -15,7 +15,7 @@ public sealed partial class PublishWorkflowTests
 
     /// <summary>
     /// The video projects of V-S3. They build and are tested on main but are not packed until the video pipeline consumes them
-    /// (V-S3 design section 2). V-S4 removes this list with its pin test.
+    /// (V-S3 design section 2), and the pipeline while it is being built. V-S4 removes this list with its pin test.
     /// </summary>
     private static readonly string[] UnpackedUntilConsumed =
     [
@@ -25,6 +25,7 @@ public sealed partial class PublishWorkflowTests
         SourcePrefix + "HPD-Video.Codecs.Vpx.Native/HPD-Video.Codecs.Vpx.Native.csproj",
         SourcePrefix + "HPD-Video.Codecs.Vpx/HPD-Video.Codecs.Vpx.csproj",
         SourcePrefix + "HPD-Video.Codecs/HPD-Video.Codecs.csproj",
+        SourcePrefix + "HPD-Video.Pipeline/HPD-Video.Pipeline.csproj",
         SourcePrefix + "HPD-Video.Primitives/HPD-Video.Primitives.csproj",
     ];
 
@@ -108,7 +109,7 @@ public sealed partial class PublishWorkflowTests
             .Where(static path => path.Contains("/HPD-Video.", StringComparison.Ordinal) || path.Contains("/HPD-Media.Rtp.Video", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(7, UnpackedUntilConsumed.Length);
+        Assert.Equal(8, UnpackedUntilConsumed.Length);
         Assert.Equal(UnpackedUntilConsumed.Order(StringComparer.Ordinal), video);
         Assert.Equal(
             UnpackedUntilConsumed.Order(StringComparer.Ordinal),
