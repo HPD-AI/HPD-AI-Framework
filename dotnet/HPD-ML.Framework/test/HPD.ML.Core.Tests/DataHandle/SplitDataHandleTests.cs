@@ -140,6 +140,46 @@ public class SplitDataHandleTests
     }
 
     [Theory]
+    [InlineData(100, 0.29, 29)]
+    [InlineData(5, 1 - 0.8, 1)]
+    [InlineData(10, 0.29, 2)]
+    [InlineData(100, 0.299, 29)]
+    public void Split_RoundsDown_ButNotForRoundingNoise(int rows, double fraction, int test)
+        => Assert.Equal(test, TestHelpers.CreateSimpleHandle(rows).Split(fraction, seed: 1).Test.RowCount);
+
+    [Fact]
+    public void Split_AndFolds_TakeRowsAtRandom()
+    {
+        var data = TestHelpers.CreateSimpleHandle(1000);
+        var splits = new Func<int?, List<int>>[]
+        {
+            seed => TestHelpers.CollectIntColumn(data.Split(seed: seed).Test, "Id"),
+            seed => TestHelpers.CollectIntColumn(data.Folds(seed: seed)[0].Test, "Id"),
+        };
+
+        Assert.All(splits, test =>
+        {
+            Assert.InRange(test(1).Average(), 400, 600); // the first or last 200 rows give 100 or 900
+            Assert.NotEqual(test(1), test(2));
+            Assert.NotEqual(test(null), test(null));
+        });
+    }
+
+    [Theory]
+    [InlineData(19, 10)]
+    [InlineData(100, 7)]
+    [InlineData(20, 5)]
+    public void Folds_AreOfEqualSize_WithinOneRow(int rows, int count)
+    {
+        var folds = TestHelpers.CreateSimpleHandle(rows).Folds(count, seed: 1);
+        var sizes = folds.Select(f => f.Test.RowCount!.Value).ToList();
+
+        Assert.Equal(rows, sizes.Sum());
+        Assert.InRange(sizes.Max() - sizes.Min(), 0, 1);
+        Assert.All(folds, f => Assert.Equal(rows, f.Train.RowCount + f.Test.RowCount));
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(4)]
     public void Folds_ThatWouldLeaveASideEmpty_Throw(int count)

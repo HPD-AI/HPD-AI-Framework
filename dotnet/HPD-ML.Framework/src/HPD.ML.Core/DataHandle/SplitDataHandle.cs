@@ -22,7 +22,8 @@ public static class SplitExtensions
                     "The test fraction must be from 0 to 1, such as 0.2 for a fifth of the rows.");
 
             var (rows, order) = Shuffled(data, seed);
-            int testCount = (int)(order.Length * testFraction);
+            // Rounded first, because 0.29 * 100 is 28.999999999999996.
+            int testCount = (int)Math.Floor(Math.Round(order.Length * testFraction, 6));
             if (testFraction is > 0 and < 1 && (testCount == 0 || testCount == order.Length))
                 throw new InvalidOperationException(FormattableString.Invariant(
                     $"{order.Length} rows are too few to split with a test fraction of {testFraction}: one side would be empty. Use more rows or another fraction."));
@@ -30,7 +31,8 @@ public static class SplitExtensions
             return (View(rows, order[testCount..]), View(rows, order[..testCount]));
         }
 
-        /// <summary>Splits for cross-validation: every row is in the Test data of exactly one fold.</summary>
+        /// <summary>Splits for cross-validation: every row is in the Test data of exactly one fold,
+        /// and their sizes differ by at most one row.</summary>
         /// <param name="count">How many folds, at least 2 and at most one per row.</param>
         /// <param name="seed">The same seed gives the same folds. Default: other folds every time.</param>
         /// <exception cref="ArgumentOutOfRangeException">There are fewer than 2 folds, or more than rows.</exception>
@@ -41,12 +43,11 @@ public static class SplitExtensions
                 throw new ArgumentOutOfRangeException(nameof(count), count,
                     $"The number of folds must be at least 2 and at most the number of rows, which is {order.Length}.");
 
-            int size = order.Length / count;
             var folds = new (IDataHandle, IDataHandle)[count];
             for (int f = 0; f < count; f++)
             {
-                int start = f * size;
-                int end = f == count - 1 ? order.Length : start + size;
+                int start = (int)((long)f * order.Length / count);
+                int end = (int)((f + 1L) * order.Length / count);
                 folds[f] = (View(rows, [.. order[..start], .. order[end..]]), View(rows, order[start..end]));
             }
             return folds;
