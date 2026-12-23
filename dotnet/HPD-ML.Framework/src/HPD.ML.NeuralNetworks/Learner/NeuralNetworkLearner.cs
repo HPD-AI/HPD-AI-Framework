@@ -147,7 +147,7 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
         var learn = new Step(
             x =>
             {
-                var loss = network.CallTrainStep(signature.Columns(x), x[^1], trainer);
+                var loss = network.CallTrainStep(signature.Columns(x), trainer.TargetOf(x[^1]), trainer);
                 return Recording.Current!.ChangesWeights
                     ? [loss]
                     : throw new InvalidOperationException(
@@ -155,7 +155,7 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
             },
             seed: seed);
         var check = new Step(
-            x => [trainer.LossOf(network, network.Forward(signature.Columns(x)), x[^1])], training: false, seed: seed);
+            x => [trainer.LossOf(network, network.Forward(signature.Columns(x)), trainer.TargetOf(x[^1]))], training: false, seed: seed);
 
         // The average over the rows: a smaller last batch counts for less.
         double Run(Step step, IEnumerable<Batch> batches)

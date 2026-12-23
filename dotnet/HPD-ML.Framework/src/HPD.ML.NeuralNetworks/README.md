@@ -193,8 +193,8 @@ public class Slowing(float rate) : Optimizer
 var slowing = new NetworkOptions { Optimizer = () => new Slowing(0.1f) };
 ```
 
-For amounts, a `Loss` of your own gets both the prediction and the target in the units of the label, such as euros. In a `TrainStep`, get
-the loss from `trainer.LossOf`, as above. It does that for you.
+For amounts, a `Loss` of your own gets both the prediction and the target in the units of the label, such as euros. In a
+`TrainStep`, both are scaled, so that 0 is the average, and `trainer.LossOf` turns them into euros for your `Loss`.
 
 ## Full control
 

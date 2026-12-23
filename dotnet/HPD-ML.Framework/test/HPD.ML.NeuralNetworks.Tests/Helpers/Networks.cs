@@ -155,6 +155,31 @@ internal sealed partial class NeverUpdates : Module
     protected override Tensor TrainStep(Columns x, Tensor target, Trainer trainer) => trainer.LossOf(this, Forward(x), target);
 }
 
+/// <summary>Compares the prediction with the target itself.</summary>
+public partial class ComparesItself : Module
+{
+    readonly Dense hidden = new(16), output = new(1);
+
+    public override Tensor Forward(Tensor x) => x | Hidden | Tanh | Output;
+
+    protected override Tensor TrainStep(Columns x, Tensor target, Trainer trainer)
+    {
+        var loss = Losses.Amount(Forward(x), target);
+        trainer.Update(Gradients.Of(loss));
+        return loss;
+    }
+}
+
+/// <summary>Its loss is the part of the labels that is exactly 0.</summary>
+public partial class CountsZeros : Module
+{
+    readonly Dense output = new(1);
+
+    public override Tensor Forward(Tensor x) => x | Output;
+
+    protected override Tensor? Loss(Tensor predicted, Tensor target) => Mean(1f - Where(target * target, 1f, 0f)) + Sum(predicted) * 0f;
+}
+
 /// <summary>One layer under two names.</summary>
 internal sealed partial class Tied : Module
 {

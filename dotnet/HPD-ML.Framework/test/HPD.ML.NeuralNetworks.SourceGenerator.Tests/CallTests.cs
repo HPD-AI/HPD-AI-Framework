@@ -55,7 +55,7 @@ public class CallTests
         Assert.Contains("'exp.Forward(...)'", Build.Bad("HPDNN010", common, "public partial class Net : Common { public override Tensor Forward(Tensor x) => [|Exp|](x); }"));
         // A private one cannot be meant.
         Build.Good(common.Replace("protected ", ""), "public partial class Net : Common { public override Tensor Forward(Tensor x) => Exp(x); }");
-        Build.TrainsSavesAndLoads(common + " public partial class Net : Common { public override Tensor Forward(Tensor x) => Tensor.Exp(exp.Forward(x)); }", "new Net()");
+        Build.TrainsSavesAndLoads(common + " public partial class Net : Common { public override Tensor Forward(Tensor x) => Tensor.Exp(exp.Forward(x)) - 1f; }", "new Net()");
     }
 
     [Theory]

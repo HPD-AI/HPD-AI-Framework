@@ -31,8 +31,8 @@ public abstract class Module
 
     /// <summary>One training step, which gives the loss. Override to change what happens to the gradients.</summary>
     /// <remarks>
-    /// Get the loss from trainer.LossOf. For amounts, Forward gives scaled numbers, in which 0 is the average label, and
-    /// the target is in the units of the label, so the two cannot be compared directly.
+    /// For amounts, both what Forward gives and the target are scaled numbers, in which 0 is the average label.
+    /// trainer.LossOf turns them into the units of the label for a Loss of your own.
     /// </remarks>
     protected virtual Tensor TrainStep(Columns x, Tensor target, Trainer trainer)
     {

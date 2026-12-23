@@ -57,6 +57,23 @@ public class AmountTests
     }
 
     [Fact]
+    public void ALossOfYourOwn_GetsTheLabelExactly()
+    {
+        var learner = ILearner.NeuralNetwork("Amount", () => new CountsZeros(), options: new() { Epochs = 1 });
+        var events = Fits.Follow(learner);
+        learner.Fit(Table([[1], [1], [1], [1]], [0, 0, 0.1f, 333_333.3f]));
+        Assert.Equal(0.5, events.Metric("Loss")[0]);
+    }
+
+    [Fact]
+    public void ATrainStep_CanCompareThePredictionWithTheTarget()
+    {
+        double[] all = [.. new[] { 1f, 250_000 }.Select(size => R2(
+            ILearner.NeuralNetwork("Amount", () => new ComparesItself(), options: Usual), size))];
+        Assert.All(all, r2 => Assert.InRange(r2, 0.95, 1));
+    }
+
+    [Fact]
     public void TheOrdinaryLoss_Is1_ForGuessingTheAverage()
     {
         var learner = ILearner.NeuralNetwork("Amount", () => new Linear(), options: new() { Epochs = 1, Optimizer = () => new Plain(0) });
