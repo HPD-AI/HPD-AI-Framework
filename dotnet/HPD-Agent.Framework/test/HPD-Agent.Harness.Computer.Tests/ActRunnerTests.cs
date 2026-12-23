@@ -605,7 +605,7 @@ public sealed class ActRunnerTests
         public readonly HashSet<string> Ignoring = [];
         /// <summary>"id:action" that the element has no route for.</summary>
         public readonly HashSet<string> Refuses = [];
-        public readonly Dictionary<string, string> Ranges = [];
+        public readonly Dictionary<string, string> Ranges = [], Numbers = [];
         /// <summary>What typing puts into a field, when it is not added to its end.</summary>
         public Func<string, string, string?>? OnText;
         public readonly List<string> Performed = [], Sent = [];
@@ -737,6 +737,7 @@ public sealed class ActRunnerTests
         public ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken ct = default) =>
             new(properties.ToDictionary(p => p, p => p == Property.Value && Values.TryGetValue(element.Identity.NativeId, out var v) ? Evidence<string>.Known(v)
                 : p == Property.Range && Ranges.TryGetValue(element.Identity.NativeId, out var r) ? Evidence<string>.Known(r)
+                : p == Property.Number && Numbers.TryGetValue(element.Identity.NativeId, out var at) ? Evidence<string>.Known(at)
                 : p == Property.Name && Of(element.Identity.Window).FirstOrDefault(n => n.Identity.NativeId == element.Identity.NativeId) is { } named ? named.Name : Evidence<string>.Absent()));
 
         public ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>

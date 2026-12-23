@@ -126,7 +126,7 @@ public enum ForegroundEffect
     Yes,
 }
 
-/// <param name="SelectsIn">AT-SPI: on an option of an element of this role, the action is a select (spec <c>selects_in</c>).</param>
+/// <param name="SelectsIn">On an option of an element of this role the action chooses it, and closes the list (spec <c>selects_in</c>).</param>
 internal sealed record ActionRoute(AccessibleAction Action, AccessibilityPlatform Platform, ActionStep[] Steps, ForegroundEffect Foreground, Role? SelectsIn = null);
 
 /// <summary>How an action's effect is proven after re-reading the element (spec <c>actions.*.readback.proof</c>).</summary>

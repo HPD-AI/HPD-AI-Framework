@@ -365,9 +365,26 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
                 return Outcome.Refused(RefusalCode.ActionUnsupported, stepRoute, $"The provider refused the call ({delivered.Reason}); nothing changed.");
             if (!delivered.IsKnown)
                 return Outcome.Uncertain(stepRoute, delivered.Reason);
-            return await VerifyAsync(el, request, stepRoute, before, deadline, cancellationToken, verify).ConfigureAwait(false);
+            var proven = await VerifyAsync(el, request, stepRoute, before, deadline, cancellationToken, verify).ConfigureAwait(false);
+            return ladder.SelectsIn is { } box && el.Facts.Has("SelectionItem") ? await CloseAfterChoiceAsync(el, box, proven, deadline, cancellationToken).ConfigureAwait(false) : proven;
         }
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No UIA route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}.");
+    }
+
+    /// <summary>The list an option was chosen in is closed, as a click on the option does.</summary>
+    private async Task<Outcome> CloseAfterChoiceAsync(UiaElement option, Role box, Outcome chose, Deadline deadline, CancellationToken ct)
+    {
+        var found = await UiaCall.Run(() =>
+        {
+            var e = _walker.GetParentElementBuildCache(option.Element, _cache);
+            for (var up = 0; e is not null && up < 6; up++, e = _walker.GetParentElementBuildCache(e, _cache))
+                if (UiaNodeFacts.FromCache(e, null) is var f && RoleResolver.Resolve(AccessibilityPlatform.Uia, f) is var role && role.Role == box)
+                    return new UiaElement(option.Identity, e, f, role, option.Window);
+            return null;
+        }, deadline, ct).ConfigureAwait(false);
+        if (found is not { IsKnown: true, Value: { } dropdown } || !States(dropdown.Role.Role, dropdown.Facts).Present.Contains(State.Expanded)) return chose;
+        var closed = await PerformStepAsync(dropdown, new AccessibleActionRequest(AccessibleAction.Collapse), null, deadline, ct).ConfigureAwait(false);
+        return closed.Effect == ActionEffect.Confirmed ? chose : chose with { Hint = "The option is chosen; its dropdown is still open." };
     }
 
     /// <summary>The call for one ladder rung on this element, or null when the rung does not apply.</summary>

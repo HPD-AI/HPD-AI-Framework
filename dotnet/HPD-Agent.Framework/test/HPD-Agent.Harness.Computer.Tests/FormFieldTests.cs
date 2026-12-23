@@ -189,6 +189,26 @@ public class FormFieldTests
     }
 
     [Fact]
+    public async Task Half_of_the_day_that_reads_as_a_word_is_set_by_its_number()
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync(d =>
+        {
+            d.Nodes.AddRange([Desk.Node(4, 0, 1, Role.Group, "Alarm"), Desk.Node(5, 4, 2, Role.SpinButton, "Hours"), Desk.Node(6, 4, 2, Role.SpinButton, "Minutes"), Desk.Node(7, 4, 2, Role.SpinButton, "AM/PM")]);
+            foreach (var (id, range) in new[] { ("n6", "1..12"), ("n7", "0..59"), ("n8", "1..2") }) { d.Values[id] = "0"; d.Ranges[id] = range; d.Refuses.Add(id + ":set_value"); }
+            d.OnText = (id, text) => id is "n6" or "n7" ? text : null;
+            d.OnKey = key =>
+            {
+                if (key != "up") return;
+                d.Numbers["n8"] = d.Numbers.GetValueOrDefault("n8") == "1" ? "2" : "1";
+                d.Values["n8"] = d.Numbers["n8"] == "1" ? "AM" : "PM";
+            };
+        });
+        var set = await ActRunnerTests.Run(host, null, "w1", new ActSetValue { Find = new ActQuery { Name = "Alarm" }, Value = "14:05" });
+        set.Steps[0].Effect.Should().Be("confirmed", set.Steps[0].Error?.Message);
+        desk.Values["n8"].Should().Be("PM");
+    }
+
+    [Fact]
     public async Task An_option_whose_selection_the_app_ignores_is_pressed()
     {
         var (desk, host) = await DropdownDesk();

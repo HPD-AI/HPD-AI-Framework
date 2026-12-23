@@ -137,9 +137,16 @@ internal static class DateFields
     public static async Task<Outcome> SetAsync(IAccessibilityBackend a11y, IReadOnlyList<(Slot Slot, int Number)> plan, string value,
         Func<ElementIdentity, string, Task<Outcome>> type, Func<ElementIdentity, Key, Task<Outcome>> press, Deadline deadline, CancellationToken ct)
     {
-        async Task<string?> NowAsync(Slot s) => await a11y.ResolveAsync(s.Node.Identity, deadline, ct).ConfigureAwait(false) is { IsKnown: true } live
-            && (await a11y.ReadPropertiesAsync(live.Value!, [Property.Value], deadline, ct).ConfigureAwait(false))[Property.Value] is { IsKnown: true } v ? v.Value : null;
-        async Task<bool> HoldsAsync(Slot s, int n) => SameNumber(await NowAsync(s).ConfigureAwait(false), n);
+        async Task<(string? Value, string? Number)> ReadAsync(Slot s)
+        {
+            if (await a11y.ResolveAsync(s.Node.Identity, deadline, ct).ConfigureAwait(false) is not { IsKnown: true } live) return (null, null);
+            var read = await a11y.ReadPropertiesAsync(live.Value!, [Property.Value, Property.Number], deadline, ct).ConfigureAwait(false);
+            string? Of(Property p) => read.TryGetValue(p, out var v) && v.IsKnown ? v.Value : null;
+            return (Of(Property.Value), Of(Property.Number));
+        }
+        async Task<string?> NowAsync(Slot s) => (await ReadAsync(s).ConfigureAwait(false)).Value;
+        // A part can read as a word (AM) and still say where in its range it stands.
+        async Task<bool> HoldsAsync(Slot s, int n) => await ReadAsync(s).ConfigureAwait(false) is var (value, number) && (SameNumber(value, n) || s.Part == DatePart.Meridiem && SameNumber(number, n));
 
         // A half of the day in words follows the hour: 00 is the first, 13 the second, whatever either is called.
         string? half = null;

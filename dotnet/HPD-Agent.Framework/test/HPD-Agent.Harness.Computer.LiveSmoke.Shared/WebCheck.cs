@@ -51,9 +51,9 @@ internal static class WebCheck
             await app.ConfirmAsync("closing a dropdown", new ActCollapse { Find = AppCheck.Find("combobox", "Region") });
             // Windows calls a dropdown's options options, and a button that opens something a menu button.
             var (option, disclosure) = OperatingSystem.IsWindows() ? ("option", "menubutton") : ("menuitem", "button");
-            // On macOS the options exist only while the dropdown is open.
+            // On macOS and Windows the options exist only while the dropdown is open.
             ActStep choose = new ActSelect { Find = AppCheck.Find(option, "West") };
-            await app.UseAsync("choosing a dropdown's option", "region West", OperatingSystem.IsMacOS() ? [new ActExpand { Find = AppCheck.Find("combobox", "Region") }, choose] : [choose]);
+            await app.UseAsync("choosing a dropdown's option", "region West", OperatingSystem.IsMacOS() || OperatingSystem.IsWindows() ? [new ActExpand { Find = AppCheck.Find("combobox", "Region") }, choose] : [choose]);
             await app.UseAsync("pressing an option of an open dropdown", "region South", new ActExpand { Find = AppCheck.Find("combobox", "Region") }, new ActPress { Find = AppCheck.Find(option, "South") });
             app.Check(await app.OneAsync("combobox", "Region") is { } box && !box.States.Contains("expanded"), "the dropdown is closed again", string.Join(", ", (await app.OneAsync("combobox", "Region"))?.States ?? ["not found"]));
             app.Check((await app.OneAsync("combobox", "Region"))?.Value == "South", "a dropdown's value is its chosen option", (await app.OneAsync("combobox", "Region"))?.Value ?? "none");

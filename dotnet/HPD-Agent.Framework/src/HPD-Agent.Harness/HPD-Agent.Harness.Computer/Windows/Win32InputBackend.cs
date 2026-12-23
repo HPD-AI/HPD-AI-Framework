@@ -51,7 +51,7 @@ public sealed class Win32InputBackend : IInputBackend
             return await InputPlanner.RunAsync(Platform, kind, allowed, AvailableRoutes, async r => r.Id switch
             {
                 InputRouteIds.WinWmCharEdit => request is TextInput t ? WmChar(hwnd, t.Text, t.Field, r.Id, deadline) : InputPlanner.Skip("text only"),
-                InputRouteIds.WinPostmessage => await PostAsync(hwnd, request, r.Id, cancellationToken).ConfigureAwait(false),
+                InputRouteIds.WinPostmessage => await PostAsync(hwnd, request, r.Id, allowed, cancellationToken).ConfigureAwait(false),
                 _ => await GlobalAsync(request, hwnd, r.Id, allowed, deadline, cancellationToken).ConfigureAwait(false),
             }).ConfigureAwait(false);
         }
@@ -78,7 +78,7 @@ public sealed class Win32InputBackend : IInputBackend
     // ---------------------------------------------------------------- background: window messages
 
     /// <summary>Window classes whose input does not come from posted messages (spec win_postmessage notes).</summary>
-    private static readonly string[] MessageDeaf = ["Chrome_WidgetWin_", "CefBrowser", "HwndWrapper", "TkTopLevel", "TkChild", "gdkWindow", "TApplication", "TForm"];
+    private static readonly string[] MessageDeaf = ["Chrome_WidgetWin_", "CefBrowser", "HwndWrapper", "TkTopLevel", "TkChild", "gdkWindow", "TApplication", "TForm", "SALFRAME", "SALSUBFRAME", "SALTMPSUBFRAME", "SALOBJECT"];
 
     private static unsafe string ClassOf(HWND h)
     {
@@ -133,7 +133,7 @@ public sealed class Win32InputBackend : IInputBackend
     /// Keys and plain clicks as posted messages to a classic Win32 window (spec win_postmessage): no modifier state can be
     /// carried, and toolkits that read input elsewhere (Chromium, WPF, Tk, GTK, VCL) are skipped.
     /// </summary>
-    private async Task<Outcome> PostAsync(nint hwnd, InputRequest request, string route, CancellationToken ct)
+    private async Task<Outcome> PostAsync(nint hwnd, InputRequest request, string route, Effect allowed, CancellationToken ct)
     {
         var root = new HWND(hwnd);
         var rootClass = ClassOf(root);
@@ -142,6 +142,8 @@ public sealed class Win32InputBackend : IInputBackend
         {
             case KeyChordInput k:
             {
+                // A posted key can be ignored without a sign. The window in front takes real ones, and nothing is disturbed by them.
+                if ((allowed & Effect.FocusSteal) != 0 && PInvoke.GetForegroundWindow() == PInvoke.GetAncestor(root, GET_ANCESTOR_FLAGS.GA_ROOT)) return InputPlanner.Skip("the window is in front: it takes real keys");
                 if (k.Modifiers.Count > 0) return InputPlanner.Skip("posted messages cannot carry modifier state");
                 if (NativeKeyCodes.WindowsVirtualKey(k.Key) is not { } vk) return Outcome.Refused(RefusalCode.UnsupportedKey, route);
                 var focus = FocusOf(hwnd, k.Field);

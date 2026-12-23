@@ -27,7 +27,7 @@ public class PropertyTests
     [Fact]
     public void Every_property_has_a_type_and_sources_per_os()
     {
-        PropertyInfo.All.Should().HaveCount(15);
+        PropertyInfo.All.Should().HaveCount(16);
         PropertyInfo.Type(Property.Bounds).Should().Be(PropertyType.Rect);
         PropertyInfo.Type(Property.Range).Should().Be(PropertyType.Range);
         PropertyInfo.NeverReadWhenSecure(Property.Value).Should().BeTrue();

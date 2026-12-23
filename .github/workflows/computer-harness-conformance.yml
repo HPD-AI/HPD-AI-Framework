@@ -162,7 +162,7 @@ jobs:
           failed=""
           choco install notepadplusplus libreoffice-fresh -y --no-progress | tail -3
           for editor in notepad.exe "/c/Program Files/Notepad++/notepad++.exe" "/c/Program Files/LibreOffice/program/soffice.exe"; do
-            timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --save-probe "$(cygpath -w "$(command -v "$editor" || echo "$editor")")" '{}' || failed="$failed $editor"
+            timeout 360 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --save-probe "$(cygpath -w "$(command -v "$editor" || echo "$editor")")" $(case "$editor" in *soffice*) echo --norestore;; esac) '{}' || failed="$failed $editor"
           done
           [ -z "$failed" ] || { echo "saves reported wrong:$failed"; exit 1; }
       - uses: actions/upload-artifact@v4
@@ -286,10 +286,12 @@ jobs:
         if: always() && contains(github.event.head_commit.message, '[save-probe]')
         run: |
           failed=""
-          probe() { perl -e 'alarm shift; exec @ARGV' 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --save-probe "$@" || failed="$failed $*"; }
+          probe() { perl -e 'alarm shift; exec @ARGV' 360 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --save-probe "$@" || { failed="$failed $*"; screencapture -x "$RUNNER_TEMP/missed-click-save-probe.img" || true; }; }
           probe /usr/bin/open -a TextEdit '{}'
           brew install --cask libreoffice > /dev/null 2>&1 || true
-          probe /Applications/LibreOffice.app/Contents/MacOS/soffice '{}'
+          # Its first start sets up a profile, and the system scans the whole app: not part of what is checked.
+          perl -e 'alarm shift; exec @ARGV' 180 /Applications/LibreOffice.app/Contents/MacOS/soffice --headless --terminate_after_init || true
+          probe /Applications/LibreOffice.app/Contents/MacOS/soffice --norestore '{}'
           [ -z "$failed" ] || { echo "saves reported wrong:$failed"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()

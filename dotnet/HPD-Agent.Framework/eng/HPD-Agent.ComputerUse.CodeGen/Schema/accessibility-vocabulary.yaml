@@ -739,6 +739,12 @@ properties:
     uia:   [{ property: [RangeValueMinimum, RangeValueMaximum], gate: { pattern: RangeValue } }]
     atspi: [{ property: [Value.MinimumValue, Value.MaximumValue], gate: { interface: Value } }]
     ax:    [{ attribute: [AXMinValue, AXMaxValue] }]
+  number:
+    type: number
+    note: "Where in its range a control stands. Its value can be a word for it: half of the day reads AM (Chrome on Windows, live)."
+    uia:   [{ property: RangeValueValue, gate: { pattern: RangeValue } }]
+    atspi: [{ property: Value.CurrentValue, gate: { interface: Value } }]
+    ax:    [{ attribute: AXValue, gate: { native_role: AXIncrementor }, verify: true }]
   row_count:
     type: integer
     uia:   [{ property: GridRowCount, gate: { pattern: Grid } }]
@@ -850,6 +856,7 @@ actions:
     aliases: [click, activate, invoke]
     uia:
       route: [{ pattern: Invoke, call: Invoke }, { pattern: SelectionItem, call: Select }, { pattern: Toggle, call: Toggle }, { pattern: LegacyIAccessible, call: DoDefaultAction }]
+      selects_in: combobox   # a click on a dropdown's option closes the list; Select leaves it open (Chrome live)
       note: "route a selection-only result to readback."
     atspi:
       route: [{ interface: Action, call: DoAction, action_name: [click, press, activate, jump, open, select, switch, check, uncheck, toggle] }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: button }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: menubutton }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: link }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: tab }, { interface: Action, call: DoAction, action_name: [ShowMenu], only_role: menuitem }, { interface: Action, call: DoAction, action_name: [ShowMenu], only_role: menu }]

@@ -39,12 +39,10 @@ internal static class SaveProbe
         try
         {
             Start(files[0]);
-            if (await WaitAsync(1) is not [var first, ..]) { Console.WriteLine("  no window appeared"); return 0; }
+            if (await WaitAsync(1) is not [var first, ..]) { Console.WriteLine("  FAIL no window appeared: nothing was checked"); return 1; }
             await Task.Delay(4000);
             await ShowAsync("opened");
-            // A first start greets with a window or a tip, which has the keyboard.
-            for (var i = 0; i < 4 && (await MineAsync()).FirstOrDefault(w => w.Focused == true) is { Title: { } title } && !title.Contains("probe-notes", StringComparison.Ordinal); i++)
-                await StepAsync($"\"{title}\" put away", 1500, new ActKeys { Keys = "escape" });
+            await PutAwayAsync();
             await StepAsync("a change", 3000, new ActKeys { Keys = "primary+end" }, new ActType { Text = "x" });
             await SaveAsync("saved");
             await SaveAsync("saved again, nothing new");
@@ -53,6 +51,7 @@ internal static class SaveProbe
             Start(files[1]);
             await Task.Delay(6000);
             await ShowAsync("a second file of the same name");
+            await PutAwayAsync();
             await StepAsync("a change in it", 1500, new ActKeys { Keys = "primary+end" }, new ActType { Text = "z" });
             await SaveAsync("saved");
             await StepAsync("a new document", 2500, new ActKeys { Keys = "primary+n" });
@@ -88,16 +87,33 @@ internal static class SaveProbe
 
         async Task<IReadOnlyList<WindowView>> WaitAsync(int count)
         {
-            for (var i = 0; i < 120; i++, await Task.Delay(500))
+            for (var i = 0; i < 180; i++, await Task.Delay(500))
                 if (await MineAsync() is var m && m.Count(w => w.Title?.Contains("probe-notes", StringComparison.Ordinal) == true) >= count) return m;
-            Console.WriteLine($"  windows: {string.Join(" | ", (await MineAsync()).Select(w => w.Title))}");
+            var seen = await desk.ObserveAsync(new ObserveWindows());
+            Console.WriteLine($"  windows: {string.Join(" | ", (seen.Windows ?? []).Select(w => $"{(before.Contains(w.Ref) ? "(old) " : "")}\"{w.Title}\" of {w.ProcessId}"))}; not read: {string.Join(" | ", seen.Issues ?? [])}");
+            Console.WriteLine($"  the program: {string.Join(", ", started.Select(p => p.HasExited ? $"{p.Id} ended with {p.ExitCode}" : $"{p.Id} runs"))}");
             return [];
+        }
+
+        // The window an agent would go on in: the one with the focus, else the one that opened last.
+        async Task<WindowView?> CurrentAsync() => await MineAsync() is var m ? m.FirstOrDefault(w => w.Focused == true) ?? m.MaxBy(w => int.Parse(w.Ref.AsSpan(1))) : null;
+
+        // A start greets with a window or a tip, which has the keyboard.
+        async Task PutAwayAsync()
+        {
+            for (var i = 0; i < 4 && await CurrentAsync() is { } w && w.Title?.Contains("probe-notes", StringComparison.Ordinal) != true; i++)
+                await StepAsync($"\"{w.Title}\" put away", 1500, new ActKeys { Keys = "escape" });
         }
 
         // A save, and the answer to what the app asks about it (LibreOffice: whether to keep a text file's format).
         async Task SaveAsync(string what)
         {
-            if (await StepAsync(what, 2500, new ActKeys { Keys = "primary+s" })) await StepAsync("its question answered", 2500, new ActKeys { Keys = "enter" });
+            if (!await StepAsync(what, 2500, new ActKeys { Keys = "primary+s" }) || await CurrentAsync() is not { } question) return;
+            await StepAsync("its question answered", 2500, new ActKeys { Keys = "enter" });
+            if (question.Title?.Contains("probe-notes", StringComparison.Ordinal) == true || (await MineAsync()).All(w => w.Ref != question.Ref)) return;
+            wrong++;
+            Console.WriteLine($"  FAIL Enter did not answer the question, which shows:\n{(await desk.ObserveAsync(new ObserveTree(question.Ref))).Tree?.Outline}");
+            await StepAsync("its button pressed", 2500, new ActPress { Find = AppCheck.Find("button", "Keep") });
         }
 
         // Whether the app asked something about a save.
@@ -107,14 +123,14 @@ internal static class SaveProbe
             var start = DateTime.UtcNow;
             var time = Stopwatch.StartNew();
             watch.Restart();
-            var r = await desk.ActAsync(new ActRequest { Steps = steps });
+            var r = await desk.ActAsync(new ActRequest { Window = (await CurrentAsync())?.Ref, Steps = steps });
             var acted = time.ElapsedMilliseconds;
             await Task.Delay(wait);
             var written = watch.Files().Where(f => Path.GetFileName(f).StartsWith("probe-", StringComparison.Ordinal) && !f.Contains(".sb-", StringComparison.Ordinal) && File.Exists(f) && File.GetLastWriteTimeUtc(f) >= start.AddMilliseconds(-20)).Distinct().ToList();
             var last = r.Steps.LastOrDefault();
-            await ShowAsync($"{what} (in {last?.Window}, {acted} ms, {(r.Ok ? "ok" : AppCheck.Show(r))})");
+            await ShowAsync($"{what} (in {last?.Window}, {acted} ms, {(r.Ok ? "ok " : "")}{AppCheck.Show(r)})");
             var asked = last?.Warning?.Contains("asks something", StringComparison.Ordinal) == true;
-            if (steps[^1] is not ActKeys { Keys: "primary+s" or "enter" }) return asked;
+            if (steps[^1] is not (ActKeys { Keys: "primary+s" or "enter" } or ActPress)) return asked;
             var said = last?.Evidence?.FirstOrDefault(e => e.Kind == "file_written")?.Detail;
             var right = said is null ? written.Count == 0 : written.Any(f => said.StartsWith(f + " was written", StringComparison.Ordinal));
             if (!right) wrong++;
