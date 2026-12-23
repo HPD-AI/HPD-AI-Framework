@@ -696,7 +696,7 @@ commit:
 act:
   focus_click:   # keys for a field whose app does not show that it has the keyboard: click the field, as a person would
     roles: [textbox, spinbutton]   # a click only places the caret there; it would press or toggle anything else
-    settle_ms: 250
+    within_ms: 2000   # how long the app has to take the claim back; a busy one needs more than a moment
     note: "Evince: every form box says it is focused until one is clicked, then none does; text sent on that claim scrolled the page (O148)."
   changes_max_chars: 4000   # what an action's result shows of a window's changes; the rest is a read away. A slide change in LibreOffice is 3000
   limits: { max_steps: 64, max_batch_ms: 60000, max_text_chars: 20000 }

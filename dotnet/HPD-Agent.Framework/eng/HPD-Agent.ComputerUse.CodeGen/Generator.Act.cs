@@ -83,7 +83,7 @@ internal sealed partial class Generator
         var click = act.Map("focus_click")!;
         b.AppendLine("    /// <summary>Fields that are clicked to give them the keyboard when their app does not show that they have it.</summary>");
         b.Append("    public static readonly Role[] FocusClickRoles = ").Append("[" + string.Join(", ", Yaml.Strings(click.Get("roles")!).Select(r => _a11y.Map("roles")!.Entries().Any(e => e.Key == r) ? "Role." + Pascal(r) : throw new InvalidOperationException($"act.focus_click.roles: '{r}' is not a role"))) + "]").AppendLine(";");
-        b.Append("    public const int FocusClickSettleMs = ").Append(Int(click, "settle_ms")).AppendLine(";");
+        b.Append("    public const int FocusClickWithinMs = ").Append(Int(click, "within_ms")).AppendLine(";");
         b.AppendLine("    /// <summary>What a result shows of the changes in one window that was open before.</summary>");
         b.Append("    public const int ChangesMaxChars = ").Append(Int(act, "changes_max_chars")).AppendLine(";");
         b.Append("    public const int MaxTextChars = ").Append(Int(limits, "max_text_chars")).AppendLine(";\n");

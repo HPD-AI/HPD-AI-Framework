@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
 using HPD.Environment.Contracts;
 
@@ -389,6 +390,7 @@ internal static class ActRunner
             }
 
             // The app is still at work when an input returns: its dialog comes or goes a moment later.
+            emitted |= _clickedField;
             if (emitted) await SettleAsync(ct).ConfigureAwait(false);
             var after = await host.A11y.ListWindowsAsync(deadline.Expired ? Deadline.After(TimeSpan.FromSeconds(2)) : deadline, ct).ConfigureAwait(false);
             if (_pending.Count > 0) await ResolveCommitsAsync(results, ct).ConfigureAwait(false);
@@ -411,7 +413,7 @@ internal static class ActRunner
                 if (moved || formatting is not null || windows.Opened.Count > 0 || windows.Closed.Count > 0)
                     results[final.Index] = unproven with { Effect = ResultInfo.Token(ActionEffect.ChangeSeen) };
                 else if (changes is not null)
-                    results[final.Index] = unproven with { Warning = $"Nothing that can be read changed after it.{(host.Capture is null ? "" : " Capture the window to see whether something did.")} {unproven.Warning}".Trim() };
+                    results[final.Index] = unproven with { Warning = $"Nothing that can be read changed after it. It may still have happened (some apps show it only after the next input), and sending it again could do it twice{(host.Capture is null ? "" : ": Capture the window first")}. {unproven.Warning}".Trim() };
             }
             return new ActResult
             {
@@ -906,6 +908,10 @@ internal static class ActRunner
                 if (!doubted && !held.IsKnown && focus.Effect != ActionEffect.SuspectedNoop) return null;
                 if (await ClickFieldAsync(id).ConfigureAwait(false)) return null;
                 var element = _refs.Element(id);
+                if (doubted)
+                    return new(Outcome.Refused(RefusalCode.FocusUnproven, route,
+                        $"{element} says it has the keyboard, and so do the fields beside it, so nothing shows where text would land; nothing typed. Click it (Capture its window), then type without a target."),
+                        Target: element, Window: id.Window);
                 var why = focus.Refusal == RefusalCode.ActionUnsupported ? $"{element} cannot be given keyboard focus" : $"The app did not move the keyboard to {element}";
                 var where = held.IsKnown
                     ? $"the keyboard is in {_refs.Element(held.Value!.Identity)} {RoleInfo.Token(held.Value.Role.Role)}{(held.Value.Name is { IsKnown: true, Value.Length: > 0 } n ? $" \"{n.Value}\"" : "")}"
@@ -915,6 +921,9 @@ internal static class ActRunner
                     Target: element, Window: id.Window);
             }
         }
+
+        /// <summary>A field was clicked for its keyboard: input was sent, whatever became of the step.</summary>
+        private bool _clickedField;
 
         /// <summary>Whether an element says it has the keyboard as others beside it do (<see cref="LookAlikes.Disbelieved"/>).</summary>
         private async Task<bool> FalselyFocusedAsync(ElementIdentity id)
@@ -951,8 +960,13 @@ internal static class ActRunner
             var clicked = await host.Input.SendAsync(new ClickInput(new ScreenPoint(u, v, image.CaptureId)), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
             if (clicked.Delivery == Delivery.NotDelivered || clicked.Effect == ActionEffect.Refused) return false;
             _touched.Add(id.Window);
-            await Task.Delay(ActRules.FocusClickSettleMs, CancellationToken.None).ConfigureAwait(false);
-            if (await FalselyFocusedAsync(id).ConfigureAwait(false)) return false;
+            _clickedField = true;
+            for (var clock = Stopwatch.StartNew(); ;)
+            {
+                await Task.Delay(100, CancellationToken.None).ConfigureAwait(false);
+                if (!await FalselyFocusedAsync(id).ConfigureAwait(false)) break;
+                if (clock.ElapsedMilliseconds > ActRules.FocusClickWithinMs || deadline.Expired) return false;
+            }
             var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
             return !held.IsKnown || held.Value!.Identity.IsWindowOnly || held.Value.Identity.Key == id.Key
                 || (held.Value.Identity.Window == id.Window && (await KeyboardFocus.HoldsAsync(host.A11y, id, held.Value.Identity, deadline).ConfigureAwait(false)
