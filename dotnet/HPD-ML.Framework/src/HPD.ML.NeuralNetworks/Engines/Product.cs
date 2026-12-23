@@ -3,7 +3,7 @@ namespace HPD.ML.NeuralNetworks;
 using System.Numerics.Tensors;
 
 /// <summary>
-/// MatMul and the three operations of a convolution, prepared to run many times. Each is a matrix product, left x right,
+/// MatMul, Conv and ConvInput, prepared to run many times. Each is a matrix product, left x right,
 /// whose right side is laid out in <see cref="Panels"/>. For a convolution that layout picks the numbers out of the
 /// images, and it does so piece by piece, because all of them together would take many times the memory of the images.
 /// </summary>
@@ -12,9 +12,6 @@ internal sealed class Product : IParts
 {
     // Below this many multiplications, telling another core costs more than it saves.
     private const long LeastWork = 250_000;
-
-    // So many lines of a panel that they fit in the memory next to the core.
-    private const int LinesAtOnce = 128;
 
     private readonly Op _op;
     private readonly int _matrices, _rows, _inner, _columns; // the size of the products
@@ -26,9 +23,10 @@ internal sealed class Product : IParts
     // Of a convolution. The result here is that of Conv, also in the operations that go backwards.
     private readonly int _images, _channels, _height, _width, _filters, _filterHeight, _filterWidth, _resultHeight, _resultWidth, _stride, _padding;
 
-    public static bool Does(Op op) => op is Op.MatMul or Op.Conv or Op.ConvInput or Op.ConvWeight;
+    public static bool Does(Op op) => op is Op.MatMul or Op.Conv or Op.ConvInput;
 
-    public Product(Tensor tensor)
+    /// <param name="most">In how many parts it may be done.</param>
+    public Product(Tensor tensor, int most)
     {
         _op = tensor.Op;
         int[] sizes = tensor.Sizes, first = tensor.Inputs[0].Sizes, second = tensor.Inputs[1].Sizes;
@@ -42,33 +40,22 @@ internal sealed class Product : IParts
         }
         else
         {
-            var (images, filters, result) = _op switch
-            {
-                Op.Conv => (first, second, sizes),
-                Op.ConvInput => (sizes, second, first),
-                _ => (first, sizes, second)
-            };
+            var (images, result) = _op == Op.Conv ? (first, sizes) : (sizes, first);
             (_images, _channels, _height, _width) = (images[0], images[1], images[2], images[3]);
-            (_filters, _filterHeight, _filterWidth) = (filters[0], filters[2], filters[3]);
+            (_filters, _filterHeight, _filterWidth) = (second[0], second[2], second[3]);
             (_resultHeight, _resultWidth) = (result[2], result[3]);
             (_stride, _padding) = (tensor.Args[0], tensor.Args[1]);
 
             int filter = _filterHeight * _filterWidth, places = _resultHeight * _resultWidth;
-            (_matrices, _rows, _inner, _columns) = _op switch
-            {
-                Op.Conv => (_images, _filters, _channels * filter, places),
-                Op.ConvInput => (_images, _channels, _filters * filter, _height * _width),
-                _ => (1, _filters, places, _channels * filter)
-            };
+            (_matrices, _rows, _inner, _columns) = _op == Op.Conv
+                ? (_images, _filters, _channels * filter, places)
+                : (_images, _channels, _filters * filter, _height * _width);
         }
 
         _panels = Panels.CountFor(_columns);
         _rowGroups = (_rows + Panels.Rows - 1) / Panels.Rows;
-        long work = (long)_matrices * _rows * _inner * _columns * (_op == Op.ConvWeight ? _images : 1);
-        int parts = (int)Math.Clamp(work / LeastWork, 1, Cores.Count * 2);
-        if (_op == Op.ConvWeight)
-            // All images go into the same numbers, so only the numbers can be divided. Each part lays out its panels again.
-            _rowGroups = Math.Clamp((parts + _panels - 1) / _panels, 1, _rowGroups);
+        long work = (long)_matrices * _rows * _inner * _columns;
+        int parts = (int)Math.Clamp(work / LeastWork, 1, most);
         _parts = Math.Min(parts, Items);
 
         // In long, because it may be too much. The memory plan then says so.
@@ -76,8 +63,7 @@ internal sealed class Product : IParts
         {
             Op.MatMul => (_isSmall ? 0 : (long)_matrices * _panels * Panels.Width * _inner, 0),
             Op.Conv => (0, (long)_inner * Panels.Width),
-            Op.ConvInput => ((long)_rows * _inner, (long)_inner * Panels.Width),
-            _ => (0, (long)Math.Min(_inner, LinesAtOnce) * Panels.Width)
+            _ => ((long)_rows * _inner, (long)_inner * Panels.Width)
         };
         Scratch = shared + own * _parts;
         (_shared, _own) = ((int)shared, (int)own);
@@ -86,12 +72,7 @@ internal sealed class Product : IParts
     /// <summary>How much room it needs to work in.</summary>
     public long Scratch { get; }
 
-    private int Items => _op switch
-    {
-        Op.MatMul => _matrices * _rowGroups,
-        Op.ConvWeight => _panels * _rowGroups,
-        _ => _matrices * _panels
-    };
+    private int Items => _matrices * (_op == Op.MatMul ? _rowGroups : _panels);
 
     public void Compute(in Places places)
     {
@@ -116,22 +97,17 @@ internal sealed class Product : IParts
         int first = (int)((long)Items * part / _parts), end = (int)((long)Items * (part + 1) / _parts);
         var own = places.Scratch.AsSpan(_shared + part * _own, _own);
         for (int item = first; item < end;)
-            switch (_op)
+            if (_op == Op.MatMul)
             {
-                case Op.MatMul:
-                    // As many rows of one matrix as this part has.
-                    int groups = Math.Min(end - item, _rowGroups - item % _rowGroups);
-                    MultiplyRows(places, item / _rowGroups, item % _rowGroups * Panels.Rows, groups * Panels.Rows);
-                    item += groups;
-                    break;
-                case Op.Conv or Op.ConvInput:
-                    ConvolvePanel(places, own, item / _panels, item % _panels);
-                    item++;
-                    break;
-                default:
-                    AddFilterPanel(places, own, item % _panels, item / _panels);
-                    item++;
-                    break;
+                // As many rows of one matrix as this part has.
+                int groups = Math.Min(end - item, _rowGroups - item % _rowGroups);
+                MultiplyRows(places, item / _rowGroups, item % _rowGroups * Panels.Rows, groups * Panels.Rows);
+                item += groups;
+            }
+            else
+            {
+                ConvolvePanel(places, own, item / _panels, item % _panels);
+                item++;
             }
     }
 
@@ -177,9 +153,9 @@ internal sealed class Product : IParts
                 var line = right.Slice((m * _inner + k) * _columns, _columns);
                 // Short lines are not worth the call.
                 if (_columns >= 8)
-                    TensorPrimitives.MultiplyAdd(line, weight, row, row);
+                    TensorPrimitives.FusedMultiplyAdd(line, weight, row, row);
                 else
-                    for (int c = 0; c < line.Length; c++) row[c] += weight * line[c];
+                    for (int c = 0; c < line.Length; c++) row[c] = MathF.FusedMultiplyAdd(weight, line[c], row[c]);
             }
         }
     }
@@ -274,46 +250,6 @@ internal sealed class Product : IParts
             filters.Slice(((c * _channels + k) * _filterHeight + p) * _filterWidth, _filterWidth).CopyTo(turned[at..]);
     }
 
-    /// <summary>For ConvWeight, some weights of some filters, from all images.</summary>
-    private void AddFilterPanel(in Places places, Span<float> panel, int p, int group)
-    {
-        int filter = First(group), filters = First(group + 1) - filter;
-        for (int image = 0; image < _images; image++)
-        for (int place = 0; place < _inner; place += LinesAtOnce)
-        {
-            int lines = Math.Min(LinesAtOnce, _inner - place);
-            var part = panel[..(lines * Panels.Width)];
-            part.Clear();
-            for (int column = 0; column < ColumnsOf(p); column++)
-                PickPixelsOf(places.A.AsSpan(image * _channels * _height * _width), part[column..], p * Panels.Width + column, place, lines);
-            Panels.AddProduct(
-                places.B.AsSpan((image * _filters + filter) * _inner + place), _inner, part, lines, filters,
-                places.Result.AsSpan(filter * _columns + p * Panels.Width), _columns, ColumnsOf(p));
-        }
-
-        // Whole groups of rows that are done together, except at the end.
-        int First(int g) => Math.Min(_filters, (int)((long)((_filters + Panels.Rows - 1) / Panels.Rows) * g / _rowGroups) * Panels.Rows);
-    }
-
-    /// <summary>One column of a panel: the pixels that one weight of a filter meets, for some places of the result.</summary>
-    private void PickPixelsOf(ReadOnlySpan<float> image, Span<float> column, int weight, int place, int count)
-    {
-        int q = weight % _filterWidth, p = weight / _filterWidth % _filterHeight, k = weight / _filterWidth / _filterHeight;
-        for (int done = 0; done < count;)
-        {
-            int line = (place + done) / _resultWidth, from = (place + done) % _resultWidth, to = Math.Min(_resultWidth, from + count - done);
-            int y = line * _stride + p - _padding;
-            if (y >= 0 && y < _height)
-            {
-                var (first, end) = Meets(q, from, to);
-                int pixel = (k * _height + y) * _width + q - _padding;
-                for (int j = first; j < end; j++)
-                    column[(done + j - from) * Panels.Width] = image[pixel + j * _stride];
-            }
-            done += to - from;
-        }
-    }
-
     /// <summary>Which of the places 'from' to 'to' in a line of the result meet a pixel with weight q of a filter.</summary>
     private (int First, int End) Meets(int q, int from, int to)
     {
@@ -322,6 +258,6 @@ internal sealed class Product : IParts
         return (Math.Max(from, Up(-shift)), Math.Min(to, Up(_width - shift)));
     }
 
-    /// <summary>Divided by the stride, and rounded up. What is not positive only has to stay so.</summary>
-    private int Up(int distance) => distance <= 0 ? 0 : (distance - 1) / _stride + 1;
+    /// <summary>Divided by the stride, and rounded up. What is not positive only has to stay so. A division takes long, and most strides are 1.</summary>
+    private int Up(int distance) => distance <= 0 ? 0 : _stride == 1 ? distance : (distance - 1) / _stride + 1;
 }

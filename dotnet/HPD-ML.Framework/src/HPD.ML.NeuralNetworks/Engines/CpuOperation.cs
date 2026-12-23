@@ -2,6 +2,7 @@ namespace HPD.ML.NeuralNetworks;
 
 using System.Numerics;
 using System.Numerics.Tensors;
+using System.Runtime.Intrinsics;
 
 /// <summary>
 /// One operation, prepared to run many times. This class says what every operation means, one row after another. A
@@ -16,21 +17,33 @@ internal sealed class CpuOperation : IParts
     private readonly int _start;
     private readonly int _shared = -1; // the axis that the parts divide
     private readonly Product? _product;
+    private readonly FilterGradient? _filterGradient;
+    private readonly Pool? _pool;
+    private readonly float?[] _same = []; // for a Select, the one number that all of the first or the second are
     private readonly int _parts = 1; // for all cores together
 
     // Below this many simple steps, telling another core costs more than it saves.
     private const long LeastWork = 50_000;
 
-    public CpuOperation(Tensor tensor)
+    /// <param name="alone">Whether one core does all of it, because the others do the same for other rows.</param>
+    public CpuOperation(Tensor tensor, bool alone = false)
     {
+        int mostParts = alone ? 1 : Cores.Count * 2;
         _tensor = tensor;
         if (Product.Does(tensor.Op))
-            _product = new(tensor);
-        if (tensor.Inputs.Length == 0 || _product is not null)
+            _product = new(tensor, mostParts);
+        else if (tensor.Op == Op.ConvWeight)
+            _filterGradient = new(tensor);
+        else if (Pool.Does(tensor.Op))
+            _pool = new(tensor, mostParts);
+        if (tensor.Inputs.Length == 0 || _product is not null || _filterGradient is not null || _pool is not null)
             return;
         int[] sizes = tensor.Sizes, from = tensor.Inputs[0].Sizes, args = tensor.Args;
         switch (tensor.Op)
         {
+            case Op.Select:
+                _same = [Same(tensor.Inputs[1]), Same(tensor.Inputs[2])];
+                break;
             case Op.Sum or Op.Max:
                 _axes = Axes(from, StepsOf(sizes, from));
                 break;
@@ -52,27 +65,45 @@ internal sealed class CpuOperation : IParts
         }
 
         // Parts must not write the same number, so they cannot divide an axis that is summed away. The others can be.
-        int most = WorksInPlace ? Cores.Count * 2 : 1;
+        int most = WorksInPlace ? mostParts : 1;
         for (int d = 0; d < _axes.Length; d++)
-            if ((_axes[d].Step != 0 || tensor.Op is not (Op.Sum or Op.Max)) && _axes[d].Size > most && most < Cores.Count * 2)
-                (_shared, most) = (d, Math.Min(_axes[d].Size, Cores.Count * 2));
+            if ((_axes[d].Step != 0 || tensor.Op is not (Op.Sum or Op.Max)) && _axes[d].Size > most && most < mostParts)
+                (_shared, most) = (d, Math.Min(_axes[d].Size, mostParts));
         _parts = (int)Math.Clamp(Math.Max(tensor.Length, tensor.Inputs[0].Length) * Effort / LeastWork, 1, most);
     }
 
     /// <summary>Whether the result may take the place of an input of the same length: each number only needs those at its own place.</summary>
-    public bool WorksInPlace => _tensor.Op is Op.Add or Op.Subtract or Op.Multiply or Op.Divide or Op.Scale
-        or Op.Exp or Op.Log or Op.Sqrt or Op.Sigmoid or Op.Tanh or Op.IsPositive or Op.Select;
+    public bool WorksInPlace => IsInPlace(_tensor.Op);
+
+    /// <inheritdoc cref="WorksInPlace"/>
+    public static bool IsInPlace(Op op) => op is Op.Add or Op.Subtract or Op.Multiply or Op.Divide or Op.Scale
+        or Op.Exp or Op.Log or Op.Sqrt or Op.Sigmoid or Op.Tanh or Op.Relu or Op.IsPositive or Op.Select;
+
+    /// <summary>Whether it needs the numbers of this input. It does not if they are all the same and it knows which.</summary>
+    public bool Reads(int input) => _tensor.Op != Op.Select || input == 0 || _same[input - 1] is null;
+
+    /// <summary>The one number that all of these are, if that is known.</summary>
+    public static float? Same(Tensor x) => x.Op switch
+    {
+        Op.Fill => x.Value,
+        Op.Broadcast or Op.Reshape => Same(x.Inputs[0]),
+        _ => null
+    };
 
     /// <summary>How many simple steps each number takes, roughly.</summary>
     private long Effort => _tensor.Op is Op.Exp or Op.Log or Op.Sigmoid or Op.Tanh ? 20 : _axes.Length > 0 ? 2 : 1;
 
     /// <summary>How much room it needs to work in.</summary>
-    public long Scratch => _product?.Scratch ?? 0;
+    public long Scratch => _product?.Scratch ?? _filterGradient?.Scratch ?? _pool?.Scratch ?? 0;
 
     public void Compute(in Places places)
     {
         if (_product is not null)
             _product.Compute(places);
+        else if (_filterGradient is not null)
+            _filterGradient.Compute(places);
+        else if (_pool is not null)
+            _pool.Compute(places);
         else
         {
             // What is not written below must be 0, or lower than everything.
@@ -145,10 +176,13 @@ internal sealed class CpuOperation : IParts
                 for (int i = 0; i < o.Length; i++) o[i] = MathF.Tanh(a[i]);
                 break;
             case Op.IsPositive:
-                Choose(a, [], [], o);
+                Choose(a, [], 1, [], 0, o);
+                break;
+            case Op.Relu:
+                CutBelow0(a, o);
                 break;
             case Op.Select:
-                Choose(a, b, c, o);
+                Choose(a, _same[0] is null ? b : [], _same[0] ?? 0, _same[1] is null ? c : [], _same[1] ?? 0, o);
                 break;
 
             case Op.Take:
@@ -299,9 +333,41 @@ internal sealed class CpuOperation : IParts
         }
     }
 
+    /// <summary>The sums of 16 lines, which is as many as can be added up without waiting. In double, as below.</summary>
+    private static void AddUp(ReadOnlySpan<float> source, int apart, int count, Span<float> sums)
+    {
+        Vector256<double> a = Widen(sums), b = Widen(sums[4..]), c = Widen(sums[8..]), d = Widen(sums[12..]);
+        const int lines = 16, block = 64;
+        Span<float> turned = stackalloc float[lines * block];
+        for (int at = 0; at < count; at += block)
+        {
+            int n = Math.Min(block, count - at);
+            Turning.Turn(source[at..], apart, lines, n, turned, lines);
+            for (int i = 0; i < n; i++)
+            {
+                var line = turned.Slice(i * lines, lines);
+                a += Widen(line);
+                b += Widen(line[4..]);
+                c += Widen(line[8..]);
+                d += Widen(line[12..]);
+            }
+        }
+        Vector256.Narrow(a, b).CopyTo(sums);
+        Vector256.Narrow(c, d).CopyTo(sums[8..]);
+
+        static Vector256<double> Widen(ReadOnlySpan<float> x)
+        {
+            var (low, high) = Vector128.Widen(Vector128.Create(x));
+            return Vector256.Create(low, high);
+        }
+    }
+
     private static void AddLines(ReadOnlySpan<float> source, Span<float> target, Sheet s)
     {
         int r = 0;
+        if (s is { Step: 0, Lines.Step: 1, Count: >= 16 })
+            for (; r <= s.Lines.Size - 16; r += 16)
+                AddUp(source[(s.At + r * s.Lines.At)..], s.Lines.At, s.Count, target.Slice(s.Other + r, 16));
         if (s is { Step: 0, Lines.Step: not 0 })
             for (; r <= s.Lines.Size - 4; r += 4)
             {
@@ -360,17 +426,30 @@ internal sealed class CpuOperation : IParts
         }
     }
 
-    /// <summary>Where the condition is above 0, the first, and elsewhere the second. Empty ones are all 1 and all 0.</summary>
-    private static void Choose(ReadOnlySpan<float> condition, ReadOnlySpan<float> yes, ReadOnlySpan<float> no, Span<float> o)
+    /// <summary>Where the condition is above 0, the first, and elsewhere the second. For an empty one, the number after it.</summary>
+    private static void Choose(ReadOnlySpan<float> condition, ReadOnlySpan<float> yes, float allYes, ReadOnlySpan<float> no, float allNo, Span<float> o)
     {
         int i = 0;
         for (; i <= o.Length - Vector<float>.Count; i += Vector<float>.Count)
             Vector.ConditionalSelect(
                 Vector.GreaterThan(new Vector<float>(condition[i..]), Vector<float>.Zero),
-                yes.IsEmpty ? Vector<float>.One : new Vector<float>(yes[i..]),
-                no.IsEmpty ? Vector<float>.Zero : new Vector<float>(no[i..])).CopyTo(o[i..]);
+                yes.IsEmpty ? new Vector<float>(allYes) : new Vector<float>(yes[i..]),
+                no.IsEmpty ? new Vector<float>(allNo) : new Vector<float>(no[i..])).CopyTo(o[i..]);
         for (; i < o.Length; i++)
-            o[i] = condition[i] > 0 ? yes.IsEmpty ? 1 : yes[i] : no.IsEmpty ? 0 : no[i];
+            o[i] = condition[i] > 0 ? yes.IsEmpty ? allYes : yes[i] : no.IsEmpty ? allNo : no[i];
+    }
+
+    /// <summary>0 where a number is below that. So NaN stays NaN.</summary>
+    private static void CutBelow0(ReadOnlySpan<float> x, Span<float> o)
+    {
+        int i = 0;
+        for (; i <= o.Length - Vector<float>.Count; i += Vector<float>.Count)
+        {
+            var numbers = new Vector<float>(x[i..]);
+            Vector.ConditionalSelect(Vector.LessThan(numbers, Vector<float>.Zero), Vector<float>.Zero, numbers).CopyTo(o[i..]);
+        }
+        for (; i < o.Length; i++)
+            o[i] = x[i] < 0 ? 0 : x[i];
     }
 
     private static int LineOf(float id, int lines)

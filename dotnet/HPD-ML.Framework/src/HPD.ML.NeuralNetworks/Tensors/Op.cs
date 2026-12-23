@@ -7,8 +7,8 @@ namespace HPD.ML.NeuralNetworks;
 internal enum Op
 {
     Input, Weight,
-    Fill, Constant, Add, Subtract, Multiply, Divide, Scale, Exp, Log, Sqrt, Sigmoid, Tanh, IsPositive,
+    Fill, Constant, Add, Subtract, Multiply, Divide, Scale, Exp, Log, Sqrt, Sigmoid, Tanh, Relu, IsPositive,
     Sum, Max, Broadcast, Reshape, Permute, Slice, Pad,
-    MatMul, Conv, ConvInput, ConvWeight, Take, AddAt,
+    MatMul, Conv, ConvInput, ConvWeight, MaxPool, MaxPoolBack, Take, AddAt,
     Select, While
 }

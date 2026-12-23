@@ -137,6 +137,10 @@ public sealed class Gradients
             case Op.Tanh:
                 add(a, () => g * (1f - t * t));
                 break;
+            case Op.Relu:
+                // t is above 0 where a is, and then nobody needs a any more.
+                add(a, () => Tensor.Where(t, g, 0f));
+                break;
             case Op.Sum:
                 add(a, () => Tensor.Expand(g, a.Sizes));
                 break;
@@ -180,6 +184,19 @@ public sealed class Gradients
             case Op.ConvWeight:
                 add(a, () => new(Op.ConvInput, a.Sizes, [b, g], t.Args));
                 add(b, () => new(Op.Conv, b.Sizes, [a, g], t.Args));
+                break;
+
+            case Op.MaxPool:
+                add(a, () => new(Op.MaxPoolBack, a.Sizes, [a, t, g], t.Args));
+                break;
+            case Op.MaxPoolBack:
+                // Each number got its share of the square's gradient. Which one is the largest does not change.
+                add(b, () =>
+                {
+                    var share = new Tensor(Op.MaxPoolBack, t.Sizes, [a, t.Inputs[1], Tensor.Fill(1, b.Sizes)], t.Args) * g;
+                    int size = t.Args[0];
+                    return Tensor.Reshape(Tensor.Sum(Tensor.Reshape(share, b.Sizes[0], b.Sizes[1], b.Sizes[2], size, b.Sizes[3], size), 3, 5), b.Sizes);
+                });
                 break;
 
             case Op.Take:

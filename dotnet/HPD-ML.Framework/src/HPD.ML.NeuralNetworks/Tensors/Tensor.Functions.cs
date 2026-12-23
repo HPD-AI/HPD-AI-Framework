@@ -38,12 +38,7 @@ public sealed partial class Tensor
     public static Tensor Tanh(Tensor x) => Each(Op.Tanh, x);
 
     /// <summary>x where it is above 0, and 0 elsewhere. NaN stays NaN.</summary>
-    public static Tensor Relu(Tensor x)
-    {
-        // Asks for "below 0", so that NaN is not taken for a small number. At 0 the slope must be 0 all the same.
-        var value = Where(-x, 0f, x);
-        return Named(nameof(Relu), WithGradient(value, x, g => Where(x, g, 0f)));
-    }
+    public static Tensor Relu(Tensor x) => Named(nameof(Relu), Each(Op.Relu, x));
 
     /// <summary>Log(1 + Exp(x)), also where Exp(x) would be too large.</summary>
     public static Tensor Softplus(Tensor x)
@@ -71,7 +66,15 @@ public sealed partial class Tensor
     }
 
     /// <summary>Adds up over the given axes, or over everything. The axes stay, with size 1.</summary>
-    public static Tensor Sum(Tensor x, params int[] axes) => Reduce(Op.Sum, x, axes);
+    public static Tensor Sum(Tensor x, params int[] axes)
+    {
+        // Each row first, and then the rows. A row is still near to the core that made it.
+        var sum = Reduce(Op.Sum, x, axes);
+        int[] inRow = [.. sum.Args.Where(a => a > 0)];
+        return sum.Args.Contains(0) && x.Sizes[0] > 1 && x.Length / x.Sizes[0] > 1 && inRow.Any(a => x.Sizes[a] > 1)
+            ? Reduce(Op.Sum, Reduce(Op.Sum, x, inRow), [0])
+            : sum;
+    }
 
     /// <summary>The largest over the given axes, or over everything. The axes stay, with size 1.</summary>
     public static Tensor Max(Tensor x, params int[] axes) => Reduce(Op.Max, x, axes);
@@ -209,8 +212,7 @@ public sealed partial class Tensor
 
         int height = x.Sizes[2] / size, width = x.Sizes[3] / size;
         x = x[.., .., ..(height * size), ..(width * size)];
-        var squares = Reshape(x, x.Sizes[0], x.Sizes[1], height, size, width, size);
-        return Reshape(Max(squares, 3, 5), x.Sizes[0], x.Sizes[1], height, width);
+        return new(Op.MaxPool, [x.Sizes[0], x.Sizes[1], height, width], [x], [size]);
     }
 
     /// <summary>For every number in ids, that line of the table.</summary>

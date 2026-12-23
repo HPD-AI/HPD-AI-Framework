@@ -18,7 +18,7 @@ internal sealed class CpuEngine : IEngine
     {
         private readonly int[] _given;       // the step of each graph input, or -1 if nothing uses it
         private readonly int[][] _inputs;    // the steps that each step reads
-        private readonly int[] _work;        // the steps to do in every run
+        private readonly (int[] Steps, Chain? Chain)[] _work; // the steps to do in every run, alone or as a chain
         private readonly float[]?[] _fixed;  // the numbers of the steps that no input changes, worked out once
         private readonly int[] _places;      // where the numbers of each step are in the block, or -1 if they are elsewhere
         private readonly int[] _written;     // the step that writes straight into each output, or -1 if it is copied
@@ -57,7 +57,7 @@ internal sealed class CpuEngine : IEngine
                 else
                     _fixed[i] = Fixed(i);
             }
-            _work = [.. work];
+            _work = [.. Chain.Find(work, steps, _inputs)];
 
             // A reshape changes nothing that is stored: its numbers are those of the step before it.
             int Owner(int step)
@@ -74,14 +74,30 @@ internal sealed class CpuEngine : IEngine
 
             // The last step that reads the numbers of each step. Outputs are not in the block, so nothing can take their place.
             var last = new Dictionary<int, int>();
-            foreach (int i in _work)
+            foreach (int i in _work.SelectMany(w => w.Steps))
                 foreach (int input in _inputs[i])
                     last[Owner(input)] = i;
 
             var plan = new MemoryPlan();
             var at = new long[steps.Length];
             Array.Fill(at, -1);
-            foreach (int i in _work.Where(i => Owner(i) == i))
+            foreach (var (together, chain) in _work)
+            {
+                // In a chain, one core may be at the end while another is at the start. So nothing in it is free before all is done.
+                var done = new List<int>();
+                HashSet<int> whole = [.. (chain?.Whole ?? []).Select(Owner)];
+                foreach (int i in together.Where(i => Owner(i) == i))
+                    Place(i, chain, whole, done);
+                if (chain is not null)
+                {
+                    _scratch[together[0]] = plan.Take(chain.Scratch);
+                    plan.Free(_scratch[together[0]], chain.Scratch);
+                }
+                foreach (int x in done)
+                    plan.Free(at[x], steps[x].Length);
+            }
+
+            void Place(int i, Chain? chain, HashSet<int> whole, List<int> done)
             {
                 long length = steps[i].Length;
                 int[] over = [.. _inputs[i].Select(Owner).Distinct().Where(x => at[x] >= 0 && last[x] == i)];
@@ -90,22 +106,24 @@ internal sealed class CpuEngine : IEngine
                 {
                     // Numbers that are read here for the last time can be written over, one by one.
                     if (_operations[i] is { WorksInPlace: true })
-                        replaced = Array.Find([.. over, -1], x => x < 0 || steps[x].Length == length);
+                        replaced = Array.Find([.. over, -1], x => x < 0 || (steps[x].Length == length && IsReadInOrder(x)));
                     at[i] = replaced >= 0 ? at[replaced] : plan.Take(length);
                 }
-                if ((_loops[i]?.SizeFor(steps[i].Length) ?? _operations[i]!.Scratch) is > 0 and var scratch)
+                if (chain is null && (_loops[i]?.SizeFor(steps[i].Length) ?? _operations[i]!.Scratch) is > 0 and var scratch)
                 {
                     _scratch[i] = plan.Take(scratch);
                     plan.Free(_scratch[i], scratch);
                 }
-                foreach (int x in over.Where(x => x != replaced))
-                    plan.Free(at[x], steps[x].Length);
+                done.AddRange(over.Where(x => x != replaced));
+
+                // Each row of it is written over when the same row has been read. In a chain, that is too early if another row needs all of it.
+                bool IsReadInOrder(int x) => !whole.Contains(x);
             }
             _size = plan.Size;
             _places = [.. at.Select(a => (int)a)];
 
             // Of the fixed numbers, only those that a run reads are needed from here on.
-            var read = _work.SelectMany(i => _inputs[i]).Concat(_outputs).ToHashSet();
+            var read = _work.SelectMany(w => w.Steps).SelectMany(i => _inputs[i].Where((_, input) => _operations[i]?.Reads(input) ?? true)).Concat(_outputs).ToHashSet();
             for (int i = 0; i < _fixed.Length; i++)
                 if (!read.Contains(i))
                     _fixed[i] = null;
@@ -189,8 +207,17 @@ internal sealed class CpuEngine : IEngine
 
         private void Work(ArraySegment<float>[] values, float[] block, int start)
         {
-            foreach (int i in _work)
+            foreach (var (steps, chain) in _work)
             {
+                int i = steps[0];
+                if (chain is not null)
+                {
+                    foreach (int step in steps)
+                        if (_operations[step] is null)
+                            values[step] = values[_inputs[step][0]];
+                    chain.Compute(values, new(block, start + (int)_scratch[i], (int)chain.Scratch));
+                    continue;
+                }
                 int[] x = _inputs[i];
                 if (_operations[i] is { } operation)
                     operation.Compute(new(
