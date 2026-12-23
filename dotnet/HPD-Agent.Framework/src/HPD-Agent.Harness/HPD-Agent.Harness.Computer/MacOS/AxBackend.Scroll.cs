@@ -15,8 +15,8 @@ public sealed partial class AxBackend
     /// <summary>Parts looked at to find the one to reveal.</summary>
     private const int MostParts = 400;
 
-    /// <summary>What a scroll moves: <see cref="Bar"/> of the area around the element, or the element's own <see cref="Parts"/>.</summary>
-    private sealed record Scroller(CFRef Area, Rect View, CFRef? Bar, CFRef? Content, double Value, List<CFRef> Parts);
+    /// <summary>What a scroll moves: <see cref="Bar"/> of the area around the element, or the element's own <see cref="Parts"/>, seen when it stood at <see cref="Region"/>.</summary>
+    private sealed record Scroller(CFRef Area, Rect View, CFRef? Bar, CFRef? Content, double Value, List<CFRef> Parts, Rect? Region = null);
 
     private static async Task<Outcome> ScrollAsync(AxElement el, AccessibleActionRequest request, string route, ActionRoute ladder, Deadline deadline, CancellationToken ct)
     {
@@ -90,7 +90,7 @@ public sealed partial class AxBackend
         var own = el.WindowBounds.IsKnown ? Overlap(el.Facts.Bounds.Value, el.WindowBounds.Value) : el.Facts.Bounds.Value;
         if (own is not { } visible) return Evidence<Scroller>.Absent("it is out of view: scroll it into view first");
         var parts = Parts(el.Facts.Element, visible);
-        return parts.Count == 0 ? Evidence<Scroller>.Absent("it holds nothing to scroll") : Evidence<Scroller>.Known(new(el.Facts.Element, visible, null, null, 0, parts));
+        return parts.Count == 0 ? Evidence<Scroller>.Absent("it holds nothing to scroll") : Evidence<Scroller>.Known(new(el.Facts.Element, visible, null, null, 0, parts, el.Facts.Bounds.Value));
     }
 
     private static bool InPage(CFRef element)
@@ -145,7 +145,11 @@ public sealed partial class AxBackend
     /// <summary>Where the content stands in its area; the bar's value when the content's place cannot be read.</summary>
     private static Evidence<string> Stands(Scroller s)
     {
-        if (s.Bar is null) return RevealPlan.Position(s.View, Places(s.Parts)) is { } p ? Evidence<string>.Known(p) : Evidence<string>.Unknown("no part in view tells where it stands");
+        if (s.Bar is null)
+        {
+            if (Bounds(s.Area) is not { } now) return Evidence<string>.Unknown("where the region is could not be read");
+            return RevealPlan.Position(s.View, s.Region ?? now, now, Places(s.Parts)) is { } p ? Evidence<string>.Known(p) : Evidence<string>.Unknown("no part in view tells where it stands");
+        }
         if (s.Content is not null && AxCall.Point(s.Content.Ptr, "AXPosition") is { IsKnown: true } at && AxCall.Point(s.Area.Ptr, "AXPosition") is { IsKnown: true } own)
             return Evidence<string>.Known(FormattableString.Invariant($"content at {at.Value.X - own.Value.X:0.#},{at.Value.Y - own.Value.Y:0.#}"));
         return AxCall.CopyText(s.Bar.Ptr, "AXValue").Map(v => "bar at " + v);

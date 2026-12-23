@@ -215,7 +215,7 @@ public static class Readback
         return last.IsAbsent
             ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, route, [new("readback", last.Reason ?? "unchanged")],
                 Hint: "The readable state did not change; observe before retrying.")
-            : Unverifiable(route, $"The effect could not be read back ({last.Reason}); observe before retrying.");
+            : Unverifiable(route, $"The effect could not be read back ({last.Reason}); observe before retrying.") with { Evidence = [new("readback", last.Reason ?? "unreadable")] };
     }
 
     /// <summary>"a,b" as two invariant numbers (window positions and sizes).</summary>

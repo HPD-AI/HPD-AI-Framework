@@ -82,4 +82,23 @@ public sealed class RevealPlanTests
         }
         finally { root.Delete(recursive: true); }
     }
+
+    [Fact]
+    public void A_region_the_page_moved_is_followed()
+    {
+        // A list of rows 30 high, 120 of it in view, that stands at a place and is scrolled so far.
+        static List<Rect> At(double top, double scrolled) => [.. Enumerable.Range(0, 60).Select(i => new Rect(10, top + i * 30 - scrolled, 250, 30))];
+        var region = new Rect(10, 500, 260, 120);
+        var up = region with { Y = 200 };
+        var before = RevealPlan.Position(region, region, region, At(500, 0));
+        RevealPlan.Position(region, region, up, At(200, 75)).Should().NotBeNull().And.NotBe(before, "the list scrolled, and the page with it");
+        RevealPlan.Position(region, region, up, At(200, 0)).Should().Be(before, "only the page moved");
+        RevealPlan.Position(region, region, region, At(500, 75)).Should().NotBe(before);
+
+        // Half of it below the window's edge: the page moving a little shows more of it.
+        var half = region with { Height = 60 };
+        var cut = RevealPlan.Position(half, region, region, At(500, 0));
+        RevealPlan.Position(half, region, region with { Y = 480 }, At(480, 0)).Should().NotBe(cut);
+        RevealPlan.Position(half, region, up, At(200, 0)).Should().NotBeNull();
+    }
 }

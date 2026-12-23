@@ -53,6 +53,19 @@ internal static class RevealPlan
         return forward ? flat[count - 1] : flat[^count];
     }
 
+    /// <summary>
+    /// Where the region stands once the page around it may have moved too: bringing a part into view scrolls everything that
+    /// holds it. A region that was wholly in view is followed to where it is <paramref name="now"/>, so that only its own
+    /// scrolling counts. One that reaches beyond the window also shows more when the page moves: it is looked at where it was,
+    /// and followed only when nothing of it is left there.
+    /// </summary>
+    public static string? Position(Rect view, Rect region, Rect now, IReadOnlyList<Rect> parts)
+    {
+        var followed = new Rect(view.X + now.X - region.X, view.Y + now.Y - region.Y, view.Width, view.Height);
+        var whole = view.Width > region.Width - 1 && view.Height > region.Height - 1;
+        return whole ? Position(followed, parts) : Position(view, parts) ?? Position(followed, parts);
+    }
+
     /// <summary>Where the region stands: the first part in view, and how far from the edge. Equal before and after means it did not move.</summary>
     public static string? Position(Rect view, IReadOnlyList<Rect> parts)
     {
