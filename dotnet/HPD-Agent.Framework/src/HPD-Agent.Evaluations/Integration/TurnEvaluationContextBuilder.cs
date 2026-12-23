@@ -255,11 +255,15 @@ internal static class TurnEvaluationContextBuilder
         return string.IsNullOrEmpty(aggregated) ? null : aggregated;
     }
 
+    // A notification has the user role, but its words are an app's.
+    private static bool IsFromUser(ChatMessage message) =>
+        message.Role == ChatRole.User && message.GetSource() != AgentMessageSource.BackgroundNotification;
+
     private static string ExtractUserInput(List<ChatMessage> turnHistory)
     {
         // Last user message in the turn history
         return turnHistory
-            .LastOrDefault(m => m.Role == ChatRole.User)
+            .LastOrDefault(IsFromUser)
             ?.Text ?? string.Empty;
     }
 
@@ -269,7 +273,7 @@ internal static class TurnEvaluationContextBuilder
         var lastUserIdx = -1;
         for (int i = turnHistory.Count - 1; i >= 0; i--)
         {
-            if (turnHistory[i].Role == ChatRole.User)
+            if (IsFromUser(turnHistory[i]))
             {
                 lastUserIdx = i;
                 break;

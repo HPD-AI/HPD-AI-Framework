@@ -68,7 +68,7 @@ internal class OnnxRuntimeProvider : IProvider, IProviderClientFactory<IChatClie
             PromptFormatter = onnxConfig?.PromptFormatter
         };
 
-        IChatClient finalClient = CreateOnnxChatClient(modelPath, onnxConfig, clientOptions);
+        IChatClient finalClient = new ReasoningHistoryChatClient(CreateOnnxChatClient(modelPath, onnxConfig, clientOptions), keepSigned: false);
         if (onnxConfig?.EnableStructuredToolCalling == true)
         {
             finalClient = new StructuredToolCallingOnnxRuntimeChatClient(finalClient);

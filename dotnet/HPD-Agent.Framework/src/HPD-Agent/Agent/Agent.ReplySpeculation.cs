@@ -47,7 +47,7 @@ internal sealed partial class Agent
             // The same tools a turn's request carries, result shapes included, so the turn can take this reply.
             var options = _modelFacingTools.Apply(
                 ComposeFirstIterationOptions(turn with { CatalogLease = catalogLease }, runConfig), Config, runConfig);
-            var messages = ProjectMessagesForModelHistory(turn.MessagesForLLM, Config?.IncludeReasoningInModelHistory == true);
+            var messages = ModelHistory.Project(turn.MessagesForLLM, null, Config?.IncludeReasoningInModelHistory == true);
 
             clientLease = await _chatClientResolver.ResolveAsync(
                 new AgentChatClientResolutionRequest

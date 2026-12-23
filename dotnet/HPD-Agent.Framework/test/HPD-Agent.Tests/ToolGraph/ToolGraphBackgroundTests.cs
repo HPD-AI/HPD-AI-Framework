@@ -1,3 +1,4 @@
+using HPD.Agent.Tests.Notifications;
 using System.Text.Json;
 using HPD.Agent.Middleware;
 using HPD.Agent.Providers;
@@ -166,9 +167,7 @@ public sealed class ToolGraphBackgroundTests
         var id = Assert.Single(world.Runtime.ListOperations()).OperationId;
         await world.WaitForTerminalAsync(id);
         var deadline = DateTimeOffset.UtcNow + Limit;
-        static FunctionResultContent? Notified(IEnumerable<ChatMessage> request) => request
-            .Where(m => m.Role == ChatRole.Tool).SelectMany(m => m.Contents.OfType<FunctionResultContent>())
-            .FirstOrDefault(c => c.CallId.StartsWith("agent_notification_", StringComparison.Ordinal));
+        static SeenNotification? Notified(IEnumerable<ChatMessage> request) => NotificationReader.Of(request).FirstOrDefault();
         // The model adds to its captured requests while this reads them: read a copy, and try again if the list changed under the copy.
         static IReadOnlyList<IEnumerable<ChatMessage>> Snapshot(Func<IEnumerable<IEnumerable<ChatMessage>>> read)
         {
@@ -183,7 +182,7 @@ public sealed class ToolGraphBackgroundTests
             await Task.Delay(10);
 
         var notified = Notified(Snapshot(() => client.CapturedRequests).Last(request => Notified(request) is not null))!;
-        var result = notified.Result switch { JsonElement element => element.GetRawText(), string text => text, _ => "" };
+        var result = notified.Text;
         using var json = JsonDocument.Parse(result);
         Assert.Equal("completed", json.RootElement.GetProperty("status").GetString());
         // Complete: the large value and the step after it, not a 4096-character cut of the text.

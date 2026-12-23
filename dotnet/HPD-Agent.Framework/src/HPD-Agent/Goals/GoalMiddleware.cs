@@ -136,7 +136,7 @@ internal sealed partial class GoalMiddleware : IAgentMiddleware
         var store = context.RuntimeOptions!.SessionStore!;
         var key = new ThreadKey(context.SessionId!, context.ThreadId!);
         var calls = context.TurnHistory.SelectMany(m => m.Contents).OfType<FunctionCallContent>()
-            .Where(call => call.Name != "goal" && call.Name != AgentNotificationDispatcher.CallName).Select(call => call.CallId).ToHashSet(StringComparer.Ordinal);
+            .Where(call => call.Name != "goal").Select(call => call.CallId).ToHashSet(StringComparer.Ordinal);
         var progress = context.TurnHistory.SelectMany(m => m.Contents).OfType<FunctionResultContent>()
             .Any(result => calls.Contains(result.CallId) && result.Exception is null);
         var plan = context.Analyze(s => s.MiddlewareState.PlanModePersistent()?.Plan);
@@ -170,7 +170,7 @@ internal sealed partial class GoalMiddleware : IAgentMiddleware
         {
             // Runtime notifications and continuations cannot originate new user control intent.
             if (context.Base.SourceInput is not UserMessagesInputEvent user ||
-                !user.Messages.Any(m => m.Role == ChatRole.User))
+                !user.Messages.Any(static m => m.IsFromUser()))
                 throw new InvalidOperationException("goal_user_intent_required");
         }
         var store = context.RuntimeOptions?.SessionStore ?? throw new InvalidOperationException("goal_store_required");

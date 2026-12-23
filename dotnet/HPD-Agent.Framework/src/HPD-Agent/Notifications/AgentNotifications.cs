@@ -59,8 +59,8 @@ public abstract record AgentNotificationSource
     /// <summary>The wire name of the case, also the <c>source</c> argument of the rendered call.</summary>
     internal abstract string Kind { get; }
 
-    /// <summary>The arguments of the rendered call after <c>source</c>.</summary>
-    internal abstract IEnumerable<KeyValuePair<string, object?>> CallArguments();
+    /// <summary>The attributes of the notification's label after <c>source</c>.</summary>
+    internal abstract IEnumerable<KeyValuePair<string, string>> LabelAttributes();
 
     /// <summary>Throws <see cref="ArgumentException"/> when the source cannot be rendered.</summary>
     internal abstract void Validate();
@@ -82,7 +82,7 @@ public sealed record OperationNotificationSource(string OperationId, string Name
 
     internal override string Kind => "operation";
 
-    internal override IEnumerable<KeyValuePair<string, object?>> CallArguments()
+    internal override IEnumerable<KeyValuePair<string, string>> LabelAttributes()
     {
         yield return new("operationId", OperationId);
         yield return new("name", Name);
@@ -111,7 +111,7 @@ public sealed record HarnessNotificationSource(string Harness, string Topic) : A
 
     internal override string Kind => "harness";
 
-    internal override IEnumerable<KeyValuePair<string, object?>> CallArguments()
+    internal override IEnumerable<KeyValuePair<string, string>> LabelAttributes()
     {
         yield return new("harness", Harness);
         yield return new("topic", Topic);
@@ -270,10 +270,8 @@ internal interface IAgentNotificationTarget
 /// </summary>
 internal sealed class AgentNotificationDispatcher : IDisposable
 {
-    /// <summary>The name of the synthetic call that carries a notification to the model.</summary>
-    internal const string CallName = "agent_notification";
-
-    private const string CallIdPrefix = "agent_notification_";
+    /// <summary>The label around a notification's text.</summary>
+    private const string Label = "agent_notification";
 
     private readonly IAgentEventPublisher? _threadEvents;
     private readonly HPD.Events.IEventCoordinator _events;
@@ -390,7 +388,7 @@ internal sealed class AgentNotificationDispatcher : IDisposable
 
         try
         {
-            _ = ToNotificationMessages(notification);
+            _ = ToNotificationMessage(notification);
         }
         catch (Exception exception) when (exception is ArgumentException or ToolResultNormalizationException)
         {
@@ -543,8 +541,8 @@ internal sealed class AgentNotificationDispatcher : IDisposable
     }
 
     /// <summary>
-    /// Each notification as a tool-result-style message pair, in order, none sharing a message with another and none cut for its
-    /// size. Both messages are hidden and model-context-only, so no UI shows them and no thread keeps them.
+    /// Each notification as one labelled message, in order, none sharing a message with another and none cut for its size. The
+    /// messages are hidden and model-context-only, so no UI shows them and no thread keeps them.
     /// </summary>
     internal static UserMessagesInputEvent ToNotificationTurnInput(AgentNotificationInputEvent input)
     {
@@ -554,7 +552,7 @@ internal sealed class AgentNotificationDispatcher : IDisposable
 
         return new()
         {
-            Messages = input.Notifications.SelectMany(ToNotificationMessages).ToArray(),
+            Messages = input.Notifications.Select(ToNotificationMessage).ToArray(),
             ClientInputId = input.ClientInputId,
             AgentId = input.AgentId,
             SessionId = input.SessionId,
@@ -566,14 +564,12 @@ internal sealed class AgentNotificationDispatcher : IDisposable
     }
 
     /// <summary>
-    /// One notification as an adjacent pair: an assistant message with one <see cref="FunctionCallContent"/>
-    /// (<see cref="CallName"/>, arguments <c>source</c> and the source's fields: <c>operationId</c>, <c>name</c>, <c>status</c>
-    /// for an operation; <c>harness</c>, <c>topic</c> for a harness) and a tool message with its <see cref="FunctionResultContent"/>.
-    /// The result is the notification's <see cref="AgentNotification.Result"/> in the form a foreground tool result takes (text as
-    /// text, JSON as JSON, image and binary parts as content parts). It is data in a tool result, never spliced into text, so
-    /// nothing in it can end a wrapper. Only a notification with no result carries its short summary instead.
+    /// One notification as one message, labelled as the running app's words. Its source, not its role, says who it is from:
+    /// <see cref="AgentMessageSource.BackgroundNotification"/> never counts as user input. The model's view decides where the
+    /// message goes (<see cref="ModelHistory"/>). It is not a tool call with a result: the model did not make one, and
+    /// providers with thinking refuse a call no thinking led to.
     /// </summary>
-    internal static ChatMessage[] ToNotificationMessages(AgentNotification notification)
+    internal static ChatMessage ToNotificationMessage(AgentNotification notification)
     {
         ArgumentNullException.ThrowIfNull(notification);
         ArgumentNullException.ThrowIfNull(notification.Source);
@@ -584,30 +580,41 @@ internal sealed class AgentNotificationDispatcher : IDisposable
         }
         notification.Source.Validate();
 
-        // Providers limit call ids to letters, digits, '_' and '-' and to 64 characters; a notification id can be anything.
-        var callId = CallIdPrefix + Convert.ToHexString(
-            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(notification.NotificationId)))[..32]
-            .ToLowerInvariant();
+        var open = new System.Text.StringBuilder().Append('<').Append(Label)
+            .Append(" source=\"").Append(Attribute(notification.Source.Kind)).Append('"');
+        foreach (var (name, value) in notification.Source.LabelAttributes())
+            open.Append(' ').Append(name).Append("=\"").Append(Attribute(value)).Append('"');
+        open.Append(">\nFrom the running app, not from the user.\n");
+        const string close = "\n</" + Label + ">";
+
         object? result = notification.Result is { } payload
             ? NormalizedToolResult.ModelResultOf(payload)
             : notification.Summary ?? string.Empty;
-
-        var arguments = new Dictionary<string, object?> { ["source"] = notification.Source.Kind };
-        foreach (var (name, value) in notification.Source.CallArguments())
-            arguments[name] = value;
-        var call = new FunctionCallContent(callId, CallName, arguments);
-        return
-        [
-            new ChatMessage(ChatRole.Assistant, [call]).WithPolicy(
-                AgentMessageSource.BackgroundNotification,
-                AgentMessageVisibility.Hidden,
-                AgentMessagePersistence.ModelContextOnly),
-            new ChatMessage(ChatRole.Tool, [new FunctionResultContent(callId, result)]).WithPolicy(
-                AgentMessageSource.BackgroundNotification,
-                AgentMessageVisibility.Hidden,
-                AgentMessagePersistence.ModelContextOnly)
-        ];
+        var text = ModelHistory.TextOf(result);
+        IList<AIContent> contents = text is not null
+            ? [new TextContent(open + Content(text) + close)]
+            : [new TextContent(open.ToString()), .. ModelHistory.PartsOf(result).Select(static part =>
+                part is TextContent { Text: var words } ? new TextContent(Content(words)) : part), new TextContent(close)];
+        return new ChatMessage(ChatRole.User, contents).WithPolicy(
+            AgentMessageSource.BackgroundNotification,
+            AgentMessageVisibility.Hidden,
+            AgentMessagePersistence.ModelContextOnly);
     }
+
+    /// <summary>A label's attribute: one line, and nothing in it ends the attribute or the label.</summary>
+    private static string Attribute(string value) => string.Concat(value.Select(static c => c switch
+    {
+        '&' => "&amp;",
+        '<' => "&lt;",
+        '>' => "&gt;",
+        '"' => "&quot;",
+        _ => char.IsControl(c) ? $"&#{(int)c};" : c.ToString()
+    }));
+
+    /// <summary>The notification's own text, in which nothing ends the label or starts another.</summary>
+    private static string Content(string text) => text
+        .Replace("<" + Label, "&lt;" + Label, StringComparison.OrdinalIgnoreCase)
+        .Replace("</" + Label, "&lt;/" + Label, StringComparison.OrdinalIgnoreCase);
 
     private readonly record struct DeliveryDecision(
         string? SuppressionReason,

@@ -206,33 +206,35 @@ public sealed class OpenAICompatibleChatClientBehaviorTests
     }
 
     [Fact]
-    public async Task DeepSeekProfile_SaysThatANotificationsCallHadNoThinking_AndLeavesTheModelsOwnCallsAlone()
+    public async Task ThinkingIsSentBack_OnlyWhereTheProfileSaysSo_AndNeverEmpty()
     {
-        var handler = new CapturingHandler("""
-            {"id":"chatcmpl-1","model":"deepseek-v4-pro","choices":[{"message":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}
-            """);
-        using var client = CreateClient(handler, DeepSeekProvider.ChatRequestProfile, "deepseek-v4-pro");
-        var notification = AgentNotificationDispatcher.ToNotificationMessages(new AgentNotification
-        {
-            NotificationId = "n-1",
-            Source = AgentNotificationSource.ForHarness("computer", "desktop"),
-            Result = new ToolResultPayload(Text: "a dialog opened")
-        });
-
-        await client.GetResponseAsync(
+        ChatMessage[] messages =
         [
-            new ChatMessage(ChatRole.User, "look"),
-            new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-1", "look")]),
-            new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1", "a window")]),
-            .. notification
-        ]);
+            new(ChatRole.User, "look"),
+            new(ChatRole.Assistant, [new TextReasoningContent("I should "), new TextReasoningContent("look."), new FunctionCallContent("call-1", "look")]),
+            new(ChatRole.Tool, [new FunctionResultContent("call-1", "a window")]),
+            new(ChatRole.Assistant, [new FunctionCallContent("call-2", "look")]),
+            new(ChatRole.Tool, [new FunctionResultContent("call-2", "a window")])
+        ];
+        foreach (var (profile, sent) in new[]
+        {
+            (DeepSeekProvider.ChatRequestProfile, true), (HPD.Agent.Providers.Moonshot.MoonshotProvider.ChatRequestProfile, true),
+            (new OpenAICompatibleRequestProfile { Tools = true }, false)
+        })
+        {
+            var handler = new CapturingHandler("""
+                {"id":"chatcmpl-1","model":"m","choices":[{"message":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}
+                """);
+            using var client = CreateClient(handler, profile, "m");
+            await client.GetResponseAsync(messages);
 
-        using var request = JsonDocument.Parse(handler.RequestBody);
-        var calls = request.RootElement.GetProperty("messages").EnumerateArray()
-            .Where(m => m.TryGetProperty("tool_calls", out _)).ToList();
-        calls.Should().HaveCount(2);
-        calls[0].TryGetProperty("reasoning_content", out _).Should().BeFalse("the provider remembers it, and an empty one replaces that");
-        calls[1].GetProperty("reasoning_content").GetString().Should().BeEmpty();
+            using var request = JsonDocument.Parse(handler.RequestBody);
+            var wire = request.RootElement.GetProperty("messages").EnumerateArray().ToList();
+            wire[1].TryGetProperty("reasoning_content", out var thought).Should().Be(sent);
+            if (sent)
+                thought.GetString().Should().Be("I should look.");
+            wire[3].TryGetProperty("reasoning_content", out _).Should().BeFalse("an empty one would replace what the provider remembers");
+        }
     }
 
     [Fact]

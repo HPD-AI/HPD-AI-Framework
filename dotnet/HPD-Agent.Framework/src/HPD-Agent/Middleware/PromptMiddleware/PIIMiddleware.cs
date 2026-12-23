@@ -252,7 +252,8 @@ public class PIIMiddleware : IAgentMiddleware
     {
         foreach (var message in messages)
         {
-            if (message.Role == targetRole)
+            // A notification has the user role, but it is not input.
+            if (message.Role == targetRole && message.GetSource() != AgentMessageSource.BackgroundNotification)
                 await ProcessMessageAsync(message, context, cancellationToken).ConfigureAwait(false);
         }
     }

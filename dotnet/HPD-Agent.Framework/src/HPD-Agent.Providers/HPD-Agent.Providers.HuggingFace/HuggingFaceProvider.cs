@@ -93,7 +93,7 @@ internal class HuggingFaceProvider : IProvider, IProviderClientFactory<IChatClie
         var endpoint = config.Endpoint ?? DefaultEndpoint;
 
         var client = new global::HuggingFace.HuggingFaceInferenceClient(apiKey, baseUri: endpoint);
-        IChatClient configured = new HuggingFaceConfiguredChatClient(client, modelName);
+        IChatClient configured = new ReasoningHistoryChatClient(new HuggingFaceConfiguredChatClient(client, modelName), keepSigned: false);
         return ValueTask.FromResult(new ProviderClientConstruction<IChatClient>
         {
             Client = configured,

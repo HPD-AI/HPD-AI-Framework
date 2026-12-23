@@ -313,7 +313,7 @@ public abstract class HookContext : IConfigContext
 
     /// <summary>
     /// Tells the model something that happened outside the conversation, through the same notification path background
-    /// operations use: it reaches the model as an <c>agent_notification</c> call and its result, hidden and model-context-only.
+    /// operations use: it reaches the model as a labelled message, hidden and model-context-only.
     /// </summary>
     /// <param name="source">Where the notification comes from, such as <c>AgentNotificationSource.ForHarness("computer", "desktop")</c>.</param>
     /// <param name="result">What the model is given, whole.</param>

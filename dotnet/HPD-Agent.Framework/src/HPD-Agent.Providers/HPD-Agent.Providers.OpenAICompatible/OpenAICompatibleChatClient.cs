@@ -410,12 +410,13 @@ public class OpenAICompatibleChatClient : IChatClient
                     Arguments = SerializeFunctionArguments(call.Arguments)
                 }
             }).ToList();
+        }
 
-            if (_options.RequestProfile.EmptyReasoningOnAddedToolCalls &&
-                message.GetSource() == AgentMessageSource.BackgroundNotification)
-            {
-                requestMessage.ReasoningContent = string.Empty;
-            }
+        // Left out, not empty, when there is none: an empty one would replace what the provider remembers of the call.
+        if (_options.RequestProfile.ReasoningHistory && message.Role == ChatRole.Assistant &&
+            string.Concat(message.Contents.OfType<TextReasoningContent>().Select(static thinking => thinking.Text)) is { Length: > 0 } thought)
+        {
+            requestMessage.ReasoningContent = thought;
         }
 
         requestMessages.Add(requestMessage);

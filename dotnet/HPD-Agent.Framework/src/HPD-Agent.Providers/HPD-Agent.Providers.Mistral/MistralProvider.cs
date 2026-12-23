@@ -154,7 +154,7 @@ internal class MistralProvider :
 
     /// <summary>Builds the chat client stack that <see cref="CreateAsync"/> returns.</summary>
     internal static IChatClient CreateChatClient(global::Mistral.MistralClient client, string modelName) =>
-        new MistralConfiguredChatClient(client, modelName).WithStreamingUsageSemantics(StreamingUsage);
+        new ReasoningHistoryChatClient(new MistralConfiguredChatClient(client, modelName), keepSigned: false).WithStreamingUsageSemantics(StreamingUsage);
 
     /// <summary>
     /// The Mistral 1.0.0 SDK's <c>IChatClient.GetStreamingResponseAsync</c> adds a <c>UsageContent</c> to every chunk

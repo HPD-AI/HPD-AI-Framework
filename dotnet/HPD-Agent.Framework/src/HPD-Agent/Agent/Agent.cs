@@ -1563,7 +1563,7 @@ internal sealed partial class Agent : IAsyncDisposable
         if (input.WorkIdentityAuthority == AgentWorkIdentityAuthority.CoordinatorAssigned ||
             !string.IsNullOrWhiteSpace(input.ThreadExecutionId) ||
             input.Messages.Count == 0 ||
-            input.Messages.Any(static message => message is null || message.Role != ChatRole.User))
+            input.Messages.Any(static message => message is null || !message.IsFromUser()))
             return null;
 
         // A follow-up of joined inputs joins as those inputs, so the turn that reads them still knows each one.
@@ -1589,7 +1589,7 @@ internal sealed partial class Agent : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(threadExecutionId);
         if (input.Messages.Count == 0 || input.Messages.Any(static message => message is null))
             throw new ArgumentException("Joining a running execution requires at least one non-null message.", nameof(input));
-        if (input.Messages.Any(static message => message.Role != ChatRole.User))
+        if (input.Messages.Any(static message => !message.IsFromUser()))
             throw new ArgumentException("Joining a running execution accepts only user-role messages.", nameof(input));
 
         lock (_runtimeLock)
@@ -3890,12 +3890,12 @@ internal sealed partial class Agent : IAsyncDisposable
             foreach (var runtimeMessage in beforeTurnContext.RuntimeContextMessages)
             {
                 if (runtimeMessage.GetSource() == AgentMessageSource.BackgroundNotification &&
-                    ((runtimeMessage.Role != ChatRole.Assistant && runtimeMessage.Role != ChatRole.Tool) ||
+                    (runtimeMessage.Role != ChatRole.User ||
                      runtimeMessage.GetVisibility() != AgentMessageVisibility.Hidden ||
                      runtimeMessage.GetPersistence() != AgentMessagePersistence.ModelContextOnly))
                 {
                     throw new InvalidOperationException(
-                        "Background notification middleware must preserve assistant/tool role, hidden visibility, and model-context-only persistence.");
+                        "Background notification middleware must preserve user role, hidden visibility, and model-context-only persistence.");
                 }
             }
 
@@ -4276,8 +4276,9 @@ internal sealed partial class Agent : IAsyncDisposable
                         if (selectedTransport is Middleware.AgentModelTransport.Realtime && realtimeModel is null)
                             throw ClientSetupException.ForRealtimeTransportWithoutRealtimeClient();
 
-                        var modelMessages = ProjectMessagesForModelHistory(
+                        var modelMessages = ModelHistory.Project(
                             messagesToSend,
+                            messageTurnId,
                             Config?.IncludeReasoningInModelHistory == true);
 
                         var modelRequest = new Middleware.AgentModelTurnRequest
@@ -5488,12 +5489,12 @@ internal sealed partial class Agent : IAsyncDisposable
                          string.Equals(message.MessageId, runtimeMessage.MessageId, StringComparison.Ordinal)));
                     if (finalRuntimeMessage is null ||
                         finalRuntimeMessage.GetSource() != AgentMessageSource.BackgroundNotification ||
-                        (finalRuntimeMessage.Role != ChatRole.Assistant && finalRuntimeMessage.Role != ChatRole.Tool) ||
+                        finalRuntimeMessage.Role != ChatRole.User ||
                         finalRuntimeMessage.GetVisibility() != AgentMessageVisibility.Hidden ||
                         finalRuntimeMessage.GetPersistence() != AgentMessagePersistence.ModelContextOnly)
                     {
                         throw new InvalidOperationException(
-                            "After-message-turn middleware must preserve background notifications as hidden, assistant/tool-role, model-context-only runtime context.");
+                            "After-message-turn middleware must preserve background notifications as hidden, user-role, model-context-only runtime context.");
                     }
                 }
             }
@@ -5638,73 +5639,6 @@ internal sealed partial class Agent : IAsyncDisposable
     private static List<AIContent> CoalesceTextContents(List<AIContent> contents)
     {
         return ThreadMessageEventConverter.CoalesceTextContents(contents);
-    }
-
-    private static List<ChatMessage> ProjectMessagesForModelHistory(
-        IEnumerable<ChatMessage> messages,
-        bool includeReasoningInModelHistory)
-    {
-        var source = messages.ToList();
-        if (includeReasoningInModelHistory)
-        {
-            ValidateFunctionCallHistory(source);
-            return source;
-        }
-
-        var projected = new List<ChatMessage>(source.Count);
-        foreach (var message in source)
-        {
-            if (!message.Contents.Any(c => c is TextReasoningContent))
-            {
-                projected.Add(message);
-                continue;
-            }
-
-            var contents = message.Contents
-                .Where(c => c is not TextReasoningContent)
-                .ToList();
-
-            if (contents.Count == 0)
-                continue;
-
-            var coalesced = CoalesceTextContents(contents);
-            var clone = new ChatMessage(message.Role, coalesced)
-            {
-                AuthorName = message.AuthorName,
-                MessageId = message.MessageId,
-                CreatedAt = message.CreatedAt,
-                AdditionalProperties = message.AdditionalProperties,
-                RawRepresentation = message.RawRepresentation
-            };
-            projected.Add(clone);
-        }
-
-        ValidateFunctionCallHistory(projected);
-        return projected;
-    }
-
-    private static void ValidateFunctionCallHistory(IReadOnlyList<ChatMessage> messages)
-    {
-        var seenCallIds = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var message in messages)
-        {
-            foreach (var content in message.Contents)
-            {
-                if (content is FunctionCallContent call)
-                {
-                    seenCallIds.Add(call.CallId);
-                    continue;
-                }
-
-                if (content is FunctionResultContent result &&
-                    !seenCallIds.Contains(result.CallId))
-                {
-                    throw new InvalidOperationException(
-                        $"Model history contains tool result '{result.CallId}' without an earlier matching function call.");
-                }
-            }
-        }
     }
 
     /// <summary>

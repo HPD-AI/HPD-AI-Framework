@@ -197,10 +197,10 @@ public class StreamingCoalescingTests
     }
 
     /// <summary>
-    /// Tests that ProjectMessagesForModelHistory excludes reasoning when configured off.
+    /// Tests that the model's view excludes earlier reasoning when configured off.
     /// </summary>
     [Fact]
-    public void ProjectMessagesForModelHistory_ExcludesReasoningWhenConfiguredOff()
+    public void ModelHistory_ExcludesReasoningWhenConfiguredOff()
     {
         // Arrange: Updates with reasoning content (multiple chunks)
         var updates = new List<ChatResponseUpdate>
@@ -228,16 +228,10 @@ public class StreamingCoalescingTests
         };
 
         // Act
-        var method = typeof(Agent).GetMethod(
-            "ProjectMessagesForModelHistory",
-            BindingFlags.NonPublic | BindingFlags.Static);
-        
-        Assert.NotNull(method);
-
         var response = (ChatResponse)typeof(Agent)
             .GetMethod("ConstructChatResponseFromUpdates", BindingFlags.NonPublic | BindingFlags.Static)!
             .Invoke(null, [updates])!;
-        var projected = (List<ChatMessage>)method.Invoke(null, [response.Messages, false])!;
+        var projected = ModelHistory.Project(response.Messages, null, false);
 
         Assert.Single(projected);
         var message = projected[0];

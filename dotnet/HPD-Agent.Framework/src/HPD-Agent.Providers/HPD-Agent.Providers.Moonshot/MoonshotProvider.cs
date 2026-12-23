@@ -33,7 +33,8 @@ internal sealed class MoonshotProvider : IProvider, IProviderClientFactory<IChat
         RequiredToolChoice = true,
         NamedToolChoice = true,
         StreamingUsage = true,
-        Vision = true
+        Vision = true,
+        ReasoningHistory = true
     };
 
     public string ProviderKey => "moonshot";

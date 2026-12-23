@@ -66,6 +66,10 @@ public static class AgentMessagePolicy
             AgentMessageSource.Unspecified;
     }
 
+    /// <summary>Whether the user said it. A notification has the user role too, but its words are an app's.</summary>
+    internal static bool IsFromUser(this ChatMessage message) =>
+        message.Role == ChatRole.User && message.GetSource() != AgentMessageSource.BackgroundNotification;
+
     public static AgentMessageVisibility GetVisibility(this ChatMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);

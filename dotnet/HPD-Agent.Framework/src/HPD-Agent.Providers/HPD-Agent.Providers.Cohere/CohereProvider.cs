@@ -159,7 +159,7 @@ internal class CohereProvider : IProvider,
 
     /// <summary>Builds the chat client stack that the chat factory returns.</summary>
     internal static Meai.IChatClient CreateChatClient(global::Cohere.CohereClient client, string modelName) =>
-        new CohereConfiguredChatClient(client, modelName).WithStreamingUsageSemantics(StreamingUsage);
+        new ReasoningHistoryChatClient(new CohereConfiguredChatClient(client, modelName), keepSigned: false).WithStreamingUsageSemantics(StreamingUsage);
 
     /// <summary>
     /// The Cohere 1.0.1 SDK's <c>IChatClient.GetStreamingResponseAsync</c> does not stream: it sends one

@@ -166,10 +166,10 @@ internal sealed class CompactionGroupIndex
             }
 
             FlushReasoning();
-            var kind = message.Role == ChatRole.User ? CompactionGroupKind.User : CompactionGroupKind.AssistantText;
+            var kind = message.IsFromUser() ? CompactionGroupKind.User : CompactionGroupKind.AssistantText;
             var plain = new CompactionGroup(kind)
             {
-                Carried = message.Role == ChatRole.User && IsCarried(message)
+                Carried = message.IsFromUser() && IsCarried(message)
             };
             Add(plain, message, i);
             groups.Add(plain);

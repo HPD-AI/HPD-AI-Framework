@@ -16,11 +16,10 @@ namespace HPD.Agent.Providers.OpenAICompatible;
 public sealed class OpenAICompatibleRequestProfile
 {
     /// <summary>
-    /// Gets or initializes whether a tool call the model did not make itself, such as a notification's, must say that no
-    /// thinking led to it. Such a provider refuses the request otherwise. The model's own calls are left as they are: the
-    /// provider remembers their thinking, and an empty value would make it forget.
+    /// Gets or initializes whether the thinking behind an assistant message is sent back as <c>reasoning_content</c>. Some
+    /// providers refuse a tool call without it; others refuse the field.
     /// </summary>
-    public bool EmptyReasoningOnAddedToolCalls { get; init; }
+    public bool ReasoningHistory { get; init; }
 
     /// <summary>Gets or initializes whether <c>temperature</c> is supported.</summary>
     public bool Temperature { get; init; }
@@ -120,6 +119,7 @@ public sealed class OpenAICompatibleRequestProfile
         ParallelToolCalls = true,
         StreamingUsage = true,
         Vision = true,
+        ReasoningHistory = true,
         ApplyReasoning = static (request, reasoning) =>
         {
             request.ReasoningEffort = reasoning.Effort switch

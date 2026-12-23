@@ -331,9 +331,9 @@ public class AgentConfig
     public Middleware.Image.ImageHandlingConfig? ImageHandling { get; set; }
 
     /// <summary>
-    /// Whether reasoning content should be included when projecting thread history back into model input.
-    /// Default: false (reasoning is recorded in thread events and shown during streaming, but excluded
-    /// from model history to save tokens).
+    /// Whether the reasoning of earlier turns is sent back to the model. Default: false (it is recorded in thread events and
+    /// shown during streaming, but left out of later turns to save tokens). The running turn's reasoning is always sent back:
+    /// the model continues from it between tool calls, and some providers refuse a tool call without it.
     /// </summary>
     /// <remarks>
     /// <para>

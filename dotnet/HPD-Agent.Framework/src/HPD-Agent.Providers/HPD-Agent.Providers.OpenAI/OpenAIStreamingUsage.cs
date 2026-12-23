@@ -15,7 +15,7 @@ internal static class OpenAIStreamingUsage
         new OpenAIRequestTokenCountingChatClient(chatApi == OpenAIChatApi.ChatCompletions
             ? new ImageToolResultChatClient(openAIClient.GetChatClient(modelName).AsIChatClient(), supportsImages: false)
                 .WithStreamingUsageSemantics(ChatCompletions(providerKey))
-            : new ImageToolResultChatClient(new OpenAIToolStrictnessChatClient(openAIClient.GetResponsesClient().AsIChatClient(modelName)))
+            : new ImageToolResultChatClient(new OpenAIToolStrictnessChatClient(new ReasoningHistoryChatClient(openAIClient.GetResponsesClient().AsIChatClient(modelName), keepSigned: true)))
                 .WithStreamingUsageSemantics(Responses(providerKey)));
 
     /// <summary>

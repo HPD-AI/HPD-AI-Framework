@@ -7,10 +7,13 @@ All notable changes to the HPD AI Framework are documented in this file.
 ### HPD-Agent
 
 - `FunctionExecutionContext.UserInputWaiting` tells a running function that the user sent its turn a message the model has not read yet. A function that runs long, or does several things that cannot be undone, can check it between them and end early with what it has done; the model reads the message right after. It is false for notifications and in background operations.
+- **Breaking:** an agent notification is no longer sent to the model as an invented `agent_notification` tool call, which providers with thinking refuse. It is labelled text at the end of the last tool result of the turn, or a hidden message of its own when there is none or it carries an image. In middleware it is one message with the `User` role and the source `BackgroundNotification`: check `GetSource()`, not the role, for what the user said.
+- **Breaking:** the model's thinking is always sent back to it during the running turn. `IncludeReasoningInModelHistory` now decides about earlier turns only.
 
-### HPD-Agent.Providers.DeepSeek
+### HPD-Agent.Providers
 
-- An agent notification no longer fails the next request in thinking mode ("The `reasoning_content` in the thinking mode must be passed back"). DeepSeek refuses a tool call it did not make unless the request says that no thinking led to it.
+- `OpenAICompatibleRequestProfile.ReasoningHistory` sends the thinking behind an assistant message back as `reasoning_content`. On for DeepSeek and Moonshot, which can refuse a tool call without it.
+- Anthropic, Bedrock and OpenAI Responses get back only thinking they signed. Mistral, Cohere, Together, HuggingFace, DashScope and ONNX Runtime get none back, also with `IncludeReasoningInModelHistory`.
 
 ### HPD-Agent.Evaluations
 

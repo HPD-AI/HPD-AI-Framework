@@ -36,7 +36,7 @@ internal sealed class DeepSeekProvider : OpenAICompatibleChatProviderBase<DeepSe
         StreamingUsage = true,
         Vision = true,
         ToolResultVision = true,
-        EmptyReasoningOnAddedToolCalls = true,
+        ReasoningHistory = true,
         ApplyReasoning = ApplyReasoning
     };
 

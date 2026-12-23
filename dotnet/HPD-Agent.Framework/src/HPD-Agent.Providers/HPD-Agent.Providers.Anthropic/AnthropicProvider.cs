@@ -110,7 +110,7 @@ internal class AnthropicProvider :
     /// <summary>Builds the chat client stack that <see cref="CreateAsync"/> returns.</summary>
     internal static IChatClient CreateChatClient(IAnthropicClient anthropicClient, string modelName, int maxTokens) =>
         new AnthropicConfiguredChatClient(
-            new ImageToolResultChatClient(anthropicClient.AsIChatClient(modelName, maxTokens)),
+            new ImageToolResultChatClient(new ReasoningHistoryChatClient(anthropicClient.AsIChatClient(modelName, maxTokens), keepSigned: true)),
             modelName,
             maxTokens).WithStreamingUsageSemantics(StreamingUsage);
 
