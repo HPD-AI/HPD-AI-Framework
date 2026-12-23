@@ -43,7 +43,7 @@ internal static class NetworkWriter
                     {
                         string saved = reader.ReadString();
                         if (saved != {{Quote(network.SettingsText)}})
-                            throw new global::System.IO.InvalidDataException("The settings of '{{network.SavedName}}' were (" + saved + ") when this was saved, and are ({{network.SettingsText}}) now. Change them back, or train the network again.");
+                            throw new global::System.InvalidOperationException("The settings of '{{network.SavedName}}' were (" + saved + ") when this was saved, and are ({{network.SettingsText}}) now. Change them back, or train the network again.");
                         return new {{network.Name}}({{string.Join(", ", network.Settings.Select(s => $"reader.{s.Reader}()"))}});
                     }
 
@@ -69,7 +69,7 @@ internal static class NetworkWriter
         switch (holds.Kind)
         {
             case HolderKind.Perhaps:
-                code.Append($"{indent}if ((object){value} is {Library}Module part{n}) parts.Add({name}, part{n});\n{indent}else if ((object){value} is {Library}Stored number{n}) parts.Add({name}, number{n});\n");
+                code.Append($"{indent}parts.Add({name}, (object){value});\n");
                 break;
             case HolderKind.List:
                 code.Append($"{indent}if ({value} is {{ }} list{n})\n{indent}{{\n{indent}    int index{n} = 0;\n{indent}    foreach (var item{n} in list{n})\n{indent}    {{\n");

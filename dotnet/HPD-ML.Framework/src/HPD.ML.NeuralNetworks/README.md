@@ -271,10 +271,10 @@ that change in a `State`.
 | `HPDNN010` | `Mean(x)` could be your layer `mean` or the function | Write `mean.Forward(x)` or `Tensor.Mean(x)` |
 | `HPDNN011` | The network computes with a value that can be set after it is created. A loaded model would not have it | Make it `readonly`, and let a setting after the class name decide |
 
-Some layers only show up while the program runs, such as a list of layers in a field of type `object`, a layer inside an object that you only
-know by its interface or base type, or one that a function has captured. Training in a pipeline stops with an error before it starts if
-the network uses one. **A loop of your own with `network.Save` does not notice it**, and the loaded network starts there with new random
-weights. So keep layers in fields of their own.
+Some layers only show up while the program runs. For a list of layers in a field of type `object`, training in a pipeline and `network.Save`
+stop with an error. For a layer inside an object of yours that you only know by its interface or base type, or one that a function has
+captured, only training in a pipeline does. **With a loop of your own, `network.Save` does not notice those**, and the loaded network starts
+there with new random weights. So keep layers in fields of their own.
 
 The build cannot see that a network gives the wrong number of answers, because sizes come from the data. You hear about that when training
 starts.

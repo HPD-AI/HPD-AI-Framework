@@ -103,18 +103,26 @@ public class LayerTests
         }
     }
 
-    /// <summary>The build does not refuse a field because its type could hold anything. Training does, if there really is a layer in it.</summary>
+    /// <summary>The build does not refuse a field because its type could hold anything. Training and saving do, if there really is a layer in it.</summary>
     [Theory]
     [InlineData("readonly object any = new List<Dense> { new(1) }; Dense Lost => ((List<Dense>)any)[0];")]
     [InlineData("readonly Dictionary<string, object> any = new() { [\"a\"] = new[] { new Dense(1) } }; Dense Lost => ((Dense[])any[\"a\"])[0];")]
     [InlineData("readonly System.Collections.ArrayList any = [new Dense(1)]; Dense Lost => (Dense)any[0]!;")]
     [InlineData("readonly System.Collections.IEnumerable any = new[] { new Dense(1) }; Dense Lost => ((Dense[])any)[0];")]
+    [InlineData("readonly Array any = new Dense[] { new(1) }; Dense Lost => ((Dense[])any)[0];")]
+    [InlineData("readonly object any = new HashSet<Dense> { new(1) }; Dense Lost => ((HashSet<Dense>)any).First();")]
+    [InlineData("readonly object any = new Dictionary<int, object[]> { [3] = [1, new Dense(1)] }; Dense Lost => (Dense)((Dictionary<int, object[]>)any)[3][1];")]
+    [InlineData("readonly IEnumerable<object> any = [new Dense(1)]; Dense Lost => (Dense)any.First();")]
     public void ALayerThatOnlyTrainingFindsIsAnErrorThere(string body)
     {
         string place = "Lost" + Math.Abs(body.GetHashCode());
         var build = Build.Trainable(place, $"public partial class Net : Module {{ {body} public override Tensor Forward(Tensor x) => x | Lost; }}", "new Net()");
-        Assert.Contains("that would not be saved. Keep every layer, weight and state in a field of its class",
+        Assert.Contains("but its type does not say so, and they would not be saved",
             Assert.Throws<InvalidOperationException>(() => build.Shop("Train", place, "never written")).Message);
+        var network = build.Create($"{place}.Net");
+        string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        Assert.StartsWith("'any", Assert.Throws<InvalidOperationException>(() => network.Save(path)).Message);
+        Assert.False(File.Exists(path));
     }
 
     [Fact]

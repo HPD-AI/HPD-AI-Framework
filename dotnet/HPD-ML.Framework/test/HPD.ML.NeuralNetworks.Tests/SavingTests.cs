@@ -115,6 +115,7 @@ public class SavingTests
         Says("which this program does not know. Reference the project", Text(type), Text("CustomerNet.LostNet"));
         Says("The settings after the class name of 'CustomerNet.ChurnNet' are not the ones", [.. Text(type), .. Settings(8)], [.. Text(type), .. Numbers(17), 8, .. "int size"u8, .. Numbers(8, 8)]);
         Says("The settings after the class name of 'CustomerNet.ChurnNet' are not the ones", [.. Text(type), .. Settings(8)], [.. Text(type), .. Numbers(0)]);
+        Assert.DoesNotContain("malformed", LoadError(model, Replace([.. Text(type), .. Settings(8)], [.. Text(type), .. Numbers(0)])));
         Says("'hidden.weights' is [3, 9] now, but was saved as [3, 8]", [.. Text(type), .. Settings(8)], [.. Text(type), .. Settings(9)]);
         Says("was 'hiddex.weights', and now it is 'hidden.weights'", [.. Text("hidden.weights"), .. Numbers(2)], [.. Text("hiddex.weights"), .. Numbers(2)]);
         Says("must give [1, 2], but it gives [1, 1]", [.. Settings(8), .. Numbers(0, 1, 1)], [.. Settings(8), .. Numbers(0, 2, 1)]);

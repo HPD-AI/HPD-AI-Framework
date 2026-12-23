@@ -24,6 +24,10 @@ internal sealed class HolderReader(KnownTypes known)
             // Only collections with an order that stays the same: a set could mix up the weights when a model is loaded.
             if (Implements(named, "System.Collections.Generic.IList<T>", "System.Collections.Generic.IReadOnlyList<T>") is { } list)
                 return Wrap(HolderKind.List, Read(list.TypeArguments[0]));
+            // ArrayList, Array, IEnumerable<object>: only the program itself can see what is in there.
+            var elements = Implements(named, "System.Collections.Generic.IEnumerable<T>");
+            if (elements is null ? Implements(named, "System.Collections.IEnumerable") is not null : elements.TypeArguments[0].SpecialType == SpecialType.System_Object)
+                return Holder.Perhaps;
         }
         if (Contains(named)) return Holder.Unclear;
         string place = named.ContainingNamespace?.ToDisplayString() ?? "";

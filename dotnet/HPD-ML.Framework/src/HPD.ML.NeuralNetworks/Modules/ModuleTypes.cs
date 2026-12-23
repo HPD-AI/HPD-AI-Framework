@@ -40,7 +40,7 @@ public static class ModuleTypes
         }
         return network is not null && reader.BaseStream.Position == options.Length
             ? network
-            : throw new InvalidDataException(
+            : throw new InvalidOperationException(
                 $"The settings after the class name of '{name}' are not the ones it was saved with. " +
                 "Change them back, or train the model again.");
     }
