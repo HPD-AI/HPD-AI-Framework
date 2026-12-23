@@ -11,6 +11,13 @@ dotnet add package HPD-ML-Serialization-Zip
 ## Use
 
 ```csharp
+model.Save("model.zip");
+IModel loaded = IModel.Load("model.zip");
+```
+
+A save that fails leaves an existing file as it was. For streams, or parts of a model, use the serializer:
+
+```csharp
 new ZipSerializer().Save(model, SaveContent.All, new ZipFormat(), stream);
 IModel loaded = new ZipSerializer().Load(new ZipFormat(), stream);
 ```
@@ -24,7 +31,9 @@ exactly the same after loading. `Load` only accepts a complete model. Something 
 or parameters type of your own, implement `IModelCodec<T>` and register it before both saving and loading:
 
 ```csharp
+var serializer = new ZipSerializer();
 serializer.RegisterTransformCodec(new LogScaleCodec());
+model.Save("model.zip", serializer);
 
 sealed class LogScaleCodec : IModelCodec<LogScaleTransform>
 {
