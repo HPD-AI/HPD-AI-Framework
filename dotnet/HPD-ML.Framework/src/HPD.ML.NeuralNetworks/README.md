@@ -12,7 +12,7 @@ dotnet add package HPD-ML-Transforms         # prepares columns
 dotnet add package HPD-ML-Serialization-Zip  # saves models
 ```
 
-You need the .NET SDK 10.0.400 or later. There is nothing else to install or to set up.
+You need the .NET 10 SDK or later. There is nothing else to install or to set up.
 
 **For now this package is for small tables.** It computes with a simple built-in engine, which is slow. A fast one comes later, and
 your networks will not have to change for it. See [what it cannot do yet](#what-it-cannot-do-yet).
