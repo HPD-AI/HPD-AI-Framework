@@ -103,8 +103,8 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
         while (cursor.MoveNext())
         {
             foreach (var col in _featureColumns)
-                featureValues[col].Add(ToFloat(cursor.Current.GetValue<object>(col)));
-            labelValues.Add(ToFloat(cursor.Current.GetValue<object>(_labelColumn)));
+                featureValues[col].Add(cursor.Current.GetValue<float>(col));
+            labelValues.Add(cursor.Current.GetValue<float>(_labelColumn));
         }
 
         int n = labelValues.Count;
@@ -142,15 +142,6 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
 
     public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
         => Task.FromResult(Fit(input));
-
-    private static float ToFloat(object? val) => val switch
-    {
-        float f => f,
-        double d => (float)d,
-        int i => i,
-        long l => l,
-        _ => 0f
-    };
 
     internal static int[] Discretize(List<float> values, int numBins)
     {
