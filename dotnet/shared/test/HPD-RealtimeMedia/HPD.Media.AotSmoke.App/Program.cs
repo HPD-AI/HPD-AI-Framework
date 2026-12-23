@@ -1237,6 +1237,18 @@ static void SmokeSdesMediaSessions()
     Require(suites == 8, $"Expected 8 SDES suites, found {suites}.");
 }
 
+static bool OpusLoads()
+{
+    string? path = Environment.GetEnvironmentVariable("HPD_LIBOPUS_PATH");
+    if (!LibOpusCodecProviderFactory.TryCreate(new LibOpusOptions { LibraryPath = string.IsNullOrEmpty(path) ? null : path }, out LibOpusCodecProviderFactory? factory, out _))
+    {
+        return false;
+    }
+
+    factory!.Dispose();
+    return true;
+}
+
 static void SmokeRfc4733Calls()
 {
     // Two calls with telephone-event negotiated: digits sent on one arrive on the other as RFC 4733 DtmfEvents.
@@ -1246,7 +1258,9 @@ static void SmokeRfc4733Calls()
     WebRtcCall? answerer = null;
     try
     {
-        Require(offerer.LocalDescription.Contains("telephone-event/48000", StringComparison.Ordinal), "The WebRTC offer did not carry telephone-event/48000.");
+        // telephone-event runs at the audio codec's clock: 48000 beside Opus, 8000 beside the G.711 fallback when libopus is absent.
+        string telephoneEvent = OpusLoads() ? "telephone-event/48000" : "telephone-event/8000";
+        Require(offerer.LocalDescription.Contains(telephoneEvent, StringComparison.Ordinal), $"The WebRTC offer did not carry {telephoneEvent}.");
         answerer = WebRtcCall.AnswerAsync(offerer.LocalDescription, options, null, cancellationToken: timeout.Token).GetAwaiter().GetResult();
         offerer.AcceptAnswerAsync(answerer.LocalDescription, timeout.Token).GetAwaiter().GetResult();
         Task.WhenAll(offerer.WaitForConnectedAsync(timeout.Token), answerer.WaitForConnectedAsync(timeout.Token)).GetAwaiter().GetResult();
