@@ -88,8 +88,7 @@ public sealed class ScalarFeatureTests : IDisposable
         ILearner trainer = learner switch
         {
             "OrdinaryLeastSquares" => new OrdinaryLeastSquaresLearner("Line", "X", new() { L2Regularization = 0f }),
-            // With its default penalty this learner diverges on features this small, vector or scalar.
-            "Sdca" => new SdcaRegressionLearner("Line", "X", new() { Seed = 1, L2Regularization = 0.02 }),
+            "Sdca" => new SdcaRegressionLearner("Line", "X", new() { Seed = 1 }),
             "OnlineGradientDescent" => new OnlineGradientDescentLearner("Line", "X", new() { NumberOfIterations = 20 }),
             _ => new PoissonRegressionLearner("Line", "X", new() { L2Regularization = 0f }),
         };

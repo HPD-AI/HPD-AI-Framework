@@ -6,15 +6,27 @@ using HPD.ML.Core;
 
 public sealed record SdcaRegressionOptions
 {
+    /// <summary>λ in the objective. Must be positive.</summary>
     public double L2Regularization { get; init; } = 1e-4;
-    public int NumberOfIterations { get; init; } = 20;
+    /// <summary>
+    /// The most passes over the data. Small data sets need hundreds; large ones usually meet
+    /// <see cref="ConvergenceTolerance"/> after a few.
+    /// </summary>
+    public int NumberOfIterations { get; init; } = 1000;
+    /// <summary>Training stops once P(w, b) is proven to be within this fraction of itself from its minimum.</summary>
     public double ConvergenceTolerance { get; init; } = 1e-4;
     public int? Seed { get; init; }
 }
 
 /// <summary>
 /// Stochastic Dual Coordinate Ascent for regression with squared loss.
-/// Dual update: Δαᵢ = (yᵢ - wᵀxᵢ - αᵢ) / (‖xᵢ‖²/(λn) + 1)
+///
+/// Minimizes P(w, b) = (1/2n) Σ (yᵢ - w·xᵢ - b)² + (λ/2)(‖w‖² + b²).
+/// The bias is the weight of a constant feature of 1, so it is regularized like any other weight.
+///
+/// The dual is D(α) = (1/n) Σ (αᵢyᵢ - αᵢ²/2) - (λ/2)(‖w‖² + b²), where (w, b) = (1/(λn)) Σ αᵢ(xᵢ, 1).
+/// Each step maximizes D exactly over one αᵢ:
+/// Δαᵢ = (yᵢ - w·xᵢ - b - αᵢ) / (1 + ‖(xᵢ, 1)‖²/(λn)).
 /// </summary>
 public sealed class SdcaRegressionLearner : ILearner
 {
@@ -49,6 +61,11 @@ public sealed class SdcaRegressionLearner : ILearner
         int n = features.Count;
 
         double lambda = _options.L2Regularization;
+        // The primal weights are α/(λn): without regularization there is no dual to ascend.
+        if (!(lambda > 0))
+            throw new ArgumentOutOfRangeException(
+                nameof(SdcaRegressionOptions.L2Regularization), lambda, "SDCA requires L2Regularization > 0.");
+        double scaling = 1.0 / (lambda * n);
         var rng = _options.Seed.HasValue ? new Random(_options.Seed.Value) : Random.Shared;
 
         // Initialize dual variables and primal weights
@@ -56,54 +73,47 @@ public sealed class SdcaRegressionLearner : ILearner
         double[] weights = new double[dim];
         double bias = 0;
 
-        // Precompute ‖xᵢ‖²
-        double[] sqNorms = new double[n];
+        // Curvature of D in each coordinate: 1 + ‖(xᵢ, 1)‖² / (λn)
+        double[] curvature = new double[n];
         for (int i = 0; i < n; i++)
+            curvature[i] = 1.0 + scaling * (1.0 + features[i].Sum(v => v * v));
+
+        double Residual(int i)
         {
-            double norm = 0;
+            double score = bias;
             for (int j = 0; j < dim; j++)
-                norm += features[i][j] * features[i][j];
-            sqNorms[i] = norm;
+                score += weights[j] * features[i][j];
+            return labels[i] - score;
         }
 
-        double prevLoss = double.MaxValue;
         for (int iter = 0; iter < _options.NumberOfIterations; iter++)
         {
             int[] perm = Enumerable.Range(0, n).ToArray();
             rng.Shuffle(perm);
 
-            for (int t = 0; t < n; t++)
+            foreach (int i in perm)
             {
-                int i = perm[t];
-
-                double score = bias;
-                for (int j = 0; j < dim; j++)
-                    score += weights[j] * features[i][j];
-
-                // Dual update
-                double denom = sqNorms[i] / (lambda * n) + 1.0;
-                double deltaAlpha = (labels[i] - score - alpha[i]) / denom;
-
+                double deltaAlpha = (Residual(i) - alpha[i]) / curvature[i];
                 alpha[i] += deltaAlpha;
 
-                // Primal update
-                double scale = deltaAlpha / (lambda * n);
+                // Keep (w, b) = (1/(λn)) Σ αᵢ(xᵢ, 1)
+                double step = deltaAlpha * scaling;
                 for (int j = 0; j < dim; j++)
-                    weights[j] += scale * features[i][j];
-                bias += scale;
+                    weights[j] += step * features[i][j];
+                bias += step;
             }
 
-            // Compute primal loss
-            double loss = 0;
+            // Because (w, b) is derived from α, the duality gap P(w, b) - D(α) is (1/2n) Σ (residualᵢ - αᵢ)².
+            // It bounds how far the objective is from its minimum.
+            double loss = 0, gap = 0;
             for (int i = 0; i < n; i++)
             {
-                double score = bias;
-                for (int j = 0; j < dim; j++)
-                    score += weights[j] * features[i][j];
-                double diff = score - labels[i];
-                loss += diff * diff;
+                double residual = Residual(i);
+                loss += residual * residual;
+                gap += (residual - alpha[i]) * (residual - alpha[i]);
             }
-            loss = loss / (2 * n) + lambda / 2 * weights.Sum(w => w * w);
+            loss = loss / (2 * n) + lambda / 2 * (weights.Sum(w => w * w) + bias * bias);
+            gap /= 2 * n;
 
             _progress.OnNext(new ProgressEvent
             {
@@ -112,9 +122,8 @@ public sealed class SdcaRegressionLearner : ILearner
                 MetricName = "SquaredLoss"
             });
 
-            if (Math.Abs(prevLoss - loss) < _options.ConvergenceTolerance * Math.Abs(prevLoss))
+            if (gap <= _options.ConvergenceTolerance * loss)
                 break;
-            prevLoss = loss;
         }
 
         var parameters = new LinearModelParameters(weights, bias);
