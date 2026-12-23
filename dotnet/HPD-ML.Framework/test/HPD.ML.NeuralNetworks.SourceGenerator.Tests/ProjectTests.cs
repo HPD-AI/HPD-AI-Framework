@@ -17,10 +17,9 @@ public class ProjectTests
         var middle = Build.Named("My.Middle", ["public class Empty;"], first);
         var app = Build.Named("My.App", ["class Program;"], first, middle);
         Assert.Empty(app.Messages);
-        var settings = new BinaryReader(new MemoryStream([7, 0, 0, 0]));
-        Assert.ThrowsAny<Exception>(() => Inside.Create("First.Far", settings));
+        Assert.DoesNotContain("First.Far", Inside.Registered.Keys);
         Start(app); // Nothing here ever names the network.
-        Assert.Equal("First.Far", Inside.Create("First.Far", settings).GetType().FullName);
+        Assert.Equal("First.Far", Inside.Registered["First.Far"](new(new MemoryStream([7, 0, 0, 0]))).GetType().FullName);
     }
 
     [Fact]
@@ -35,7 +34,7 @@ public class ProjectTests
     public void AReferenceWithAnAliasIsRegisteredToo()
     {
         var library = Build.Named("AliasLibrary", [$"public partial class Net : Module {{ {Pass} }}"]);
-        var compilation = Build.Compile("AliasApp", ["class Program;"], MetadataReference.CreateFromImage(library.Emit()).WithAliases(["far"]));
+        var compilation = Build.Compile("AliasApp", ["class Program;"], references: MetadataReference.CreateFromImage(library.Emit()).WithAliases(["far"]));
         Build.Driver().RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
         Assert.Empty(output.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning));
         Assert.Contains("far::HPD.Generated.Networks_AliasLibrary.Register()", string.Join("", output.SyntaxTrees));

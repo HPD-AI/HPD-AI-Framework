@@ -75,12 +75,12 @@ internal sealed class StepOrder
             var block = _graph.Blocks[number];
             if (block.Kind == BasicBlockKind.Exit && _usedLater && phase == Phase.Changed) return true;
             int count = block.Operations.Length + (block.BranchValue is null ? 0 : 1);
-            bool replaced = false;
+            bool replaced = false; // by a new step, which sees the new values
             for (; index < count && !replaced; index++)
             {
                 var place = (number, index);
                 replaced = place == created;
-                if (replaced) break;
+                if (replaced) continue;
                 if (phase == Phase.Used && changed.Contains(place)) phase = Phase.Changed;
                 if (!_used.Contains(place)) continue;
                 if (phase == Phase.Changed) return true;

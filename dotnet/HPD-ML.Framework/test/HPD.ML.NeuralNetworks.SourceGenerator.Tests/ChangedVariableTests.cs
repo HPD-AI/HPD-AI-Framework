@@ -59,6 +59,7 @@ public class ChangedVariableTests
     // A new step for every value.
     [InlineData("for (int i = 0; i < 9; i++) { var step = new Step(x => [x[0] * i]); step.Run(rows); step.Run(rows); }")]
     [InlineData("float rate = 0.1f; Step step; while (rate > 0) { step = new Step(x => [x[0] * rate]); step.Run(rows); rate -= 0.1f; }")]
+    [InlineData("float rate = 0.1f; Step step; while (rate > 0) { step = new Step(x => [x[0] * rate]); for (int i = 0; i < 9; i++) step.Run(rows); rate -= 0.1f; }")]
     [InlineData("float rate = 0.1f; while (rate > 0) { new Step(x => [x[0] * rate]).Run(rows); rate -= 0.1f; }")]
     [InlineData("foreach (float rate in new[] { 0.1f, 0.2f }) { var step = new Step(x => [x[0] * rate]); step.Run(rows); step.Run(rows); }")]
     [InlineData("for (int i = 0; i < 9; i++) { float rate = i; var step = new Step(x => [x[0] * rate]); step.Run(rows); step.Run(rows); }")]

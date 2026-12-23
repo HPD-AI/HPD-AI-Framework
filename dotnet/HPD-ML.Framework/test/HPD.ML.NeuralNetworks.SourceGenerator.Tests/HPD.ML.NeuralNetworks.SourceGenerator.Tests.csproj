@@ -24,6 +24,10 @@
     <!-- An ordinary reference here: the tests run the generator themselves. -->
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks.SourceGenerator\HPD.ML.NeuralNetworks.SourceGenerator.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks\HPD.ML.NeuralNetworks.csproj" />
+    <!-- For the examples in the README. -->
+    <ProjectReference Include="..\..\src\HPD.ML.DataSources\HPD.ML.DataSources.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.Transforms\HPD.ML.Transforms.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.Serialization.Zip\HPD.ML.Serialization.Zip.csproj" />
   </ItemGroup>
 
 </Project>

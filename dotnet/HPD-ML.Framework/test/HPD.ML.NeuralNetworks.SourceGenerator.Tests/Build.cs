@@ -26,8 +26,8 @@ internal sealed class Build
     private Build(CSharpCompilation compilation, Diagnostic[] messages, string generated, Build[] references)
         => (Compilation, Messages, Generated, _references) = (compilation, messages, generated, references);
 
-    public static CSharpCompilation Compile(string name, IEnumerable<string> files, params MetadataReference[] references)
-        => CSharpCompilation.Create(name, [.. files.Prepend(Usings).Select((f, i) => CSharpSyntaxTree.ParseText(f, Language, $"/src/File{i}.cs"))],
+    public static CSharpCompilation Compile(string name, IEnumerable<string> files, string usings = Usings, params MetadataReference[] references)
+        => CSharpCompilation.Create(name, [.. files.Prepend(usings).Select((f, i) => CSharpSyntaxTree.ParseText(f, Language, $"/src/File{i}.cs"))],
             [.. Platform, .. references], new(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
     public static GeneratorDriver Driver(bool track = false) => CSharpGeneratorDriver.Create([new ModuleGenerator().AsSourceGenerator()], parseOptions: Language,
@@ -37,7 +37,7 @@ internal sealed class Build
 
     public static Build Named(string name, string[] files, params Build[] references)
     {
-        var compilation = Compile(name, files, [.. references.Select(r => MetadataReference.CreateFromImage(r.Emit()))]);
+        var compilation = Compile(name, files, references: [.. references.Select(r => MetadataReference.CreateFromImage(r.Emit()))]);
         var driver = Driver().RunGeneratorsAndUpdateCompilation(compilation, out var output, out var problems);
         Assert.Null(driver.GetRunResult().Results.Single().Exception);
         var found = output.WithAnalyzers([new LostLayerAnalyzer(), new ChangedVariableAnalyzer()]).GetAllDiagnosticsAsync().Result;
@@ -85,7 +85,7 @@ internal static class Inside
 
     public static string[] Parts(this Module network)
     {
-        var parts = new ModuleParts();
+        var parts = (ModuleParts)Activator.CreateInstance(typeof(ModuleParts), nonPublic: true)!;
         network.Describe(parts);
         return [.. ((IEnumerable<(string Name, Stored Stored)>)typeof(ModuleParts).GetProperty("Found", Hidden)!.GetValue(parts)!).Select(p => p.Name)];
     }
@@ -103,5 +103,7 @@ internal static class Inside
         return again;
     }
 
-    public static Module Create(string name, BinaryReader settings) => (Module)typeof(ModuleTypes).GetMethod("Create", Hidden)!.Invoke(null, [name, settings])!;
+    /// <summary>What generated code has registered in this program.</summary>
+    public static IReadOnlyDictionary<string, Func<BinaryReader, Module>> Registered { get; }
+        = (IReadOnlyDictionary<string, Func<BinaryReader, Module>>)typeof(ModuleTypes).GetField("Types", Hidden)!.GetValue(null)!;
 }
