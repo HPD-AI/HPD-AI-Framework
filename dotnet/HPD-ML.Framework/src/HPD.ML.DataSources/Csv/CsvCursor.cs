@@ -12,12 +12,11 @@ using HPD.ML.Core;
 internal sealed class CsvCursor : IRowCursor
 {
     private readonly StreamReader _reader;
+    private readonly IEnumerator<string> _lines;
     private readonly Schema _schema;
     private readonly CsvOptions _options;
     private readonly HashSet<string> _activeColumns;
     private CsvRow? _current;
-    private int _rowsSkipped;
-    private int _rowsRead;
 
     public CsvCursor(string path, Schema schema, CsvOptions options, HashSet<string> activeColumns)
     {
@@ -29,6 +28,7 @@ internal sealed class CsvCursor : IRowCursor
         // Skip header
         if (options.HasHeader)
             _reader.ReadLine();
+        _lines = CsvDataHandle.ReadRowLines(_reader, options).GetEnumerator();
     }
 
     public IRow Current => _current
@@ -36,32 +36,10 @@ internal sealed class CsvCursor : IRowCursor
 
     public bool MoveNext()
     {
-        while (true)
-        {
-            var line = _reader.ReadLine();
-            if (line is null) return false;
-
-            // Skip comments
-            if (_options.CommentPrefix.HasValue && line.Length > 0
-                && line[0] == _options.CommentPrefix.Value)
-                continue;
-
-            // Skip rows
-            if (_rowsSkipped < _options.SkipRows)
-            {
-                _rowsSkipped++;
-                continue;
-            }
-
-            // Max rows
-            if (_options.MaxRows.HasValue && _rowsRead >= _options.MaxRows.Value)
-                return false;
-
-            var fields = CsvDataHandle.ParseLine(line, _options.Separator, _options.Quote);
-            _current = new CsvRow(_schema, fields, _options);
-            _rowsRead++;
-            return true;
-        }
+        if (!_lines.MoveNext()) return false;
+        _current = new CsvRow(
+            _schema, CsvDataHandle.ParseLine(_lines.Current, _options.Separator, _options.Quote), _options);
+        return true;
     }
 
     public void Dispose() => _reader.Dispose();

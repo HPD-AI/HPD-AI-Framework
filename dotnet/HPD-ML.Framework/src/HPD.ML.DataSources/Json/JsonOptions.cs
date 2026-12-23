@@ -22,8 +22,12 @@ public sealed record JsonOptions
     /// </summary>
     public IReadOnlyDictionary<string, Type>? TypeHints { get; init; }
 
-    /// <summary>Maximum rows to scan for schema inference. Default: 100.</summary>
-    public int InferenceScanRows { get; init; } = 100;
+    /// <summary>
+    /// Number of records to scan for schema inference. Default: 0, which scans every record.
+    /// With a limit, a property that first appears later is not a column, and a later value that does not
+    /// fit the type inferred fails when it is read.
+    /// </summary>
+    public int InferenceScanRows { get; init; }
 
     /// <summary>Maximum depth to flatten nested objects. Default: 1 (top-level only).</summary>
     public int MaxFlattenDepth { get; init; } = 1;

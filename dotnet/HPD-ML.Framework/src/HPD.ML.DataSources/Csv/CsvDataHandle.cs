@@ -8,7 +8,7 @@ using HPD.ML.Core;
 
 /// <summary>
 /// Lazy IDataHandle backed by a CSV file.
-/// Schema is inferred on construction (scanning first N rows).
+/// Schema is inferred on construction, by reading the file once (see <see cref="CsvOptions.InferenceScanRows"/>).
 /// Data streams lazily via cursor — file is not loaded into memory.
 /// </summary>
 public sealed class CsvDataHandle : IDataHandle
@@ -16,18 +16,16 @@ public sealed class CsvDataHandle : IDataHandle
     private readonly string _path;
     private readonly CsvOptions _options;
     private readonly Schema _schema;
-    private readonly long? _rowCount;
 
-    private CsvDataHandle(string path, CsvOptions options, Schema schema, long? rowCount)
+    private CsvDataHandle(string path, CsvOptions options, Schema schema)
     {
         _path = path;
         _options = options;
         _schema = schema;
-        _rowCount = rowCount;
     }
 
     public ISchema Schema => _schema;
-    public long? RowCount => _rowCount;
+    public long? RowCount => null;
     public OrderingPolicy Ordering => OrderingPolicy.StrictlyOrdered;
     public MaterializationCapabilities Capabilities => MaterializationCapabilities.CursorOnly;
 
@@ -35,15 +33,14 @@ public sealed class CsvDataHandle : IDataHandle
     public static CsvDataHandle Create(string path, CsvOptions? options = null)
     {
         options ??= new CsvOptions();
-        var (schema, rowCount) = InferSchema(path, options);
-        return new CsvDataHandle(path, options, schema, rowCount);
+        return new CsvDataHandle(path, options, InferSchema(path, options));
     }
 
     /// <summary>Create with an explicit schema (no inference).</summary>
     public static CsvDataHandle Create(string path, Schema schema, CsvOptions? options = null)
     {
         options ??= new CsvOptions();
-        return new CsvDataHandle(path, options, schema, null);
+        return new CsvDataHandle(path, options, schema);
     }
 
     public IRowCursor GetCursor(IEnumerable<string> columnsNeeded)
@@ -96,94 +93,104 @@ public sealed class CsvDataHandle : IDataHandle
 
     // ── Schema Inference ───────────────────────────────────────────
 
-    private static (Schema schema, long? rowCount) InferSchema(string path, CsvOptions options)
+    /// <summary>
+    /// The lines that hold the rows a cursor returns, read one at a time. The header must have been read.
+    /// </summary>
+    internal static IEnumerable<string> ReadRowLines(TextReader reader, CsvOptions options)
     {
-        using var reader = new StreamReader(path, options.Encoding);
-        string[] columnNames;
-
-        var firstLine = reader.ReadLine()
-            ?? throw new InvalidOperationException("CSV file is empty.");
-
-        if (options.HasHeader)
+        int skipped = 0, read = 0;
+        while (!(read >= options.MaxRows) && reader.ReadLine() is { } line)
         {
-            columnNames = ParseLine(firstLine, options.Separator, options.Quote);
-        }
-        else
-        {
-            var fields = ParseLine(firstLine, options.Separator, options.Quote);
-            columnNames = Enumerable.Range(0, fields.Length)
-                .Select(i => $"Column{i}").ToArray();
-        }
-
-        // Infer types by scanning rows (null = not yet seen)
-        var types = new Type?[columnNames.Length];
-        int scanned = 0;
-        int limit = options.InferenceScanRows;
-
-        // If no header, the first line is data — include it in inference
-        if (!options.HasHeader)
-        {
-            var fields = ParseLine(firstLine, options.Separator, options.Quote);
-            InferRowTypes(fields, types, options);
-            scanned++;
-        }
-
-        while (reader.ReadLine() is { } line && (limit == 0 || scanned < limit))
-        {
-            if (options.CommentPrefix.HasValue && line.Length > 0
-                && line[0] == options.CommentPrefix.Value)
+            if (options.CommentPrefix is { } prefix && line.StartsWith(prefix))
                 continue;
 
+            if (skipped < options.SkipRows)
+            {
+                skipped++;
+                continue;
+            }
+
+            read++;
+            yield return line;
+        }
+    }
+
+    private static Schema InferSchema(string path, CsvOptions options)
+    {
+        using var reader = new StreamReader(path, options.Encoding);
+        string[]? names = null;
+        if (options.HasHeader)
+            names = ParseLine(
+                reader.ReadLine() ?? throw new InvalidOperationException("CSV file is empty."),
+                options.Separator, options.Quote);
+
+        var lines = ReadRowLines(reader, options);
+        if (options.InferenceScanRows > 0)
+            lines = lines.Take(options.InferenceScanRows);
+
+        Type?[] types = [];    // null until a field decides
+        List<int> undecided = []; // the columns another row can still change
+        if (names is not null)
+            Start(names);
+
+        foreach (var line in lines)
+        {
             var fields = ParseLine(line, options.Separator, options.Quote);
-            InferRowTypes(fields, types, options);
-            scanned++;
+            if (names is null)
+                Start(names = [.. Enumerable.Range(0, fields.Length).Select(i => $"Column{i}")]);
+
+            for (int u = undecided.Count - 1; u >= 0; u--)
+            {
+                int column = undecided[u];
+                var field = column < fields.Length ? fields[column].AsSpan().Trim() : [];
+                if (field.IsEmpty) continue;
+
+                types[column] = WidenType(types[column], field);
+                if (types[column] == typeof(string))
+                    undecided.RemoveAt(u);
+            }
+
+            if (undecided.Count == 0)
+                break;
         }
 
-        // Apply type hints; default unresolved to string
+        if (names is null)
+            throw new InvalidOperationException("The CSV file has no row to take its columns from.");
+
         var builder = new SchemaBuilder();
-        for (int i = 0; i < columnNames.Length; i++)
+        for (int i = 0; i < names.Length; i++)
+            builder.AddColumn(names[i], new FieldType(types[i] ?? typeof(string)));
+        return builder.Build();
+
+        void Start(string[] columns)
         {
-            var type = options.TypeHints?.TryGetValue(columnNames[i], out var hinted) == true
-                ? hinted : types[i] ?? typeof(string);
-            builder.AddColumn(columnNames[i], new FieldType(type));
-        }
-
-        return (builder.Build(), null);
-    }
-
-    private static void InferRowTypes(string[] fields, Type?[] types, CsvOptions options)
-    {
-        for (int i = 0; i < Math.Min(fields.Length, types.Length); i++)
-        {
-            var field = fields[i].Trim();
-            if (string.IsNullOrWhiteSpace(field)) continue;
-
-            var inferred = InferFieldType(field);
-            types[i] = types[i] is null ? inferred : WidenType(types[i]!, inferred);
+            types = new Type?[columns.Length];
+            for (int i = 0; i < columns.Length; i++)
+            {
+                if (options.TypeHints?.TryGetValue(columns[i], out var hinted) == true)
+                    types[i] = hinted;
+                else
+                    undecided.Add(i);
+            }
         }
     }
 
-    private static Type InferFieldType(string value)
+    /// <summary>
+    /// The narrowest type that can read the text and everything read before it. Numbers widen from int to
+    /// long to double; any other mix is text.
+    /// </summary>
+    private static Type WidenType(Type? current, ReadOnlySpan<char> text)
     {
-        if (int.TryParse(value, out _)) return typeof(int);
-        if (long.TryParse(value, out _)) return typeof(long);
-        if (double.TryParse(value, System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out _)) return typeof(double);
-        if (bool.TryParse(value, out _)) return typeof(bool);
+        if ((current is null || current == typeof(int)) && int.TryParse(text, out _))
+            return typeof(int);
+        if ((current is null || current == typeof(int) || current == typeof(long)) && long.TryParse(text, out _))
+            return typeof(long);
+        if (current != typeof(bool) && double.TryParse(text, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out _))
+            return typeof(double);
+        if ((current is null || current == typeof(bool)) && bool.TryParse(text, out _))
+            return typeof(bool);
         return typeof(string);
-    }
-
-    private static Type WidenType(Type existing, Type incoming)
-    {
-        if (existing == incoming) return existing;
-        // string is the widest type — any conflict with string stays string
-        if (existing == typeof(string) || incoming == typeof(string)) return typeof(string);
-        // numeric widening
-        if (existing == typeof(int) && incoming == typeof(long)) return typeof(long);
-        if (existing == typeof(long) && incoming == typeof(int)) return typeof(long);
-        if ((existing == typeof(int) || existing == typeof(long)) && incoming == typeof(double)) return typeof(double);
-        if (existing == typeof(double) && (incoming == typeof(int) || incoming == typeof(long))) return typeof(double);
-        return typeof(string); // fallback
     }
 
     /// <summary>Parse a single CSV line respecting quotes.</summary>

@@ -26,10 +26,11 @@ public sealed record CsvOptions
     public IReadOnlyDictionary<string, Type>? TypeHints { get; init; }
 
     /// <summary>
-    /// Number of rows to scan for type inference. Default: 100.
-    /// Set to 0 to scan all rows.
+    /// Number of rows to scan for type inference. Default: 0, which scans every row a cursor returns.
+    /// A limit reads less of a large file, but a later value that does not fit the type inferred, such as
+    /// the first decimal of a column of whole numbers, then fails when it is read.
     /// </summary>
-    public int InferenceScanRows { get; init; } = 100;
+    public int InferenceScanRows { get; init; }
 
     /// <summary>
     /// How to handle missing/empty values.

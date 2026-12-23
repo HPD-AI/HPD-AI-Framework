@@ -105,12 +105,12 @@ public sealed class JsonDataHandle : IDataHandle
     {
         var properties = new Dictionary<string, Type>();
         int scanned = 0;
-        int limit = options.InferenceScanRows;
+        int limit = options.InferenceScanRows > 0 ? options.InferenceScanRows : int.MaxValue;
 
         if (isJsonLines)
         {
             using var reader = new StreamReader(path, options.Encoding);
-            while (reader.ReadLine() is { } line && scanned < limit)
+            while (scanned < limit && reader.ReadLine() is { } line)
             {
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 using var doc = JsonDocument.Parse(line);
@@ -177,7 +177,9 @@ public sealed class JsonDataHandle : IDataHandle
     internal static Type WidenType(Type a, Type b)
     {
         if (a == b) return a;
+        // Numbers widen from int to long to double; any other mix is text.
         if (a == typeof(string) || b == typeof(string)) return typeof(string);
+        if (a == typeof(bool) || b == typeof(bool)) return typeof(string);
         if (a == typeof(double) || b == typeof(double)) return typeof(double);
         if (a == typeof(long) || b == typeof(long)) return typeof(long);
         return typeof(string);
