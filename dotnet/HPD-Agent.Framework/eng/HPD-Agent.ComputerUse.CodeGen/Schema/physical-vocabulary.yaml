@@ -152,6 +152,7 @@ blocked_combos:
 text:
   rules:
     - "Chunk on grapheme-cluster boundaries (ZWJ sequences and CRLF stay whole)."
+    - "macOS: text of one chunk or less goes a character per event. A browser hands on an event with several characters as finished text, not as keys, and a date's parts take only keys (Chrome live)."
     - "After each chunk read the field back; retype only a missing tail, once; otherwise report text_dropped with the confirmed length."
     - "Enter and Tab inside text are real key presses only when the intent is a key; as characters they are text."
     - "Secure fields: never echo the value in results; readback is unverifiable."

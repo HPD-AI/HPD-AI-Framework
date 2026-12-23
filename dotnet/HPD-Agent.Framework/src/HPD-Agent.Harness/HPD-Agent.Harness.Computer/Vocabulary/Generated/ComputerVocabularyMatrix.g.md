@@ -11,10 +11,10 @@ Generated from the pinned vocabularies. A count is the number of native rules or
 | `radio` | interactive | 1 | 1 | 1 |
 | `switch` | interactive | 1* | 2 | 2 |
 | `link` | interactive | 1 | 2 | 1* |
-| `textbox` | interactive | 2 | 6 | 6* |
+| `textbox` | interactive | 2 | 6 | 7* |
 | `combobox` | interactive | 1 | 2 | 2 |
 | `listbox` | interactive | 1 | 2 | 1* |
-| `option` | interactive | 1 | 1 | 1* |
+| `option` | interactive | 1 | 1 | 3* |
 | `menuitem` | interactive | 1 | 4 | 2 |
 | `menubutton` | interactive | 2 | 2 | 1 |
 | `tab` | interactive | 1 | 1 | 2* |

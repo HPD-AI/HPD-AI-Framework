@@ -18,6 +18,15 @@ public class AxRouteTests
     public void Only_showing_a_menu_opens_the_context_menu(AccessibleAction action) =>
         Assert.DoesNotContain(NativeActionRoutes.All.Single(r => r.Action == action && r.Platform == AccessibilityPlatform.Ax).Steps, s => s.Target == "AXShowMenu");
 
+    [Theory]
+    [InlineData("AXStaticText", Role.ListBox, Role.Option)]
+    [InlineData("AXStaticText", Role.List, Role.Option)]
+    [InlineData("AXStaticText", Role.Group, Role.Text)]
+    [InlineData("AXStaticText", null, Role.Text)]
+    [InlineData("AXDateTimeArea", Role.Group, Role.TextBox)]
+    public void A_page_names_its_options_and_date_fields_its_own_way(string native, Role? parent, Role role) =>
+        Assert.Equal(role, RoleResolver.Resolve(AccessibilityPlatform.Ax, new FakeFacts(native, parent: parent)).Role);
+
     [Fact]
     public void A_dropdown_opens_by_pressing() => Assert.Equal("AXPress", First(AccessibleAction.Expand, Role.ComboBox, new("AXPopUpButton")));
 

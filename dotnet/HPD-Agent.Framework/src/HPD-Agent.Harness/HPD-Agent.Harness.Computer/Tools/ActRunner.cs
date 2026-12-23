@@ -914,7 +914,7 @@ internal static class ActRunner
             var id = focused.Value!.Identity;
             if (id.Window != current)
                 return (null, new(Outcome.Refused(RefusalCode.WindowChanged, route,
-                    $"Keyboard focus is in {_refs.Window(id.Window)}, not {_refs.Window(current)}; nothing sent. Wait for that window or target an element in it."), Window: id.Window));
+                    $"Keyboard focus is in {_refs.Window(id.Window)}, not {_refs.Window(current)}; nothing sent. Activate the window the input is for, or target an element in it."), Window: id.Window));
             return (id, null);
         }
 

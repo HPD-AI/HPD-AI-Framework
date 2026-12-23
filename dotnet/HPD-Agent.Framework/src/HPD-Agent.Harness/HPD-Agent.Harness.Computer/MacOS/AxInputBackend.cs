@@ -47,8 +47,8 @@ public sealed class AxInputBackend : IInputBackend
                 switch (r.Id)
                 {
                     case InputRouteIds.MacCgeventHid:
-                        if (!await FrontmostAsync(pid, allowed, cancellationToken).ConfigureAwait(false))
-                            return Outcome.Refused(RefusalCode.ForegroundUnavailable, r.Id, (allowed & Effect.FocusSteal) == 0 ? "the app is not frontmost; focus_steal is not allowed" : "the app did not come to the front");
+                        if (await NotFrontmostAsync(pid, target.Value, allowed, cancellationToken).ConfigureAwait(false) is { } behind)
+                            return Outcome.Refused(RefusalCode.ForegroundUnavailable, r.Id, behind);
                         return request is KeyChordInput k
                             ? await ChordAsync(k, r.Id, cancellationToken).ConfigureAwait(false)
                             : await PointerAsync(request, target.Value, allowed, r.Id, cancellationToken).ConfigureAwait(false);
@@ -299,16 +299,20 @@ public sealed class AxInputBackend : IInputBackend
         Post(ev.Ptr, pid);
     }
 
-    /// <summary>Unicode text in chunks on grapheme-cluster boundaries (spec text.rules), each a key down/up carrying the string.</summary>
+    /// <summary>
+    /// Unicode text in chunks on grapheme-cluster boundaries (spec text.rules), each a key down/up carrying the string. Short
+    /// text goes a character at a time: a page takes several at once as finished text and sees no keys.
+    /// </summary>
     private static async Task<Outcome> TextAsync(int pid, string text, string route, Deadline deadline, CancellationToken ct)
     {
         var chunks = new List<string>();
+        var most = text.Length <= ChunkUnits ? 1 : ChunkUnits;
         var e = StringInfo.GetTextElementEnumerator(text);
         var current = new System.Text.StringBuilder();
         while (e.MoveNext())
         {
             var g = e.GetTextElement();
-            if (current.Length > 0 && current.Length + g.Length > ChunkUnits) { chunks.Add(current.ToString()); current.Clear(); }
+            if (current.Length > 0 && current.Length + g.Length > most) { chunks.Add(current.ToString()); current.Clear(); }
             current.Append(g);
         }
         if (current.Length > 0) chunks.Add(current.ToString());
@@ -333,29 +337,42 @@ public sealed class AxInputBackend : IInputBackend
         CG.CGEventPostToPid(pid, ev.Ptr);
     }
 
-    private static unsafe int FrontmostPid()
+    /// <summary>The process of the focused application, or null with what the system answered.</summary>
+    private static unsafe (int? Pid, string? Why) FrontmostPid()
     {
         using var system = CFRef.Own(AX.AXUIElementCreateSystemWide());
         var app = AxCall.Copy(system.Ptr, "AXFocusedApplication");
-        if (!app.IsKnown) return -1;
+        if (!app.IsKnown) return (null, app.Reason);
         using var a = app.Value!;
         int pid;
-        return AX.AXUIElementGetPid(a.Ptr, &pid) == AXError.Success ? pid : -1;
+        return AX.AXUIElementGetPid(a.Ptr, &pid) == AXError.Success ? (pid, null) : (null, "its process is unreadable");
     }
 
-    private static async Task<bool> FrontmostAsync(int pid, Effect allowed, CancellationToken ct)
+    /// <summary>Null once the app is frontmost, brought there when that is allowed; else why it is not.</summary>
+    private static async Task<string?> NotFrontmostAsync(int pid, WindowId target, Effect allowed, CancellationToken ct)
     {
-        if (FrontmostPid() == pid) return true;
-        if ((allowed & Effect.FocusSteal) == 0) return false;
-        using (var app = CFRef.Own(AX.AXUIElementCreateApplication(pid)))
-            AX.AXUIElementSetAttributeValue(app.Ptr, CF.Str("AXFrontmost"), CF.True);
+        using var app = CFRef.Own(AX.AXUIElementCreateApplication(pid));
+        // The app's own word counts only where the system names none: a panel of an app in the background can leave it without.
+        bool Is((int? Pid, string? Why) f) => f.Pid is { } p ? p == pid : AxCall.CopyText(app.Ptr, "AXFrontmost") is { IsKnown: true, Value: "true" };
+        var front = FrontmostPid();
+        if (Is(front)) return null;
+        if ((allowed & Effect.FocusSteal) == 0) return "the app is not frontmost; focus_steal is not allowed";
+        Raise(target);
+        var set = AX.AXUIElementSetAttributeValue(app.Ptr, CF.Str("AXFrontmost"), CF.True);
         // spec timing.foreground_activation_ms total 750, polled every 25.
         for (var i = 0; i < 30; i++)
         {
-            if (FrontmostPid() == pid) return true;
+            if (Is(front = FrontmostPid())) return null;
             await Task.Delay(25, ct).ConfigureAwait(false);
         }
-        return FrontmostPid() == pid;
+        if (Is(front = FrontmostPid())) return null;
+        var who = "the system names no app in front" + (front.Why is { } why ? $" ({why})" : "");
+        if (front.Pid is { } other)
+        {
+            using var its = AxBackend.App(other);
+            who = $"{(AxCall.CopyText(its.Ptr, "AXTitle") is { IsKnown: true, Value.Length: > 0 } name ? name.Value : $"process {other}")} stayed in front";
+        }
+        return $"the app did not come to the front: {who}{(set == AXError.Success ? "" : $"; asking it answered {set}")}";
     }
 
     /// <summary>Why text posted to the app would not land in the window: nothing in the app has the keyboard, or another of its windows does.</summary>

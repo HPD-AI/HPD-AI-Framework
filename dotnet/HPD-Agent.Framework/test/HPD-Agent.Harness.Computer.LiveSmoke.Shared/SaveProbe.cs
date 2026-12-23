@@ -32,7 +32,7 @@ internal static class SaveProbe
         using var watch = new Watch(home, root);
         Console.WriteLine($"  (watching the home directory took {clock.ElapsedMilliseconds} ms to start)");
         var desk = new ComputerDesk(a11y, input, windows, TimeSpan.FromSeconds(10), InputRouteCatalog.Allowed("headed"), capture, documents);
-        var wrong = 0;
+        int wrong = 0, proven = 0;
         var before = (await WindowsAsync()).Select(w => w.Ref).ToHashSet();
         var started = new List<Process>();
         var letters = new List<string>();
@@ -42,6 +42,8 @@ internal static class SaveProbe
             if (await WaitAsync(1) is not [var first, ..]) { Console.WriteLine("  FAIL no window appeared: nothing was checked"); return 1; }
             await Task.Delay(4000);
             await ShowAsync("opened");
+            // Started from here an app is not always brought to the front, and keys go only to a window that has the keyboard.
+            await StepAsync("brought to the front", 1000, new ActActivate());
             await PutAwayAsync();
             await StepAsync("a change", 3000, new ActKeys { Keys = "primary+end" }, new ActType { Text = "x" });
             await SaveAsync("saved");
@@ -61,6 +63,7 @@ internal static class SaveProbe
             await StepAsync("the dialog answered", 4000, new ActKeys { Keys = "enter" });
             foreach (var file in files)
                 Console.WriteLine($"  {Path.GetRelativePath(root, file)}: {(await ReadAsync(file)).ReplaceLineEndings("|")}");
+            if (proven == 0) { wrong++; Console.WriteLine("  FAIL no save reached the disk: nothing was checked"); }
         }
         finally
         {
@@ -137,6 +140,7 @@ internal static class SaveProbe
             var right = said is null ? written.Count == 0 : written.Any(f => said.StartsWith(f + " was written", StringComparison.Ordinal));
             if (!right) wrong++;
             Console.WriteLine($"  {(right ? "ok  " : "FAIL")} Act: {last?.Effect} {said ?? last?.Warning ?? last?.Error?.Message ?? "(nothing)"}; on the disk: {(written.Count == 0 ? "nothing written" : string.Join(", ", written))}");
+            if (right && said is not null) proven++;
             letters.AddRange(written.Where(f => Path.GetFileName(f).StartsWith("probe-letter", StringComparison.Ordinal)));
             return asked;
         }

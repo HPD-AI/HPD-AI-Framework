@@ -154,6 +154,7 @@ roles:
       - { role: AXTextArea, variant: multiline }
       - { role: AXDateField, variant: date, verify: true }
       - { role: AXTimeField, variant: time, verify: true }
+      - { role: AXDateTimeArea, variant: date, verify: true, note: "AppKit's date picker and Safari's date and time inputs" }
 
   combobox:
     kind: interactive
@@ -173,7 +174,7 @@ roles:
     aliases: [listitem_selectable]
     uia:   [{ control_type: ListItem, when: [{ pattern: SelectionItem }] }]
     atspi: [{ role: LIST_ITEM, when: [{ parent_role: listbox }] }]
-    ax:    [{ role: AXCell, when: [{ parent_role: listbox }], verify: true }]
+    ax:    [{ role: AXCell, when: [{ parent_role: listbox }], verify: true }, { role: AXStaticText, when: [{ parent_role: listbox }], note: "a page's option is text in its list (Safari and Chrome live)" }, { role: AXStaticText, when: [{ parent_role: list }], note: "Chrome's listbox does not take a selection and reads as a list; a plain list holds items, not text" }]
 
   menuitem:
     kind: interactive
