@@ -71,7 +71,8 @@ public readonly record struct VideoFrameFormat
 }
 
 /// <summary>
-/// Declares how a frame is to be rotated clockwise for display. It is carried with the frame and never applied to its samples.
+/// Declares how a frame is to be rotated clockwise for display. It travels with the frame: carrying it does not change the
+/// samples, and <see cref="VideoFrameTransform.Rotate"/> turns them.
 /// </summary>
 public enum VideoRotation
 {
@@ -367,3 +368,20 @@ public interface IOwnedVideoFrameSink
     /// </returns>
     bool TryWrite(in OwnedVideoFrame frame);
 }
+
+/// <summary>
+/// Produces decoded video frames for one reader: what a pipeline receives, or what an application sends.
+/// </summary>
+public interface IVideoSource : IAsyncDisposable
+{
+    /// <summary>Waits for the next frame.</summary>
+    /// <returns>The frame, which the caller owns and disposes exactly once; null at the end of the stream.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled. No frame was taken.</exception>
+    ValueTask<OwnedVideoFrame?> ReadAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Consumes decoded video frames, borrowed ones (copied if kept) and owned ones (kept without a copy). A write never waits:
+/// live video drops, it does not queue.
+/// </summary>
+public interface IVideoSink : IVideoFrameSink, IOwnedVideoFrameSink, IAsyncDisposable;

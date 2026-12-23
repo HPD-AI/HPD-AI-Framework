@@ -14,7 +14,10 @@ SdpMediaFormat[] formats = VideoSdpCapabilities.CreateFormats(VideoSdpCapabiliti
   retransmission; it creates no RTX format.
 - `VideoSdpFormatRules.Default`: the `ISdpFormatRules` of VP8 and H.264, for `SdpMediaNegotiator`. With audio and RTX,
   compose `AudioSdpFormatRules.WithRtx.With(VideoSdpFormatRules.Default)`.
-- `VideoSdpParameters`: reads `H264Parameters` and `VideoEncoderLimits` from fmtp.
+- `VideoSdpParameters`: reads `H264Parameters` and `VideoEncoderLimits` from fmtp, and with `TryReadParameterSets`
+  the peer's `sprop-parameter-sets`. It takes both sides' fmtp and returns only the sets of the negotiated profile and
+  level (RFC 6184 section 8.2.2), so none of the others can be used by mistake. It returns false for a broken list: more
+  than 32 sets or 4,096 bytes, a part that is not a parameter set, or a PPS without its SPS.
 
 ## Rules
 

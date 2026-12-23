@@ -16,4 +16,8 @@
     <ProjectReference Include="..\HPD-Buffers\HPD-Buffers.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Video.Primitives.Tests" />
+  </ItemGroup>
+
 </Project>
