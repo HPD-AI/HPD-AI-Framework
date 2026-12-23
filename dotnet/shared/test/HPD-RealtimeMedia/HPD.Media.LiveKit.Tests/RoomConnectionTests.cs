@@ -571,6 +571,17 @@ public sealed class RoomConnectionTests
     }
 
     [Fact]
+    public async Task HostCandidates_AreKnownOnceThePeerConnectionExists_SoTheFirstOfferCarriesThem()
+    {
+        // Read at once, without a wait: an offer written before the candidate pump ran must still have them.
+        for (int i = 0; i < 20; i++)
+        {
+            await using var peer = HPD.Media.WebRTC.WebRtcPeerConnection.Create(RoomHarness.PeerOptions());
+            Assert.Contains(peer.LocalCandidates, c => c.CandidateType == HPD.Media.WebRTC.IceCandidateType.Host);
+        }
+    }
+
+    [Fact]
     public async Task AStunServerThatNeverAnswers_DelaysNeitherTheOfferNorTheChecks()
     {
         // The server hands out a STUN server that drops every request, as a network that blocks public STUN does. Gathering

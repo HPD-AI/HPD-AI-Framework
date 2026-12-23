@@ -95,14 +95,21 @@ public sealed partial class RoomReconnectionTests
             await Task.Delay(20);
         }
 
+        // Until every packet is here, the two lost ones by their resends (a duplicate fails SRTP's replay check and is not counted).
         using var timeout = new CancellationTokenSource(RoomHarness.Timeout);
-        while (sfuSender.Statistics.RetransmittedPackets < 2 && !timeout.IsCancellationRequested)
+        while (subscribed.Track.Receiver.Statistics.PacketsReceived < 40 && !timeout.IsCancellationRequested)
         {
             await Task.Delay(20);
         }
 
+        Assert.Equal(40, subscribed.Track.Receiver.Statistics.PacketsReceived);
+
+        // How often they were asked for is timing: a number is requested again every retry interval until its resend arrives, as
+        // libwebrtc does (NackRequester: once per RTT), so a resend that is slow to arrive is requested, and sent, again. Every
+        // resend answers a request, and both lost packets were resent.
+        long resent = sfuSender.Statistics.RetransmittedPackets;
         Assert.True(subscribed.Track.Receiver.Statistics.NacksSent >= 1, "the room sent no NACK");
-        Assert.Equal(2, sfuSender.Statistics.RetransmittedPackets);
+        Assert.InRange(resent, 2, subscribed.Track.Receiver.Statistics.NackRequests);
         HPD.Media.RtpTransport.RtpTransport transport = harness.Room.Peer.Transport;
         Assert.Equal(BandwidthState.NoFeedback, transport.Bandwidth.State);
         Assert.Equal(0, transport.Statistics.FeedbackPacketsReceived);
