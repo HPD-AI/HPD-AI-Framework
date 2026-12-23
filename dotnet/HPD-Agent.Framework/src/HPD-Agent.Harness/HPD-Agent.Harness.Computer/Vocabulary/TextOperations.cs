@@ -6,6 +6,13 @@ namespace HPD.Agent.ToolHarness.Computer.Vocabulary;
 /// <summary>Code points, the unit the model sees (spec <c>text.units.canonical</c>), and conversions to UTF-16.</summary>
 public static class TextUnits
 {
+    /// <summary>The text with every line break as one line feed, whatever the app or the caller uses.</summary>
+    public static string Lines(string s)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        return s.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+    }
+
     public static int CodePoints(string s)
     {
         ArgumentNullException.ThrowIfNull(s);

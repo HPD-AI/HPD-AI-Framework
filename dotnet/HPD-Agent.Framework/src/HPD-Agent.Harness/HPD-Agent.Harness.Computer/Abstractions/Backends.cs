@@ -289,6 +289,9 @@ public sealed record KeyChordInput(IReadOnlyList<Modifier> Modifiers, Key Key) :
     /// fall back to it where nothing holds keyboard focus (a desktop that is never shown).
     /// </summary>
     public ElementIdentity? Field { get; init; }
+
+    /// <summary>How often the key is tapped while the modifiers stay down.</summary>
+    public int Taps { get; init; } = 1;
 }
 
 public sealed record TextInput(string Text) : InputRequest
@@ -299,12 +302,12 @@ public sealed record TextInput(string Text) : InputRequest
 
 public sealed record ClickInput(ScreenPoint Point, PointerButton Button = PointerButton.Left, int Count = 1, IReadOnlyList<Modifier>? Modifiers = null) : InputRequest;
 
-public sealed record ScrollInput(ScreenPoint Point, int NotchesX, int NotchesY) : InputRequest;
+public sealed record ScrollInput(ScreenPoint Point, int NotchesX, int NotchesY, IReadOnlyList<Modifier>? Modifiers = null) : InputRequest;
 
 /// <summary>Moves the pointer to a point and leaves it there, so hover menus and tooltips open (physical-vocabulary.yaml pointer.move).</summary>
 public sealed record HoverInput(ScreenPoint Point) : InputRequest;
 
-public sealed record DragInput(IReadOnlyList<ScreenPoint> Path, PointerButton Button = PointerButton.Left, TimeSpan? Duration = null) : InputRequest;
+public sealed record DragInput(IReadOnlyList<ScreenPoint> Path, PointerButton Button = PointerButton.Left, TimeSpan? Duration = null, IReadOnlyList<Modifier>? Modifiers = null) : InputRequest;
 
 /// <summary>
 /// Physical input for one OS and session. Each request runs on the first applicable

@@ -23,6 +23,9 @@ public readonly record struct FrameInsets(int Left, int Right, int Top, int Bott
 /// <param name="Active">Whether it has the keyboard.</param>
 public sealed record DisplayWindow(string Id, int ProcessId, string? Title, Rect Bounds, bool Active);
 
+/// <summary>Where a window's own coordinates begin on the screen.</summary>
+public sealed record WindowOrigin(string? Title, double X, double Y);
+
 /// <summary>
 /// What the display server knows of windows and accessibility does not. Where a toplevel's frame and client area differ. Under a reparenting window manager GTK reports a window's frame
 /// through AT-SPI (GetExtents) but applies a requested size to the client area (SetExtents); the display server knows
@@ -35,6 +38,9 @@ public interface IWindowFrames
     /// <see cref="FrameInsets.None"/> without a window manager, null when no such window is found.
     /// </summary>
     FrameInsets? Insets(int processId, Rect frame);
+
+    /// <summary>Where the viewable windows of the process begin on the screen: the corner inside its decorations and shadow.</summary>
+    IReadOnlyList<WindowOrigin> Origins(int processId);
 
     /// <summary>The applications' windows on the desktop, minimized ones included; not menus, tooltips or the window manager's own.</summary>
     IReadOnlyList<DisplayWindow> Windows();

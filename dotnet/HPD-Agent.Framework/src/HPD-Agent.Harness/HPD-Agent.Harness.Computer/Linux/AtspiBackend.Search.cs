@@ -19,7 +19,7 @@ public sealed partial class AtspiBackend
     /// <summary>One element as an observed node, or null when it is gone.</summary>
     private async Task<ObservedNode?> NodeAsync(WindowId window, string bus, ObjectPath path, Role? parentRole, string index, IReadOnlySet<Property>? properties, Deadline d, CancellationToken ct)
     {
-        var f = await AtspiNodeFacts.ReadAsync(_a11y, bus, path, parentRole, children: false, d, ct).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.ReadAsync(_places, bus, path, parentRole, children: false, d, ct).ConfigureAwait(false);
         if (f.NativeRole is null) return null;
         var role = RoleResolver.Resolve(AccessibilityPlatform.Atspi, f);
         var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, role.Role, f);
@@ -146,7 +146,7 @@ public sealed partial class AtspiBackend
     /// <summary>The element as a node in its window, when it still reports FOCUSED.</summary>
     private async Task<ObservedNode?> FocusedNodeAsync(string bus, ObjectPath path, Deadline d, CancellationToken ct)
     {
-        var f = await AtspiNodeFacts.ReadAsync(_a11y, bus, path, null, children: false, d, ct).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.ReadAsync(_places, bus, path, null, children: false, d, ct).ConfigureAwait(false);
         if (f.NativeRole is null || !f.Has("FOCUSED")) return null;
         var window = await WindowOfAsync(bus, path, d, ct).ConfigureAwait(false);
         return window is { } w ? await NodeAsync(w, bus, path, null, "", null, d, ct).ConfigureAwait(false) : null;

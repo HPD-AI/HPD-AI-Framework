@@ -136,6 +136,22 @@ public sealed class InputSchemaTextTests
     public void OtherwiseTheToolsOwnSchemaIsSent(string schema, InputSchemaMode mode) =>
         Assert.Null(InputSchemaText.Shown(Json(schema), mode));
 
+    [Fact]
+    public void Full_DescribesARepeatedFieldOnce_AndKeepsItsContract()
+    {
+        var note = new string('n', 1500);
+        var where = "{\"type\":\"object\",\"description\":\"" + note + "\",\"properties\":{\"description\":{\"type\":\"string\",\"description\":\"A field of this name.\"},\"id\":{\"type\":\"string\",\"default\":{\"description\":\"kept\"}}},\"required\":[\"id\"]}";
+        string With(string at, string to) => "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"object\",\"properties\":{\"at\":" + where + "}},\"b\":{\"type\":\"object\",\"properties\":{\"at\":" + at + "}},\"c\":{\"type\":\"object\",\"properties\":{\"at\":" + at + ",\"to\":" + to + "}}}}";
+        const string Bare = """{"type":"object","properties":{"description":{"type":"string"},"id":{"type":"string","default":{"description":"kept"}}},"required":["id"]}""";
+
+        // "to" is another field: it keeps its own description, and what it holds was described before.
+        var held = where.Replace(",\"description\":\"A field of this name.\"", string.Empty, StringComparison.Ordinal);
+        Assert.Equal(With(Bare, held), InputSchemaText.DescribedOnce(Json(With(where, where)))!.Value.GetRawText());
+        Assert.Null(InputSchemaText.DescribedOnce(default)); // declared without a schema
+        Assert.Null(InputSchemaText.DescribedOnce(Json("{\"type\":\"object\",\"properties\":{\"at\":" + where + "}}"))); // nothing repeats: the tool's own schema
+        Assert.Null(InputSchemaText.DescribedOnce(Json(Steps)));
+    }
+
     // ── What a refused call is answered with ─────────────────────────────────
 
     [Theory]

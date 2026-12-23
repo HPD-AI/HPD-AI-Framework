@@ -5,7 +5,7 @@
 set -euo pipefail
 
 export DISPLAY="${DISPLAY_NUM:-:99}"
-Xvfb "$DISPLAY" -screen 0 1280x1024x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
+Xvfb "$DISPLAY" -screen 0 1280x1024x24 -noreset -nolisten tcp >/tmp/xvfb.log 2>&1 &
 XVFB_PID=$!
 trap 'kill $XVFB_PID 2>/dev/null || true' EXIT
 for _ in $(seq 1 50); do [ -e "/tmp/.X11-unix/X${DISPLAY#:}" ] && break; sleep 0.1; done

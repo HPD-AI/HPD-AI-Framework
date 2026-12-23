@@ -80,7 +80,7 @@ public sealed class Win32InputBackend : IInputBackend
     /// <summary>Window classes whose input does not come from posted messages (spec win_postmessage notes).</summary>
     private static readonly string[] MessageDeaf = ["Chrome_WidgetWin_", "CefBrowser", "HwndWrapper", "TkTopLevel", "TkChild", "gdkWindow", "TApplication", "TForm"];
 
-    private static unsafe string ClassOf(HWND h)
+    internal static unsafe string ClassOf(HWND h)
     {
         var buf = stackalloc char[256];
         var n = PInvoke.GetClassName(h, buf, 256);
@@ -132,7 +132,7 @@ public sealed class Win32InputBackend : IInputBackend
         var cls = ClassOf(focus);
         if (!cls.Contains("EDIT", StringComparison.OrdinalIgnoreCase)) return InputPlanner.Skip($"the focused control ({cls}) is not a native edit control");
         var sent = 0;
-        foreach (var unit in text)
+        foreach (var unit in text.Replace('\n', '\r')) // Enter's character is a carriage return
         {
             if (deadline.Expired) break;
             nuint result;
@@ -160,7 +160,7 @@ public sealed class Win32InputBackend : IInputBackend
             {
                 // A posted key can be ignored without a sign. The window in front takes real ones, and nothing is disturbed by them.
                 if ((allowed & Effect.FocusSteal) != 0 && PInvoke.GetForegroundWindow() == PInvoke.GetAncestor(root, GET_ANCESTOR_FLAGS.GA_ROOT)) return InputPlanner.Skip("the window is in front: it takes real keys");
-                if (k.Modifiers.Count > 0) return InputPlanner.Skip("posted messages cannot carry modifier state");
+                if (k.Modifiers.Count > 0 || k.Taps > 1) return InputPlanner.Skip("posted messages cannot carry modifier state");
                 if (NativeKeyCodes.WindowsVirtualKey(k.Key) is not { } vk) return Outcome.Refused(RefusalCode.UnsupportedKey, route);
                 var focus = FocusOf(hwnd, k.Field);
                 if (focus.IsNull) return InputPlanner.Skip("no focused control in the target window, and no field named");
@@ -252,26 +252,29 @@ public sealed class Win32InputBackend : IInputBackend
         var popups = _ledger.TryGet(points[0].CaptureId, out _, out _, out _, out var captured, out _) && captured is null;
         if (PointerPlan.Covered(mapped!, route, p => Cover(hwnd, p, popups)) is { } covered) return covered;
         var at = mapped[0];
+        var mods = new List<(ushort Vk, bool Ext)>();
+        foreach (var m in PointerPlan.Held(request))
+            if (NativeKeyCodes.WindowsVirtualKey(m) is { } vk) mods.Add((vk, NativeKeyCodes.WindowsExtended(m)));
+            else return Outcome.Refused(RefusalCode.UnsupportedKey, route, $"no virtual key for {m}");
         switch (request)
         {
             case ClickInput c:
             {
                 if (c.Count is < 1 or > 3) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "click count is 1 to 3");
-                var mods = new List<(ushort Vk, bool Ext)>();
-                foreach (var m in c.Modifiers ?? [])
-                    if (NativeKeyCodes.WindowsVirtualKey(m) is { } vk) mods.Add((vk, NativeKeyCodes.WindowsExtended(m)));
-                    else return Outcome.Refused(RefusalCode.UnsupportedKey, route, $"no virtual key for {m}");
                 Mouse(at, MOUSE_EVENT_FLAGS.MOUSEEVENTF_MOVE);
-                foreach (var (vk, e) in mods) Key(vk, e, down: true);
+                Hold(mods, down: true);
                 var (down, up, data) = Buttons(c.Button);
-                for (var i = 0; i < c.Count; i++)
+                try
                 {
-                    Mouse(at, down, data);
-                    await Task.Delay(10, ct).ConfigureAwait(false); // spec timing.click_hold_ms
-                    Mouse(at, up, data);
-                    if (i + 1 < c.Count) await Task.Delay(20, ct).ConfigureAwait(false); // spec timing.multi_click_gap_ms
+                    for (var i = 0; i < c.Count; i++)
+                    {
+                        Mouse(at, down, data);
+                        await Task.Delay(10, CancellationToken.None).ConfigureAwait(false); // spec timing.click_hold_ms; a button that went down comes up
+                        Mouse(at, up, data);
+                        if (i + 1 < c.Count) await Task.Delay(20, ct).ConfigureAwait(false); // spec timing.multi_click_gap_ms
+                    }
                 }
-                for (var i = mods.Count - 1; i >= 0; i--) Key(mods[i].Vk, mods[i].Ext, down: false);
+                finally { Hold(mods, down: false); }
                 return Delivered(route, $"clicked {c.Count}x at {at.X:0.#},{at.Y:0.#}");
             }
             case HoverInput:
@@ -281,9 +284,11 @@ public sealed class Win32InputBackend : IInputBackend
             {
                 if (Math.Abs(s.NotchesX) > PointerPlan.MaxNotches || Math.Abs(s.NotchesY) > PointerPlan.MaxNotches) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "1 to 50 notches");
                 Mouse(at, MOUSE_EVENT_FLAGS.MOUSEEVENTF_MOVE);
+                Hold(mods, down: true);
                 // WHEEL_DELTA 120 per notch (spec pointer.scroll.windows); a positive wheel scrolls up, so down is negative.
                 if (s.NotchesY != 0) Mouse(at, MOUSE_EVENT_FLAGS.MOUSEEVENTF_WHEEL, unchecked((uint)(-s.NotchesY * 120)));
                 if (s.NotchesX != 0) Mouse(at, MOUSE_EVENT_FLAGS.MOUSEEVENTF_HWHEEL, unchecked((uint)(s.NotchesX * 120)));
+                Hold(mods, down: false);
                 return Delivered(route, $"scrolled {s.NotchesX},{s.NotchesY} notches at {at.X:0.#},{at.Y:0.#}");
             }
             case DragInput d:
@@ -291,6 +296,7 @@ public sealed class Win32InputBackend : IInputBackend
                 var path = PointerPlan.Interpolate(mapped, d.Duration, out var step);
                 var (down, up, data) = Buttons(d.Button);
                 Mouse(path[0], MOUSE_EVENT_FLAGS.MOUSEEVENTF_MOVE);
+                Hold(mods, down: true);
                 Mouse(path[0], down, data);
                 try
                 {
@@ -298,11 +304,25 @@ public sealed class Win32InputBackend : IInputBackend
                     foreach (var p in path.Skip(1)) { Mouse(p, MOUSE_EVENT_FLAGS.MOUSEEVENTF_MOVE); await Task.Delay(step, ct).ConfigureAwait(false); }
                     await Task.Delay(500, ct).ConfigureAwait(false); // spec pointer.drag.params.drop_dwell_ms
                 }
-                finally { Mouse(path[^1], up, data); }
+                finally
+                {
+                    Mouse(path[^1], up, data);
+                    Hold(mods, down: false); // after the release: an app reads there whether to copy or move
+                }
                 return Delivered(route, $"dragged through {mapped.Count} points in {path.Count - 1} steps");
             }
             default:
                 return Outcome.Refused(RefusalCode.ActionUnsupported, route);
+        }
+    }
+
+    /// <summary>Presses the modifiers in order, or releases them in reverse.</summary>
+    private static void Hold(List<(ushort Vk, bool Ext)> modifiers, bool down)
+    {
+        for (var i = 0; i < modifiers.Count; i++)
+        {
+            var (vk, ext) = modifiers[down ? i : modifiers.Count - 1 - i];
+            Key(vk, ext, down);
         }
     }
 
@@ -346,11 +366,15 @@ public sealed class Win32InputBackend : IInputBackend
         var ext = NativeKeyCodes.WindowsExtended(chord.Key);
         var sent = 0;
         foreach (var (vk, e) in mods) { sent += Key(vk, e, down: true); await Task.Delay(KeyGap, ct).ConfigureAwait(false); }
-        sent += Key(key, ext, down: true);
-        await Task.Delay(KeyGap, ct).ConfigureAwait(false);
-        sent += Key(key, ext, down: false);
+        for (var i = 0; i < chord.Taps; i++)
+        {
+            if (i > 0) await Task.Delay(KeyGap, ct).ConfigureAwait(false);
+            sent += Key(key, ext, down: true);
+            await Task.Delay(KeyGap, CancellationToken.None).ConfigureAwait(false);
+            sent += Key(key, ext, down: false);
+        }
         for (var i = mods.Count - 1; i >= 0; i--) { await Task.Delay(KeyGap, ct).ConfigureAwait(false); sent += Key(mods[i].Vk, mods[i].Ext, down: false); }
-        var expected = 2 + 2 * mods.Count;
+        var expected = 2 * chord.Taps + 2 * mods.Count;
         return sent == expected
             ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "a key press has no generic proof; read the target")
             : new Outcome(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], Hint: $"SendInput accepted {sent} of {expected} events (blocked by another input source?)");
@@ -365,7 +389,13 @@ public sealed class Win32InputBackend : IInputBackend
         {
             if (deadline.Expired) break;
             var n = rune.EncodeToUtf16(buf);
-            for (var i = 0; i < n; i++)
+            // A line break, tab or backspace as a character is dropped or drawn as a box by many apps: it is its key.
+            if (rune.Value switch { '\n' => VIRTUAL_KEY.VK_RETURN, '\t' => VIRTUAL_KEY.VK_TAB, '\b' => VIRTUAL_KEY.VK_BACK, _ => default } is var control && control != default)
+            {
+                if (Key((ushort)control, false, down: true) + Key((ushort)control, false, down: false) != 2)
+                    return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], RefusalCode.TextDropped, $"SendInput stopped after {TextUnits.CodePoints(text[..units])} code points");
+            }
+            else for (var i = 0; i < n; i++)
             {
                 if (Unicode(buf[i], down: true) + Unicode(buf[i], down: false) != 2)
                     return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Partial, route, [], RefusalCode.TextDropped, $"SendInput stopped after {TextUnits.CodePoints(text[..units])} code points");

@@ -260,12 +260,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             if (member == "BoundingRectangle") return f.Bounds.Map(PropertyFormat.Rect);
             if (member == "ValueValue") // live, never cached; the resolver has already refused a secure element
             {
-                var got = await UiaCall.Run(() =>
-                {
-                    var v = el.GetCurrentPropertyValue(UIA_PROPERTY_ID.UIA_ValueValuePropertyId);
-                    try { return UiaProperties.Render("ValueValue", ref v); }
-                    finally { v.Dispose(); }
-                }, deadline, ct).ConfigureAwait(false);
+                var got = await UiaCall.Run(() => LiveValue(el), deadline, ct).ConfigureAwait(false);
                 return got.IsKnown ? got.Value : got.IsAbsent ? Evidence<string>.Absent(got.Reason) : Evidence<string>.Unknown(got.Reason);
             }
             var e = f.Prop(member);
@@ -360,7 +355,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             if (rung is null) continue; // this rung does not apply to this element
             var (how, act) = rung.Value;
             var stepRoute = $"{route}:{step.Target}.{how}";
-            var delivered = await UiaCall.Run(() => { act(); return true; }, deadline, cancellationToken).ConfigureAwait(false);
+            var delivered = await DeliverAsync(el.Window, act, deadline, cancellationToken).ConfigureAwait(false);
             if (delivered.IsAbsent && delivered.Reason is "not supported" or "invalid operation" or "not enabled")
                 return Outcome.Refused(RefusalCode.ActionUnsupported, stepRoute, $"The provider refused the call ({delivered.Reason}); nothing changed.");
             if (!delivered.IsKnown)
@@ -540,14 +535,49 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
 
     private async Task<Evidence<ElementSnapshot>> SnapshotWithValueAsync(UiaElement el, UiaNodeFacts f, Deadline d, CancellationToken ct)
     {
-        var got = await UiaCall.Run(() =>
-        {
-            var v = el.Element.GetCurrentPropertyValue(UIA_PROPERTY_ID.UIA_ValueValuePropertyId);
-            try { return UiaProperties.Render("ValueValue", ref v); }
-            finally { v.Dispose(); }
-        }, d, ct).ConfigureAwait(false);
+        var got = await UiaCall.Run(() => LiveValue(el.Element), d, ct).ConfigureAwait(false);
         var text = got.IsKnown ? got.Value : got.IsAbsent ? Evidence<string>.Absent(got.Reason) : Evidence<string>.Unknown(got.Reason);
         return Evidence<ElementSnapshot>.Known(Snapshot(el, f, ReadbackProof.ValueEquals).Value! with { Text = text });
+    }
+
+    /// <summary>UIA gives a native edit control's value up to this many UTF-16 units and does not say that it stopped (spec native_edit_read).</summary>
+    private const int ValueCap = 4096;
+
+    /// <summary>The element's value now, whole: a native edit control is asked for its text itself once the value may be cut.</summary>
+    private static Evidence<string> LiveValue(IUIAutomationElement e)
+    {
+        var v = e.GetCurrentPropertyValue(UIA_PROPERTY_ID.UIA_ValueValuePropertyId);
+        Evidence<string> value;
+        try { value = UiaProperties.Render("ValueValue", ref v); }
+        finally { v.Dispose(); }
+        if (!value.IsKnown || value.Value!.Length < ValueCap) return value;
+        var hwnd = e.get_CurrentNativeWindowHandle();
+        if (hwnd.IsNull || !Win32InputBackend.ClassOf(hwnd).Contains("EDIT", StringComparison.OrdinalIgnoreCase)) return value;
+        return EditText(hwnd) is { } whole ? Evidence<string>.Known(whole) : Evidence<string>.Unknown($"the control's text beyond {ValueCap} characters did not answer");
+    }
+
+    private static unsafe string? EditText(HWND edit)
+    {
+        nuint length, copied;
+        const SEND_MESSAGE_TIMEOUT_FLAGS Flags = SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG;
+        if (PInvoke.SendMessageTimeout(edit, PInvoke.WM_GETTEXTLENGTH, 0, 0, Flags, 1000, &length) == 0) return null;
+        var buffer = new char[(int)length + 1];
+        fixed (char* p = buffer)
+            return PInvoke.SendMessageTimeout(edit, PInvoke.WM_GETTEXT, (nuint)buffer.Length, (nint)p, Flags, 1000, &copied) == 0 ? null : new string(p, 0, Math.Min((int)copied, (int)length));
+    }
+
+    /// <summary>
+    /// Runs an action's call. One that opens a dialog may not return until the dialog is answered: the app did act once its
+    /// window stops taking input, so that ends the wait too.
+    /// </summary>
+    private static async Task<Evidence<bool>> DeliverAsync(nint window, Action act, Deadline deadline, CancellationToken ct)
+    {
+        var root = PInvoke.GetAncestor(new HWND(window), GET_ANCESTOR_FLAGS.GA_ROOT);
+        var took = PInvoke.IsWindowEnabled(root);
+        var call = UiaCall.Run(() => { act(); return true; }, deadline, ct);
+        while (took && await Task.WhenAny(call, Task.Delay(50, ct)).ConfigureAwait(false) != call)
+            if (!PInvoke.IsWindowEnabled(root) && PInvoke.IsWindow(root)) return Evidence<bool>.Known(true);
+        return await call.ConfigureAwait(false);
     }
 
     // ---------------------------------------------------------------- identity helpers

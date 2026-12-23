@@ -41,17 +41,16 @@ internal sealed class ModelFacingTools
     }
 
     private AIFunctionDeclaration Show(AIFunctionDeclaration declaration, bool returns, InputSchemaMode mode) =>
-        !returns && mode == InputSchemaMode.Full
-            ? declaration
-            : _shown.GetValue(declaration, static _ => new()).GetOrAdd((returns, mode), static (key, declaration) =>
+        _shown.GetValue(declaration, static _ => new()).GetOrAdd((returns, mode), static (key, declaration) =>
             {
-                var schema = InputSchemaText.Shown(declaration.JsonSchema, key.Mode);
+                var whole = key.Mode == InputSchemaMode.Full;
+                var schema = whole ? InputSchemaText.DescribedOnce(declaration.JsonSchema) : InputSchemaText.Shown(declaration.JsonSchema, key.Mode);
                 if (!key.Returns && schema is null)
                     return declaration;
                 var face = new Face(
                     key.Returns ? WithReturns(declaration) : declaration.Description,
                     schema ?? declaration.JsonSchema,
-                    schema is null ? declaration.AdditionalProperties : NotStrict(declaration.AdditionalProperties));
+                    schema is null || whole ? declaration.AdditionalProperties : NotStrict(declaration.AdditionalProperties));
                 return declaration is AIFunction function ? new ShownFunction(function, face) : new ShownDeclaration(declaration, face);
             }, declaration);
 

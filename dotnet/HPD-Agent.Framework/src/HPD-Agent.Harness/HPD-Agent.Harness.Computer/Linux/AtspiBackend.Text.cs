@@ -22,11 +22,17 @@ public sealed partial class AtspiBackend
         {
             var member = $"{route.Owner}.{route.Member}";
             if (!HandledTextMembers.Contains(member)) return Evidence<TextAnswer>.Unknown($"text step {member} not handled by the AT-SPI backend");
-            var f = await AtspiNodeFacts.ReadAsync(_a11y, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, cancellationToken).ConfigureAwait(false);
+            var f = await AtspiNodeFacts.ReadAsync(_places, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, cancellationToken).ConfigureAwait(false);
             if (f.NativeRole is null) return Evidence<TextAnswer>.Absent("gone");
             if (SecureOrUnknown(f)) return Evidence<TextAnswer>.Absent(TextOperations.SecureReason);
             if (!f.Implements("Text")) return Evidence<TextAnswer>.Absent("no Text interface");
             var t = new Text(_a11y, f.Bus, f.Path);
+            var space = AtspiSpace.Screen;
+            if (route.Member is "GetBoundedRanges" or "GetRangeExtents" or "GetOffsetAtPoint" or "GetCharacterExtents")
+            {
+                if (await _places.SpaceAsync(f.Bus, f.Path, deadline, cancellationToken).ConfigureAwait(false) is not { } known) return Evidence<TextAnswer>.Unknown("the app does not say where on the screen its text is");
+                space = known;
+            }
             async Task<Evidence<TextAnswer>> Run<T>(Func<Task<T>> call, Func<T, TextAnswer> map) =>
                 (await AtspiCall.Run(call, deadline, cancellationToken).ConfigureAwait(false)).Map(map);
             switch (route.Member)
@@ -49,13 +55,12 @@ public sealed partial class AtspiBackend
                 }
                 case "AddSelection": return await Write(() => t.AddSelectionAsync(target.Start, target.Start + target.Length), member).ConfigureAwait(false);
                 case "SetCaretOffset": return await Write(() => t.SetCaretOffsetAsync(target.Start), member).ConfigureAwait(false);
-                // Coordinates: ATSPI_COORD_TYPE_SCREEN (0), the space Component.GetExtents bounds use.
                 case "GetBoundedRanges":
                 {
                     if (!f.Bounds.IsKnown) return Evidence<TextAnswer>.Unknown("the element's extents are unknown");
                     var b = f.Bounds.Value;
                     // Unclipped (ATSPI_TEXT_CLIP_NONE): GTK 3 drops the last character when clipped (spec note).
-                    var ranges = await AtspiCall.Run(() => t.GetBoundedRangesAsync((int)b.X, (int)b.Y, (int)b.Width, (int)b.Height, 0, 0, 0), deadline, cancellationToken).ConfigureAwait(false);
+                    var ranges = await AtspiCall.Run(() => t.GetBoundedRangesAsync((int)(b.X - space.X), (int)(b.Y - space.Y), (int)b.Width, (int)b.Height, space.Coordinates, 0, 0), deadline, cancellationToken).ConfigureAwait(false);
                     if (!ranges.IsKnown) return ranges.IsAbsent ? Evidence<TextAnswer>.Absent(ranges.Reason) : Evidence<TextAnswer>.Unknown(ranges.Reason);
                     if (ranges.Value!.Length == 0) return Evidence<TextAnswer>.Known(new TextAnswer(Start: 0, Length: 0));
                     var start = ranges.Value.Min(r => r.Item1);
@@ -63,10 +68,10 @@ public sealed partial class AtspiBackend
                     return Evidence<TextAnswer>.Known(new TextAnswer(Start: start, Length: end - start));
                 }
                 case "GetRangeExtents":
-                    return await Run(() => t.GetRangeExtentsAsync(target.Start, target.Start + target.Length, 0), e => new TextAnswer(Start: target.Start, Length: target.Length, Bounds: new Rect(e.Item1, e.Item2, e.Item3, e.Item4))).ConfigureAwait(false);
+                    return await Run(() => t.GetRangeExtentsAsync(target.Start, target.Start + target.Length, space.Coordinates), e => new TextAnswer(Start: target.Start, Length: target.Length, Bounds: space.ToScreen(e))).ConfigureAwait(false);
                 case "GetOffsetAtPoint":
                 {
-                    var at = await AtspiCall.Run(() => t.GetOffsetAtPointAsync((int)Math.Round(target.X), (int)Math.Round(target.Y), 0), deadline, cancellationToken).ConfigureAwait(false);
+                    var at = await AtspiCall.Run(() => t.GetOffsetAtPointAsync((int)Math.Round(target.X - space.X), (int)Math.Round(target.Y - space.Y), space.Coordinates), deadline, cancellationToken).ConfigureAwait(false);
                     if (at.IsKnown && at.Value < 0) return Evidence<TextAnswer>.Absent("no character at the point");
                     return at.Map(o => new TextAnswer(Start: o));
                 }
@@ -80,9 +85,9 @@ public sealed partial class AtspiBackend
                     {
                         var index = at++;
                         if (System.Text.Rune.IsWhiteSpace(rune)) { pieces.Space(rune.Value is '\n' or '\r'); continue; }
-                        var e = await AtspiCall.Run(() => t.GetCharacterExtentsAsync(index, 0), deadline, cancellationToken).ConfigureAwait(false);
+                        var e = await AtspiCall.Run(() => t.GetCharacterExtentsAsync(index, space.Coordinates), deadline, cancellationToken).ConfigureAwait(false);
                         if (!e.IsKnown) return e.IsAbsent ? Evidence<TextAnswer>.Absent(e.Reason) : Evidence<TextAnswer>.Unknown(e.Reason);
-                        pieces.Add(index, rune.ToString(), new Rect(e.Value.Item1, e.Value.Item2, e.Value.Item3, e.Value.Item4));
+                        pieces.Add(index, rune.ToString(), space.ToScreen(e.Value));
                     }
                     return Evidence<TextAnswer>.Known(new TextAnswer(Start: target.Start, Length: target.Length) { Pieces = pieces.Done() });
                 }
@@ -114,10 +119,10 @@ public sealed partial class AtspiBackend
                     for (var i = 0; i < Math.Min(n.Value, 2000); i++)
                     {
                         var index = i;
-                        var e = await AtspiCall.Run(() => t.GetCharacterExtentsAsync(index, 0), deadline, cancellationToken).ConfigureAwait(false);
+                        var e = await AtspiCall.Run(() => t.GetCharacterExtentsAsync(index, space.Coordinates), deadline, cancellationToken).ConfigureAwait(false);
                         if (!e.IsKnown) return e.IsAbsent ? Evidence<TextAnswer>.Absent(e.Reason) : Evidence<TextAnswer>.Unknown(e.Reason);
-                        var (x, y, w, h) = e.Value;
-                        if (target.X >= x && target.X < x + w && target.Y >= y && target.Y < y + h) return Evidence<TextAnswer>.Known(new TextAnswer(Start: i));
+                        var box = space.ToScreen(e.Value);
+                        if (target.X >= box.X && target.X < box.X + box.Width && target.Y >= box.Y && target.Y < box.Y + box.Height) return Evidence<TextAnswer>.Known(new TextAnswer(Start: i));
                     }
                     return Evidence<TextAnswer>.Absent("no character at the point");
                 }

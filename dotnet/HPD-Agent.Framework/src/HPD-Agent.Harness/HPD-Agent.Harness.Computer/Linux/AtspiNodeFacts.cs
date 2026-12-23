@@ -44,9 +44,10 @@ internal sealed class AtspiNodeFacts : INativeFacts
     public bool Implements(string iface) => Interfaces.IsKnown && Interfaces.Value!.Contains(iface);
     public bool Has(string state) => States.IsKnown && States.Value!.Contains(state);
 
-    public static async Task<AtspiNodeFacts> ReadAsync(DBusConnection c, string bus, ObjectPath path, Role? parentRole, bool children, Deadline d, CancellationToken ct, int managedChildLimit = 0)
+    public static async Task<AtspiNodeFacts> ReadAsync(AtspiPlaces places, string bus, ObjectPath path, Role? parentRole, bool children, Deadline d, CancellationToken ct, int managedChildLimit = 0)
     {
         var f = new AtspiNodeFacts(bus, path) { ParentRole = parentRole };
+        var c = places.Connection;
         var acc = new Accessible(c, bus, path);
         // Asked together: one round trip instead of seven. The app answers them in turn all the same.
         var roleRead = AtspiCall.Run(acc.GetRoleAsync, d, ct);
@@ -66,7 +67,7 @@ internal sealed class AtspiNodeFacts : INativeFacts
         f.Interfaces = (await interfacesRead.ConfigureAwait(false)).Map(i => i.Select(Short).ToHashSet(StringComparer.Ordinal));
         f.Attributes = await attributesRead.ConfigureAwait(false);
         // The next round, likewise: what depends on the interfaces and the states.
-        var boundsRead = f.Implements("Component") ? AtspiCall.Run(() => new Component(c, bus, path).GetExtentsAsync(0), d, ct) : null; // 0 = ATSPI_COORD_TYPE_SCREEN
+        var boundsRead = f.Implements("Component") ? places.BoundsAsync(bus, path, d, ct) : null;
         var ownChildren = children && Virtualization.Detect(AccessibilityPlatform.Atspi, null, f).IsFalse();
         var childrenRead = ownChildren ? AtspiCall.Run(acc.GetChildrenAsync, d, ct) : null;
         if (f.Implements("Action"))
@@ -75,7 +76,7 @@ internal sealed class AtspiNodeFacts : INativeFacts
             f.Actions = Evidence<string[]>.Known([]); // the interface list is known and has no Action: it has none
         await f.NameAsync(c, d, ct).ConfigureAwait(false);
         if (boundsRead is not null)
-            f.Bounds = (await boundsRead.ConfigureAwait(false)).Map(e => new Rect(e.Item1, e.Item2, e.Item3, e.Item4));
+            f.Bounds = await boundsRead.ConfigureAwait(false);
         if (children && childrenRead is null)
         {
             // Never enumerate a container that manages its descendants without asking its size first

@@ -204,4 +204,16 @@ public class TextTypingTests
         (o.Typing, o.Effect).Should().Be((TypingOutcome.Contradicted, ActionEffect.Partial));
         o.Hint.Should().Contain("Do not retype");
     }
+
+    [Theory] // a line break is compared as a line break, whichever characters the app keeps it as
+    [InlineData("a\r\nb", "\r\n")]
+    [InlineData("a\nb", "\r\n")]
+    [InlineData("a\rb", "\r")]
+    [InlineData("a\nb", "\n")]
+    public async Task Typed_lines_are_confirmed_whatever_line_ends_the_app_keeps(string typed, string kept)
+    {
+        var field = new Field("x" + kept) { Transform = t => TextUnits.Lines(t).Replace("\n", kept, StringComparison.Ordinal) };
+        var o = await TextTyping.TypeAsync(field, field, field.Element, new WindowId("w"), typed, Effect.None, Deadline.After(TimeSpan.FromSeconds(5)));
+        (o.Typing, o.Count).Should().Be((TypingOutcome.Confirmed, new PartialCount(3, 3)));
+    }
 }

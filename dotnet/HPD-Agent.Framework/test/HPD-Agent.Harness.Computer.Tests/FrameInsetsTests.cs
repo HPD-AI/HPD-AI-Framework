@@ -23,4 +23,20 @@ public sealed class FrameInsetsTests
     [Fact]
     public void A_client_not_inside_the_frame_is_no_frame() =>
         FrameInsets.Between(new Rect(10, 20, 300, 200), new Rect(5, 20, 300, 200)).Should().BeNull();
+
+    private static DisplayWindow Shown(string id, string? title, Rect at) => new(id, 7, title, at, false);
+    private static WindowInfo Declared(string? title, Rect? at) => new(new WindowId($"d{title}{at}"), 7,
+        title is null ? Evidence<string>.Absent() : Evidence<string>.Known(title), at is { } r ? Evidence<Rect>.Known(r) : Evidence<Rect>.Absent(),
+        Evidence<bool>.Known(false), Evidence<string>.Known("App"));
+
+    [Fact]
+    public void Only_a_window_no_declared_one_can_be_is_undeclared()
+    {
+        Rect a = new(0, 0, 100, 100), b = new(20, 20, 50, 30);
+        string[] Left(DisplayWindow[] shown, params WindowInfo[] declared) => [.. AtspiBackend.UndeclaredOf([.. shown], [.. declared]).Select(w => w.Id)];
+        Left([Shown("1", "Doc", a), Shown("2", "Replace file?", b)], Declared("Doc", a)).Should().Equal("2");
+        Left([Shown("1", "Doc", a), Shown("2", "Doc", b)], Declared("Doc", b)).Should().Equal(["1"], "the place tells two of one title apart");
+        Left([Shown("1", "Doc - App", a)], Declared("Doc", null)).Should().BeEmpty("it says too little to be sure, so nothing is listed twice");
+        Left([Shown("1", null, b)], Declared("Doc", a), Declared("Other", b)).Should().BeEmpty();
+    }
 }

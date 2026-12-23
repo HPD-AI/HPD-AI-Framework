@@ -8,6 +8,7 @@ internal static unsafe partial class Xlib
 {
     private const string Lib = "libX11.so.6";
     private const string Tst = "libXtst.so.6";
+    private const string Res = "libXRes.so.1";
 
     public const int RevertToParent = 2;
     public const int IsViewable = 2;
@@ -55,6 +56,14 @@ internal static unsafe partial class Xlib
     private static int OnError(nint display, nint error) => 0;
     [LibraryImport(Lib)] public static partial int XMoveResizeWindow(nint display, nuint w, int x, int y, uint width, uint height);
     [LibraryImport(Lib)] public static partial byte XKeysymToKeycode(nint display, nuint keysym);
+    [LibraryImport(Lib)] public static partial int XkbLookupKeySym(nint display, byte keycode, uint state, uint* consumed, nuint* keysym);
+    [LibraryImport(Lib)] public static partial uint XkbKeysymToModifiers(nint display, nuint keysym);
+    [LibraryImport(Lib)] public static partial int XkbGetState(nint display, uint device, byte* state);
+    [LibraryImport(Lib)] public static partial int XkbLockModifiers(nint display, uint device, uint affect, uint values);
+
+    /// <summary>XkbStateRec is 18 bytes: the active group at 0, the locked modifiers at 9.</summary>
+    public const int XkbStateSize = 18, XkbGroupOffset = 0, XkbLockedModsOffset = 9;
+    public const uint XkbUseCoreKbd = 0x100, ShiftMask = 1, LockMask = 2;
     [LibraryImport(Lib)] public static partial nuint* XGetKeyboardMapping(nint display, byte firstKeycode, int count, int* keysymsPerKeycode);
     [LibraryImport(Lib)] public static partial int XChangeKeyboardMapping(nint display, int firstKeycode, int keysymsPerKeycode, nuint* keysyms, int numCodes);
     [LibraryImport(Lib)] public static partial int XDisplayKeycodes(nint display, int* min, int* max);
@@ -66,6 +75,15 @@ internal static unsafe partial class Xlib
     [LibraryImport(Tst)] public static partial int XTestFakeMotionEvent(nint display, int screen, int x, int y, nuint delay);
     [LibraryImport(Tst)] public static partial int XTestFakeButtonEvent(nint display, uint button, int isPress, nuint delay);
     [LibraryImport(Tst)] public static partial int XTestFakeKeyEvent(nint display, uint keycode, int isPress, nuint delay);
+
+    [LibraryImport(Res)] public static partial int XResQueryClientIds(nint display, nint count, ClientIdSpec* specs, nint* found, ClientIdValue** ids);
+    [LibraryImport(Res)] public static partial int XResGetClientPid(ClientIdValue* value);
+    [LibraryImport(Res)] public static partial void XResClientIdsDestroy(nint count, ClientIdValue* ids);
+
+    /// <summary>XResClientIdSpec (X11/extensions/XRes.h): any id of a client, and which of its ids are asked for.</summary>
+    [StructLayout(LayoutKind.Sequential)] public struct ClientIdSpec { public nuint Client; public uint Mask; }
+    [StructLayout(LayoutKind.Sequential)] public struct ClientIdValue { public ClientIdSpec Spec; public nint Length; public void* Value; }
+    public const uint LocalClientPid = 2;
 
     public const int ZPixmap = 2;
 

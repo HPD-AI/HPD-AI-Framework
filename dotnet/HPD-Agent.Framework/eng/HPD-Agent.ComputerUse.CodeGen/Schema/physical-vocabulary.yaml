@@ -154,7 +154,7 @@ text:
     - "Chunk on grapheme-cluster boundaries (ZWJ sequences and CRLF stay whole)."
     - "macOS: text of one chunk or less goes a character per event. A browser hands on an event with several characters as finished text, not as keys, and a date's parts take only keys (Chrome live)."
     - "After each chunk read the field back; retype only a missing tail, once; otherwise report text_dropped with the confirmed length."
-    - "Enter and Tab inside text are real key presses only when the intent is a key; as characters they are text."
+    - "A line break, tab or backspace in text is one press of Enter, Tab or Backspace (CR LF is one line break): sent as a character, many apps drop it or draw a box. The read-back compares lines, not line-end characters. macOS sends them as characters (not tried live)."
     - "Secure fields: never echo the value in results; readback is unverifiable."
     - "Never use the clipboard implicitly; the paste route declares clipboard_write and restores the previous clipboard."
     - "A field that shows other text than typed (autocorrect, autocomplete, input masks) is `contradicted`: reported with what the field holds, never retyped."
@@ -698,6 +698,14 @@ act:
     roles: [textbox, spinbutton]   # a click only places the caret there; it would press or toggle anything else
     within_ms: 2000   # how long the app has to take the claim back; a busy one needs more than a moment
     note: "Evince: every form box says it is focused until one is clicked, then none does; text sent on that claim scrolled the page (O148)."
+  click_instead:   # controls whose accessibility action changes how they look without telling the app: clicked with the pointer
+    toolkits: { Qt: [toggle] }
+    roles: [checkbox, radio, switch, button, menubutton]
+    note: "Qt runs toggle as setChecked: toggled is emitted, clicked is not. VLC live: Random and Loop looked on, and its own status said shuffle false and loop None until they were clicked. A cell's toggle sets its model's value, as a click does, and stays."
+  select_range:   # from one element to another: cells by arrows with Shift held (the end need not be on screen), else a click and a click with Shift held
+    max_cells: 1000   # rows or columns a block of cells spans; beyond it an app's own way (whole column, name box) is faster
+    between_clicks_ms: 500   # two clicks sooner than that are a double click
+    note: "Proven by the two ends: both selected, and nothing past a block's last cell (arrows skip rows the app hides, and then go too far)."
   changes_max_chars: 4000   # what an action's result shows of a window's changes; the rest is a read away. A slide change in LibreOffice is 3000
   limits: { max_steps: 64, max_batch_ms: 60000, max_text_chars: 20000 }
   stop_rule:
@@ -818,6 +826,8 @@ refusals:
   wait_timeout:           { meaning: "A wait's condition did not hold within its timeout; the steps after it were not sent." }
   option_not_found:       { meaning: "The list holds no option of that name; the names it has are listed. Nothing was chosen, and a list that was opened is closed again." }
   window_opened:          { meaning: "A window of the app that was not known before opened in front of the one this step is for; nothing of this step or the later ones was sent." }
+  dialog_open:            { meaning: "A dialog of the app has to be answered or closed before anything else in the app takes input; it is named. Nothing sent." }
+  needs_click:            { meaning: "The app would not hear an accessibility action on this control (it would only look changed), and it could not be clicked instead: bring it into view, uncovered, and click it. Nothing sent.", from: { HPD: "VLC live" } }
   user_message:           { meaning: "The user sent a message while the batch ran; nothing of this step or the later ones was sent. Read the message first.", hpd: true }
 
 # ---------------------------------------------------------------------------

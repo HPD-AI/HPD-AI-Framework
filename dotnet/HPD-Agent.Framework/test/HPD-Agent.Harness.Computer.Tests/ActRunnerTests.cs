@@ -30,7 +30,8 @@ public sealed class ActRunnerTests
         public IReadOnlyList<InputRoute> AvailableRoutes { get; } = [];
         public CaptureLedger Ledger { get; } = new();
         public ValueTask<CaptureShot> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken ct = default) =>
-            new(CaptureShot.Refused(RefusalCode.CaptureUnavailable));
+            new(Image is { } r ? CaptureShot.Taken(new CapturedImage(Ledger.Register(200, 100, r, target.Window), "image/png", new byte[] { 1 }, 200, 100, r, 2, 2, true)) : CaptureShot.Refused(RefusalCode.CaptureUnavailable));
+        public Rect? Image { get; init; }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
@@ -64,6 +65,26 @@ public sealed class ActRunnerTests
             new ActDrag { Path = [new ActPoint { Capture = id, X = 1, Y = 1 }, new ActPoint { Capture = id, X = 50, Y = 50 }] });
         r.Ok.Should().BeTrue(r.Error?.Message);
         desk.Sent.Should().Equal($"click:10,20/{id}@{Desk.Main.Value}", $"drag:2@{Desk.Main.Value}");
+    }
+
+    [Fact]
+    public async Task A_control_whose_app_hears_only_a_click_is_clicked_and_read_back()
+    {
+        var (desk, start) = await StartAsync();
+        desk.Unheard.Add("n4");
+        desk.OnClick = () => desk.Checked.Add("n4");
+        var blind = await Run(start with { Capture = new Ledgered() }, null, "w1", new ActCheck { Target = "e4" });
+        blind.Steps[0].Error!.Code.Should().Be("needs_click", "nothing shows where it is");
+        desk.Sent.Should().BeEmpty();
+
+        var host = start with { Capture = new Ledgered { Image = new Rect(0, 0, 400, 200) } };
+        var r = await Run(host, null, "w1", new ActCheck { Target = "e4" });
+        r.Ok.Should().BeTrue(r.Error?.Message);
+        r.Steps[0].Effect.Should().Be("confirmed");
+        desk.Sent.Should().ContainSingle().Which.Should().StartWith("click:17.25,2.25/");
+
+        desk.OnClick = null;
+        (await Run(host, null, "w1", new ActToggle { Target = "e4" })).Steps[0].Effect.Should().Be("suspected_noop", "the click turned nothing over");
     }
 
     [Fact]
@@ -600,6 +621,52 @@ public sealed class ActRunnerTests
         desk.Performed.Should().BeEmpty();
     }
 
+    private static ActSelectRange Block(int row, int column, int toRow, int toColumn) => new()
+    {
+        Cell = new ActCell { Table = "e2", Row = row, Column = column },
+        To = new ActRangeEnd { Cell = new ActCell { Table = "e2", Row = toRow, Column = toColumn } },
+    };
+
+    [Fact]
+    public async Task A_block_of_cells_is_selected_with_arrows_and_proven_at_its_corners()
+    {
+        var (desk, host) = await StartAsync();
+        desk.Sheet = new();
+        var r = await Run(host, null, "w1", Block(1, 3, 28, 4));
+        r.Ok.Should().BeTrue(r.Error?.Message);
+        desk.Sent.Should().Equal("shift+downx27", "shift+rightx1");
+        (r.Steps[0].Effect, desk.Sheet.Start, desk.Sheet.End).Should().Be(("confirmed", (1, 3), (28, 4)));
+
+        desk.Sent.Clear();
+        (await Run(host, null, "w1", Block(5, 5, 2, 5))).Ok.Should().BeTrue("a range may run upwards");
+        desk.Sent.Should().Equal("shift+upx3");
+    }
+
+    [Fact]
+    public async Task A_block_that_went_too_far_stops_the_batch_and_one_nobody_can_read_says_so()
+    {
+        var (desk, host) = await StartAsync();
+        desk.Sheet = new() { HiddenRow = true };
+        var far = await Run(host, null, "w1", Block(1, 1, 4, 1), new ActKeys { Keys = "delete" });
+        (far.Ok, far.NotAttempted, far.Steps[0].Effect).Should().Be((false, 1, "partial"));
+
+        desk.Sheet = new() { Mute = true };
+        (await Run(host, null, "w1", Block(1, 1, 4, 1))).Steps[0].Effect.Should().Be("unverifiable");
+    }
+
+    [Fact]
+    public async Task A_range_needs_two_ends_that_go_together()
+    {
+        var (desk, host) = await StartAsync();
+        var cell = new ActCell { Table = "e2", Row = 0, Column = 0 };
+        (await Run(host, null, "w1", new ActSelectRange { Target = "e2", To = new ActRangeEnd() })).Error!.Code.Should().Be("invalid_argument");
+        (await Run(host, null, "w1", new ActSelectRange { Target = "e2", To = new ActRangeEnd { Cell = cell } })).Error!.Code.Should().Be("invalid_argument");
+        (await Run(host, null, "w1", new ActSelectRange { Cell = cell, To = new ActRangeEnd { Target = "e2" } })).Error!.Code.Should().Be("invalid_argument");
+        (await Run(host, null, "w1", Block(0, 0, 5000, 0))).Error!.Code.Should().Be("invalid_argument");
+        (await Run(host, null, "w1", new ActSelectRange { Target = "e2", To = new ActRangeEnd { Target = "e99" } })).Error!.Code.Should().Be("unknown_ref");
+        desk.Sent.Should().BeEmpty();
+    }
+
     [Fact]
     public void Act_is_one_synchronous_function_whose_schema_lists_every_step()
     {
@@ -630,6 +697,8 @@ public sealed class ActRunnerTests
         public readonly HashSet<string> Ignoring = [];
         /// <summary>"id:action" that the element has no route for.</summary>
         public readonly HashSet<string> Refuses = [];
+        /// <summary>Controls whose app hears only a real click.</summary>
+        public readonly HashSet<string> Unheard = [];
         public readonly Dictionary<string, string> Ranges = [], Numbers = [];
         /// <summary>What typing puts into a field, when it is not added to its end.</summary>
         public Func<string, string, string?>? OnText;
@@ -704,6 +773,8 @@ public sealed class ActRunnerTests
             var nodes = Of(window);
             if (query.Root is { } root)
             {
+                if (Sheet is { } sheet && root.NativeId.StartsWith("at:", StringComparison.Ordinal))
+                    return new(new ObservedTree(window, [sheet.Cell(int.Parse(root.NativeId.Split(':')[1]), int.Parse(root.NativeId.Split(':')[2]))], true, null));
                 var hit = root.NativeId == "cell" ? Cell : nodes.FirstOrDefault(n => n.Identity.NativeId == root.NativeId);
                 if (hit is null) return new(new ObservedTree(window, [], false, TreeQuery.StaleRoot));
                 if (query.MaxNodes == 1 || hit == Cell) return new(new ObservedTree(window, [hit], true, null));
@@ -738,11 +809,13 @@ public sealed class ActRunnerTests
             if (request.Action == AccessibleAction.Focus && Ignoring.Contains(id)) return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, "fake.focus", []));
             Performed.Add($"{id}:{token}");
             OnPerform?.Invoke();
+            if (Sheet is { } grid && request.Action == AccessibleAction.Select && id.Split(':') is ["at", var r, var c]) grid.Start = grid.End = (int.Parse(r), int.Parse(c));
             // Focus follows a focus action and a press, as it does in an app.
             if (request.Action is AccessibleAction.Focus or AccessibleAction.Press) Focus = Of(element.Identity.Window).FirstOrDefault(n => n.Identity.NativeId == id) ?? Focus;
             if (id == "cell" && request.Action == AccessibleAction.Focus) Focus = Cell;
             if (SignalOnPerform) _feed.Publish(new ChangeSignal(EventKind.StructureChanged, 7, "test", DateTimeOffset.UtcNow));
             if (NoEffect.Contains(id)) return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, "fake." + token, []));
+            if (Unheard.Contains(id)) return new(Outcome.Refused(RefusalCode.NeedsClick, "fake." + token));
             if (Refuses.Contains($"{id}:{token}")) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "fake." + token));
             if (request.Action == AccessibleAction.SetValue) Values[id] = request.Value ?? "";
             return new(request.Action is AccessibleAction.Press or AccessibleAction.Focus
@@ -773,6 +846,11 @@ public sealed class ActRunnerTests
                 case DragInput d:
                     Sent.Add($"drag:{d.Path.Count}@{target?.Value}");
                     break;
+                case KeyChordInput { Modifiers: [Modifier.Shift] } k when Sheet is { } sheet:
+                    Sent.Add($"shift+{KeyInfo.Token(k.Key)}x{k.Taps}");
+                    var by = k.Taps + (sheet.HiddenRow ? 1 : 0);
+                    sheet.End = k.Key switch { Key.Down => (sheet.End.Row + by, sheet.End.Column), Key.Up => (sheet.End.Row - by, sheet.End.Column), Key.Right => (sheet.End.Row, sheet.End.Column + by), _ => (sheet.End.Row, sheet.End.Column - by) };
+                    break;
                 case KeyChordInput k:
                     Sent.Add($"keys:{KeyInfo.Token(k.Key)}@{k.Field?.NativeId}");
                     OnKey?.Invoke(KeyInfo.Token(k.Key));
@@ -790,7 +868,7 @@ public sealed class ActRunnerTests
                 : p == Property.Name && Of(element.Identity.Window).FirstOrDefault(n => n.Identity.NativeId == element.Identity.NativeId) is { } named ? named.Name : Evidence<string>.Absent()));
 
         public ValueTask<Evidence<ObservedNode>> CellAsync(LiveElement table, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
-            new(CellAt == (cell.Row, cell.Column) ? Evidence<ObservedNode>.Known(Cell) : Evidence<ObservedNode>.Absent("no such cell"));
+            new(Sheet is { } s ? Evidence<ObservedNode>.Known(s.Cell(cell.Row, cell.Column)) : CellAt == (cell.Row, cell.Column) ? Evidence<ObservedNode>.Known(Cell) : Evidence<ObservedNode>.Absent("no such cell"));
 
         public ValueTask<Evidence<IReadOnlyList<string>>> ReadTableAsync(LiveElement table, TableOperation operation, TableCellAddress cell, Deadline deadline, CancellationToken ct = default) =>
             new(Evidence<IReadOnlyList<string>>.Absent());
@@ -802,6 +880,26 @@ public sealed class ActRunnerTests
                 TextOperation.ReadFormat => Evidence<TextAnswer>.Known(new TextAnswer { Pieces = Runs }),
                 _ => Evidence<TextAnswer>.Absent(),
             });
+
+        /// <summary>A sheet whose cells say whether they are selected.</summary>
+        public Grid? Sheet;
+
+        internal sealed class Grid
+        {
+            public (int Row, int Column) Start = (-1, -1), End = (-1, -1);
+            /// <summary>An arrow down or up passes one row the app hides.</summary>
+            public bool HiddenRow;
+            public bool Mute;
+            public ObservedNode Cell(int row, int column)
+            {
+                var on = row >= Math.Min(Start.Row, End.Row) && row <= Math.Max(Start.Row, End.Row) && column >= Math.Min(Start.Column, End.Column) && column <= Math.Max(Start.Column, End.Column);
+                return Node(0, null, 0, Role.Cell, "") with
+                {
+                    Identity = new ElementIdentity(Main, $"at:{row}:{column}", new Dictionary<string, string>()),
+                    States = Mute ? new StateResolution(new HashSet<State>(), new HashSet<State> { State.Selected }, new HashSet<State>()) : States(on ? [State.Selected] : []),
+                };
+            }
+        }
 
         /// <summary>The formatted text every element has, when a test gives one.</summary>
         public IReadOnlyList<TextPiece>? Runs;

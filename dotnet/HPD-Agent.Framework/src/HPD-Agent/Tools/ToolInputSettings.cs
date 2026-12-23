@@ -9,7 +9,7 @@ namespace HPD.Agent;
 /// </summary>
 public enum InputSchemaMode
 {
-    /// <summary>The tool's JSON Schema.</summary>
+    /// <summary>The tool's JSON Schema. In a large one that repeats a field, name and schema alike, the descriptions stand where it first occurs.</summary>
     Full,
 
     /// <summary>

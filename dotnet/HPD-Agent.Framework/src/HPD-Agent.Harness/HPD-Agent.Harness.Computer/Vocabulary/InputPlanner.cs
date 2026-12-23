@@ -84,7 +84,7 @@ public static class InputPlanner
     public static Outcome Skip(string why) => Outcome.Refused(RefusalCode.BackgroundUnavailable, SkipRoute, why);
 
     /// <summary>
-    /// The request with <see cref="Modifier.Primary"/> as the modifier it is on this OS. Every backend sends this one: a key
+    /// The request with <see cref="Modifier.Primary"/> as the modifier it is on this OS, and text with one line break a line. Every backend sends this one: a key
     /// table has no code for primary, and a route that masks modifiers would send the wrong one.
     /// </summary>
     public static InputRequest Resolved(string os, InputRequest request)
@@ -95,6 +95,10 @@ public static class InputPlanner
         {
             KeyChordInput k => k with { Modifiers = On(k.Modifiers) },
             ClickInput { Modifiers: { } held } c => c with { Modifiers = On(held) },
+            ScrollInput { Modifiers: { } held } s => s with { Modifiers = On(held) },
+            DragInput { Modifiers: { } held } d => d with { Modifiers = On(held) },
+            // Windows line ends are one Enter each, not two.
+            TextInput t when t.Text.Contains('\r') => t with { Text = TextUnits.Lines(t.Text) },
             _ => request,
         };
     }
@@ -159,6 +163,7 @@ public static class TextTyping
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(accessibility);
         ArgumentException.ThrowIfNullOrEmpty(text);
+        text = TextUnits.Lines(text); // compared with what the field holds, whatever line ends the app uses
         var before = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
         var secure = before.IsAbsent && before.Reason == TextOperations.SecureReason;
         var cleared = false;
@@ -177,7 +182,7 @@ public static class TextTyping
             if (!secure) before = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
         }
         // Typing replaces what is selected, so what it put there shows against the value without the selection.
-        var kept = mode == TypingMode.Insert && before.IsKnown && before.Value!.Length > 0 ? await UnselectedAsync(accessibility, field, before.Value, deadline, ct).ConfigureAwait(false) : null;
+        var kept = mode == TypingMode.Insert && before.IsKnown && before.Value!.Length > 0 ? await UnselectedAsync(accessibility, field, before.Value, deadline, ct).ConfigureAwait(false) is { } rest ? TextUnits.Lines(rest) : null : null;
         var sent = await input.SendAsync(new TextInput(text) { Field = field.Identity }, window, allowed, deadline, ct).ConfigureAwait(false);
         // A refusal after the field was emptied: the old content is put back, or said to be gone.
         if (sent.Delivery == Delivery.NotDelivered)
@@ -196,9 +201,10 @@ public static class TextTyping
         for (var until = DateTimeOffset.UtcNow + Readback.Window; ; await Task.Delay(Readback.Poll, ct).ConfigureAwait(false))
         {
             after = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
+            if (after.IsKnown) after = Evidence<string>.Known(TextUnits.Lines(after.Value!));
             // What the typing put there: the replaced value, or the middle that differs between before and after (the caret
             // can be anywhere). Without a reading from before, insert can only look for the text in the value.
-            inserted = !after.IsKnown ? null : mode == TypingMode.Replace ? after.Value! : before.IsKnown ? Typed(before.Value!, after.Value!) : null;
+            inserted = !after.IsKnown ? null : mode == TypingMode.Replace ? after.Value! : before.IsKnown ? Typed(TextUnits.Lines(before.Value!), after.Value!) : null;
             if (after.IsKnown && Holds()) break;
             if (sameNumber = await SameNumberAsync().ConfigureAwait(false)) break;
             if (await OpensEditorAsync().ConfigureAwait(false))
@@ -288,7 +294,7 @@ public static class TextTyping
         if (!focused.IsKnown || focused.Value!.Identity is not { IsWindowOnly: false } id || id.Window != cell.Window || id.Key == cell.Key
             || TypingRules.OpensEditor.Contains(focused.Value.Role.Role)) return null;
         var live = await a11y.ResolveAsync(id, d, ct).ConfigureAwait(false);
-        return live.IsKnown ? (await ValueAsync(a11y, live.Value!, d, ct).ConfigureAwait(false)).ValueOr(null!) : null;
+        return live.IsKnown && await ValueAsync(a11y, live.Value!, d, ct).ConfigureAwait(false) is { IsKnown: true } value ? TextUnits.Lines(value.Value!) : null;
     }
 
     private static async ValueTask<Evidence<string>> ValueAsync(IAccessibilityBackend a11y, LiveElement field, Deadline d, CancellationToken ct) =>

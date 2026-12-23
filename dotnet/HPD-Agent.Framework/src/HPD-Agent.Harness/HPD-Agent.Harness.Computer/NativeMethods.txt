@@ -169,3 +169,5 @@ WINDOW_STYLE
 IsChild
 WindowFromPoint
 IsWindowEnabled
+WM_GETTEXT
+WM_GETTEXTLENGTH

@@ -43,6 +43,12 @@ public sealed class X11WindowFrames : IWindowFrames, IDisposable
     }
 
     /// <inheritdoc />
+    public IReadOnlyList<WindowOrigin> Origins(int processId)
+    {
+        lock (_gate) return _disposed ? [] : X11Windows.Origins(_display, processId);
+    }
+
+    /// <inheritdoc />
     public IReadOnlyList<DisplayWindow> Windows()
     {
         lock (_gate) return _disposed ? [] : X11Windows.Managed(_display);

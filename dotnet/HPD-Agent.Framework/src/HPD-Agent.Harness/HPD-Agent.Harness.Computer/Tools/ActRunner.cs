@@ -111,8 +111,9 @@ internal static class ActRunner
             if (new object?[] { element.Target, element.Find, element.Cell }.Count(x => x is not null) > 1) return new("invalid_argument", "Give one of target, find and cell.");
             if (!element.IsAimed() && !optional) return new("invalid_argument", "This step needs a target (an element ref), find (a query) or cell (a table's cell).");
             if (element.Cell is { } at && (at.Row < 0 || at.Column < 0)) return new("invalid_argument", "Rows and columns are 0-based and cannot be negative.");
-            if ((element.Target ?? element.Cell?.Table) is { } r)
+            foreach (var r in new[] { element.Target ?? element.Cell?.Table, (element as ActSelectRange)?.To?.Target })
             {
+                if (r is null) continue;
                 var found = refs.LookUp(r, out _);
                 if (found == RefLookup.Unknown) return new("unknown_ref", $"'{r}' is not an element ref of this session.", "Use a ref from Observe tree or find, e.g. \"e12\".");
                 if (found == RefLookup.Expired) return new("stale_element", RefTable.ExpiredMessage(r), "Observe again for a current ref.");
@@ -148,6 +149,16 @@ internal static class ActRunner
             }
             case ActSelectText { Text: not { Length: > 0 } }:
                 return new("invalid_argument", "selectText needs text.");
+            case ActSelectRange { To: null or { Target: null, Cell: null } or { Target: not null, Cell: not null } }:
+                return new("invalid_argument", "selectRange needs to with the last element: a target or a cell.");
+            case ActSelectRange { To.Cell: { } last, Cell: var first } when first is null || first.Table != last.Table:
+                return new("invalid_argument", "to.cell ends a range that starts at a cell of the same table.");
+            case ActSelectRange { To.Cell: { } last } when last.Row < 0 || last.Column < 0:
+                return new("invalid_argument", "Rows and columns are 0-based and cannot be negative.");
+            case ActSelectRange { To.Cell: null, Cell: not null }:
+                return new("invalid_argument", "A range that starts at a cell ends at a cell: give to.cell.");
+            case ActSelectRange { To.Cell: { } last, Cell: { } first } when Math.Abs(last.Row - first.Row) > ActRules.MaxRangeCells || Math.Abs(last.Column - first.Column) > ActRules.MaxRangeCells:
+                return new("invalid_argument", $"A range spans at most {ActRules.MaxRangeCells} rows or columns here.", "For whole columns or the whole sheet use the app's own shortcut or name box.");
             case ActSetCaret { Offset: < 0 }:
                 return new("invalid_argument", "offset cannot be negative.");
             case ActKeys k:
@@ -227,15 +238,19 @@ internal static class ActRunner
                 return null;
             }
             case ActScrollAt s:
+            {
                 if (Math.Abs(s.Dx) > PointerPlan.MaxNotches || Math.Abs(s.Dy) > PointerPlan.MaxNotches) return new("invalid_argument", $"dx and dy are at most {PointerPlan.MaxNotches} notches either way.");
                 if (s.Dx == 0 && s.Dy == 0) return new("invalid_argument", "scrollAt needs dx or dy.");
-                pointer = new ScrollInput(at[0], s.Dx, s.Dy);
+                if (ParseModifiers(s.Modifiers, out var modifiers) is { } badModifiers) return badModifiers;
+                pointer = new ScrollInput(at[0], s.Dx, s.Dy, modifiers);
                 return null;
+            }
             case ActDrag d:
             {
                 if (ParseButton(d.Button, out var button) is { } badButton) return badButton;
                 if (d.DurationMs is < 1 or > PointerPlan.MaxDragMs) return new("invalid_argument", $"durationMs is 1 to {PointerPlan.MaxDragMs}.");
-                pointer = new DragInput(at, button, d.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms) : null);
+                if (ParseModifiers(d.Modifiers, out var modifiers) is { } badModifiers) return badModifiers;
+                pointer = new DragInput(at, button, d.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms) : null, modifiers);
                 return null;
             }
             default:
@@ -501,6 +516,7 @@ internal static class ActRunner
                     var o = await TextOperations.SelectAsync(host.A11y, live!, s.Text, deadline, CancellationToken.None).ConfigureAwait(false);
                     return new(o, ReadbackProof.None, _refs.Element(id!), id!.Window);
                 }
+                case ActSelectRange s: return await RangeAsync(s, p, ct).ConfigureAwait(false);
                 case ActSetCaret s:
                 {
                     var (live, id, fail) = await TargetAsync(s, p, "setCaret", ct).ConfigureAwait(false);
@@ -595,6 +611,7 @@ internal static class ActRunner
                 var value = step is ActSetValue set ? set.Value : null;
                 outcome = await host.A11y.PerformAsync(live!, new AccessibleActionRequest(action, value), deadline, CancellationToken.None).ConfigureAwait(false);
             }
+            if (outcome.Refusal == RefusalCode.NeedsClick) outcome = await ClickInsteadAsync(id!, action, outcome).ConfigureAwait(false);
             if (step is ActSelect { Option: null } && outcome.Refusal == RefusalCode.ActionUnsupported)
                 outcome = await SelectWithKeysAsync(id!, outcome, ct).ConfigureAwait(false);
             if (step is ActSetValue wanted && described is not null && outcome.Route != DateFields.Route)
@@ -818,6 +835,153 @@ internal static class ActRunner
             return new(o, ReadbackProof.None, target, window);
         }
 
+        /// <summary>
+        /// A selection from one element to another, made as a person makes it: a block of cells by arrows with Shift held (its end need
+        /// not be on screen), anything else by a click and a click with Shift held. Proven by what the two ends say afterwards.
+        /// </summary>
+        private async Task<StepRun> RangeAsync(ActSelectRange step, Planned p, CancellationToken ct)
+        {
+            const string Route = "select_range";
+            if (host.Input is null) return new(Outcome.Refused(RefusalCode.ActionUnsupported, Route, "This desktop's helper offers no input backend."));
+            var (live, id, fail) = await TargetAsync(step, p, Route, ct).ConfigureAwait(false);
+            if (fail is not null) return fail;
+            var (last, end, lost) = await TargetAsync(new ActSelect { Target = step.To.Target, Cell = step.To.Cell }, p, Route, ct).ConfigureAwait(false);
+            if (lost is not null) return lost;
+            var element = _refs.Element(id!);
+            if (end!.Window != id!.Window) return new(Outcome.Refused(RefusalCode.WindowChanged, Route, "The two elements are in different windows; nothing sent."), Target: element, Window: id.Window);
+            StepRun Ran(Outcome o) => new(o with { Route = $"{Route}/{o.Route}" }, ReadbackProof.StatePresent, element, id.Window);
+
+            if (step is { Cell: { } from, To.Cell: { } to })
+            {
+                var select = new AccessibleActionRequest(AccessibleAction.Select);
+                var chose = await host.A11y.PerformAsync(live!, select, deadline, CancellationToken.None).ConfigureAwait(false);
+                if (chose is { Effect: ActionEffect.Confirmed, Delivery: Delivery.NotDelivered })
+                {
+                    // Already selected, perhaps inside a larger selection, which arrows with Shift would stretch: an arrow without it ends that one.
+                    var ended = await host.Input.SendAsync(new KeyChordInput([], from.Row > 0 ? Key.Up : Key.Down) { Field = id }, id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+                    if (ended.Delivery != Delivery.DeliveredUnverified) return Ran(ended);
+                    // The key arrives after an accessibility call made now, which would find the cell still selected and do nothing.
+                    for (var until = DateTimeOffset.UtcNow + Readback.Window; await SelectedAsync(id).ConfigureAwait(false) is true && DateTimeOffset.UtcNow < until && !deadline.Expired;)
+                        await Task.Delay(Readback.Poll, CancellationToken.None).ConfigureAwait(false);
+                    var again = await LookAlikes.ResolveAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false);
+                    if (!again.IsKnown) return Ran(Outcome.Refused(RefusalCode.StaleElement, "select"));
+                    live = again.Value;
+                    chose = await host.A11y.PerformAsync(live!, select, deadline, CancellationToken.None).ConfigureAwait(false);
+                }
+                if (chose.Effect != ActionEffect.Confirmed && await FocusFirstAsync(live!, id, Route).ConfigureAwait(false) is { } unfocused) return unfocused;
+                foreach (var (taps, forward, back) in new[] { (to.Row - from.Row, Key.Down, Key.Up), (to.Column - from.Column, Key.Right, Key.Left) })
+                {
+                    if (taps == 0) continue;
+                    var o = await host.Input.SendAsync(new KeyChordInput([Modifier.Shift], taps > 0 ? forward : back) { Field = id, Taps = Math.Abs(taps) }, id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+                    if (o.Delivery != Delivery.DeliveredUnverified || o.Effect == ActionEffect.Partial) return Ran(o);
+                }
+                return Ran(await ProveRangeAsync(id, end, async () => await SelectedAsync(await CellIdAsync(from).ConfigureAwait(false)).ConfigureAwait(false),
+                    async () => await SelectedAsync(await CellIdAsync(to).ConfigureAwait(false)).ConfigureAwait(false),
+                    // Rows the app hides are skipped by the arrows, which then go too far.
+                    async () => await SelectedAsync(await CellIdAsync(to with { Row = to.Row + (to.Row < from.Row ? -1 : 1) }).ConfigureAwait(false)).ConfigureAwait(false)
+                        ?? await SelectedAsync(await CellIdAsync(to with { Column = to.Column + (to.Column < from.Column ? -1 : 1) }).ConfigureAwait(false)).ConfigureAwait(false)).ConfigureAwait(false));
+            }
+
+            if (host.Capture is null) return Ran(Outcome.Refused(RefusalCode.CaptureUnavailable, "pointer", "This desktop has no capture backend to place the pointer with."));
+            foreach (var (which, text, atEnd, held) in new[] { (live!, step.Text, false, false), (last!, step.To.Text, true, true) })
+            {
+                await host.A11y.PerformAsync(which, new AccessibleActionRequest(AccessibleAction.ScrollIntoView), deadline, CancellationToken.None).ConfigureAwait(false);
+                var (point, refused) = await EdgeAsync(which, text, atEnd, ct).ConfigureAwait(false);
+                if (refused is not null) return Ran(refused);
+                var o = await host.Input.SendAsync(new ClickInput(point!, Modifiers: held ? [Modifier.Shift] : null), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+                if (o.Delivery != Delivery.DeliveredUnverified || o.Effect == ActionEffect.Partial) return Ran(o);
+                // Two clicks close together are a double click, which selects a word.
+                if (!held) await Task.Delay(ActRules.BetweenClicksMs, CancellationToken.None).ConfigureAwait(false);
+            }
+            return Ran(await ProveRangeAsync(id, end, () => HasSelectionAsync(id), () => HasSelectionAsync(end), () => Task.FromResult<bool?>(false)).ConfigureAwait(false));
+
+            async Task<ElementIdentity?> CellIdAsync(ActCell at)
+            {
+                if (at.Row < 0 || at.Column < 0 || _refs.LookUp(at.Table, out var tableId) != RefLookup.Found) return null;
+                var table = await LookAlikes.ResolveAsync(host.A11y, tableId, deadline, CancellationToken.None).ConfigureAwait(false);
+                return table.IsKnown && await host.A11y.CellAsync(table.Value!, new TableCellAddress(at.Row, at.Column), deadline, CancellationToken.None).ConfigureAwait(false) is { IsKnown: true } cell ? cell.Value!.Identity : null;
+            }
+        }
+
+        /// <summary>Whether an element says it is selected; null when it cannot be read or cannot be selected.</summary>
+        private async Task<bool?> SelectedAsync(ElementIdentity? id) =>
+            id is not null && await Choices.NodeAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false) is { } node
+                ? node.States.Present.Contains(State.Selected) ? true : node.States.Unknown.Contains(State.Selected) ? null : false : null;
+
+        /// <summary>Whether an element is selected or, for text, holds a part of the selection.</summary>
+        private async Task<bool?> HasSelectionAsync(ElementIdentity id)
+        {
+            if (await SelectedAsync(id).ConfigureAwait(false) is true) return true;
+            var live = await LookAlikes.ResolveAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (!live.IsKnown) return null;
+            var selection = await host.A11y.TextAsync(live.Value!, TextOperation.ReadSelection, default, deadline, CancellationToken.None).ConfigureAwait(false);
+            return selection.IsKnown ? selection.Value!.Length > 0 : null;
+        }
+
+        private async Task<Outcome> ProveRangeAsync(ElementIdentity first, ElementIdentity last, Func<Task<bool?>> start, Func<Task<bool?>> end, Func<Task<bool?>> beyond)
+        {
+            const string Route = "readback";
+            bool? a = null, b = null, over = null;
+            for (var until = DateTimeOffset.UtcNow + Readback.Window; ; await Task.Delay(Readback.Poll, CancellationToken.None).ConfigureAwait(false))
+            {
+                a = await start().ConfigureAwait(false);
+                b = await end().ConfigureAwait(false);
+                over = await beyond().ConfigureAwait(false);
+                if ((a, b) is (true, true) && over is not true || DateTimeOffset.UtcNow >= until || deadline.Expired) break;
+            }
+            var ends = $"{_refs.Element(first)} to {_refs.Element(last)}";
+            return (a, b, over) switch
+            {
+                (true, true, not true) => new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, Route, [new EvidenceItem("selection_readback", $"both ends are selected: {ends}")]),
+                (null, _, _) or (_, null, _) => new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, Route, [], Hint: "The app does not say what is selected: capture the window to see it."),
+                (_, _, true) => new Outcome(Delivery.DeliveredVerified, ActionEffect.Partial, Route, [new EvidenceItem("selection_readback", "the selection goes past the last cell")],
+                    Hint: "More than the range is selected, as when rows in it are hidden. Capture the window to see it before using the selection."),
+                _ => new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, Route, [new EvidenceItem("selection_readback", $"first {(a is true ? "" : "not ")}selected, last {(b is true ? "" : "not ")}selected")],
+                    Hint: "The range is not selected as asked; capture the window to see what is."),
+            };
+        }
+
+        /// <summary>A point of a new capture at the start or end of an element's text (or of a piece of it), or in the middle of one without text.</summary>
+        private async Task<(ScreenPoint? Point, Outcome? Refused)> EdgeAsync(LiveElement element, string? text, bool atEnd, CancellationToken ct)
+        {
+            const string Route = "pointer";
+            Rect? box = null;
+            var middle = false;
+            if (text is { Length: > 0 })
+            {
+                var piece = await TextOperations.BoundsAsync(host.A11y, element, text, deadline, ct).ConfigureAwait(false);
+                if (!piece.IsKnown || piece.Value!.Bounds is null)
+                    return (null, Outcome.Refused(piece.Reason == "text_ambiguous" ? RefusalCode.TextAmbiguous : piece.Reason == "text_not_found" ? RefusalCode.TextNotFound : RefusalCode.ActionUnsupported, Route,
+                        $"Where \"{ComputerObserver.Clip(text)}\" is drawn could not be read ({piece.Reason}); nothing more sent."));
+                box = piece.Value.Bounds;
+            }
+            else
+            {
+                var length = await host.A11y.TextAsync(element, TextOperation.Length, default, deadline, ct).ConfigureAwait(false);
+                if (length is { IsKnown: true, Value.Length: > 0 and var n } && await Choices.NodeAsync(host.A11y, element.Identity, deadline, ct).ConfigureAwait(false) is { } node && !ChoiceRules.OptionRoles.Contains(node.Role.Role))
+                {
+                    var letter = await host.A11y.TextAsync(element, TextOperation.RangeBounds, new TextTarget(atEnd ? n - 1 : 0, 1), deadline, ct).ConfigureAwait(false);
+                    box = letter.IsKnown ? letter.Value!.Bounds : null;
+                }
+                if (box is null)
+                {
+                    middle = true;
+                    box = await Choices.NodeAsync(host.A11y, element.Identity, deadline, ct).ConfigureAwait(false) is { Bounds: { IsKnown: true } bounds } ? bounds.Value : null;
+                }
+            }
+            if (box is not { Width: > 0, Height: > 0 } r)
+                return (null, Outcome.Refused(RefusalCode.ActionUnsupported, Route, $"{_refs.Element(element.Identity)} does not say where it is; nothing more sent."));
+            // Just inside the letter's outer edge: the caret goes to the nearer side of the letter clicked.
+            double x = middle ? r.X + r.Width / 2 : atEnd ? r.X + r.Width - Math.Min(1, r.Width / 4) : r.X + Math.Min(1, r.Width / 4), y = r.Y + r.Height / 2;
+            var shot = await host.Capture!.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, element.Identity.Window), TimeSpan.Zero, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (shot.Image is not { } image) return (null, Outcome.Refused(RefusalCode.CaptureUnavailable, Route, "The window could not be captured to place the pointer in it."));
+            var native = image.NativeBounds;
+            if (x < native.X || y < native.Y || x >= native.X + native.Width || y >= native.Y + native.Height)
+                return (null, Outcome.Refused(RefusalCode.ActionUnsupported, Route, $"{_refs.Element(element.Identity)} is not in view in its window; scroll it into view first."));
+            var (u, v) = CaptureLedger.ToImage(image, x, y);
+            return (new ScreenPoint(u, v, image.CaptureId), null);
+        }
+
         /// <summary>The menu walk: the current window's menu bar, or the context menu of the step's target.</summary>
         private async Task<StepRun> MenuAsync(ActMenu step, Planned p, CancellationToken ct)
         {
@@ -990,23 +1154,7 @@ internal static class ActRunner
         /// </summary>
         private async Task<bool> ClickFieldAsync(ElementIdentity id)
         {
-            if (host.Input is null || host.Capture is null) return false;
-            var nodes = (await host.A11y.ReadTreeAsync(id.Window, new TreeQuery(), deadline, CancellationToken.None).ConfigureAwait(false)).Nodes;
-            var at = Enumerable.Range(0, nodes.Count).FirstOrDefault(i => nodes[i].Identity.Key == id.Key, -1);
-            if (at < 0 || !ActRules.FocusClickRoles.Contains(nodes[at].Role.Role) || !Shown(nodes[at])) return false;
-            var box = nodes[at].Bounds.Value;
-            double x = box.X + box.Width / 2, y = box.Y + box.Height / 2;
-            bool Under(int i, int above) { for (int? p = nodes[i].Parent; p is { } k && k >= 0; p = nodes[k].Parent) if (k == above) return true; return false; }
-            for (var i = 0; i < nodes.Count; i++)
-                if (i != at && Shown(nodes[i]) && nodes[i].Bounds.Value is var b && x >= b.X && x < b.X + b.Width && y >= b.Y && y < b.Y + b.Height && !Under(at, i) && !Under(i, at)) return false;
-
-            var shot = await host.Capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, id.Window), TimeSpan.Zero, deadline, CancellationToken.None).ConfigureAwait(false);
-            if (shot.Image is not { } image) return false;
-            var native = image.NativeBounds;
-            if (x < native.X || y < native.Y || x >= native.X + native.Width || y >= native.Y + native.Height) return false;
-            var (u, v) = CaptureLedger.ToImage(image, x, y);
-            var clicked = await host.Input.SendAsync(new ClickInput(new ScreenPoint(u, v, image.CaptureId)), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
-            if (clicked.Delivery == Delivery.NotDelivered || clicked.Effect == ActionEffect.Refused) return false;
+            if (await ClickInItAsync(id, ActRules.FocusClickRoles).ConfigureAwait(false) is not { } clicked || clicked.Delivery == Delivery.NotDelivered || clicked.Effect == ActionEffect.Refused) return false;
             _touched.Add(id.Window);
             _clickedField = true;
             for (var clock = Stopwatch.StartNew(); ;)
@@ -1019,8 +1167,53 @@ internal static class ActRunner
             return !held.IsKnown || held.Value!.Identity.IsWindowOnly || held.Value.Identity.Key == id.Key
                 || (held.Value.Identity.Window == id.Window && (await KeyboardFocus.HoldsAsync(host.A11y, id, held.Value.Identity, deadline).ConfigureAwait(false)
                     || await KeyboardFocus.HoldsAsync(host.A11y, held.Value.Identity, id, deadline).ConfigureAwait(false)));
+        }
+
+        /// <summary>
+        /// Clicks the middle of an element with one of these roles, where the click can only land in it: it is on screen, in its
+        /// window, and nothing beside it claims the same place. Null when that does not hold.
+        /// </summary>
+        private async Task<Outcome?> ClickInItAsync(ElementIdentity id, IReadOnlyList<Role> roles)
+        {
+            if (host.Input is null || host.Capture is null) return null;
+            var nodes = (await host.A11y.ReadTreeAsync(id.Window, new TreeQuery(), deadline, CancellationToken.None).ConfigureAwait(false)).Nodes;
+            var at = Enumerable.Range(0, nodes.Count).FirstOrDefault(i => nodes[i].Identity.Key == id.Key, -1);
+            if (at < 0 || !roles.Contains(nodes[at].Role.Role) || !Shown(nodes[at])) return null;
+            var box = nodes[at].Bounds.Value;
+            double x = box.X + box.Width / 2, y = box.Y + box.Height / 2;
+            bool Under(int i, int above) { for (int? p = nodes[i].Parent; p is { } k && k >= 0; p = nodes[k].Parent) if (k == above) return true; return false; }
+            for (var i = 0; i < nodes.Count; i++)
+                if (i != at && Shown(nodes[i]) && nodes[i].Bounds.Value is var b && x >= b.X && x < b.X + b.Width && y >= b.Y && y < b.Y + b.Height && !Under(at, i) && !Under(i, at)) return null;
+
+            var shot = await host.Capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, id.Window), TimeSpan.Zero, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (shot.Image is not { } image) return null;
+            var native = image.NativeBounds;
+            if (x < native.X || y < native.Y || x >= native.X + native.Width || y >= native.Y + native.Height) return null;
+            var (u, v) = CaptureLedger.ToImage(image, x, y);
+            return await host.Input.SendAsync(new ClickInput(new ScreenPoint(u, v, image.CaptureId)), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
 
             static bool Shown(ObservedNode n) => n.Bounds.IsKnown && n.Bounds.Value is { Width: > 1, Height: > 1 } && !n.States.Present.Any(ProjectionRules.VisibilityStates.Contains);
+        }
+
+        /// <summary>
+        /// A press, toggle, check or uncheck the app would not hear through accessibility (physical-vocabulary.yaml
+        /// <c>act.click_instead</c>): a click, then whether the control turned over.
+        /// </summary>
+        private async Task<Outcome> ClickInsteadAsync(ElementIdentity id, AccessibleAction action, Outcome refused)
+        {
+            async Task<bool?> OnAsync() => await Choices.NodeAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false) is { } node ? Readback.IsOn(node.States, Readback.OnStates) : null;
+            var before = await OnAsync().ConfigureAwait(false);
+            if (await ClickInItAsync(id, ActRules.ClickInsteadRoles).ConfigureAwait(false) is not { } clicked) return refused;
+            if (clicked.Delivery == Delivery.NotDelivered || clicked.Effect == ActionEffect.Refused) return clicked;
+            _touched.Add(id.Window);
+            var after = before;
+            for (var until = DateTimeOffset.UtcNow + Readback.Window; before is not null && (after = await OnAsync().ConfigureAwait(false)) == before && DateTimeOffset.UtcNow < until && !deadline.Expired;)
+                await Task.Delay(Readback.Poll, CancellationToken.None).ConfigureAwait(false);
+            clicked = clicked with { Route = $"{refused.Route}:{clicked.Route}" };
+            return before is null || after is null ? clicked
+                : after != before ? clicked with { Delivery = Delivery.DeliveredVerified, Effect = ActionEffect.Confirmed, Evidence = [new("state_readback", $"{(before.Value ? "on" : "off")} -> {(after.Value ? "on" : "off")}")] }
+                // A press may do its work without turning anything over.
+                : action == AccessibleAction.Press ? clicked : clicked with { Effect = ActionEffect.SuspectedNoop, Evidence = [new("state_readback", "unchanged")] };
         }
 
         /// <summary>
@@ -1258,6 +1451,7 @@ internal static class ActRunner
         ActScrollIntoView => "scrollIntoView",
         ActType => "type",
         ActSelectText => "selectText",
+        ActSelectRange => "selectRange",
         ActSetCaret => "setCaret",
         ActKeys => "keys",
         ActMenu => "menu",

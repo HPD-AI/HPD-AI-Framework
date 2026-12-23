@@ -41,7 +41,7 @@ internal static class Frames
 {
     public const int MaxFrame = 64 * 1024 * 1024;
     /// <summary>Both sides must have the same. Raise it with any change to the layout or to an enum that is sent (WireContractTests).</summary>
-    public const uint Version = 15;
+    public const uint Version = 16;
 
     public static async Task WriteAsync(Stream s, SemaphoreSlim gate, FrameKind kind, uint id, Op op, byte[] payload, CancellationToken ct)
     {
@@ -180,13 +180,13 @@ internal sealed class WireOut
     {
         switch (r)
         {
-            case KeyChordInput k: Byte(1).List(k.Modifiers, (o, m) => o.Int((int)m)).Int((int)k.Key).NIdentity(k.Field); break;
+            case KeyChordInput k: Byte(1).List(k.Modifiers, (o, m) => o.Int((int)m)).Int((int)k.Key).NIdentity(k.Field).Int(k.Taps); break;
             case TextInput t: Byte(2).Str(t.Text).NIdentity(t.Field); break;
             case ClickInput c: Byte(3).Point(c.Point).Int((int)c.Button).Int(c.Count).List(c.Modifiers ?? [], (o, m) => o.Int((int)m)); break;
-            case ScrollInput s: Byte(4).Point(s.Point).Int(s.NotchesX).Int(s.NotchesY); break;
+            case ScrollInput s: Byte(4).Point(s.Point).Int(s.NotchesX).Int(s.NotchesY).List(s.Modifiers ?? [], (o, m) => o.Int((int)m)); break;
             case HoverInput h: Byte(6).Point(h.Point); break;
             case DragInput d:
-                Byte(5).List(d.Path, (o, p) => o.Point(p)).Int((int)d.Button).Bool(d.Duration.HasValue);
+                Byte(5).List(d.Path, (o, p) => o.Point(p)).Int((int)d.Button).List(d.Modifiers ?? [], (o, m) => o.Int((int)m)).Bool(d.Duration.HasValue);
                 if (d.Duration is { } dur) Ms(dur);
                 break;
             default: throw new NotSupportedException($"input {r.GetType().Name} has no wire form");
@@ -306,10 +306,10 @@ internal sealed class WireIn(byte[] data)
 
     public InputRequest Input() => Byte() switch
     {
-        1 => new KeyChordInput(List(r => (Modifier)r.Int()), (Key)Int()) { Field = NIdentity() },
+        1 => new KeyChordInput(List(r => (Modifier)r.Int()), (Key)Int()) { Field = NIdentity(), Taps = Int() },
         2 => new TextInput(Str()) { Field = NIdentity() },
         3 => new ClickInput(Point(), (PointerButton)Int(), Int(), List(r => (Modifier)r.Int())),
-        4 => new ScrollInput(Point(), Int(), Int()),
+        4 => new ScrollInput(Point(), Int(), Int(), List(r => (Modifier)r.Int())),
         6 => new HoverInput(Point()),
         5 => DragOf(this),
         var k => throw new InvalidDataException($"unknown input kind {k}"),
@@ -319,7 +319,8 @@ internal sealed class WireIn(byte[] data)
     {
         var path = r.List(x => x.Point());
         var button = (PointerButton)r.Int();
+        var modifiers = r.List(x => (Modifier)x.Int());
         TimeSpan? duration = r.Bool() ? r.Ms() : null;
-        return new DragInput(path, button, duration);
+        return new DragInput(path, button, duration, modifiers);
     }
 }

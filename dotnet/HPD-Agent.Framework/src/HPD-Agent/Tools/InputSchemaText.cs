@@ -26,6 +26,77 @@ internal static class InputSchemaText
 {
     private const int MaxExpectedChars = 1200;
 
+    /// <summary>What <see cref="DescribedOnce"/> has to save, in bytes, to be worth another schema than the tool's own.</summary>
+    private const int WorthSaving = 2000;
+
+    /// <summary>
+    /// The whole schema with each field described once: a field of the same name and the same schema as one before it keeps its schema and
+    /// loses its descriptions, which stand where it first occurs. A schema written from a type repeats a shared shape wherever it is used.
+    /// Null when that saves little, so an ordinary tool is sent exactly as it is declared.
+    /// </summary>
+    internal static JsonElement? DescribedOnce(JsonElement schema)
+    {
+        if (schema.ValueKind != JsonValueKind.Object) return null; // a tool declared without a schema
+        var size = Encoding.UTF8.GetByteCount(schema.GetRawText());
+        if (size < WorthSaving) return null;
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+            WriteSchema(writer, schema, [], bare: false);
+        if (size - buffer.WrittenCount < WorthSaving) return null;
+        using var document = JsonDocument.Parse(buffer.WrittenMemory);
+        return document.RootElement.Clone();
+    }
+
+    private static void WriteSchema(Utf8JsonWriter writer, JsonElement schema, HashSet<(string Name, string Schema)> seen, bool bare)
+    {
+        if (schema.ValueKind != JsonValueKind.Object)
+        {
+            schema.WriteTo(writer);
+            return;
+        }
+        writer.WriteStartObject();
+        foreach (var member in schema.EnumerateObject())
+        {
+            switch (member.Name)
+            {
+                case "description" when bare:
+                    break;
+                case "properties" when member.Value.ValueKind == JsonValueKind.Object:
+                    writer.WriteStartObject(member.Name);
+                    foreach (var property in member.Value.EnumerateObject())
+                    {
+                        writer.WritePropertyName(property.Name);
+                        WriteSchema(writer, property.Value, seen, bare || !seen.Add((property.Name, property.Value.GetRawText())));
+                    }
+                    writer.WriteEndObject();
+                    break;
+                case "$defs" or "definitions" when member.Value.ValueKind == JsonValueKind.Object:
+                    writer.WriteStartObject(member.Name);
+                    foreach (var shape in member.Value.EnumerateObject())
+                    {
+                        writer.WritePropertyName(shape.Name);
+                        WriteSchema(writer, shape.Value, seen, bare);
+                    }
+                    writer.WriteEndObject();
+                    break;
+                case "items" or "additionalProperties" or "not":
+                    writer.WritePropertyName(member.Name);
+                    WriteSchema(writer, member.Value, seen, bare);
+                    break;
+                case "oneOf" or "anyOf" or "allOf" or "prefixItems" when member.Value.ValueKind == JsonValueKind.Array:
+                    writer.WriteStartArray(member.Name);
+                    foreach (var branch in member.Value.EnumerateArray())
+                        WriteSchema(writer, branch, seen, bare);
+                    writer.WriteEndArray();
+                    break;
+                default: // values (default, enum, const, examples) are never schemas
+                    member.WriteTo(writer);
+                    break;
+            }
+        }
+        writer.WriteEndObject();
+    }
+
     /// <summary>
     /// The schema to send for a tool, or null when the tool's own schema is sent: in <see cref="InputSchemaMode.Full"/>, when nothing below
     /// the top level can be left out, or when the compact form is not shorter.

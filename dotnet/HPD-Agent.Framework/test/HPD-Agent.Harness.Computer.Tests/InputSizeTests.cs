@@ -6,13 +6,13 @@ namespace HPD.Agent.ToolHarness.Computer.Tests;
 public class InputSizeTests
 {
     [Theory]
-    [InlineData("Act", 50_000, 8_500)]
+    [InlineData("Act", 28_000, 9_300)]
     [InlineData("Observe", 8_500, 5_500)]
     public void Schemas_stay_within_their_budget(string name, int full, int compact)
     {
         var tool = ComputerObserveTests.Functions().Single(function => function.Name == name);
         var shown = InputSchemaText.Shown(tool.JsonSchema, InputSchemaMode.Compact)!.Value;
-        Assert.InRange(tool.JsonSchema.GetRawText().Length, 1, full);
+        Assert.InRange((InputSchemaText.DescribedOnce(tool.JsonSchema) ?? tool.JsonSchema).GetRawText().Length, 1, full);
         Assert.InRange(shown.GetRawText().Length, 1, compact);
     }
 

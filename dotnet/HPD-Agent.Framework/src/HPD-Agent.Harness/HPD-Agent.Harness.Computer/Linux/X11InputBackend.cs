@@ -192,30 +192,36 @@ public sealed class X11InputBackend : IInputBackend
                         mods.Add(mc);
                     }
                     if (NativeKeyCodes.X11Keysym(chord.Key) is not { } sym) return Outcome.Refused(RefusalCode.UnsupportedKey, route);
-                    var (code, shift, borrowed) = Keycode(sym);
-                    if (code == 0) return Outcome.Refused(RefusalCode.UnsupportedKey, route, "no keycode emits this key");
+                    // With modifiers it is the key that counts: apps read a shortcut from the key's Latin letter, whatever the active layout.
+                    var key = Keycode(sym, borrow: mods.Count == 0);
+                    if (key.Code == 0 && mods.Count > 0) key = new(Xlib.XKeysymToKeycode(_display, sym));
+                    if (key.Code == 0) return Outcome.Refused(RefusalCode.UnsupportedKey, route, "no keycode emits this key");
                     try
                     {
                         foreach (var mc in mods) Key(mc, true);
-                        Tap(code, shift && mods.Count == 0);
+                        for (var i = 0; i < chord.Taps && !deadline.Expired; i++) Tap(mods.Count == 0 ? key : key with { Shift = false });
                         for (var i = mods.Count - 1; i >= 0; i--) Key(mods[i], false);
                     }
-                    finally { Restore(borrowed); }
+                    finally { Restore(key); }
                     return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "a key press has no generic proof; read the target");
                 }
                 case TextInput text:
                 {
                     var sent = 0;
-                    foreach (var rune in text.Text.EnumerateRunes())
+                    var caps = CapsLockOff();
+                    try
                     {
-                        if (deadline.Expired) break;
-                        var sym = Keysym(rune);
-                        var (code, shift, borrowed) = Keycode(sym);
-                        if (code == 0) return Partial(route, sent, text.Text, $"no keycode for U+{rune.Value:X4}");
-                        try { Tap(code, shift); }
-                        finally { Restore(borrowed); }
-                        sent++;
+                        foreach (var rune in text.Text.EnumerateRunes())
+                        {
+                            if (deadline.Expired) break;
+                            var key = Keycode(Keysym(rune));
+                            if (key.Code == 0) return Partial(route, sent, text.Text, $"no keycode for U+{rune.Value:X4}");
+                            try { Tap(key); }
+                            finally { Restore(key); }
+                            sent++;
+                        }
                     }
+                    finally { if (caps) LockCaps(true); }
                     return sent == TextUnits.CodePoints(text.Text)
                         ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "typed; read the field back (route evidence field_readback)")
                         : Partial(route, sent, text.Text, "deadline");
@@ -242,17 +248,17 @@ public sealed class X11InputBackend : IInputBackend
         X11Windows.TryPid(target, out var pid);
         if (PointerPlan.Covered(mapped!, route, p => X11Windows.Cover(_display, window, pid, p), (allowed & Effect.FocusSteal) == 0 ? null : () => { Xlib.XRaiseWindow(_display, window); Xlib.XSync(_display, 0); }) is { } covered) return covered;
         var at = mapped[0];
+        var mods = new List<byte>();
+        foreach (var m in PointerPlan.Held(request))
+            if (NativeKeyCodes.X11Keysym(m) is { } ms && Xlib.XKeysymToKeycode(_display, ms) is var mc && mc != 0) mods.Add(mc);
+            else return Outcome.Refused(RefusalCode.UnsupportedKey, route, $"no keycode for {m}");
         switch (request)
         {
             case ClickInput c:
             {
                 if (c.Count is < 1 or > 3) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "click count is 1 to 3");
-                var mods = new List<byte>();
-                foreach (var m in c.Modifiers ?? [])
-                    if (NativeKeyCodes.X11Keysym(m) is { } ms && Xlib.XKeysymToKeycode(_display, ms) is var mc && mc != 0) mods.Add(mc);
-                    else return Outcome.Refused(RefusalCode.UnsupportedKey, route, $"no keycode for {m}");
                 Move(at);
-                foreach (var mc in mods) Key(mc, true);
+                Hold(mods, true);
                 for (var i = 0; i < c.Count; i++)
                 {
                     Press(Button(c.Button), true);
@@ -260,16 +266,18 @@ public sealed class X11InputBackend : IInputBackend
                     Press(Button(c.Button), false);
                     if (i + 1 < c.Count) System.Threading.Thread.Sleep(50); // press-to-press well under 300 ms (spec pointer.multi_click.linux_x11)
                 }
-                for (var i = mods.Count - 1; i >= 0; i--) Key(mods[i], false);
+                Hold(mods, false);
                 return Delivered(route, $"clicked {c.Count}x at {at.X:0.#},{at.Y:0.#}");
             }
             case ScrollInput s:
             {
                 if (Math.Abs(s.NotchesX) > PointerPlan.MaxNotches || Math.Abs(s.NotchesY) > PointerPlan.MaxNotches) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "1 to 50 notches");
                 Move(at);
+                Hold(mods, true);
                 // One button click per notch (spec pointer.scroll.linux_x11): 4 up, 5 down, 6 left, 7 right.
                 for (var i = 0; i < Math.Abs(s.NotchesY); i++) Click(s.NotchesY > 0 ? 5u : 4u);
                 for (var i = 0; i < Math.Abs(s.NotchesX); i++) Click(s.NotchesX > 0 ? 7u : 6u);
+                Hold(mods, false);
                 return Delivered(route, $"scrolled {s.NotchesX},{s.NotchesY} notches at {at.X:0.#},{at.Y:0.#}");
             }
             case HoverInput:
@@ -279,6 +287,7 @@ public sealed class X11InputBackend : IInputBackend
             {
                 var path = PointerPlan.Interpolate(mapped, d.Duration, out var step);
                 Move(path[0]);
+                Hold(mods, true);
                 Press(Button(d.Button), true);
                 System.Threading.Thread.Sleep(PointerPlan.PickupMs);
                 try { foreach (var p in path.Skip(1)) { Move(p); System.Threading.Thread.Sleep(step); } }
@@ -286,6 +295,7 @@ public sealed class X11InputBackend : IInputBackend
                 {
                     System.Threading.Thread.Sleep(150); // spec pointer.drag.params.drop_dwell_ms, linux
                     Press(Button(d.Button), false);
+                    Hold(mods, false); // after the release: an app reads there whether to copy or move
                 }
                 return Delivered(route, $"dragged through {mapped.Count} points in {path.Count - 1} steps");
             }
@@ -299,6 +309,12 @@ public sealed class X11InputBackend : IInputBackend
         Xlib.XTestFakeMotionEvent(_display, -1, (int)Math.Round(p.X), (int)Math.Round(p.Y), 0);
         Xlib.XSync(_display, 0);
         System.Threading.Thread.Sleep(KeyGap);
+    }
+
+    /// <summary>Presses the modifiers in order, or releases them in reverse.</summary>
+    private void Hold(List<byte> modifiers, bool down)
+    {
+        for (var i = 0; i < modifiers.Count; i++) Key(modifiers[down ? i : modifiers.Count - 1 - i], down);
     }
 
     private void Press(uint button, bool down)
@@ -330,21 +346,34 @@ public sealed class X11InputBackend : IInputBackend
         _ => (nuint)(0x01000000 | r.Value),
     };
 
-    /// <summary>The keycode that emits a keysym and whether it needs Shift; borrows a spare keycode when none does.</summary>
-    private unsafe (byte Code, bool Shift, byte Borrowed) Keycode(nuint sym)
+    /// <summary>A key and what is held with it to emit a character; <paramref name="Borrowed"/> when the key is a spare one given it for now.</summary>
+    private readonly record struct KeyPlan(byte Code, bool Shift = false, bool Level3 = false, bool Borrowed = false);
+
+    private const nuint ShiftKeysym = 0xffe1, Level3Keysym = 0xfe03; // XK_Shift_L, XK_ISO_Level3_Shift (AltGr)
+    private const int RemapSettleMs = 35; // spec keys.linux_rules: remap, settle, restore; at 20 ms characters have been lost
+
+    /// <summary>
+    /// The key that emits a keysym in the active layout, asked of the live keymap for the key alone, with Shift, with AltGr
+    /// and with both. A character no key gives there (another layout's, a dead key's) borrows a spare keycode.
+    /// </summary>
+    private unsafe KeyPlan Keycode(nuint sym, bool borrow = true)
     {
-        var code = Xlib.XKeysymToKeycode(_display, sym);
-        if (code != 0)
-        {
-            int per;
-            var map = Xlib.XGetKeyboardMapping(_display, code, 1, &per);
-            var shift = map != null && per > 1 && map[0] != sym && map[1] == sym;
-            if (map != null) Xlib.XFree(map);
-            return (code, shift, 0);
-        }
         int min, max;
         Xlib.XDisplayKeycodes(_display, &min, &max);
-        for (var c = max; c >= min; c--)
+        var state = stackalloc byte[Xlib.XkbStateSize];
+        var known = Xlib.XkbGetState(_display, Xlib.XkbUseCoreKbd, state) == 0;
+        var held = known ? (uint)state[Xlib.XkbLockedModsOffset] & ~Xlib.LockMask | (uint)state[Xlib.XkbGroupOffset] << 13 : 0; // a core state: modifiers, then the group
+        var altGr = Xlib.XKeysymToKeycode(_display, Level3Keysym) != 0 ? Xlib.XkbKeysymToModifiers(_display, Level3Keysym) : 0;
+        foreach (var level3 in altGr != 0 ? new[] { false, true } : [false])
+            foreach (var shift in new[] { false, true })
+                for (var c = min; c <= max; c++)
+                {
+                    uint consumed;
+                    nuint got;
+                    if (Xlib.XkbLookupKeySym(_display, (byte)c, held | (shift ? Xlib.ShiftMask : 0) | (level3 ? altGr : 0), &consumed, &got) != 0 && got == sym)
+                        return new((byte)c, shift, level3);
+                }
+        for (var c = max; borrow && c >= min; c--)
         {
             int per;
             var map = Xlib.XGetKeyboardMapping(_display, (byte)c, 1, &per);
@@ -355,28 +384,45 @@ public sealed class X11InputBackend : IInputBackend
             var syms = stackalloc nuint[2] { sym, sym };
             Xlib.XChangeKeyboardMapping(_display, c, 2, syms, 1);
             Xlib.XSync(_display, 0);
-            System.Threading.Thread.Sleep(20); // let clients see the MappingNotify before the key (spec: remap, settle, restore)
-            return ((byte)c, false, (byte)c);
+            System.Threading.Thread.Sleep(RemapSettleMs); // let clients see the MappingNotify before the key
+            return new((byte)c, Borrowed: true);
         }
-        return (0, false, 0);
+        return default;
     }
 
-    private unsafe void Restore(byte borrowed)
+    /// <summary>Turns Caps Lock off while text is typed; true when it was on and is to be turned on again.</summary>
+    private unsafe bool CapsLockOff()
     {
-        if (borrowed == 0) return;
-        System.Threading.Thread.Sleep(20);
-        var none = stackalloc nuint[2] { 0, 0 };
-        Xlib.XChangeKeyboardMapping(_display, borrowed, 2, none, 1);
+        var state = stackalloc byte[Xlib.XkbStateSize];
+        if (Xlib.XkbGetState(_display, Xlib.XkbUseCoreKbd, state) != 0 || (state[Xlib.XkbLockedModsOffset] & Xlib.LockMask) == 0) return false;
+        LockCaps(false);
+        return true;
+    }
+
+    private void LockCaps(bool on)
+    {
+        Xlib.XkbLockModifiers(_display, Xlib.XkbUseCoreKbd, Xlib.LockMask, on ? Xlib.LockMask : 0);
         Xlib.XSync(_display, 0);
     }
 
-    private void Tap(byte code, bool shift)
+    private unsafe void Restore(KeyPlan key)
     {
-        byte shiftCode = 0;
-        if (shift) { shiftCode = Xlib.XKeysymToKeycode(_display, 0xffe1); Key(shiftCode, true); } // XK_Shift_L
-        Key(code, true);
-        Key(code, false);
-        if (shift) Key(shiftCode, false);
+        if (!key.Borrowed) return;
+        System.Threading.Thread.Sleep(RemapSettleMs);
+        var none = stackalloc nuint[2] { 0, 0 };
+        Xlib.XChangeKeyboardMapping(_display, key.Code, 2, none, 1);
+        Xlib.XSync(_display, 0);
+    }
+
+    private void Tap(KeyPlan key)
+    {
+        var held = new List<byte>();
+        if (key.Shift) held.Add(Xlib.XKeysymToKeycode(_display, ShiftKeysym));
+        if (key.Level3) held.Add(Xlib.XKeysymToKeycode(_display, Level3Keysym));
+        foreach (var code in held) Key(code, true);
+        Key(key.Code, true);
+        Key(key.Code, false);
+        for (var i = held.Count - 1; i >= 0; i--) Key(held[i], false);
     }
 
     private void Key(byte code, bool down)

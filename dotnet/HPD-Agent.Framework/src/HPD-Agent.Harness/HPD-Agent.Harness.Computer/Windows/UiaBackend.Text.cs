@@ -43,7 +43,7 @@ public sealed partial class UiaBackend
     {
         if (route.Owner == "Value")
         {
-            var v = Current(e, UIA_PROPERTY_ID.UIA_ValueValuePropertyId, "ValueValue");
+            var v = LiveValue(e);
             if (!v.IsKnown) return v.IsAbsent ? Evidence<TextAnswer>.Absent(v.Reason) : Evidence<TextAnswer>.Unknown(v.Reason);
             return Evidence<TextAnswer>.Known(Whole(v.Value!, operation, target));
         }

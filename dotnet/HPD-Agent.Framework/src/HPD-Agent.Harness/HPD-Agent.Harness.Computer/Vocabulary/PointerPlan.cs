@@ -11,6 +11,12 @@ public static class PointerPlan
     /// <summary>The scroll unit (spec pointer.scroll): the model asks in notches, 1 to 50.</summary>
     public const int MaxNotches = 50;
 
+    /// <summary>The keys held during a pointer request; none for a hover.</summary>
+    public static IReadOnlyList<Modifier> Held(InputRequest request) => request switch
+    {
+        ClickInput c => c.Modifiers, ScrollInput s => s.Modifiers, DragInput d => d.Modifiers, _ => null,
+    } ?? [];
+
     /// <summary>
     /// Maps every point of a request to native coordinates. Refused (nothing sent) when a point is outside its
     /// image, its capture is unknown (capture_expired), the points name different captures, or the captured window has

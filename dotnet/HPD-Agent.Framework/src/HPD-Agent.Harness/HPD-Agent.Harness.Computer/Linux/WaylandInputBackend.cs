@@ -114,8 +114,7 @@ public sealed class WaylandInputBackend : IInputBackend
                 var mods = chord.Modifiers.Select(ModifierOf).Distinct().ToList();
                 var mask = 0u;
                 foreach (var m in mods) { Key(m.Keycode, true); mask |= m.Mask; Modifiers(mask); }
-                Key(code, true);
-                Key(code, false);
+                for (var i = 0; i < chord.Taps && !deadline.Expired; i++) { Key(code, true); Key(code, false); }
                 for (var i = mods.Count - 1; i >= 0; i--) { Key(mods[i].Keycode, false); mask &= ~mods[i].Mask; Modifiers(mask); }
                 return _c.Roundtrip(TimeSpan.FromSeconds(2))
                     ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: "a key press has no generic proof; read the target")
@@ -223,13 +222,13 @@ public sealed class WaylandInputBackend : IInputBackend
             _c.Send(_pointer, W.ZwlrVirtualPointerV1.Request.MotionAbsolute, new WireWriter().Uint(Now()).Uint((uint)Math.Round(p.X - layout.X)).Uint((uint)Math.Round(p.Y - layout.Y)).Uint((uint)layout.Width).Uint((uint)layout.Height)); // motion_absolute
         void Frame() => _c.Send(_pointer, W.ZwlrVirtualPointerV1.Request.Frame, new WireWriter());
         void Press(uint button, bool down) { _c.Send(_pointer, W.ZwlrVirtualPointerV1.Request.Button, new WireWriter().Uint(Now()).Uint(button).Uint(down ? W.WlPointer.ButtonState.Pressed : W.WlPointer.ButtonState.Released)); Frame(); }
+        if (PointerPlan.Held(request).Count > 0) return InputPlanner.Skip("the virtual pointer cannot hold modifiers (spec refusal modified_pointer_unavailable)");
         var at = mapped![0];
         switch (request)
         {
             case ClickInput c:
             {
                 if (c.Count is < 1 or > 3) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "click count is 1 to 3");
-                if ((c.Modifiers ?? []).Count > 0) return InputPlanner.Skip("the virtual pointer cannot hold modifiers (spec refusal modified_pointer_unavailable)");
                 Move(at); Frame();
                 _c.Roundtrip(TimeSpan.FromSeconds(2)); // the motion lands before the press (spec pointer.multi_click.linux_wayland)
                 for (var i = 0; i < c.Count; i++)

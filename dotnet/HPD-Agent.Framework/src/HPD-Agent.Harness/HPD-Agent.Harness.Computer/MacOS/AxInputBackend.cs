@@ -145,13 +145,13 @@ public sealed class AxInputBackend : IInputBackend
         if (refusal is not null) return refusal;
         if (PointerPlan.Covered(mapped!, route, p => Cover(target, p), (allowed & Effect.FocusSteal) == 0 ? null : () => Raise(target)) is { } covered) return covered;
         var at = mapped[0];
+        var flags = PointerPlan.Held(request).Aggregate(0UL, (f, m) => f | FlagOf(m));
         switch (request)
         {
             case ClickInput c:
             {
                 if (c.Count is < 1 or > 3) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "click count is 1 to 3");
                 if (c.Button is PointerButton.Back or PointerButton.Forward) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "macOS has no back/forward buttons (spec pointer.buttons)");
-                var flags = (c.Modifiers ?? []).Aggregate(0UL, (f, m) => f | FlagOf(m));
                 var (down, up, button) = Buttons(c.Button);
                 await ArriveAsync(at, button, flags, pid, window, ct).ConfigureAwait(false);
                 for (var i = 1; i <= c.Count; i++)
@@ -166,14 +166,14 @@ public sealed class AxInputBackend : IInputBackend
             case ScrollInput s:
             {
                 if (Math.Abs(s.NotchesX) > PointerPlan.MaxNotches || Math.Abs(s.NotchesY) > PointerPlan.MaxNotches) return Outcome.Refused(RefusalCode.ActionUnsupported, route, "1 to 50 notches");
-                await ArriveAsync(at, CG.ButtonLeft, 0, pid, window, ct).ConfigureAwait(false);
+                await ArriveAsync(at, CG.ButtonLeft, flags, pid, window, ct).ConfigureAwait(false);
                 // Line units, one per notch; positive wheel1 scrolls up (spec pointer.scroll.macos, unproven: measure per app).
                 using var ev = CFRef.Own(CG.CGEventCreateScrollWheelEvent2(0, CG.ScrollUnitLine, 2, -s.NotchesY, -s.NotchesX, 0));
-                if (!ev.IsInvalid) { CG.CGEventSetFlags(ev.Ptr, 0); Post(ev.Ptr, pid); } // no inherited modifiers: shift turns the wheel sideways
+                if (!ev.IsInvalid) { CG.CGEventSetFlags(ev.Ptr, flags); Post(ev.Ptr, pid); } // always, also when there are none: an inherited shift turns the wheel sideways
                 return Delivered(route, $"scrolled {s.NotchesX},{s.NotchesY} notches at {at.X:0.#},{at.Y:0.#}");
             }
             case HoverInput:
-                await ArriveAsync(at, CG.ButtonLeft, 0, pid, window, ct).ConfigureAwait(false);
+                await ArriveAsync(at, CG.ButtonLeft, flags, pid, window, ct).ConfigureAwait(false);
                 return PointerPlan.Hovered(route, at);
             case DragInput d:
             {
@@ -181,15 +181,15 @@ public sealed class AxInputBackend : IInputBackend
                 var path = PointerPlan.Interpolate(mapped, d.Duration, out var step);
                 var (down, up, button) = Buttons(d.Button);
                 var dragged = d.Button switch { PointerButton.Left => CG.LeftDragged, PointerButton.Right => CG.RightDragged, _ => CG.OtherDragged };
-                await ArriveAsync(path[0], button, 0, pid, window, ct).ConfigureAwait(false);
-                MouseEvent(down, path[0], button, 1, 0, pid, window);
+                await ArriveAsync(path[0], button, flags, pid, window, ct).ConfigureAwait(false);
+                MouseEvent(down, path[0], button, 1, flags, pid, window);
                 try
                 {
                     await Task.Delay(PointerPlan.PickupMs, ct).ConfigureAwait(false);
-                    foreach (var p in path.Skip(1)) { MouseEvent(dragged, p, button, 1, 0, pid, window); await Task.Delay(step, ct).ConfigureAwait(false); }
+                    foreach (var p in path.Skip(1)) { MouseEvent(dragged, p, button, 1, flags, pid, window); await Task.Delay(step, ct).ConfigureAwait(false); }
                     await Task.Delay(500, ct).ConfigureAwait(false); // spec pointer.drag.params.drop_dwell_ms
                 }
-                finally { MouseEvent(up, path[^1], button, 1, 0, pid, window); }
+                finally { MouseEvent(up, path[^1], button, 1, flags, pid, window); }
                 return Delivered(route, $"dragged through {mapped.Count} points in {path.Count - 1} steps");
             }
             default:
@@ -270,9 +270,13 @@ public sealed class AxInputBackend : IInputBackend
             Key(vk, true, held, pid);
             await Task.Delay(KeyGap, ct).ConfigureAwait(false);
         }
-        Key(key, true, flags, pid);
-        await Task.Delay(KeyGap, ct).ConfigureAwait(false);
-        Key(key, false, flags, pid);
+        for (var i = 0; i < chord.Taps; i++)
+        {
+            if (i > 0) await Task.Delay(KeyGap, ct).ConfigureAwait(false);
+            Key(key, true, flags, pid);
+            await Task.Delay(KeyGap, CancellationToken.None).ConfigureAwait(false);
+            Key(key, false, flags, pid);
+        }
         for (var i = mods.Count - 1; i >= 0; i--)
         {
             held &= ~FlagOf(chord.Modifiers[i]);

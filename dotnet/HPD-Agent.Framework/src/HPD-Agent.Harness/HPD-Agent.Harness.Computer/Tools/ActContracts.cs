@@ -40,6 +40,7 @@ public sealed record ActRequest
 [JsonDerivedType(typeof(ActScrollIntoView), "scrollIntoView")]
 [JsonDerivedType(typeof(ActType), "type")]
 [JsonDerivedType(typeof(ActSelectText), "selectText")]
+[JsonDerivedType(typeof(ActSelectRange), "selectRange")]
 [JsonDerivedType(typeof(ActSetCaret), "setCaret")]
 [JsonDerivedType(typeof(ActKeys), "keys")]
 [JsonDerivedType(typeof(ActMenu), "menu")]
@@ -143,6 +144,21 @@ public sealed record ActSelectText : ActElementStep
     [Description("The text to select; it must occur once.")] public required string Text { get; init; }
 }
 
+/// <summary>Where a range ends.</summary>
+public sealed record ActRangeEnd
+{
+    [Description("Element ref of the last row, paragraph or item.")] public string? Target { get; init; }
+    [Description("The last cell, in the same table.")] public ActCell? Cell { get; init; }
+    [Description("In text: the words the selection ends after; default the element's end.")] public string? Text { get; init; }
+}
+
+[Description("Selects from the target to another element of the same window: a block of a spreadsheet's cells (cell and to.cell are its corners), rows of a list, or text across paragraphs.")]
+public sealed record ActSelectRange : ActElementStep
+{
+    [Description("The last element, selected too.")] public required ActRangeEnd To { get; init; }
+    [Description("In text: the words the selection starts with; default the element's start.")] public string? Text { get; init; }
+}
+
 [Description("Puts the caret at a code-point offset of the element's text.")]
 public sealed record ActSetCaret : ActElementStep
 {
@@ -184,6 +200,7 @@ public sealed record ActScrollAt : ActStep
     public required ActPoint At { get; init; }
     [Description("Horizontal notches (at most 50 either way).")] public int Dx { get; init; } = 0;
     [Description("Vertical notches, positive down (at most 50 either way).")] public int Dy { get; init; } = 0;
+    [Description("Modifiers held while scrolling, e.g. [\"ctrl\"] to zoom.")] public IReadOnlyList<string>? Modifiers { get; init; }
 }
 
 [Description("Drags along points of one capture.")]
@@ -192,6 +209,7 @@ public sealed record ActDrag : ActStep
     [Description("2 or more points of one capture, from the press to the release.")] public required IReadOnlyList<ActPoint> Path { get; init; }
     [Description("left (default), right, middle, back or forward.")] public string? Button { get; init; }
     [Description("How long the drag takes (default 300 ms).")] public int? DurationMs { get; init; }
+    [Description("Modifiers held from the press to the release, e.g. [\"ctrl\"] to copy.")] public IReadOnlyList<string>? Modifiers { get; init; }
 }
 
 [Description("Moves the pointer to a point of a capture and leaves it there.")]

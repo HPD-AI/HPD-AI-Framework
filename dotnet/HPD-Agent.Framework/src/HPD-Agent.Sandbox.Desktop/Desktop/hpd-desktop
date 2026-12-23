@@ -30,7 +30,10 @@ run() {
       mkdir -p -m 700 "$XDG_RUNTIME_DIR"
       # Xvfb creates its socket directory only as root; the unit's processes are not.
       mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
-      exec Xvfb "$DISPLAY" -screen 0 "${HPD_SCREEN:-1280x1024x24}" -nolisten tcp -nolisten local ;;
+      # -noreset: without it the server forgets everything when its last client leaves, also the accessibility bus
+      # address its launcher put on the root window. A Qt 5 that does not find it there may register before the session
+      # bus has told it the address, and never tries again.
+      exec Xvfb "$DISPLAY" -screen 0 "${HPD_SCREEN:-1280x1024x24}" -noreset -nolisten tcp -nolisten local ;;
     session-bus)
       mkdir -p -m 700 "$XDG_RUNTIME_DIR"
       exec dbus-daemon --session --nofork --nopidfile --address="$DBUS_SESSION_BUS_ADDRESS" ;;

@@ -1,4 +1,5 @@
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
+using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
 
 namespace HPD.Agent.ToolHarness.Computer.Tests;
 
@@ -100,5 +101,19 @@ public class InputPlannerTests
     {
         var o = await InputPlanner.RunAsync("windows", InputKind.Keyboard, InputRouteCatalog.Allowed("headed"), Routes("win_postmessage"), _ => new(InputPlanner.Skip("deaf class")));
         o.Refusal.Should().Be(RefusalCode.BackgroundUnavailable);
+    }
+
+    [Fact]
+    public void Primary_and_line_ends_are_resolved_in_every_request_that_can_hold_them()
+    {
+        var at = new ScreenPoint(1, 2, "cap-1");
+        foreach (var (os, key) in new[] { ("macos", NativeKeyCodes.Primary(true)), ("linux", NativeKeyCodes.Primary(false)) })
+        {
+            PointerPlan.Held(InputPlanner.Resolved(os, new ClickInput(at, Modifiers: [Modifier.Primary]))).Should().Equal(key);
+            PointerPlan.Held(InputPlanner.Resolved(os, new ScrollInput(at, 0, 1, [Modifier.Primary]))).Should().Equal(key);
+            PointerPlan.Held(InputPlanner.Resolved(os, new DragInput([at, at], Modifiers: [Modifier.Primary, Modifier.Shift]))).Should().Equal(key, Modifier.Shift);
+        }
+        PointerPlan.Held(new HoverInput(at)).Should().BeEmpty();
+        ((TextInput)InputPlanner.Resolved("windows", new TextInput("a\r\nb\rc\n"))).Text.Should().Be("a\nb\nc\n");
     }
 }

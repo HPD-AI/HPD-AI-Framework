@@ -38,12 +38,14 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     private readonly DBusConnection _a11y;
     private readonly DBus _daemon;
     private readonly IWindowFrames? _frames;
+    private readonly AtspiPlaces _places;
 
     private AtspiBackend(DBusConnection session, DBusConnection a11y, IWindowFrames? frames)
     {
         _session = session;
         _a11y = a11y;
         _frames = frames;
+        _places = new AtspiPlaces(a11y, frames);
         _daemon = new DBus(a11y, "org.freedesktop.DBus", "/org/freedesktop/DBus");
     }
 
@@ -99,14 +101,22 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 is { IsKnown: true, Value.Length: > 0 } named ? named : Evidence<string>.Absent("the application has no accessible name");
             foreach (var (wbus, wpath) in tops.Value!)
             {
-                var f = await AtspiNodeFacts.ReadAsync(_a11y, wbus, wpath, null, children: false, deadline, cancellationToken).ConfigureAwait(false);
+                var f = await AtspiNodeFacts.ReadAsync(_places, wbus, wpath, null, children: false, deadline, cancellationToken).ConfigureAwait(false);
                 windows.Add(new WindowInfo(EncodeWindow((int)pid.Value, start, wbus, wpath), (int)pid.Value, f.Name, f.Bounds,
                     f.States.Map(s => s.Contains("ACTIVE")), app));
             }
         }
         var complete = issues.Count == 0;
         // On the display and not on the accessibility bus: listed all the same, to be captured and given pointer and keys.
-        foreach (var w in Unlisted(answering, windows))
+        var shown = _frames?.Windows() ?? [];
+        foreach (var w in Undeclared(shown, answering, windows, issues))
+        {
+            windows.Add(new WindowInfo(EncodeWindow(w.ProcessId, ProcessStart(w.ProcessId), DisplayOnly, w.Id), w.ProcessId,
+                w.Title is { } title ? Evidence<string>.Known(title) : Evidence<string>.Absent("no title"), Evidence<Rect>.Known(w.Bounds),
+                Evidence<bool>.Known(w.Active), windows.Find(l => l.ProcessId == w.ProcessId)?.App ?? Evidence<string>.Unknown(NotDeclared)));
+            issues.Add($"\"{w.Title}\" (process {w.ProcessId}) {NotDeclared}");
+        }
+        foreach (var w in Unlisted(shown, answering, windows))
         {
             windows.Add(new WindowInfo(EncodeWindow(w.ProcessId, ProcessStart(w.ProcessId), DisplayOnly, w.Id), w.ProcessId,
                 w.Title is { } title ? Evidence<string>.Known(title) : Evidence<string>.Absent("no title"), Evidence<Rect>.Known(w.Bounds),
@@ -120,8 +130,47 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     private const string DisplayOnly = "display";
     private const string NoAccessibility = "gives no accessibility information: use Capture on its window, then pointer steps or keys. An app that was started before accessibility was turned on may give it after a restart";
 
-    private IEnumerable<DisplayWindow> Unlisted(HashSet<int> answering, List<WindowInfo> listed) =>
-        (_frames?.Windows() ?? []).Where(w => !answering.Contains(w.ProcessId)
+    private const string NotDeclared = "is on the screen, but its app does not tell accessibility about it: use Capture on it, then pointer steps or keys";
+
+    /// <summary>When a window was first seen that its app, though it answers, does not declare.</summary>
+    private readonly Dictionary<string, long> _undeclaredSince = [];
+
+    /// <summary>How long an app has to declare a window that just opened before it is listed without its app's word.</summary>
+    private const int DeclareMs = 1000;
+
+    /// <summary>The windows of answering apps that are on the display and missing in what the app declares (some message boxes).</summary>
+    private List<DisplayWindow> Undeclared(IReadOnlyList<DisplayWindow> shown, HashSet<int> answering, List<WindowInfo> listed, List<string> issues)
+    {
+        var missing = shown.Where(w => answering.Contains(w.ProcessId)).GroupBy(w => w.ProcessId)
+            .SelectMany(app => UndeclaredOf([.. app], listed.Where(l => l.ProcessId == app.Key).ToList())).ToList();
+        var now = System.Environment.TickCount64;
+        lock (_undeclaredSince)
+        {
+            foreach (var gone in _undeclaredSince.Keys.Where(k => !missing.Exists(w => w.Id == k)).ToList()) _undeclaredSince.Remove(gone);
+            foreach (var w in missing) _undeclaredSince.TryAdd(w.Id, now);
+            foreach (var w in missing.Where(w => now - _undeclaredSince[w.Id] < DeclareMs)) issues.Add($"\"{w.Title}\" (process {w.ProcessId}) has just opened and is not declared by its app yet");
+            return missing.Where(w => now - _undeclaredSince[w.Id] >= DeclareMs).ToList();
+        }
+    }
+
+    /// <summary>What is left of an app's windows on the display once each one it declares has claimed its own: by title, then by place, then any.</summary>
+    internal static List<DisplayWindow> UndeclaredOf(List<DisplayWindow> shown, List<WindowInfo> declared)
+    {
+        var claims = declared.ToList();
+        void Claim(Func<DisplayWindow, WindowInfo, bool> same)
+        {
+            foreach (var c in claims.ToList())
+                if (shown.Find(w => same(w, c)) is { } its) { shown.Remove(its); claims.Remove(c); }
+        }
+        Claim((w, c) => c.Title is { IsKnown: true, Value.Length: > 0 } && c.Title.Value == w.Title && c.Bounds.IsKnown && c.Bounds.Value == w.Bounds);
+        Claim((w, c) => c.Title is { IsKnown: true, Value.Length: > 0 } && c.Title.Value == w.Title);
+        Claim((w, c) => c.Bounds.IsKnown && c.Bounds.Value == w.Bounds);
+        Claim((_, _) => true); // one that says neither: some window is its own, so nothing is listed twice
+        return shown;
+    }
+
+    private static IEnumerable<DisplayWindow> Unlisted(IReadOnlyList<DisplayWindow> shown, HashSet<int> answering, List<WindowInfo> listed) =>
+        shown.Where(w => !answering.Contains(w.ProcessId)
             // The same title under another process id: a sandboxed app, whose id differs inside and outside.
             && !listed.Any(l => l.Title.IsKnown && l.Title.Value is { Length: > 0 } t && t == w.Title)).ToList();
 
@@ -148,7 +197,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 ? _lastSeen[window] = new AccessibleWindow(it.Title, it.Bounds, it.Active, own.Count, own.Count(w => w.Title == it.Title) - 1)
                 : _lastSeen.TryGetValue(window, out var gone) ? gone with { Listed = false } : null;
         }
-        var f = await AtspiNodeFacts.ReadAsync(_a11y, bus, new ObjectPath(path), null, children: false, deadline, cancellationToken).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.ReadAsync(_places, bus, new ObjectPath(path), null, children: false, deadline, cancellationToken).ConfigureAwait(false);
         var tops = await AtspiCall.Run(new Accessible(_a11y, bus, RootPath).GetChildrenAsync, deadline, cancellationToken).ConfigureAwait(false);
         var listed = !tops.IsKnown || tops.Value!.Any(t => t.Item1 == bus && t.Item2.ToString() == path);
         if (f.NativeRole is null || !f.Name.IsKnown || !tops.IsKnown || !listed) return _lastSeen.TryGetValue(window, out var last) ? last with { Listed = listed } : null;
@@ -179,7 +228,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             // A subtree: the walk starts at the root element; a root that is gone is unknown, never an empty subtree.
             if (root.Window != window || !TrySplit(root.NativeId, out var rootBus, out var rootPath))
                 return new ObservedTree(window, [], false, TreeQuery.StaleRoot);
-            var probe = await AtspiNodeFacts.ReadAsync(_a11y, rootBus, rootPath, null, children: false, deadline, cancellationToken).ConfigureAwait(false);
+            var probe = await AtspiNodeFacts.ReadAsync(_places, rootBus, rootPath, null, children: false, deadline, cancellationToken).ConfigureAwait(false);
             if (probe.NativeRole is null) return new ObservedTree(window, [], false, TreeQuery.StaleRoot);
             stack.Push((rootBus, rootPath, null, 0, RecordedParentRole(root), root.Fields.TryGetValue("index_path", out var at) ? at : "r"));
         }
@@ -189,7 +238,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             if (nodes.Count >= query.MaxNodes) { incomplete = "max_nodes"; break; }
             if (deadline.Expired) { incomplete = "deadline"; break; }
             var (b, p, parent, depth, parentRole, index) = stack.Pop();
-            var f = await AtspiNodeFacts.ReadAsync(_a11y, b, p, parentRole, children: true, deadline, cancellationToken, query.MaxManagedChildren).ConfigureAwait(false);
+            var f = await AtspiNodeFacts.ReadAsync(_places, b, p, parentRole, children: true, deadline, cancellationToken, query.MaxManagedChildren).ConfigureAwait(false);
             if (query.Root is null && depth == 1 && await IsDropdownPopupAsync(f, deadline, cancellationToken).ConfigureAwait(false)) continue;
             var role = RoleResolver.Resolve(AccessibilityPlatform.Atspi, f);
             var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, role.Role, f);
@@ -260,7 +309,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     public async ValueTask<IReadOnlyDictionary<Property, Evidence<string>>> ReadPropertiesAsync(LiveElement element, IReadOnlyCollection<Property> properties, Deadline deadline, CancellationToken cancellationToken = default)
     {
         if (element is not AtspiElement el) throw new ArgumentException("Not an AT-SPI element.", nameof(element));
-        var f = await AtspiNodeFacts.ReadAsync(_a11y, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, cancellationToken).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.ReadAsync(_places, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, cancellationToken).ConfigureAwait(false);
         if (f.NativeRole is null) return properties.Distinct().ToDictionary(p => p, _ => Evidence<string>.Absent("gone"));
         return await ReadPropertiesAsync(f, properties, deadline, cancellationToken).ConfigureAwait(false);
     }
@@ -356,7 +405,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         if (ProcessStart(pid) != start) return Evidence<LiveElement>.Absent("stale: the window's process exited or was restarted");
         var sep = identity.NativeId.IndexOf('|');
         if (sep < 0) return Evidence<LiveElement>.Absent("not an AT-SPI element id");
-        var f = await AtspiNodeFacts.ReadAsync(_a11y, identity.NativeId[..sep], new ObjectPath(identity.NativeId[(sep + 1)..]), RecordedParentRole(identity), children: false, deadline, cancellationToken).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.ReadAsync(_places, identity.NativeId[..sep], new ObjectPath(identity.NativeId[(sep + 1)..]), RecordedParentRole(identity), children: false, deadline, cancellationToken).ConfigureAwait(false);
         if (f.NativeRole is null)
             return f.Name.IsAbsent ? Evidence<LiveElement>.Absent("stale: the element is gone") : Evidence<LiveElement>.Unknown("the element did not answer");
         if (identity.Fields.TryGetValue("role", out var role) && role != f.NativeRole)
@@ -412,10 +461,15 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 return new Outcome(Delivery.NotDelivered, ActionEffect.Confirmed, route, [new EvidenceItem("scroll_readback", $"already as far {request.Value} as it goes")]);
         }
         if (Readback.Disabled(request, AccessibilityPlatform.Atspi, el.Role.Role, route, before) is { } disabled) return disabled;
+        if (await OpenDialogAsync(el, request.Action, deadline, cancellationToken).ConfigureAwait(false) is { } dialog)
+            return Outcome.Refused(RefusalCode.DialogOpen, route, $"The app waits for an answer in its dialog{(dialog.Length > 0 ? $" \"{dialog}\"" : "")}: a person could not do this now. Answer or close that dialog first. Nothing sent.");
 
         string? declined = null;
         foreach (var step in ladder.Steps)
         {
+            if (step is { Mechanism: "interface", Target: "Action" } && step.AppliesTo(el.Role.Role, el.Facts) && NamedAction(el.Facts, step.Arguments) is { } named
+                && ActRules.ClickInsteadRoles.Contains(el.Role.Role) && ActRules.ClicksInstead(await _places.ToolkitAsync(el.Facts.Bus, deadline, cancellationToken).ConfigureAwait(false), named))
+                return Outcome.Refused(RefusalCode.NeedsClick, route);
             var attempt = await TryStepAsync(el, step, stand, bar, edge, request, valueBefore, deadline, cancellationToken).ConfigureAwait(false);
             if (attempt is null) continue; // this rung does not apply to this element
             var (delivered, how) = attempt.Value;
@@ -431,7 +485,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             var verified = await Readback.VerifyAsync(request, stepRoute, before,
                 async c =>
                 {
-                    var now = await AtspiNodeFacts.ReadAsync(_a11y, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, c).ConfigureAwait(false);
+                    var now = await AtspiNodeFacts.ReadAsync(_places, el.Facts.Bus, el.Facts.Path, el.Facts.ParentRole, children: false, deadline, c).ConfigureAwait(false);
                     return now.NativeRole is null ? Evidence<ElementSnapshot>.Absent("gone") : await SnapshotAsync(el, now, proof, stand, bar, deadline, c).ConfigureAwait(false);
                 },
                 windowGone: null, deadline, cancellationToken, rule).ConfigureAwait(false);
@@ -442,14 +496,35 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         return Outcome.Refused(RefusalCode.ActionUnsupported, route, $"No AT-SPI route for {AccessibleActionInfo.Token(request.Action)} applies to this {el.Facts.NativeRole}{(declined is null ? "" : $" (the app answered {declined})")}.");
     }
 
+    /// <summary>
+    /// The name of a dialog that keeps the rest of its app from taking input while it shows, when the element is not in it; null
+    /// for none. An accessibility action goes past the toolkit's block and changes what the dialog is asking about. A window that is
+    /// such a dialog itself is not held up: an app's questions (one for each unsaved document) can be answered in any order.
+    /// </summary>
+    private async Task<string?> OpenDialogAsync(AtspiElement el, AccessibleAction action, Deadline d, CancellationToken ct)
+    {
+        if (action is AccessibleAction.Scroll or AccessibleAction.ScrollIntoView or AccessibleAction.MoveWindow or AccessibleAction.ResizeWindow) return null;
+        if (!TryDecodeWindow(el.Identity.Window, out _, out _, out var bus, out var own) || bus == DisplayOnly) return null;
+        var windows = await AtspiCall.Run(new Accessible(_a11y, bus, RootPath).GetChildrenAsync, d, ct).ConfigureAwait(false);
+        if (!windows.IsKnown || windows.Value!.Length < 2) return null;
+        var states = await Task.WhenAll(windows.Value.Select(w => AtspiCall.Run(new Accessible(_a11y, w.Item1, w.Item2).GetStateAsync, d, ct))).ConfigureAwait(false);
+        var showing = windows.Value.Where((_, i) => states[i].IsKnown && AtspiNodeFacts.StateNames(states[i].Value!) is var s && s.Contains("MODAL") && s.Contains("SHOWING")).ToList();
+        if (showing.Count == 0 || showing.Exists(w => w.Item2.ToString() == own)) return null;
+        return (await AtspiCall.Run(new Accessible(_a11y, showing[0].Item1, showing[0].Item2).GetNameAsync, d, ct).ConfigureAwait(false)).ValueOr("");
+    }
+
     /// <summary>Whether the element's parent has this native state and offers this interface, if one is asked for. False when it cannot be read.</summary>
     private async Task<bool> ParentHasAsync(AtspiNodeFacts f, string state, string? offers, Deadline d, CancellationToken ct)
     {
         var parent = await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetParentAsync, d, ct).ConfigureAwait(false);
         if (!parent.IsKnown || IsNull(parent.Value)) return false;
-        var p = await AtspiNodeFacts.ReadAsync(_a11y, parent.Value.Item1, parent.Value.Item2, null, children: false, d, ct).ConfigureAwait(false);
+        var p = await AtspiNodeFacts.ReadAsync(_places, parent.Value.Item1, parent.Value.Item2, null, children: false, d, ct).ConfigureAwait(false);
         return p.Has(state) && (offers is null || p.Implements(offers));
     }
+
+    /// <summary>The first of these action names the element offers.</summary>
+    private static string? NamedAction(AtspiNodeFacts f, IReadOnlyList<string> names) =>
+        names.FirstOrDefault(n => f.Actions.ValueOr([])!.Contains(n, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>Runs one ladder rung. Null: the rung does not apply. Otherwise whether the toolkit accepted it.</summary>
     private async Task<(Evidence<bool> Delivered, string How)?> TryStepAsync(AtspiElement el, ActionStep step, StandIn? stand, ScrollBar? bar, ScrollEdge? edge, AccessibleActionRequest request, double? valueBefore, Deadline d, CancellationToken ct)
@@ -538,7 +613,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                 var index = await AtspiCall.Run(acc.GetIndexInParentAsync, d, ct).ConfigureAwait(false);
                 if (!parent.IsKnown || !index.IsKnown) return null;
                 var (pbus, ppath) = parent.Value;
-                var pf = await AtspiNodeFacts.ReadAsync(_a11y, pbus, ppath, null, children: false, d, ct).ConfigureAwait(false);
+                var pf = await AtspiNodeFacts.ReadAsync(_places, pbus, ppath, null, children: false, d, ct).ConfigureAwait(false);
                 if (!pf.Implements("Selection")) return null;
                 return (await ActuateAsync(pbus, (c, bus) => new Selection(c, bus, ppath).SelectChildAsync(index.Value), d, ct).ConfigureAwait(false), $"Parent.SelectChild({index.Value})");
             }
@@ -559,13 +634,13 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         public PopupDropdown? Popup { get; init; }
         public Func<Deadline, CancellationToken, Task<Evidence<bool>>>? Open { get; init; }
 
-        public async Task<StateResolution> ApplyAsync(DBusConnection c, StateResolution states, Deadline d, CancellationToken ct)
+        public async Task<StateResolution> ApplyAsync(AtspiPlaces places, StateResolution states, Deadline d, CancellationToken ct)
         {
             if (Open is not null)
                 return With(states, await Open(d, ct).ConfigureAwait(false), State.Expanded, State.Collapsed);
             if (Index is { } index)
-                return With(states, await AtspiCall.Run(() => new Selection(c, Bus, Path).IsChildSelectedAsync(index), d, ct).ConfigureAwait(false), State.Selected, null);
-            var popup = await AtspiNodeFacts.ReadAsync(c, Bus, Path, null, children: false, d, ct).ConfigureAwait(false);
+                return With(states, await AtspiCall.Run(() => new Selection(places.Connection, Bus, Path).IsChildSelectedAsync(index), d, ct).ConfigureAwait(false), State.Selected, null);
+            var popup = await AtspiNodeFacts.ReadAsync(places, Bus, Path, null, children: false, d, ct).ConfigureAwait(false);
             return With(states, popup.States.Map(s => s.Contains("SHOWING")), State.Expanded, State.Collapsed);
         }
 
@@ -584,12 +659,12 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     /// <summary>A pressed option closes its dropdown, which choosing alone does not. Only one that is known to be open is asked to close.</summary>
     private async Task<Outcome> CloseAfterChoiceAsync(AtspiElement option, (string Bus, ObjectPath Path) dropdown, Outcome chose, Deadline d, CancellationToken ct)
     {
-        var f = await AtspiNodeFacts.ReadAsync(_a11y, dropdown.Bus, dropdown.Path, null, children: false, d, ct).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.ReadAsync(_places, dropdown.Bus, dropdown.Path, null, children: false, d, ct).ConfigureAwait(false);
         var role = RoleResolver.Resolve(AccessibilityPlatform.Atspi, f);
         var box = new AtspiElement(option.Identity with { NativeId = $"{dropdown.Bus}|{dropdown.Path}" }, f, role);
         var ladder = NativeActionRoutes.All.First(r => r.Action == AccessibleAction.Collapse && r.Platform == AccessibilityPlatform.Atspi);
         var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, role.Role, f);
-        if (await StandInAsync(box, AccessibleAction.Collapse, ladder, d, ct).ConfigureAwait(false) is { } stand) states = await stand.ApplyAsync(_a11y, states, d, ct).ConfigureAwait(false);
+        if (await StandInAsync(box, AccessibleAction.Collapse, ladder, d, ct).ConfigureAwait(false) is { } stand) states = await stand.ApplyAsync(_places, states, d, ct).ConfigureAwait(false);
         if (!states.Present.Contains(State.Expanded)) return chose;
         var closed = await PerformStepAsync(box, new AccessibleActionRequest(AccessibleAction.Collapse), null, d, ct).ConfigureAwait(false);
         return chose with
@@ -621,7 +696,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         var f = el.Facts;
         var index = await AtspiCall.Run(new Accessible(_a11y, f.Bus, f.Path).GetIndexInParentAsync, d, ct).ConfigureAwait(false);
         if (index is not { IsKnown: true, Value: >= 0 } || await AncestorAsync(el, owner, d, ct).ConfigureAwait(false) is not { } at) return null;
-        var p = await AtspiNodeFacts.ReadAsync(_a11y, at.Bus, at.Path, null, children: false, d, ct).ConfigureAwait(false);
+        var p = await AtspiNodeFacts.ReadAsync(_places, at.Bus, at.Path, null, children: false, d, ct).ConfigureAwait(false);
         return p.Implements("Selection") ? new(at.Bus, at.Path, index.Value) : null;
     }
 
@@ -634,7 +709,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
             var parent = await AtspiCall.Run(new Accessible(_a11y, bus, path).GetParentAsync, d, ct).ConfigureAwait(false);
             if (!parent.IsKnown || parent.Value.Item2.ToString() == NullPath) return null;
             (bus, path) = parent.Value;
-            var p = await AtspiNodeFacts.ReadAsync(_a11y, bus, path, null, children: false, d, ct).ConfigureAwait(false);
+            var p = await AtspiNodeFacts.ReadAsync(_places, bus, path, null, children: false, d, ct).ConfigureAwait(false);
             if (RoleResolver.Resolve(AccessibilityPlatform.Atspi, p).Role == wanted) return (bus, path);
         }
         return null;
@@ -677,7 +752,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
                     if (depth == 0 && await UnderAsync(cb, cp, 1).ConfigureAwait(false) is { } deeper) return deeper;
                     continue;
                 }
-                var f = await AtspiNodeFacts.ReadAsync(_a11y, cb, cp, null, children: false, d, ct).ConfigureAwait(false);
+                var f = await AtspiNodeFacts.ReadAsync(_places, cb, cp, null, children: false, d, ct).ConfigureAwait(false);
                 if (!f.Implements("Value") || !f.Bounds.IsKnown) continue;
                 // Qt gives its bars no orientation state: their shape tells.
                 var upright = f.Has("VERTICAL") || !f.Has("HORIZONTAL") && f.Bounds.Value.Height >= f.Bounds.Value.Width;
@@ -740,7 +815,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
     private async Task<Evidence<ElementSnapshot>> SnapshotAsync(AtspiElement el, AtspiNodeFacts f, ReadbackProof proof, StandIn? stand, ScrollBar? bar, Deadline d, CancellationToken ct)
     {
         var states = StateResolver.Resolve(AccessibilityPlatform.Atspi, el.Role.Role, f);
-        if (stand is not null) states = await stand.ApplyAsync(_a11y, states, d, ct).ConfigureAwait(false);
+        if (stand is not null) states = await stand.ApplyAsync(_places, states, d, ct).ConfigureAwait(false);
         var secure = states.MayBeSecure;
         var number = f.Implements("Value")
             ? await AtspiCall.Run(new AtspiValue(_a11y, f.Bus, f.Path).GetCurrentValueAsync, d, ct).ConfigureAwait(false)

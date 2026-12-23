@@ -33,8 +33,7 @@ public sealed partial class AtspiBackend
         child.NativeRole == "COMBO_BOX" && await IsGeckoAsync(child.Bus, d, ct).ConfigureAwait(false);
 
     private async Task<bool> IsGeckoAsync(string bus, Deadline d, CancellationToken ct) =>
-        await AtspiCall.Run(new Application(_a11y, bus, new ObjectPath(RootPath)).GetToolkitNameAsync, d, ct).ConfigureAwait(false) is { IsKnown: true } toolkit
-        && string.Equals(toolkit.Value, "Gecko", StringComparison.OrdinalIgnoreCase);
+        string.Equals(await _places.ToolkitAsync(bus, d, ct).ConfigureAwait(false), "Gecko", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A dropdown's options: the children of its one list.</summary>
     private async Task<List<(ObjectPath Path, string Name)>> DropdownRowsAsync(string bus, ObjectPath dropdown, Deadline d, CancellationToken ct)
@@ -71,7 +70,7 @@ public sealed partial class AtspiBackend
         {
             var role = await AtspiCall.Run(new Accessible(_a11y, dropdown.Bus, p).GetRoleAsync, d, ct).ConfigureAwait(false);
             if (!role.IsKnown || AtspiNumbers.RoleName(role.Value) != "COMBO_BOX") continue;
-            var f = await AtspiNodeFacts.ReadAsync(_a11y, dropdown.Bus, p, null, children: false, d, ct).ConfigureAwait(false);
+            var f = await AtspiNodeFacts.ReadAsync(_places, dropdown.Bus, p, null, children: false, d, ct).ConfigureAwait(false);
             if (f.Has("EXPANDED") && (await DropdownRowsAsync(dropdown.Bus, p, d, ct).ConfigureAwait(false)).Select(r => r.Name).SequenceEqual(dropdown.Options)) open.Add(p);
         }
         return open.Count > 1 ? Evidence<ObjectPath?>.Unknown("several open dropdowns have these options") : Evidence<ObjectPath?>.Known(open.Count == 1 ? open[0] : default(ObjectPath?)) /* a bare null would become an ObjectPath */;
@@ -80,7 +79,7 @@ public sealed partial class AtspiBackend
     /// <summary>Whether an element accepted its action of this name; null when it has none.</summary>
     private async Task<Evidence<bool>?> NamedActionAsync(string bus, ObjectPath path, string name, Deadline d, CancellationToken ct)
     {
-        var f = await AtspiNodeFacts.ReadAsync(_a11y, bus, path, null, children: false, d, ct).ConfigureAwait(false);
+        var f = await AtspiNodeFacts.ReadAsync(_places, bus, path, null, children: false, d, ct).ConfigureAwait(false);
         var index = f.Actions.IsKnown ? Array.IndexOf(f.Actions.Value!, name) : -1;
         return index < 0 ? null : await ActuateAsync(bus, (c, b) => new Atspi.Bindings.Action(c, b, path).DoActionAsync(index), d, ct).ConfigureAwait(false);
     }
@@ -94,7 +93,7 @@ public sealed partial class AtspiBackend
         if (!list.IsKnown || list.Value.Item2.ToString() == NullPath) return null;
         var owner = await AtspiCall.Run(new Accessible(_a11y, list.Value.Item1, list.Value.Item2).GetParentAsync, d, ct).ConfigureAwait(false);
         if (!owner.IsKnown || owner.Value.Item2.ToString() == NullPath) return null;
-        var box = await AtspiNodeFacts.ReadAsync(_a11y, owner.Value.Item1, owner.Value.Item2, null, children: false, d, ct).ConfigureAwait(false);
+        var box = await AtspiNodeFacts.ReadAsync(_places, owner.Value.Item1, owner.Value.Item2, null, children: false, d, ct).ConfigureAwait(false);
         if (await PopupDropdownAsync(box, d, ct).ConfigureAwait(false) is not { } dropdown) return null;
 
         var index = await AtspiCall.Run(acc.GetIndexInParentAsync, d, ct).ConfigureAwait(false);
@@ -119,7 +118,7 @@ public sealed partial class AtspiBackend
         if (!clicked.IsKnown) return Outcome.Uncertain(Route, clicked.Reason);
         var chosen = await UntilAsync(async () =>
             await PopupOfAsync(dropdown, d, ct).ConfigureAwait(false) is { IsKnown: true, Value: null }
-            && (await AtspiNodeFacts.ReadAsync(_a11y, el.Facts.Bus, el.Facts.Path, null, children: false, d, ct).ConfigureAwait(false)).Has("SELECTED"), d, ct).ConfigureAwait(false);
+            && (await AtspiNodeFacts.ReadAsync(_places, el.Facts.Bus, el.Facts.Path, null, children: false, d, ct).ConfigureAwait(false)).Has("SELECTED"), d, ct).ConfigureAwait(false);
         return chosen
             ? new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, Route, [new EvidenceItem("state_readback", "selected, and the popup closed")])
             : new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, Route, [], Hint: "The option does not read as selected; observe before retrying.");

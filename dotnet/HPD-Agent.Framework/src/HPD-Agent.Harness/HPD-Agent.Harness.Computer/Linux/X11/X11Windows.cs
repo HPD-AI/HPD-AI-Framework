@@ -10,8 +10,7 @@ internal static class X11Windows
     public static unsafe IReadOnlyList<WindowCandidate<nuint>> Candidates(nint display, WindowId window)
     {
         if (!TryPid(window, out var pid)) return [];
-        var pidAtom = Xlib.XInternAtom(display, "_NET_WM_PID", 1);
-        if (pidAtom == 0) return [];
+        var pidAtom = Xlib.XInternAtom(display, "_NET_WM_PID", 0);
         var state = Xlib.XInternAtom(display, "WM_STATE", 0);
         var attrs = stackalloc byte[Xlib.AttributesSize];
         nuint focus;
@@ -35,12 +34,11 @@ internal static class X11Windows
 
     /// <summary>
     /// Every application window: one a window manager manages (WM_STATE), or, where none runs, a viewable window that is not
-    /// override-redirect. Only windows that name their process.
+    /// override-redirect. Only windows whose process is known.
     /// </summary>
     public static unsafe IReadOnlyList<DisplayWindow> Managed(nint display)
     {
-        var pidAtom = Xlib.XInternAtom(display, "_NET_WM_PID", 1);
-        if (pidAtom == 0) return [];
+        var pidAtom = Xlib.XInternAtom(display, "_NET_WM_PID", 0);
         var state = Xlib.XInternAtom(display, "WM_STATE", 0);
         var attrs = stackalloc byte[Xlib.AttributesSize];
         nuint focus;
@@ -103,12 +101,11 @@ internal static class X11Windows
         return format != 0;
     }
 
-    /// <summary>Every viewable top-level client window whose _NET_WM_PID is <paramref name="pid"/>.</summary>
+    /// <summary>Every viewable top-level client window of the process <paramref name="pid"/>.</summary>
     public static unsafe List<nuint> FindAll(nint _display, int pid)
     {
         var found = new List<nuint>();
-        var atom = Xlib.XInternAtom(_display, "_NET_WM_PID", 1);
-        if (atom == 0) return found;
+        var atom = Xlib.XInternAtom(_display, "_NET_WM_PID", 0);
         var attrs = stackalloc byte[Xlib.AttributesSize];
         foreach (var w in TopLevels(_display))
         {
@@ -118,6 +115,32 @@ internal static class X11Windows
             found.Add(w);
         }
         return found;
+    }
+
+    /// <summary>
+    /// Where the process's managed windows begin, inside the shadow an app draws itself (_GTK_FRAME_EXTENTS: left, right, top,
+    /// bottom). Its menus and tooltips, windows of their own, are none of them.
+    /// </summary>
+    public static unsafe IReadOnlyList<WindowOrigin> Origins(nint display, int pid)
+    {
+        var origins = new List<WindowOrigin>();
+        var attrs = stackalloc byte[Xlib.AttributesSize];
+        var extents = Xlib.XInternAtom(display, "_GTK_FRAME_EXTENTS", 1);
+        foreach (var w in FindAll(display, pid))
+        {
+            if (Xlib.XGetWindowAttributes(display, w, attrs) == 0 || *(int*)(attrs + Xlib.OverrideRedirectOffset) != 0 || !TryBounds(display, w, out var at)) continue;
+            double left = 0, top = 0;
+            nuint type, items, after;
+            int format;
+            byte* prop;
+            if (extents != 0 && Xlib.XGetWindowProperty(display, w, extents, 0, 4, 0, Xlib.AnyPropertyType, &type, &format, &items, &after, &prop) == 0 && prop != null)
+            {
+                if (format == 32 && items == 4) (left, top) = (((nint*)prop)[0], ((nint*)prop)[2]); // 32-bit items come as longs
+                Xlib.XFree(prop);
+            }
+            origins.Add(new WindowOrigin(Title(display, w), at.X + left, at.Y + top));
+        }
+        return origins;
     }
 
     /// <summary>
@@ -201,9 +224,30 @@ internal static class X11Windows
         nuint type, items, after;
         int format;
         byte* prop;
-        if (Xlib.XGetWindowProperty(_display, w, atom, 0, 1, 0, Xlib.AnyPropertyType, &type, &format, &items, &after, &prop) != 0 || prop == null) return -1;
-        try { return items == 1 && format == 32 ? (long)*(nuint*)prop : -1; } // format 32 data is an array of C long
+        if (Xlib.XGetWindowProperty(_display, w, atom, 0, 1, 0, Xlib.AnyPropertyType, &type, &format, &items, &after, &prop) != 0 || prop == null) return OwnerPid(_display, w);
+        try { return items == 1 && format == 32 ? (long)*(nuint*)prop : OwnerPid(_display, w); } // format 32 data is an array of C long
         finally { Xlib.XFree(prop); }
+    }
+
+    /// <summary>
+    /// The process whose connection made an application's window that does not name one, asked of the X server (X-Resource);
+    /// -1 when it does not say. Only windows with a WM_CLASS, which an application sets: a frame is the window manager's.
+    /// </summary>
+    private static unsafe long OwnerPid(nint display, nuint w)
+    {
+        if (!HasProperty(display, w, Xlib.XInternAtom(display, "WM_CLASS", 0))) return -1;
+        var spec = new Xlib.ClientIdSpec { Client = w, Mask = Xlib.LocalClientPid };
+        nint count;
+        Xlib.ClientIdValue* ids = null;
+        try { if (Xlib.XResQueryClientIds(display, 1, &spec, &count, &ids) != 0 || ids == null) return -1; }
+        catch (DllNotFoundException) { return -1; }
+        try
+        {
+            for (nint i = 0; i < count; i++)
+                if (Xlib.XResGetClientPid(ids + i) is > 0 and var pid) return pid;
+            return -1;
+        }
+        finally { Xlib.XResClientIdsDestroy(count, ids); }
     }
 
     public static bool TryPid(WindowId id, out int pid)
