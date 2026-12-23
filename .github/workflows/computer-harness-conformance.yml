@@ -194,15 +194,9 @@ jobs:
           (choco install libreoffice-fresh -y --no-progress > "$RUNNER_TEMP/choco.log" 2>&1 || true) &
           dotnet publish test/HPD-Agent.Harness.Computer.Windows.Fixture -c Release -o "$RUNNER_TEMP/fixture" -v q
           dotnet build test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release -v q
-          dotnet build test/calcprobe-tmp -c Release -v q -nowarn:CS8600,CS8602,CS8603,CS8604
           wait
       - name: Acts
         run: timeout 180 test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/bin/Release/net11.0-windows10.0.19041.0/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe --acts "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe"
-      - name: Raw Calc
-        if: always()
-        run: |
-          timeout 150 dotnet run --no-build --project test/calcprobe-tmp -c Release -- "C:\\Program Files\\LibreOffice\\program\\soffice.exe" || true
-          taskkill //F //IM soffice.bin || true
       - name: Calc
         if: always()
         run: timeout 240 test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/bin/Release/net11.0-windows10.0.19041.0/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe --calc "C:\\Program Files\\LibreOffice\\program\\soffice.exe"

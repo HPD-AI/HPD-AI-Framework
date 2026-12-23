@@ -198,6 +198,15 @@ internal sealed class UiaNodeFacts : INativeFacts
             props[name] = Cached(el, id, v => UiaProperties.Render(name, ref v), ignoreDefault: UiaProperties.NoDefault.Contains(name));
         }
 
+        // A cell with no selection of its own to ask: it is selected when the cursor is on it, or when its table interface says so.
+        if (set.Contains("GridItem") && !set.Contains("SelectionItem") && set.Contains("LegacyIAccessible") && props["FrameworkId"].Value != "WinForm"
+            && props["LegacyIAccessibleState"] is { IsKnown: true } said && long.TryParse(said.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var state))
+        {
+            const long Selected = 0x2, Focused = 0x4; // STATE_SYSTEM_SELECTED, STATE_SYSTEM_FOCUSED (oleacc.h)
+            if ((state & Selected) == 0 && ((state & Focused) != 0 || TableCellSelection.Read(el) is true))
+                props["LegacyIAccessibleState"] = Evidence<string>.Known((state | Selected).ToString(CultureInfo.InvariantCulture));
+        }
+
         var runtimeId = Cached(el, UIA_PROPERTY_ID.UIA_RuntimeIdPropertyId, RuntimeIdString);
         Evidence<Rect> bounds;
         try
