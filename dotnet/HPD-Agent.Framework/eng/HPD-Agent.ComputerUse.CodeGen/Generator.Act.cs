@@ -105,6 +105,8 @@ internal sealed partial class Generator
         foreach (var r in stop.List("also_stops")) b.Append("        RefusalCode.").Append(Pascal(r)).AppendLine(" => true,");
         b.AppendLine("        _ => false,\n    };\n");
 
+        b.AppendLine("    /// <summary>Whether a step runs though a window nobody was told of opened in front (steps that send the app nothing).</summary>");
+        b.Append("    public static bool PassesNewWindow(string step) => step is ").Append(string.Join(" or ", act.Map("guard")!.List("window_passes").Select(Q))).AppendLine(";\n");
         b.AppendLine("    /// <summary>How long a step's result is kept for replay, keyed by the function call id.</summary>");
         b.Append("    public const int ReplayKeepMs = ").Append(Int(replay, "keep_ms")).AppendLine(";");
         b.Append("    public const RefusalCode ReplayAfterEviction = RefusalCode.").Append(Pascal(replay.Str("after_eviction")!)).AppendLine(";\n");

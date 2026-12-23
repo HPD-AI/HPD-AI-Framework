@@ -709,6 +709,13 @@ act:
       otherwise: continue_with_warning
       note: "A no-op stops the batch only for a step whose read-back proves a state change."
     also_stops: [wait_timeout, window_changed, focus_unproven, layout_changed, ambiguous_target, stale_element, no_change]
+  guard:   # looked at before every step, the first included; the step it stops is refused and nothing of it is sent
+    rules:
+      - "window_opened: a window the agent was never told of is in front, it belongs to the app the step is for, and the step does not aim into it. Told once, it stops nothing again."
+      - "user_message: the user sent a message to the running turn. It reaches the model with this result."
+      - "Another app's window stops nothing. A step already sent is never cut in half."
+      - "The windows are listed again only when something was heard since the last look, or when the desktop has no events. A window that opens after the look is seen before the next step."
+    window_passes: [wait, open, setClipboard]   # they send the app nothing
   replay: { keep_ms: 600000, key: function_call_id, after_eviction: replay_unknown }
   query_target: { appear_wait_ms: 3000, max_appear_wait_ms: 10000, exact_name_first: true }
   wait:
@@ -810,6 +817,8 @@ refusals:
   no_change:              { meaning: "A settle wait saw nothing change after the previous step." }
   wait_timeout:           { meaning: "A wait's condition did not hold within its timeout; the steps after it were not sent." }
   option_not_found:       { meaning: "The list holds no option of that name; the names it has are listed. Nothing was chosen, and a list that was opened is closed again." }
+  window_opened:          { meaning: "A window of the app that was not known before opened in front of the one this step is for; nothing of this step or the later ones was sent." }
+  user_message:           { meaning: "The user sent a message while the batch ran; nothing of this step or the later ones was sent. Read the message first.", hpd: true }
 
 # ---------------------------------------------------------------------------
 # Timing defaults (tunable; measured reasons where the reference gives one)

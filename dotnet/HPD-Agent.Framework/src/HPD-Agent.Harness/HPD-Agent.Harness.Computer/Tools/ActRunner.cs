@@ -6,8 +6,10 @@ namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>What one Act call runs against: the session's backends, refs and state, and the host's settings.</summary>
 /// <param name="Capture">The desktop's capture backend: its ledger validates pointer steps' capture ids before any input.</param>
+/// <param name="UserWaiting">Whether the user sent the running turn a message the model has not read; null when nothing can tell.</param>
 /// <param name="Documents">The files the desktop's apps save; null when the helper cannot look for them, and a save is then unproven.</param>
-internal sealed record ActHost(IAccessibilityBackend A11y, IInputBackend? Input, IWindowSystem? Windows, ObserveState Observed, ActState State, ActSettings Settings, ICaptureBackend? Capture = null, IDocumentFiles? Documents = null);
+internal sealed record ActHost(IAccessibilityBackend A11y, IInputBackend? Input, IWindowSystem? Windows, ObserveState Observed, ActState State, ActSettings Settings, ICaptureBackend? Capture = null, IDocumentFiles? Documents = null,
+    Func<bool>? UserWaiting = null);
 
 /// <param name="Allowed">The input effects steps may have (clipboard effects stay off until permissions exist).</param>
 /// <param name="Start">Starts a declared app's command in the sandbox's unit; null when there is none.</param>
@@ -337,8 +339,10 @@ internal static class ActRunner
             if (_current is { } c0) _touched.Add(c0);
             // Started before the first input, so a settle wait sees the changes that input causes.
             _feed = await host.Observed.Picture.FeedAsync(ct).ConfigureAwait(false);
+            _heard = _feed?.Count ?? 0;
             var before = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
             foreach (var w0 in before.Windows) _apps[w0.Id] = w0.App.IsKnown ? w0.App.Value : null;
+            _looked = before;
 
             // Something to compare with in a window the model has only seen a picture of, or nothing.
             if (request.Changes && _current is { } unread && host.Observed.Picture.Whole(_refs.Window(unread)) is null)
@@ -363,7 +367,7 @@ internal static class ActRunner
                 if (deadline.Expired)
                     run = new(Outcome.Refused(RefusalCode.WaitTimeout, p.Kind, $"The call's {ActRules.MaxBatchMs / 1000} s ran out before this step."));
                 else
-                    run = await StepAsync(p, ct).ConfigureAwait(false);
+                    run = await GuardAsync(p, ct).ConfigureAwait(false) ?? await StepAsync(p, ct).ConfigureAwait(false);
                 if (run.Window is { } w) { _touched.Add(w); }
                 var o = run.Outcome;
                 if (run.Window is { } changed && o.Delivery != Delivery.NotDelivered && o.Effect == ActionEffect.Confirmed) _changed.Add(changed);
@@ -428,9 +432,59 @@ internal static class ActRunner
                 Changes = changes,
                 Surfaces = surfaces,
                 Formatting = formatting,
-                Next = stoppedAt is null ? null : Next(windows),
+                Next = stoppedAt is null || results[^1].Error?.Code == RefusalInfo.Token(RefusalCode.UserMessage) ? null : Next(windows),
             };
         }
+
+        /// <summary>The windows as last looked at, and how much had been heard of the desktop by then.</summary>
+        private WindowInventory? _looked;
+        private long _heard;
+        /// <summary>The window that stopped the batch: opened, for the model, whenever that was.</summary>
+        private WindowId? _unknown;
+
+        /// <summary>
+        /// Before a step (physical-vocabulary.yaml <c>act.guard</c>): why it is not sent, or null. The user's message comes
+        /// first; then a window of the step's app that no result named yet, in front, that the step does not aim into.
+        /// </summary>
+        private async Task<StepRun?> GuardAsync(Planned p, CancellationToken ct)
+        {
+            if (host.UserWaiting?.Invoke() == true)
+                return new(Outcome.Refused(RefusalCode.UserMessage, p.Kind, "The user sent a message while this ran; nothing of this step was sent. It comes with this result: read it before going on."));
+            if (ActRules.PassesNewWindow(p.Kind) || AimedInto(p) is not { } aimed) return null;
+            // Counted before the look: what comes while it lasts is looked at before the next step.
+            var heard = _feed?.Count;
+            if (_looked is null || heard is null || heard != _heard)
+                _looked = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
+            _heard = heard ?? 0;
+            if (_looked.Windows.FirstOrDefault(w => w.Id == aimed) is not { } own) return null;
+            var front = _looked.Windows.FirstOrDefault(w => w.Focused.IsTrue() && w.Id != aimed && !_refs.Knows(w.Id)
+                && (w.ProcessId == own.ProcessId || (w.App.IsKnown && own.App.IsKnown && w.App.Value == own.App.Value)));
+            if (front is null) return null;
+            _unknown = front.Id;
+            return new(Outcome.Refused(RefusalCode.WindowOpened, p.Kind,
+                $"{_refs.Window(front.Id)} \"{(front.Title.IsKnown ? ComputerObserver.Clip(front.Title.Value ?? "") : "")}\" opened in front of {_refs.Window(aimed)}, which this step is for; nothing of it was sent. " +
+                "Deal with that window first, or send the step again to go on without it."), Window: front.Id);
+        }
+
+        /// <summary>The window a step is for, as far as its shape says; null when it names none.</summary>
+        private WindowId? AimedInto(Planned p) => p.Step switch
+        {
+            ActElementStep { Target: { } target } => _refs.TryElement(target, out var element) ? element.Window : null,
+            ActElementStep { Cell.Table: { } table } => _refs.TryElement(table, out var element) ? element.Window : null,
+            ActElementStep when p.Query?.WindowRef is { } named => _refs.TryWindow(named, out var window) ? window : null,
+            ActWindowStep { Window: { } named } => _refs.TryWindow(named, out var window) ? window : null,
+            _ when p.Pointer is { } pointer => host.Capture!.Ledger.WindowOf(CaptureOf(pointer)) ?? _current,
+            _ => _current,
+        };
+
+        private static string CaptureOf(InputRequest pointer) => pointer switch
+        {
+            ClickInput c => c.Point.CaptureId,
+            ScrollInput s => s.Point.CaptureId,
+            HoverInput h => h.Point.CaptureId,
+            DragInput d => d.Path[0].CaptureId,
+            _ => throw new InvalidOperationException(pointer.GetType().Name),
+        };
 
         private async Task<StepRun> StepAsync(Planned p, CancellationToken ct)
         {
@@ -727,14 +781,7 @@ internal static class ActRunner
         {
             if (host.Input is null) return new(Outcome.Refused(RefusalCode.ActionUnsupported, p.Kind, "This desktop's helper offers no input backend."));
             var request = p.Pointer!;
-            var capture = request switch
-            {
-                ClickInput c => c.Point.CaptureId,
-                ScrollInput s => s.Point.CaptureId,
-                HoverInput h => h.Point.CaptureId,
-                DragInput d => d.Path[0].CaptureId,
-                _ => throw new InvalidOperationException(request.GetType().Name),
-            };
+            var capture = CaptureOf(request);
             var window = host.Capture!.Ledger.WindowOf(capture) ?? (_assumed ? null : _current);
             if (window is null)
                 return new(Outcome.Refused(RefusalCode.WindowChanged, p.Kind, $"{capture} shows the display, not one window; nothing sent. Capture the window and use a point in that, or give Act the window the point is in."));
@@ -1082,12 +1129,12 @@ internal static class ActRunner
         {
             var was = before.Windows.Select(w => w.Id).ToHashSet();
             var now = after.Windows.Select(w => w.Id).ToHashSet();
-            var opened = after.Windows.Where(w => !was.Contains(w.Id)).Select(w => _refs.Window(w.Id)).ToList();
+            var opened = after.Windows.Where(w => !was.Contains(w.Id) || w.Id == _unknown).Select(w => _refs.Window(w.Id)).ToList();
             // A window missing from an incomplete listing proves nothing.
             var closedKnown = before.Complete && after.Complete;
             var closed = closedKnown ? before.Windows.Where(w => !now.Contains(w.Id)).Select(w => _refs.Window(w.Id)).ToList() : [];
             var focused = after.Windows.FirstOrDefault(w => w.Focused.IsTrue());
-            foreach (var w in after.Windows.Where(w => !was.Contains(w.Id))) _touched.Add(w.Id);
+            foreach (var w in after.Windows.Where(w => !was.Contains(w.Id) || w.Id == _unknown)) _touched.Add(w.Id);
             return new ActWindows(opened, closed, focused is null ? null : _refs.Window(focused.Id), closedKnown);
         }
 

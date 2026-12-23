@@ -106,6 +106,7 @@ public sealed partial class FunctionExecutionContext : IConfigContext
     private readonly string? _threadForkedFrom;
     private readonly AgentEventComposition? _eventComposition;
     private readonly ExecutionSaidOutput? _saidOutput;
+    private readonly ActiveRuntimeInput? _activeInput;
 
     /// <summary>
     /// Creates the child context of one invocation. Construction is coordinator-only: this factory is the single
@@ -191,6 +192,7 @@ public sealed partial class FunctionExecutionContext : IConfigContext
         _outputs = new FunctionContentOutputs(hookContext.ContentStore, hookContext.SessionId, hookContext.ThreadId, request.CallId, request.FunctionName);
         _threadForkedFrom = hookContext.Thread?.ForkedFrom;
         _saidOutput = hookContext.Base.SaidOutput;
+        _activeInput = hookContext.Base.ActiveInput;
         Channel = hookContext.Channel;
         Labels = AgentEventRoutes.ScopeOf(hookContext.Base.EventCoordinator, hookContext.ThreadExecutionId)?.Labels;
     }
@@ -298,6 +300,14 @@ public sealed partial class FunctionExecutionContext : IConfigContext
     public string? ThreadExecutionId => InvocationSnapshot.ThreadExecutionId;
 
     public string CallId => InvocationSnapshot.CallId;
+
+    /// <summary>
+    /// Whether the user sent a message to this turn that the model has not read yet: it reads it after the calls it is
+    /// waiting for. A function that runs long, or does several things that cannot be undone, looks at this between them and
+    /// ends early with what it has done. Notifications do not count. Always false in a background operation, which does not
+    /// hold the turn up.
+    /// </summary>
+    public bool UserInputWaiting => _activeInput?.UserInputWaiting == true;
 
     public string FunctionName => InvocationSnapshot.FunctionName;
 

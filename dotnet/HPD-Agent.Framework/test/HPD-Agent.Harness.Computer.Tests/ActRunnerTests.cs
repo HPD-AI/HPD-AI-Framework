@@ -650,6 +650,15 @@ public sealed class ActRunnerTests
         private readonly ChangeFeed _feed = new();
 
         public void OpenOther() => _otherOpen = true;
+        /// <summary>The other window takes the front, as a dialog does, and the app says something changed.</summary>
+        public void OpenInFront()
+        {
+            (_otherFront, _otherOpen) = (true, true);
+            _feed.Publish(new ChangeSignal(EventKind.WindowOpened, 7, "fake", DateTimeOffset.UtcNow));
+        }
+        private volatile bool _otherFront;
+        public int OtherProcess = 7, Listed;
+        public string OtherApp = "Editor";
         public void CloseOther() => _otherOpen = false;
 
         public ValueTask<ChangeFeed?> Subscribe(CancellationToken ct) => new(_feed);
@@ -661,8 +670,11 @@ public sealed class ActRunnerTests
         public ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken ct = default)
         {
             AppName = App;
-            var windows = new List<WindowInfo> { Window(Main, MainTitle) };
-            if (_otherOpen || OnList?.Invoke() == true) windows.Add(Window(Other, "Export PDF"));
+            Listed++;
+            var front = _otherOpen && _otherFront;
+            var windows = new List<WindowInfo> { Window(Main, MainTitle) with { Focused = front ? Evidence.False : Evidence.True } };
+            if (_otherOpen || OnList?.Invoke() == true)
+                windows.Add(Window(Other, "Export PDF") with { ProcessId = OtherProcess, App = Evidence<string>.Known(OtherProcess == 7 ? App : OtherApp), Focused = front ? Evidence.True : Evidence.False });
             return new(new WindowInventory(windows, true, []));
         }
 

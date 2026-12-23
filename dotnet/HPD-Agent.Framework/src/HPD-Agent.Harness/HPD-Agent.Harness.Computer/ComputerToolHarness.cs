@@ -134,7 +134,8 @@ public partial class ComputerToolHarness
         "refused when focus is not shown to be in the batch's window. Put a wait after a step that opens or changes " +
         "something the next step needs. The batch stops at the first step that failed, was refused, timed out, or did " +
         "nothing where its read-back should have shown a change; ok is false then, steps say how far it got, and next " +
-        "is a read to run. retry is safe only for a step that sent nothing. effect change_seen means the window " +
+        "is a read to run. It also stops before a step when a new window of its app opened in front (window_opened) or the user " +
+        "sent a message (user_message). retry is safe only for a step that sent nothing. effect change_seen means the window " +
         "changed right after the step: read changes to see whether it did what you wanted, and do not repeat it if so. " +
         "changes shows what changed anywhere in the windows touched, formatting how text looks now, and the whole content of a window that opened (a dialog): its refs can be " +
         "used at once. A table's row is selected with select on one of its cells.")]
@@ -159,7 +160,7 @@ public partial class ComputerToolHarness
             };
         var host = new ActHost(a11y, session.Desktop.Input, session.Desktop.Windows, session.Observed, session.Act,
             new ActSettings(allowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions()),
-            session.Desktop.Capture, session.Desktop.Documents);
+            session.Desktop.Capture, session.Desktop.Documents, () => context.UserInputWaiting);
         var replayKey = string.IsNullOrEmpty(context.CallId) ? null : $"{context.ThreadId}\u0001{context.CallId}";
         return await ActRunner.RunAsync(host, request, replayKey, cancellationToken).ConfigureAwait(false);
     }

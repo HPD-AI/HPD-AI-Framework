@@ -19,6 +19,8 @@ internal sealed record AcceptedTurnContinuation(
 
 internal sealed class ActiveRuntimeInput
 {
+    private readonly Channel<AcceptedTurnContinuation> _continuations;
+    private int _userInputs;
     private AgentInputCancellation? _cancellationInfo;
     internal AgentInputCancellation? CancellationInfo => Volatile.Read(ref _cancellationInfo);
     internal void RecordCancellation(AgentInputCancellation info)
@@ -28,7 +30,7 @@ internal sealed class ActiveRuntimeInput
     {
         Input = input;
         Cancellation = cancellation;
-        Continuations = Channel.CreateUnbounded<AcceptedTurnContinuation>(new UnboundedChannelOptions
+        _continuations = Channel.CreateUnbounded<AcceptedTurnContinuation>(new UnboundedChannelOptions
         {
             SingleReader = true,
             SingleWriter = false,
@@ -38,9 +40,31 @@ internal sealed class ActiveRuntimeInput
 
     internal AgentInputEvent Input { get; }
     internal CancellationTokenSource Cancellation { get; }
-    internal Channel<AcceptedTurnContinuation> Continuations { get; }
     internal ActiveRuntimeInputState State { get; set; } = ActiveRuntimeInputState.Accepting;
     internal string? ThreadExecutionId => Input.ThreadExecutionId;
+
+    /// <summary>Whether user messages (not notifications) joined the turn and wait for its next model call.</summary>
+    internal bool UserInputWaiting => Volatile.Read(ref _userInputs) > 0;
+
+    internal bool HasContinuations => _continuations.Reader.TryPeek(out _);
+
+    internal bool TryAccept(AcceptedTurnContinuation continuation)
+    {
+        // Counted first, so the reader never takes one that is not counted yet.
+        if (continuation.Notification is null) Interlocked.Increment(ref _userInputs);
+        if (_continuations.Writer.TryWrite(continuation)) return true;
+        if (continuation.Notification is null) Interlocked.Decrement(ref _userInputs);
+        return false;
+    }
+
+    internal bool TryTake([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out AcceptedTurnContinuation? continuation)
+    {
+        if (!_continuations.Reader.TryRead(out continuation)) return false;
+        if (continuation.Notification is null) Interlocked.Decrement(ref _userInputs);
+        return true;
+    }
+
+    internal void Complete(Exception? error) => _continuations.Writer.TryComplete(error);
 }
 
 internal sealed class PreparedAgentWorkAdmission : IDisposable

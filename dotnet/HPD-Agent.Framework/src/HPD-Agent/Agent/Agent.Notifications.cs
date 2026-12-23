@@ -107,7 +107,7 @@ internal sealed partial class Agent
             return false;
         }
 
-        return activeInput.Continuations.Writer.TryWrite(
+        return activeInput.TryAccept(
             new AcceptedTurnContinuation(messages, input.ClientInputId, scope, input));
     }
 
@@ -157,7 +157,7 @@ internal sealed partial class Agent
         foreach (var input in pending)
         {
             var messages = AgentNotificationDispatcher.ToNotificationTurnInput(input).Messages;
-            if (!activeInput.Continuations.Writer.TryWrite(
+            if (!activeInput.TryAccept(
                     new AcceptedTurnContinuation(messages, input.ClientInputId, input.Scope, input)))
             {
                 state.Pending.Add(input);

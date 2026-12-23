@@ -34,6 +34,12 @@ internal sealed class RefTable(RefNumbers? numbers = null)
         }
     }
 
+    /// <summary>Whether this window has a ref: a result named it.</summary>
+    public bool Knows(WindowId window)
+    {
+        lock (_gate) return _windowRefs.ContainsKey(window.Value);
+    }
+
     public string Element(ElementIdentity identity)
     {
         var key = Key(identity);

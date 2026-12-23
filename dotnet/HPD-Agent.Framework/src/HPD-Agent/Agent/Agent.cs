@@ -159,7 +159,7 @@ internal sealed partial class Agent : IAsyncDisposable
             return false;
 
         var drained = false;
-        while (activeInput.Continuations.Reader.TryRead(out var accepted))
+        while (activeInput.TryTake(out var accepted))
         {
             var notification = accepted.Notification;
             IReadOnlyList<ChatMessage> acceptedMessages = accepted.Messages;
@@ -255,7 +255,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 return true;
 
             activeInput.State = ActiveRuntimeInputState.Finishing;
-            if (activeInput.Continuations.Reader.TryPeek(out _))
+            if (activeInput.HasContinuations)
             {
                 activeInput.State = ActiveRuntimeInputState.Accepting;
                 return false;
@@ -1573,7 +1573,7 @@ internal sealed partial class Agent : IAsyncDisposable
             // The writer completes only under this lock, so every write succeeds or the first one fails.
             var activeInput = ActiveInputFor(input.SessionId, input.ThreadId);
             if (activeInput is null || !CanJoin(activeInput) ||
-                !continuations.All(activeInput.Continuations.Writer.TryWrite))
+                !continuations.All(activeInput.TryAccept))
                 return null;
             return new AgentAdmission.Joined(activeInput.ThreadExecutionId);
         }
@@ -1602,7 +1602,7 @@ internal sealed partial class Agent : IAsyncDisposable
             if (activeInput.Input is not (UserMessagesInputEvent or AgentNotificationInputEvent))
                 return ControlResult(AgentInputDisposition.ActiveInputNotSteerable, activeInput.ThreadExecutionId);
             if (activeInput.State != ActiveRuntimeInputState.Accepting ||
-                !activeInput.Continuations.Writer.TryWrite(new AcceptedTurnContinuation(input.Messages, input.ClientInputId, input.Scope)))
+                !activeInput.TryAccept(new AcceptedTurnContinuation(input.Messages, input.ClientInputId, input.Scope)))
                 return ControlResult(AgentInputDisposition.ExecutionFinishing, activeInput.ThreadExecutionId);
             return ControlResult(AgentInputDisposition.Accepted, activeInput.ThreadExecutionId);
         }
@@ -2377,9 +2377,9 @@ internal sealed partial class Agent : IAsyncDisposable
             lock (_runtimeLock)
             {
                 activeInput.State = ActiveRuntimeInputState.Finished;
-                while (activeInput.Continuations.Reader.TryRead(out var continuation))
+                while (activeInput.TryTake(out var continuation))
                     unread.Add(continuation);
-                activeInput.Continuations.Writer.TryComplete(runError);
+                activeInput.Complete(runError);
                 if (_activeRuntimeInputs.TryGetValue(RuntimeThreadOf(input), out var current) &&
                     ReferenceEquals(current, activeInput))
                     _activeRuntimeInputs.Remove(RuntimeThreadOf(input));
@@ -3836,7 +3836,8 @@ internal sealed partial class Agent : IAsyncDisposable
                 toolHarnessExecutionScope: toolHarnessExecutionScope,
                 agentResources: _agentResources.Resources,
                 sourceInput: sourceInput ?? activeInput?.Input ?? new UserMessagesInputEvent { Messages = turn.NewInputMessages.ToArray() },
-                saidOutput: saidOutput);
+                saidOutput: saidOutput,
+                activeInput: activeInput);
 
             // Context measurement reads the thread's latest anchor (059) from before this run on demand; anchors of the
             // run's own calls are taken from the loop as each call finishes.
