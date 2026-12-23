@@ -48,7 +48,18 @@ internal static class CalcCheck
 
             ActCell At(int row, int column) => new() { Table = sheet.Ref, Row = row, Column = column };
             var typed = await app.Act(new ActSelect { Cell = At(2, 1) }, new ActKeys { Keys = "delete" }, new ActKeys { Keys = "4" }, new ActKeys { Keys = "2" }, new ActKeys { Keys = "enter" });
-            app.Check(typed.Ok && (await ReadAsync(new ObserveTable(sheet.Ref, "cell_at", 2, 1))).Contains("42", StringComparison.Ordinal), "a cell is written", AppCheck.Show(typed));
+            async Task<bool> HoldsAsync(int row, int column, string text)
+            {
+                for (var i = 0; i < 6; i++, await Task.Delay(500))
+                    if ((await ReadAsync(new ObserveTable(sheet!.Ref, "cell_at", row, column))) == text) return true;
+                await ReadAsync(new ObserveTable(sheet!.Ref, "cells", 0, 0, 8, 4));
+                return false;
+            }
+            app.Check(typed.Ok && await HoldsAsync(2, 1, "42"), "a cell is written with keys", AppCheck.Show(typed));
+            var words = await app.Act(new ActType { Cell = At(5, 2), Text = "forty two", Mode = "replace" });
+            app.Check(words.Ok && await HoldsAsync(5, 2, "forty two"), "a cell is written with text", AppCheck.Show(words));
+            var set = await app.Act(new ActSetValue { Cell = At(6, 0), Value = "17" });
+            Console.WriteLine($"  (setting a cell's value: {AppCheck.Show(set)}; {await HoldsAsync(6, 0, "17")})");
             var range = await app.Act(new ActSelectRange { Cell = At(1, 1), To = new ActRangeEnd { Cell = At(4, 3) } });
             app.Check(range.Ok && range.Steps[0].Effect == "confirmed", "a block of cells is selected", AppCheck.Show(range));
             return app.Failed;
