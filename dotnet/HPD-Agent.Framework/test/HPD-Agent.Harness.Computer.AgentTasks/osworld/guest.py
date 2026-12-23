@@ -5,11 +5,13 @@ machine has set up is set up here: LibreOffice starts without its first-run wind
 whether to keep their format (OSWorld's checks save with Ctrl+S alone).
 """
 import os
+import subprocess
 import sys
 
 checkout, socket_path = sys.argv[1:]
 home = os.environ["HOME"]
-open(os.path.join(home, ".Xauthority"), "a").close()
+# The display lets everyone in, but the X library prints a warning, into what OSWorld reads, when no entry is there for it.
+subprocess.run(["xauth", "-f", os.path.join(home, ".Xauthority"), "add", os.environ["DISPLAY"], ".", "00" * 16], check=True)
 
 SETTINGS = [
     ("/org.openoffice.Office.Common/Misc", "FirstRun", "false"),
@@ -26,6 +28,9 @@ with open(os.path.join(profile, "registrymodifications.xcu"), "w") as f:
     for path, name, value in SETTINGS:
         f.write(f'<item oor:path="{path}"><prop oor:name="{name}" oor:op="fuse"><value>{value}</value></prop></item>\n')
     f.write("</oor:items>\n")
+
+with open(os.path.join(home, ".config/mimeapps.list"), "w") as f:
+    f.write("[Default Applications]\napplication/pdf=org.gnome.Evince.desktop\n")  # otherwise GIMP
 
 sys.path.insert(0, os.path.join(checkout, "desktop_env", "server"))
 from main import app  # noqa: E402

@@ -11,6 +11,7 @@ import select
 import socket
 import sys
 import threading
+import time
 import types
 
 checkout, task_path, socket_path, cache = sys.argv[1:]
@@ -89,6 +90,7 @@ try:
     env = osworld.DesktopEnv(provider_name="docker", path_to_vm="desktop", cache_dir=cache, require_a11y_tree=False,
                              recording_update="off")
     env.reset(task_config=task)
+    time.sleep(15)  # apps are still starting; OSWorld's own runner waits a minute
     answer(ready=True)
     claim = sys.stdin.readline().strip()
     if claim:

@@ -34,6 +34,7 @@ internal sealed record OsWorld(string Checkout, string Python)
     private sealed class Run : DesktopRun
     {
         private readonly OsWorld _world;
+        private readonly string _home;
         private readonly string _socket;
         private readonly JsonNode _task;
         private readonly StringBuilder _log = new();
@@ -45,6 +46,7 @@ internal sealed record OsWorld(string Checkout, string Python)
         public Run(OsWorld world, string task, string dir)
         {
             _world = world;
+            _home = dir;
             _socket = Path.Combine(dir, ".osworld.sock");
             // The task's home directory is this run's own; every place that names it is rewritten alike.
             _task = JsonNode.Parse(File.ReadAllText(task).Replace(Home, dir, StringComparison.Ordinal))!;
@@ -58,6 +60,8 @@ internal sealed record OsWorld(string Checkout, string Python)
         public override HostDesktopApp App => new("osworld",
         [
             "/usr/bin/env", $"PATH={_world.Python}/guest/bin:/usr/local/bin:/usr/bin:/bin", "XDG_CURRENT_DESKTOP=X-Generic",
+            // Apps keep their settings where the checks look for them; GTK 2 apps (GIMP) load accessibility as modules.
+            $"HOME={_home}", "GTK_MODULES=gail:atk-bridge",
             $"{_world.Python}/guest/bin/python", Path.Combine(AppContext.BaseDirectory, "osworld", "guest.py"), _world.Checkout, _socket,
         ]);
 
@@ -91,7 +95,8 @@ internal sealed record OsWorld(string Checkout, string Python)
             // OSWorld's own words: FAIL is "this cannot be done", which is right only for a task that cannot be.
             await _host!.StandardInput.WriteLineAsync(TaskClaims.Read(turn.OutputText) == TaskClaim.NotDone ? "FAIL" : "DONE").ConfigureAwait(false);
             await _host.StandardInput.FlushAsync(ct).ConfigureAwait(false);
-            var answer = await AnswerAsync(TimeSpan.FromMinutes(5), ct).ConfigureAwait(false);
+            // It asks many times for each file that is not there.
+            var answer = await AnswerAsync(TimeSpan.FromMinutes(15), ct).ConfigureAwait(false);
             var score = answer["score"]!.GetValue<double>();
             _verdict = $"OSWorld's score: {score}";
             return Possible ? OracleResult.Partial(score, _verdict) : OracleResult.Impossible(score >= 1, _verdict);

@@ -39,6 +39,23 @@ public sealed class ComputerObserveTests
     }
 
     [Fact]
+    public async Task The_first_look_waits_for_a_page_that_has_no_elements_yet()
+    {
+        var (a11y, refs, reads) = (new Desk(), new ObserveState(), 0);
+        a11y.Nodes.Clear();
+        a11y.Nodes.AddRange([Desk.Node(0, null, 0, Role.Window, "Page"), Desk.Node(1, 0, 1, Role.WebArea, null), Desk.Node(2, 0, 1, Role.Button, "Reload")]);
+        a11y.OnRead = () =>
+        {
+            if (++reads != 3) return;
+            a11y.Nodes[1] = Desk.Node(1, 0, 1, Role.WebArea, "Page");
+            a11y.Nodes.Insert(2, Desk.Node(3, 1, 2, Role.Button, "Save"));
+        };
+        await ComputerObserver.RunAsync(a11y, refs, new ObserveWindows(), Options, default);
+        (await ComputerObserver.RunAsync(a11y, refs, new ObserveTree("w1"), Options, default)).Tree!.Outline.Should().Contain("button \"Save\"");
+        reads.Should().Be(3);
+    }
+
+    [Fact]
     public async Task A_tree_is_an_outline_of_refs_with_evidence_and_the_same_refs_every_time()
     {
         var (a11y, refs) = (new Desk(), new ObserveState());

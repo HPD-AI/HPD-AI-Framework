@@ -77,7 +77,7 @@ internal static class ComputerObserver
         if (request.From is < 0) return ObserveResult.Fail("invalid_argument", "from cannot be negative.");
         if (request.From is not null && request.Root is null) return ObserveResult.Fail("invalid_argument", "from pages a root's children: give the root too.");
         var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
-        // A page just built is there before it is laid out, all of it hidden: the first look at a window waits for it.
+        // A page just built is there before its elements are, and they before they are laid out: the first look at a window waits.
         if (state.LastTree(request.Window) is null)
             for (var clock = Stopwatch.StartNew(); PageNotLaidOut(tree.Nodes) && clock.Elapsed < LongestForLayout && !deadline.Expired;)
             {
@@ -589,7 +589,7 @@ internal static class ComputerObserver
 
     private static readonly TimeSpan LongestForLayout = TimeSpan.FromSeconds(2);
 
-    /// <summary>Whether a page in view holds elements and every one of them is hidden.</summary>
+    /// <summary>Whether a page in view has neither title nor elements yet, or holds elements and every one of them is hidden.</summary>
     private static bool PageNotLaidOut(IReadOnlyList<ObservedNode> nodes)
     {
         static bool Hidden(ObservedNode n) => ProjectionRules.HiddenStates.Any(n.States.Present.Contains);
@@ -597,6 +597,7 @@ internal static class ComputerObserver
         {
             if (nodes[i].Role.Role != Role.WebArea || Hidden(nodes[i]) || nodes[i].States.Present.Contains(State.Offscreen)) continue;
             var end = i + 1;
+            if ((end == nodes.Count || nodes[end].Depth <= nodes[i].Depth) && !(nodes[i].Name.IsKnown && nodes[i].Name.Value is { Length: > 0 })) return true;
             while (end < nodes.Count && nodes[end].Depth > nodes[i].Depth && Hidden(nodes[end])) end++;
             if (end > i + 1 && (end == nodes.Count || nodes[end].Depth <= nodes[i].Depth)) return true;
         }

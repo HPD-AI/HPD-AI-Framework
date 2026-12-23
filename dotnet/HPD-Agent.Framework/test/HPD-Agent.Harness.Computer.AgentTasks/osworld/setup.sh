@@ -2,7 +2,7 @@
 # Prepares a machine to run OSWorld tasks: setup.sh <directory>
 # Makes <directory>/guest (what OSWorld's server needs inside the desktop) and <directory>/host (what its checks need),
 # then: hpd-computer-agent-tasks --helper <helper> --osworld <OSWorld checkout> --osworld-python <directory> <task id>...
-# Needs python3.12, and from the system: python3-pyatspi python3-tk python3-gi xdg-utils wmctrl gnome-screenshot libreoffice.
+# Needs python3.12, and from the system: python3-pyatspi python3-tk python3-gi xdg-utils xauth wmctrl gnome-screenshot libgail-common gimp evince libreoffice.
 set -eu
 python3.12 -m venv --system-site-packages "$1/guest"
 "$1/guest/bin/pip" install -q pyautogui pillow pynput requests flask numpy lxml pygame python3-xlib
