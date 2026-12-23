@@ -22,6 +22,10 @@ internal static class CalcCheck
         {
             if (await AppCheck.OpenAsync("calc", a11y, input, windows, capture, "orders") is not { } app) return "calc: the window did not appear";
             await Task.Delay(4000);
+            // Its first start greets in a window of its own.
+            if ((await app.Desk.ObserveAsync(new ObserveWindows())).Windows?.FirstOrDefault(w => w.Title?.StartsWith("Welcome", StringComparison.Ordinal) == true)?.Ref is { } welcome)
+                Console.WriteLine($"  (welcome: {AppCheck.Show(await app.Desk.ActAsync(new ActRequest { Window = welcome, Steps = [new ActClose()] }))})");
+            await Task.Delay(1000);
             var clock = Stopwatch.StartNew();
             var outline = await app.OutlineAsync();
             Console.WriteLine($"  (the window was read in {clock.ElapsedMilliseconds} ms)");

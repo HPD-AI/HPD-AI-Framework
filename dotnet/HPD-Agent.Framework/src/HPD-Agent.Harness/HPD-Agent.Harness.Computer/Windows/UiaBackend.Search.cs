@@ -54,6 +54,7 @@ public sealed partial class UiaBackend
         if (!found.IsKnown) return await ElementSearchRunner.WalkAsync(this, window, search, deadline, cancellationToken).ConfigureAwait(false);
 
         var nodes = new List<ObservedNode>();
+        var unnumbered = new Dictionary<ElementIdentity, IUIAutomationElement>(ReferenceEqualityComparer.Instance);
         string? incomplete = found.Value!.Count > search.MaxNodes ? "max_nodes" : null;
         foreach (var el in found.Value.Take(search.MaxNodes))
         {
@@ -61,13 +62,15 @@ public sealed partial class UiaBackend
             var f = UiaNodeFacts.FromCache(el, null);
             // Only candidates that pass the cheap filters pay for an index path.
             var node = await NodeAsync(window, hwnd, el, f, search.Properties, needPath: false, deadline, cancellationToken).ConfigureAwait(false);
-            if (node is not null && ElementSearchRunner.Matches(node, search)) nodes.Add(node);
+            if (node is null || !ElementSearchRunner.Matches(node, search)) continue;
+            nodes.Add(node);
+            if (node.Identity.NativeId.Length == 0) unnumbered[node.Identity] = el;
         }
         var result = ElementSearchRunner.Select(window, nodes, search, incomplete is null, incomplete, "native");
         var withPaths = new List<ObservedNode>(result.Matches.Count);
         foreach (var m in result.Matches)
         {
-            var path = await UiaCall.Run(() => IndexPath(hwnd, m.Identity), deadline, cancellationToken).ConfigureAwait(false);
+            var path = await UiaCall.Run(() => unnumbered.TryGetValue(m.Identity, out var el) ? IndexPathOf(hwnd, el) : IndexPath(hwnd, m.Identity), deadline, cancellationToken).ConfigureAwait(false);
             withPaths.Add(path is { IsKnown: true, Value: { } p } ? m with { Identity = WithPath(m.Identity, p) } : m);
         }
         return result with { Matches = withPaths };
@@ -151,14 +154,21 @@ public sealed partial class UiaBackend
     private string? IndexPathOf(nint hwnd, IUIAutomationElement el)
     {
         var window = _automation.ElementFromHandle(new HWND(hwnd));
-        var parts = new List<int>();
+        var parts = new List<string>();
         var current = el;
         for (var depth = 0; depth < 256; depth++)
         {
-            if (_automation.CompareElements(current, window)) { parts.Reverse(); return "0" + string.Concat(parts.Select(p => "." + p.ToString(CultureInfo.InvariantCulture))); }
+            if (_automation.CompareElements(current, window)) { parts.Reverse(); return "0" + string.Concat(parts); }
+            if (depth == 0 && el.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridItemPatternId) is IUIAutomationGridItemPattern cell
+                && _walker.GetParentElement(el) is { } table && _walker.GetFirstChildElement(table) is null)
+            {
+                parts.Add(CellStep(cell.get_CurrentRow(), cell.get_CurrentColumn()));
+                current = table;
+                continue;
+            }
             var index = 0;
             for (var s = _walker.GetPreviousSiblingElement(current); s is not null; s = _walker.GetPreviousSiblingElement(s)) index++;
-            parts.Add(index);
+            parts.Add("." + index.ToString(CultureInfo.InvariantCulture));
             current = _walker.GetParentElement(current);
             if (current is null) return null;
         }

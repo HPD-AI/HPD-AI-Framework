@@ -87,7 +87,7 @@ Generated from the pinned vocabularies. A count is the number of native rules or
 | `uncheck` | composite | composite | composite |
 | `expand` | 1 | 2 | 7 |
 | `collapse` | 1 | 2 | 8 |
-| `select` | 2 | 7 | 6 |
+| `select` | 3 | 7 | 6 |
 | `set_value` | 3 | 2 | 1 |
 | `focus` | 1 | 1 | 1 |
 | `increment` | 1 | 1 | 1 |

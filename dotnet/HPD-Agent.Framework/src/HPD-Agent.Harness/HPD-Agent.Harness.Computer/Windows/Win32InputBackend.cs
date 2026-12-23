@@ -45,6 +45,7 @@ public sealed class Win32InputBackend : IInputBackend
         // UIPI drops input and posted messages from a lower integrity level alike: check before any rung.
         if (Integrity(pid) is var theirs && theirs < 0) return Outcome.Refused(RefusalCode.UipiBlocked, where, "the target's integrity level cannot be read");
         if (theirs > Integrity(System.Environment.ProcessId)) return Outcome.Refused(RefusalCode.UipiBlocked, where);
+        if (request is not (ScrollInput or HoverInput) && DialogOver(hwnd) is { } dialog) return Readback.DialogOpen(where, dialog);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -79,6 +80,24 @@ public sealed class Win32InputBackend : IInputBackend
 
     /// <summary>Window classes whose input does not come from posted messages (spec win_postmessage notes).</summary>
     private static readonly string[] MessageDeaf = ["Chrome_WidgetWin_", "CefBrowser", "HwndWrapper", "TkTopLevel", "TkChild", "gdkWindow", "TApplication", "TForm"];
+
+    /// <summary>
+    /// The title of the dialog a window waits for, "" when it cannot be told; null when the window takes input. The system
+    /// keeps a person's input from a disabled window, but not a posted message, nor keys once a control in it is given focus.
+    /// </summary>
+    internal static unsafe string? DialogOver(nint hwnd)
+    {
+        var root = PInvoke.GetAncestor(new HWND(hwnd), GET_ANCESTOR_FLAGS.GA_ROOT);
+        if (root.IsNull || PInvoke.IsWindowEnabled(root)) return null;
+        var text = stackalloc char[256];
+        var seen = 0;
+        for (var w = PInvoke.GetTopWindow(default); !w.IsNull && seen < 5000; w = PInvoke.GetWindow(w, GET_WINDOW_CMD.GW_HWNDNEXT), seen++)
+        {
+            if (PInvoke.GetWindow(w, GET_WINDOW_CMD.GW_OWNER) != root || !PInvoke.IsWindowVisible(w) || !PInvoke.IsWindowEnabled(w)) continue;
+            if (PInvoke.GetWindowText(w, text, 256) is > 0 and var n) return new string(text, 0, n);
+        }
+        return "";
+    }
 
     internal static unsafe string ClassOf(HWND h)
     {

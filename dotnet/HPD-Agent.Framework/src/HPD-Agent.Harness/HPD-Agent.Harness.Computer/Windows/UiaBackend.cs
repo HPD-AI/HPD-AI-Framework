@@ -25,6 +25,8 @@ public sealed class UiaElement : LiveElement
     }
 
     internal IUIAutomationElement Element { get; }
+    /// <summary>The same element made from its older interface, once that turned out to say more (<see cref="UiaBackend"/> tables).</summary>
+    internal IUIAutomationElement? Bridged { get; set; }
     internal UiaNodeFacts Facts { get; }
     internal nint Window { get; }
     public RoleResolution Role { get; }
@@ -321,7 +323,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         var at = path is null ? null : Walk(hwnd, path);
         if (identity.NativeId.Length == 0) return at;
         if (at is not null && UiaNodeFacts.FromCache(at, null).RuntimeId is { IsKnown: true } id && id.Value == identity.NativeId) return at;
-        return FindByRuntimeId(hwnd, identity.NativeId) ?? (identity.Fields.ContainsKey(ElementIdentity.Unique) || path == "0" ? at : null);
+        return FindByRuntimeId(hwnd, identity.NativeId) ?? (identity.Fields.ContainsKey(ElementIdentity.Unique) || path == "0" || path!.Contains('c', StringComparison.Ordinal) ? at : null);
     }
 
     /// <summary>Follows an index path (<c>0.3.1</c>) from the window; null when a step no longer exists.</summary>
@@ -330,6 +332,11 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         IUIAutomationElement? el = _automation.ElementFromHandle(new HWND(hwnd));
         foreach (var part in path.Split('.').Skip(1))
         {
+            if (part.StartsWith('c'))
+            {
+                if ((el = CellAt(el, part)) is null) return null;
+                continue;
+            }
             var i = int.Parse(part, CultureInfo.InvariantCulture);
             el = _walker.GetFirstChildElement(el);
             for (var k = 0; k < i && el is not null; k++) el = _walker.GetNextSiblingElement(el);
@@ -361,6 +368,9 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         if (ladder is null || ladder.Steps.Length == 0) return Outcome.Refused(RefusalCode.ActionUnsupported, route);
         if (PInvoke.IsHungAppWindow(new HWND(el.Window)))
             return Outcome.Refused(RefusalCode.InputBusy, route, "The window is not responding; nothing was sent.");
+
+        if (request.Action is not (AccessibleAction.Scroll or AccessibleAction.ScrollIntoView or AccessibleAction.MoveWindow or AccessibleAction.ResizeWindow)
+            && Win32InputBackend.DialogOver(el.Window) is { } dialog) return Readback.DialogOpen(route, dialog);
 
         var before = Snapshot(el, el.Facts, ActionReadback.For(request.Action)?.Proof ?? ReadbackProof.None).Value!;
         if (verify is null && Readback.AlreadyDone(request, route, before) is { } done) return done;
@@ -430,14 +440,10 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         switch (step.Target, step.Call)
         {
             case ("Invoke", "Invoke"):
-                // Windows Forms runs the button's handler inside the call. When that asks a question, the call returns, and the
-                // app's accessibility answers again, only once it is answered. The same click as a message does not wait.
-                if (f.Number("NativeWindowHandle") is { IsKnown: true, Value: not 0 } own && new HWND((nint)(long)own.Value) is var button
-                    && Win32InputBackend.ClassOf(button) is var cls && cls.StartsWith("WindowsForms", StringComparison.Ordinal) && cls.Contains(".BUTTON.", StringComparison.OrdinalIgnoreCase))
-                    return ("BM_CLICK", () =>
-                    {
-                        if (!PInvoke.PostMessage(button, PInvoke.BM_CLICK, 0, 0)) Pattern<IUIAutomationInvokePattern>(e, UIA_PATTERN_ID.UIA_InvokePatternId).Invoke();
-                    });
+                // Windows Forms runs the handler inside the call. When that asks a question, the call returns, and the app's
+                // accessibility answers again, only once it is answered. The same click as a message does not wait.
+                if (f.Is("FrameworkId", "WinForm") && FormsClick(e, f) is { } click)
+                    return (click.How, () => { if (!click.Send()) Pattern<IUIAutomationInvokePattern>(e, UIA_PATTERN_ID.UIA_InvokePatternId).Invoke(); });
                 return ("Invoke", () => Pattern<IUIAutomationInvokePattern>(e, UIA_PATTERN_ID.UIA_InvokePatternId).Invoke());
             case ("Toggle", "Toggle"):
                 return ("Toggle", () => Pattern<IUIAutomationTogglePattern>(e, UIA_PATTERN_ID.UIA_TogglePatternId).Toggle());
@@ -467,6 +473,8 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             }
             case ("LegacyIAccessible", "DoDefaultAction"):
                 return ("DoDefaultAction", () => Pattern<IUIAutomationLegacyIAccessiblePattern>(e, UIA_PATTERN_ID.UIA_LegacyIAccessiblePatternId).DoDefaultAction());
+            case ("LegacyIAccessible", "Select"):
+                return ("Select", () => Pattern<IUIAutomationLegacyIAccessiblePattern>(e, UIA_PATTERN_ID.UIA_LegacyIAccessiblePatternId).Select(3)); // SELFLAG_TAKEFOCUS | SELFLAG_TAKESELECTION
             case ("LegacyIAccessible", "SetValue") when request.Value is not null:
                 return ("SetValue", () => LegacySetValue(Pattern<IUIAutomationLegacyIAccessiblePattern>(e, UIA_PATTERN_ID.UIA_LegacyIAccessiblePatternId), request.Value));
             case ("Scroll", "Scroll") when ScrollAmounts(request.Value) is { } amounts:
@@ -488,6 +496,32 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             default:
                 return null;
         }
+    }
+
+    /// <summary>A click on a Windows Forms button, or on an item of its tool bars and menus, as messages. Null for anything else.</summary>
+    private (string How, Func<bool> Send)? FormsClick(IUIAutomationElement e, UiaNodeFacts f)
+    {
+        if (f.Number("NativeWindowHandle") is { IsKnown: true, Value: not 0 } own)
+        {
+            var button = new HWND((nint)(long)own.Value);
+            return Win32InputBackend.ClassOf(button).Contains(".BUTTON.", StringComparison.OrdinalIgnoreCase) ? ("BM_CLICK", () => PInvoke.PostMessage(button, PInvoke.BM_CLICK, 0, 0)) : null;
+        }
+        if (f.NativeRole is not ("Button" or "MenuItem" or "SplitButton") || f.Is("IsOffscreen", "true") || f.Bounds is not { IsKnown: true, Value: { } at }) return null;
+        return ("click message", () =>
+        {
+            for (var up = _walker.GetParentElement(e); up is not null; up = _walker.GetParentElement(up))
+                if (up.get_CurrentNativeWindowHandle() is { IsNull: false } bar)
+                {
+                    if (!PInvoke.GetWindowRect(bar, out var r) || (UIA_CONTROLTYPE_ID)up.get_CurrentControlType() is not (UIA_CONTROLTYPE_ID.UIA_ToolBarControlTypeId or UIA_CONTROLTYPE_ID.UIA_MenuBarControlTypeId
+                        or UIA_CONTROLTYPE_ID.UIA_MenuControlTypeId or UIA_CONTROLTYPE_ID.UIA_StatusBarControlTypeId)) return false;
+                    var p = new System.Drawing.Point((int)(at.X + at.Width / 2), (int)(at.Y + at.Height / 2));
+                    if (p.X < r.left || p.X >= r.right || p.Y < r.top || p.Y >= r.bottom) return false;
+                    PInvoke.ScreenToClient(bar, ref p);
+                    var where = (nint)((p.Y << 16) | (p.X & 0xFFFF));
+                    return PInvoke.PostMessage(bar, PInvoke.WM_MOUSEMOVE, 0, where) && PInvoke.PostMessage(bar, PInvoke.WM_LBUTTONDOWN, 1, where) && PInvoke.PostMessage(bar, PInvoke.WM_LBUTTONUP, 0, where);
+                }
+            return false;
+        });
     }
 
     private static T Pattern<T>(IUIAutomationElement e, UIA_PATTERN_ID id) where T : class =>

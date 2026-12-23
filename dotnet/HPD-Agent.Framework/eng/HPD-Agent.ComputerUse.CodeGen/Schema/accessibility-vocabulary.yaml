@@ -138,7 +138,7 @@ roles:
     variants: [search, multiline, date, time, terminal]
     hpd: "Seed name was `textfield`; secure fields carry state `secure` rather than a separate role."
     uia:
-      - { control_type: Edit }
+      - { control_type: Edit, note: "UI Automation does not say whether it takes several lines. A native control's window style does (ES_MULTILINE): the backend adds the variant multiline. Tab, sent to end the edit, replaced a whole text (live Windows run)" }
       - { control_type: Document, when: [{ pattern: Value }, { property_equals: { ValueIsReadOnly: false } }], variant: multiline }
     atspi:
       - { role: ENTRY }
@@ -602,7 +602,9 @@ states:
     atspi: { any_states: [PRESSED, CHECKED], applies_to_roles: [BUTTON, PUSH_BUTTON_MENU, TOGGLE_BUTTON], note: "GTK 3 toggle buttons set CHECKED, not PRESSED (probe)" }
     ax:    { attribute_equals: { AXValue: 1 }, applies_to_roles: [AXButton, AXCheckBox], note: "an AppKit toggle button is AXCheckBox + AXToggle (live AX run)" }
   selected:
-    uia:   { gate: { pattern: SelectionItem }, property_true: SelectionItemIsSelected }
+    uia:
+      - { gate: { pattern: SelectionItem }, property_true: SelectionItemIsSelected }
+      - { gate: { pattern: LegacyIAccessible }, property_has_bit: { LegacyIAccessibleState: STATE_SYSTEM_SELECTED }, applies_to: [cell], note: "a LibreOffice Calc cell has no SelectionItem" }
     atspi:
       - { state: SELECTED }
       - { states: [FOCUSED], not_states: [SELECTABLE], applies_to: [tab], note: "a Qt tab bar marks its current tab FOCUSED, whatever holds the keyboard, and no tab SELECTABLE (live Qt 6 run)" }
@@ -856,6 +858,8 @@ actions:
     disabled_unread: { ax: [menuitem] }   # AppKit validates a menu's items when the menu opens; before that AXEnabled is stale
     aliases: [click, activate, invoke]
     uia:
+      # Windows Forms runs the handler inside Invoke, and one that asks a question holds up the app's accessibility until it is
+      # answered (live Windows run): there the same click goes as a message (BM_CLICK, or the mouse messages to a tool bar's item).
       route: [{ pattern: Invoke, call: Invoke }, { pattern: SelectionItem, call: Select }, { pattern: Toggle, call: Toggle }, { pattern: LegacyIAccessible, call: DoDefaultAction }]
       selects_in: combobox   # a click on a dropdown's option closes the list; Select leaves it open (Chrome live)
       note: "route a selection-only result to readback."
@@ -896,7 +900,7 @@ actions:
     readback: { proof: state_present, state: collapsed }
   select:
     disabled: refuse
-    uia:   { route: [{ pattern: SelectionItem, call: Select }, { pattern: SelectionItem, call: AddToSelection, note: "for a multi-select container" }] }
+    uia:   { route: [{ pattern: SelectionItem, call: Select }, { pattern: SelectionItem, call: AddToSelection, note: "for a multi-select container" }, { pattern: LegacyIAccessible, call: Select, only_role: cell, note: "TAKEFOCUS and TAKESELECTION: a LibreOffice Calc cell has no SelectionItem (live Windows run)" }] }
     atspi: { route: [{ interface: Action, call: DoAction, action_name: [switch, click, press, doDefault], only_role: tab }, { owner_interface: Selection, owner_role: combobox, call: SelectChild, by: index_in_parent }, { interface: Action, call: DoAction, action_name: [select] }, { parent_interface: Table, call: AddRowSelection, by: row_of_child, parent_toolkit: gtk }, { interface: Component, call: GrabFocus, only_role: cell, parent_state: MANAGES_DESCENDANTS, parent_offers: Selection, reads_back: focused }, { parent_interface: Selection, call: SelectChild, by: index_in_parent }, { parent_interface: Table, call: AddRowSelection, by: row_of_child, only_role: cell }], note: "A GTK 3 table selects rows: its SelectChild answers true and does nothing (probe). A spreadsheet's selects cells, and AddRowSelection there takes the whole row (LibreOffice probe). LibreOffice's SelectChild marks the cell without moving the cursor, and Tab and Return then stay inside the marked cell: a cell is given focus instead, which moves the cursor there, and reads back as focused: only a marked cell says SELECTED (its table manages its cells and offers Selection; a browser's does not manage them, Qt's offers no Selection, and GTK's is handled before). A Qt 6 table has no Selection interface; a Qt dropdown's list has Table too, where a selected row is only highlighted. The other selected rows are removed: select replaces, as on the other platforms. A dropdown's option is chosen through the dropdown. Its menu's own Selection only highlights the item, and the item then reads SELECTED while the dropdown keeps its old value (GTK 3, agent task run)." }
     ax:    { route: [{ action: AXPress, only_role: tab }, { action: AXPress, only_role: menuitem }, { set_attribute: { AXSelected: true } }, { parent_set_attribute: { AXSelected: true }, only_native_role: AXCell }, { parent_set_attribute: AXSelectedChildren }, { parent_set_attribute: AXSelectedRows }], note: "A tab is selected by pressing it: AppKit has no other way, and a web engine takes AXSelected and does nothing. A dropdown's option is a menu item: AXSelected only highlights it. A table's cell is selected with its row." }
     readback: { proof: state_present, state: selected }

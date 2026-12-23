@@ -70,6 +70,10 @@ public static class Readback
             : null;
     }
 
+    /// <summary>Why nothing is sent: a dialog of the app is open, which takes a person's input from the rest of it.</summary>
+    internal static Outcome DialogOpen(string route, string dialog) => Outcome.Refused(RefusalCode.DialogOpen, route,
+        $"The app waits for an answer in its dialog{(dialog.Length > 0 ? $" \"{dialog}\"" : "")}: a person could not do this now. Answer or close that dialog first. Nothing sent.");
+
     /// <summary>
     /// Why nothing is sent: the element is disabled and the action refuses that (spec <c>disabled: refuse</c>). Toolkits
     /// accept a press on a disabled button and do nothing, so the state is asked first; an unreadable state refuses nothing.

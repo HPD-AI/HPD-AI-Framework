@@ -30,7 +30,7 @@ public sealed partial class UiaBackend
             var call = $"{route.Owner}.{route.Member}";
             if (route.Kind != TableMemberKind.Call || !HandledTableCalls.Contains(call) || (route.Then is { } th && !TableThenProperties.ContainsKey(th)))
                 return Evidence<IReadOnlyList<string>>.Unknown($"table step {call} not handled by the UIA backend");
-            var got = await UiaCall.Run(() => RunTableStep(el.Element, route, cell), deadline, cancellationToken).ConfigureAwait(false);
+            var got = await UiaCall.Run(() => RunTableStep(el, route, cell), deadline, cancellationToken).ConfigureAwait(false);
             return got.IsKnown ? got.Value : got.IsAbsent ? Evidence<IReadOnlyList<string>>.Absent(got.Reason) : Evidence<IReadOnlyList<string>>.Unknown(got.Reason);
         });
     }
@@ -41,25 +41,55 @@ public sealed partial class UiaBackend
         if (!TryDecodeWindow(el.Identity.Window, out _, out _, out var hwnd)) return Evidence<ObservedNode>.Absent("not a UIA window id");
         var got = await UiaCall.Run(() =>
         {
-            if (el.Element.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridPatternId) is not IUIAutomationGridPattern grid) return Evidence<IUIAutomationElement>.Absent("no Grid pattern");
+            if (GridOf(el) is not { } grid) return Evidence<IUIAutomationElement>.Absent("no Grid pattern");
             return cell.Row >= grid.get_CurrentRowCount() || cell.Column >= grid.get_CurrentColumnCount() || grid.GetItem(cell.Row, cell.Column) is not { } item
                 ? Evidence<IUIAutomationElement>.Absent($"no cell at {cell.Row},{cell.Column}")
                 : Evidence<IUIAutomationElement>.Known(item.BuildUpdatedCache(_cache));
         }, deadline, cancellationToken).ConfigureAwait(false);
         var found = got.IsKnown ? got.Value! : got.IsAbsent ? Evidence<IUIAutomationElement>.Absent(got.Reason) : Evidence<IUIAutomationElement>.Unknown(got.Reason);
         if (!found.IsKnown) return found.IsAbsent ? Evidence<ObservedNode>.Absent(found.Reason) : Evidence<ObservedNode>.Unknown(found.Reason);
-        var node = await NodeAsync(el.Identity.Window, hwnd, found.Value!, UiaNodeFacts.FromCache(found.Value!, null), null, needPath: true, deadline, cancellationToken).ConfigureAwait(false);
+        // Such a table does not list its cells, so a cell's place is its row and column in it.
+        var place = el.Bridged is not null && el.Identity.Fields.TryGetValue("index_path", out var path) ? path + CellStep(cell.Row, cell.Column) : null;
+        var node = await NodeAsync(el.Identity.Window, hwnd, found.Value!, UiaNodeFacts.FromCache(found.Value!, null), null, needPath: place is null, deadline, cancellationToken).ConfigureAwait(false);
+        if (node is not null && place is not null) node = node with { Identity = WithPath(node.Identity, place) };
         return node is null ? Evidence<ObservedNode>.Unknown("the cell could not be placed in its window") : Evidence<ObservedNode>.Known(node);
     }
 
-    private Evidence<IReadOnlyList<string>> RunTableStep(IUIAutomationElement e, TableRoute route, TableCellAddress cell)
+    /// <summary>
+    /// The table's grid. LibreOffice answers UI Automation without one, and a sheet of 17 billion cells lists none of them; the
+    /// table made again from its older interface has a grid, which gives any cell at once (live Windows run).
+    /// </summary>
+    private IUIAutomationGridPattern? GridOf(UiaElement table)
     {
+        if ((table.Bridged ?? table.Element).GetCurrentPattern(UIA_PATTERN_ID.UIA_GridPatternId) is IUIAutomationGridPattern grid) return grid;
+        if (table.Bridged is not null || Bridge(table.Element) is not { } again || again.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridPatternId) is not IUIAutomationGridPattern bridged) return null;
+        table.Bridged = again;
+        return bridged;
+    }
+
+    /// <summary>The same element, made from its own accessible object by the system's bridge.</summary>
+    private IUIAutomationElement? Bridge(IUIAutomationElement e) =>
+        e.GetCurrentPattern(UIA_PATTERN_ID.UIA_LegacyIAccessiblePatternId) is IUIAutomationLegacyIAccessiblePattern legacy && legacy.GetIAccessible() is { } own
+            ? _automation.ElementFromIAccessible(own, 0) : null;
+
+    /// <summary>A step of an index path to a cell its table does not list as a child: <c>.c54,1</c>.</summary>
+    private static string CellStep(int row, int column) => FormattableString.Invariant($".c{row},{column}");
+
+    private IUIAutomationElement? CellAt(IUIAutomationElement table, string step)
+    {
+        var at = step[1..].Split(',').Select(n => int.Parse(n, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        return (table.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridPatternId) ?? Bridge(table)?.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridPatternId)) is IUIAutomationGridPattern grid ? grid.GetItem(at[0], at[1]) : null;
+    }
+
+    private Evidence<IReadOnlyList<string>> RunTableStep(UiaElement table, TableRoute route, TableCellAddress cell)
+    {
+        var e = table.Element;
         switch (route.Member)
         {
             case "GetItem" when route.Per == TableAxis.Row:
             {
                 // Rows whose first cell is not offscreen, at most the generated probe bound (spec virtualization).
-                if (e.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridPatternId) is not IUIAutomationGridPattern grid) return Evidence<IReadOnlyList<string>>.Absent("no Grid pattern");
+                if (GridOf(table) is not { } grid) return Evidence<IReadOnlyList<string>>.Absent("no Grid pattern");
                 var rows = Math.Min(grid.get_CurrentRowCount(), VirtualizationInfo.MaxProbe);
                 var visible = new List<string>();
                 for (var r = 0; r < rows; r++)
@@ -74,7 +104,7 @@ public sealed partial class UiaBackend
             }
             case "GetItem":
             {
-                if (e.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridPatternId) is not IUIAutomationGridPattern grid) return Evidence<IReadOnlyList<string>>.Absent("no Grid pattern");
+                if (GridOf(table) is not { } grid) return Evidence<IReadOnlyList<string>>.Absent("no Grid pattern");
                 var item = grid.GetItem(cell.Row, cell.Column);
                 return item is null ? Evidence<IReadOnlyList<string>>.Absent($"no cell at {cell.Row},{cell.Column}") : TableReader.One(CellText(item));
             }

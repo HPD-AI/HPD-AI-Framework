@@ -462,7 +462,7 @@ public sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibility
         }
         if (Readback.Disabled(request, AccessibilityPlatform.Atspi, el.Role.Role, route, before) is { } disabled) return disabled;
         if (await OpenDialogAsync(el, request.Action, deadline, cancellationToken).ConfigureAwait(false) is { } dialog)
-            return Outcome.Refused(RefusalCode.DialogOpen, route, $"The app waits for an answer in its dialog{(dialog.Length > 0 ? $" \"{dialog}\"" : "")}: a person could not do this now. Answer or close that dialog first. Nothing sent.");
+            return Readback.DialogOpen(route, dialog);
 
         string? declined = null;
         foreach (var step in ladder.Steps)

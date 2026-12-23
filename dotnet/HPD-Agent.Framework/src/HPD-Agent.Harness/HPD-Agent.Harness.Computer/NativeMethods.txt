@@ -172,3 +172,4 @@ IsWindowEnabled
 WM_GETTEXT
 WM_GETTEXTLENGTH
 BM_CLICK
+IUIAutomationGridItemPattern
