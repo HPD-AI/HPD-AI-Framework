@@ -81,7 +81,7 @@ internal interface ISipClientTransaction
     /// <summary>Gets why the transaction ended without a final response from the peer, or <see cref="SipClientTransactionFailure.None"/>.</summary>
     SipClientTransactionFailure Failure { get; }
 
-    /// <summary>Gets the transport the request was last sent on (after failover and the UDP to TCP switch), or null before the first send.</summary>
+    /// <summary>Gets the transport the request was last sent on (after failover and the UDP to TCP switch), or null before the first send. Set before any response can arrive.</summary>
     SipTransportInfo? Transport { get; }
 
     /// <summary>

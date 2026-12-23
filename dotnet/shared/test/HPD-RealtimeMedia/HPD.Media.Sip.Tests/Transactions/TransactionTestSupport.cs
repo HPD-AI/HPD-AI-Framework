@@ -467,7 +467,9 @@ internal sealed class ScriptedTransport : ISipTransport
         var route = new SipSendRoute(target.Protocol, target.Protocol == SipTransportProtocol.Udp ? udp : tcp, "192.0.2.1", 5060, false, target.EndPoint, ConnectionFor?.Invoke(target));
         var buffer = new ArrayBufferWriter<byte>();
         encoder(route, state, buffer);
-        Sent.Add((Encoding.UTF8.GetString(buffer.WrittenSpan), target));
+        string text = Encoding.UTF8.GetString(buffer.WrittenSpan);
+        Sent.Add((text, target));
+        BeforeSendReturns?.Invoke(text);
         return ValueTask.FromResult(route);
     }
 
@@ -505,6 +507,9 @@ internal sealed class ScriptedTransport : ISipTransport
     }
 
     public SipKeepAlive StartKeepAlive(SipKeepAliveOptions options) => throw new NotSupportedException();
+
+    /// <summary>Gets or sets what happens once a request is on the wire but its send has not returned yet (a fast peer's answer).</summary>
+    public Action<string>? BeforeSendReturns { get; set; }
 
     /// <summary>Gets or sets the connection a request route uses (TCP tests of pinning and connection loss).</summary>
     public Func<SipSendTarget, SipStreamConnection?>? ConnectionFor { get; set; }

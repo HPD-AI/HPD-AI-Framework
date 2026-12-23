@@ -31,12 +31,9 @@ public sealed partial class WebRtcPeerConnectionTests
     [Fact]
     public async Task ASlowTurnServer_DoesNotDelayConnectingOverHostCandidates_AndItsRelayIsTrickledAfterwards()
     {
-        // Long enough that a loaded machine still connects over host candidates well before the server answers.
-        TimeSpan allocationDelay = TimeSpan.FromSeconds(3);
-        await using var turn = new RelayingTurnServer(allocationDelay: allocationDelay);
-
-        // Gathering starts when the connection is created, so the clock does too.
-        var clock = Stopwatch.StartNew();
+        // The server answers the Allocate only when the test lets it, after the connection is up.
+        var answerAllocates = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var turn = new RelayingTurnServer(allocationGate: answerAllocates.Task);
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(Options(PcmuOnly) with { IceServers = new[] { turn.Options } });
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(Options(PcmuOnly));
         WebRtcTransceiver local = Add(offerer);
@@ -50,22 +47,16 @@ public sealed partial class WebRtcPeerConnectionTests
         WebRtcSessionDescription answer = await answerer.CreateAnswerAsync();
         Assert.Equal(WebRtcSessionStatus.Success, await offerer.SetRemoteAnswerAsync(answer.Sdp, offer.OfferId));
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
-        TimeSpan connectedAfter = clock.Elapsed;
-        bool gatheringDoneAtConnect = offerer.WaitForGatheringCompleteAsync().IsCompleted;
-        output.WriteLine($"connected after {connectedAfter.TotalMilliseconds:F0} ms; gathering complete then: {gatheringDoneAtConnect}");
 
-        // Connecting did not wait for the TURN server, which had not even answered yet.
-        Assert.False(gatheringDoneAtConnect, "Gathering had completed before ICE connected.");
-        Assert.True(connectedAfter < allocationDelay, $"Connecting took {connectedAfter.TotalMilliseconds:F0} ms; it waited for the TURN server.");
+        // Connecting did not wait for the TURN server, which has not answered yet.
+        Assert.False(offerer.WaitForGatheringCompleteAsync().IsCompleted, "Gathering had completed before the TURN server answered.");
         Assert.DoesNotContain(offerer.LocalCandidates, candidate => candidate.CandidateType == IceCandidateType.Relay);
 
         // The relay still arrives: trickled after the connection, then the end of candidates.
+        answerAllocates.SetResult();
         var events = new List<WebRtcPeerConnectionEvent>();
         WebRtcPeerConnectionEvent relay = await ReadUntilAsync(offerer, events, e =>
             e.Kind == WebRtcPeerConnectionEventKind.LocalCandidate && e.Candidate.Candidate!.Contains("typ relay", StringComparison.Ordinal));
-        TimeSpan relayAfter = clock.Elapsed;
-        output.WriteLine($"relay trickled after {relayAfter.TotalMilliseconds:F0} ms: {relay.Candidate.Candidate}");
-        Assert.True(relayAfter >= allocationDelay, "The relay came before the TURN server answered.");
         int connectedAt = events.FindIndex(e => e.Kind == WebRtcPeerConnectionEventKind.Connected);
         Assert.InRange(connectedAt, 0, events.Count - 2);
         Assert.Equal(offerer.LocalIceCredentials.UsernameFragment, relay.Candidate.UsernameFragment);
@@ -94,7 +85,8 @@ public sealed partial class WebRtcPeerConnectionTests
     {
         // Relay-only on both sides: no candidate exists when the descriptions are written, so the connection can only come
         // from relays that arrive (late) while both agents already run their checks.
-        await using var turn = new RelayingTurnServer(allocationDelay: TimeSpan.FromSeconds(1));
+        var answerAllocates = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var turn = new RelayingTurnServer(allocationGate: answerAllocates.Task);
         WebRtcPeerConnectionOptions relayOnly = Options(PcmuOnly) with { IceServers = new[] { turn.Options }, IcePolicy = IceGatheringPolicy.RelayOnly };
         await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(relayOnly);
         await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(relayOnly);
@@ -108,6 +100,7 @@ public sealed partial class WebRtcPeerConnectionTests
         Assert.DoesNotContain("a=candidate:", answer.Sdp, StringComparison.Ordinal);
         Assert.Equal(WebRtcSessionStatus.Success, await offerer.SetRemoteAnswerAsync(answer.Sdp, offer.OfferId));
         Task forward = Task.WhenAll(TrickleAsync(offerer, answerer, stop.Token), TrickleAsync(answerer, offerer, stop.Token));
+        answerAllocates.SetResult();
 
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
         WebRtcTransceiver far = Assert.Single(answerer.Transceivers);

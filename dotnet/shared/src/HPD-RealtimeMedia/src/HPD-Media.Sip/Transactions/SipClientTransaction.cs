@@ -434,7 +434,7 @@ internal sealed class SipClientTransaction : ISipClientTransaction
         {
             current = attempt;
             bytes = SipTransactionLayer.Encode(Request);
-            attempt.SetRoute(route, bytes, Request.Headers.Get(SipHeaderNames.Via) ?? string.Empty);
+            SetRouteLocked(attempt, route, bytes, Request.Headers.Get(SipHeaderNames.Via) ?? string.Empty);
         }
 
         layer.Register(attempt);
@@ -467,16 +467,21 @@ internal sealed class SipClientTransaction : ISipClientTransaction
                 return;
             }
 
-            SipSendRoute route = attempt.Route;
-            transportInfo = new SipTransportInfo(
-                route.Protocol,
-                route.Connection?.LocalEndPoint ?? route.Listener.BoundEndPoint,
-                route.RemoteEndPoint,
-                route.Connection?.Id);
             StartTimersLocked(attempt);
         }
 
         attempt.Pin();
+    }
+
+    // Before the bytes leave: the final response can complete the transaction before the send returns.
+    private void SetRouteLocked(SipClientAttempt attempt, in SipSendRoute route, byte[] bytes, string via)
+    {
+        attempt.SetRoute(route, bytes, via);
+        transportInfo = new SipTransportInfo(
+            route.Protocol,
+            route.Connection?.LocalEndPoint ?? route.Listener.BoundEndPoint,
+            route.RemoteEndPoint,
+            route.Connection?.Id);
     }
 
     /// <summary>Encodes the request for the route the transport picked: our top Via names that route.</summary>
@@ -489,7 +494,7 @@ internal sealed class SipClientTransaction : ISipClientTransaction
             string via = SipTransactionLayer.BuildVia(in route, attempt.Branch);
             SipTransactionLayer.SetTopVia(owner.Request, via);
             bytes = SipTransactionLayer.Encode(owner.Request);
-            attempt.SetRoute(route, bytes, via);
+            owner.SetRouteLocked(attempt, route, bytes, via);
         }
 
         destination.Write(bytes);

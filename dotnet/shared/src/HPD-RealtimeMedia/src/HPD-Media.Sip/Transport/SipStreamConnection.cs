@@ -728,8 +728,10 @@ internal sealed class SipStreamConnection
                     using var shutdown = new CancellationTokenSource(options.DrainTimeout, time);
                     await ssl.ShutdownAsync().WaitAsync(shutdown.Token).ConfigureAwait(false);
                 }
-                catch (Exception exception) when (exception is IOException or ObjectDisposedException or OperationCanceledException or InvalidOperationException or NotSupportedException)
+                catch (Exception)
                 {
+                    // The close_notify is a courtesy. When the peer has closed already, the platform's TLS library fails it
+                    // with an exception type of its own (OpenSSL's is internal to .NET); the close goes on either way.
                 }
             }
         }

@@ -485,7 +485,7 @@ public sealed class SipRegistration : IAsyncDisposable
 
         if (pinned)
         {
-            Post(new Command(CommandKind.FlowFailed));
+            Post(new Command(CommandKind.FlowFailed, LostConnectionId: connectionId));
         }
     }
 
@@ -493,7 +493,7 @@ public sealed class SipRegistration : IAsyncDisposable
     {
         stack.Statistics.CountKeepAliveFailure();
         SipRegistrationLog.KeepAliveFailed(logger, Domain, flow.Options.RemoteEndPoint, failure);
-        Post(new Command(CommandKind.FlowFailed));
+        Post(new Command(CommandKind.FlowFailed, LostConnectionId: flow.Options.ConnectionId));
     }
 
     private void Post(Command command)
@@ -523,6 +523,13 @@ public sealed class SipRegistration : IAsyncDisposable
                         case CommandKind.FlowFailed when State is SipRegistrationState.Registered or SipRegistrationState.Registering or SipRegistrationState.Failed:
                             lock (gate)
                             {
+                                // One lost connection is reported by its close and by its keep-alive: once the
+                                // registration runs on another connection, the second report is about the past.
+                                if (command.LostConnectionId is { } lost && flowConnectionId is { } current && lost != current)
+                                {
+                                    break;
+                                }
+
                                 flowConnectionId = null;
                                 flowTarget = null;
                             }
@@ -946,6 +953,13 @@ public sealed class SipRegistration : IAsyncDisposable
         UpdateKeepAlive();
         timer.Change(RefreshDelay(lifetime), Timeout.InfiniteTimeSpan);
         start?.TrySetResult();
+
+        // A connection that closed after it carried the 2xx, before the flow was recorded above, was not reported as ours.
+        if (transport?.ConnectionId is { } used && (!stack.Transport.TryGetConnection(used, out SipStreamConnection? connection) || !connection.IsOpen))
+        {
+            Post(new Command(CommandKind.FlowFailed, LostConnectionId: used));
+        }
+
         return Next.Done;
     }
 
@@ -1164,7 +1178,7 @@ public sealed class SipRegistration : IAsyncDisposable
         Again
     }
 
-    private readonly record struct Command(CommandKind Kind, TaskCompletionSource? Done = null, bool Restart = false);
+    private readonly record struct Command(CommandKind Kind, TaskCompletionSource? Done = null, bool Restart = false, string? LostConnectionId = null);
 
     private readonly record struct Attempt(SipResponse? Response, ISipClientTransaction? Transaction, SipUri? Contact, SipRegistrationException? Error)
     {

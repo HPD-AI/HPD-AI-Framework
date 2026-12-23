@@ -21,7 +21,7 @@ namespace HPD.Media.Tests.Shared;
 /// self-signed certificate for <c>localhost</c> made in the test: one allocation per connection, messages
 /// delimited on the stream, ChannelData padded to four bytes, and the allocation deleted when its
 /// connection closes. Like a real server it answers a second Allocate on a 5-tuple that has an allocation with 437
-/// (Allocation Mismatch). It can answer successful Allocates late (<c>allocationDelay</c>), as a far or busy server does,
+/// (Allocation Mismatch). It can answer successful Allocates late (once <c>allocationGate</c> completes), as a far or busy server does,
 /// and its accepted credentials can change (<see cref="AcceptCredentials"/>, <see cref="RevokeCredentials"/>), as
 /// short-lived TURN credentials do.
 /// </summary>
@@ -37,7 +37,7 @@ internal sealed class RelayingTurnServer : IAsyncDisposable
     private readonly TcpListener? tls;
     private readonly ConcurrentDictionary<string, byte[]> keys = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> allocatedUsernames = new();
-    private readonly TimeSpan allocationDelay;
+    private readonly Task allocationGate;
     private readonly ConcurrentDictionary<object, Allocation> allocations = new();
     private readonly ConcurrentDictionary<StreamClient, bool> streamClients = new();
     private readonly ConcurrentQueue<IPEndPoint> peerSources = new();
@@ -46,9 +46,9 @@ internal sealed class RelayingTurnServer : IAsyncDisposable
     private readonly CancellationTokenSource stop = new();
     private readonly List<Task> loops = [];
 
-    public RelayingTurnServer(bool streams = false, TimeSpan allocationDelay = default)
+    public RelayingTurnServer(bool streams = false, Task? allocationGate = null)
     {
-        this.allocationDelay = allocationDelay;
+        this.allocationGate = allocationGate ?? Task.CompletedTask;
         AcceptCredentials(Username, Password);
         socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
         socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
@@ -228,12 +228,12 @@ internal sealed class RelayingTurnServer : IAsyncDisposable
             }
 
             int written = HandleRequest(client, new UdpClientSink(this, client), packet.Span, transactionId, response, out bool allocated);
-            if (written > 0 && allocated && allocationDelay > TimeSpan.Zero)
+            if (written > 0 && allocated && !allocationGate.IsCompleted)
             {
                 byte[] late = response.AsSpan(0, written).ToArray();
                 _ = Task.Run(async () =>
                 {
-                    await Task.Delay(allocationDelay, cancellationToken);
+                    await allocationGate.WaitAsync(cancellationToken);
                     await socket.SendToAsync(late, SocketFlags.None, client, cancellationToken);
                 }, CancellationToken.None).ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
             }
@@ -311,9 +311,9 @@ internal sealed class RelayingTurnServer : IAsyncDisposable
                     else
                     {
                         int written = HandleRequest(client, client, frame, transactionId, response, out bool allocated);
-                        if (written > 0 && allocated && allocationDelay > TimeSpan.Zero)
+                        if (written > 0 && allocated && !allocationGate.IsCompleted)
                         {
-                            await Task.Delay(allocationDelay, cancellationToken);
+                            await allocationGate.WaitAsync(cancellationToken);
                         }
 
                         if (written > 0)

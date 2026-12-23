@@ -52,6 +52,15 @@ internal sealed class ConcurrentManualTime : TimeProvider
         return timer;
     }
 
+    /// <summary>Gets whether a timer is due at exactly <paramref name="elapsed"/>.</summary>
+    public bool IsArmedAt(TimeSpan elapsed)
+    {
+        lock (gate)
+        {
+            return timers.Any(timer => timer.Due == elapsed.Ticks);
+        }
+    }
+
     /// <summary>Moves time forward, firing every timer that falls due on the way.</summary>
     public void Advance(TimeSpan by)
     {

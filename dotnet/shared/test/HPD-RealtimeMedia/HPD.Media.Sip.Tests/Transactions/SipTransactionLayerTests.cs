@@ -96,6 +96,21 @@ public sealed class SipTransactionLayerTests
     }
 
     [Fact]
+    public void AResponseThatOvertakesTheSend_StillFindsTheConnectionTheRequestWentOutOn()
+    {
+        // The final response completes the transaction before the send returns; a registration takes its flow from here.
+        (SipTransactionLayer layer, ScriptedTransport transport, TransactionClock clock, _, _) = Scripted();
+        SipStreamConnection connection = transport.CreateConnection(Bob, inbound: false, clock);
+        transport.ConnectionFor = _ => connection;
+        transport.BeforeSendReturns = text => transport.Sink!.OnMessage(ResponseTo(text, 200), transport.SourceFrom(Bob, SipTransportProtocol.Tcp));
+
+        ISipClientTransaction transaction = layer.SendRequest(Request(SipMethod.Register), new SipSendOptions { Target = FakeResolver.Tcp("192.0.2.2") });
+
+        Assert.Equal(200, Final(transaction).StatusCode);
+        Assert.Equal(connection.Id, transaction.Transport?.ConnectionId);
+    }
+
+    [Fact]
     public void ALostConnectionBeforeAnyResponseFailsOverToTheNextTarget()
     {
         (SipTransactionLayer layer, ScriptedTransport transport, TransactionClock clock, _, FakeResolver resolver) = Scripted();

@@ -2504,10 +2504,11 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
 
         // T1, 2·T1, 4·T1, ... capped at T2, on every transport (decision 16; not sipgo's fixed interval,
         // sg/dialog_server.go:323-338).
-        await pending.Transaction.ResendFinalResponseAsync(token).ConfigureAwait(false);
+        // Armed before the send: neither a slow send delays the next one, nor does a failed one end the retransmission.
         pending.Interval = pending.Interval * 2 < T2 ? pending.Interval * 2 : T2;
         TimeSpan next = elapsed + pending.Interval < deadline ? pending.Interval : deadline - elapsed;
         pending.Timer!.Change(next, Timeout.InfiniteTimeSpan);
+        await pending.Transaction.ResendFinalResponseAsync(token).ConfigureAwait(false);
     }
 
     private ValueTask AckTimeoutAsync(PendingAck pending)
