@@ -48,6 +48,19 @@ internal static class Main
             Console.WriteLine(failed is null ? "APP SMOKE OK" : $"APP SMOKE FAILED: {failed}");
             return failed is null ? 0 : 1;
         }
+        // What Windows does its own way: line breaks, questions, long texts, ranges, held keys (ActsCheck). A spreadsheet (CalcCheck).
+        if (args is ["--acts" or "--calc", var program])
+        {
+            await using var a11y = await UiaBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
+            await using var screen = new Win32CaptureBackend();
+            await using var keys = new Win32InputBackend(screen.Ledger);
+            await using var system = new Win32WindowSystem();
+            var failed = args[0] == "--calc"
+                ? await CalcCheck.RunAsync(a11y, keys, system, screen, program)
+                : await ActsCheck.RunAsync(a11y, keys, system, screen, program);
+            Console.WriteLine(failed is null ? "APP SMOKE OK" : $"APP SMOKE FAILED: {failed}");
+            return failed is null ? 0 : 1;
+        }
         string? fixture = null, record = null, hostDesktop = null, sessionAccount = null;
         for (var i = 0; i < args.Length; i++)
             switch (args[i])

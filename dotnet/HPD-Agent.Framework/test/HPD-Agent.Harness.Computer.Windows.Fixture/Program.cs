@@ -1,13 +1,52 @@
 namespace HPD.Agent.ToolHarness.Computer.Windows.Fixture;
 
-/// <summary>One window of known controls; it stays open until killed.</summary>
+/// <summary>One window of known controls, or with --acts one that says what reached it; it stays open until killed.</summary>
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(Build());
+        Application.Run(args is ["--acts"] ? Acts() : Build());
+    }
+
+    /// <summary>What a batch does to an app, told by the app: "Said: " and what arrived.</summary>
+    private static Form Acts()
+    {
+        var form = new Form { Text = "Acts fixture", Width = 720, Height = 640, StartPosition = FormStartPosition.Manual, Location = new Point(60, 40) };
+        var said = new Label { Text = "Said: ready", AutoSize = true };
+        void Say(string what) => said.Text = said.AccessibleName = "Said: " + what;
+        string Told(string text) => text.Replace("\r", "").Replace('\n', '|').Replace('\t', '>') is var t && t.Length > 80 ? $"{t.Length} characters ending {t[^4..]}" : t;
+        string Held() => Control.ModifierKeys switch { Keys.None => "plain", Keys.Control => "ctrl", Keys.Shift => "shift", var other => other.ToString() };
+
+        var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(8) };
+        flow.Controls.Add(said);
+
+        // Its handler returns only when the question is answered, and so may the call that pressed it.
+        var delete = Named(new Button { Text = "Delete", AutoSize = true }, "Delete");
+        delete.Click += (_, _) => Say(MessageBox.Show(form, "Delete everything?", "Acts question", MessageBoxButtons.YesNo) == DialogResult.Yes ? "deleted" : "kept");
+        flow.Controls.Add(delete);
+
+        var notes = Named(new TextBox { Multiline = true, AcceptsReturn = true, AcceptsTab = true, WordWrap = false, ScrollBars = ScrollBars.Both, MaxLength = 0, Width = 400, Height = 90 }, "Notes");
+        notes.TextChanged += (_, _) => Say("notes " + Told(notes.Text));
+        flow.Controls.Add(notes);
+        var rich = Named(new RichTextBox { AcceptsTab = true, Width = 400, Height = 70 }, "Rich");
+        rich.TextChanged += (_, _) => Say("rich " + Told(rich.Text));
+        flow.Controls.Add(rich);
+
+        var list = Named(new ListBox { SelectionMode = SelectionMode.MultiExtended, Width = 200, Height = 100 }, "Items");
+        list.Items.AddRange(["Item 1", "Item 2", "Item 3", "Item 4", "Item 5"]);
+        list.SelectedIndexChanged += (_, _) => Say("items " + string.Join(",", list.SelectedIndices.Cast<int>().Select(i => i + 1)));
+        flow.Controls.Add(list);
+
+        var pad = Named(new Panel { Width = 300, Height = 120, BackColor = Color.LightSteelBlue, BorderStyle = BorderStyle.FixedSingle }, "Pad");
+        pad.MouseUp += (_, e) => Say($"released {Held()}");
+        pad.MouseWheel += (_, e) => Say($"wheel {(e.Delta < 0 ? "down" : "up")} {Held()}");
+        pad.MouseEnter += (_, _) => pad.Focus();
+        flow.Controls.Add(pad);
+
+        form.Controls.Add(flow);
+        return form;
     }
 
     private static T Named<T>(T control, string name) where T : Control

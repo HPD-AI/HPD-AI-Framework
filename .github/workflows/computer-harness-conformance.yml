@@ -156,6 +156,16 @@ jobs:
       - name: A web page in Chrome (Native AOT)
         if: always()
         run: timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --web "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+      - name: Line breaks, questions, long texts, ranges and held keys (Native AOT)
+        if: always()
+        run: timeout 180 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --acts "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe"
+      - name: A spreadsheet in LibreOffice (Native AOT)
+        if: always() && contains(github.event.head_commit.message, '[calc]')
+        run: |
+          choco install libreoffice-fresh -y --no-progress | tail -3
+          dotnet run --project test/calcprobe-tmp -c Release -- "C:\\Program Files\\LibreOffice\\program\\soffice.exe" & probe=$!
+          for i in $(seq 180); do kill -0 $probe 2>/dev/null || break; sleep 1; done; kill $probe 2>/dev/null; taskkill //F //IM soffice.bin || true
+          timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --calc "C:\\Program Files\\LibreOffice\\program\\soffice.exe"
       - name: What Act says of a save in real editors, against what is written on the disk
         if: always() && contains(github.event.head_commit.message, '[save-probe]')
         run: |

@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net11.0-windows</TargetFramework><EnableWindowsTargeting>true</EnableWindowsTargeting><ImplicitUsings>enable</ImplicitUsings><UseWindowsForms>true</UseWindowsForms><IsPackable>false</IsPackable></PropertyGroup>
+  <ItemGroup><PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" /></ItemGroup>
+</Project>
