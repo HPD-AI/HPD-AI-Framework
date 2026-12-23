@@ -4,10 +4,56 @@ using System.IO.Compression;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 using HPD.ML.LightGBM;
+using HPD.ML.LightGBM.Tests;
 
-/// <summary>How the trees of a LightGBM model are stored.</summary>
+/// <summary>Models trained with the real LightGBM library, and how their trees are stored.</summary>
 public class LightGbmRoundTripTests
 {
+    public static TheoryData<LightGbmObjective, BoostingType> Cases()
+    {
+        var cases = new TheoryData<LightGbmObjective, BoostingType>();
+        foreach (var objective in Enum.GetValues<LightGbmObjective>())
+            foreach (var boosting in Enum.GetValues<BoostingType>())
+                cases.Add(objective, boosting);
+        return cases;
+    }
+
+    /// <summary>Two features, of which the first has missing values and the second zeros.</summary>
+    private static IDataHandle Table(LightGbmObjective objective, int seed)
+    {
+        var random = new Random(seed);
+        float[][] features = [.. Enumerable.Range(0, 200).Select(_ => new[]
+        {
+            random.Next(4) == 0 ? float.NaN : random.NextSingle() * 3,
+            random.Next(3) == 0 ? 0 : random.NextSingle() - 0.5f
+        })];
+        return InMemoryDataHandle.FromColumns(
+            ("Inputs", features),
+            ("Target", features.Select(x => MathF.Floor((float.IsNaN(x[0]) ? 1 : x[0]) + (x[1] == 0 ? 0.5f : 0)) is var y
+                && objective == LightGbmObjective.Binary ? Math.Min(y, 1) : y).ToArray()),
+            ("GroupId", Enumerable.Range(0, features.Length).Select(i => i / 10).ToArray()));
+    }
+
+    [NativeTheory]
+    [MemberData(nameof(Cases))]
+    public void TrainedModel_GivesTheSameOutput(LightGbmObjective objective, BoostingType boosting)
+    {
+        bool forest = boosting == BoostingType.RandomForest;
+        var model = new LightGbmLearner("Target", "Inputs", new LightGbmOptions
+        {
+            Objective = objective, Boosting = boosting, NumberOfIterations = 8, MinDataInLeaf = 5, NumberOfThreads = 1,
+            NumberOfClasses = objective == LightGbmObjective.Multiclass ? 4 : null,
+            BaggingFraction = forest ? 0.7 : 1, BaggingFrequency = forest ? 1 : 0
+        }).Fit(new LearnerInput(Table(objective, seed: 1)));
+        var parameters = Assert.IsType<TreeEnsembleParameters>(model.Parameters);
+        Assert.Contains(parameters.Ensemble.Trees, t => t.NumLeaves > 1);
+
+        var loaded = RoundTrip.SaveAndLoad(model);
+
+        RoundTrip.AssertSame(model, loaded, Table(objective, seed: 2));
+        Assert.Equal(parameters.FeatureImportance, ((TreeEnsembleParameters)loaded.Parameters).FeatureImportance);
+    }
+
     [Fact]
     public void Trees_AreStoredOnce_AndSharedAfterLoading()
     {
@@ -26,5 +72,20 @@ public class LightGbmRoundTripTests
         stream.Position = 0;
         var loaded = new ZipSerializer().Load(new ZipFormat(), stream);
         Assert.Same(loaded.Parameters, Assert.IsType<TreeEnsembleScoringTransform>(loaded.Transform).Parameters);
+    }
+
+    /// <summary>What the trees decide with, beyond the values that the hand-made models use.</summary>
+    [Fact]
+    public void MissingValueRoutesAndAveraging_AreKept()
+    {
+        var routes = Enum.GetValues<MissingValueRoute>();
+        var trees = routes.Select(r => new RegressionTree(2, [0], [-1], [~0], [~1], [false], [null], [r], [1, 2])).ToList();
+        var parameters = new TreeEnsembleParameters(new TreeEnsemble(trees, 0, 1, averagesTrees: true));
+        var loaded = (TreeEnsembleParameters)RoundTrip.SaveAndLoad(new Model(
+            new TreeEnsembleScoringTransform(parameters, "Inputs", TreeEnsembleScoringTransform.OutputMode.LogLinkRegression),
+            parameters)).Parameters;
+
+        Assert.True(loaded.Ensemble.AveragesTrees);
+        Assert.Equal(routes, loaded.Ensemble.Trees.Select(t => Assert.Single(t.MissingValues)));
     }
 }

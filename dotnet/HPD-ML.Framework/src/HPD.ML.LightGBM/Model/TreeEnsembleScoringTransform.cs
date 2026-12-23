@@ -9,7 +9,17 @@ using HPD.ML.Core;
 /// </summary>
 public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
 {
-    public enum OutputMode { Regression, BinaryClassification, Multiclass }
+    public enum OutputMode
+    {
+        /// <summary>Score is the sum of the leaves. Ranking uses this too.</summary>
+        Regression,
+        /// <summary>Score is the sum of the leaves, and Probability its sigmoid.</summary>
+        BinaryClassification,
+        /// <summary>Score is the vector of class probabilities.</summary>
+        Multiclass,
+        /// <summary>The trees predict a logarithm, as for Poisson and Tweedie. Score is its exponential.</summary>
+        LogLinkRegression
+    }
 
     private readonly TreeEnsembleParameters _params;
     private readonly string _featureColumn;
@@ -89,7 +99,7 @@ public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
             case OutputMode.BinaryClassification:
             {
                 float rawScore = (float)rawScores[0];
-                float probability = Sigmoid(rawScore);
+                float probability = Sigmoid(rawScores[0]);
                 values["Score"] = rawScore;
                 values["Probability"] = probability;
                 values["PredictedLabel"] = probability >= 0.5f;
@@ -113,6 +123,11 @@ public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
                 values["PredictedLabel"] = predicted;
                 break;
             }
+            case OutputMode.LogLinkRegression:
+            {
+                values["Score"] = (float)Math.Exp(rawScores[0]);
+                break;
+            }
             default: // Regression, Ranking
             {
                 values["Score"] = (float)rawScores[0];
@@ -130,7 +145,7 @@ public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
         return new float[] { row.GetValue<float>(_featureColumn) };
     }
 
-    private static float Sigmoid(float x) => 1f / (1f + MathF.Exp(-x));
+    private static float Sigmoid(double x) => (float)(1 / (1 + Math.Exp(-x)));
 
     private static float[] Softmax(double[] scores)
     {
@@ -138,15 +153,13 @@ public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
         for (int i = 0; i < scores.Length; i++)
             if (scores[i] > max) max = scores[i];
 
-        var result = new float[scores.Length];
         double sum = 0;
         for (int i = 0; i < scores.Length; i++)
-        {
-            result[i] = (float)Math.Exp(scores[i] - max);
-            sum += result[i];
-        }
-        for (int i = 0; i < result.Length; i++)
-            result[i] /= (float)sum;
+            sum += Math.Exp(scores[i] - max);
+
+        var result = new float[scores.Length];
+        for (int i = 0; i < scores.Length; i++)
+            result[i] = (float)(Math.Exp(scores[i] - max) / sum);
 
         return result;
     }

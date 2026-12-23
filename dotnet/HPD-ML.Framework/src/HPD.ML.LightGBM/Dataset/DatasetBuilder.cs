@@ -17,10 +17,20 @@ internal static class DatasetBuilder
         string? weightColumn,
         string? groupColumn,
         string parameterString,
-        SafeDatasetHandle? reference = null)
+        SafeDatasetHandle? reference = null,
+        CancellationToken ct = default)
     {
         var (matrix, labels, weights, groups, nRows, nCols) =
-            Materialize(data, featureColumn, labelColumn, weightColumn, groupColumn);
+            Materialize(data, featureColumn, labelColumn, weightColumn, groupColumn, ct);
+
+        if (reference is not null)
+        {
+            // LightGBM does not check this. It would read beyond the end of a narrower matrix.
+            NativeHelper.Check(LightGbmApi.DatasetGetNumFeature(reference.Handle, out int expected));
+            if (nCols != expected)
+                throw new InvalidOperationException(
+                    $"'{featureColumn}' has {nCols} values per row in the validation data, but {expected} in the training data.");
+        }
 
         var matrixPin = GCHandle.Alloc(matrix, GCHandleType.Pinned);
         try
@@ -66,7 +76,8 @@ internal static class DatasetBuilder
         string featureColumn,
         string labelColumn,
         string? weightColumn,
-        string? groupColumn)
+        string? groupColumn,
+        CancellationToken ct = default)
     {
         var featureRows = new List<float[]>();
         var labelList = new List<float>();
@@ -84,6 +95,7 @@ internal static class DatasetBuilder
 
         while (cursor.MoveNext())
         {
+            ct.ThrowIfCancellationRequested();
             var row = cursor.Current;
 
             // Extract features — try float[] first, then single scalar
@@ -91,6 +103,11 @@ internal static class DatasetBuilder
                 featureRows.Add(featureArray);
             else
                 featureRows.Add([row.GetValue<float>(featureColumn)]);
+
+            if (featureRows[^1].Length != featureRows[0].Length)
+                throw new InvalidOperationException(
+                    $"Row {featureRows.Count - 1} of '{featureColumn}' has {featureRows[^1].Length} values, " +
+                    $"but the first row has {featureRows[0].Length}.");
 
             labelList.Add(row.GetValue<float>(labelColumn));
             weightList?.Add(row.GetValue<float>(weightColumn!));
@@ -116,10 +133,12 @@ internal static class DatasetBuilder
             groupList.Add(currentGroupSize);
 
         int nRows = featureRows.Count;
-        int nCols = nRows > 0 ? featureRows[0].Length : 0;
+        if (nRows == 0)
+            throw new InvalidOperationException("LightGBM cannot train or validate on data with no rows.");
+        int nCols = featureRows[0].Length;
 
         // Flatten to row-major
-        var matrix = new float[nRows * nCols];
+        var matrix = new float[checked(nRows * nCols)];
         for (int i = 0; i < nRows; i++)
             Array.Copy(featureRows[i], 0, matrix, i * nCols, nCols);
 

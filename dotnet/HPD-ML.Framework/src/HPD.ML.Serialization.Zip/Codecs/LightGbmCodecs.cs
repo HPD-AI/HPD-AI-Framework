@@ -13,7 +13,7 @@ internal static class LightGbmCodecs
     private sealed class ParametersCodec : IModelCodec<TreeEnsembleParameters>
     {
         public string TypeId => "hpd.ml.tree-ensemble-parameters";
-        public int Version => 1;
+        public int Version => 2;
 
         public void Write(TreeEnsembleParameters p, ModelWriter w)
         {
@@ -49,6 +49,7 @@ internal static class LightGbmCodecs
     {
         w.Write(ensemble.Bias);
         w.Write(ensemble.NumberOfClasses);
+        w.Write(ensemble.AveragesTrees);
         w.Write(ensemble.Trees.Count);
         foreach (var tree in ensemble.Trees)
             WriteTree(w, tree);
@@ -58,10 +59,11 @@ internal static class LightGbmCodecs
     {
         double bias = r.ReadDouble();
         int numberOfClasses = r.ReadInt32();
-        var trees = new RegressionTree[r.ReadCount(8 * sizeof(int))];
+        bool averagesTrees = r.ReadBoolean();
+        var trees = new RegressionTree[r.ReadCount(9 * sizeof(int))];
         for (int i = 0; i < trees.Length; i++)
             trees[i] = ReadTree(r);
-        return new TreeEnsemble(trees, bias, numberOfClasses);
+        return new TreeEnsemble(trees, bias, numberOfClasses, averagesTrees);
     }
 
     private static void WriteTree(ModelWriter w, RegressionTree tree)
@@ -84,6 +86,10 @@ internal static class LightGbmCodecs
                 w.WriteArray([.. values.Order()]);
         }
 
+        w.Write(tree.MissingValues.Length);
+        foreach (var route in tree.MissingValues)
+            w.Write((int)route);
+
         w.WriteArray(tree.LeafValues);
     }
 
@@ -103,8 +109,12 @@ internal static class LightGbmCodecs
         for (int i = 0; i < categoricalValues.Length; i++)
             categoricalValues[i] = r.ReadBoolean() ? [.. r.ReadInt32Array()] : null;
 
+        var missingValues = new MissingValueRoute[r.ReadCount(sizeof(int))];
+        for (int i = 0; i < missingValues.Length; i++)
+            missingValues[i] = r.ReadEnum<MissingValueRoute>();
+
         return new RegressionTree(
             numLeaves, splitFeatures, thresholds, leftChild, rightChild,
-            isCategorical, categoricalValues, r.ReadDoubleArray());
+            isCategorical, categoricalValues, missingValues, r.ReadDoubleArray());
     }
 }

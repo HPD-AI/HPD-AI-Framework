@@ -21,6 +21,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\NativeLightGbm.cs" Link="Shared\NativeLightGbm.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\HPD.ML.Serialization.Zip\HPD.ML.Serialization.Zip.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Core\HPD.ML.Core.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.DeepLearning\HPD.ML.DeepLearning.csproj" />

@@ -156,7 +156,7 @@ public class BinaryScoreProbabilityContractTests
             ? new TreeEnsembleScoringTransform(
                 // x <= 1 scores 0.3 (a positive decision, below 0.5), otherwise 2.
                 new TreeEnsembleParameters(new TreeEnsemble([new RegressionTree(
-                    2, [0], [1.0], [~0], [~1], [false], [null], [0.3, 2.0])], bias: 0)),
+                    2, [0], [1.0], [~0], [~1], [false], [null], [MissingValueRoute.NaNAsZero], [0.3, 2.0])], bias: 0)),
                 "Features",
                 TreeEnsembleScoringTransform.OutputMode.BinaryClassification).Apply(data)
             : new LinearScoringTransform(new LinearModelParameters([1.0], 0)).Apply(data);

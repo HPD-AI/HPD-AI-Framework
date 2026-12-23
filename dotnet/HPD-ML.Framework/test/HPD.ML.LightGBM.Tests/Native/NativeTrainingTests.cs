@@ -1,0 +1,265 @@
+namespace HPD.ML.LightGBM.Tests;
+
+using HPD.ML.Abstractions;
+using HPD.ML.Core;
+
+/// <summary>LightGbmLearner with the real library.</summary>
+public class NativeTrainingTests
+{
+    private static readonly IDataHandle Test = TrainingData.Create(LightGbmObjective.Regression, rows: 300, seed: 2);
+
+    private static IModel Fit(LightGbmObjective objective, int iterations = 100)
+        => new LightGbmLearner(options: TrainingData.Options(objective, iterations))
+            .Fit(new LearnerInput(TrainingData.Create(objective, rows: 3000)));
+
+    private static float[] Labels(LightGbmObjective objective)
+        => [.. TestHelper.CollectFloatArray(Test, "Features").Select(x => TrainingData.Label(objective, x))];
+
+    [NativeTheory]
+    [InlineData(LightGbmObjective.Regression)]
+    [InlineData(LightGbmObjective.RegressionMae)]
+    [InlineData(LightGbmObjective.Huber)]
+    [InlineData(LightGbmObjective.Poisson)]
+    [InlineData(LightGbmObjective.Tweedie)]
+    public void RegressionObjectives_PredictTheLabel(LightGbmObjective objective)
+    {
+        var scores = TestHelper.CollectFloat(Fit(objective).Transform.Apply(Test), "Score");
+        var labels = Labels(objective);
+        float mean = labels.Average();
+        double error = labels.Zip(scores, (l, s) => Math.Abs(l - s)).Sum();
+        double baseline = labels.Sum(l => Math.Abs(l - mean));
+        Assert.True(error < 0.5 * baseline, $"Absolute error {error}, against {baseline} for the mean.");
+    }
+
+    [NativeFact]
+    public void Binary_Learns()
+    {
+        var predicted = TestHelper.CollectBool(Fit(LightGbmObjective.Binary).Transform.Apply(Test), "PredictedLabel");
+        double accuracy = Labels(LightGbmObjective.Binary).Zip(predicted, (l, p) => l == 1 == p ? 1.0 : 0).Average();
+        Assert.True(accuracy > 0.85, $"Accuracy {accuracy}");
+    }
+
+    [NativeFact]
+    public void Multiclass_Learns()
+    {
+        var predicted = TestHelper.CollectUint(Fit(LightGbmObjective.Multiclass).Transform.Apply(Test), "PredictedLabel");
+        double accuracy = Labels(LightGbmObjective.Multiclass).Zip(predicted, (l, p) => l == p ? 1.0 : 0).Average();
+        Assert.True(accuracy > 0.75, $"Accuracy {accuracy}");
+    }
+
+    [NativeFact]
+    public void Ranking_OrdersTheRowsOfAGroup()
+    {
+        var scores = TestHelper.CollectFloat(Fit(LightGbmObjective.Ranking).Transform.Apply(Test), "Score");
+        var labels = Labels(LightGbmObjective.Ranking);
+        int right = 0, pairs = 0;
+        for (int i = 0; i < labels.Length; i++)
+            for (int j = i / 10 * 10; j < i / 10 * 10 + 10; j++)
+                if (labels[i] > labels[j])
+                {
+                    pairs++;
+                    if (scores[i] > scores[j]) right++;
+                }
+        Assert.True(right > 0.8 * pairs, $"{right} of {pairs} pairs in order");
+    }
+
+    [NativeFact]
+    public void FeatureImportance_IsHighestForTheFeatureThatMatters()
+    {
+        var data = TrainingData.Create(TrainingData.Features(300, 1), x => x[2]);
+        var model = new LightGbmLearner(options: TrainingData.Options(LightGbmObjective.Regression)).Fit(new LearnerInput(data));
+        var importance = Assert.IsType<TreeEnsembleParameters>(model.Parameters).FeatureImportance!;
+        Assert.Equal(4, importance.Length);
+        Assert.Equal(2, Array.IndexOf(importance, importance.Max()));
+    }
+
+    [NativeFact]
+    public void ScalarFeatureColumn_Trains()
+    {
+        var data = InMemoryDataHandle.FromColumns(
+            ("X", Enumerable.Range(0, 100).Select(i => (double)i).ToArray()),
+            ("Y", Enumerable.Range(0, 100).Select(i => i >= 50).ToArray()));
+        var model = new LightGbmLearner("Y", "X", TrainingData.Options(LightGbmObjective.Binary)).Fit(new LearnerInput(data));
+        // LightGBM puts neighbouring values in one bin, so the rows beside the boundary may be wrong.
+        int wrong = TestHelper.CollectBool(data, "Y")
+            .Zip(TestHelper.CollectBool(model.Transform.Apply(data), "PredictedLabel"), (y, p) => y != p).Count(w => w);
+        Assert.True(wrong <= 2, $"{wrong} rows wrong");
+    }
+
+    [NativeTheory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void SameSeed_SameModel_AnotherSeed_AnotherModel(int threads)
+    {
+        var data = TrainingData.Create(LightGbmObjective.Regression, rows: 2000);
+        List<float> Scores(int seed) => TestHelper.CollectFloat(new LightGbmLearner(
+            options: TrainingData.Options(LightGbmObjective.Regression) with
+            {
+                Seed = seed, BaggingFraction = 0.5, BaggingFrequency = 1, NumberOfThreads = threads
+            }).Fit(new LearnerInput(data)).Transform.Apply(Test), "Score");
+
+        var first = Scores(1);
+        for (int i = 0; i < 5; i++)
+            Assert.Equal(first, Scores(1));
+        Assert.NotEqual(first, Scores(2));
+    }
+
+    /// <summary>
+    /// Validation labels that contradict what training learns after a few rounds. The model must be the
+    /// one of the best round, not the one of the round at which training stopped.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(LightGbmObjective.Regression, BoostingType.Gbdt)]
+    [InlineData(LightGbmObjective.Regression, BoostingType.Dart)]
+    [InlineData(LightGbmObjective.Binary, BoostingType.Gbdt)]
+    [InlineData(LightGbmObjective.Multiclass, BoostingType.Gbdt)]
+    [InlineData(LightGbmObjective.Poisson, BoostingType.Gbdt)]
+    [InlineData(LightGbmObjective.Ranking, BoostingType.Gbdt)]
+    public void EarlyStopping_KeepsTheBestRound(LightGbmObjective objective, BoostingType boosting)
+    {
+        const int patience = 10;
+        var random = new Random(3);
+        var noisy = TrainingData.Create(TrainingData.Features(200, 1), x => TrainingData.Label(objective, random.Next(2) == 0 ? x : [2 * random.NextSingle(), 5, 0.5f, 3]));
+        var validation = TrainingData.Create(objective, rows: 100, seed: 8);
+        var options = TrainingData.Options(objective, 300) with
+        {
+            EarlyStoppingRounds = patience, LearningRate = 0.3, MinDataInLeaf = 2, Boosting = boosting
+        };
+        var learner = new LightGbmLearner(options: options);
+        var metrics = new List<double>();
+        learner.Progress.Subscribe(new Observer(e => metrics.Add(e.MetricValue!.Value)));
+
+        var model = learner.Fit(new LearnerInput(noisy, validation));
+
+        double bestMetric = objective == LightGbmObjective.Ranking ? metrics.Max() : metrics.Min();
+        int best = metrics.IndexOf(bestMetric) + 1;
+        Assert.Equal(best + patience, metrics.Count);
+
+        // The booster after exactly `best` rounds, never having seen the validation data.
+        using var expected = NativeBooster.Train(noisy, options with { NumberOfIterations = best });
+        var rows = TestHelper.CollectFloatArray(Test, "Features").ToArray();
+        var ensemble = Assert.IsType<TreeEnsembleParameters>(model.Parameters).Ensemble;
+        Assert.Equal(best, ensemble.Trees.Count / ensemble.NumberOfClasses);
+        Assert.Equal(expected.Predict(rows, raw: true), rows.Select(r => ensemble.Score(r)));
+    }
+
+    [NativeFact]
+    public void Validation_WithoutEarlyStopping_KeepsEveryRound()
+    {
+        var model = new LightGbmLearner(options: TrainingData.Options(LightGbmObjective.Regression, 30)).Fit(new LearnerInput(
+            TrainingData.Create(LightGbmObjective.Regression), TrainingData.Create(LightGbmObjective.Regression, seed: 8)));
+        Assert.Equal(30, Assert.IsType<TreeEnsembleParameters>(model.Parameters).Ensemble.Trees.Count);
+    }
+
+    [NativeFact]
+    public void Progress_ReportsEveryRoundAndCompletes()
+    {
+        var learner = new LightGbmLearner(options: TrainingData.Options(LightGbmObjective.Regression, 5));
+        var events = new List<ProgressEvent>();
+        var observer = new Observer(events.Add);
+        learner.Progress.Subscribe(observer);
+        learner.Fit(new LearnerInput(TrainingData.Create(LightGbmObjective.Regression)));
+
+        Assert.Equal([0, 1, 2, 3, 4], events.Select(e => e.Epoch!.Value));
+        Assert.Equal(events.OrderByDescending(e => e.MetricValue), events);
+        Assert.True(observer.Completed);
+    }
+
+    [NativeFact]
+    public async Task FitAsync_StopsWhenCancelled()
+    {
+        using var source = new CancellationTokenSource();
+        var learner = new LightGbmLearner(options: TrainingData.Options(LightGbmObjective.Regression, 200));
+        int rounds = 0;
+        learner.Progress.Subscribe(new Observer(_ => { if (++rounds == 3) source.Cancel(); }));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => learner.FitAsync(new LearnerInput(TrainingData.Create(LightGbmObjective.Regression)), source.Token));
+        Assert.Equal(3, rounds);
+    }
+
+    public static TheoryData<string, string, LightGbmOptions> InvalidOptions() => new()
+    {
+        { "negative learning rate", "learning_rate", new() { LearningRate = -1 } },
+        { "learning rate that is not a number", "learning_rate", new() { LearningRate = double.NaN } },
+        { "one leaf", "num_leaves", new() { NumberOfLeaves = 1 } },
+        { "feature fraction above 1", "feature_fraction", new() { FeatureFraction = 1.5 } },
+        { "one bin", "max_bin", new() { MaxBin = 1 } },
+        { "Tweedie power", "tweedie_variance_power", new() { Objective = LightGbmObjective.Tweedie, TweedieVariancePower = 3 } },
+        { "random forest without sampling", "bagging_freq", new() { Boosting = BoostingType.RandomForest } },
+        { "no class count", "Number of classes should be specified", new() { Objective = LightGbmObjective.Multiclass } },
+        { "label beyond the class count", "Label must be in [0, 2)", new() { Objective = LightGbmObjective.Multiclass, NumberOfClasses = 2 } },
+        { "negative counts", "at least one target label is negative", new() { Objective = LightGbmObjective.Poisson } },
+    };
+
+    /// <summary>The message is LightGBM's own. Reading it must not free the buffer LightGBM keeps it in.</summary>
+    [NativeTheory]
+    [MemberData(nameof(InvalidOptions))]
+    public void InvalidOptionsOrLabels_Throw(string name, string expected, LightGbmOptions options)
+    {
+        Assert.NotEmpty(name);
+        var data = TrainingData.Create(TrainingData.Features(100, 1), x => MathF.Round(3 * x[0]) is var y && options.Objective == LightGbmObjective.Multiclass ? Math.Abs(y) : y);
+        for (int i = 0; i < 3; i++)
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => new LightGbmLearner(options: options).Fit(new LearnerInput(data)));
+            Assert.StartsWith("LightGBM error: ", error.Message);
+            Assert.Contains(expected, error.Message);
+        }
+    }
+
+    [NativeFact]
+    public void NoRows_Throws()
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => new LightGbmLearner().Fit(new LearnerInput(TrainingData.Create([], _ => 0))));
+        Assert.Contains("no rows", error.Message);
+    }
+
+    [NativeTheory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void RowsOfDifferentLengths_Throw(int length)
+    {
+        float[][] features = [.. Enumerable.Range(0, 50).Select(i => new float[] { i, 2 * i })];
+        features[7] = new float[length];
+        var error = Assert.Throws<InvalidOperationException>(
+            () => new LightGbmLearner().Fit(new LearnerInput(TrainingData.Create(features, x => x[0]))));
+        Assert.Contains($"Row 7 of 'Features' has {length} values, but the first row has 2", error.Message);
+    }
+
+    /// <summary>LightGBM itself accepts this, and reads beyond the end of the validation rows.</summary>
+    [NativeFact]
+    public void ValidationWithAnotherWidth_Throws()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => new LightGbmLearner().Fit(new LearnerInput(
+            TrainingData.Create(LightGbmObjective.Regression),
+            TrainingData.Create([.. Enumerable.Range(0, 50).Select(i => new float[] { i })], x => x[0]))));
+        Assert.Contains("1 values per row in the validation data, but 4 in the training data", error.Message);
+    }
+
+    [NativeFact]
+    public void ParallelTraining_IsIndependent()
+    {
+        var data = TrainingData.Create(LightGbmObjective.Regression);
+        var options = TrainingData.Options(LightGbmObjective.Regression);
+        List<float> Scores() => TestHelper.CollectFloat(
+            new LightGbmLearner(options: options).Fit(new LearnerInput(data, data)).Transform.Apply(Test), "Score");
+
+        var expected = Scores();
+        Parallel.For(0, 50, new() { MaxDegreeOfParallelism = 4 }, i =>
+        {
+            Assert.Equal(expected, Scores());
+            var error = Assert.Throws<InvalidOperationException>(
+                () => new LightGbmLearner(options: options with { MaxBin = -i }).Fit(new LearnerInput(data)));
+            Assert.Contains("max_bin", error.Message);
+        });
+    }
+
+    private sealed class Observer(Action<ProgressEvent> onNext) : IObserver<ProgressEvent>
+    {
+        public bool Completed { get; private set; }
+        public void OnNext(ProgressEvent value) => onNext(value);
+        public void OnCompleted() => Completed = true;
+        public void OnError(Exception error) { }
+    }
+}

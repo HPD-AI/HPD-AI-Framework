@@ -150,8 +150,14 @@ public class CodecCoverageTests
             hpd.ml.tree-ensemble-parameters
             """.Split('\n', StringSplitOptions.TrimEntries),
             serializer.Parameters.Entries.Select(e => e.TypeId).Order(StringComparer.Ordinal));
-        Assert.All(serializer.Transforms.Entries, e => Assert.Equal(e.TypeId == "hpd.ml.tree-ensemble-scoring" ? 2 : 1, e.Version));
-        Assert.All(serializer.Parameters.Entries, e => Assert.Equal(1, e.Version));
+        // Everything that is not here is at version 1.
+        var versions = new Dictionary<string, int>
+        {
+            ["hpd.ml.tree-ensemble-scoring"] = 2,
+            ["hpd.ml.tree-ensemble-parameters"] = 2,
+        };
+        Assert.All(serializer.Transforms.Entries, e => Assert.Equal(versions.GetValueOrDefault(e.TypeId, 1), e.Version));
+        Assert.All(serializer.Parameters.Entries, e => Assert.Equal(versions.GetValueOrDefault(e.TypeId, 1), e.Version));
     }
 
     /// <summary>Enums are saved as numbers. Append new members; do not reorder these.</summary>
@@ -170,6 +176,9 @@ public class CodecCoverageTests
         Check(ResizeMode.ScaleToFit, ResizeMode.Crop, ResizeMode.Pad);
         Check(LightGBM.TreeEnsembleScoringTransform.OutputMode.Regression,
             LightGBM.TreeEnsembleScoringTransform.OutputMode.BinaryClassification,
-            LightGBM.TreeEnsembleScoringTransform.OutputMode.Multiclass);
+            LightGBM.TreeEnsembleScoringTransform.OutputMode.Multiclass,
+            LightGBM.TreeEnsembleScoringTransform.OutputMode.LogLinkRegression);
+        Check(LightGBM.MissingValueRoute.NaNAsZero, LightGBM.MissingValueRoute.NaNLeft, LightGBM.MissingValueRoute.NaNRight,
+            LightGBM.MissingValueRoute.ZeroAndNaNLeft, LightGBM.MissingValueRoute.ZeroAndNaNRight);
     }
 }

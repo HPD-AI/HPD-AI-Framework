@@ -25,8 +25,9 @@ internal static class Models
     {
         // Node 0 splits feature 0 numerically; node 1 splits feature 1 by category; a single-leaf tree follows.
         RegressionTree Tree(double shift) => new(
-            3, [0, 1], [0.4 + shift, 0], [1, ~0], [~2, ~1], [false, true], [null, [0, 40]], [0.1 + shift, -0.3, 1.0 / 3]);
-        var stump = new RegressionTree(1, [], [], [], [], [], [], [0.7]);
+            3, [0, 1], [0.4 + shift, 0], [1, ~0], [~2, ~1], [false, true], [null, [0, 40]],
+            [MissingValueRoute.NaNRight, MissingValueRoute.NaNAsZero], [0.1 + shift, -0.3, 1.0 / 3]);
+        var stump = new RegressionTree(1, [], [], [], [], [], [], [], [0.7]);
 
         var ensemble = new TreeEnsemble([Tree(0), Tree(0.1), stump, Tree(-0.1), stump, Tree(0.2)], bias: 0.05, classes);
         var parameters = new TreeEnsembleParameters(ensemble, [3, 1.5, 0]);
