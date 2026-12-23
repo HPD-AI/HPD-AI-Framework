@@ -4,7 +4,7 @@ using HPD.ML.Abstractions;
 using HPD.ML.BinaryClassification;
 using HPD.ML.Clustering;
 using HPD.ML.Core;
-using HPD.ML.DeepLearning;
+using HPD.ML.NeuralNetworks;
 using HPD.ML.LightGBM;
 using HPD.ML.Regression;
 using HPD.ML.TimeSeries;
@@ -72,8 +72,8 @@ public class LearnerRoundTripTests
             new OneHotEncodeLearner("Colour"),
             new LinearSvmLearner("IsPositive", "Inputs", new LinearSvmOptions { Seed = 1 })), Validation),
 
-        // Training needs a backend or a native library that a test machine may not have.
-        ("NeuralNetwork, hand-made", typeof(NeuralNetworkLearner), Models.NeuralNetwork),
+        ("NeuralNetwork", typeof(NeuralNetworkLearner), Models.NeuralNetwork),
+        // Training needs a native library that a test machine may not have.
         ("LightGbm regression, hand-made", typeof(LightGbmLearner), () => Models.Trees(TreeEnsembleScoringTransform.OutputMode.Regression, 1)),
         ("LightGbm binary, hand-made", typeof(LightGbmLearner), () => Models.Trees(TreeEnsembleScoringTransform.OutputMode.BinaryClassification, 1)),
         ("LightGbm multiclass, hand-made", typeof(LightGbmLearner), () => Models.Trees(TreeEnsembleScoringTransform.OutputMode.Multiclass, 3)),

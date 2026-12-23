@@ -5,6 +5,7 @@ using HPD.ML.BinaryClassification;
 using HPD.ML.Clustering;
 using HPD.ML.Core;
 using HPD.ML.LightGBM;
+using HPD.ML.NeuralNetworks;
 using HPD.ML.Regression;
 using HPD.ML.TimeSeries;
 using HPD.ML.Transforms;
@@ -24,7 +25,6 @@ public class RequiredColumnsTests
             .Concat(CodecCoverageTests.Implementations<ILearner>())
             .Where(t => !t.IsAssignableTo(typeof(IRequiresColumns)))
             .Where(t => t.Namespace != "HPD.ML.Evaluation") // measures a model; not a pipeline step
-            .Where(t => t.Namespace != "HPD.ML.DeepLearning") // not decided yet; a wrong column fails when it trains
             .Select(t => t.Name);
 
         // The first two are checked step by step; the last one runs the user's own schema function.
@@ -49,6 +49,7 @@ public class RequiredColumnsTests
             [("Inputs", "Text"), ("Target", "Text"), ("GroupId", null)]),
         (new LightGbmLearner("Target", "Inputs", new LightGbmOptions { Objective = LightGbmObjective.Ranking, GroupColumn = "Key", WeightColumn = "X" }),
             [("Inputs", "Text"), ("Target", "Text"), ("Key", null), ("X", "Text")]),
+        (new NeuralNetworkLearner("Target", () => new SmallNetwork(2), null, new(), ["Inputs"]), [("Inputs", null), ("Target", null)]),
         (new SsaAnomalyLearner("X"), [("X", "Text")]),
         (new SsaForecastingLearner("X"), [("X", "Text")]),
         (new ScanTransformAdapter<IidAnomalyState>(new IidSpikeDetector("X")), [("X", "Text")]),

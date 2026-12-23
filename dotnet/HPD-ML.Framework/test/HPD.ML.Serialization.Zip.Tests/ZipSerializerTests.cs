@@ -5,7 +5,7 @@ using System.Text.Json;
 using HPD.ML.Abstractions;
 using HPD.ML.BinaryClassification;
 using HPD.ML.Core;
-using HPD.ML.DeepLearning;
+using HPD.ML.NeuralNetworks;
 using HPD.ML.Evaluation;
 
 public class ZipSerializerTests
@@ -68,19 +68,16 @@ public class ZipSerializerTests
     }
 
     [Fact]
-    public void SaveAndLoad_NeuralNetworkParameters_RoundTripsWithoutExplicitRegistration()
+    public void SaveAndLoad_NetworkParameters_RoundTripsWithoutExplicitRegistration()
     {
         var model = Models.NeuralNetwork();
-        var original = (NeuralNetworkParameters)model.Parameters;
+        var original = (NetworkParameters)model.Parameters;
 
         var stream = Save(model, SaveContent.LearnedParameters, new ZipSerializer());
 
-        var loadedParams = Assert.IsType<NeuralNetworkParameters>(new ZipSerializer().LoadParameters(new ZipFormat(), stream));
-        Assert.Equal("Inputs", loadedParams.Definition.FeatureColumn);
-        Assert.Equal("Target", loadedParams.Definition.LabelColumn);
-        Assert.Equal(original.Definition.Layers, loadedParams.Definition.Layers);
-        Assert.Equal(original.Weights, loadedParams.Weights);
-        Assert.Equal(original.Biases, loadedParams.Biases);
+        var loaded = Assert.IsType<NetworkParameters>(new ZipSerializer().LoadParameters(new ZipFormat(), stream));
+        Assert.Equal(["hidden.weights", "hidden.bias", "output.weights", "output.bias"], loaded.Weights.Keys);
+        Assert.Equal(original.Weights, loaded.Weights);
     }
 
     // ── Partial artifacts are never complete models ─────────

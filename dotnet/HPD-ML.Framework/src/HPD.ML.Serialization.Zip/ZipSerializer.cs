@@ -22,7 +22,7 @@ public sealed class ZipSerializer : ISerializer
         LinearCodecs.Register(this);
         ClusteringCodecs.Register(this);
         TimeSeriesCodecs.Register(this);
-        DeepLearningCodecs.Register(this);
+        NeuralNetworkCodecs.Register(this);
         LightGbmCodecs.Register(this);
     }
 

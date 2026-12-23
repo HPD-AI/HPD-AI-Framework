@@ -3,8 +3,8 @@ namespace HPD.ML.Serialization.Zip.Tests;
 using System.Reflection;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
-using HPD.ML.DeepLearning;
 using HPD.ML.Evaluation;
+using HPD.ML.NeuralNetworks;
 using HPD.ML.TimeSeries;
 using HPD.ML.Transforms;
 
@@ -33,13 +33,11 @@ public class CodecCoverageTests
         typeof(Regression.RegressionScoringTransform).Assembly,
         typeof(Clustering.ClusteringScoringTransform).Assembly,
         typeof(SsaForecaster).Assembly,
-        typeof(NeuralNetworkParameters).Assembly,
+        typeof(NetworkTransform).Assembly,
         typeof(LightGBM.TreeEnsembleParameters).Assembly,
         typeof(BinaryClassificationMetricsTransform).Assembly,
         typeof(ZipSerializer).Assembly,
         Assembly.Load("HPD.ML.DataSources"),
-        Assembly.Load("HPD.ML.Backends"),
-        Assembly.Load("HPD.ML.Backends.Abstractions"),
     ];
 
     public static IEnumerable<Type> Implementations<T>()
@@ -55,7 +53,7 @@ public class CodecCoverageTests
 
         var projects = Directory.GetFiles(Path.Combine(directory.FullName, "src"), "*.csproj", SearchOption.AllDirectories)
             .Select(p => Path.GetFileNameWithoutExtension(p))
-            .Where(p => p != "HPD.ML.Studio"); // an application
+            .Where(p => p is not "HPD.ML.Studio" and not "HPD.ML.NeuralNetworks.SourceGenerator"); // an application; runs in the compiler
         Assert.Equal(projects.Order(), Libraries.Select(a => a.GetName().Name).Order());
     }
 
@@ -116,7 +114,7 @@ public class CodecCoverageTests
             hpd.ml.missing-value-indicate
             hpd.ml.missing-value-replace
             hpd.ml.mutual-info-feature-selection
-            hpd.ml.neural-network-scoring
+            hpd.ml.neural-network
             hpd.ml.one-hot-encode
             hpd.ml.regression-scoring
             hpd.ml.scan-adapter.iid-anomaly
@@ -172,7 +170,7 @@ public class CodecCoverageTests
         Check(AlertingMode.RawScore, AlertingMode.PValueScore, AlertingMode.MartingaleScore);
         Check(AnomalySide.TwoSided, AnomalySide.PositiveOnly, AnomalySide.NegativeOnly);
         Check(MartingaleType.None, MartingaleType.Power, MartingaleType.Mixture);
-        Check(ActivationKind.Identity, ActivationKind.ReLU);
+        Check(Answer.Amount, Answer.YesNo, Answer.Class);
         Check(ResizeMode.ScaleToFit, ResizeMode.Crop, ResizeMode.Pad);
         Check(LightGBM.TreeEnsembleScoringTransform.OutputMode.Regression,
             LightGBM.TreeEnsembleScoringTransform.OutputMode.BinaryClassification,

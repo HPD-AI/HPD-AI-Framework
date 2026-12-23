@@ -17,7 +17,7 @@
     <ProjectReference Include="../HPD.ML.BinaryClassification/HPD.ML.BinaryClassification.csproj" />
     <ProjectReference Include="../HPD.ML.Clustering/HPD.ML.Clustering.csproj" />
     <ProjectReference Include="../HPD.ML.Core/HPD.ML.Core.csproj" />
-    <ProjectReference Include="../HPD.ML.DeepLearning/HPD.ML.DeepLearning.csproj" />
+    <ProjectReference Include="../HPD.ML.NeuralNetworks/HPD.ML.NeuralNetworks.csproj" />
     <ProjectReference Include="../HPD.ML.LightGBM/HPD.ML.LightGBM.csproj" />
     <ProjectReference Include="../HPD.ML.Regression/HPD.ML.Regression.csproj" />
     <ProjectReference Include="../HPD.ML.TimeSeries/HPD.ML.TimeSeries.csproj" />

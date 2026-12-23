@@ -553,14 +553,6 @@
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
-    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.Backends/HPD.ML.Backends.csproj">
-      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
-      <HpdReviewStatus>unreviewed</HpdReviewStatus>
-    </HpdFrameworkComponent>
-    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.Backends.Abstractions/HPD.ML.Backends.Abstractions.csproj">
-      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
-      <HpdReviewStatus>unreviewed</HpdReviewStatus>
-    </HpdFrameworkComponent>
     <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.BinaryClassification/HPD.ML.BinaryClassification.csproj">
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
@@ -577,15 +569,15 @@
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
-    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.DeepLearning/HPD.ML.DeepLearning.csproj">
-      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
-      <HpdReviewStatus>unreviewed</HpdReviewStatus>
-    </HpdFrameworkComponent>
     <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.Evaluation/HPD.ML.Evaluation.csproj">
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
     <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.LightGBM/HPD.ML.LightGBM.csproj">
+      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../HPD-ML.Framework/src/HPD.ML.NeuralNetworks/HPD.ML.NeuralNetworks.csproj">
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>

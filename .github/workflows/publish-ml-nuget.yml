@@ -68,10 +68,8 @@ jobs:
           PROJECTS=(
             # HPD-ML packages
             "dotnet/HPD-ML.Framework/src/HPD.ML.Abstractions/HPD.ML.Abstractions.csproj"
-            "dotnet/HPD-ML.Framework/src/HPD.ML.Backends.Abstractions/HPD.ML.Backends.Abstractions.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Core/HPD.ML.Core.csproj"
-            "dotnet/HPD-ML.Framework/src/HPD.ML.DeepLearning/HPD.ML.DeepLearning.csproj"
-            "dotnet/HPD-ML.Framework/src/HPD.ML.Backends/HPD.ML.Backends.csproj"
+            "dotnet/HPD-ML.Framework/src/HPD.ML.NeuralNetworks/HPD.ML.NeuralNetworks.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.BinaryClassification/HPD.ML.BinaryClassification.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Clustering/HPD.ML.Clustering.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.DataSources/HPD.ML.DataSources.csproj"

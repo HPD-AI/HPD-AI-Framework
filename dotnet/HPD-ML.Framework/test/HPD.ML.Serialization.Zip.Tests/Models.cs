@@ -2,24 +2,15 @@ namespace HPD.ML.Serialization.Zip.Tests;
 
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
-using HPD.ML.DeepLearning;
 using HPD.ML.LightGBM;
+using HPD.ML.NeuralNetworks;
 
-/// <summary>Hand-made models of the learners that cannot train everywhere.</summary>
+/// <summary>Models of the learners that need more than a line here.</summary>
 internal static class Models
 {
-    public static IModel NeuralNetwork()
-    {
-        var definition = new NeuralNetworkDefinition("Inputs", "Target",
-        [
-            new DenseLayerSpec(3, 2, ActivationKind.ReLU),
-            new DenseLayerSpec(2, 1, ActivationKind.Identity)
-        ]);
-        var parameters = new NeuralNetworkParameters(definition,
-            [[0.1f, -0.2f, 0.3f, 0.4f, 0.5f, -0.6f], [0.7f, 0.8f]],
-            [[0.01f, 0.02f], [0.03f]]);
-        return new Model(new NeuralNetworkScoringTransform(parameters), parameters);
-    }
+    /// <summary>Trained for a moment: only saving it is tested here.</summary>
+    public static IModel NeuralNetwork() => new NeuralNetworkLearner(
+        "Target", () => new SmallNetwork(2), null, new NetworkOptions { Epochs = 2 }, ["Inputs"]).Fit(new LearnerInput(Data.Table(50, seed: 1)));
 
     public static IModel Trees(TreeEnsembleScoringTransform.OutputMode mode, int classes)
     {
@@ -33,4 +24,10 @@ internal static class Models
         var parameters = new TreeEnsembleParameters(ensemble, [3, 1.5, 0]);
         return new Model(new TreeEnsembleScoringTransform(parameters, "Inputs", mode, classes), parameters);
     }
+}
+
+public sealed partial class SmallNetwork(int size) : Module
+{
+    private readonly Dense hidden = new(size), output = new(1);
+    public override Tensor Forward(Tensor x) => x | hidden | Tensor.Relu | output;
 }

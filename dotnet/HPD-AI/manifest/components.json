@@ -693,16 +693,6 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../HPD-ML.Framework/src/HPD.ML.Backends/HPD.ML.Backends.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
-      "project": "../HPD-ML.Framework/src/HPD.ML.Backends.Abstractions/HPD.ML.Backends.Abstractions.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
       "project": "../HPD-ML.Framework/src/HPD.ML.BinaryClassification/HPD.ML.BinaryClassification.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
@@ -723,17 +713,17 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../HPD-ML.Framework/src/HPD.ML.DeepLearning/HPD.ML.DeepLearning.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
       "project": "../HPD-ML.Framework/src/HPD.ML.Evaluation/HPD.ML.Evaluation.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
     {
       "project": "../HPD-ML.Framework/src/HPD.ML.LightGBM/HPD.ML.LightGBM.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.NeuralNetworks/HPD.ML.NeuralNetworks.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },
