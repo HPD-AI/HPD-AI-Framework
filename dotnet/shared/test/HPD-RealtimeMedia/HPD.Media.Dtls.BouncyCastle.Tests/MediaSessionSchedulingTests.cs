@@ -27,6 +27,7 @@ public sealed class MediaSessionSchedulingTests(ITestOutputHelper output)
         IAudioSink sink = pair.Offerer.OutboundAudio!;
         int warmup = await WarmUpAsync(sink, recorder!);
 
+        long written = Stopwatch.GetTimestamp();
         for (int i = 0; i < 100; i++)
         {
             Assert.True(sink.TryWrite(Tone.Frame(sink.PreferredFormat!.Value, 440, i)));
@@ -38,13 +39,15 @@ public sealed class MediaSessionSchedulingTests(ITestOutputHelper output)
         double mean = gaps.Average();
         double median = gaps.Order().ElementAt(gaps.Length / 2);
         double within = gaps.Count(gap => Math.Abs(gap - 20) <= 6) / (double)gaps.Length;
-        double span = (packets[99].Ticks - packets[0].Ticks) / TicksPerMs;
+        double span = (packets[99].Ticks - written) / TicksPerMs;
 
         // Scheduling means no frame leaves ahead of its slot (first frame + 20 ms each); a burst shows
         // as frames leaving early. Frames leaving late only show the machine was busy, and the
-        // pacer then catches up without sending ahead of the schedule.
+        // pacer then catches up without sending ahead of the schedule. The schedule starts when the first frame is
+        // sent, which is after it was written, so no slot lies before write + 20 ms each. The first arrival is not
+        // the origin: on a busy machine it is itself late, and every frame after it would look early.
         double earliest = Enumerable.Range(0, 100)
-            .Min(i => (packets[i].Ticks - packets[0].Ticks) / TicksPerMs - (20.0 * i));
+            .Min(i => (packets[i].Ticks - written) / TicksPerMs - (20.0 * i));
         output.WriteLine($"Mean gap {mean:F2} ms, median {median:F2} ms, {within:P0} within 20 +-6 ms, span {span:F0} ms, max gap {gaps.Max():F1} ms, earliest {earliest:F1} ms against its slot.");
 
         Assert.True(earliest >= -6, $"A frame left {-earliest:F1} ms before its slot.");

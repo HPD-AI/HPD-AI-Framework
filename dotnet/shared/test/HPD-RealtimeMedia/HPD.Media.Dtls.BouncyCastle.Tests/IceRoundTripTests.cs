@@ -67,20 +67,20 @@ public sealed class IceRoundTripTests
         await WaitUntilAsync(() => Reported(reported) >= 4);
 
         // The path slows to 300 ms: the next sample moves the estimate a fifth of the way.
-        TimeSpan before;
-        lock (reported)
-        {
-            before = reported[^1];
-        }
-
         int seen = Reported(reported);
         inner.Delay = TimeSpan.FromMilliseconds(300);
         await WaitUntilAsync(() => Reported(reported) > seen + 1);
+        TimeSpan before;
         TimeSpan after;
         lock (reported)
         {
-            // Samples that were in flight at the change still carry the old delay; the first reported value above the old band is the first new sample.
-            after = reported.Skip(seen).First(value => value > before + TimeSpan.FromMilliseconds(5));
+            // Answers in flight at the change still carry the old delay, and a late timer moves the estimate by a few
+            // milliseconds on its own. The first slow sample is the first whose own value, recovered from the two estimates
+            // around it, is nearer 300 ms than 100 ms.
+            int first = Enumerable.Range(seen, reported.Count - seen)
+                .First(i => (reported[i].TotalMilliseconds - (0.8 * reported[i - 1].TotalMilliseconds)) / 0.2 > 200);
+            before = reported[first - 1];
+            after = reported[first];
         }
 
         // The new sample is the delay the first slow answer actually took (its timer can fire late), not the 300 ms asked for.
@@ -351,8 +351,9 @@ public sealed class IceRoundTripTests
 
                 byte[] response = new byte[IceStunMessage.MaxMessageLength];
                 Assert.True(IceStunMessage.TryWriteBindingSuccessResponse(response, transaction, RemoteEndPoint, Key, out int length));
-                await inbound.Writer.WriteAsync(response[..length]);
+                // Counted before the answer can be seen, so there is never a sample whose answer is not counted yet.
                 Interlocked.Increment(ref answered);
+                await inbound.Writer.WriteAsync(response[..length]);
                 if (DuplicateAfter is { } later)
                 {
                     await Task.Delay(later);

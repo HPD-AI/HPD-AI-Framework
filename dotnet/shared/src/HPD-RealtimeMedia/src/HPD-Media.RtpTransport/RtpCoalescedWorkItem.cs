@@ -70,7 +70,9 @@ internal sealed class RtpCoalescedWorkItem : IThreadPoolWorkItem
                 run(encoded - 1);
             }
 
-            Volatile.Write(ref queued, 0);
+            // A full fence, not a volatile write: a release store may be passed by the load of <c>pending</c> below, and then a raise that saw
+            // <c>queued</c> still set and this run that did not see its value would lose it between them.
+            Interlocked.Exchange(ref queued, 0);
             if (Volatile.Read(ref pending) == 0 || Volatile.Read(ref stopped) != 0 || Interlocked.Exchange(ref queued, 1) != 0)
             {
                 return;

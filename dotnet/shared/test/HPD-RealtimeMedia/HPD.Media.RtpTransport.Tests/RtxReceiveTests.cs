@@ -106,7 +106,7 @@ public sealed class RtxReceiveTests
         kit.Process(RepairKit.Rtx(104, 7000, 104 * 960u, [.. Enumerable.Repeat((byte)1, 20)]));
         kit.Process(RepairKit.Rtx(104, 7001, 104 * 960u, [.. Enumerable.Repeat((byte)1, 20)]));     // a second RTX packet in sequence: the RTX source is valid after two (RFC 3550 appendix A.1)
         kit.Time.Advance(TimeSpan.FromSeconds(3));
-        await SendPathTests.WaitUntilAsync(() => kit.Path.Sent.Any(Wire.IsRtcp));
+        await WaitForReportBlocksAsync(kit, Wire.PeerSsrc, RepairKit.RtxPeerSsrc);
 
         RtcpReceptionReportBlock media = ReportBlock(kit, Wire.PeerSsrc);
         RtcpReceptionReportBlock rtx = ReportBlock(kit, RepairKit.RtxPeerSsrc);
@@ -115,7 +115,15 @@ public sealed class RtxReceiveTests
         Assert.Equal(0u, rtx.InterarrivalJitter);              // RFC 4588 section 4: the RTX stream's jitter says nothing about the network
     }
 
-    private static RtcpReceptionReportBlock ReportBlock(TransportKit kit, uint ssrc)
+    // The report blocks travel in the periodic report only. Other RTCP can go out before it (the NACK of a gap is an early compound with an empty
+    // receiver report), and the egress loop sends both after the fake time has moved: wait for the blocks themselves, not for any RTCP.
+    private static Task WaitForReportBlocksAsync(TransportKit kit, params uint[] ssrcs) =>
+        SendPathTests.WaitUntilAsync(() => ssrcs.All(ssrc => FindReportBlock(kit, ssrc) is not null));
+
+    private static RtcpReceptionReportBlock ReportBlock(TransportKit kit, uint ssrc) =>
+        FindReportBlock(kit, ssrc) ?? throw new InvalidOperationException($"No report block for SSRC {ssrc:X8}.");
+
+    private static RtcpReceptionReportBlock? FindReportBlock(TransportKit kit, uint ssrc)
     {
         foreach (byte[] datagram in kit.Path.Sent.Where(Wire.IsRtcp))
         {
@@ -135,7 +143,7 @@ public sealed class RtxReceiveTests
             }
         }
 
-        throw new InvalidOperationException($"No report block for SSRC {ssrc:X8}.");
+        return null;
     }
 
     [Fact]
@@ -147,7 +155,7 @@ public sealed class RtxReceiveTests
         kit.Process(RepairKit.Rtx(100, 7000, 100 * 960u, new byte[20]));
         kit.Process(RepairKit.Rtx(101, 7001, 101 * 960u, new byte[20]));
         kit.Time.Advance(TimeSpan.FromSeconds(3));
-        await SendPathTests.WaitUntilAsync(() => kit.Path.Sent.Any(Wire.IsRtcp));
+        await WaitForReportBlocksAsync(kit, RepairKit.RtxPeerSsrc);
 
         RtcpReceptionReportBlock rtx = ReportBlock(kit, RepairKit.RtxPeerSsrc);
         Assert.Equal(RepairKit.RtxPeerSsrc, rtx.Ssrc);

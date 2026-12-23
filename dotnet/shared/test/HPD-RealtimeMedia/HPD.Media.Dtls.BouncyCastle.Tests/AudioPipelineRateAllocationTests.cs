@@ -20,6 +20,7 @@ public sealed class AudioPipelineRateAllocationTests(ITestOutputHelper output)
 {
     private const int Warmup = 60;
     private const int Measured = 200;
+    private const int Windows = 3;
 
     [ReleaseOnlyFact]
     public async Task OpusWithRateChanges_AllocatesNothingPerFrameBeyondWhatItAllocatedBefore()
@@ -34,28 +35,56 @@ public sealed class AudioPipelineRateAllocationTests(ITestOutputHelper output)
         using (libopus)
         {
             var capturing = new CapturingFactory(new OpusCodecFactory(libopus!));
-            await using PlainRtpPair pair = await PlainRtpPair.StartAsync(RtpAudioCodec.Opus(capturing), wrapOffererPath: path => path);
+            // The far end pushes what it decodes to a sink that only counts, so the test knows when a frame has been through the whole
+            // path. (Read through the channel instead, each decoded frame is a copy of 3,864 bytes: one frame more or less in a
+            // window of 200 moved the average by 19 bytes, past the gate.)
+            var heard = new CountingFrameSink();
+            await using PlainRtpPair pair = await PlainRtpPair.StartAsync(
+                RtpAudioCodec.Opus(capturing),
+                answerer: options => PlainRtpPair.With(options, inboundSink: heard));
             IClearableAudioSink sink = pair.Offerer.OutboundAudio!;
             IAudioEncoderRateControl rate = capturing.Encoders[0];
             AudioFormat format = sink.PreferredFormat!.Value;
             var frame = new AudioFrame { Data = Noise(format), Format = format, SamplesPerChannel = format.SampleRate / 50 };
 
             await StreamAsync(sink, frame, Warmup, rate: null);
-            await Task.Delay(100);
+            SpinUntilHeard(heard, Warmup);
 
-            long before = GC.GetTotalAllocatedBytes(precise: true);
-            await StreamAsync(sink, frame, Measured, rate: null);
-            long steady = GC.GetTotalAllocatedBytes(precise: true) - before;
+            // Each window ends only once its last frame has arrived, so it holds the work of its own frames and no other. The count is
+            // of the whole process, so a window can also hold a one-off allocation of a few KB, which over 200 frames is the size of
+            // the gate: steady and changing windows alternate and the smallest of each is compared. What the stream or a rate change
+            // allocates is in every window of its kind, a one-off is not.
+            long steady = long.MaxValue;
+            long changing = long.MaxValue;
+            long sent = Warmup;
+            for (int window = 0; window < Windows; window++)
+            {
+                long before = GC.GetTotalAllocatedBytes(precise: true);
+                await StreamAsync(sink, frame, Measured, rate: null);
+                SpinUntilHeard(heard, sent += Measured);
+                steady = Math.Min(steady, GC.GetTotalAllocatedBytes(precise: true) - before);
 
-            await Task.Delay(100);
-            before = GC.GetTotalAllocatedBytes(precise: true);
-            await StreamAsync(sink, frame, Measured, rate);
-            long changing = GC.GetTotalAllocatedBytes(precise: true) - before;
+                before = GC.GetTotalAllocatedBytes(precise: true);
+                await StreamAsync(sink, frame, Measured, rate);
+                SpinUntilHeard(heard, sent += Measured);
+                changing = Math.Min(changing, GC.GetTotalAllocatedBytes(precise: true) - before);
+            }
 
             double perFrameSteady = steady / (double)Measured;
             double perFrameChanging = changing / (double)Measured;
             output.WriteLine($"{steady} bytes over {Measured} frames at a steady rate ({perFrameSteady:F1} per frame); {changing} bytes with the rate changed every 5 frames ({perFrameChanging:F1} per frame).");
             Assert.True(perFrameChanging - perFrameSteady <= 16, $"{perFrameChanging:F1} bytes per frame with rate changes against {perFrameSteady:F1} without.");
+        }
+    }
+
+    // Sleeping, not awaiting: the wait itself is inside the window that is measured.
+    private static void SpinUntilHeard(CountingFrameSink sink, long frames)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (sink.Frames < frames)
+        {
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"{sink.Frames} of {frames} frames arrived.");
+            Thread.Sleep(1);
         }
     }
 

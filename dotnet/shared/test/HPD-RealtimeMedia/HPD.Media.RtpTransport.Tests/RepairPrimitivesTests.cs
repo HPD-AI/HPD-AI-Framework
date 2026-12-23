@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Diagnostics;
 namespace HPD.Media.RtpTransport.Tests;
 
 /// <summary>The retransmission budget (design section 3.5, decision R14) and the coalescing work item (design section 10).</summary>
@@ -167,6 +168,24 @@ public sealed class RepairPrimitivesTests
         await Task.Delay(100);
         Assert.Equal(0, Volatile.Read(ref overlaps));
         Assert.True(Volatile.Read(ref runs) >= 1);
+    }
+
+    [Fact]
+    public void ARaiseAsTheCallbackEnds_IsNeverLost()
+    {
+        // Each round raises once, waits until the callback has that value, and raises again while the run that delivered it is ending: the
+        // moment at which the run gives up its claim on the item and looks for a value once more. A raise lost there is never delivered.
+        int seen = 0;
+        var item = new RtpCoalescedWorkItem(value => Volatile.Write(ref seen, value));
+        var random = new Random(1);
+        var budget = Stopwatch.StartNew();
+        int value = 0;
+        while (budget.Elapsed < TimeSpan.FromSeconds(2))
+        {
+            item.Raise(++value);
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref seen) == value, TimeSpan.FromSeconds(10)), $"The raise of {value} was lost.");
+            Thread.SpinWait(random.Next(40));
+        }
     }
 
     [Fact]

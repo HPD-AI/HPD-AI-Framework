@@ -383,7 +383,8 @@ public sealed partial class RtpTransport
             if (Volatile.Read(ref senderSnapshot).Length == 0)
             {
                 // Nothing sends: the timer rests until a sender is added, which arms it again (a sender added meanwhile is seen below).
-                Volatile.Write(ref processActive, 0);
+                // A full fence, as the read of the snapshot below must not pass it: a sender added meanwhile either is seen here or arms the timer itself.
+                Interlocked.Exchange(ref processActive, 0);
                 if (Volatile.Read(ref senderSnapshot).Length == 0 || Interlocked.CompareExchange(ref processActive, 1, 0) != 0)
                 {
                     return;

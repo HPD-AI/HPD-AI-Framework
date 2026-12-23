@@ -30,6 +30,10 @@ internal sealed class SctpSimulator
 {
     private readonly PriorityQueue<(SimulatedEndpoint Target, byte[] Packet), (long Due, long Sequence)> inFlight = new();
     private readonly Random random;
+
+    // An association transmits from the thread that calls it: a send that waited for buffer room resumes on a pool thread, while the
+    // test's thread may still be delivering. The network's own state is guarded; associations are never called under this lock.
+    private readonly object gate = new();
     private long sequence;
 
     public SctpSimulator(int seed, NetworkConditions? conditions = null, Func<SctpAssociationOptions, SctpAssociationOptions>? configure = null)
@@ -94,40 +98,58 @@ internal sealed class SctpSimulator
 
     internal void Transmit(SimulatedEndpoint from, ReadOnlySpan<byte> packet)
     {
-        PacketsSent++;
-        from.Sent.Add(packet.ToArray());
-        from.SentTimes.Add(Time.GetTimestamp());
-        SimulatedEndpoint target = from.Peer!;
-        if (Conditions.Drop?.Invoke(from, packet.ToArray()) == true || random.NextDouble() < Conditions.Loss)
+        lock (gate)
         {
-            return;
-        }
-
-        int copies = random.NextDouble() < Conditions.Duplication ? 2 : 1;
-        for (int i = 0; i < copies; i++)
-        {
-            TimeSpan delay = Conditions.Delay;
-            if (random.NextDouble() < Conditions.Reordering)
+            PacketsSent++;
+            from.Sent.Add(packet.ToArray());
+            from.SentTimes.Add(Time.GetTimestamp());
+            SimulatedEndpoint target = from.Peer!;
+            if (Conditions.Drop?.Invoke(from, packet.ToArray()) == true || random.NextDouble() < Conditions.Loss)
             {
-                delay += TimeSpan.FromTicks((long)(random.NextDouble() * Conditions.ReorderSpread.Ticks));
+                return;
             }
 
-            inFlight.Enqueue((target, packet.ToArray()), (Time.GetTimestamp() + delay.Ticks, sequence++));
+            int copies = random.NextDouble() < Conditions.Duplication ? 2 : 1;
+            for (int i = 0; i < copies; i++)
+            {
+                TimeSpan delay = Conditions.Delay;
+                if (random.NextDouble() < Conditions.Reordering)
+                {
+                    delay += TimeSpan.FromTicks((long)(random.NextDouble() * Conditions.ReorderSpread.Ticks));
+                }
+
+                inFlight.Enqueue((target, packet.ToArray()), (Time.GetTimestamp() + delay.Ticks, sequence++));
+            }
         }
     }
 
     /// <summary>Puts a crafted packet on the wire towards an endpoint, after the usual delay.</summary>
-    public void Inject(SimulatedEndpoint target, byte[] packet) =>
-        inFlight.Enqueue((target, packet), (Time.GetTimestamp() + Conditions.Delay.Ticks, sequence++));
+    public void Inject(SimulatedEndpoint target, byte[] packet)
+    {
+        lock (gate)
+        {
+            inFlight.Enqueue((target, packet), (Time.GetTimestamp() + Conditions.Delay.Ticks, sequence++));
+        }
+    }
 
     private void DeliverDue()
     {
         long now = Time.GetTimestamp();
-        while (inFlight.TryPeek(out (SimulatedEndpoint Target, byte[] Packet) next, out (long Due, long Sequence) priority) && priority.Due <= now)
+        while (true)
         {
-            inFlight.Dequeue();
-            PacketsDelivered++;
-            next.Target.Received.Add(next.Packet);
+            (SimulatedEndpoint Target, byte[] Packet) next;
+            lock (gate)
+            {
+                if (!inFlight.TryPeek(out next, out (long Due, long Sequence) priority) || priority.Due > now)
+                {
+                    return;
+                }
+
+                inFlight.Dequeue();
+                PacketsDelivered++;
+                next.Target.Received.Add(next.Packet);
+            }
+
             next.Target.Association.HandlePacket(next.Packet);
         }
     }
