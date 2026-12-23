@@ -65,6 +65,7 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
     private IModel Fit(LearnerInput input, CancellationToken ct)
     {
         input.RefuseInitialModel(this);
+        input.RefuseLabelNamedLikeOutput(this, _labelColumn);
         if (_options.EarlyStoppingRounds < 0)
             throw new InvalidOperationException(
                 $"EarlyStoppingRounds is {_options.EarlyStoppingRounds}, but it cannot be negative. Use 0 to never stop early.");

@@ -49,6 +49,7 @@ public sealed class OnlineGradientDescentLearner : ILearner, IRequiresColumns
 
     public IModel Fit(LearnerInput input)
     {
+        input.RefuseLabelNamedLikeOutput(this, _labelColumn);
         var initial = InitialLinearModel.Get<RegressionScoringTransform>(
             input, this, "a linear regression (and not Poisson)", scoring => !scoring.AppliesExp);
         var (features, labels, featureCount) = RegressionDataLoader.Load(

@@ -42,6 +42,7 @@ public sealed class LinearSvmLearner : ILearner, IRequiresColumns
     public IModel Fit(LearnerInput input)
     {
         input.RefuseInitialModel(this);
+        input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
         var (features, labels, featureCount) = TrainingDataLoader.Load(
             input.TrainData, _featureColumn, _labelColumn);
