@@ -30,12 +30,12 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
     }
 
     /// <summary>
-    /// A point another program's window lies over: the pointer is refused there. A click that goes to the control itself
-    /// (posted to it, not through the screen) still lands in it.
+    /// A click on a point another program's window lies over is refused, and reaches neither. The checkbox takes no click
+    /// posted to it there either (WinForms asks what is at the point), which must not be reported as sent.
     /// </summary>
     private async Task CoveredAsync(WindowInfo window, IInputBackend pointer, ICaptureBackend screen, Func<Rect, System.Diagnostics.Process> start)
     {
-        const string What = "a covered point is not clicked through the screen (background_occluded)";
+        const string What = "a click on a covered point is refused (background_occluded)";
         var d = Deadline.After(TimeSpan.FromSeconds(45));
         async Task<ObservedNode?> BoxAsync() => (await backend.ReadTreeAsync(window.Id, new TreeQuery(), d)).Nodes.FirstOrDefault(n => n.Name.Value == "Fixture checkbox" && n.Role.Role == Role.Checkbox);
         var box = await BoxAsync();
@@ -55,13 +55,9 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             await Task.Delay(400);
             d = Deadline.After(TimeSpan.FromSeconds(10));
             var same = (await BoxAsync())?.States.Present.Contains(State.Checked) == box.States.Present.Contains(State.Checked);
-            var direct = click.Route == InputRouteIds.WinPostmessage;
-            Check(over.Refusal == RefusalCode.BackgroundOccluded && (direct ? !same : click.Refusal == RefusalCode.BackgroundOccluded && same), What, $"hover {Token(over)}: {over.Hint}; click {Token(click)} via {click.Route}: {click.Hint}; checkbox unchanged {same}; other program running {!other.HasExited}");
+            Check(click.Refusal == RefusalCode.BackgroundOccluded && same, What, $"hover {Token(over)}: {over.Hint}; click {Token(click)} via {click.Route}: {click.Hint}; checkbox unchanged {same}; other program running {!other.HasExited}");
         }
         finally { if (!other.HasExited) other.Kill(); await other.WaitForExitAsync(); }
-        if (await BoxAsync() is { } after && after.States.Present.Contains(State.Checked) != box.States.Present.Contains(State.Checked)
-            && await backend.ResolveAsync(after.Identity, d) is { IsKnown: true } again)
-            await backend.PerformAsync(again.Value!, new AccessibleActionRequest(AccessibleAction.Toggle), d);
         await Task.Delay(300);
     }
 

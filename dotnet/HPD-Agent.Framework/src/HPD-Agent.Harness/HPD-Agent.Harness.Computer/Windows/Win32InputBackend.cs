@@ -181,6 +181,9 @@ public sealed class Win32InputBackend : IInputBackend
                 var (child, cx, cy) = ChildAt(root, mapped![0]);
                 var childClass = ClassOf(child);
                 if (MessageDeaf.Any(p => childClass.StartsWith(p, StringComparison.Ordinal))) return InputPlanner.Skip($"{childClass} does not take input from posted messages");
+                // A WinForms button asks which window is at the pointer's point when it is released, and drops the click where another is.
+                var hidden = PInvoke.WindowFromPoint(new System.Drawing.Point((int)Math.Round(mapped[0].X), (int)Math.Round(mapped[0].Y))) != child;
+                if (hidden && childClass.StartsWith("WindowsForms10.BUTTON", StringComparison.OrdinalIgnoreCase)) return InputPlanner.Skip($"{childClass} drops a posted click where another window covers it");
                 var (down, up, mk) = c.Button switch
                 {
                     // MK_RBUTTON 0x2, MK_MBUTTON 0x10, MK_LBUTTON 0x1 (WinUser.h)
@@ -197,7 +200,7 @@ public sealed class Win32InputBackend : IInputBackend
                     PInvoke.PostMessage(child, up, 0, lp);
                     if (i + 1 < c.Count) await Task.Delay(20, ct).ConfigureAwait(false);
                 }
-                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"posted a click to {childClass} at {cx},{cy}; read the target or capture again");
+                return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, [], Hint: $"posted a click to {childClass} at {cx},{cy}{(hidden ? ", which another window covers: some apps drop such a click" : "")}; read the target or capture again");
             }
             default:
                 return InputPlanner.Skip("posted messages carry keys and clicks, not scrolls or drags");
