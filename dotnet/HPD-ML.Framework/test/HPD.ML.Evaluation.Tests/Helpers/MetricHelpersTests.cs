@@ -41,6 +41,14 @@ public class MetricHelpersTests
     }
 
     [Fact]
+    public void ToDouble_FromInMemoryFloatColumn_Converts()
+    {
+        using var cursor = TestHelper.Data(("x", new[] { -1.5f })).GetCursor(["x"]);
+        cursor.MoveNext();
+        Assert.Equal(-1.5, MetricHelpers.ToDouble(cursor.Current, "x"));
+    }
+
+    [Fact]
     public void ToInt_FromUint_Converts()
     {
         int result = MetricHelpers.ToInt(MakeRow("x", 7u), "x");

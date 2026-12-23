@@ -27,10 +27,8 @@ internal static class MetricHelpers
     /// <summary>Convert a row value to double, handling float/double/int/uint.</summary>
     internal static double ToDouble(IRow row, string column)
     {
-        if (row.TryGetValue<double>(column, out var d)) return d;
-        if (row.TryGetValue<float>(column, out var f)) return f;
-        if (row.TryGetValue<int>(column, out var i)) return i;
-        if (row.TryGetValue<uint>(column, out var u)) return u;
+        // Get raw object: Row.TryGetValue<double> reinterprets the bytes of a float or
+        // integer column instead of converting them.
         return Convert.ToDouble(row.GetValue<object>(column));
     }
 

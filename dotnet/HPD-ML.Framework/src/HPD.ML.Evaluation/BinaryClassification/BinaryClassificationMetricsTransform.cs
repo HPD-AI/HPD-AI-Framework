@@ -4,22 +4,53 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// Computes binary classification metrics from a DataHandle with label and score columns.
+/// Computes binary classification metrics from the columns a binary model emits.
 /// Output is a single-row DataHandle with metric columns.
 /// </summary>
+/// <remarks>
+/// Each input column has one role:
+/// <list type="bullet">
+/// <item>Score (any real number, such as a logit or margin) ranks rows for AUC and nothing else.</item>
+/// <item>Probability (0 to 1) drives LogLoss and LogLossReduction.</item>
+/// <item>PredictedLabel (the model's decision) drives accuracy, F1, precision and recall. When a
+/// threshold is given, those metrics use <c>Probability &gt;= threshold</c> and PredictedLabel is not read.</item>
+/// </list>
+/// A missing column, or a probability that is NaN or outside [0, 1], throws
+/// <see cref="InvalidOperationException"/>. No column stands in for another.
+/// Empty input yields zero for every metric, single-class input yields an AUC of 0.5, and a
+/// precision or recall with a zero denominator is 0.
+/// </remarks>
 public sealed class BinaryClassificationMetricsTransform : ITransform
 {
     private readonly string _labelColumn;
+    private readonly string _probabilityColumn;
     private readonly string _scoreColumn;
-    private readonly double _threshold;
+    private readonly string _predictedLabelColumn;
+    private readonly double? _threshold;
 
+    /// <param name="labelColumn">True label.</param>
+    /// <param name="probabilityColumn">Probability of the positive class, in [0, 1].</param>
+    /// <param name="scoreColumn">Ranking score; higher means more likely positive.</param>
+    /// <param name="predictedLabelColumn">The model's decision. Not read when <paramref name="threshold"/> is set.</param>
+    /// <param name="threshold">
+    /// Null evaluates the model's own decisions. A value in [0, 1] evaluates the decisions
+    /// <c>probability &gt;= threshold</c> instead.
+    /// </param>
     public BinaryClassificationMetricsTransform(
         string labelColumn = "Label",
+        string probabilityColumn = "Probability",
         string scoreColumn = "Score",
-        double threshold = 0.5)
+        string predictedLabelColumn = "PredictedLabel",
+        double? threshold = null)
     {
+        if (threshold is not (null or (>= 0 and <= 1)))
+            throw new ArgumentOutOfRangeException(nameof(threshold), threshold,
+                "The threshold applies to a probability and must be between 0 and 1.");
+
         _labelColumn = labelColumn;
+        _probabilityColumn = probabilityColumn;
         _scoreColumn = scoreColumn;
+        _predictedLabelColumn = predictedLabelColumn;
         _threshold = threshold;
     }
 
@@ -44,14 +75,36 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
 
     public IDataHandle Apply(IDataHandle input)
     {
+        string[] columns = _threshold is null
+            ? [_labelColumn, _scoreColumn, _probabilityColumn, _predictedLabelColumn]
+            : [_labelColumn, _scoreColumn, _probabilityColumn];
+        foreach (var column in columns)
+        {
+            if (input.Schema.FindByName(column) is null)
+                throw new InvalidOperationException(
+                    $"Binary classification metrics require column '{column}', which the input does not have.");
+        }
+
         var labels = new List<bool>();
         var scores = new List<double>();
+        var probabilities = new List<double>();
+        var predictions = new List<bool>();
 
-        using var cursor = input.GetCursor([_labelColumn, _scoreColumn]);
+        using var cursor = input.GetCursor(columns);
         while (cursor.MoveNext())
         {
             labels.Add(MetricHelpers.ToBool(cursor.Current, _labelColumn));
             scores.Add(MetricHelpers.ToDouble(cursor.Current, _scoreColumn));
+
+            double probability = MetricHelpers.ToDouble(cursor.Current, _probabilityColumn);
+            if (probability is not (>= 0 and <= 1))
+                throw new InvalidOperationException(
+                    $"Column '{_probabilityColumn}' must hold probabilities between 0 and 1, but row {probabilities.Count} is {probability}.");
+            probabilities.Add(probability);
+
+            predictions.Add(_threshold is { } threshold
+                ? probability >= threshold
+                : MetricHelpers.ToBool(cursor.Current, _predictedLabelColumn));
         }
 
         int n = labels.Count;
@@ -63,7 +116,7 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
 
         for (int i = 0; i < n; i++)
         {
-            bool predicted = scores[i] >= _threshold;
+            bool predicted = predictions[i];
             bool actual = labels[i];
 
             if (predicted && actual) tp++;
@@ -71,7 +124,8 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
             else if (!predicted && actual) fn++;
             else tn++;
 
-            double p = Math.Clamp(scores[i], 1e-15, 1 - 1e-15);
+            // Keeps the loss finite for a confident wrong prediction of exactly 0 or 1.
+            double p = Math.Clamp(probabilities[i], 1e-15, 1 - 1e-15);
             logLoss += actual ? -Math.Log(p) : -Math.Log(1 - p);
         }
         logLoss /= n;

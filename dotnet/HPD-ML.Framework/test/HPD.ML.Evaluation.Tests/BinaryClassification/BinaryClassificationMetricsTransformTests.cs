@@ -6,8 +6,8 @@ public class BinaryClassificationMetricsTransformTests
     public void Apply_PerfectClassifier_ReturnsIdealMetrics()
     {
         var data = TestHelper.BinaryData(
-            labels: [true, true, false, false],
-            scores: [0.9, 0.8, 0.1, 0.2]);
+            labels: new[] { true, true, false, false },
+            probabilities: [0.9, 0.8, 0.1, 0.2]);
 
         var transform = new BinaryClassificationMetricsTransform();
         var metrics = transform.Apply(data);
@@ -23,8 +23,8 @@ public class BinaryClassificationMetricsTransformTests
     public void Apply_WorstClassifier_ReturnsZeroMetrics()
     {
         var data = TestHelper.BinaryData(
-            labels: [true, true, false, false],
-            scores: [0.1, 0.2, 0.9, 0.8]);
+            labels: new[] { true, true, false, false },
+            probabilities: [0.1, 0.2, 0.9, 0.8]);
 
         var transform = new BinaryClassificationMetricsTransform();
         var metrics = transform.Apply(data);
@@ -39,8 +39,8 @@ public class BinaryClassificationMetricsTransformTests
     public void Apply_MixedPredictions_ComputesCorrectAccuracy()
     {
         var data = TestHelper.BinaryData(
-            labels: [true, false, true, false, true, false],
-            scores: [0.9, 0.1, 0.4, 0.8, 0.7, 0.3]);
+            labels: new[] { true, false, true, false, true, false },
+            probabilities: [0.9, 0.1, 0.4, 0.8, 0.7, 0.3]);
 
         var transform = new BinaryClassificationMetricsTransform();
         var metrics = transform.Apply(data);
@@ -53,8 +53,8 @@ public class BinaryClassificationMetricsTransformTests
     public void Apply_AUC_SeparableData_ReturnsOne()
     {
         var data = TestHelper.BinaryData(
-            labels: [true, true, true, false, false, false],
-            scores: [0.9, 0.8, 0.7, 0.3, 0.2, 0.1]);
+            labels: new[] { true, true, true, false, false, false },
+            probabilities: [0.9, 0.8, 0.7, 0.3, 0.2, 0.1]);
 
         var transform = new BinaryClassificationMetricsTransform();
         var metrics = transform.Apply(data);
@@ -66,8 +66,8 @@ public class BinaryClassificationMetricsTransformTests
     public void Apply_AUC_TiedScores_ReturnsHalf()
     {
         var data = TestHelper.BinaryData(
-            labels: [true, false, true, false],
-            scores: [0.5, 0.5, 0.5, 0.5]);
+            labels: new[] { true, false, true, false },
+            probabilities: [0.5, 0.5, 0.5, 0.5]);
 
         var transform = new BinaryClassificationMetricsTransform();
         var metrics = transform.Apply(data);
@@ -79,8 +79,8 @@ public class BinaryClassificationMetricsTransformTests
     public void Apply_LogLoss_ConfidentCorrectPredictions()
     {
         var data = TestHelper.BinaryData(
-            labels: [true, false],
-            scores: [0.999, 0.001]);
+            labels: new[] { true, false },
+            probabilities: [0.999, 0.001]);
 
         var transform = new BinaryClassificationMetricsTransform();
         var metrics = transform.Apply(data);
@@ -94,8 +94,8 @@ public class BinaryClassificationMetricsTransformTests
     public void Apply_CustomThreshold_AffectsResults()
     {
         var data = TestHelper.BinaryData(
-            labels: [true, true, false],
-            scores: [0.6, 0.4, 0.3]);
+            labels: new[] { true, true, false },
+            probabilities: [0.6, 0.4, 0.3]);
 
         var high = new BinaryClassificationMetricsTransform(threshold: 0.5);
         var low = new BinaryClassificationMetricsTransform(threshold: 0.35);
@@ -113,8 +113,8 @@ public class BinaryClassificationMetricsTransformTests
     public void Apply_AllPositiveLabels_HandlesEdgeCase()
     {
         var data = TestHelper.BinaryData(
-            labels: [true, true, true],
-            scores: [0.9, 0.8, 0.7]);
+            labels: new[] { true, true, true },
+            probabilities: [0.9, 0.8, 0.7]);
 
         var transform = new BinaryClassificationMetricsTransform();
         var metrics = transform.Apply(data);
@@ -143,9 +143,9 @@ public class BinaryClassificationMetricsTransformTests
     public void Apply_FloatLabels_CoercedCorrectly()
     {
         // Use float 1.0/0.0 instead of bool
-        var data = TestHelper.Data(
-            ("Label", new float[] { 1.0f, 0.0f, 1.0f }),
-            ("Score", new double[] { 0.9, 0.1, 0.8 }));
+        var data = TestHelper.BinaryData(
+            labels: new float[] { 1.0f, 0.0f, 1.0f },
+            probabilities: [0.9, 0.1, 0.8]);
 
         var transform = new BinaryClassificationMetricsTransform();
         var metrics = transform.Apply(data);
