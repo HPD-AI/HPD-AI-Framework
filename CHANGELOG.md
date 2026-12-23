@@ -8,12 +8,24 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 - `FunctionExecutionContext.UserInputWaiting` tells a running function that the user sent its turn a message the model has not read yet. A function that runs long, or does several things that cannot be undone, can check it between them and end early with what it has done; the model reads the message right after. It is false for notifications and in background operations.
 - **Breaking:** an agent notification is no longer sent to the model as an invented `agent_notification` tool call, which providers with thinking refuse. It is labelled text at the end of the last tool result of the turn, or a hidden message of its own when there is none or it carries an image. In middleware it is one message with the `User` role and the source `BackgroundNotification`: check `GetSource()`, not the role, for what the user said.
-- **Breaking:** the model's thinking is always sent back to it during the running turn. `IncludeReasoningInModelHistory` now decides about earlier turns only.
+- **Breaking:** what was sent to the model is never changed or removed afterwards, only added to (compaction is the exception), so each request is read from the provider's cache up to where the last one ended:
+  - The model's thinking is always sent back to it during the running turn, and that of earlier turns too unless `IncludeReasoningInModelHistory` is false; its default is now true. Thinking goes back only to the provider that made it (`ReasoningMessageStartEvent.Origin`).
+  - Notifications are saved in the thread, hidden and with the source `BackgroundNotification`, and stay in later requests.
+  - Automatic compaction asks for the summary at the end of the conversation itself, with the same prompt and tools. Setting `SummarizingCompaction.Summarizer` or `Evidence` (now null by default) asks in a request of its own, as before.
+- Thinking that a provider streams as a signature without text is kept. It was dropped, so signed thinking never went back to Anthropic or OpenAI.
 
 ### HPD-Agent.Providers
 
 - `OpenAICompatibleRequestProfile.ReasoningHistory` sends the thinking behind an assistant message back as `reasoning_content`. On for DeepSeek and Moonshot, which can refuse a tool call without it.
+- **Breaking:** Anthropic prompt caching is on by default. `AnthropicCacheControlConfig` is now `Enabled`, `System` and `Conversation` instead of `SystemMessages` and `LastUserMessage`; cache marks of your own turn it off for that request.
+- When Anthropic refuses thinking because the conversation before it changed, the request is sent again asking the API to leave that thinking out.
+- OpenAI, Azure OpenAI, Codex and Mistral requests of a thread carry one `prompt_cache_key`, a hash of the session and thread ids. A key you set is kept, and other servers behind a custom OpenAI endpoint get none.
 - Anthropic, Bedrock and OpenAI Responses get back only thinking they signed. Mistral, Cohere, Together, HuggingFace, DashScope and ONNX Runtime get none back, also with `IncludeReasoningInModelHistory`.
+
+### HPD-Agent.Harness.Coding
+
+- Language server errors are only in the result of the edit that caused them, no longer also in the system prompt of the next request.
+- The environment text (shell, system, workspace) is in every request. It was only in the first one of each turn.
 
 ### HPD-Agent.Evaluations
 

@@ -351,8 +351,6 @@ public sealed record LanguageServerState
     public IReadOnlyDictionary<string, LanguageServerDiagnosticSet> DiagnosticsByPath { get; init; }
         = new Dictionary<string, LanguageServerDiagnosticSet>(StringComparer.Ordinal);
 
-    public IReadOnlyList<LanguageServerPendingFeedback> PendingFeedback { get; init; } = [];
-
     public IReadOnlyList<LanguageServerPendingOperation> PendingOperations { get; init; } = [];
 
     public IReadOnlyDictionary<string, LanguageServerUnavailableServer> UnavailableServers { get; init; }
@@ -407,14 +405,6 @@ public enum LanguageServerDiagnosticSeverity
     Warning = 2,
     Information = 3,
     Hint = 4
-}
-
-public sealed record LanguageServerPendingFeedback
-{
-    public required string Id { get; init; }
-    public required LanguageServerDiagnosticSet DiagnosticSet { get; init; }
-    public bool Injected { get; init; }
-    public DateTimeOffset CreatedAt { get; init; }
 }
 
 public sealed record LanguageServerPendingOperation

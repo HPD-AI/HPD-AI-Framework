@@ -25,8 +25,7 @@ public class AnthropicProviderConfigTests
             ThinkingDisplay = AnthropicThinkingDisplay.Summarized,
             CacheControl = new AnthropicCacheControlConfig
             {
-                SystemMessages = AnthropicCacheTtl.OneHour,
-                LastUserMessage = AnthropicCacheTtl.FiveMinutes
+                System = AnthropicCacheTtl.OneHour
             }
         };
 
@@ -35,8 +34,8 @@ public class AnthropicProviderConfigTests
         json.Should().Contain("\"serviceTier\":\"auto\"");
         json.Should().Contain("\"thinkingBudgetTokens\":4096");
         json.Should().Contain("\"thinkingDisplay\":\"summarized\"");
-        json.Should().Contain("\"systemMessages\":\"1h\"");
-        json.Should().Contain("\"lastUserMessage\":\"5m\"");
+        json.Should().Contain("\"system\":\"1h\"");
+        json.Should().Contain("\"conversation\":\"5m\"");
 
         var deserialized = JsonSerializer.Deserialize(json, AnthropicJsonContext.Default.AnthropicChatRequestOptions);
 
@@ -44,8 +43,8 @@ public class AnthropicProviderConfigTests
         deserialized!.ServiceTier.Should().Be(AnthropicServiceTier.Auto);
         deserialized.ThinkingBudgetTokens.Should().Be(4096);
         deserialized.ThinkingDisplay.Should().Be(AnthropicThinkingDisplay.Summarized);
-        deserialized.CacheControl!.SystemMessages.Should().Be(AnthropicCacheTtl.OneHour);
-        deserialized.CacheControl.LastUserMessage.Should().Be(AnthropicCacheTtl.FiveMinutes);
+        deserialized.CacheControl!.System.Should().Be(AnthropicCacheTtl.OneHour);
+        deserialized.CacheControl.Conversation.Should().Be(AnthropicCacheTtl.FiveMinutes);
     }
 
     [Fact]
@@ -150,14 +149,14 @@ public class AnthropicProviderConfigTests
             {
                 CacheControl = new AnthropicCacheControlConfig
                 {
-                    SystemMessages = AnthropicCacheTtl.OneHour,
-                    LastUserMessage = AnthropicCacheTtl.FiveMinutes
+                    System = AnthropicCacheTtl.OneHour
                 }
             });
 
         await client.GetResponseAsync(
             [
                 new ChatMessage(ChatRole.System, [systemContent]),
+                new ChatMessage(ChatRole.User, "older"),
                 new ChatMessage(ChatRole.User, [firstUserContent]),
                 new ChatMessage(ChatRole.User, [lastUserContent])
             ],
@@ -169,13 +168,14 @@ public class AnthropicProviderConfigTests
         lastUserContent.AdditionalProperties.Should().BeNull();
 
         var clonedSystem = inner.LastMessages![0].Contents[0];
-        var clonedFirstUser = inner.LastMessages[1].Contents[0];
-        var clonedLastUser = inner.LastMessages[2].Contents[0];
+        var clonedFirstUser = inner.LastMessages[2].Contents[0];
+        var clonedLastUser = inner.LastMessages[3].Contents[0];
 
         clonedSystem.Should().NotBeSameAs(systemContent);
         clonedLastUser.Should().NotBeSameAs(lastUserContent);
         GetTtl(clonedSystem).Should().Be(Ttl.Ttl1h);
-        GetTtl(clonedFirstUser).Should().BeNull();
+        GetTtl(inner.LastMessages[1].Contents[0]).Should().BeNull();
+        GetTtl(clonedFirstUser).Should().Be(Ttl.Ttl5m);
         GetTtl(clonedLastUser).Should().Be(Ttl.Ttl5m);
     }
 

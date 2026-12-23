@@ -148,11 +148,17 @@ internal static class SubAgentResults
     }
 }
 
+/// <summary>Shows the model the questions its subagents wait on, at the end of each request while they wait.</summary>
+internal sealed class ParentQuestionContextMiddleware : IAgentMiddleware
+{
+    public Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken) =>
+        ParentQuestions.AddPendingContextAsync(context, cancellationToken);
+}
+
 internal sealed class ParentCommunicationMiddleware : IAgentMiddleware
 {
     public async Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
     {
-        await ParentQuestions.AddPendingContextAsync(context, cancellationToken).ConfigureAwait(false);
         if (context.Options.Tools is null) return;
         var parentEnabled = context.RunConfig.EnableParentCommunication
             ?? context.AgentConfig?.EnableParentCommunication

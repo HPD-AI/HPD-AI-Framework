@@ -368,7 +368,7 @@ public class Thread
         }
 
         // Fall back to first user message
-        var firstUserMessage = Messages.FirstOrDefault(m => m.Role == ChatRole.User);
+        var firstUserMessage = Messages.FirstOrDefault(static m => m.IsFromUser());
         if (firstUserMessage == null)
             return Id; // Use thread ID as last resort
 

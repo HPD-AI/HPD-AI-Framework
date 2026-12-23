@@ -38,7 +38,8 @@ internal static class ThreadMessageEventConverter
                         threadId,
                         messageTurnId,
                         messageId,
-                        role));
+                        role,
+                        ModelHistory.OriginOf(message)));
                     if (!string.IsNullOrEmpty(reasoning.Text) || reasoning.ProtectedData != null)
                     {
                         events.Add(ThreadEventFactory.ReasoningDelta(
@@ -57,7 +58,10 @@ internal static class ThreadMessageEventConverter
                     break;
 
                 case TextContent text:
-                    if (string.Equals(role, ChatRole.User.Value, StringComparison.OrdinalIgnoreCase))
+                    // USER_MESSAGE holds no source, so only the user's own words are stored in it. A notification has the user role
+                    // too and would come back as the user's.
+                    if (string.Equals(role, ChatRole.User.Value, StringComparison.OrdinalIgnoreCase) &&
+                        source is AgentMessageSource.UserInput or AgentMessageSource.Steering)
                     {
                         // A user message with no content at all is still recorded, in its place, so a transcript can
                         // fill it later: the turn of a realtime call, whose content is the caller's audio.

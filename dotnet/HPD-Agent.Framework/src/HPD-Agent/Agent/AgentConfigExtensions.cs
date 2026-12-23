@@ -92,11 +92,11 @@ public static class AgentConfigExtensions
     }
 
     /// <summary>
-    /// Includes reasoning content when projecting conversation history back to the model, which Anthropic
-    /// extended thinking requires across turns.
+    /// Whether the model's reasoning from earlier turns goes back to it. It does unless this turns it off
+    /// (<see cref="AgentConfig.IncludeReasoningInModelHistory"/>).
     /// </summary>
     /// <param name="config">The definition.</param>
-    /// <param name="include">Whether reasoning blocks are sent back to the provider.</param>
+    /// <param name="include">Whether earlier turns keep their reasoning.</param>
     /// <returns>The same definition.</returns>
     public static AgentConfig WithReasoningInModelHistory(this AgentConfig config, bool include = true)
     {

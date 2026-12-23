@@ -45,7 +45,7 @@ public sealed class AgentNotificationTests
     }
 
     [Fact]
-    public async Task ANotificationSentAfterAnIteration_IsInTheVeryNextRequest_AfterItsResult_AndIsNotKept()
+    public async Task ANotificationSentAfterAnIteration_IsInTheVeryNextRequest_AfterItsResult_AndIsKept()
     {
         var client = new FakeChatClient();
         client.EnqueueToolCall("Probe", "call-1");
@@ -71,7 +71,7 @@ public sealed class AgentNotificationTests
         // At the end of the result it followed, so the request has no message or call that neither side made.
         Assert.Equal(second.FindIndex(m => m.Contents.OfType<FunctionResultContent>().Any(r => r.CallId == "call-1")),
                      second.FindIndex(m => Notifications([m]).Count > 0));
-        Assert.Empty(Notifications(client.CapturedRequests[2]));
+        Assert.Equal(note.Text, Assert.Single(Notifications(client.CapturedRequests[2])).Text);
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public sealed class AgentNotificationTests
             Assert.False(message.IsFromUser());
             Assert.Equal(AgentMessageSource.BackgroundNotification, message.GetSource());
             Assert.Equal(AgentMessageVisibility.Hidden, message.GetVisibility());
-            Assert.Equal(AgentMessagePersistence.ModelContextOnly, message.GetPersistence());
+            Assert.Equal(AgentMessagePersistence.ThreadHistory, message.GetPersistence());
         });
         Assert.Equal(
             "<agent_notification source=\"operation\" operationId=\"op-1\" name=\"build\" status=\"completed\">\n" +

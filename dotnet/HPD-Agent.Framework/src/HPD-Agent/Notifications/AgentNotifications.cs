@@ -542,7 +542,7 @@ internal sealed class AgentNotificationDispatcher : IDisposable
 
     /// <summary>
     /// Each notification as one labelled message, in order, none sharing a message with another and none cut for its size. The
-    /// messages are hidden and model-context-only, so no UI shows them and no thread keeps them.
+    /// messages are hidden, so no UI shows them, and saved, so each later request still starts with the one before it (067).
     /// </summary>
     internal static UserMessagesInputEvent ToNotificationTurnInput(AgentNotificationInputEvent input)
     {
@@ -598,7 +598,7 @@ internal sealed class AgentNotificationDispatcher : IDisposable
         return new ChatMessage(ChatRole.User, contents).WithPolicy(
             AgentMessageSource.BackgroundNotification,
             AgentMessageVisibility.Hidden,
-            AgentMessagePersistence.ModelContextOnly);
+            AgentMessagePersistence.ThreadHistory);
     }
 
     /// <summary>A label's attribute: one line, and nothing in it ends the attribute or the label.</summary>

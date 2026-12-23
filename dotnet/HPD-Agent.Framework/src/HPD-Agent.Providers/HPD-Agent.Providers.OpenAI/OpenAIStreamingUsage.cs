@@ -11,12 +11,14 @@ internal static class OpenAIStreamingUsage
 {
     /// <summary>Builds the chat client stack the OpenAI and Azure OpenAI chat factories return.</summary>
     public static IChatClient CreateChatClient(
-        OpenAIClient openAIClient, string modelName, OpenAIChatApi? chatApi, string providerKey) =>
+        OpenAIClient openAIClient, string modelName, OpenAIChatApi? chatApi, string providerKey, bool sendsCacheKey = true) =>
         new OpenAIRequestTokenCountingChatClient(chatApi == OpenAIChatApi.ChatCompletions
-            ? new ImageToolResultChatClient(openAIClient.GetChatClient(modelName).AsIChatClient(), supportsImages: false)
+            ? new ImageToolResultChatClient(WithCacheKey(openAIClient.GetChatClient(modelName).AsIChatClient(), sendsCacheKey), supportsImages: false)
                 .WithStreamingUsageSemantics(ChatCompletions(providerKey))
-            : new ImageToolResultChatClient(new OpenAIToolStrictnessChatClient(new ReasoningHistoryChatClient(openAIClient.GetResponsesClient().AsIChatClient(modelName), keepSigned: true)))
+            : new ImageToolResultChatClient(new OpenAIToolStrictnessChatClient(new ReasoningHistoryChatClient(WithCacheKey(openAIClient.GetResponsesClient().AsIChatClient(modelName), sendsCacheKey), keepSigned: true)))
                 .WithStreamingUsageSemantics(Responses(providerKey)));
+
+    private static IChatClient WithCacheKey(IChatClient client, bool sends) => sends ? new OpenAIPromptCacheKeyChatClient(client) : client;
 
     /// <summary>
     /// <c>OpenAIResponsesChatClient.GetStreamingResponseAsync</c> creates a <c>UsageContent</c> only for

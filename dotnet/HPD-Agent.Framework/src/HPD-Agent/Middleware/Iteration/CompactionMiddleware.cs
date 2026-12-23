@@ -89,7 +89,9 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             {
                 SummarizerEvidenceCharacterBudget = await ResolveEvidenceBudgetAsync(
                     context, automatic.Compaction, chatLease, summarizerOptions, cancellationToken).ConfigureAwait(false),
-                Automatic = plan
+                Automatic = plan,
+                // Not after an overflow: what did not fit does not fit with a question added.
+                Conversation = CreateConversation(context)
             };
             engineStarted = true;
             result = await Engine.ExecuteAsync(
@@ -243,6 +245,15 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             MeasureAsync = measureAsync
         };
     }
+
+    /// <summary>This iteration's request, as the loop is about to send it.</summary>
+    private static CompactionConversation CreateConversation(BeforeIterationContext context) => new(
+        ModelFacing.Apply(context.Options, context.AgentConfig, context.RunConfig),
+        messages => ModelHistory.Project(
+            messages,
+            context.MessageTurnId,
+            context.AgentConfig?.IncludeReasoningInModelHistory != false,
+            ModelHistory.OriginOf(context.Base.EffectiveChatClient?.ExecutionIdentity)));
 
     // The tools as the request sends them (058, 065): an anchor records those, and a tool's own schema may be many times what is sent.
     private static List<AITool> SentTools(BeforeIterationContext context) =>

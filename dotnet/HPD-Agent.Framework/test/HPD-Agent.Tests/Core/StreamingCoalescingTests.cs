@@ -231,7 +231,7 @@ public class StreamingCoalescingTests
         var response = (ChatResponse)typeof(Agent)
             .GetMethod("ConstructChatResponseFromUpdates", BindingFlags.NonPublic | BindingFlags.Static)!
             .Invoke(null, [updates])!;
-        var projected = ModelHistory.Project(response.Messages, null, false);
+        var projected = ModelHistory.Project(response.Messages, null, false, null);
 
         Assert.Single(projected);
         var message = projected[0];

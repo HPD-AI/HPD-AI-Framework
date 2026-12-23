@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:ae18ddfc5e3cb9d930cb1a7d641e36ad63a70b16686960b6efe5a49158def9c9",
-  "eventDigest": "dbe75af4eecdcb85bee31db0f65b3ee0cd5e55793836e0d8ed75f5dd0fc6dd97",
+  "sourceOpenApiSha256": "sha256:cf370ebb5b50ccb70c1935864e55ea9d2ae97133a1ae17e4230e01b5f132ef90",
+  "eventDigest": "baab48a20c1640c4aa0cfb9bb16408a535df5d507fae4de307c88bac5b73fd88",
   "inputDigest": "sha256:ee51e51b01558baa0f71e851c629fd436ef407364aa1ea7b054077e82178a9f5",
   "api": {
     "title": "HPD Agent API",
@@ -6189,7 +6189,7 @@
       "componentId": "CompactionEvidenceOptions",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "includeToolCalls",
@@ -6735,9 +6735,21 @@
             "name": "evidence",
             "required": false,
             "type": {
-              "kind": "reference",
+              "kind": "union",
               "nullable": true,
-              "reference": "#/components/schemas/CompactionEvidenceOptions"
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/CompactionEvidenceOptions"
+                }
+              ]
             }
           }
         ],
@@ -29114,6 +29126,15 @@
             }
           },
           {
+            "name": "origin",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "messageTurnId",
             "required": false,
             "type": {
@@ -29308,7 +29329,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "0011e4ab2e242ea7ec09290923e9c67c4d8a063b177d4356971d43253ec324de",
+          "x-hpd-event-contract-digest": "e928a5430a9b8a8a074e65873d51eafd298bb2a948f7fdd2b55fa295e60dd2bb",
           "x-hpd-event-discriminator": "REASONING_MESSAGE_START",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "reasoning",
@@ -47875,7 +47896,7 @@
       "componentId": "Inline_CompactionSettings_automatic_anyOf_1_compaction_strategy_anyOf_1_evidence",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "includeToolCalls",
@@ -49199,7 +49220,7 @@
       "componentId": "Inline_CompactionSettings_forkCompaction_anyOf_1_strategy_anyOf_1_evidence",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "includeToolCalls",
@@ -54766,7 +54787,7 @@
       "componentId": "Inline_HPD.Agent.CompactThreadInputEvent_request_compaction_strategy_anyOf_1_evidence",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "includeToolCalls",
@@ -94542,7 +94563,7 @@
       "componentId": "Inline_HPD.Agent.SubAgentCreationAdvancedEvent_record_request_handoffCompaction_strategy_anyOf_1_evidence",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "includeToolCalls",
@@ -96017,7 +96038,7 @@
       "componentId": "Inline_HPD.Agent.SubAgentCreationReservedEvent_record_request_handoffCompaction_strategy_anyOf_1_evidence",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "includeToolCalls",
@@ -164268,7 +164289,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_compaction_automatic_anyOf_1_compaction_strategy_anyOf_1_evidence",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "includeToolCalls",
@@ -165592,7 +165613,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_compaction_forkCompaction_anyOf_1_strategy_anyOf_1_evidence",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "includeToolCalls",
@@ -167220,7 +167241,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction_automatic_anyOf_1_compaction_strategy_anyOf_1_evidence",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "includeToolCalls",
@@ -168544,7 +168565,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_compaction_forkCompaction_anyOf_1_strategy_anyOf_1_evidence",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "includeToolCalls",
@@ -169809,7 +169830,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_descendantDefaults_handoffCompaction_strategy_anyOf_1_evidence",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "includeToolCalls",
@@ -173059,7 +173080,7 @@
       "componentId": "Inline_SubAgentRunConfigCollection_Item_handoffCompaction_strategy_anyOf_1_evidence",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "includeToolCalls",

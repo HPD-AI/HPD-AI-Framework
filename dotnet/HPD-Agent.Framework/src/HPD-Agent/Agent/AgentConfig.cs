@@ -331,29 +331,14 @@ public class AgentConfig
     public Middleware.Image.ImageHandlingConfig? ImageHandling { get; set; }
 
     /// <summary>
-    /// Whether the reasoning of earlier turns is sent back to the model. Default: false (it is recorded in thread events and
-    /// shown during streaming, but left out of later turns to save tokens). The running turn's reasoning is always sent back:
-    /// the model continues from it between tool calls, and some providers refuse a tool call without it.
+    /// Whether the reasoning of earlier turns is sent back to the model. Default: true, so each request starts with the one
+    /// before it and is read from the provider's cache. The running turn's reasoning is always sent back.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <b>Trade-offs:</b>
-    /// - false (default): Lower cost, smaller context - reasoning remains in thread events but not future prompts
-    /// - true: Higher cost, larger context - reasoning is sent back to the model in future prompts
-    /// </para>
-    /// <para>
-    /// <b>When to enable:</b>
-    /// - Research/debugging where full reasoning trace is needed
-    /// - Complex multi-turn reasoning where previous thoughts inform future responses
-    /// - Scenarios where preserving the model's thought process is critical
-    /// </para>
-    /// <para>
-    /// <b>Cost implications:</b>
-    /// Reasoning models can produce significant reasoning content (often 10x-50x the output length).
-    /// Including this in history means paying for those tokens on every subsequent request.
-    /// </para>
+    /// Reasoning goes back only to the provider that made it, and only when that provider takes it. False saves context, but
+    /// the first request of each turn then no longer matches what the provider has in its cache.
     /// </remarks>
-    public bool IncludeReasoningInModelHistory { get; set; } = false;
+    public bool IncludeReasoningInModelHistory { get; set; } = true;
 
     public IProviderClientSettings? ResolveClientConfig(
         HPD.Agent.Providers.ProviderClientFamily family,
@@ -643,8 +628,13 @@ public sealed record SummarizingCompaction : CompactionStrategy
     /// <summary>Gets optional instructions replacing the framework handoff prompt.</summary>
     public string? Instructions { get; init; }
 
-    /// <summary>Gets the selection and size limits for inert summarizer evidence; stored history is unaffected.</summary>
-    public CompactionEvidenceOptions Evidence { get; init; } = new();
+    /// <summary>
+    /// Gets the selection and size limits for inert summarizer evidence; stored history is unaffected. Null, the default,
+    /// uses the default limits, and lets an automatic compaction without a <see cref="Summarizer"/> of its own ask for the
+    /// summary at the end of the conversation itself, which the provider mostly reads from its cache. Setting it always
+    /// sends the evidence in a request of its own.
+    /// </summary>
+    public CompactionEvidenceOptions? Evidence { get; init; }
 }
 
 /// <summary>Controls which tool evidence reaches the summarizer and bounds its textual request.</summary>

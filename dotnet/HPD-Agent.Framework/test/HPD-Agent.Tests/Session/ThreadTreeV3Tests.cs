@@ -687,7 +687,7 @@ public class ThreadTreeV3Tests : AgentTestBase
         await store.AppendThreadEventAsync(sessionId, threadId,
             ThreadEventFactory.TurnStarted(sessionId, threadId, turnId, "agent-1", "Agent", 1, false));
         await store.AppendThreadEventAsync(sessionId, threadId,
-            ThreadEventFactory.ReasoningStarted(sessionId, threadId, turnId, "assistant-1", ChatRole.Assistant.Value));
+            ThreadEventFactory.ReasoningStarted(sessionId, threadId, turnId, "assistant-1", ChatRole.Assistant.Value, null));
         await store.AppendThreadEventAsync(sessionId, threadId,
             ThreadEventFactory.ReasoningDelta(sessionId, threadId, turnId, "assistant-1", "I should introduce myself.", null));
         await store.AppendThreadEventAsync(sessionId, threadId,

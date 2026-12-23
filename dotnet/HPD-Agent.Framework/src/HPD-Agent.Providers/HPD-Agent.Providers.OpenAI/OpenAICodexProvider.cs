@@ -148,7 +148,7 @@ internal sealed class OpenAICodexProvider :
             Transport = new System.ClientModel.Primitives.HttpClientPipelineTransport(httpClient)
         };
         var sdk = new OpenAIClient(new System.ClientModel.ApiKeyCredential("hpd-experimental-unused"), options);
-        var responsesClient = new ReasoningHistoryChatClient(sdk.GetResponsesClient().AsIChatClient(model), keepSigned: true);
+        var responsesClient = new ReasoningHistoryChatClient(new OpenAIPromptCacheKeyChatClient(sdk.GetResponsesClient().AsIChatClient(model)), keepSigned: true);
         var client = new OpenAICodexChatClient(new ImageToolResultChatClient(new OpenAIToolStrictnessChatClient(responsesClient)), model, ReadModelPolicy(context.EffectiveConfig))
             .WithStreamingUsageSemantics(OpenAIStreamingUsage.Responses("openai"));
         return ValueTask.FromResult(new ProviderClientConstruction<IChatClient>

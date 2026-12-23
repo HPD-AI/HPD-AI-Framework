@@ -154,7 +154,7 @@ internal class MistralProvider :
 
     /// <summary>Builds the chat client stack that <see cref="CreateAsync"/> returns.</summary>
     internal static IChatClient CreateChatClient(global::Mistral.MistralClient client, string modelName) =>
-        new ReasoningHistoryChatClient(new MistralConfiguredChatClient(client, modelName), keepSigned: false).WithStreamingUsageSemantics(StreamingUsage);
+        new ReasoningHistoryChatClient(new MistralConfiguredChatClient(new CacheKeyClient(client), modelName), keepSigned: false).WithStreamingUsageSemantics(StreamingUsage);
 
     /// <summary>
     /// The Mistral 1.0.0 SDK's <c>IChatClient.GetStreamingResponseAsync</c> adds a <c>UsageContent</c> to every chunk
@@ -166,6 +166,18 @@ internal class MistralProvider :
         UsageUpdateSemantics.CumulativeSnapshot,
         "mistral/Mistral@1.0.0/MistralClient",
         "mistral-usage-chunk");
+
+    // Innermost, so a key in the developer's request options is already on the request.
+    private sealed class CacheKeyClient(IChatClient innerClient) : PromptCacheKeyChatClient(innerClient)
+    {
+        protected override object Apply(object? request, ChatOptions options, string key)
+        {
+            var completion = request as global::Mistral.ChatCompletionRequest
+                ?? new global::Mistral.ChatCompletionRequest { Model = options.ModelId ?? string.Empty, Messages = [] };
+            completion.PromptCacheKey ??= key;
+            return completion;
+        }
+    }
 
     private sealed class MistralConfiguredChatClient : IChatClient
     {

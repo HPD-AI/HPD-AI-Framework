@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1561,
-  "MethodCount": 6152,
-  "ConstructorCount": 1021,
-  "PropertyCount": 5531,
+  "TypeCount": 1563,
+  "MethodCount": 6156,
+  "ConstructorCount": 1022,
+  "PropertyCount": 5533,
   "FieldCount": 1074,
   "EventCount": 1,
-  "Fingerprint": "c1101d5f9ed1fca0a0ef6b745018dddf56ea6a2709ef0d17de69c8546fb7ff3a",
+  "Fingerprint": "46b02d4acfa77c14bd526d540e410aab76395c5560b24097adbd50e48ffff5d8",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -17673,6 +17673,7 @@
         "System.String[]HPD.Events.IEventFlowRegistry? EventFlows { get; }",
         "System.String[]HPD.Events.Struct.IStructEventHub? StructEvents { get; }",
         "System.String[]System.Boolean CanStartOperations { get; }",
+        "System.String[]System.Boolean UserInputWaiting { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E? Labels { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentRunConfig\u003E? SubAgentRunConfigs { get; }",
         "System.String[]System.IServiceProvider? Services { get; }",
@@ -24029,6 +24030,25 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.Providers.PromptCacheKeyChatClient",
+      "Attributes": [
+        "[EditorBrowsableAttribute(1)]"
+      ],
+      "BaseType": "Microsoft.Extensions.AI.DelegatingChatClient",
+      "Interfaces": [
+        "Microsoft.Extensions.AI.IChatClient",
+        "System.IDisposable"
+      ],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]override System.Collections.Generic.IAsyncEnumerable\u003CMicrosoft.Extensions.AI.ChatResponseUpdate\u003E GetStreamingResponseAsync(System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages,System.String[]Microsoft.Extensions.AI.ChatOptions? options = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]override System.Threading.Tasks.Task\u003CMicrosoft.Extensions.AI.ChatResponse\u003E GetResponseAsync(System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages,System.String[]Microsoft.Extensions.AI.ChatOptions? options = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.Providers.ProviderAuthentication",
       "Attributes": [
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.Providers.AnonymousProviderAuthentication),\u0022anonymous\u0022)]",
@@ -26823,6 +26843,27 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.Providers.ReasoningHistoryChatClient",
+      "Attributes": [
+        "[EditorBrowsableAttribute(1)]"
+      ],
+      "BaseType": "Microsoft.Extensions.AI.DelegatingChatClient",
+      "Interfaces": [
+        "Microsoft.Extensions.AI.IChatClient",
+        "System.IDisposable"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]Microsoft.Extensions.AI.IChatClient innerClient,System.String[]System.Boolean keepSigned)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]override System.Collections.Generic.IAsyncEnumerable\u003CMicrosoft.Extensions.AI.ChatResponseUpdate\u003E GetStreamingResponseAsync(System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages,System.String[]Microsoft.Extensions.AI.ChatOptions? options = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]override System.Threading.Tasks.Task\u003CMicrosoft.Extensions.AI.ChatResponse\u003E GetResponseAsync(System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages,System.String[]Microsoft.Extensions.AI.ChatOptions? options = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.Providers.ResolvedProviderSelection",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -27487,7 +27528,8 @@
         "System.String[]HPD.Events.EventChannel Channel { get; init; }",
         "System.String[]System.String MessageId { get; init; }",
         "System.String[]System.String Role { get; init; }",
-        "System.String[]System.String? MessageTurnId { get; init; }"
+        "System.String[]System.String? MessageTurnId { get; init; }",
+        "System.String[]System.String? Origin { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -33548,7 +33590,7 @@
       ],
       "Properties": [
         "System.String[]HPD.Agent.ChatClientSettings? Summarizer { get; init; }",
-        "System.String[]HPD.Agent.CompactionEvidenceOptions Evidence { get; init; }",
+        "System.String[]HPD.Agent.CompactionEvidenceOptions? Evidence { get; init; }",
         "System.String[]System.String? Instructions { get; init; }"
       ],
       "Fields": [],

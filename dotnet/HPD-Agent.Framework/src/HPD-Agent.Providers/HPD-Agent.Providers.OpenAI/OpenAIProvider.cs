@@ -89,7 +89,10 @@ internal class OpenAIProvider :
 
         var openAIConfig = ReadConfig(context.EffectiveConfig);
         var openAIClient = CreateOpenAIClient(context);
-        client = OpenAIStreamingUsage.CreateChatClient(openAIClient, modelName, openAIConfig?.ChatApi, ProviderKey);
+        // Another server that speaks this API may refuse a field it does not know.
+        client = OpenAIStreamingUsage.CreateChatClient(openAIClient, modelName, openAIConfig?.ChatApi, ProviderKey,
+            sendsCacheKey: context.EffectiveConfig.Endpoint is not { } endpoint ||
+                endpoint.Host.EndsWith("api.openai.com", StringComparison.OrdinalIgnoreCase));
 
         return Construct(client);
     }

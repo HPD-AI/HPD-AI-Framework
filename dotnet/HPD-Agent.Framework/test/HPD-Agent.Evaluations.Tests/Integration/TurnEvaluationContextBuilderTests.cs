@@ -29,6 +29,23 @@ public sealed class TurnEvaluationContextBuilderTests
     private static IReadOnlyList<TurnEvaluationContext> FromThread(Thread thread, string agentName = "TestAgent")
         => TurnEvaluationContextBuilder.FromThread(thread, agentName);
 
+    [Fact]
+    public void FromThread_ANotificationIsNotTheUser()
+    {
+        var thread = new ThreadBuilder()
+            .AddUserMessage("Close the window")
+            .AddAssistantMessage("Closing it.")
+            .AddUserMessage("<agent_notification>a dialog opened</agent_notification>")
+            .AddAssistantMessage("Closed.")
+            .Build();
+        thread.Messages[2].WithPolicy(AgentMessageSource.BackgroundNotification, AgentMessageVisibility.Hidden, AgentMessagePersistence.ThreadHistory);
+
+        var ctx = FromThread(thread).Should().ContainSingle().Subject;
+
+        ctx.UserInput.Should().Be("Close the window");
+        ctx.OutputText.Should().Be("Closed.");
+    }
+
     // ── Basic single turn ─────────────────────────────────────────────────────
 
     [Fact]

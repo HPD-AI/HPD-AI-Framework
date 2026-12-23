@@ -14,7 +14,9 @@ internal static class ModelHistory
     /// <param name="messages">The messages, oldest first.</param>
     /// <param name="messageTurnId">The running turn, whose thinking is always kept.</param>
     /// <param name="includeEarlierReasoning">Whether earlier turns keep their thinking too.</param>
-    internal static List<ChatMessage> Project(IEnumerable<ChatMessage> messages, string? messageTurnId, bool includeEarlierReasoning)
+    /// <param name="origin">Whom the request goes to (<see cref="OriginOf(ProviderClientExecutionIdentity)"/>).</param>
+    internal static List<ChatMessage> Project(
+        IEnumerable<ChatMessage> messages, string? messageTurnId, bool includeEarlierReasoning, string? origin)
     {
         var view = new List<ChatMessage>();
         foreach (var message in messages)
@@ -28,8 +30,7 @@ internal static class ModelHistory
                 continue;
             }
 
-            if (includeEarlierReasoning ||
-                (messageTurnId is not null && TurnOf(message) == messageTurnId) ||
+            if (KeepsThinking(message) ||
                 !message.Contents.Any(static content => content is TextReasoningContent))
             {
                 view.Add(message);
@@ -43,7 +44,34 @@ internal static class ModelHistory
 
         Validate(view);
         return view;
+
+        // Another provider's thinking is refused, signed or not. Of an earlier turn it must also be known whose it is.
+        bool KeepsThinking(ChatMessage message) =>
+            messageTurnId is not null && TurnOf(message) == messageTurnId
+                ? OriginOf(message) is not { } running || origin is null || running == origin
+                : includeEarlierReasoning && OriginOf(message) is { } made && made == origin;
     }
+
+    internal const string OriginKey = "hpd.reasoning.origin";
+
+    /// <summary>The provider and backend that make thinking and take it back. Between its own models the provider decides.</summary>
+    internal static string? OriginOf(ProviderClientExecutionIdentity? identity) =>
+        identity is null ? null : identity.ProviderKey + "/" + identity.BackendKey;
+
+    /// <summary>Who made the message's thinking, when known.</summary>
+    internal static string? OriginOf(ChatMessage message) =>
+        message.AdditionalProperties?.TryGetValue<string>(OriginKey, out var origin) == true ? origin : null;
+
+    /// <summary>Records who made the message's thinking, when it has any.</summary>
+    internal static void StampOrigin(ChatMessage message, string? origin)
+    {
+        if (origin is not null && message.Contents.Any(static content => content is TextReasoningContent))
+            (message.AdditionalProperties ??= [])[OriginKey] = origin;
+    }
+
+    /// <summary>Whether a piece of thinking holds anything: a signature comes as a piece of its own, with no text.</summary>
+    internal static bool HasThinking(TextReasoningContent thinking) =>
+        !string.IsNullOrEmpty(thinking.Text) || !string.IsNullOrEmpty(thinking.ProtectedData);
 
     /// <summary>The tool message with the note after its last result, or null when the note or the result is not text.</summary>
     private static ChatMessage? AddedToLastResult(ChatMessage tool, ChatMessage note)

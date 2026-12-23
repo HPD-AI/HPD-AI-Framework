@@ -66,42 +66,6 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    public Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
-    {
-        EnsureOptions(context);
-        if (!Options.Enabled || !Options.Feedback.Enabled)
-            return Task.CompletedTask;
-
-        var state = context.GetMiddlewareState<LanguageServerState>();
-        var pending = state?.PendingFeedback.Where(feedback => !feedback.Injected).ToArray() ?? [];
-        if (pending.Length == 0)
-            return Task.CompletedTask;
-
-        var feedback = _formatter.FormatIterationFeedback(
-            pending.Select(item => item.DiagnosticSet).ToArray(),
-            Options.Feedback);
-
-        if (!string.IsNullOrWhiteSpace(feedback))
-        {
-            context.Options.Instructions = string.IsNullOrWhiteSpace(context.Options.Instructions)
-                ? feedback
-                : $"{context.Options.Instructions}\n\n{feedback}";
-        }
-
-        context.UpdateMiddlewareState<LanguageServerState>(current =>
-        {
-            var injectedIds = pending.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
-            return current with
-            {
-                PendingFeedback = current.PendingFeedback
-                    .Select(item => injectedIds.Contains(item.Id) ? item with { Injected = true } : item)
-                    .ToArray()
-            };
-        });
-
-        return Task.CompletedTask;
-    }
-
     public async Task BeforeFunctionAsync(
         BeforeFunctionContext context,
         CancellationToken cancellationToken)
@@ -214,10 +178,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
 
         context.UpdateMiddlewareState<LanguageServerState>(state => state with
         {
-            PendingOperations = [],
-            PendingFeedback = state.PendingFeedback
-                .Where(feedback => !feedback.Injected)
-                .ToArray()
+            PendingOperations = []
         });
 
         return Task.CompletedTask;
@@ -558,14 +519,10 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
             foreach (var diagnosticSet in diagnostics)
                 diagnosticsByPath[CreateDiagnosticStateKey(diagnosticSet)] = diagnosticSet;
 
-            var pendingFeedback = state.PendingFeedback.ToList();
-            AddPendingFeedback(pendingFeedback, diagnostics);
-
             return state with
             {
                 DocumentsByPath = documents,
-                DiagnosticsByPath = diagnosticsByPath,
-                PendingFeedback = pendingFeedback
+                DiagnosticsByPath = diagnosticsByPath
             };
         });
 
@@ -745,34 +702,6 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
     {
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(text));
         return Convert.ToHexString(bytes).ToLowerInvariant();
-    }
-
-    private static void AddPendingFeedback(
-        List<LanguageServerPendingFeedback> pendingFeedback,
-        IReadOnlyList<LanguageServerDiagnosticSet> diagnostics)
-    {
-        foreach (var diagnosticSet in diagnostics)
-        {
-            if (diagnosticSet.Diagnostics.Count == 0)
-                continue;
-
-            var id = string.Join(
-                "|",
-                diagnosticSet.ServerId,
-                diagnosticSet.Path,
-                diagnosticSet.Version?.ToString() ?? "unversioned",
-                diagnosticSet.ResultId ?? diagnosticSet.ReceivedAt.ToUnixTimeMilliseconds().ToString());
-
-            if (pendingFeedback.Any(item => item.Id == id))
-                continue;
-
-            pendingFeedback.Add(new LanguageServerPendingFeedback
-            {
-                Id = id,
-                DiagnosticSet = diagnosticSet,
-                CreatedAt = DateTimeOffset.UtcNow
-            });
-        }
     }
 
     private static IReadOnlyList<LanguageServerDiagnosticSummary> CreateDiagnosticSummaries(

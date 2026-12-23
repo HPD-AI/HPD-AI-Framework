@@ -94,7 +94,22 @@ public sealed record ThreadCompactionContext(
 
     /// <summary>The request-size plan of an automatic compaction; null for explicit and fork compaction.</summary>
     internal CompactionAutomaticPlan? Automatic { get; init; }
+
+    /// <summary>
+    /// The request the running iteration sends, for asking its own model for the summary; null where there is none.
+    /// </summary>
+    internal CompactionConversation? Conversation { get; init; }
 }
+
+/// <summary>
+/// The conversation as the model has it (067). A summary asked for at its end is read from the provider's cache; a request of
+/// its own, with the history as text, is paid for in full.
+/// </summary>
+/// <param name="Options">The iteration's options as they are sent: the system prompt and the tools are part of what is cached.</param>
+/// <param name="ToModelMessages">Makes from history messages what the model is sent for them.</param>
+internal sealed record CompactionConversation(
+    ChatOptions Options,
+    Func<IReadOnlyList<ChatMessage>, List<ChatMessage>> ToModelMessages);
 
 public sealed record PreparedThreadCompaction(
     string CompactionId,
@@ -142,6 +157,14 @@ public interface IThreadCompactionEngine
 
 public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
 {
+    /// <summary>Goes before the instructions when they are the last message of the conversation itself.</summary>
+    private const string ConversationPreamble = """
+        [Runtime: this conversation is about to be shortened. What came before this message is replaced by your answer to it.]
+        Do not continue the task and do not call any tool: a tool call here is not run. Answer only with the text asked for below.
+        "The evidence" is the conversation above.
+
+        """;
+
     internal const string DefaultInstructions = """
         Produce a continuation handoff for another agent. Do not reply conversationally.
 
@@ -382,7 +405,8 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
         {
             RemovalCompaction => null,
             SummarizingCompaction summarizing =>
-                await SummarizeAsync(context, reduction.ApplyTo(selected), summarizing, cancellationToken).ConfigureAwait(false),
+                await SummarizeInConversationAsync(context, selected, summarizing, cancellationToken).ConfigureAwait(false)
+                ?? await SummarizeAsync(context, reduction.ApplyTo(selected), summarizing, cancellationToken).ConfigureAwait(false),
             _ => throw new ArgumentOutOfRangeException(nameof(specification), "Unknown compaction strategy.")
         };
         var carriedCopies = carriedUsers.Select(CloneCarriedUserMessage).ToList();
@@ -785,12 +809,57 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
 
     private sealed record SummaryResult(ChatMessage Message, CompactionSummarizer Summarizer);
 
-    private static CompactionSummarizer? DescribeSummarizer(ThreadCompactionContext context, CompactionStrategy strategy) =>
+    private static CompactionSummarizer? DescribeSummarizer(
+        ThreadCompactionContext context, CompactionStrategy strategy, string revision = EvidenceRevision) =>
         strategy is SummarizingCompaction summary
             ? new(context.SummarizerIdentity?.ProviderKey, context.SummarizerIdentity?.BackendKey,
                 context.SummarizerIdentity?.ModelName, null,
-                string.IsNullOrWhiteSpace(summary.Instructions) ? "handoff-evidence-1" : "custom")
+                string.IsNullOrWhiteSpace(summary.Instructions) ? revision : "custom")
             : null;
+
+    /// <summary>
+    /// Asks the conversation's own model for the summary, as the next message of the conversation. Null when that cannot be done
+    /// or gave no usable text; the summary is then made from the evidence.
+    /// </summary>
+    private static async Task<SummaryResult?> SummarizeInConversationAsync(
+        ThreadCompactionContext context,
+        IReadOnlyList<ChatMessage> selected,
+        SummarizingCompaction strategy,
+        CancellationToken cancellationToken)
+    {
+        // Another model has nothing of this in its cache, and evidence settings ask for a request of its own.
+        if (context.Conversation is not { } conversation || context.SummarizerClient is not { } client ||
+            strategy.Summarizer is not null || strategy.Evidence is not null ||
+            conversation.Options is { ConversationId: not null } or { ToolMode: RequiredChatToolMode })
+            return null;
+        // Only the start of the conversation is in the cache.
+        var history = context.ModelHistory.Where(static message => message.Role != ChatRole.System).Take(selected.Count);
+        if (!history.SequenceEqual(selected, ReferenceEqualityComparer.Instance))
+            return null;
+
+        var system = context.ModelHistory.TakeWhile(static message => message.Role == ChatRole.System);
+        var messages = conversation.ToModelMessages([.. system, .. selected]);
+        messages.Add(new ChatMessage(ChatRole.User, ConversationPreamble + "\n" + InstructionsOf(strategy)));
+        if (context.Automatic is { UsableBudgetTokens: { } usable } plan &&
+            (await MeasureRequestAsync(context, plan, messages, cancellationToken).ConfigureAwait(false)).Tokens > usable)
+            return null;
+
+        // Nothing else of the options changes: the tools and how they may be called are part of what is cached.
+        var options = conversation.Options.Clone();
+        options.ResponseFormat = null;
+        try
+        {
+            var response = await client.GetResponseAsync(messages, options, cancellationToken).ConfigureAwait(false);
+            return ToSummary(context, strategy, response, "handoff-conversation-1");
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private static string InstructionsOf(SummarizingCompaction strategy) =>
+        string.IsNullOrWhiteSpace(strategy.Instructions) ? DefaultInstructions : strategy.Instructions;
 
     /// <summary>Creates a text handoff only after rejecting errors, incomplete generation, and tool-dependent output.</summary>
     /// <remarks>Providers own protocol completion evidence. An absent MEAI finish reason alone is not a failure.</remarks>
@@ -809,6 +878,14 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
         var response = await client.GetResponseAsync(messages, options, cancellationToken)
             .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        return ToSummary(context, strategy, response, EvidenceRevision);
+    }
+
+    private const string EvidenceRevision = "handoff-evidence-1";
+
+    private static SummaryResult ToSummary(
+        ThreadCompactionContext context, SummarizingCompaction strategy, ChatResponse response, string revision)
+    {
         if (response.Messages.SelectMany(static message => message.Contents).Any(static content => content is ErrorContent))
             throw new InvalidOperationException("The compaction summarizer returned an error or refusal.");
         if (response.FinishReason is { } finish && finish != ChatFinishReason.Stop)
@@ -823,7 +900,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
             MessageId = Guid.NewGuid().ToString("N"),
             CreatedAt = DateTimeOffset.UtcNow,
             AdditionalProperties = new() { [CompactionEvidence.PriorSummaryKey] = true }
-        }, DescribeSummarizer(context, strategy)! with { ResponseModel = response.ModelId });
+        }, DescribeSummarizer(context, strategy, revision)! with { ResponseModel = response.ModelId });
     }
 
     private static IReadOnlyList<ChatMessage> CreateSummarizerMessages(
@@ -832,8 +909,7 @@ public sealed partial class ThreadCompactionEngine : IThreadCompactionEngine
         int? evidenceCharacterBudget = null)
     {
         return [
-            new ChatMessage(ChatRole.System,
-                string.IsNullOrWhiteSpace(strategy.Instructions) ? DefaultInstructions : strategy.Instructions),
+            new ChatMessage(ChatRole.System, InstructionsOf(strategy)),
             new ChatMessage(ChatRole.User, CompactionEvidence.Serialize(selected, strategy.Evidence, evidenceCharacterBudget))
         ];
     }

@@ -68,7 +68,8 @@ internal class AnthropicProvider :
         var anthropicClient = new AnthropicClient(new ClientOptions
         {
             ApiKey = apiKey,
-            BaseUrl = config.Endpoint?.AbsoluteUri ?? "https://api.anthropic.com"
+            BaseUrl = config.Endpoint?.AbsoluteUri ?? "https://api.anthropic.com",
+            Handlers = [new AnthropicThinkingBindingHandler()]
         });
 
         const int maxTokens = 4096;
@@ -109,10 +110,10 @@ internal class AnthropicProvider :
 
     /// <summary>Builds the chat client stack that <see cref="CreateAsync"/> returns.</summary>
     internal static IChatClient CreateChatClient(IAnthropicClient anthropicClient, string modelName, int maxTokens) =>
-        new AnthropicConfiguredChatClient(
-            new ImageToolResultChatClient(new ReasoningHistoryChatClient(anthropicClient.AsIChatClient(modelName, maxTokens), keepSigned: true)),
-            modelName,
-            maxTokens).WithStreamingUsageSemantics(StreamingUsage);
+        // Configured last, on the messages as they are sent: a cache mark goes on their last content.
+        new ImageToolResultChatClient(new ReasoningHistoryChatClient(
+            new AnthropicConfiguredChatClient(anthropicClient.AsIChatClient(modelName, maxTokens), modelName, maxTokens),
+            keepSigned: true)).WithStreamingUsageSemantics(StreamingUsage);
 
     /// <summary>
     /// The SDK's <c>AnthropicChatClient.GetStreamingResponseAsync</c> (Anthropic 12.59.0) folds the wire's

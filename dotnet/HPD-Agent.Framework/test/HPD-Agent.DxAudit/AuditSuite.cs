@@ -1228,14 +1228,14 @@ internal static class AuditSuite
                 uploaded.TrySetResult(evt);
             });
 
-            await agent.CreateSessionAsync(
+            var key = (await agent.CreateSessionAsync(
                 "dx-attachment",
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken)).Key;
             _ = await agent.RunAsync(
                 new UserMessagesInputEvent
                 {
-                    SessionId = "dx-attachment",
-                    ThreadId = "main",
+                    SessionId = key.SessionId,
+                    ThreadId = key.ThreadId,
                     Messages =
                     [
                         new ChatMessage(

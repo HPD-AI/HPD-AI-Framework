@@ -416,7 +416,7 @@ public sealed class AgentOperationTests
         Assert.Equal(ChatRole.User, message.Role);
         Assert.Equal(AgentMessageSource.BackgroundNotification, message.GetSource());
         Assert.Equal(AgentMessageVisibility.Hidden, message.GetVisibility());
-        Assert.Equal(AgentMessagePersistence.ModelContextOnly, message.GetPersistence());
+        Assert.Equal(AgentMessagePersistence.ThreadHistory, message.GetPersistence());
         var seen = NotificationReader.One(message);
         Assert.Equal(new Dictionary<string, string>
         {
@@ -467,7 +467,7 @@ public sealed class AgentOperationTests
         {
             Assert.Equal(ChatRole.User, message.Role);
             Assert.Equal(AgentMessageSource.BackgroundNotification, message.GetSource());
-            Assert.Equal(AgentMessagePersistence.ModelContextOnly, message.GetPersistence());
+            Assert.Equal(AgentMessagePersistence.ThreadHistory, message.GetPersistence());
         });
         Assert.Equal("operation-a", NotificationReader.One(converted.Messages[0]).Attributes["operationId"]);
         Assert.Equal("operation-c", NotificationReader.One(converted.Messages[2]).Attributes["operationId"]);

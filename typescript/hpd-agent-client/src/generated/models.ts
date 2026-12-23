@@ -793,7 +793,7 @@ export interface CompactionStrategySummarizingCompaction {
   $type?: "summarizing" | null;
   summarizer?: null | ChatClientSettings;
   instructions?: string | null;
-  evidence?: CompactionEvidenceOptions | null;
+  evidence?: null | CompactionEvidenceOptions;
 }
 
 export interface CompleteProviderBrowserSignInRequest {
@@ -3111,6 +3111,7 @@ export interface HPDAgentReasoningMessageStartEvent {
   type: "REASONING_MESSAGE_START";
   messageId: string;
   role: string;
+  origin?: string | null;
   messageTurnId?: string | null;
   channel?: number | null;
   eventId?: string | null;

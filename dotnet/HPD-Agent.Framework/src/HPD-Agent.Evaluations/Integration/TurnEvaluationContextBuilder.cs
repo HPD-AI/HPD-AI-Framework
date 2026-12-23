@@ -255,15 +255,11 @@ internal static class TurnEvaluationContextBuilder
         return string.IsNullOrEmpty(aggregated) ? null : aggregated;
     }
 
-    // A notification has the user role, but its words are an app's.
-    private static bool IsFromUser(ChatMessage message) =>
-        message.Role == ChatRole.User && message.GetSource() != AgentMessageSource.BackgroundNotification;
-
     private static string ExtractUserInput(List<ChatMessage> turnHistory)
     {
         // Last user message in the turn history
         return turnHistory
-            .LastOrDefault(IsFromUser)
+            .LastOrDefault(static message => message.IsFromUser())
             ?.Text ?? string.Empty;
     }
 
@@ -273,7 +269,7 @@ internal static class TurnEvaluationContextBuilder
         var lastUserIdx = -1;
         for (int i = turnHistory.Count - 1; i >= 0; i--)
         {
-            if (IsFromUser(turnHistory[i]))
+            if (turnHistory[i].IsFromUser())
             {
                 lastUserIdx = i;
                 break;
@@ -346,7 +342,7 @@ internal static class TurnEvaluationContextBuilder
         int turnIndex = 0;
         for (int i = 0; i < messages.Count; i++)
         {
-            if (messages[i].Role != ChatRole.User) continue;
+            if (!messages[i].IsFromUser()) continue;
 
             var userMessage = messages[i];
             var userInput = userMessage.Text ?? string.Empty;
@@ -364,7 +360,7 @@ internal static class TurnEvaluationContextBuilder
             ChatMessage? assistantMsg = null;
             for (int j = nextIdx; j < messages.Count; j++)
             {
-                if (messages[j].Role == ChatRole.User) break;
+                if (messages[j].IsFromUser()) break;
                 if (messages[j].Role == ChatRole.Assistant)
                     assistantMsg = messages[j];
             }
@@ -382,7 +378,7 @@ internal static class TurnEvaluationContextBuilder
             var turnMessages = new List<ChatMessage>();
             for (int j = nextIdx; j < messages.Count; j++)
             {
-                if (messages[j].Role == ChatRole.User) break;
+                if (messages[j].IsFromUser()) break;
                 turnMessages.Add(messages[j]);
             }
             toolCalls = BuildToolCallRecordsFromMessages(turnMessages);
@@ -463,6 +459,6 @@ internal static class TurnEvaluationContextBuilder
     private static int CountPriorUserMessages(Thread? thread)
     {
         if (thread is null) return 0;
-        return thread.Messages.Count(m => m.Role == ChatRole.User);
+        return thread.Messages.Count(static message => message.IsFromUser());
     }
 }

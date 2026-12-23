@@ -251,7 +251,7 @@ public sealed class EnvironmentContextMiddlewareTests
     }
 
     [Fact]
-    public async Task BeforeIterationAsync_DoesNotInjectAgainWhenCwdIsUnchanged()
+    public async Task BeforeIterationAsync_IsInEveryRequestOnce()
     {
         var middleware = new EnvironmentContextMiddleware(FixedConfig.Of(new EnvironmentContextConfig()));
         var agentContext = CreateAgentContext();
@@ -268,7 +268,13 @@ public sealed class EnvironmentContextMiddlewareTests
         firstContext.Options.Instructions.Should().Contain("<environment_context>");
         secondMessages.Should().ContainSingle();
         secondMessages[0].Text.Should().Be("second");
-        secondContext.Options.Instructions.Should().BeNull();
+        secondContext.Options.Instructions.Should().Be(firstContext.Options.Instructions);
+
+        // The options of the turn's previous call, which still hold it.
+        firstContext.Options.Instructions = "prompt\n\n" + firstContext.Options.Instructions;
+        var expected = firstContext.Options.Instructions;
+        await middleware.BeforeIterationAsync(firstContext, CancellationToken.None);
+        firstContext.Options.Instructions.Should().Be(expected);
     }
 
     [Fact]

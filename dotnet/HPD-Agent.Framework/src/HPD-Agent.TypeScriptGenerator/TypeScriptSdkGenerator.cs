@@ -542,7 +542,7 @@ public sealed class TypeScriptSdkGenerator
             : "";
         var tests = sessionClient ? "test/client.test.mjs test/workflows.test.mjs" : "test/client.test.mjs";
         var peerDependencies = sessionClient
-            ? "  \"peerDependencies\": {\n    \"@hpd/realtime-media-client\": \"^0.1.0\"\n  },\n" +
+            ? "  \"peerDependencies\": {\n    \"@hpd/realtime-media-client\": \"^0.2.0\"\n  },\n" +
               "  \"peerDependenciesMeta\": {\n    \"@hpd/realtime-media-client\": {\n      \"optional\": true\n    }\n  },\n"
             : "";
         var realtimeDevDependency = sessionClient

@@ -3795,6 +3795,9 @@ internal sealed partial class Agent : IAsyncDisposable
                         "clients.chat",
                         "The selected chat client must declare a safe provider/backend/adapter execution identity.");
             }
+            // Whose thinking this turn's replies hold: it goes back only to the provider that made it (067).
+            var thinkingOrigin = ModelHistory.OriginOf(chatClientLease?.Handle.ExecutionIdentity);
+            Providers.PromptCacheKeyChatClient.Set(effectiveOptions, chatClientLease?.Client, thread?.SessionId, thread?.Id);
             runClientSet = CreateClientSet(effectiveRunConfig);
             var effectiveClientSet = runClientSet;
             errorScope.Source = ErrorSource.MessageTurn;
@@ -3892,10 +3895,10 @@ internal sealed partial class Agent : IAsyncDisposable
                 if (runtimeMessage.GetSource() == AgentMessageSource.BackgroundNotification &&
                     (runtimeMessage.Role != ChatRole.User ||
                      runtimeMessage.GetVisibility() != AgentMessageVisibility.Hidden ||
-                     runtimeMessage.GetPersistence() != AgentMessagePersistence.ModelContextOnly))
+                     runtimeMessage.GetPersistence() != AgentMessagePersistence.ThreadHistory))
                 {
                     throw new InvalidOperationException(
-                        "Background notification middleware must preserve user role, hidden visibility, and model-context-only persistence.");
+                        "Background notification middleware must preserve user role, hidden visibility, and thread-history persistence.");
                 }
             }
 
@@ -4169,14 +4172,14 @@ internal sealed partial class Agent : IAsyncDisposable
                             // Emit events for middleware-provided response (matching normal LLM flow)
                             foreach (var content in beforeIterationContext.OverrideResponse.Contents)
                             {
-                                if (content is TextReasoningContent reasoning && !string.IsNullOrEmpty(reasoning.Text))
+                                if (content is TextReasoningContent reasoning && ModelHistory.HasThinking(reasoning))
                                 {
 	                                    if (!reasoningMessageStarted)
 	                                    {
 	                                        yield return new ReasoningMessageStartEvent(
 	                                            MessageId: assistantMessageId,
 	                                            Role: "assistant")
-                                        { TraceId = traceId };
+                                        { TraceId = traceId, Origin = thinkingOrigin };
                                         reasoningMessageStarted = true;
                                     }
 
@@ -4279,7 +4282,8 @@ internal sealed partial class Agent : IAsyncDisposable
                         var modelMessages = ModelHistory.Project(
                             messagesToSend,
                             messageTurnId,
-                            Config?.IncludeReasoningInModelHistory == true);
+                            Config?.IncludeReasoningInModelHistory != false,
+                            thinkingOrigin);
 
                         var modelRequest = new Middleware.AgentModelTurnRequest
                         {
@@ -4726,7 +4730,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                 {
                                     foreach (var content in update.Contents)
                                     {
-                                        if (content is TextReasoningContent reasoning && !string.IsNullOrEmpty(reasoning.Text))
+                                        if (content is TextReasoningContent reasoning && ModelHistory.HasThinking(reasoning))
                                         {
                                             assistantContents.Add(reasoning);
                                         }
@@ -4756,7 +4760,7 @@ internal sealed partial class Agent : IAsyncDisposable
 	                                        yield return new ReasoningMessageStartEvent(
 	                                            MessageId: assistantMessageId,
 	                                            Role: "assistant")
-                                        { TraceId = traceId };
+                                        { TraceId = traceId, Origin = thinkingOrigin };
                                         reasoningMessageStarted = true;
                                     }
 	                                    yield return new ReasoningDeltaEvent(
@@ -4904,14 +4908,14 @@ internal sealed partial class Agent : IAsyncDisposable
                                 {
                                     foreach (var content in update.Contents)
                                     {
-                                        if (content is TextReasoningContent reasoning && !string.IsNullOrEmpty(reasoning.Text))
+                                        if (content is TextReasoningContent reasoning && ModelHistory.HasThinking(reasoning))
                                         {
 	                                            if (!reasoningMessageStarted)
 	                                            {
 	                                                yield return new ReasoningMessageStartEvent(
 	                                                    MessageId: assistantMessageId,
 	                                                    Role: "assistant")
-                                                { TraceId = traceId };
+                                                { TraceId = traceId, Origin = thinkingOrigin };
                                                 reasoningMessageStarted = true;
                                             }
 
@@ -5053,6 +5057,7 @@ internal sealed partial class Agent : IAsyncDisposable
                             MessageId = assistantMessageId
                         };
                         MessageTurnIdProperty.StampIfAbsent(assistantMessage, messageTurnId);
+                        ModelHistory.StampOrigin(assistantMessage, thinkingOrigin);
 
                         // Add to shared message list - visible to all contexts immediately
                         sharedMessages.Add(assistantMessage);
@@ -5069,6 +5074,7 @@ internal sealed partial class Agent : IAsyncDisposable
                                 MessageId = assistantMessageId
                             };
                             MessageTurnIdProperty.StampIfAbsent(historyMessage, messageTurnId);
+                            ModelHistory.StampOrigin(historyMessage, thinkingOrigin);
                             turnHistory.Add(historyMessage);
                             await CommitThreadMessagesAsync(
                                 session,
@@ -5347,6 +5353,7 @@ internal sealed partial class Agent : IAsyncDisposable
                             var finalAssistantMessage = finalResponse.Messages[0];
                             finalAssistantMessage.MessageId = assistantMessageId;
                             MessageTurnIdProperty.StampIfAbsent(finalAssistantMessage, messageTurnId);
+                            ModelHistory.StampOrigin(finalAssistantMessage, thinkingOrigin);
                             if (finalAssistantMessage.Contents.Count > 0)
                             {
                                 var existingTurnIndex = turnHistory.FindIndex(
@@ -5424,6 +5431,7 @@ internal sealed partial class Agent : IAsyncDisposable
                     if (currentAssistantMessageId is not null)
                         finalAssistantMessage.MessageId = currentAssistantMessageId;
                     MessageTurnIdProperty.StampIfAbsent(finalAssistantMessage, messageTurnId);
+                    ModelHistory.StampOrigin(finalAssistantMessage, thinkingOrigin);
 
                     if (finalAssistantMessage.Contents.Count > 0)
                     {
@@ -5491,10 +5499,10 @@ internal sealed partial class Agent : IAsyncDisposable
                         finalRuntimeMessage.GetSource() != AgentMessageSource.BackgroundNotification ||
                         finalRuntimeMessage.Role != ChatRole.User ||
                         finalRuntimeMessage.GetVisibility() != AgentMessageVisibility.Hidden ||
-                        finalRuntimeMessage.GetPersistence() != AgentMessagePersistence.ModelContextOnly)
+                        finalRuntimeMessage.GetPersistence() != AgentMessagePersistence.ThreadHistory)
                     {
                         throw new InvalidOperationException(
-                            "After-message-turn middleware must preserve background notifications as hidden, user-role, model-context-only runtime context.");
+                            "After-message-turn middleware must preserve background notifications as hidden, user-role, saved runtime context.");
                     }
                 }
             }

@@ -161,7 +161,7 @@ public class ThreadEventStoreTests : AgentTestBase
         var events = Sequence(
             [
                 ThreadEventFactory.ThreadCreated(thread),
-                ThreadEventFactory.ReasoningStarted("session-1", "main", "turn-1", "assistant-1", ChatRole.Assistant.Value),
+                ThreadEventFactory.ReasoningStarted("session-1", "main", "turn-1", "assistant-1", ChatRole.Assistant.Value, null),
                 ThreadEventFactory.ReasoningDelta("session-1", "main", "turn-1", "assistant-1", "first ", null),
                 ThreadEventFactory.ReasoningDelta("session-1", "main", "turn-1", "assistant-1", "thought", null),
                 ThreadEventFactory.ReasoningCompleted("session-1", "main", "turn-1", "assistant-1"),

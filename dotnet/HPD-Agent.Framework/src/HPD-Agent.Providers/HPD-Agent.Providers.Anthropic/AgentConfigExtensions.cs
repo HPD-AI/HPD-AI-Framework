@@ -34,8 +34,7 @@ public static class AgentConfigExtensions
     ///         opts.ThinkingBudgetTokens = 4096;
     ///         opts.CacheControl = new AnthropicCacheControlConfig
     ///         {
-    ///             SystemMessages = AnthropicCacheTtl.OneHour,
-    ///             LastUserMessage = AnthropicCacheTtl.FiveMinutes
+    ///             System = AnthropicCacheTtl.OneHour
     ///         };
     ///     });
     /// </code>

@@ -170,7 +170,8 @@ internal static class ThreadProjector
             case ReasoningMessageStartEvent data:
             {
                 GetMessage(messages, messageOrder, data.MessageId, ParseRole(data.Role))
-                    .SetMessageTurnId(data.MessageTurnId);
+                    .SetMessageTurnId(data.MessageTurnId)
+                    .SetThinkingOrigin(data.Origin);
                 break;
             }
 
@@ -522,6 +523,13 @@ internal static class ThreadProjector
 
             AdditionalProperties ??= [];
             AdditionalProperties[MessageTurnIdProperty.Key] = messageTurnId;
+            return this;
+        }
+
+        public MessageProjection SetThinkingOrigin(string? origin)
+        {
+            if (origin is not null)
+                (AdditionalProperties ??= [])[ModelHistory.OriginKey] = origin;
             return this;
         }
 
