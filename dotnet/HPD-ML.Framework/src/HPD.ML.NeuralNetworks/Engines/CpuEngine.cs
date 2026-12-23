@@ -3,10 +3,10 @@ namespace HPD.ML.NeuralNetworks;
 using System.Buffers;
 
 /// <summary>
-/// The built-in engine: one operation after another, on one core. <see cref="SimpleOperation"/> says what every
+/// The built-in engine: one operation after another, each on as many cores as it is worth. <see cref="CpuOperation"/> says what every
 /// operation means, and other engines are checked against it.
 /// </summary>
-internal sealed class SimpleEngine : IEngine
+internal sealed class CpuEngine : IEngine
 {
     public ICompiled Compile(Graph graph) => new Program(graph);
 
@@ -23,8 +23,9 @@ internal sealed class SimpleEngine : IEngine
         private readonly int[] _places;      // where the numbers of each step are in the block, or -1 if they are elsewhere
         private readonly int[] _written;     // the step that writes straight into each output, or -1 if it is copied
         private readonly int[] _outputs;
-        private readonly SimpleOperation?[] _operations;
+        private readonly CpuOperation?[] _operations;
         private readonly LoopProgram?[] _loops;
+        private readonly long[] _scratch;    // where in the block a step has room to work in
         private readonly int _size;          // how large the block is
 
         public Program(Graph graph)
@@ -36,9 +37,10 @@ internal sealed class SimpleEngine : IEngine
             _given = [.. graph.Inputs.Select(x => index.GetValueOrDefault(x, -1))];
             _inputs = [.. steps.Select(s => given.Contains(s) ? [] : s.Inputs.Select(x => index[x]).ToArray())];
             _outputs = [.. graph.Outputs.Select(x => index[x])];
-            _operations = new SimpleOperation?[steps.Length];
+            _operations = new CpuOperation?[steps.Length];
             _loops = new LoopProgram?[steps.Length];
             _fixed = new float[]?[steps.Length];
+            _scratch = new long[steps.Length];
 
             var work = new List<int>();
             for (int i = 0; i < steps.Length; i++)
@@ -91,11 +93,10 @@ internal sealed class SimpleEngine : IEngine
                         replaced = Array.Find([.. over, -1], x => x < 0 || steps[x].Length == length);
                     at[i] = replaced >= 0 ? at[replaced] : plan.Take(length);
                 }
-                if (_loops[i] is { } loop)
+                if ((_loops[i]?.SizeFor(steps[i].Length) ?? _operations[i]!.Scratch) is > 0 and var scratch)
                 {
-                    long extra = loop.SizeFor(steps[i].Length);
-                    loop.Place = plan.Take(extra);
-                    plan.Free(loop.Place, extra);
+                    _scratch[i] = plan.Take(scratch);
+                    plan.Free(_scratch[i], scratch);
                 }
                 foreach (int x in over.Where(x => x != replaced))
                     plan.Free(at[x], steps[x].Length);
@@ -145,10 +146,12 @@ internal sealed class SimpleEngine : IEngine
             if (tensor.Op == Op.Constant)
                 return tensor.Data!;
             var numbers = new float[tensor.Length];
-            operation.Compute(Numbers(0), Numbers(1), Numbers(2), numbers);
+            var plan = new MemoryPlan();
+            plan.Take(operation.Scratch);
+            operation.Compute(new(Numbers(0), Numbers(1), Numbers(2), numbers, new float[plan.Size]));
             return numbers;
 
-            float[]? Numbers(int input) => input < _inputs[step].Length ? _fixed[_inputs[step][input]] : null;
+            ArraySegment<float> Numbers(int input) => input < _inputs[step].Length ? new(_fixed[_inputs[step][input]]!) : default;
         }
 
         /// <summary>A list with the numbers of every step, as far as they are known before a run.</summary>
@@ -190,9 +193,11 @@ internal sealed class SimpleEngine : IEngine
             {
                 int[] x = _inputs[i];
                 if (_operations[i] is { } operation)
-                    operation.Compute(values[x[0]], x.Length > 1 ? values[x[1]] : default, x.Length > 2 ? values[x[2]] : default, values[i]);
+                    operation.Compute(new(
+                        values[x[0]], x.Length > 1 ? values[x[1]] : default, x.Length > 2 ? values[x[2]] : default, values[i],
+                        new(block, start + (int)_scratch[i], (int)operation.Scratch)));
                 else if (_loops[i] is { } loop)
-                    loop.Run(values, x, values[i], block, start);
+                    loop.Run(values, x, values[i], block, start + (int)_scratch[i]);
                 else
                     values[i] = values[x[0]];
             }
@@ -201,15 +206,11 @@ internal sealed class SimpleEngine : IEngine
         /// <summary>A loop. Its list goes back and forth between two places: a round reads one and writes the other.</summary>
         private sealed class LoopProgram(Program going, Program body)
         {
-            /// <summary>Where its own part of the block is.</summary>
-            public long Place { get; set; }
-
             // The second place for the list, whether to go on, and what the two programs need, which never run together.
             public long SizeFor(int list) => (long)list + 1 + Math.Max(going._size, body._size);
 
-            public void Run(ArraySegment<float>[] values, int[] inputs, ArraySegment<float> result, float[] block, int start)
+            public void Run(ArraySegment<float>[] values, int[] inputs, ArraySegment<float> result, float[] block, int place)
             {
-                int place = start + (int)Place;
                 ArraySegment<float> now = result, next = new(block, place, result.Count), goOn = new(block, place + result.Count, 1);
                 values[inputs[0]].AsSpan().CopyTo(now);
 

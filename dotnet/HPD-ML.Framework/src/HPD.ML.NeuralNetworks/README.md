@@ -14,7 +14,7 @@ dotnet add package HPD-ML-Serialization-Zip  # saves models
 
 You need the .NET 10 SDK or later. There is nothing else to install or to set up.
 
-**For now this package is for small tables.** It computes with a simple built-in engine, which uses one core. A fast one comes later, and
+**For now this package is for small tables.** It computes on all cores of the processor, but not yet on a graphics card. That comes later, and
 your networks will not have to change for it. See [what it cannot do yet](#what-it-cannot-do-yet).
 
 ## The ordinary way
@@ -300,7 +300,7 @@ starts.
 
 ## What it cannot do yet
 
-- **Be fast.** Use it for tables of up to some thousands of rows and small networks. It does not use a graphics card.
+- **Use a graphics card.** It uses all cores of the processor, which is enough for tables and small photos, but not for large networks.
 - **Learn a very large vocabulary quickly.** Every training step goes through the whole table of an `Embedding`, also for words that are not
   in the batch. A table with a million words costs that time and memory in each step. Keep the words that occur often.
 - **Load photos or prepare text.** There are layers for both (`Conv2D`, `Embedding`), but you have to make the columns yourself: a photo as

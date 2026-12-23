@@ -21,7 +21,7 @@ internal interface ICompiled
 
 internal static class Engine
 {
-    public static IEngine Current { get; } = new SimpleEngine();
+    public static IEngine Current { get; } = new CpuEngine();
 
     /// <summary>Gives the outputs in new arrays.</summary>
     public static float[][] Run(this ICompiled program, IReadOnlyList<float[]> inputs)
