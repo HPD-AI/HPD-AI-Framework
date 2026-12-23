@@ -55,13 +55,13 @@ internal static class Choices
         {
             if (opened) await CloseAsync(a11y, input, id, allowed, deadline, ct).ConfigureAwait(false);
             if (several) return Outcome.Refused(RefusalCode.AmbiguousTarget, Route, $"It has several options named \"{wanted}\"; nothing chosen. Select one by its own ref.");
-            var names = rows.Select(r => r.Name.ValueOr("").Trim()).Where(n => n.Length > 0).Distinct().ToList();
+            var names = rows.Select(NameOf).Where(n => n.Length > 0).Distinct().ToList();
             return Outcome.Refused(RefusalCode.OptionNotFound, Route, names.Count == 0
                 ? $"No options could be read in it{(opened ? ", also once it was open" : "")}; nothing chosen."
                 : $"It has no option named \"{wanted}\"; nothing chosen. It has: {string.Join(", ", names.Take(ChoiceRules.NamesShown).Select(n => $"\"{TextUnits.Slice(n, 0, 80)}\""))}{(names.Count > ChoiceRules.NamesShown ? $" and {names.Count - ChoiceRules.NamesShown} more" : "")}.");
         }
 
-        var name = option.Name.Value!.Trim();
+        var name = NameOf(option);
         var chosen = await ChooseAsync(a11y, input, option, allowed, deadline, ct).ConfigureAwait(false);
         if (chosen.Delivery is Delivery.NotDelivered or Delivery.DeliveryUncertain && chosen.Effect != ActionEffect.Confirmed)
         {
@@ -88,12 +88,16 @@ internal static class Choices
             : chosen with { Effect = ActionEffect.Unverifiable, Evidence = [new("value_readback", shown)], Hint = $"\"{name}\" was selected in the list, and the dropdown changed to something without that name; check that it is right." };
     }
 
+    /// <summary>An option's name without the mark its list puts before it.</summary>
+    private static string NameOf(ObservedNode option) =>
+        option.Name.ValueOr("").Trim() is { Length: > 2 } n && ChoiceRules.ListMarks.Contains(n[0]) && char.IsWhiteSpace(n[1]) ? n[2..].Trim() : option.Name.ValueOr("").Trim();
+
     /// <summary>The option of that name: an exact one, else the only one that differs in case.</summary>
     internal static ObservedNode? Pick(IReadOnlyList<ObservedNode> rows, string wanted, out bool several)
     {
         foreach (var how in new[] { StringComparison.Ordinal, StringComparison.OrdinalIgnoreCase })
         {
-            var hits = rows.Where(r => string.Equals(r.Name.ValueOr("").Trim(), wanted, how)).ToList();
+            var hits = rows.Where(r => string.Equals(NameOf(r), wanted, how) || string.Equals(r.Name.ValueOr("").Trim(), wanted, how)).ToList();
             // A list item and the cell or row in it are one option: the outer one comes first.
             several = hits.Count > 1 && hits.Count(h => h.Role.Role == hits[0].Role.Role) > 1;
             if (hits.Count > 0) return several ? null : hits[0];

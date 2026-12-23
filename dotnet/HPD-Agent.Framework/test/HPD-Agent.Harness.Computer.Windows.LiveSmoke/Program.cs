@@ -37,6 +37,17 @@ internal static class Main
             await using var system = new Win32WindowSystem();
             return await SaveProbe.RunAsync(a11y, keys, system, screen, editor, WindowsDocuments.Create()) == 0 ? 0 : 1;
         }
+        // A web page in a real browser (WebCheck).
+        if (args is ["--web", var browser])
+        {
+            await using var a11y = await UiaBackend.ConnectAsync(Deadline.After(TimeSpan.FromSeconds(10)));
+            await using var screen = new Win32CaptureBackend();
+            await using var keys = new Win32InputBackend(screen.Ledger);
+            await using var system = new Win32WindowSystem();
+            var failed = await WebCheck.RunAsync(a11y, keys, system, screen, browser, Path.Combine(AppContext.BaseDirectory, "fixtures", "web_fixture.html"));
+            Console.WriteLine(failed is null ? "APP SMOKE OK" : $"APP SMOKE FAILED: {failed}");
+            return failed is null ? 0 : 1;
+        }
         string? fixture = null, record = null, hostDesktop = null, sessionAccount = null;
         for (var i = 0; i < args.Length; i++)
             switch (args[i])

@@ -566,10 +566,13 @@ internal static class ActRunner
                 : set with { Hint = $"{set.Hint} If it is a text field that can be edited, type into it with mode replace.".Trim() };
         }
 
-        /// <summary>The parts of a date or time field; null when the element is none.</summary>
-        private async Task<List<DateFields.Slot>?> DateSlotsAsync(ElementIdentity field, CancellationToken ct)
+        /// <summary>The parts of a date or time field; null when the element is none, or its parts do not say what they are.</summary>
+        private async Task<List<DateFields.Slot>?> DateSlotsAsync(ElementIdentity field, CancellationToken ct) =>
+            DateFields.Read(await DatePartsAsync(field, ct).ConfigureAwait(false));
+
+        private async Task<List<(ObservedNode Node, string? Range)>> DatePartsAsync(ElementIdentity field, CancellationToken ct)
         {
-            var parts = new List<(ObservedNode, string?)>();
+            var parts = new List<(ObservedNode Node, string? Range)>();
             foreach (var node in await DateFields.PartsAsync(host.A11y, field, deadline, ct).ConfigureAwait(false))
             {
                 if (!node.Properties.TryGetValue(Property.Range, out var range) || !range.IsKnown)
@@ -577,21 +580,47 @@ internal static class ActRunner
                         ? (await host.A11y.ReadPropertiesAsync(live.Value!, [Property.Range], deadline, ct).ConfigureAwait(false))[Property.Range] : Evidence<string>.Absent();
                 parts.Add((node, range.IsKnown ? range.Value : null));
             }
-            return DateFields.Read(parts);
+            return parts;
         }
 
         /// <summary>Sets a date or time field part by part; null when the element is no such field.</summary>
         private async Task<Outcome?> DateAsync(ElementIdentity field, string value, DateFields.When when, CancellationToken ct)
         {
-            if (await DateSlotsAsync(field, ct).ConfigureAwait(false) is not { } slots) return null;
-            if (DateFields.Plan(slots, when, out var why) is not { } plan)
-                return Outcome.Refused(RefusalCode.ActionUnsupported, DateFields.Route, $"{value} does not fit: {why}; nothing typed. {DateFields.Format}");
-            if (host.Input is null) return Outcome.Refused(RefusalCode.ActionUnsupported, DateFields.Route, "This desktop's helper offers no input backend.");
-            return await DateFields.SetAsync(host.A11y, plan, value.Trim(), TypeNumberAsync, async part =>
+            var parts = await DatePartsAsync(field, ct).ConfigureAwait(false);
+            async Task<Outcome> PressAsync(ElementIdentity part, Key key)
             {
                 var (_, unfocused) = await FocusedPartAsync(part).ConfigureAwait(false);
-                return unfocused ?? await host.Input.SendAsync(new KeyChordInput([], Key.Up) { Field = part }, part.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
-            }, deadline, ct).ConfigureAwait(false);
+                return unfocused ?? await host.Input!.SendAsync(new KeyChordInput([], key) { Field = part }, part.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            }
+            var slots = DateFields.Read(parts);
+            var asked = false;
+            if (slots is null && host.Input is not null && DateFields.CanAsk(parts, when))
+            {
+                for (var i = 0; i < parts.Count; i++)
+                {
+                    if (parts[i].Node.Role.Role != Role.SpinButton) continue;
+                    var (range, refused) = await DateFields.AskAsync(host.A11y, parts[i].Node.Identity, PressAsync, deadline, ct).ConfigureAwait(false);
+                    if (refused is not null) return asked ? refused with { Delivery = Delivery.DeliveredUnverified } : refused;
+                    parts[i] = (parts[i].Node, range);
+                    asked = true;
+                }
+                slots = DateFields.Read(parts);
+                if (slots is null)
+                    return new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, DateFields.Route, [new("value_readback", string.Join(", ", parts.Select(p => p.Range)))],
+                        Hint: "The parts of this field could not be told apart, and looking changed what they show; set each part by itself.");
+            }
+            if (slots is null) return null;
+            if (DateFields.Plan(slots, when, out var why) is not { } plan)
+                return asked
+                    ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, DateFields.Route, [], Hint: $"{value} does not fit: {why}; not set, but looking changed what the parts show. {DateFields.Format}")
+                    : Outcome.Refused(RefusalCode.ActionUnsupported, DateFields.Route, $"{value} does not fit: {why}; nothing typed. {DateFields.Format}");
+            if (host.Input is null) return Outcome.Refused(RefusalCode.ActionUnsupported, DateFields.Route, "This desktop's helper offers no input backend.");
+            return await DateFields.SetAsync(host.A11y, plan, value.Trim(), async (part, digits) =>
+            {
+                // A part replaces its number itself as digits arrive.
+                var (live, unfocused) = await FocusedPartAsync(part).ConfigureAwait(false);
+                return unfocused ?? await TextTyping.TypeAsync(host.Input, host.A11y, live!, part.Window, digits, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            }, PressAsync, deadline, ct).ConfigureAwait(false);
         }
 
         private async Task<(LiveElement? Live, Outcome? Refused)> FocusedPartAsync(ElementIdentity part)

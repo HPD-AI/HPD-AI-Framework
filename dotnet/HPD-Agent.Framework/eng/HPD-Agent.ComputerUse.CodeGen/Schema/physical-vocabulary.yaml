@@ -737,16 +737,19 @@ act:
       - "An option is chosen by its name on what holds it: a dropdown, a menu button that opens a list, a list. The list is opened only when the option is not in the tree while it is closed, and closed again when nothing was chosen."
       - "A list can open outside its dropdown (a web page's own list, a popup window): only options that were not there before it opened count."
       - "What proves the choice is the dropdown itself, showing the option. The option is usually gone by then."
-      - "A name matches exactly; without an exact match, a single one that differs only in case."
+      - "A name matches exactly; without an exact match, a single one that differs only in case. A list's own mark before the name (Firefox: \"• Norway\") is not part of it."
     option_roles: [option, listitem, menuitem, radio, treeitem, tab, row, cell]
     popup_roles: [option, listitem, menuitem, radio, treeitem]   # what a list that opened may hold; a page's other rows and tabs are not options
     appear_ms: 1500
     names_shown: 20
+    list_marks: ["•", "◦", "▪", "‣", "○", "■"]
   date_parts:
     rules:
       - "A date or time field made of number parts is set part by part from an ISO value (2027-03-14, 2027-03-14T14:30, 14:30, 2027-03): the parts are told apart by the range each one reports, since their labels are in the user's language and their order is the locale's."
       - "A part takes the first kind below, in this order, that its largest value fits and that no earlier part took. month counts only in a field that has a year or a day."
       - "Refused, nothing typed: a part that fits no kind, a value that lacks a part the field has, or date parts that are not next to each other (then month and hour cannot be told apart)."
+      - "Parts that report no range (Firefox) are told apart by the End key, which puts a number part at its largest value and leaves a year alone. Only when the field has as many parts as the value: they are changed by it."
+      - "A half of the day that is text, not a number, is set through the hour, which takes a 24-hour number too: 00 makes it the first half, 13 the second. The hour reading 12 or 1 after that proves it; the text itself is the language's."
       - "Typed in the order year, month, day, so that a field that checks the day against the month never sees a wrong pair. Every part is read back at the end, as numbers: 03 is 3."
     kinds:   # the largest value a part of this kind reports
       year:     [1000, 999999]

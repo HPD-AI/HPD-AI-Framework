@@ -73,6 +73,48 @@ public class FormFieldTests
         desk.Sent.Should().HaveCount(3);
     }
 
+    /// <summary>A field whose parts report no range, with the half of the day in the user's language: End shows a part's largest value.</summary>
+    [Theory]
+    [InlineData("2027-03-14T14:05", "14 03 2027 2 5 nm")]
+    [InlineData("2027-03-14T12:05", "14 03 2027 12 5 nm")]
+    [InlineData("2027-03-14T00:05", "14 03 2027 12 5 vm")]
+    [InlineData("2027-03-14T09:05", "14 03 2027 9 5 vm")]
+    public async Task Parts_without_a_range_are_asked_with_the_end_key(string value, string shown)
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync(d =>
+        {
+            d.Nodes.Add(Desk.Node(4, 0, 1, Role.Group, "Meeting"));
+            for (var i = 5; i < 10; i++) d.Nodes.Add(Desk.Node(i, 4, 2, Role.SpinButton, "part"));
+            d.Nodes.Add(Desk.Node(10, 4, 2, Role.TextBox, "half"));
+            foreach (var id in new[] { "n6", "n7", "n8", "n9", "n10", "n11" }) d.Values[id] = "--";
+            var most = new Dictionary<string, string> { ["n6"] = "31", ["n7"] = "12", ["n9"] = "12", ["n10"] = "59" };
+            d.OnKey = key => { if (key == "end" && most.TryGetValue(d.Focus!.Identity.NativeId, out var m)) d.Values[d.Focus.Identity.NativeId] = m; };
+            d.OnText = (id, text) =>
+            {
+                if (id is "n6" or "n7" or "n8") return text;
+                if (id != "n9") return int.Parse(text).ToString();
+                var hour = int.Parse(text);
+                if (hour is 0 or >= 12) d.Values["n11"] = hour == 0 ? "vm" : "nm";
+                return (hour % 12 == 0 ? 12 : hour % 12).ToString();
+            };
+        });
+        var set = await ActRunnerTests.Run(host, null, "w1", new ActSetValue { Find = new ActQuery { Role = "group", Name = "Meeting" }, Value = value });
+        set.Steps[0].Effect.Should().Be("confirmed");
+        string.Join(' ', new[] { "n6", "n7", "n8", "n9", "n10", "n11" }.Select(id => desk.Values[id])).Should().Be(shown);
+    }
+
+    [Fact]
+    public async Task Numbers_that_are_no_date_are_not_asked()
+    {
+        var (desk, host) = await ActRunnerTests.StartAsync(d =>
+        {
+            d.Nodes.AddRange([Desk.Node(4, 0, 1, Role.Group, "Size"), Desk.Node(5, 4, 2, Role.SpinButton, "Width"), Desk.Node(6, 4, 2, Role.SpinButton, "Height")]);
+            d.Refuses.Add("n5:set_value");
+        });
+        (await ActRunnerTests.Run(host, null, "w1", new ActSetValue { Find = new ActQuery { Role = "group", Name = "Size" }, Value = "2027-03-14" })).Ok.Should().BeFalse();
+        desk.Sent.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_part_the_field_did_not_take_is_named()
     {
@@ -179,6 +221,7 @@ public class FormFieldTests
         Choices.Pick([Desk.Node(0, null, 0, Role.Option, "A"), Desk.Node(1, null, 0, Role.Option, "A")], "A", out var several).Should().BeNull();
         several.Should().BeTrue();
         Choices.Pick([Desk.Node(0, null, 0, Role.Row, "A"), Desk.Node(1, 0, 1, Role.Cell, "A")], "A", out several)!.Role.Role.Should().Be(Role.Row);
+        Choices.Pick([Desk.Node(0, null, 0, Role.Option, "• A")], "A", out several)!.Index.Should().Be(0);
         Choices.Pick([Desk.Node(0, null, 0, Role.Option, "a"), Desk.Node(1, null, 0, Role.Option, "A")], "A", out several)!.Index.Should().Be(1);
     }
 

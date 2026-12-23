@@ -162,7 +162,9 @@ internal sealed partial class Generator
         b.AppendLine("    /// <summary>How long an opened list has to show its options, and a dropdown to show the chosen one.</summary>");
         b.Append("    public const int AppearMs = ").Append(Int(choices, "appear_ms")).AppendLine(";");
         b.AppendLine("    /// <summary>How many of the options are named when the wanted one is not there.</summary>");
-        b.Append("    public const int NamesShown = ").Append(Int(choices, "names_shown")).AppendLine(";\n}\n");
+        b.Append("    public const int NamesShown = ").Append(Int(choices, "names_shown")).AppendLine(";\n");
+        b.AppendLine("    /// <summary>What a list puts before an option's name in what it reports.</summary>");
+        b.Append("    public const string ListMarks = ").Append(Q(string.Concat(choices.List("list_marks")))).AppendLine(";\n}\n");
     }
 
     private static void DatePartRules(StringBuilder b, YamlNode kinds)

@@ -153,6 +153,9 @@ jobs:
           dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r win-x64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
           "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" \
             --host-desktop "$RUNNER_TEMP/helper-aot/hpd-computer-helper.exe" --fixture "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe"
+      - name: A web page in Chrome (Native AOT)
+        if: always()
+        run: timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --web "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
       - name: What Act says of a save in real editors, against what is written on the disk
         if: always() && contains(github.event.head_commit.message, '[save-probe]')
         run: |
