@@ -21,12 +21,10 @@
   </ItemGroup>
 
   <ItemGroup>
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks\HPD.ML.NeuralNetworks.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks.SourceGenerator\HPD.ML.NeuralNetworks.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\HPD.ML.NeuralNetworks.Outside\HPD.ML.NeuralNetworks.Outside.csproj" />
+    <ProjectReference Include="..\HPD.ML.NeuralNetworks.SecondProgram\HPD.ML.NeuralNetworks.SecondProgram.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\HPD.ML.Transforms\HPD.ML.Transforms.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Serialization.Zip\HPD.ML.Serialization.Zip.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Core\HPD.ML.Core.csproj" />

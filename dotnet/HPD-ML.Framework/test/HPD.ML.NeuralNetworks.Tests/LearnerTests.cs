@@ -1,0 +1,263 @@
+namespace HPD.ML.NeuralNetworks.Tests;
+
+using CustomerNet;
+using HPD.ML.Abstractions;
+using HPD.ML.Core;
+
+public class LearnerTests
+{
+    // ── What the label decides ─────────────────────────────
+
+    private static string Outputs(IModel model, IDataHandle data) => string.Join(", ", model.Transform.GetOutputSchema(data.Schema).Columns
+        .Skip(data.Schema.Columns.Count).Select(c => $"{c.Name} {c.Type.ClrType.Name}{(c.Type.IsVector ? $"[{c.Type.Dimensions![0]}]" : "")}"));
+
+    [Fact]
+    public void YesNo_FromTextAndNumbers()
+    {
+        var learner = Fits.Customers(ILearner.NeuralNetwork("Left", () => new ChurnNet(16), options: new() { Epochs = 40, Seed = 1, LearningRate = 0.02f }));
+        var (train, test) = (Made.Customers(300, 1), Made.Customers(200, 2));
+        var model = learner.Fit(train);
+        Assert.InRange(Fits.PartRight<bool>(model, test, "Left"), 0.85, 1);
+
+        var output = model.Transform.Apply(test);
+        Assert.Equal(["Score", "Probability", "PredictedLabel"], output.Schema.Columns.TakeLast(3).Select(c => c.Name));
+        Assert.Equal(output.Schema.Columns.Select(c => c.Name), learner.GetOutputSchema(train.Schema).Columns.Select(c => c.Name));
+        Assert.All(Made.Scores(output).Zip(Made.Read<float>(output, "Probability"), Made.Read<bool>(output, "PredictedLabel")), r =>
+        {
+            Assert.Equal(1 / (1 + Math.Exp(-r.First)), r.Second, 1e-5);
+            Assert.Equal(r.Second > 0.5, r.Third);
+        });
+    }
+
+    [Fact]
+    public void Classes_FromPhotos()
+    {
+        var test = Made.Photos(150, 2);
+        var model = Fits.Photos(new() { Epochs = 8, Seed = 1 }).Fit(Made.Photos(300, 1));
+        Assert.Equal("Score Single[3], PredictedLabel Int32", Outputs(model, test));
+        Assert.InRange(Fits.PartRight<int>(model, test, "Kind"), 0.8, 1);
+        Assert.All(Made.Scores(model.Transform.Apply(test)).Chunk(3), p => Assert.Equal(1, p.Sum(), 1e-4));
+    }
+
+    [Fact]
+    public void AnAmount_FromAPhotoAndNumbers()
+    {
+        var test = Made.Houses(100, 2);
+        var model = ILearner.NeuralNetwork("Price", () => new NamedNet(), options: new() { Epochs = 12, Seed = 1 }, features: ["Photo", "Facts"])
+            .Fit(Made.Houses(300, 1));
+        Assert.Equal("Score Single", Outputs(model, test));
+
+        float[] prices = Made.Read<float>(test, "Price");
+        double Error(IEnumerable<float> guesses) => Math.Sqrt(prices.Zip(guesses).Average(p => Math.Pow(p.First - p.Second, 2)));
+        Assert.InRange(Error(Made.Scores(model.Transform.Apply(test))), 0, 0.5 * Error(prices.Select(_ => prices.Average())));
+    }
+
+    [Fact]
+    public void YesNo_FromTextsWhoseOrderMatters()
+    {
+        var model = Fits.Reviews(new() { Epochs = 15, Seed = 1, LearningRate = 0.01f }).Fit(Made.Reviews(500, 1));
+        Assert.InRange(Fits.PartRight<bool>(model, Made.Reviews(200, 2), "Happy"), 0.8, 1);
+    }
+
+    [Fact]
+    public void SeveralAmounts()
+    {
+        var one = Made.Amounts(100, 1);
+        float[][] features = Made.Read<float[]>(one, "Features");
+        var data = Made.Table(("Features", FieldType.Vector<float>(3), features), ("Both", FieldType.Vector<float>(2), features.Select(f => new[] { f[0], -f[1] }).ToArray()));
+        var model = ILearner.NeuralNetwork("Both", () => new Amounts(2), options: new() { Epochs = 40, Seed = 1 }).Fit(data);
+        Assert.Equal("Score Single[2]", Outputs(model, data));
+        float[] scores = Made.Scores(model.Transform.Apply(data));
+        Assert.InRange(scores.Zip(features.SelectMany(f => new[] { f[0], -f[1] })).Average(p => Math.Abs(p.First - p.Second)), 0, 0.15);
+    }
+
+    [Fact]
+    public void ALoopInsideANetwork_LearnsTheRule_NotTheLength()
+    {
+        // Five rounds are enough to learn 0.8 and 0.5, and then any number of rounds works.
+        var model = ILearner.NeuralNetwork("End", () => new Repeater(), options: new() { Epochs = 40, LearningRate = 0.02f, Seed = 1 })
+            .Fit(Made.Rounds(200, 1, 5, 1));
+        var longer = Made.Rounds(50, 9, 30, 2);
+        Assert.All(Made.Scores(model.Transform.Apply(longer)).Zip(Made.Read<float>(longer, "End")), p => Assert.Equal(p.Second, p.First, 0.1f));
+    }
+
+    [Fact]
+    public void AnOwnLossAndStep_AndAnOwnOptimizer()
+    {
+        var (train, test) = (Made.Customers(300, 1), Made.Customers(200, 2));
+        var careful = Fits.Customers(ILearner.NeuralNetwork("Left", () => new CarefulNet(), options: new() { Epochs = 60, Seed = 1, LearningRate = 0.02f }));
+        Assert.InRange(Fits.PartRight<bool>(careful.Fit(train), test, "Left"), 0.85, 1);
+
+        var momentum = Fits.Customers(ILearner.NeuralNetwork("Left", () => new ChurnNet(16), options: new() { Epochs = 60, Seed = 1, Optimizer = () => new Momentum(0.05f) }));
+        Assert.InRange(Fits.PartRight<bool>(momentum.Fit(train), test, "Left"), 0.85, 1);
+    }
+
+    // ── The same loop, written by hand ─────────────────────────────
+
+    [Fact]
+    public void YourOwnLoop_GivesExactlyWhatTheOrdinaryOneGives()
+    {
+        var data = Made.Photos(50, 1); // the last batch is smaller, and there is dropout
+        var options = new NetworkOptions { Epochs = 2, Seed = 5 };
+        var own = ILearner.NeuralNetwork("Kind", () => new PhotoNet(3), 3, options, (network, rows) =>
+        {
+            var rule = new Adam(0.01f);
+            var step = new Step(x =>
+            {
+                var loss = Losses.Classes(network.Forward(x[0]), x[1]);
+                rule.Update(Gradients.Of(loss));
+                return [loss];
+            }, seed: 5);
+            for (int epoch = 0; epoch < 2; epoch++)
+                foreach (var batch in rows.Batches(32))
+                    step.Run(batch["Photo"], batch.Target);
+        }, features: "Photo").Fit(data);
+
+        Assert.Equal(((NetworkParameters)Fits.Photos(options).Fit(data).Parameters).Weights, ((NetworkParameters)own.Parameters).Weights);
+    }
+
+    [Fact]
+    public void EveryWayToWriteANetwork_GivesTheSame()
+    {
+        var data = Made.Amounts(40, 1);
+        string Bits<T>(Func<T> network) where T : Module
+            => Made.Bits(ILearner.NeuralNetwork("Amount", network, options: new() { Epochs = 2, Seed = 1 }).Fit(data).Transform.Apply(data));
+        Assert.Equal(Bits(() => new PlainNet()), Bits(() => new CallNet()));
+        Assert.Equal(Bits(() => new PlainNet()), Bits(() => new PipeNet()));
+        Bits(() => new DeepNet());
+    }
+
+    // ── Seeds, and fits that do not learn from each other ─────────────────────────────
+
+    private static string Trained(int? seed, IExecutionEnvironment? environment = null)
+    {
+        var data = Made.Photos(40, 1);
+        return Made.Bits(Fits.Photos(new() { Epochs = 1, Seed = seed }).Fit(new LearnerInput(data, Environment: environment)).Transform.Apply(data));
+    }
+
+    [Fact]
+    public void TheSeed_ComesFromTheOptions_ThenTheEnvironment_AndIsOtherwiseNew()
+    {
+        var environment = new DefaultExecutionEnvironment(seed: 4);
+        Assert.Equal(Trained(4), Trained(4));
+        Assert.Equal(Trained(4), Trained(null, environment));
+        Assert.Equal(Trained(3), Trained(3, environment));
+        Assert.NotEqual(Trained(3), Trained(4));
+        Assert.NotEqual(Trained(null), Trained(null));
+    }
+
+    [Fact]
+    public void Folds_DoNotLearnFromEachOther()
+    {
+        // As cross-validation does: one learner, fitted again and again.
+        var created = new List<ChurnNet>();
+        var learner = ILearner.NeuralNetwork("Amount", () =>
+        {
+            created.Add(new ChurnNet(8));
+            return created[^1];
+        }, options: new() { Epochs = 3, Seed = 1 });
+        IDataHandle first = Made.Amounts(50, 1), second = Made.Amounts(50, 2);
+
+        string before = Made.Bits(learner.Fit(first).Transform.Apply(first));
+        learner.Fit(second);
+        Assert.Equal(before, Made.Bits(learner.Fit(first).Transform.Apply(first)));
+        Assert.Equal(3, created.Distinct().Count());
+    }
+
+    [Fact]
+    public void ANetworkThatIsUsedAgain_IsAnError()
+    {
+        var shared = new ChurnNet(4);
+        var learner = ILearner.NeuralNetwork("Amount", () => shared, options: new() { Epochs = 1 });
+        learner.Fit(Made.Amounts(5, 1));
+        string message = Assert.Throws<InvalidOperationException>(() => learner.Fit(Made.Amounts(5, 1))).Message;
+        Assert.Contains("already trained", message);
+        Assert.Contains("() => new ChurnNet(", message);
+    }
+
+    [Fact]
+    public void AModel_DoesNotChange_WhenItsNetworkIsTrainedFurther()
+    {
+        ChurnNet? network = null;
+        var data = Made.Amounts(20, 1);
+        var model = ILearner.NeuralNetwork("Amount", () => network = new ChurnNet(4), options: new() { Epochs = 1 }).Fit(data);
+        string before = Made.Bits(model.Transform.Apply(data));
+        new Step(x =>
+        {
+            new Plain().Update(Gradients.Of(Tensor.Sum(network!.Forward(x[0]))));
+            return [];
+        }).Run(new Values(new float[] { 1, 2, 3 }, 1, 3));
+        Assert.Equal(before, Made.Bits(model.Transform.Apply(data)));
+    }
+
+    // ── Progress and cancelling ─────────────────────────────
+
+    private sealed class Observer(Action<ProgressEvent> onNext) : IObserver<ProgressEvent>
+    {
+        public List<string> Ends { get; } = [];
+        public void OnNext(ProgressEvent value) => onNext(value);
+        public void OnCompleted() => Ends.Add("completed");
+        public void OnError(Exception error) => Ends.Add(error.GetType().Name);
+    }
+
+    [Fact]
+    public void Progress_EndsOnce_WithSuccessOrTheError()
+    {
+        var learner = Fits.Amounts(new() { Epochs = 2 });
+        var observer = new Observer(_ => { });
+        learner.Progress.Subscribe(observer);
+        learner.Fit(Made.Amounts(5, 1));
+        Assert.Throws<InvalidOperationException>(() => learner.Fit(Made.Photos(5, 1)));
+        Assert.Equal(["completed", "InvalidOperationException"], observer.Ends);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Cancelling_StopsBeforeTheNextStep(bool throughTheCall, bool ownLoop)
+    {
+        using var source = new CancellationTokenSource();
+        int batches = 0;
+        var data = Made.Amounts(40, 1);
+        var learner = ILearner.NeuralNetwork("Amount", () => new ChurnNet(4), options: new() { Epochs = 1000 }, train: !ownLoop ? null : (network, rows) =>
+        {
+            foreach (var _ in rows.Batches(1))
+                if (++batches == 3)
+                    source.Cancel();
+        });
+        var observer = new Observer(e =>
+        {
+            batches++;
+            if (e.Epoch == 2)
+                source.Cancel();
+        });
+        learner.Progress.Subscribe(observer);
+        var input = new LearnerInput(data, Environment: throughTheCall ? null : new DefaultExecutionEnvironment(cancellationToken: source.Token));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => learner.FitAsync(input, throughTheCall ? source.Token : default));
+        Assert.Equal(3, batches);
+        Assert.Equal(["OperationCanceledException"], observer.Ends);
+    }
+
+    [Fact]
+    public async Task FitAsync_GivesTheSameAsFit()
+    {
+        var data = Made.Amounts(20, 1);
+        var learner = Fits.Amounts(new() { Epochs = 2, Seed = 1 });
+        Assert.Equal(Made.Bits(learner.Fit(data).Transform.Apply(data)), Made.Bits((await learner.FitAsync(new LearnerInput(data))).Transform.Apply(data)));
+    }
+
+    // ── Small data ─────────────────────────────
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(33)] // the last batch has one row
+    public void OneRowAlone_CanBeTrainedOn_WithBatchNorm(int rows)
+    {
+        var data = Made.Photos(rows, 1);
+        var model = Fits.Photos(new() { Epochs = 2, Seed = 1 }).Fit(data, data);
+        Assert.All(Made.Scores(model.Transform.Apply(data)), s => Assert.True(float.IsFinite(s)));
+    }
+}
