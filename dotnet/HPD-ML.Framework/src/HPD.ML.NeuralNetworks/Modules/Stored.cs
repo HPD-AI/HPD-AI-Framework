@@ -16,14 +16,32 @@ public enum Start
 public abstract class Stored
 {
     private readonly Start _start;
+    private float[]? _next; // where the next numbers go
+    private float[]? _kept; // the array that something else holds too
 
     private protected Stored(Start start) => _start = start;
 
     /// <summary>Stands for the numbers in a recorded step, or null while the shape is not known.</summary>
     internal Tensor? Leaf { get; private set; }
 
-    /// <summary>The numbers. An array in here is never changed, only replaced by another.</summary>
-    internal float[]? Data { get; set; }
+    /// <summary>The numbers now. Training writes over this array later, so use <see cref="Keep"/> to hold on to it.</summary>
+    internal float[]? Data { get; private set; }
+
+    /// <summary>The numbers, in an array that is never changed from here on.</summary>
+    internal float[]? Keep()
+    {
+        _next = null;
+        return _kept = Data;
+    }
+
+    /// <summary>Goes back to numbers from <see cref="Keep"/>.</summary>
+    internal void Restore(float[] kept) => _kept = Data = kept;
+
+    /// <summary>An array for new numbers. They only count after <see cref="TakeNext"/>.</summary>
+    internal float[] Next() => _next ??= new float[Leaf!.Length];
+
+    /// <summary>The numbers in Next are the numbers from here on. The old array is used for the ones after them.</summary>
+    internal void TakeNext() => (Data, _next) = (_next, Data == _kept ? null : Data);
 
     /// <summary>The numbers in this shape, which must be the same every time.</summary>
     /// <exception cref="InvalidOperationException">No step is being recorded: a wrong call must not decide the shape.</exception>

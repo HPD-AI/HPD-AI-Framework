@@ -9,14 +9,25 @@ internal interface IEngine
 /// <summary>A compiled graph. Several threads may run it at once.</summary>
 internal interface ICompiled
 {
+    Graph Graph { get; }
+
     /// <summary>
-    /// Takes a value for each graph input, and gives one for each output. The outputs are new arrays that share
-    /// nothing with the inputs or with each other.
+    /// Takes an array for each graph input, and fills one for each output. The arrays of the outputs must be other ones
+    /// than those of the inputs. If it fails, they may be half filled.
     /// </summary>
-    float[][] Run(IReadOnlyList<float[]> inputs);
+    /// <remarks>It makes no arrays that grow with the size of the numbers: training would leave them behind at every step.</remarks>
+    void Run(IReadOnlyList<float[]> inputs, float[][] outputs);
 }
 
 internal static class Engine
 {
     public static IEngine Current { get; } = new SimpleEngine();
+
+    /// <summary>Gives the outputs in new arrays.</summary>
+    public static float[][] Run(this ICompiled program, IReadOnlyList<float[]> inputs)
+    {
+        float[][] outputs = [.. program.Graph.Outputs.Select(o => new float[o.Length])];
+        program.Run(inputs, outputs);
+        return outputs;
+    }
 }

@@ -15,7 +15,7 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
     {
         Network = network;
         Signature = signature;
-        Numbers = [.. network.Numbers().Select(n => (n.Name, n.Stored.Leaf, n.Stored.Data))];
+        Numbers = [.. network.Numbers().Select(n => (n.Name, n.Stored.Leaf, n.Stored.Keep()))];
         Parameters = parameters ?? new(
             Numbers.Where(n => n.Data is not null).ToDictionary(n => n.Name, IReadOnlyList<float> (n) => Array.AsReadOnly(n.Data!)).AsReadOnly());
         _weights = [.. Numbers.Where(n => n is { Leaf: not null, Data: not null }).Select(n => (n.Leaf!, n.Data!))];

@@ -115,10 +115,23 @@ internal sealed record Feature(string Name, int[] Shape)
     /// <summary>The values of some rows, one after another.</summary>
     public Values Batch(IReadOnlyList<float[]> rows)
     {
-        int length = IsWords ? FilledLength(rows.Max(r => r.Length)) : _count;
-        var data = new float[rows.Count * length];
+        var batch = Empty(rows.Count, Width(rows.Max(r => r.Length)));
         for (int i = 0; i < rows.Count; i++)
-            rows[i].CopyTo(data, i * length);
-        return new(data, [rows.Count, .. IsWords ? [length] : Shape]);
+            Fill(batch, i, rows[i]);
+        return batch;
+    }
+
+    /// <summary>How many numbers a row gets in a batch whose longest one has this many.</summary>
+    public int Width(int longest) => IsWords ? FilledLength(longest) : _count;
+
+    public Values Empty(int rows, int width) => new(new float[rows * width], [rows, .. IsWords ? [width] : Shape]);
+
+    /// <summary>Writes one row of a batch. A list of words is filled up with 0.</summary>
+    public static void Fill(Values batch, int row, float[] numbers)
+    {
+        int width = batch.Data.Length / batch.Shape[0];
+        var place = batch.Data.AsSpan(row * width, width);
+        numbers.CopyTo(place);
+        place[numbers.Length..].Clear();
     }
 }

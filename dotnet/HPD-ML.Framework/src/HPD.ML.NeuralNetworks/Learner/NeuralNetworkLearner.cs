@@ -172,16 +172,16 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
 
         // The model that training goes on from may stay the best one.
         if (continued && data.HasValidation && _options.EarlyStoppingRounds != 0)
-            data.KeepBest(Run(check, data.Validation(_options.BatchSize)));
+            data.KeepBest(Run(check, data.Validation(_options.BatchSize, reuse: true)));
 
         for (int epoch = 0; epoch < _options.Epochs; epoch++)
         {
-            double loss = Run(learn, data.Batches(_options.BatchSize));
+            double loss = Run(learn, data.Batches(_options.BatchSize, reuse: true));
             if (!double.IsFinite(loss))
                 throw new InvalidOperationException(
                     $"Training broke down in epoch {epoch + 1}: the loss is no longer a number. Try a lower LearningRate.");
 
-            double? validationLoss = data.HasValidation ? Run(check, data.Validation(_options.BatchSize)) : null;
+            double? validationLoss = data.HasValidation ? Run(check, data.Validation(_options.BatchSize, reuse: true)) : null;
             data.Report(epoch, loss, validationLoss);
             if (validationLoss is { } measured && data.KeepBest(measured))
                 break;

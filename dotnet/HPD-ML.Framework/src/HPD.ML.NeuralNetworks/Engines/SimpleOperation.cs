@@ -3,31 +3,62 @@ namespace HPD.ML.NeuralNetworks;
 using System.Numerics.Tensors;
 
 /// <summary>
-/// What every operation means, one row after another. A number never depends on where it is or on how many there
-/// are, so a row gives the same bits alone and among others. That is why Exp and its like use MathF, whose
-/// vector forms round differently at the end of a list, and why numbers are added up in order.
+/// One operation, prepared to run many times. This class says what every operation means, one row after another. A
+/// number never depends on where it is or on how many there are, so a row gives the same bits alone and among others.
+/// That is why Exp and its like use MathF, whose vector forms round differently at the end of a list, and why numbers
+/// are added up in order.
 /// </summary>
-internal static class SimpleOperations
+internal sealed class SimpleOperation
 {
-    public static float[] Compute(Tensor t, float[][] x)
+    private readonly Tensor _tensor;
+    private readonly (int Size, int Step)[] _axes = []; // for the operations that Walk
+    private readonly int _start;
+
+    public SimpleOperation(Tensor tensor)
     {
-        // Two operations change nothing that is stored.
-        if (t.Op == Op.Reshape)
-            return x[0];
-        if (t.Op == Op.Constant)
-            return t.Data!;
-
-        var o = new float[t.Length];
-        if (t.Op == Op.Fill)
+        _tensor = tensor;
+        if (tensor.Inputs.Length == 0)
+            return;
+        int[] sizes = tensor.Sizes, from = tensor.Inputs[0].Sizes, args = tensor.Args;
+        switch (tensor.Op)
         {
-            Array.Fill(o, t.Value);
-            return o;
+            case Op.Sum or Op.Max:
+                _axes = Axes(from, StepsOf(sizes, from));
+                break;
+            case Op.Broadcast:
+                _axes = Axes(sizes, StepsOf(from, sizes));
+                break;
+            case Op.Permute:
+                int[] steps = StepsOf(from);
+                _axes = Axes(sizes, [.. args.Select(d => steps[d])]);
+                break;
+            case Op.Slice:
+                _start = args[1] * StepsOf(from)[args[0]];
+                _axes = Axes(sizes, StepsOf(from));
+                break;
+            case Op.Pad:
+                _start = args[1] * StepsOf(sizes)[args[0]];
+                _axes = Axes(from, StepsOf(sizes));
+                break;
         }
+    }
 
-        float[] a = x[0], b = x[^1];
-        int[] sizes = t.Sizes, from = t.Inputs[0].Sizes;
+    /// <summary>Whether the result may take the place of an input of the same length: each number only needs those at its own place.</summary>
+    public bool WorksInPlace => _tensor.Op is Op.Add or Op.Subtract or Op.Multiply or Op.Divide or Op.Scale
+        or Op.Exp or Op.Log or Op.Sqrt or Op.Sigmoid or Op.Tanh or Op.IsPositive or Op.Select;
+
+    /// <param name="a">The first input, if there is one.</param>
+    /// <param name="b">The second one.</param>
+    /// <param name="c">The third one.</param>
+    /// <param name="o">Where the result goes. Whatever is in it is written over.</param>
+    public void Compute(ReadOnlySpan<float> a, ReadOnlySpan<float> b, ReadOnlySpan<float> c, Span<float> o)
+    {
+        var t = _tensor;
         switch (t.Op)
         {
+            case Op.Fill:
+                o.Fill(t.Value);
+                break;
             case Op.Add:
                 TensorPrimitives.Add(a, b, o);
                 break;
@@ -62,58 +93,55 @@ internal static class SimpleOperations
                 for (int i = 0; i < o.Length; i++) o[i] = a[i] > 0 ? 1 : 0;
                 break;
             case Op.Select:
-                for (int i = 0; i < o.Length; i++) o[i] = a[i] > 0 ? x[1][i] : b[i];
+                for (int i = 0; i < o.Length; i++) o[i] = a[i] > 0 ? b[i] : c[i];
                 break;
 
             case Op.Sum:
-                Walk(from, StepsOf(sizes, from), 0, (at, other, step, count) => AddLine(a.AsSpan(at, count), o, other, step));
+                o.Clear();
+                Walk(a, o, static (from, to, at, other, step, count) => AddLine(from.Slice(at, count), to, other, step));
                 break;
             case Op.Max:
-                Array.Fill(o, float.NegativeInfinity);
-                Walk(from, StepsOf(sizes, from), 0, (at, other, step, count) => MaxLine(a.AsSpan(at, count), o, other, step));
+                o.Fill(float.NegativeInfinity);
+                Walk(a, o, static (from, to, at, other, step, count) => MaxLine(from.Slice(at, count), to, other, step));
                 break;
-            case Op.Broadcast:
-                Walk(sizes, StepsOf(from, sizes), 0, (at, other, step, count) => CopyLine(a, other, step, o.AsSpan(at, count)));
-                break;
-            case Op.Permute:
-                int[] steps = StepsOf(from);
-                Walk(sizes, [.. t.Args.Select(d => steps[d])], 0, (at, other, step, count) => CopyLine(a, other, step, o.AsSpan(at, count)));
-                break;
-            case Op.Slice:
-                int skipped = t.Args[1] * StepsOf(from)[t.Args[0]];
-                Walk(sizes, StepsOf(from), skipped, (at, other, step, count) => CopyLine(a, other, step, o.AsSpan(at, count)));
+            case Op.Broadcast or Op.Permute or Op.Slice:
+                Walk(a, o, static (from, to, at, other, step, count) => CopyLine(from, other, step, to.Slice(at, count)));
                 break;
             case Op.Pad:
                 // Everything else is 0, so adding is the same as writing.
-                int before = t.Args[1] * StepsOf(sizes)[t.Args[0]];
-                Walk(from, StepsOf(sizes), before, (at, other, step, count) => AddLine(a.AsSpan(at, count), o, other, step));
+                o.Clear();
+                Walk(a, o, static (from, to, at, other, step, count) => AddLine(from.Slice(at, count), to, other, step));
                 break;
 
             case Op.MatMul:
-                MatMul(a, b, o, rows: sizes[^2], inner: from[^1], columns: sizes[^1]);
+                o.Clear();
+                MatMul(a, b, o, rows: t.Sizes[^2], inner: t.Inputs[0].Sizes[^1], columns: t.Sizes[^1]);
                 break;
             case Op.Conv:
-                Conv(from, t.Inputs[1].Sizes, sizes, t.Args, (image, weight, result, count, stride) =>
+                o.Clear();
+                Conv(t.Inputs[0].Sizes, t.Inputs[1].Sizes, t.Sizes, t.Args, a, b, o, static (a, b, o, image, weight, result, count, stride) =>
                 {
                     float w = b[weight];
                     if (stride == 1)
-                        TensorPrimitives.MultiplyAdd(a.AsSpan(image, count), w, o.AsSpan(result, count), o.AsSpan(result, count));
+                        TensorPrimitives.MultiplyAdd(a.Slice(image, count), w, o.Slice(result, count), o.Slice(result, count));
                     else
                         for (int i = 0; i < count; i++) o[result + i] += a[image + i * stride] * w;
                 });
                 break;
             case Op.ConvInput:
-                Conv(sizes, t.Inputs[1].Sizes, from, t.Args, (image, weight, result, count, stride) =>
+                o.Clear();
+                Conv(t.Sizes, t.Inputs[1].Sizes, t.Inputs[0].Sizes, t.Args, a, b, o, static (a, b, o, image, weight, result, count, stride) =>
                 {
                     float w = b[weight];
                     if (stride == 1)
-                        TensorPrimitives.MultiplyAdd(a.AsSpan(result, count), w, o.AsSpan(image, count), o.AsSpan(image, count));
+                        TensorPrimitives.MultiplyAdd(a.Slice(result, count), w, o.Slice(image, count), o.Slice(image, count));
                     else
                         for (int i = 0; i < count; i++) o[image + i * stride] += a[result + i] * w;
                 });
                 break;
             case Op.ConvWeight:
-                Conv(from, sizes, t.Inputs[1].Sizes, t.Args, (image, weight, result, count, stride) =>
+                o.Clear();
+                Conv(t.Inputs[0].Sizes, t.Sizes, t.Inputs[1].Sizes, t.Args, a, b, o, static (a, b, o, image, weight, result, count, stride) =>
                 {
                     float sum = o[weight];
                     for (int i = 0; i < count; i++) sum += a[image + i * stride] * b[result + i];
@@ -122,20 +150,20 @@ internal static class SimpleOperations
                 break;
 
             case Op.Take:
-                int width = sizes[^1];
+                int width = t.Sizes[^1];
                 for (int i = 0; i < b.Length; i++)
-                    a.AsSpan(LineOf(b[i], from[0]) * width, width).CopyTo(o.AsSpan(i * width));
+                    a.Slice(LineOf(b[i], t.Inputs[0].Sizes[0]) * width, width).CopyTo(o[(i * width)..]);
                 break;
             case Op.AddAt:
-                int columns = sizes[1];
+                o.Clear();
+                int columns = t.Sizes[1];
                 for (int i = 0; i < b.Length; i++)
-                    AddLine(a.AsSpan(i * columns, columns), o, LineOf(b[i], sizes[0]) * columns, 1);
+                    AddLine(a.Slice(i * columns, columns), o, LineOf(b[i], t.Sizes[0]) * columns, 1);
                 break;
 
             default:
                 throw new NotSupportedException($"The simple engine does not know {t.Op}.");
         }
-        return o;
     }
 
     /// <summary>How far apart two neighbours on each axis are stored.</summary>
@@ -155,18 +183,12 @@ internal static class SimpleOperations
     private static int[] StepsOf(int[] small, int[] large)
         => [.. StepsOf(small).Select((step, axis) => small[axis] == large[axis] ? step : 0)];
 
-    /// <summary>A line of one tensor and its partners in another, which are other, other + step, and so on.</summary>
-    private delegate void Line(int at, int other, int step, int count);
-
     /// <summary>
-    /// Goes through a tensor of these sizes in order, in lines as long as possible. The partner of a number is at
-    /// start + the sum of its index times the step on every axis.
+    /// How to go through a tensor of these sizes in order, in lines as long as possible. The partner of a number is at
+    /// the start + the sum of its index times the step on every axis.
     /// </summary>
-    private static void Walk(int[] sizes, int[] steps, int start, Line line)
+    private static (int Size, int Step)[] Axes(int[] sizes, int[] steps)
     {
-        if (sizes.Contains(0))
-            return;
-
         // Axes that the partner also goes through without a jump are one axis.
         var axes = new List<(int Size, int Step)> { (1, 0) };
         for (int d = 0; d < sizes.Length; d++)
@@ -179,15 +201,24 @@ internal static class SimpleOperations
             else
                 axes.Add((sizes[d], steps[d]));
         }
+        return [.. axes];
+    }
 
+    /// <summary>A line of the larger tensor from 'at', and its partners in the other one: other, other + step, and so on.</summary>
+    private delegate void Line(ReadOnlySpan<float> from, Span<float> to, int at, int other, int step, int count);
+
+    private void Walk(ReadOnlySpan<float> from, Span<float> to, Line line)
+    {
+        var axes = _axes;
         var (count, stepInLine) = axes[^1];
-        var index = new int[axes.Count];
-        int at = 0, other = start;
+        Span<int> index = stackalloc int[axes.Length];
+        index.Clear();
+        int at = 0, other = _start;
         while (true)
         {
-            line(at, other, stepInLine, count);
+            line(from, to, at, other, stepInLine, count);
             at += count;
-            int d = axes.Count - 2;
+            int d = axes.Length - 2;
             for (; d >= 0; d--)
             {
                 other += axes[d].Step;
@@ -201,22 +232,22 @@ internal static class SimpleOperations
         }
     }
 
-    private static void CopyLine(float[] source, int at, int step, Span<float> line)
+    private static void CopyLine(ReadOnlySpan<float> source, int at, int step, Span<float> line)
     {
         if (step == 0)
             line.Fill(source[at]);
         else if (step == 1)
-            source.AsSpan(at, line.Length).CopyTo(line);
+            source.Slice(at, line.Length).CopyTo(line);
         else
             for (int i = 0; i < line.Length; i++)
                 line[i] = source[at + i * step];
     }
 
-    private static void AddLine(ReadOnlySpan<float> line, float[] target, int at, int step)
+    private static void AddLine(ReadOnlySpan<float> line, Span<float> target, int at, int step)
     {
         if (step == 1)
         {
-            var sums = target.AsSpan(at, line.Length);
+            var sums = target.Slice(at, line.Length);
             TensorPrimitives.Add(sums, line, sums);
             return;
         }
@@ -232,23 +263,23 @@ internal static class SimpleOperations
             target[at + i * step] += line[i];
     }
 
-    private static void MaxLine(ReadOnlySpan<float> line, float[] target, int at, int step)
+    private static void MaxLine(ReadOnlySpan<float> line, Span<float> target, int at, int step)
     {
         for (int i = 0; i < line.Length; i++)
             target[at + i * step] = MathF.Max(target[at + i * step], line[i]);
     }
 
-    private static void MatMul(float[] a, float[] b, float[] o, int rows, int inner, int columns)
+    private static void MatMul(ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> o, int rows, int inner, int columns)
     {
         int matrices = o.Length / (rows * columns);
         for (int m = 0; m < matrices; m++)
         for (int r = 0; r < rows; r++)
         {
-            var result = o.AsSpan((m * rows + r) * columns, columns);
-            var left = a.AsSpan((m * rows + r) * inner, inner);
+            var result = o.Slice((m * rows + r) * columns, columns);
+            var left = a.Slice((m * rows + r) * inner, inner);
             if (columns == 1)
             {
-                var column = b.AsSpan(m * inner, inner);
+                var column = b.Slice(m * inner, inner);
                 float sum = 0;
                 for (int k = 0; k < left.Length; k++) sum += left[k] * column[k];
                 result[0] = sum;
@@ -256,7 +287,7 @@ internal static class SimpleOperations
             }
             for (int k = 0; k < inner; k++)
             {
-                var right = b.AsSpan((m * inner + k) * columns, columns);
+                var right = b.Slice((m * inner + k) * columns, columns);
                 // Short lines are not worth the call.
                 if (columns >= 8)
                     TensorPrimitives.MultiplyAdd(right, left[k], result, result);
@@ -270,9 +301,12 @@ internal static class SimpleOperations
     /// One weight of a filter and everything it touches in one line of an image: count numbers of the result, side by
     /// side, and as many of the image, stride apart.
     /// </summary>
-    private delegate void ConvLine(int image, int weight, int result, int count, int stride);
+    private delegate void ConvLine(
+        ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> o, int image, int weight, int result, int count, int stride);
 
-    private static void Conv(int[] image, int[] filters, int[] result, int[] args, ConvLine line)
+    private static void Conv(
+        int[] image, int[] filters, int[] result, int[] args,
+        ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> o, ConvLine line)
     {
         int stride = args[0], padding = args[1];
         for (int n = 0; n < result[0]; n++)
@@ -292,6 +326,7 @@ internal static class SimpleOperations
                 int end = shift >= image[3] ? 0 : Math.Min(result[3], (image[3] - 1 - shift) / stride + 1);
                 if (first < end)
                     line(
+                        a, b, o,
                         ((n * image[1] + k) * image[2] + height) * image[3] + first * stride + shift,
                         ((c * filters[1] + k) * filters[2] + p) * filters[3] + q,
                         ((n * result[1] + c) * result[2] + i) * result[3] + first,

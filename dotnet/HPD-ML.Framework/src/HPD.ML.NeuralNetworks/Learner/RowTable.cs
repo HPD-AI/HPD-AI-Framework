@@ -8,6 +8,7 @@ internal sealed class RowTable
     private readonly Signature _signature;
     private readonly List<float[][]> _rows = [];
     private readonly List<float[]> _targets = [];
+    private readonly List<Batch> _used = []; // one of each shape, to fill again
 
     /// <param name="purpose">Which data this is, for the errors.</param>
     /// <param name="checkSize">Whether features that are too large to learn from are an error.</param>
@@ -41,14 +42,35 @@ internal sealed class RowTable
     public static InvalidOperationException NoRows(string purpose)
         => new($"The {purpose} data has no rows. Check where it comes from, and whether a step before this one drops them.");
 
-    public Batch Batch(IReadOnlyList<int> rows)
+    /// <param name="rows">Which ones.</param>
+    /// <param name="reuse">Whether it may be a batch from before, filled again.</param>
+    public Batch Batch(ArraySegment<int> rows, bool reuse)
     {
-        var inputs = _signature.Batch([.. rows.Select(r => _rows[r])]);
-        var target = new float[rows.Count * _signature.Outputs];
+        int[] widths = [.. _signature.Features.Select((_, i) => Width(i))];
+        var batch = reuse ? _used.Find(b => b.Rows == rows.Count && _signature.Features.Index().All(f => b[f.Item.Name].Data.Length == rows.Count * widths[f.Index])) : null;
+        if (batch is null)
+        {
+            batch = new(
+                _signature.Features.Select((f, i) => (f.Name, f.Empty(rows.Count, widths[i]))).ToDictionary(),
+                new(new float[rows.Count * _signature.Outputs], rows.Count, _signature.Outputs));
+            if (reuse)
+                _used.Add(batch);
+        }
+
         for (int i = 0; i < rows.Count; i++)
-            _targets[rows[i]].CopyTo(target, i * _signature.Outputs);
-        return new(
-            _signature.Features.Select((f, i) => (f.Name, inputs[i])).ToDictionary(),
-            new(target, rows.Count, _signature.Outputs));
+        {
+            for (int f = 0; f < _signature.Features.Length; f++)
+                Feature.Fill(batch[_signature.Features[f].Name], i, _rows[rows[i]][f]);
+            Feature.Fill(batch.Target, i, _targets[rows[i]]);
+        }
+        return batch;
+
+        int Width(int feature)
+        {
+            int width = 0;
+            foreach (int row in rows)
+                width = Math.Max(width, _rows[row][feature].Length);
+            return _signature.Features[feature].Width(width);
+        }
     }
 }

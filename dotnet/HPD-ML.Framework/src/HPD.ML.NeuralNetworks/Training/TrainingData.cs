@@ -38,21 +38,27 @@ public sealed class TrainingData
     public bool HasValidation => _validation is not null;
 
     /// <summary>All rows to train on once, in a new random order each time. The last batch may be smaller.</summary>
-    public IEnumerable<Batch> Batches(int size)
+    public IEnumerable<Batch> Batches(int size) => Batches(size, reuse: false);
+
+    /// <summary>All validation rows once, in their own order. The last batch may be smaller.</summary>
+    /// <exception cref="InvalidOperationException">There is no validation data.</exception>
+    public IEnumerable<Batch> Validation(int size) => Validation(size, reuse: false);
+
+    /// <param name="size">How many rows in a batch.</param>
+    /// <param name="reuse">Whether a batch may use the arrays of an earlier one. Not for the loops of others, who may keep it.</param>
+    internal IEnumerable<Batch> Batches(int size, bool reuse)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
         int[] order = [.. Enumerable.Range(0, _rows.Count)];
         _random.Shuffle(order);
-        return Batches(_rows, order, size);
+        return Batches(_rows, order, size, reuse);
     }
 
-    /// <summary>All validation rows once, in their own order. The last batch may be smaller.</summary>
-    /// <exception cref="InvalidOperationException">There is no validation data.</exception>
-    public IEnumerable<Batch> Validation(int size)
+    internal IEnumerable<Batch> Validation(int size, bool reuse)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
         var validation = NeedValidation(nameof(Validation));
-        return Batches(validation, [.. Enumerable.Range(0, validation.Count)], size);
+        return Batches(validation, [.. Enumerable.Range(0, validation.Count)], size, reuse);
     }
 
     /// <summary>
@@ -76,8 +82,7 @@ public sealed class TrainingData
         {
             _bestLoss = loss;
             _roundsWithoutBetter = 0;
-            // Arrays of numbers are never changed, only replaced, so there is nothing to copy.
-            _best = [.. _network.Numbers().Where(n => n.Stored.Data is not null).Select(n => (n.Stored, n.Stored.Data!))];
+            _best = [.. _network.Numbers().Where(n => n.Stored.Data is not null).Select(n => (n.Stored, n.Stored.Keep()!))];
             return false;
         }
         return ++_roundsWithoutBetter >= _patience;
@@ -99,15 +104,15 @@ public sealed class TrainingData
     internal void RestoreBest()
     {
         foreach (var (stored, data) in _best)
-            stored.Data = data;
+            stored.Restore(data);
     }
 
-    private IEnumerable<Batch> Batches(RowTable rows, int[] order, int size)
+    private IEnumerable<Batch> Batches(RowTable rows, int[] order, int size, bool reuse)
     {
-        foreach (var part in order.Chunk(size))
+        for (int at = 0; at < order.Length; at += size)
         {
             _throwIfCancelled();
-            yield return rows.Batch(part);
+            yield return rows.Batch(new(order, at, Math.Min(size, order.Length - at)), reuse);
         }
         _throwIfCancelled();
     }
