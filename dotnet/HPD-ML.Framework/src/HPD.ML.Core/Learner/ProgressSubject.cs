@@ -28,29 +28,26 @@ public sealed class ProgressSubject : IObservable<ProgressEvent>, IDisposable
     {
         _coordinator?.Emit(new TrainingProgressEvent(progress));
 
-        lock (_lock)
-        {
-            foreach (var observer in _observers)
-                observer.OnNext(progress);
-        }
+        foreach (var observer in Observers())
+            observer.OnNext(progress);
     }
 
     public void OnCompleted()
     {
-        lock (_lock)
-        {
-            foreach (var observer in _observers)
-                observer.OnCompleted();
-        }
+        foreach (var observer in Observers())
+            observer.OnCompleted();
     }
 
     public void OnError(Exception error)
     {
-        lock (_lock)
-        {
-            foreach (var observer in _observers)
-                observer.OnError(error);
-        }
+        foreach (var observer in Observers())
+            observer.OnError(error);
+    }
+
+    /// <summary>A copy, because an observer may unsubscribe while it is told something.</summary>
+    private IObserver<ProgressEvent>[] Observers()
+    {
+        lock (_lock) return [.. _observers];
     }
 
     public void Dispose() => OnCompleted();
