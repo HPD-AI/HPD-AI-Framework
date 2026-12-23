@@ -69,6 +69,8 @@ project() {
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Older .NET 10 SDKs, such as 10.0.116, give it by mistake for the params of extension members. -->
+    <WarningsNotAsErrors>CS8620</WarningsNotAsErrors>
   </PropertyGroup>
   <ItemGroup>
     $4
