@@ -2,40 +2,73 @@ namespace HPD.ML.Core;
 
 using HPD.ML.Abstractions;
 
-/// <summary>Pipelines, and short forms for fitting, applying and predicting.</summary>
+/// <summary>Pipelines, written <c>step | step | step</c>, and short forms for fitting, applying and predicting.</summary>
+/// <remarks>
+/// <para><c>|</c> means "then". It joins learners and transforms, in any order, into one learner, or into one
+/// transform when nothing in it learns. The steps are always one flat list, however they were joined, and the
+/// operands stay as they are, so one beginning can have several endings. Put the pipeline in parentheses to
+/// call a method on it.</para>
+/// <example><code>
+/// var model = (ILearner.MinMaxNormalize("Age")
+///     | ITransform.Concatenate("Features", "Age", "Income")
+///     | ILearner.LogisticRegression("Left"))
+///     .Fit(train, validation: check);
+/// </code></example>
+/// <para>Steps collected in code are joined with <c>steps.Aggregate((a, b) => a | b)</c>. In a list of
+/// learners, a transform goes along with its neighbor: <c>transform | learner</c> is a learner.</para>
+/// <para>Each learner is fitted on the output of the steps before it; transforms are only applied.
+/// Validation data goes through the fitted steps and reaches every learner as ValidationData. No other
+/// step is fitted on it. The execution environment and cancellation reach every learner.</para>
+/// <para>Before anything is trained, the steps' input columns are checked. An
+/// <see cref="InvalidOperationException"/> names the step, its position from 1 and the column. Steps of your
+/// own are checked by their GetOutputSchema, and by <see cref="IRequiresColumns"/> if they implement it.</para>
+/// <para>The output of the steps before a learner is held in memory once that learner reads it.</para>
+/// <para>The fitted model has a <see cref="ComposedTransform"/> with one transform per step, and
+/// <see cref="PipelineParameters"/>. Fitting <c>from:</c> such a model, also a loaded one, trains only the last
+/// learner further. Every step before it stays as it was fitted then, because what the last learner learned
+/// only means something on the same input. A last learner that cannot continue says so, and a model that does
+/// not come from the same steps is an error.</para>
+/// <para>Progress carries the events of every learner. It completes once per fit, or reports the error
+/// that ended it. An observer stays subscribed for later fits until it is disposed. A Checkpoint is the
+/// model of the learner that reported it, not of the pipeline.</para>
+/// </remarks>
 public static class PipelineExtensions
 {
     extension(ILearner)
     {
-        /// <summary>
-        /// Joins learners and transforms, in order, into one learner. A pipeline can itself be a step.
-        /// </summary>
-        /// <remarks>
-        /// <para>Each learner is fitted on the output of the steps before it; transforms are only applied.
-        /// Validation data goes through the fitted steps and reaches every learner as ValidationData. No other
-        /// step is fitted on it. The execution environment and cancellation reach every learner.</para>
-        /// <para>Before anything is trained, the steps' input columns are checked. An
-        /// <see cref="InvalidOperationException"/> names the step, its position from 1 ("2.1" is the first step
-        /// inside step 2) and the column. Steps of your own are checked by their GetOutputSchema, and by
-        /// <see cref="IRequiresColumns"/> if they implement it.</para>
-        /// <para>The output of the steps before a learner is held in memory once that learner reads it.</para>
-        /// <para>The fitted model has a <see cref="ComposedTransform"/> and <see cref="PipelineParameters"/>.
-        /// InitialModel is not supported and throws.</para>
-        /// <para>Progress carries the events of every learner. It completes once per fit, or reports the error
-        /// that ended it. An observer stays subscribed for later fits until it is disposed. A Checkpoint is the
-        /// model of the learner that reported it, not of the pipeline.</para>
-        /// </remarks>
-        public static ILearner Pipeline(params PipelineSteps steps) => new PipelineLearner(steps);
+        /// <summary>Fits <paramref name="first"/>, then <paramref name="next"/> on its output. See <see cref="PipelineExtensions"/>.</summary>
+        public static ILearner operator |(ILearner first, ILearner next) => PipelineLearner.Join(first, next);
+
+        /// <summary>Fits <paramref name="first"/>, then applies <paramref name="next"/>. See <see cref="PipelineExtensions"/>.</summary>
+        public static ILearner operator |(ILearner first, ITransform next) => PipelineLearner.Join(first, next);
+    }
+
+    extension(ITransform)
+    {
+        /// <summary>Applies <paramref name="first"/>, then fits <paramref name="next"/>. See <see cref="PipelineExtensions"/>.</summary>
+        public static ILearner operator |(ITransform first, ILearner next) => PipelineLearner.Join(first, next);
+
+        /// <summary>Applies <paramref name="first"/>, then <paramref name="next"/>. See <see cref="PipelineExtensions"/>.</summary>
+        public static ITransform operator |(ITransform first, ITransform next)
+            => new ComposedTransform([.. PipelineLearner.StepsOf(first, next).Cast<ITransform>()]);
     }
 
     extension(ILearner learner)
     {
-        /// <summary>Fits on training data alone.</summary>
-        public IModel Fit(IDataHandle data) => learner.Fit(new LearnerInput(data));
+        /// <summary>Fits on training data.</summary>
+        /// <param name="data">The training data.</param>
+        /// <param name="validation">Rows that are not trained on. A learner may use them to decide when to stop or to calibrate.</param>
+        /// <param name="from">
+        /// A model of the same learner to train further, on new data. A learner that cannot do this throws a
+        /// <see cref="NotSupportedException"/>. <see cref="PipelineExtensions"/> says what a pipeline does.
+        /// </param>
+        public IModel Fit(IDataHandle data, IDataHandle? validation = null, IModel? from = null)
+            => learner.Fit(new LearnerInput(data, validation, from));
 
-        /// <summary>Fits on training data alone.</summary>
-        public Task<IModel> FitAsync(IDataHandle data, CancellationToken ct = default)
-            => learner.FitAsync(new LearnerInput(data), ct);
+        /// <inheritdoc cref="extension(ILearner).Fit(IDataHandle, IDataHandle?, IModel?)"/>
+        public Task<IModel> FitAsync(
+            IDataHandle data, IDataHandle? validation = null, IModel? from = null, CancellationToken ct = default)
+            => learner.FitAsync(new LearnerInput(data, validation, from), ct);
     }
 
     extension(IModel model)

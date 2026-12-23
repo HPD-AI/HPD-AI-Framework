@@ -5,7 +5,7 @@ using HPD.ML.Core;
 
 /// <summary>
 /// Cross-validation as a composition: split → fit → evaluate → aggregate.
-/// Not a special API — just a helper that uses DataHandleSplitter + ILearner + metrics transforms.
+/// Not a special API — just a helper that uses data.Folds + ILearner + metrics transforms.
 /// </summary>
 public static class CrossValidator
 {
@@ -17,7 +17,7 @@ public static class CrossValidator
         int? seed = null,
         ITransform? featurePipeline = null)
     {
-        var splits = DataHandleSplitter.CrossValidationSplit(data, folds, seed);
+        var splits = data.Folds(folds, seed);
         var foldResults = new List<CrossValidationFold>(folds);
 
         for (int f = 0; f < folds; f++)
@@ -50,7 +50,7 @@ public static class CrossValidator
         ITransform? featurePipeline = null,
         CancellationToken ct = default)
     {
-        var splits = DataHandleSplitter.CrossValidationSplit(data, folds, seed);
+        var splits = data.Folds(folds, seed);
         var foldResults = new List<CrossValidationFold>(folds);
 
         for (int f = 0; f < folds; f++)

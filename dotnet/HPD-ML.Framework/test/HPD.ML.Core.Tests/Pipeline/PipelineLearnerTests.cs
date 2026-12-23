@@ -2,7 +2,7 @@ namespace HPD.ML.Core.Tests;
 
 using HPD.ML.Abstractions;
 
-/// <summary>The rules of ILearner.Pipeline, shown with small learners that record what they are given.</summary>
+/// <summary>The rules of pipelines, shown with small learners that record what they are given.</summary>
 public class PipelineLearnerTests
 {
     private static readonly IDataHandle Train = InMemoryDataHandle.FromColumns(("X", new[] { 1f, 2f, 3f }));
@@ -16,7 +16,7 @@ public class PipelineLearnerTests
         var first = new ShiftByMax();
         var second = new ShiftByMax();
 
-        var model = ILearner.Pipeline(first, Add(10), second).Fit(Train);
+        var model = (first | Add(10) | second).Fit(Train);
 
         Assert.Equal([1f, 2f, 3f], first.SeenTrain.Single());
         Assert.Equal([14f, 15f, 16f], second.SeenTrain.Single()); // + 3, + 10
@@ -26,52 +26,164 @@ public class PipelineLearnerTests
     [Fact]
     public void Model_HasAComposedTransform_AndTheLearnersParameters()
     {
-        var model = ILearner.Pipeline(new ShiftByMax(), Add(10), new ShiftByMax()).Fit(Train);
+        var model = (new ShiftByMax() | Add(10) | new ShiftByMax()).Fit(Train);
 
         Assert.Equal(3, Assert.IsType<ComposedTransform>(model.Transform).Transforms.Count);
         Assert.Equal([new Shift(3), new Shift(16)], Assert.IsType<PipelineParameters>(model.Parameters).Learners);
     }
 
     [Fact]
-    public void ASingleStep_StillGivesAComposedTransform()
+    public void Transforms_JoinIntoATransform()
     {
-        Assert.IsType<ComposedTransform>(ILearner.Pipeline(new ShiftByMax()).Fit(Train).Transform);
+        ITransform added = Add(10) | Add(100) | Add(1000);
 
-        var transformsOnly = ILearner.Pipeline(Add(10)).Fit(Train);
-        Assert.Equal([11f, 12f, 13f], Read(transformsOnly.Apply(Train)));
-        Assert.Empty(Assert.IsType<PipelineParameters>(transformsOnly.Parameters).Learners);
+        Assert.Equal([1111f, 1112f, 1113f], Read(added.Apply(Train)));
+        Assert.Equal(3, Assert.IsType<ComposedTransform>(added).Transforms.Count);
+    }
+
+    /// <summary>However the steps are grouped, they are the same steps in the same places.</summary>
+    [Fact]
+    public void Steps_AreFlat()
+    {
+        ILearner[] same =
+        [
+            new ShiftByMax() | Add(10) | Add(20) | new ShiftByMax() | Add(30),
+            new ShiftByMax() | (Add(10) | (Add(20) | (new ShiftByMax() | Add(30)))),
+            (new ShiftByMax() | Add(10)) | ((Add(20) | new ShiftByMax()) | Add(30)),
+            new ShiftByMax() | (Add(10) | Add(20)) | (new ShiftByMax() | Add(30)),
+            new ShiftByMax() | new ComposedTransform([new ComposedTransform([Add(10)]), Add(20)]) | new ShiftByMax() | Add(30),
+        ];
+
+        Assert.All(same, pipeline =>
+        {
+            var model = pipeline.Fit(Train);
+            Assert.Equal([100f, 101f, 102f], Read(model.Apply(Train))); // + 3, + 10, + 20, + 36, + 30
+            Assert.Equal(5, ((ComposedTransform)model.Transform).Transforms.Count);
+            Assert.Equal([new Shift(3), new Shift(36)], ((PipelineParameters)model.Parameters).Learners);
+        });
     }
 
     [Fact]
-    public void NestedPipelines_GiveTheSameAsAFlatOne()
+    public void AnErrorInAGroupedStep_GivesItsPlaceInTheWholePipeline()
     {
-        var flat = ILearner.Pipeline(new ShiftByMax(), Add(10), new ShiftByMax()).Fit(Train);
-        var nested = ILearner.Pipeline(ILearner.Pipeline(new ShiftByMax(), Add(10)), new ShiftByMax()).Fit(Train);
+        var missing = new ColumnCopyTransform("Nope", "Copy");
+        ILearner[] wrong =
+        [
+            new ShiftByMax() | missing | Add(1),
+            new ShiftByMax() | (missing | Add(1)),
+            new ShiftByMax() | (missing | new ShiftByMax()),
+        ];
 
-        Assert.Equal(Read(flat.Apply(Train)), Read(nested.Apply(Train)));
-        var parameters = Assert.IsType<PipelineParameters>(nested.Parameters).Learners;
-        Assert.Equal([new Shift(3)], Assert.IsType<PipelineParameters>(parameters[0]).Learners);
-        Assert.Equal(new Shift(16), parameters[1]);
+        Assert.All(wrong, pipeline => Assert.Contains("step 2 (ColumnCopyTransform)",
+            Assert.Throws<InvalidOperationException>(() => pipeline.Fit(Train)).Message));
     }
 
     [Fact]
-    public void AnEmptyPipeline_OrANullStep_Throws()
+    public void Joining_ChangesNoOperand()
     {
-        Assert.Throws<ArgumentException>(() => ILearner.Pipeline());
-        var error = Assert.Throws<ArgumentNullException>(() => ILearner.Pipeline(new ShiftByMax(), (ITransform)null!));
-        Assert.Contains("step 2", error.Message);
-        Assert.Throws<ArgumentNullException>(() => ILearner.Pipeline((ILearner)null!));
-        Assert.Throws<ArgumentNullException>(() => ILearner.Pipeline((PipelineSteps)null!));
+        var p = new ShiftByMax() | Add(10);
+        var q = p | Add(100);
+        var r = p | new ShiftByMax();
+        ITransform t = Add(1) | Add(2), u = t | Add(3);
+
+        Assert.Equal([14f, 15f, 16f], Read(p.Fit(Train).Apply(Train)));
+        Assert.Equal([114f, 115f, 116f], Read(q.Fit(Train).Apply(Train)));
+        Assert.Equal([30f, 31f, 32f], Read(r.Fit(Train).Apply(Train)));
+        Assert.Equal([4f, 5f, 6f], Read(t.Apply(Train)));
+        Assert.Equal([7f, 8f, 9f], Read(u.Apply(Train)));
     }
 
     [Fact]
-    public void InitialModel_IsRefused()
+    public void CollectedSteps_AreJoinedWithAggregate()
+    {
+        List<ILearner> learners = [new ShiftByMax(), Add(10) | new ShiftByMax(), new ShiftByMax()];
+        List<ITransform> transforms = [Add(1), Add(2), Add(3)];
+
+        var model = learners.Aggregate((a, b) => a | b).Fit(Train);
+
+        Assert.Equal([new Shift(3), new Shift(16), new Shift(32)], ((PipelineParameters)model.Parameters).Learners);
+        Assert.Equal([7f, 8f, 9f], Read(transforms.Aggregate((a, b) => a | b).Apply(Train)));
+        Assert.Same(learners[0], learners.Take(1).Aggregate((a, b) => a | b));
+    }
+
+    [Fact]
+    public void ANullStep_Throws_AndIsLocated()
+    {
+        ILearner learner = new ShiftByMax();
+        var joins = new (int Step, Action Join)[]
+        {
+            (1, () => _ = (ILearner)null! | learner), (1, () => _ = (ITransform)null! | learner),
+            (1, () => _ = (ILearner)null! | Add(1)), (1, () => _ = (ITransform)null! | Add(1)),
+            (2, () => _ = learner | (ILearner)null!), (2, () => _ = learner | (ITransform)null!),
+            (2, () => _ = Add(1) | (ILearner)null!), (2, () => _ = Add(1) | (ITransform)null!),
+            (4, () => _ = learner | (Add(1) | Add(1)) | (ITransform)null!),
+        };
+
+        Assert.All(joins, j => Assert.Contains(
+            $"Pipeline step {j.Step} is null", Assert.Throws<ArgumentNullException>(j.Join).Message));
+    }
+
+    // ── Continued training ─────────────────────────────────────
+
+    [Fact]
+    public async Task From_KeepsTheEarlierSteps_AndContinuesTheLastLearner()
+    {
+        foreach (bool async in new[] { false, true })
+        {
+            var first = new ShiftByMax("first");
+            var last = new ShiftByMax("last");
+            var pipeline = first | Add(10) | last | Add(1);
+            var old = pipeline.Fit(Train); // + 3, + 10, + 16, + 1
+            var observer = new Recorder();
+            using var _ = pipeline.Progress.Subscribe(observer);
+
+            var model = async
+                ? await pipeline.FitAsync(Validation, validation: Train, from: old)
+                : pipeline.Fit(Validation, validation: Train, from: old);
+
+            Assert.Single(first.SeenTrain); // the first time only
+            Assert.Equal([113f, 213f], last.SeenTrain[1]);
+            Assert.Equal([14f, 15f, 16f], last.SeenValidation.Single());
+            Assert.Equal(new Shift(16), last.Initial!.Parameters);
+            Assert.Same(((ComposedTransform)old.Transform).Transforms[2], last.Initial.Transform);
+            Assert.Same(((ComposedTransform)old.Transform).Transforms[0], ((ComposedTransform)model.Transform).Transforms[0]);
+            Assert.Equal([new Shift(3), new Shift(213)], ((PipelineParameters)model.Parameters).Learners);
+            Assert.Equal([228f, 229f, 230f], Read(model.Apply(Train))); // + 3, + 10, + 213, + 1
+            Assert.Equal(["last", "completed"], observer.Log);
+        }
+    }
+
+    [Fact]
+    public void From_AModelThatNoPipelineGave_IsRefused()
     {
         var step = new ShiftByMax();
-        var input = new LearnerInput(Train, InitialModel: new ShiftByMax().Fit(Train));
 
-        Assert.Throws<NotSupportedException>(() => ILearner.Pipeline(step).Fit(input));
+        var error = Assert.Throws<NotSupportedException>(() => (step | Add(1)).Fit(Train, from: new ShiftByMax().Fit(Train)));
+
+        Assert.Contains("LambdaTransform and Shift", error.Message);
         Assert.Empty(step.SeenTrain);
+    }
+
+    [Fact]
+    public void From_AModelOfOtherSteps_NamesTheFirstDifference()
+    {
+        var old = (new ShiftByMax() | new ColumnCopyTransform("X", "Y") | new ShiftByMax()).Fit(Train);
+        var last = new ShiftByMax();
+
+        void AssertDifferent(ILearner pipeline, IModel model, string difference)
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => pipeline.Fit(Train, from: model));
+            Assert.Contains($"same steps as this pipeline: {difference}. Use the steps", error.Message);
+        }
+
+        AssertDifferent(new ShiftByMax() | last, old, "the pipeline has 2 steps, but the model has 3");
+        AssertDifferent(new ShiftByMax() | Add(1) | last, old, "step 2 is LambdaTransform, but ColumnCopyTransform in the model");
+        AssertDifferent(new ShiftByMax() | new ColumnCopyTransform("Z", "Y") | last, old,
+            "step 2 (ColumnCopyTransform) reads Z, but X in the model");
+        AssertDifferent(new ShiftByMax() | new ColumnCopyTransform("X", "Y") | last,
+            new Model(old.Transform, new PipelineParameters([new Shift(1)])),
+            "the pipeline has 2 learners, but the model has the parameters of 1");
+        Assert.Empty(last.SeenTrain);
     }
 
     // ── Inputs of the steps ────────────────────────────────────
@@ -83,10 +195,11 @@ public class PipelineLearnerTests
         {
             var first = new ShiftByMax();
             var last = new ShiftByMax();
-            var pipeline = ILearner.Pipeline(first, Add(10), last);
+            var pipeline = first | Add(10) | last;
 
-            var input = new LearnerInput(Train, Validation);
-            var model = async ? await pipeline.FitAsync(input) : pipeline.Fit(input);
+            var model = async
+                ? await pipeline.FitAsync(Train, validation: Validation)
+                : pipeline.Fit(Train, validation: Validation);
 
             Assert.Equal([100f, 200f], first.SeenValidation.Single());
             Assert.Equal([113f, 213f], last.SeenValidation.Single());
@@ -101,7 +214,7 @@ public class PipelineLearnerTests
         var first = new ShiftByMax();
         var inner = new ShiftByMax();
 
-        ILearner.Pipeline(first, ILearner.Pipeline(inner)).Fit(new LearnerInput(Train, Environment: environment));
+        (first | (Add(1) | inner)).Fit(new LearnerInput(Train, Environment: environment));
 
         Assert.Same(environment, first.Environment);
         Assert.Same(environment, inner.Environment);
@@ -113,7 +226,7 @@ public class PipelineLearnerTests
         int mapped = 0;
         var counting = new LambdaTransform(row => { mapped++; return row; }, s => s);
 
-        ILearner.Pipeline(counting, new ShiftByMax(passes: 20), new ShiftByMax(passes: 20)).Fit(Train);
+        (counting | new ShiftByMax(passes: 20) | new ShiftByMax(passes: 20)).Fit(Train);
 
         Assert.Equal(3, mapped);
     }
@@ -125,7 +238,7 @@ public class PipelineLearnerTests
         var counting = new LambdaTransform(row => { mapped++; return row; }, s => s);
         var step = new ShiftByMax { IgnoresValidation = true };
 
-        ILearner.Pipeline(counting, step, step).Fit(new LearnerInput(Train, Validation));
+        (counting | step | step).Fit(Train, Validation);
 
         Assert.Equal(3, mapped);
     }
@@ -146,7 +259,7 @@ public class PipelineLearnerTests
                 seen.Add((cursor.Current.GetValue<object?>("Count"), cursor.Current.GetValue<float[]>("V")));
         });
 
-        ILearner.Pipeline(new LambdaTransform(r => r, s => s), spy).Fit(data);
+        (new LambdaTransform(r => r, s => s) | spy).Fit(data);
 
         Assert.Equal([(1, vectors[0]), (null, vectors[1]), (3, vectors[2])], seen);
     }
@@ -157,7 +270,7 @@ public class PipelineLearnerTests
     public async Task AMissingColumn_FailsBeforeAnyStepIsFitted_AndNamesStepAndColumn()
     {
         var first = new ShiftByMax();
-        var pipeline = ILearner.Pipeline(first, new ColumnRenameTransform("X", "Y"), new ShiftByMax());
+        var pipeline = first | new ColumnRenameTransform("X", "Y") | new ShiftByMax();
 
         var errors = new[]
         {
@@ -180,26 +293,11 @@ public class PipelineLearnerTests
         var first = new ShiftByMax();
         var data = InMemoryDataHandle.FromColumns(("X", new[] { 1f }), ("Name", new[] { "a" }));
 
-        var error = Assert.Throws<InvalidOperationException>(() => ILearner.Pipeline(
-            first, ColumnSelectTransform.Keep("Name"), new ColumnRenameTransform("Name", "X"), new ShiftByMax()).Fit(data));
+        var error = Assert.Throws<InvalidOperationException>(() => (
+            first | ColumnSelectTransform.Keep("Name") | new ColumnRenameTransform("Name", "X") | new ShiftByMax()).Fit(data));
 
         Assert.Contains("step 4 (ShiftByMax)", error.Message);
         Assert.Contains("'X' holds String, but a number is needed", error.Message);
-        Assert.Empty(first.SeenTrain);
-    }
-
-    [Fact]
-    public void AnErrorInsideANestedStep_IsLocated()
-    {
-        var first = new ShiftByMax();
-        var composed = new ComposedTransform([Add(1), new ColumnCopyTransform("Nope", "Copy")]);
-
-        var inPipeline = Assert.Throws<InvalidOperationException>(() => ILearner.Pipeline(
-            first, ILearner.Pipeline(Add(1), Add(1), new ColumnCopyTransform("Nope", "Copy"))).Fit(Train));
-        var inComposed = Assert.Throws<InvalidOperationException>(() => ILearner.Pipeline(first, composed).Fit(Train));
-
-        Assert.Contains("step 2.3 (ColumnCopyTransform)", inPipeline.Message);
-        Assert.Contains("step 2.2 (ColumnCopyTransform)", inComposed.Message);
         Assert.Empty(first.SeenTrain);
     }
 
@@ -208,7 +306,7 @@ public class PipelineLearnerTests
     {
         var own = new LambdaTransform(r => r, _ => throw new ArgumentException("no such thing"));
 
-        var error = Assert.Throws<InvalidOperationException>(() => ILearner.Pipeline(new ShiftByMax(), own).Fit(Train));
+        var error = Assert.Throws<InvalidOperationException>(() => (new ShiftByMax() | own).Fit(Train));
 
         Assert.Contains("step 2 (LambdaTransform)", error.Message);
         Assert.Contains("no such thing", error.Message);
@@ -222,7 +320,7 @@ public class PipelineLearnerTests
         var other = InMemoryDataHandle.FromColumns(("Z", new[] { 1f }));
 
         var error = Assert.Throws<InvalidOperationException>(
-            () => ILearner.Pipeline(first).Fit(new LearnerInput(Train, other)));
+            () => (first | Add(1)).Fit(Train, validation: other));
 
         Assert.Contains("validation data", error.Message);
         Assert.Empty(first.SeenTrain);
@@ -268,8 +366,7 @@ public class PipelineLearnerTests
     {
         foreach (bool async in new[] { false, true })
         {
-            var pipeline = ILearner.Pipeline(
-                new ShiftByMax("a"), new NewSubjectEachTime(), ILearner.Pipeline(new ShiftByMax("b")), new ShiftByMax("c"));
+            var pipeline = new ShiftByMax("a") | new NewSubjectEachTime() | (new ShiftByMax("b") | new ShiftByMax("c"));
             var observer = new Recorder();
             using var _ = pipeline.Progress.Subscribe(observer);
 
@@ -283,7 +380,7 @@ public class PipelineLearnerTests
     public void RepeatedFits_AreIndependent()
     {
         var step = new ShiftByMax("a");
-        var pipeline = ILearner.Pipeline(step);
+        var pipeline = step | Add(1);
         var observer = new Recorder();
         using (pipeline.Progress.Subscribe(observer))
         {
@@ -304,7 +401,7 @@ public class PipelineLearnerTests
         {
             var step = new ShiftByMax("a");
             var never = new ShiftByMax("never");
-            var pipeline = ILearner.Pipeline(step, new Spy(_ => throw new FormatException("bad")), never);
+            var pipeline = step | new Spy(_ => throw new FormatException("bad")) | never;
             var observer = new Recorder();
             using var _ = pipeline.Progress.Subscribe(observer);
 
@@ -324,11 +421,11 @@ public class PipelineLearnerTests
     {
         using var cancel = new CancellationTokenSource();
         var next = new ShiftByMax();
-        var pipeline = ILearner.Pipeline(new Spy(_ => cancel.Cancel()), next);
+        var pipeline = new Spy(_ => cancel.Cancel()) | next;
         var observer = new Recorder();
         using var _ = pipeline.Progress.Subscribe(observer);
 
-        var fit = pipeline.FitAsync(Train, cancel.Token);
+        var fit = pipeline.FitAsync(Train, ct: cancel.Token);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fit);
         Assert.True(fit.IsCanceled);
@@ -342,7 +439,7 @@ public class PipelineLearnerTests
         using var cancel = new CancellationTokenSource();
         var waiting = new WaitsForCancellation();
 
-        var fit = ILearner.Pipeline(Add(1), waiting).FitAsync(Train, cancel.Token);
+        var fit = (Add(1) | waiting).FitAsync(Train, ct: cancel.Token);
         await waiting.Started.Task;
         cancel.Cancel();
 
@@ -357,7 +454,7 @@ public class PipelineLearnerTests
         var cancelling = new LambdaTransform(row => { if (++mapped == 2) cancel.Cancel(); return row; }, s => s);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => ILearner.Pipeline(cancelling, new ShiftByMax()).FitAsync(Train, cancel.Token));
+            () => (cancelling | new ShiftByMax()).FitAsync(Train, ct: cancel.Token));
         Assert.Equal(2, mapped);
     }
 
@@ -368,8 +465,8 @@ public class PipelineLearnerTests
         var environment = new DefaultExecutionEnvironment(cancellationToken: cancel.Token);
         var next = new ShiftByMax();
 
-        Assert.ThrowsAny<OperationCanceledException>(() => ILearner
-            .Pipeline(new Spy(_ => cancel.Cancel()), next).Fit(new LearnerInput(Train, Environment: environment)));
+        Assert.ThrowsAny<OperationCanceledException>(() => (new Spy(_ => cancel.Cancel()) | next)
+            .Fit(new LearnerInput(Train, Environment: environment)));
         Assert.Empty(next.SeenTrain);
     }
 
@@ -390,6 +487,7 @@ public class PipelineLearnerTests
         public List<float[]> SeenTrain { get; } = [];
         public List<float[]> SeenValidation { get; } = [];
         public IExecutionEnvironment? Environment { get; private set; }
+        public IModel? Initial { get; private set; }
         public bool IgnoresValidation { get; init; }
         public int Subscribers { get; private set; }
 
@@ -406,6 +504,7 @@ public class PipelineLearnerTests
             if (input.ValidationData is not null && !IgnoresValidation)
                 SeenValidation.Add(Read(input.ValidationData));
             Environment = input.Environment;
+            Initial = input.InitialModel;
 
             if (reports is not null)
                 _progress.OnNext(new ProgressEvent { MetricName = reports });

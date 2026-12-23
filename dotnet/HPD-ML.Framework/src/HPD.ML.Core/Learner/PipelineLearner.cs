@@ -3,25 +3,41 @@ namespace HPD.ML.Core;
 using HPD.ML.Abstractions;
 
 /// <summary>
-/// Fits an ordered list of learners and transforms as one learner. Created by <c>ILearner.Pipeline(...)</c>,
-/// which documents the rules.
+/// Fits an ordered list of learners and transforms as one learner. Created by <c>|</c>.
+/// <see cref="PipelineExtensions"/> documents the rules.
 /// </summary>
 internal sealed class PipelineLearner : ILearner
 {
-    private readonly object[] _steps; // each an ILearner or an ITransform
+    private readonly object[] _steps; // each an ILearner or an ITransform, at least one a learner, none a pipeline
+    private readonly int _lastLearner;
     private readonly ProgressSubject _progress = new();
 
-    public PipelineLearner(PipelineSteps steps)
+    private PipelineLearner(object[] steps)
     {
-        ArgumentNullException.ThrowIfNull(steps);
-        _steps = [.. steps];
-        if (_steps.Length == 0)
-            throw new ArgumentException("A pipeline needs at least one step.", nameof(steps));
+        _steps = steps;
+        _lastLearner = Array.FindLastIndex(steps, s => s is ILearner);
+    }
+
+    public static PipelineLearner Join(object first, object next) => new(StepsOf(first, next));
+
+    /// <summary>The single steps of two operands of <c>|</c>, each itself a step or several steps.</summary>
+    public static object[] StepsOf(object? first, object? next)
+    {
+        object[] before = [.. Steps(first, 1)];
+        return [.. before, .. Steps(next, before.Length + 1)];
+
+        static IEnumerable<object> Steps(object? step, int position) => step switch
+        {
+            null => throw new ArgumentNullException(nameof(step), $"Pipeline step {position} is null."),
+            PipelineLearner pipeline => pipeline._steps,
+            ComposedTransform composed => composed.Transforms.SelectMany(t => Steps(t, position)),
+            _ => [step]
+        };
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => CheckSteps(_steps, inputSchema, "input data", "");
+    public ISchema GetOutputSchema(ISchema inputSchema) => CheckSteps(inputSchema, "input data");
 
     public IModel Fit(LearnerInput input)
         // Nothing is awaited here that has not already completed.
@@ -49,13 +65,10 @@ internal sealed class PipelineLearner : ILearner
 
     private async Task<IModel> FitSteps(LearnerInput input, bool async, CancellationToken ct)
     {
-        if (input.InitialModel is not null)
-            throw new NotSupportedException(
-                "A pipeline cannot continue training from an InitialModel, because its steps are fitted again.");
-
-        CheckSteps(_steps, input.TrainData.Schema, "training data", "");
+        var old = input.InitialModel is null ? null : FittedSteps(input.InitialModel);
+        CheckSteps(input.TrainData.Schema, "training data");
         if (input.ValidationData is not null)
-            CheckSteps(_steps, input.ValidationData.Schema, "validation data", "");
+            CheckSteps(input.ValidationData.Schema, "validation data");
 
         void ThrowIfCancelled()
         {
@@ -71,12 +84,16 @@ internal sealed class PipelineLearner : ILearner
         for (int i = 0; i < _steps.Length; i++)
         {
             ThrowIfCancelled();
+            // Continued training takes over every step before the last learner as it was fitted.
+            var step = old is not null && i < _lastLearner ? old[i].Transform : _steps[i];
             // Again, because a learner's exact output columns can depend on the data (feature selection).
-            CheckStep(_steps[i], train.Schema, "training data", $"{i + 1}");
+            CheckStep(step, train.Schema, "training data", i + 1);
 
-            if (_steps[i] is not ILearner learner)
+            if (step is not ILearner learner)
             {
-                transforms.Add((ITransform)_steps[i]);
+                transforms.Add((ITransform)step);
+                if (_steps[i] is ILearner)
+                    parameters.Add(old![i].Parameters!);
             }
             else
             {
@@ -85,7 +102,8 @@ internal sealed class PipelineLearner : ILearner
                 var trainRows = i == 0 ? null : new StepOutput(train, ThrowIfCancelled);
                 var validationRows = i == 0 || validation is null ? null : new StepOutput(validation, ThrowIfCancelled);
                 var stepInput = new LearnerInput(
-                    trainRows ?? train, validationRows ?? validation, Environment: input.Environment);
+                    trainRows ?? train, validationRows ?? validation,
+                    old is null ? null : new Model(old[i].Transform, old[i].Parameters!), input.Environment);
 
                 IModel fitted;
                 using (learner.Progress.Subscribe(new Forwarder(_progress)))
@@ -110,24 +128,65 @@ internal sealed class PipelineLearner : ILearner
         return new Model(new ComposedTransform([.. transforms]), new PipelineParameters(parameters));
     }
 
-    /// <summary>Returns the schema after the steps, or throws an error that names the first step that cannot work.</summary>
-    private static ISchema CheckSteps(IEnumerable<object> steps, ISchema schema, string data, string prefix)
+    /// <summary>
+    /// What each step became in a model fitted earlier by the same steps. A transform step has no parameters.
+    /// </summary>
+    private (ITransform Transform, ILearnedParameters? Parameters)[] FittedSteps(IModel model)
     {
-        int position = 0;
-        foreach (var step in steps)
-            schema = CheckStep(step, schema, data, $"{prefix}{++position}");
+        if (model is not { Transform: ComposedTransform { Transforms: var transforms }, Parameters: PipelineParameters { Learners: var learned } })
+            throw new NotSupportedException(
+                "A pipeline can only continue from a model of the same pipeline, but this model has " +
+                $"{model.Transform.GetType().Name} and {model.Parameters.GetType().Name}. " +
+                "Pass a model that these steps gave, or fit without one.");
+
+        static InvalidOperationException Different(string difference) => new(
+            $"The model to continue from does not come from the same steps as this pipeline: {difference}. " +
+            "Use the steps that the model was fitted with, or fit without it.");
+
+        if (transforms.Count != _steps.Length)
+            throw Different($"the pipeline has {_steps.Length} steps, but the model has {transforms.Count}");
+
+        for (int i = 0; i < _steps.Length; i++)
+            if (FindDifference(_steps[i], transforms[i]) is { } difference)
+                throw Different($"step {i + 1} {difference}");
+
+        int learners = _steps.Count(s => s is ILearner);
+        if (learned.Count != learners)
+            throw Different($"the pipeline has {learners} learners, but the model has the parameters of {learned.Count}");
+
+        int next = 0;
+        return [.. _steps.Select((step, i) => (transforms[i], step is ILearner ? learned[next++] : null))];
+    }
+
+    /// <summary>How a fitted transform shows that it does not come from a step, or null. What a learner gives cannot be known.</summary>
+    private static string? FindDifference(object step, ITransform fitted)
+    {
+        if (step is ITransform && step.GetType() != fitted.GetType())
+            return $"is {NameOf(step)}, but {NameOf(fitted)} in the model";
+        if (step is not IRequiresColumns current || fitted is not IRequiresColumns former)
+            return null;
+
+        var reads = current.RequiredColumns.Select(c => c.Name).ToHashSet();
+        var read = former.RequiredColumns.Select(c => c.Name).ToHashSet();
+        // A learner may read more than its transform, such as the label.
+        return (step is ILearner ? read.IsSubsetOf(reads) : read.SetEquals(reads)) ? null
+            : $"({NameOf(step)}) reads {string.Join(", ", reads)}, but {string.Join(", ", read)} in the model";
+    }
+
+    private static string NameOf(object step) => step.GetType().Name.Split('`')[0];
+
+    /// <summary>Returns the schema after the steps, or throws an error that names the first step that cannot work.</summary>
+    private ISchema CheckSteps(ISchema schema, string data)
+    {
+        for (int i = 0; i < _steps.Length; i++)
+            schema = CheckStep(_steps[i], schema, data, i + 1);
         return schema;
     }
 
-    private static ISchema CheckStep(object step, ISchema schema, string data, string position)
+    private static ISchema CheckStep(object step, ISchema schema, string data, int position)
     {
-        if (step is PipelineLearner pipeline)
-            return CheckSteps(pipeline._steps, schema, data, position + ".");
-        if (step is ComposedTransform composed)
-            return CheckSteps(composed.Transforms, schema, data, position + ".");
-
         string Failure(string problem)
-            => $"Pipeline step {position} ({step.GetType().Name.Split('`')[0]}) cannot use the {data}: {problem}";
+            => $"Pipeline step {position} ({NameOf(step)}) cannot use the {data}: {problem}";
 
         if (step is IRequiresColumns consumer)
             foreach (var requirement in consumer.RequiredColumns)

@@ -95,10 +95,10 @@ public class RequiredColumnsTests
         var before = new Watched();
         ILearner Pipeline(ITransform? change) => (change, step) switch
         {
-            (null, ILearner l) => ILearner.Pipeline(before, l),
-            (null, _) => ILearner.Pipeline(before, (ITransform)step),
-            (_, ILearner l) => ILearner.Pipeline(before, change, l),
-            _ => ILearner.Pipeline(before, change, (ITransform)step),
+            (null, ILearner l) => before | l,
+            (null, _) => before | (ITransform)step,
+            (_, ILearner l) => before | change | l,
+            _ => before | change | (ITransform)step,
         };
 
         Pipeline(null).GetOutputSchema(data.Schema); // the unchanged table is fine
@@ -127,12 +127,12 @@ public class RequiredColumnsTests
             ("Noise", x.Select(v => v % 2).ToArray()), ("Signal", x), ("Y", x.Select(v => v * 2).ToArray()));
         var selection = new MutualInfoFeatureSelectionLearner("Y", ["Noise", "Signal"], topK: 1);
 
-        var model = ILearner.Pipeline(selection, new MinMaxNormalizeLearner("Signal")).Fit(data);
+        var model = (selection | new MinMaxNormalizeLearner("Signal")).Fit(data);
         Assert.Equal(1f, model.PredictOne(("Noise", 0f), ("Signal", 59f)).GetValue<float>("Signal"));
 
         // The unselected one fails at its step, still by name.
         var error = Assert.Throws<InvalidOperationException>(
-            () => ILearner.Pipeline(selection, new MinMaxNormalizeLearner("Noise")).Fit(data));
+            () => (selection | new MinMaxNormalizeLearner("Noise")).Fit(data));
         Assert.Contains("step 2 (MinMaxNormalizeLearner)", error.Message);
         Assert.Contains("'Noise'", error.Message);
     }

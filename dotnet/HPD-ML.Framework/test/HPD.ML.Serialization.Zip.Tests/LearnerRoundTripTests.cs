@@ -67,10 +67,10 @@ public class LearnerRoundTripTests
         })),
         Case("MutualInfoFeatureSelection", new MutualInfoFeatureSelectionLearner("Target", ["X", "Count", "Key"], topK: 2)),
 
-        Case("Pipeline", ILearner.Pipeline(
-            ILearner.Pipeline(new MinMaxNormalizeLearner("X"), new ColumnCopyTransform("X", "Y")),
-            new OneHotEncodeLearner("Colour"),
-            new LinearSvmLearner("IsPositive", "Inputs", new LinearSvmOptions { Seed = 1 })), Validation),
+        Case("Pipeline", new MinMaxNormalizeLearner("X")
+            | new ColumnCopyTransform("X", "Y")
+            | new OneHotEncodeLearner("Colour")
+            | new LinearSvmLearner("IsPositive", "Inputs", new LinearSvmOptions { Seed = 1 }), Validation),
 
         ("NeuralNetwork", typeof(NeuralNetworkLearner), Models.NeuralNetwork),
         // Training needs a native library that a test machine may not have.

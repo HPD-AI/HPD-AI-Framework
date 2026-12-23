@@ -14,7 +14,7 @@ public class InitialModelTests
     {
         ["AveragedPerceptronLearner"] = "continues from it",
         ["OnlineGradientDescentLearner"] = "continues from it",
-        ["PipelineLearner"] = "refuses it with a message of its own; tested in Core",
+        ["PipelineLearner"] = "continues from it; tested in Core",
     };
 
     private static ILearner[] Learners

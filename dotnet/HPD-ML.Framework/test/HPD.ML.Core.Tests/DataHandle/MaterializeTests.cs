@@ -40,8 +40,8 @@ public class MaterializeTests
         ["concatenate"] = () => new ConcatenatedDataHandle(Lazy(count: 2), Lazy(first: 2, count: 4)),
         ["cache"] = () => new CachedDataHandle(Lazy()),
         ["transformed"] = () => new TransformedDataHandle(Lazy(), new LambdaTransform(r => r, s => s)),
-        ["split, train"] = () => DataHandleSplitter.TrainTestSplit(Lazy(), testFraction: 0, seed: 1).Train,
-        ["split, test"] = () => DataHandleSplitter.TrainTestSplit(Lazy(), testFraction: 1, seed: 1).Test,
+        ["split, train"] = () => Lazy().Split(0, seed: 1).Train,
+        ["split, test"] = () => Lazy().Split(1, seed: 1).Test,
         ["shuffle"] = () => new ShuffledDataHandle(Lazy(), seed: 1),
         ["shuffle twice"] = () => new ShuffledDataHandle(new ShuffledDataHandle(Lazy(), seed: 1), seed: 2),
     };
@@ -81,7 +81,7 @@ public class MaterializeTests
     [Fact]
     public void CrossValidation_AndShuffle_OfAMaterializedTable_ReadEveryRowOnce()
     {
-        var folds = DataHandleSplitter.CrossValidationSplit(Lazy(), folds: 3, seed: 1);
+        var folds = Lazy().Folds(3, seed: 1);
         Assert.Equal(Enumerable.Range(0, Count),
             folds.SelectMany(f => TestHelpers.CollectIntColumn(f.Test.Materialize(), "Id")).Order());
     }

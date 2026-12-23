@@ -6,8 +6,9 @@ using HPD.ML.Clustering;
 using HPD.ML.Core;
 using HPD.ML.Regression;
 using HPD.ML.Serialization.Zip;
+using HPD.ML.Transforms;
 
-/// <summary>The two learners that continue from an InitialModel take only one that fits.</summary>
+/// <summary>The two learners that continue from an InitialModel take only one that fits, alone and in a pipeline.</summary>
 public class ContinuedTrainingTests
 {
     private static IDataHandle Data(int features)
@@ -35,7 +36,7 @@ public class ContinuedTrainingTests
         "LeastSquares" => new OrdinaryLeastSquaresLearner("Amount").Fit(Two),
         "Poisson" => new PoissonRegressionLearner("Amount").Fit(Two),
         "KMeans" => new KMeansLearner(options: new() { NumberOfClusters = 2, Seed = 1 }).Fit(Two),
-        "pipeline" => ILearner.Pipeline(new AveragedPerceptronLearner()).Fit(Two),
+        "pipeline" => (new ColumnCopyTransform("Features", "Copy") | new AveragedPerceptronLearner()).Fit(Two),
         _ => throw new ArgumentOutOfRangeException(nameof(name))
     };
 
@@ -48,16 +49,75 @@ public class ContinuedTrainingTests
     public void AModelThatFits_IsContinued_AlsoAfterLoading(string learner, string initial)
     {
         var model = Initial(initial);
-        using var file = new MemoryStream();
-        new ZipSerializer().Save(model, SaveContent.All, new ZipFormat(), file);
-        file.Position = 0;
-        var loaded = new ZipSerializer().Load(new ZipFormat(), file);
-
         var fresh = Weights(Continuing(learner).Fit(Two));
-        var continued = Weights(Continuing(learner).Fit(new LearnerInput(Two, InitialModel: model)));
+        var continued = Weights(Continuing(learner).Fit(Two, from: model));
 
         Assert.NotEqual(fresh, continued);
-        Assert.Equal(continued, Weights(Continuing(learner).Fit(new LearnerInput(Two, InitialModel: loaded))));
+        Assert.Equal(continued, Weights(Continuing(learner).Fit(Two, from: SaveAndLoad(model))));
+    }
+
+    /// <summary>The new data has another range, so fitting the normalizer again would change what the weights mean.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APipeline_ContinuesItsLastLearner_OnTheOldScale_AlsoAfterLoading(bool calibrated)
+    {
+        var wider = InMemoryDataHandle.FromColumns(
+            ("Age", new[] { 100f, 300f, 200f, 500f }), ("City", new[] { "Rome", "Oslo", "Lima", "Rome" }),
+            ("Left", new[] { true, false, true, false }));
+        var data = InMemoryDataHandle.FromColumns(
+            ("Age", new[] { 0f, 10f, 20f, 50f }), ("City", new[] { "Oslo", "Rome", "Oslo", "Rome" }),
+            ("Left", new[] { false, false, true, true }));
+        var pipeline = ILearner.MinMaxNormalize("Age")
+            | ILearner.OneHotEncode("City")
+            | ITransform.Concatenate("Features", "Age", "City")
+            | new AveragedPerceptronLearner("Left")
+            | ColumnSelectTransform.Drop("Features");
+        var old = pipeline.Fit(data, validation: calibrated ? data : null);
+
+        var steps = ((ComposedTransform)old.Transform).Transforms;
+        var before = steps[0] | steps[1] | steps[2];
+        var byHand = Weights(new AveragedPerceptronLearner("Left").Fit(
+            before.Apply(wider), from: new Model(steps[3], ((PipelineParameters)old.Parameters).Learners[2])));
+
+        foreach (var from in new[] { old, SaveAndLoad(old) })
+            foreach (var model in new[] { pipeline.Fit(wider, from: from), await pipeline.FitAsync(wider, from: from) })
+            {
+                Assert.Equal(byHand, LastWeights(model));
+                Assert.Equal(
+                    TestData.Column<float>(before.Apply(wider), "Age"), TestData.Column<float>(model.Apply(wider), "Age"));
+            }
+        Assert.NotEqual(byHand, LastWeights(pipeline.Fit(wider)));
+
+        static double[] LastWeights(IModel model)
+            => Weights(new Model(model.Transform, ((PipelineParameters)model.Parameters).Learners[^1]));
+    }
+
+    [Fact]
+    public async Task APipeline_WhoseLastLearnerCannotContinue_SaysSo()
+    {
+        var pipeline = ILearner.MinMaxNormalize("Features") | ILearner.LogisticRegression();
+        var old = pipeline.Fit(Two);
+
+        var error = Assert.Throws<NotSupportedException>(() => pipeline.Fit(Two, from: old));
+
+        Assert.StartsWith("LogisticRegressionLearner cannot continue training from an existing model", error.Message);
+        await Assert.ThrowsAsync<NotSupportedException>(() => pipeline.FitAsync(Two, from: old));
+    }
+
+    /// <summary>The changed step would otherwise be ignored, because the old one is used.</summary>
+    [Fact]
+    public void APipeline_WithAChangedColumn_IsAnError()
+    {
+        static ILearner Pipeline(string scaled, params string[] joined) => ILearner.MinMaxNormalize(scaled)
+            | ITransform.Concatenate("All", joined) | new AveragedPerceptronLearner(featureColumn: "All");
+        var old = Pipeline("Amount", "Features", "Amount").Fit(Two);
+
+        var added = Assert.Throws<InvalidOperationException>(() => Pipeline("Amount", "Features", "Amount", "Label").Fit(Two, from: old));
+        var other = Assert.Throws<InvalidOperationException>(() => Pipeline("Features", "Features", "Amount").Fit(Two, from: SaveAndLoad(old)));
+
+        Assert.Contains("step 2 (ConcatenateTransform) reads Features, Amount, Label, but Features, Amount in the model", added.Message);
+        Assert.Contains("step 1 (MinMaxNormalizeLearner) reads Features, but Amount in the model", other.Message);
     }
 
     [Theory]
@@ -92,6 +152,14 @@ public class ContinuedTrainingTests
             () => Continuing(learner).Fit(new LearnerInput(Data(features), InitialModel: Initial(learner))));
 
         Assert.Contains($"trained on 2 features, but 'Features' has {features}", error.Message);
+    }
+
+    private static IModel SaveAndLoad(IModel model)
+    {
+        using var file = new MemoryStream();
+        new ZipSerializer().Save(model, SaveContent.All, new ZipFormat(), file);
+        file.Position = 0;
+        return new ZipSerializer().Load(new ZipFormat(), file);
     }
 
     private static double[] Weights(IModel model)

@@ -13,6 +13,7 @@ public static class LearnerInputExtensions
     {
         if (input.InitialModel is not null)
             throw new NotSupportedException(
-                $"{learner.GetType().Name} cannot continue training from an InitialModel. Train on all the data without one.");
+                $"{learner.GetType().Name} cannot continue training from an existing model (InitialModel, or from:). " +
+                "Fit without one, on all the data.");
     }
 }

@@ -39,12 +39,12 @@ public sealed class PipelineJourneyTests : IDisposable
         return data;
     }
 
-    private static ILearner Pipeline(ILearner last) => ILearner.Pipeline(
-        ILearner.MinMaxNormalize("Age"),
-        ILearner.MeanVarianceNormalize("Income"),
-        ILearner.OneHotEncode("City"),
-        ITransform.Concatenate("Features", "Age", "Income", "City"),
-        last);
+    private static ILearner Pipeline(ILearner last)
+        => ILearner.MinMaxNormalize("Age")
+        | ILearner.MeanVarianceNormalize("Income")
+        | ILearner.OneHotEncode("City")
+        | ITransform.Concatenate("Features", "Age", "Income", "City")
+        | last;
 
     private static ILearner Last(string name) => name switch
     {
@@ -120,10 +120,9 @@ public sealed class PipelineJourneyTests : IDisposable
     {
         var data = InMemoryDataHandle.FromColumns(
             ("X", new[] { 1f, 2f, 3f, 4f }), ("Answer", new[] { "no", "no", "yes", "yes" }));
-        var model = ILearner.Pipeline(
-            ITransform.ValueToKey("Answer", new Dictionary<string, int> { ["no"] = 0, ["yes"] = 1 }),
-            new ColumnRenameTransform("Answer", "Label"),
-            ILearner.LogisticRegression("Label", "X", new() { L2Regularization = 0f })).Fit(data);
+        var model = (ITransform.ValueToKey("Answer", new Dictionary<string, int> { ["no"] = 0, ["yes"] = 1 })
+            | new ColumnRenameTransform("Answer", "Label")
+            | ILearner.LogisticRegression("Label", "X", new() { L2Regularization = 0f })).Fit(data);
 
         Assert.False(model.PredictOne(("X", 1f)).GetValue<bool>("PredictedLabel"));
         Assert.True(model.PredictOne(("X", 4f)).GetValue<bool>("PredictedLabel"));
@@ -132,7 +131,7 @@ public sealed class PipelineJourneyTests : IDisposable
     [Fact]
     public void SaveAndLoad_GivesTheSamePredictions()
     {
-        var model = ILearner.Pipeline(ILearner.ReplaceMissing("Age"), Pipeline(ILearner.LogisticRegression("Left"))).Fit(Csv(300, seed: 1));
+        var model = (ILearner.ReplaceMissing("Age") | Pipeline(ILearner.LogisticRegression("Left"))).Fit(Csv(300, seed: 1));
         var test = Csv(100, seed: 2);
 
         using var file = new MemoryStream();
@@ -141,12 +140,12 @@ public sealed class PipelineJourneyTests : IDisposable
         var loaded = new ZipSerializer().Load(new ZipFormat(), file);
 
         Assert.Equal(Rows(model.Apply(test)), Rows(loaded.Apply(test)));
-        var original = (PipelineParameters)((PipelineParameters)model.Parameters).Learners[1];
-        var copy = (PipelineParameters)Assert.IsType<PipelineParameters>(loaded.Parameters).Learners[1];
-        Assert.Equal(4, copy.Learners.Count);
-        Assert.Equal(Learned(original.Learners[0]), Learned(copy.Learners[0]));
+        var original = (PipelineParameters)model.Parameters;
+        var copy = Assert.IsType<PipelineParameters>(loaded.Parameters);
+        Assert.Equal(5, copy.Learners.Count);
         Assert.Equal(Learned(original.Learners[1]), Learned(copy.Learners[1]));
-        Assert.Equal(((LinearModelParameters)original.Learners[3]).Weights, ((LinearModelParameters)copy.Learners[3]).Weights);
+        Assert.Equal(Learned(original.Learners[2]), Learned(copy.Learners[2]));
+        Assert.Equal(((LinearModelParameters)original.Learners[4]).Weights, ((LinearModelParameters)copy.Learners[4]).Weights);
     }
 
     [Fact]
@@ -156,11 +155,11 @@ public sealed class PipelineJourneyTests : IDisposable
         var data = InMemoryDataHandle.FromColumns(
             ("X", Enumerable.Range(0, 100).Select(i => i % 10 == 0 ? i * 1000f : i).ToArray()),
             ("Label", Enumerable.Range(0, 100).Select(i => i % 2 == 0).ToArray()));
-        var pipeline = ILearner.Pipeline(ILearner.MeanVarianceNormalize("X"), ILearner.LogisticRegression("Label", "X"));
+        var pipeline = ILearner.MeanVarianceNormalize("X") | ILearner.LogisticRegression("Label", "X");
 
         var result = CrossValidator.Evaluate(data, pipeline, ITransform.BinaryClassificationMetrics(), folds: 5, seed: 7);
 
-        var splits = DataHandleSplitter.CrossValidationSplit(data, 5, 7);
+        var splits = data.Folds(5, seed: 7);
         var used = result.Folds.Select(f => ((PipelineParameters)f.Model.Parameters).Learners[0]).Select(Learned).ToList();
         Assert.Equal(splits.Select(s => Learned(ILearner.MeanVarianceNormalize("X").Fit(s.Train).Parameters)), used);
         Assert.Equal(5, used.Distinct().Count());
@@ -174,7 +173,7 @@ public sealed class PipelineJourneyTests : IDisposable
         var pipeline = Pipeline(new LinearSvmLearner("Left", options: new() { Seed = 1 }));
 
         var without = pipeline.Fit(train);
-        var with = pipeline.Fit(new LearnerInput(train, Csv(100, seed: 2)));
+        var with = pipeline.Fit(train, validation: Csv(100, seed: 2));
 
         var a = ((PipelineParameters)without.Parameters).Learners;
         var b = ((PipelineParameters)with.Parameters).Learners;
@@ -197,7 +196,7 @@ public sealed class PipelineJourneyTests : IDisposable
         Assert.Equal(expected, Rows(encoded.Materialize()));
         Assert.Equal(expected, Rows(new CachedDataHandle(encoded)));
         Assert.Equal(expected.Order(), Rows(new ShuffledDataHandle(encoded, seed: 1)).Order());
-        var (train, test) = DataHandleSplitter.TrainTestSplit(encoded, seed: 1);
+        var (train, test) = encoded.Split(seed: 1);
         Assert.Equal(expected.Order(), Rows(train.Materialize()).Concat(Rows(test.Materialize())).Order());
 
         var learner = ILearner.LogisticRegression(options: new() { L2Regularization = 0f });

@@ -27,12 +27,11 @@ public sealed class CustomerExampleTests : IDisposable
         var train = IDataHandle.LoadCsv(trainCsv);
         var test = IDataHandle.LoadCsv(testCsv);
 
-        var model = ILearner.Pipeline(
-                ILearner.MinMaxNormalize("Age"),
-                ILearner.MinMaxNormalize("Income"),
-                ILearner.OneHotEncode("City"),
-                ITransform.Concatenate("Features", "Age", "Income", "City"),
-                ILearner.LogisticRegression("Left"))
+        var model = (ILearner.MinMaxNormalize("Age")
+                | ILearner.MinMaxNormalize("Income")
+                | ILearner.OneHotEncode("City")
+                | ITransform.Concatenate("Features", "Age", "Income", "City")
+                | ILearner.LogisticRegression("Left"))
             .Fit(train);
 
         var accuracy = model.Apply(test).BinaryMetrics("Left").Accuracy;
@@ -53,14 +52,29 @@ public sealed class CustomerExampleTests : IDisposable
     {
         var train = IDataHandle.LoadCsv(WriteCsv("train.csv", rows: 20, seed: 1));
 
-        var error = Assert.Throws<InvalidOperationException>(() => ILearner.Pipeline(
-                ILearner.MinMaxNormalize("Age"),
-                ITransform.Concatenate("Features", "Age", "Incme"),
-                ILearner.LogisticRegression("Left"))
+        var error = Assert.Throws<InvalidOperationException>(() => (ILearner.MinMaxNormalize("Age")
+                | ITransform.Concatenate("Features", "Age", "Incme")
+                | ILearner.LogisticRegression("Left"))
             .Fit(train));
 
         Assert.Contains("step 2", error.Message);
         Assert.Contains("'Incme' is missing", error.Message);
+    }
+
+    /// <summary>The operands have their own class here, not ILearner or ITransform.</summary>
+    [Fact]
+    public void StepsMadeWithNew_AreJoinedToo()
+    {
+        var data = IDataHandle.LoadCsv(WriteCsv("train.csv", rows: 20, seed: 1));
+
+        ILearner learnerFirst = new MinMaxNormalizeLearner("Age") | new ColumnCopyTransform("Age", "Copy");
+        ILearner transformFirst = new ColumnCopyTransform("Age", "Copy") | new MinMaxNormalizeLearner("Age");
+        ILearner learners = new MinMaxNormalizeLearner("Age") | new MinMaxNormalizeLearner("Income");
+        ITransform transforms = new ColumnCopyTransform("Age", "Copy") | new ColumnRenameTransform("Copy", "Years");
+
+        Assert.All([learnerFirst, transformFirst, learners],
+            l => Assert.Equal(2, Assert.IsType<ComposedTransform>(l.Fit(data).Transform).Transforms.Count));
+        Assert.NotNull(transforms.GetOutputSchema(data.Schema).FindByName("Years"));
     }
 
     /// <summary>Older, poorer customers leave, and customers in Oslo more often. The first decimal income comes late.</summary>

@@ -105,14 +105,13 @@ public class LightGbmRoundTripTests
             ("Left", rows.Select(r => r.City == "Rome" ? r.Age > 30 : r.Age > 60).ToArray()));
 
         var cities = new Dictionary<string, int> { ["Paris"] = 0, ["Rome"] = 1, ["Oslo"] = 2 };
-        var learner = ILearner.Pipeline(
-            ITransform.ValueToKey("City", cities),
-            ITransform.Concatenate("Features", "Age", "Income", "City"),
-            ILearner.LightGbmBinaryClassification("Left", options: new LightGbmOptions
+        var learner = ITransform.ValueToKey("City", cities)
+            | ITransform.Concatenate("Features", "Age", "Income", "City")
+            | ILearner.LightGbmBinaryClassification("Left", options: new LightGbmOptions
             {
                 WeightColumn = "Importance",
                 CategoricalFeatureIndices = [2] // City
-            }));
+            });
         var model = learner.Fit(data);
         using var file = new MemoryStream();
         new ZipSerializer().Save(model, SaveContent.All, new ZipFormat(), file);
