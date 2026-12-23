@@ -17,10 +17,15 @@ namespace HPD.Media.RtpTransport;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Send path.</b> <see cref="SendAsync"/> writes the header (the SSRC, the next per-SSRC sequence number starting at a
-/// random value, the caller's timestamp and marker, and the negotiated payload type), keeps the plaintext packet and its
-/// extension values in the retransmission store when NACK is negotiated, and queues the packet by priority. The egress
-/// loop then writes the negotiated header extensions, protects the packet with SRTP, and sends it on the path.
+/// <b>Send path.</b> <see cref="SendAsync"/> writes the header (the caller's timestamp and marker and the negotiated payload
+/// type) and queues the packet by priority. When the egress loop takes it from the pacer, the packet gets the SSRC and the next
+/// per-SSRC sequence number (starting at a random value) and counts in the sender reports. The loop then writes the negotiated
+/// header extensions, protects the packet with SRTP, keeps it for retransmission when NACK is negotiated, and sends it on the path.
+/// </para>
+/// <para>
+/// <b>Gaps.</b> A packet that is dropped from the pacer's queue never had a number, so a dropped media packet makes the next one
+/// skip one: the peer sees the loss. A packet the loop took and could not send (no keys yet, protection, the path) has taken its
+/// number. <see cref="ReplaceSsrc"/> and <see cref="RtpTransport.RemoveSender"/> discard what is queued, resends included.
 /// </para>
 /// <para>
 /// <b>Retransmission.</b> A generic NACK (RFC 4585 section 6.2.1) takes the packets from the plaintext store and queues
@@ -29,7 +34,7 @@ namespace HPD.Media.RtpTransport;
 /// section 4) on the encoding's RTX SSRC, with its own sequence number and fresh transport values; without it, on the media SSRC with the
 /// SSRC, sequence number and header extension values of the original, through the egress writer and SRTP again.
 /// </para>
-/// <para>Thread-safe. One writer at a time keeps the sequence numbers in the order the payloads were given.</para>
+/// <para>Thread-safe. Payloads of one priority are numbered in the order they were given.</para>
 /// </remarks>
 public sealed class RtpSender
 {
@@ -49,7 +54,13 @@ public sealed class RtpSender
     private RtpRetransmissionStore? store;
     private uint ssrc;
     private ulong extendedSequence;
-    private bool anySent;
+    // The stream the sender's queued packets belong to: it moves on when the SSRC is replaced and when the sender is removed.
+    private int epoch;
+
+    // A media packet was queued or padding built on the SSRC: what a BYE and a new SSRC are decided by. The next one, a media packet left: what reports need.
+    private bool queuedOrSent;
+    private bool mediaSent;
+    private bool rtxQueuedOrSent;
     private uint packetCount;
     private uint octetCount;
     private uint lastRtpTimestamp;
@@ -357,8 +368,8 @@ public sealed class RtpSender
 
     /// <summary>
     /// Sends one payload: writes its RTP header, queues the packet by <see cref="RtpOutgoingPayload.Priority"/>, and returns
-    /// once it is queued. A payload is dropped and counted in <see cref="RtpSenderStatistics.PacketsSuppressed"/> while the
-    /// encoding is inactive or the negotiated direction does not send, without taking a sequence number.
+    /// once it is queued; the packet is numbered when it leaves. A payload is dropped and counted in <see cref="RtpSenderStatistics.PacketsSuppressed"/> while the
+    /// encoding is inactive or the negotiated direction does not send, without leaving a gap.
     /// </summary>
     /// <param name="payload">The payload; it is copied before this returns.</param>
     /// <param name="cancellationToken">A token checked before the payload is queued.</param>
@@ -385,7 +396,6 @@ public sealed class RtpSender
             throw new ArgumentException($"The payload is {payloadLength} bytes; the largest this sender takes is {maxPayload} (MaxPayloadSize).", nameof(payload));
         }
 
-        PacerItem item;
         lock (gate)
         {
             if (removed)
@@ -426,47 +436,106 @@ public sealed class RtpSender
                 return ValueTask.CompletedTask;
             }
 
-            extendedSequence++;
-            ushort sequence = (ushort)extendedSequence;
             int length = RtpWire.FixedHeaderLength + payloadLength;
             byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
             buffer[0] = 0x80;
             buffer[1] = (byte)(payloadType | (payload.Marker ? 0x80 : 0));
-            BinaryPrimitives.WriteUInt16BigEndian(buffer.AsSpan(2, 2), sequence);
             BinaryPrimitives.WriteUInt32BigEndian(buffer.AsSpan(4, 4), payload.Timestamp);
-            BinaryPrimitives.WriteUInt32BigEndian(buffer.AsSpan(8, 4), ssrc);
             payload.Payload.Span.CopyTo(buffer.AsSpan(RtpWire.FixedHeaderLength));
 
-            long now = transport.Timestamp;
-            anySent = true;
-            packetCount++;
-            octetCount += (uint)payloadLength;
-            lastRtpTimestamp = payload.Timestamp;
-            lastSentTicks = now;
-            store?.Store(sequence, extendedSequence, buffer.AsSpan(0, length), payload.Extensions, now);
+            queuedOrSent = true;
 
-            item = new PacerItem
+            // The sequence number and the SSRC are written when the send loop takes the packet (TryRelease).
+            transport.Enqueue(new PacerItem
             {
                 Buffer = buffer,
                 Length = length,
                 Ssrc = ssrc,
                 Values = payload.Extensions,
                 Priority = priority,
-                Retransmission = false,
                 Kind = Kind,
                 Transport = new RtpTransportValues { Mid = midBytes },
-                Recorder = store is null ? null : this
-            };
-            transport.Enqueue(item);
+                Sender = this,
+                Epoch = epoch,
+                PadsOnMedia = rtx is null
+            });
         }
 
         return ValueTask.CompletedTask;
     }
 
     /// <summary>
+    /// Numbers a packet the send loop took from the pacer: new media gets the SSRC and the next sequence number, after those its lane skipped, and counts
+    /// in the sender reports; an RTX packet gets the next number of the RTX stream; a resend on the media SSRC keeps its original's header. Nothing else
+    /// writes the sequence numbers of queued packets, so they leave in order.
+    /// </summary>
+    /// <param name="item">The packet.</param>
+    /// <param name="now">The time of sending, in timestamp ticks.</param>
+    /// <returns>False when the packet's stream ended while the send loop held it: it is not sent.</returns>
+    internal bool TryRelease(ref PacerItem item, long now)
+    {
+        lock (gate)
+        {
+            if (removed || item.Epoch != epoch)
+            {
+                return false;
+            }
+
+            int octets = item.Length - RtpWire.FixedHeaderLength;
+            if (item.Rtx)
+            {
+                // The RTX stream moved or went: its packet belongs to the old one.
+                if (item.Ssrc != rtxSsrc)
+                {
+                    return false;
+                }
+
+                rtxExtendedSequence++;
+                BinaryPrimitives.WriteUInt16BigEndian(item.Buffer.AsSpan(2, 2), (ushort)rtxExtendedSequence);
+                rtxPacketCount++;
+                rtxOctetCount += (uint)octets;
+                rtxLastSentTicks = now;
+                rtxSent++;
+            }
+            else if (!item.Retransmission)
+            {
+                extendedSequence += (ulong)item.Skip + 1;
+                item.ExtendedSequenceNumber = extendedSequence;
+                BinaryPrimitives.WriteUInt16BigEndian(item.Buffer.AsSpan(2, 2), (ushort)extendedSequence);
+                BinaryPrimitives.WriteUInt32BigEndian(item.Buffer.AsSpan(8, 4), ssrc);
+                item.Ssrc = ssrc;
+                mediaSent = true;
+                packetCount++;
+                octetCount += (uint)octets;
+                lastRtpTimestamp = BinaryPrimitives.ReadUInt32BigEndian(item.Buffer.AsSpan(4, 4));
+                lastSentTicks = now;
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Keeps a media packet for resending when NACK is negotiated, once it took its SRTP index: from here a resend must repeat exactly these header bytes.
+    /// </summary>
+    /// <param name="item">The packet, numbered, with the transport values it was written with.</param>
+    /// <param name="map">The extension map it was written with.</param>
+    /// <param name="sentAt">When it was sent.</param>
+    internal void Keep(in PacerItem item, RtpHeaderExtensionMap map, long sentAt)
+    {
+        lock (gate)
+        {
+            if (item.Epoch == epoch)
+            {
+                store?.Store((ushort)item.ExtendedSequenceNumber, item.ExtendedSequenceNumber, item.Buffer.AsSpan(0, item.Length), item.Values, map, item.Transport, sentAt);
+            }
+        }
+    }
+
+    /// <summary>
     /// Moves the sender to a new SSRC with a new random sequence number, as RFC 9429 section 5.11 requires when the clock
     /// rate of the codec changes ("a new SSRC MUST be chosen", RFC 7160 section 4.1). The old SSRC is ended with an RTCP BYE,
-    /// and the retransmission store starts over. The signaling that names the SSRC (<c>a=ssrc</c>) is the caller's to update.
+    /// and the retransmission store starts over. Everything the sender has queued, resends included, is discarded. The signaling that names the SSRC (<c>a=ssrc</c>) is the caller's to update.
     /// </summary>
     /// <param name="newSsrc">The new SSRC, or null for a random one. It must differ from the transport's other SSRCs.</param>
     /// <returns>The new SSRC.</returns>
@@ -495,7 +564,7 @@ public sealed class RtpSender
         }
     }
 
-    /// <summary>Gets the sequence number of the last packet written, for tests.</summary>
+    /// <summary>Gets the sequence number of the last packet numbered, for tests.</summary>
     internal ushort LastSequenceNumberForTesting
     {
         get
@@ -583,7 +652,7 @@ public sealed class RtpSender
 
         lock (gate)
         {
-            if (anySent && codec is not null && next is not null && next.ClockRate != codec.ClockRate)
+            if (queuedOrSent && codec is not null && next is not null && next.ClockRate != codec.ClockRate)
             {
                 return false;
             }
@@ -603,9 +672,11 @@ public sealed class RtpSender
                 rtxPacketCount = 0;
                 rtxOctetCount = 0;
                 rtxLastSentTicks = 0;
+                rtxQueuedOrSent = false;
             }
             else if (rtx is null && rtxSsrc != 0)
             {
+                transport.DiscardFromPacer(rtxSsrc, 0);
                 Volatile.Write(ref rtxSsrc, 0);
             }
 
@@ -641,6 +712,7 @@ public sealed class RtpSender
                 rtxPacketCount = 0;
                 rtxOctetCount = 0;
                 rtxLastSentTicks = 0;
+                rtxQueuedOrSent = false;
                 UpdateEncodingRtxSsrcLocked();
             }
 
@@ -667,7 +739,9 @@ public sealed class RtpSender
     {
         lock (gate)
         {
+            transport.DiscardFromPacer(rtxSsrc, 0);
             Volatile.Write(ref rtxSsrc, newRtxSsrc);
+            rtxQueuedOrSent = false;
             rtxExtendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
             rtxPacketCount = 0;
             rtxOctetCount = 0;
@@ -676,14 +750,14 @@ public sealed class RtpSender
         }
     }
 
-    /// <summary>Gets a value indicating whether the RTX stream sent a packet, so its end is announced with a BYE (RFC 3550 section 6.3.7).</summary>
-    internal bool AnyRtxSent
+    /// <summary>Gets a value indicating whether a packet of the RTX stream was queued or sent, so its end is announced with a BYE (RFC 3550 section 6.3.7).</summary>
+    internal bool RtxHasQueuedOrSent
     {
         get
         {
             lock (gate)
             {
-                return rtxPacketCount > 0 && rtxSsrc != 0;
+                return rtxQueuedOrSent && rtxSsrc != 0;
             }
         }
     }
@@ -692,6 +766,9 @@ public sealed class RtpSender
     {
         lock (gate)
         {
+            // What is queued belongs to the old stream, resends included; what the send loop holds is refused by the epoch.
+            epoch++;
+            transport.DiscardFromPacer(ssrc, rtxSsrc);
             ssrc = newSsrc;
             if (rtxSsrc != 0)
             {
@@ -701,11 +778,13 @@ public sealed class RtpSender
                 rtxPacketCount = 0;
                 rtxOctetCount = 0;
                 rtxLastSentTicks = 0;
+                rtxQueuedOrSent = false;
                 UpdateEncodingRtxSsrcLocked();
             }
 
             extendedSequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
-            anySent = false;
+            queuedOrSent = false;
+            mediaSent = false;
             packetCount = 0;
             octetCount = 0;
             lastRtpTimestamp = 0;
@@ -729,6 +808,8 @@ public sealed class RtpSender
         {
             removed = true;
             canSend = false;
+            epoch++;
+            transport.DiscardFromPacer(ssrc, rtxSsrc);
             store?.Dispose();
             store = null;
         }
@@ -751,7 +832,7 @@ public sealed class RtpSender
         int clockRate;
         lock (gate)
         {
-            if (!anySent || codec is null || lastSentTicks < sentSinceTicks)
+            if (!mediaSent || codec is null || lastSentTicks < sentSinceTicks)
             {
                 return false;
             }
@@ -793,7 +874,7 @@ public sealed class RtpSender
         int clockRate;
         lock (gate)
         {
-            if (rtxSsrc == 0 || rtxPacketCount == 0 || !anySent || codec is null || rtxLastSentTicks < sentSinceTicks)
+            if (rtxSsrc == 0 || rtxPacketCount == 0 || !mediaSent || codec is null || rtxLastSentTicks < sentSinceTicks)
             {
                 return false;
             }
@@ -821,17 +902,18 @@ public sealed class RtpSender
     {
         lock (gate)
         {
-            return anySent && lastSentTicks >= sinceTicks;
+            return mediaSent && lastSentTicks >= sinceTicks;
         }
     }
 
-    internal bool AnySent
+    /// <summary>Gets a value indicating whether a packet of the SSRC was queued or sent: it then ends with a BYE, and a new clock rate needs a new SSRC.</summary>
+    internal bool HasQueuedOrSent
     {
         get
         {
             lock (gate)
             {
-                return anySent;
+                return queuedOrSent;
             }
         }
     }
@@ -1026,13 +1108,15 @@ public sealed class RtpSender
             Retransmission = true,
             Kind = Kind,
             Transport = transportValues,
-            PinnedMap = pinned
+            PinnedMap = pinned,
+            Sender = this,
+            Epoch = epoch
         });
     }
 
     /// <summary>
-    /// Queues the RTX packet of a stored packet (RFC 4588 section 4): on the RTX SSRC with its own sequence number, in a slab buffer. The packet carries
-    /// no pinned map and no recorder, so the sequencer numbers it and it takes fresh transport values: the controller sees it.
+    /// Queues the RTX packet of a stored packet (RFC 4588 section 4): on the RTX SSRC, in a slab buffer; its RTX sequence number is written when it leaves. The packet carries
+    /// no pinned map, so the sequencer numbers it and it takes fresh transport values: the controller sees it.
     /// </summary>
     private void QueueRtx(ushort sequenceNumber, long now)
     {
@@ -1051,7 +1135,7 @@ public sealed class RtpSender
             MediaPayloadType = codec!.PayloadType,
             RtxPayloadType = rtx!.Value.PayloadType
         };
-        RtpRepairStatus status = store!.TakeForRtx(sequenceNumber, now, mapping, (ushort)(rtxExtendedSequence + 1), buffer, out int length, out RtpExtensionValues values);
+        RtpRepairStatus status = store!.TakeForRtx(sequenceNumber, now, mapping, rtxSequenceNumber: 0, buffer, out int length, out RtpExtensionValues values);
         if (status != RtpRepairStatus.Success)
         {
             slab.Return(buffer);
@@ -1059,11 +1143,7 @@ public sealed class RtpSender
             return;
         }
 
-        rtxExtendedSequence++;
-        rtxPacketCount++;
-        rtxOctetCount += (uint)(length - RtpWire.FixedHeaderLength);
-        rtxLastSentTicks = now;
-        rtxSent++;
+        rtxQueuedOrSent = true;
         retransmitted++;
         transport.Enqueue(new PacerItem
         {
@@ -1076,7 +1156,9 @@ public sealed class RtpSender
             Rtx = true,
             Kind = Kind,
             Transport = new RtpTransportValues { Mid = midBytes },
-            Slab = slab
+            Slab = slab,
+            Sender = this,
+            Epoch = epoch
         });
     }
 
@@ -1214,7 +1296,7 @@ public sealed class RtpSender
     /// Builds the packet that fills a padding or probe request (design sections 3.5 and 5.3), asking for the sender's own state under its own lock, which the
     /// egress loop calls after it left the pacer's: first payload padding, a recent stored packet sent again as RTX, at least 50 bytes and at most three times the
     /// request; then a padding-only packet (the P bit, at most 255 bytes of padding and no payload) on the RTX SSRC, or without RTX on the media SSRC.
-    /// An audio sender never pads (design R8).
+    /// An audio sender never pads (design R8), and nothing goes on the media SSRC inside a frame.
     /// </summary>
     /// <param name="wantedBytes">The size the pacer asks for, as an RTP packet before extensions and protection.</param>
     /// <param name="clusterId">The probe cluster the packet belongs to, or 0 for plain padding.</param>
@@ -1288,6 +1370,7 @@ public sealed class RtpSender
                 rtxPacketCount++;
                 rtxOctetCount += (uint)(length - RtpWire.FixedHeaderLength);
                 rtxLastSentTicks = now;
+                rtxQueuedOrSent = true;
                 item = PaddingItem(buffer, slab, length, rtxSsrc, values, clusterId);
                 return true;
             }
@@ -1295,6 +1378,12 @@ public sealed class RtpSender
 
         int padding = Math.Min(Math.Clamp(wantedBytes - RtpWire.FixedHeaderLength, 1, MaxPaddingBytes), payloadRoom);
         if (padding < 1)
+        {
+            return false;
+        }
+
+        // Inside a frame the media SSRC takes no padding: it would sit between the frame's packets (design V-S4 section 3.2, rule 2).
+        if (!viaRtx && transport.Pacer.IsMidFrame(ssrc))
         {
             return false;
         }
@@ -1310,6 +1399,7 @@ public sealed class RtpSender
             payloadTypeToUse = rtx!.Value.PayloadType;
             rtxPacketCount++;
             rtxLastSentTicks = now;
+            rtxQueuedOrSent = true;
         }
         else
         {
@@ -1320,6 +1410,7 @@ public sealed class RtpSender
             packetSsrc = ssrc;
             payloadTypeToUse = codec!.PayloadType;
             packetCount++;
+            queuedOrSent = true;
         }
 
         int total = RtpWire.FixedHeaderLength + padding;
@@ -1347,26 +1438,6 @@ public sealed class RtpSender
         Generated = true,
         Transport = new RtpTransportValues { Mid = midBytes }
     };
-
-    /// <summary>
-    /// Records what the egress loop wrote into a packet of this sender once it took its SRTP index: the extension map and the
-    /// transport values. A resend of the packet on the media SSRC repeats them, so its header is the original's.
-    /// </summary>
-    /// <param name="packetSsrc">The SSRC the packet went out with; a record for an earlier SSRC is ignored.</param>
-    /// <param name="sequenceNumber">The packet's sequence number.</param>
-    /// <param name="map">The extension map the packet was written with.</param>
-    /// <param name="transportValues">The transport values the packet was written with.</param>
-    /// <param name="sentAt">When the packet was sent.</param>
-    internal void RecordTransmission(uint packetSsrc, ushort sequenceNumber, RtpHeaderExtensionMap map, in RtpTransportValues transportValues, long sentAt)
-    {
-        lock (gate)
-        {
-            if (packetSsrc == ssrc)
-            {
-                store?.RecordTransmission(sequenceNumber, map, transportValues, sentAt);
-            }
-        }
-    }
 
     internal readonly record struct SenderReportInfo(uint Ssrc, uint RtpTimestamp, uint PacketCount, uint OctetCount);
 

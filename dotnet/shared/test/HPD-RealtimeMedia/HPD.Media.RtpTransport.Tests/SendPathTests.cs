@@ -282,6 +282,7 @@ public sealed class SendPathTests
     {
         await using TransportKit kit = TransportKit.Create();
         await kit.SendAsync(0);
+        await kit.Path.WaitForSentAsync(1);                                        // a removal discards what is still queued
 
         Assert.True(kit.Transport.RemoveSender(kit.Sender));
         IReadOnlyList<byte[]> sent = await kit.Path.WaitForSentAsync(2);

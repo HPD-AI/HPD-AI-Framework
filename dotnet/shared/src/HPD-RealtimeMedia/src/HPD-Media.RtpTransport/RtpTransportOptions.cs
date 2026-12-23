@@ -111,7 +111,7 @@ public sealed record RtpPacerOptions
 /// <summary>How much a sender keeps for retransmission: packets older than <see cref="MaxAge"/> or beyond <see cref="MaxPackets"/> are forgotten.</summary>
 public sealed record RtpRetransmissionOptions
 {
-    /// <summary>Gets how long a packet is kept.</summary>
+    /// <summary>Gets how long a packet is kept after it was sent.</summary>
     public required TimeSpan MaxAge { get; init; }
 
     /// <summary>Gets how many packets are kept, at most <see cref="RtpTransportLimits.MaxRetransmissionPackets"/>.</summary>

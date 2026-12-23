@@ -178,10 +178,10 @@ public readonly record struct RtpSenderStatistics
     /// <summary>Gets the sender's SSRC.</summary>
     public uint Ssrc { get; init; }
 
-    /// <summary>Gets the RTP packets sent, retransmissions excluded, wrapping at 2^32 (the sender report's packet count).</summary>
+    /// <summary>Gets the RTP packets that left the pacer to be sent, retransmissions excluded, wrapping at 2^32 (the sender report's packet count). A queued packet is not counted yet, and one dropped from the queue never is.</summary>
     public uint PacketCount { get; init; }
 
-    /// <summary>Gets the payload octets sent, retransmissions excluded, wrapping at 2^32 (the sender report's octet count).</summary>
+    /// <summary>Gets the payload octets of those packets, wrapping at 2^32 (the sender report's octet count).</summary>
     public uint OctetCount { get; init; }
 
     /// <summary>Gets the RTP timestamp of the last packet sent.</summary>
@@ -217,7 +217,7 @@ public readonly record struct RtpSenderStatistics
     /// <summary>Gets the key frame requests the observer was told of (<see cref="IRtpSenderObserver.KeyFrameRequested"/>).</summary>
     public long KeyFrameRequestsServed { get; init; }
 
-    /// <summary>Gets the RTP packets sent on the RTX SSRC, retransmissions of media (RFC 4588 section 4); zero without RTX.</summary>
+    /// <summary>Gets the RTP packets that left the pacer on the RTX SSRC, retransmissions of media (RFC 4588 section 4); zero without RTX.</summary>
     public long RtxPacketsSent { get; init; }
 
     /// <summary>Gets the latest round-trip time from the peer's report blocks about the sender's SSRC, or null before one arrived.</summary>
@@ -297,7 +297,7 @@ public readonly record struct RtpTransportStatistics
     /// <summary>Gets the SRTP and SRTCP packets that failed authentication, replay, or the context limit.</summary>
     public long RejectedSrtpPackets { get; init; }
 
-    /// <summary>Gets the packets not sent: before keys existed, after the transport ended, or that failed protection.</summary>
+    /// <summary>Gets the packets not sent: before keys existed, after the transport ended, that failed protection, or that were discarded because their SSRC was replaced or their sender removed.</summary>
     public long SendDroppedPackets { get; init; }
 
     /// <summary>Gets the packets the pacer dropped because a class's queue was full; the oldest goes first.</summary>

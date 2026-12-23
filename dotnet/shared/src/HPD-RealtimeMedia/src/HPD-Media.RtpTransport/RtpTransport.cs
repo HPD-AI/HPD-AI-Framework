@@ -267,7 +267,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         {
             foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
             {
-                if (sender.AnySent)
+                if (sender.HasQueuedOrSent)
                 {
                     return true;
                 }
@@ -387,7 +387,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         }
     }
 
-    /// <summary>Removes a sender: it stops sending and an RTCP BYE ends its SSRC (a stopped transceiver).</summary>
+    /// <summary>Removes a sender: it stops sending, what it has queued is discarded, and an RTCP BYE ends its SSRC (a stopped transceiver).</summary>
     /// <param name="sender">The sender.</param>
     /// <returns>False when it is not a sender of this transport.</returns>
     public bool RemoveSender(RtpSender sender)
@@ -406,18 +406,19 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
 
             ssrc = sender.Ssrc;
             rtxSsrc = sender.RtxSsrc;
-            sent = sender.AnySent;
-            rtxSent = sender.AnyRtxSent;
+            sent = sender.HasQueuedOrSent;
+            rtxSent = sender.RtxHasQueuedOrSent;
             Volatile.Write(ref senderSnapshot, [.. senders]);
         }
 
+        // Before the BYE: what the sender has queued is discarded, and what the send loop holds is sent first or not at all.
+        sender.MarkRemoved();
         if ((sent || rtxSent) && Volatile.Read(ref closing) == 0)
         {
             // RFC 4588 section 6.1: a BYE is sent for both streams.
             scheduler.SendByeFor(rtxSent ? [ssrc, rtxSsrc] : [ssrc]);
         }
 
-        sender.MarkRemoved();
         UnregisterAllocation(sender);
         breaker?.OnSendingStopped(ssrc);
         RtpTransportLog.SenderRemoved(logger, ssrc);
@@ -496,7 +497,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                 }
 
                 RtpSender.ValidateRtx(senderParameters);
-                if (sender.AnySent && sender.NegotiatedCodec is { } current && senderParameters.Codec is { } next && next.ClockRate != current.ClockRate)
+                if (sender.HasQueuedOrSent && sender.NegotiatedCodec is { } current && senderParameters.Codec is { } next && next.ClockRate != current.ClockRate)
                 {
                     throw new InvalidOperationException("A sender that sent media negotiates a codec with another clock rate: call ReplaceSsrc first (RFC 9429 section 5.11).");
                 }
@@ -527,7 +528,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
 
                 // An RTX stream gets its SSRC here, under the transport's lock, unique among every SSRC of the transport (RFC 4588 section 4).
                 uint oldRtx = applying.RtxSsrc;
-                bool oldRtxSent = applying.AnyRtxSent;
+                bool oldRtxSent = applying.RtxHasQueuedOrSent;
                 uint rtxCandidate = senderParameters.Rtx is not null && oldRtx == 0 ? NewSsrcLocked() : 0;
                 applying.Apply(senderParameters, retransmission, RtpCodecFeedback.Of(senderParameters.Codec).Nack, rtxCandidate);
                 if (oldRtx != 0 && applying.RtxSsrc == 0 && oldRtxSent && Volatile.Read(ref closing) == 0)
@@ -940,9 +941,9 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                 return old;
             }
 
-            bool sent = sender.AnySent;
+            bool sent = sender.HasQueuedOrSent;
             uint oldRtx = sender.RtxSsrc;
-            bool rtxSent = sender.AnyRtxSent;
+            bool rtxSent = sender.RtxHasQueuedOrSent;
             uint newRtx = oldRtx == 0 ? 0 : NewSsrcLocked(next);
             sender.SwitchSsrc(next, newRtx);
             Volatile.Write(ref senderSnapshot, [.. senders]);

@@ -280,9 +280,11 @@ public sealed class KeyingTests
         {
             kit.Sender.ReplaceSsrc();
             await kit.SendAsync((uint)i);
-        }
 
-        await kit.Path.WaitForSentAsync(200);
+            // The next replacement discards what is still queued, so the packet leaves first.
+            int expected = i + 1;
+            await SendPathTests.WaitUntilAsync(() => kit.Transport.Statistics.SentRtpPackets >= expected);
+        }
         Assert.Equal(0, kit.Transport.Statistics.SendDroppedPackets);
     }
 

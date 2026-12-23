@@ -108,7 +108,7 @@ public sealed partial class RtpTransport
             }
 
             old = sender.RtxSsrc;
-            sent = sender.AnyRtxSent;
+            sent = sender.RtxHasQueuedOrSent;
             next = NewSsrcLocked();
             sender.SwitchRtxSsrc(next);
             if (sent && Volatile.Read(ref closing) == 0)
