@@ -1,6 +1,6 @@
 namespace HPD.ML.DataSources;
 
-using System.Runtime.CompilerServices;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
@@ -79,7 +79,7 @@ internal sealed class JsonCursor : IRowCursor
 }
 
 /// <summary>
-/// A single JSON row. Reads values from a JsonElement on demand.
+/// A single JSON row. Reads an element as its schema type on demand.
 /// </summary>
 internal sealed class JsonRow : IRow
 {
@@ -97,23 +97,36 @@ internal sealed class JsonRow : IRow
 
     public T GetValue<T>(string columnName) where T : allows ref struct
     {
-        var propertyPath = ResolvePropertyPath(columnName);
-        var element = NavigatePath(_element, propertyPath);
-        return DeserializeElement<T>(element, columnName);
+        if (!TryFind(columnName, out var element, out var type))
+            throw RowValue.MissingColumn(columnName);
+        return TryParse(element, type, out var parsed) && RowValue.TryConvert<T>(parsed, out var value)
+            ? value
+            : throw new InvalidCastException(
+                $"Column '{columnName}' holds the JSON {element.ValueKind} {element.GetRawText()} in a column of type " +
+                $"{type.Name}, which cannot be read as {typeof(T).Name}.");
     }
 
     public bool TryGetValue<T>(string columnName, out T value) where T : allows ref struct
     {
-        try
+        if (TryFind(columnName, out var element, out var type) && TryParse(element, type, out var parsed))
+            return RowValue.TryConvert(parsed, out value);
+        value = default!;
+        return false;
+    }
+
+    /// <summary>Finds a column that is in the schema and present in this record.</summary>
+    private bool TryFind(string columnName, out JsonElement element, [NotNullWhen(true)] out Type? type)
+    {
+        element = _element;
+        type = Schema.FindByName(columnName)?.Type.ClrType;
+        if (type is null) return false;
+
+        foreach (var segment in ResolvePropertyPath(columnName).Split('.'))
         {
-            value = GetValue<T>(columnName);
-            return true;
+            if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(segment, out element))
+                return false;
         }
-        catch
-        {
-            value = default!;
-            return false;
-        }
+        return true;
     }
 
     private string ResolvePropertyPath(string columnName)
@@ -128,54 +141,17 @@ internal sealed class JsonRow : IRow
         return columnName;
     }
 
-    private static JsonElement NavigatePath(JsonElement root, string path)
+    private static bool TryParse(JsonElement element, Type type, out object? value)
     {
-        var current = root;
-        foreach (var segment in path.Split('.'))
-        {
-            if (!current.TryGetProperty(segment, out current))
-                throw new KeyNotFoundException($"JSON property '{path}' not found.");
-        }
-        return current;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private T DeserializeElement<T>(JsonElement element, string columnName) where T : allows ref struct
-    {
-        var targetType = typeof(T);
-
-        if (targetType == typeof(string)) { var v = element.ToString() ?? ""; return Unsafe.As<string, T>(ref v); }
-        if (targetType == typeof(int)) { var v = element.GetInt32(); return Unsafe.As<int, T>(ref v); }
-        if (targetType == typeof(long)) { var v = element.GetInt64(); return Unsafe.As<long, T>(ref v); }
-        if (targetType == typeof(float)) { var v = element.GetSingle(); return Unsafe.As<float, T>(ref v); }
-        if (targetType == typeof(double)) { var v = element.GetDouble(); return Unsafe.As<double, T>(ref v); }
-        if (targetType == typeof(bool)) { var v = element.GetBoolean(); return Unsafe.As<bool, T>(ref v); }
-
-        // For object (used by Materialize), box using schema column type
-        if (targetType == typeof(object))
-        {
-            var col = Schema.FindByName(columnName);
-            if (col is not null)
-            {
-                object boxed = DeserializeToType(element, col.Type.ClrType);
-                return Unsafe.As<object, T>(ref boxed);
-            }
-            object str = element.ToString()!;
-            return Unsafe.As<object, T>(ref str);
-        }
-
-        object fallback = element.ToString()!;
-        return Unsafe.As<object, T>(ref fallback);
-    }
-
-    private static object DeserializeToType(JsonElement element, Type type)
-    {
-        if (type == typeof(string)) return element.ToString() ?? "";
-        if (type == typeof(int)) return element.GetInt32();
-        if (type == typeof(long)) return element.GetInt64();
-        if (type == typeof(float)) return element.GetSingle();
-        if (type == typeof(double)) return element.GetDouble();
-        if (type == typeof(bool)) return element.GetBoolean();
-        return element.ToString() ?? "";
+        value = null;
+        bool isNumber = element.ValueKind == JsonValueKind.Number;
+        if (type == typeof(string)) value = element.ToString();
+        else if (type == typeof(int)) { if (isNumber && element.TryGetInt32(out var v)) value = v; }
+        else if (type == typeof(long)) { if (isNumber && element.TryGetInt64(out var v)) value = v; }
+        else if (type == typeof(float)) { if (isNumber && element.TryGetSingle(out var v)) value = v; }
+        else if (type == typeof(double)) { if (isNumber && element.TryGetDouble(out var v)) value = v; }
+        else if (type == typeof(bool)) { if (element.ValueKind is JsonValueKind.True or JsonValueKind.False) value = element.GetBoolean(); }
+        else value = TextValue.ParseOther(element.ToString(), type);
+        return value is not null;
     }
 }

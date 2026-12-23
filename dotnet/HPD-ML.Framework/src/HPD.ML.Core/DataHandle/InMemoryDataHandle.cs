@@ -49,8 +49,10 @@ public sealed class InMemoryDataHandle : IDataHandle
         string columnName, int startRow, int rowCount,
         out ReadOnlyTensorSpan<T> batch) where T : unmanaged, INumber<T>
     {
-        if (_columns.TryGetValue(columnName, out var array) && array is T[] typed)
+        if (_columns.TryGetValue(columnName, out var array) && array.GetType() == typeof(T[]))
         {
+            // An exact type check: the runtime also lets int[] pass for uint[].
+            var typed = (T[])array;
             var slice = typed.AsSpan(startRow, Math.Min(rowCount, typed.Length - startRow));
             batch = new ReadOnlyTensorSpan<T>(slice, [slice.Length]);
             return true;

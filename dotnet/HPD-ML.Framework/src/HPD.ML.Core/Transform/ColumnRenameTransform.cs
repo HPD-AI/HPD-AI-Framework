@@ -67,20 +67,33 @@ internal sealed class RenamingCursor : IRowCursor
 internal sealed class RenamedRow : IRow
 {
     private readonly IRow _inner;
-    private readonly IReadOnlyDictionary<string, string> _newToOld;
+    private readonly IReadOnlyDictionary<string, string> _oldToNew;
+    private readonly Dictionary<string, string> _newToOld;
 
     public RenamedRow(IRow inner, IReadOnlyDictionary<string, string> oldToNew, ISchema schema)
     {
         _inner = inner;
         Schema = schema;
+        _oldToNew = oldToNew;
         _newToOld = oldToNew.ToDictionary(kv => kv.Value, kv => kv.Key);
     }
 
     public ISchema Schema { get; }
 
     public T GetValue<T>(string columnName) where T : allows ref struct
-        => _inner.GetValue<T>(_newToOld.TryGetValue(columnName, out var old) ? old : columnName);
+        => _inner.GetValue<T>(SourceName(columnName) ?? throw RowValue.MissingColumn(columnName));
 
     public bool TryGetValue<T>(string columnName, out T value) where T : allows ref struct
-        => _inner.TryGetValue(_newToOld.TryGetValue(columnName, out var old) ? old : columnName, out value);
+    {
+        if (SourceName(columnName) is { } source)
+            return _inner.TryGetValue(source, out value);
+        value = default!;
+        return false;
+    }
+
+    /// <summary>The inner name of a column, or null for a name that was renamed away.</summary>
+    private string? SourceName(string columnName)
+        => _newToOld.TryGetValue(columnName, out var old) ? old
+            : _oldToNew.ContainsKey(columnName) ? null
+            : columnName;
 }

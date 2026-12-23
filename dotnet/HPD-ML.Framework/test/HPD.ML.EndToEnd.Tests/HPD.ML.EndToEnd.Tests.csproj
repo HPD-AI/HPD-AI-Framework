@@ -22,8 +22,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\HPD.ML.BinaryClassification\HPD.ML.BinaryClassification.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.Clustering\HPD.ML.Clustering.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Core\HPD.ML.Core.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.DataSources\HPD.ML.DataSources.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Evaluation\HPD.ML.Evaluation.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.Regression\HPD.ML.Regression.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Serialization.Zip\HPD.ML.Serialization.Zip.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Transforms\HPD.ML.Transforms.csproj" />
   </ItemGroup>

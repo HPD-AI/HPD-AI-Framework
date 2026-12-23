@@ -54,8 +54,8 @@ public sealed class ClusteringMetricsTransform : ITransform
         using var cursor = input.GetCursor(columnsNeeded);
         while (cursor.MoveNext())
         {
-            trueLabels.Add(MetricHelpers.ToInt(cursor.Current, _labelColumn));
-            predicted.Add(MetricHelpers.ToInt(cursor.Current, _predictedLabelColumn));
+            trueLabels.Add(cursor.Current.GetValue<int>(_labelColumn));
+            predicted.Add(cursor.Current.GetValue<int>(_predictedLabelColumn));
 
             if (hasScore && cursor.Current.TryGetValue<float[]>(_scoreColumn, out var scoreArr))
             {

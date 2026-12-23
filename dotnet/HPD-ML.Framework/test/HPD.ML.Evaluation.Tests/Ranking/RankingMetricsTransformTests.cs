@@ -104,4 +104,27 @@ public class RankingMetricsTransformTests
 
         Assert.Equal(1.0, TestHelper.ReadMetric(metrics, "NDCG@1"), 1e-10);
     }
+
+    public static TheoryData<Array> GroupIds() =>
+    [
+        new[] { 1, 1, 2, 2 },
+        new[] { 1u, 1u, 2u, 2u },
+        new[] { 5_000_000_000L, 5_000_000_000L, 5_000_000_001L, 5_000_000_001L },
+        new[] { 1.25, 1.25, 1.5, 1.5 },
+        new[] { "A", "A", "B", "B" },
+        new string?[] { null, null, "B", "B" },
+    ];
+
+    [Theory]
+    [MemberData(nameof(GroupIds))]
+    public void Apply_GroupIdsOfAnyType_KeepGroupsApart(Array groups)
+    {
+        // Group one is ranked perfectly, group two in reverse; merged they would give another DCG.
+        var data = TestHelper.Data(("GroupId", groups),
+            ("Label", new[] { 1.0, 0.0, 1.0, 0.0 }), ("Score", new[] { 0.9, 0.1, 0.2, 0.8 }));
+
+        var metrics = new RankingMetricsTransform(truncationLevels: [1]).Apply(data);
+
+        Assert.Equal(0.5, TestHelper.ReadMetric(metrics, "NDCG@1"), 1e-10);
+    }
 }

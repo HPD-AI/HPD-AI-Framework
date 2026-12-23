@@ -103,4 +103,15 @@ public class MulticlassMetricsTransformTests
 
         Assert.Equal(1.0, TestHelper.ReadMetric(metrics, "MicroAccuracy"), 1e-10);
     }
+
+    [Fact]
+    public void Apply_FloatLabelsAndUintPredictions_Match()
+    {
+        var data = TestHelper.Data(("Label", new[] { 0f, 1f, 2f, 1f }),
+            ("PredictedLabel", new[] { 0u, 1u, 2u, 2u }), ("Score", new float[4][]));
+
+        var metrics = new MulticlassMetricsTransform().Apply(data);
+
+        Assert.Equal(0.75, TestHelper.ReadMetric(metrics, "MicroAccuracy"), 1e-10);
+    }
 }

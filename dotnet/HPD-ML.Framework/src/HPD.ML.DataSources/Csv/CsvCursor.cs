@@ -1,5 +1,6 @@
 namespace HPD.ML.DataSources;
 
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
@@ -67,7 +68,7 @@ internal sealed class CsvCursor : IRowCursor
 }
 
 /// <summary>
-/// A single CSV row. Parses field values on demand with type coercion.
+/// A single CSV row. Parses a field as its schema type on demand.
 /// </summary>
 internal sealed class CsvRow : IRow
 {
@@ -87,37 +88,27 @@ internal sealed class CsvRow : IRow
     {
         int index = GetColumnIndex(columnName);
         if (index < 0)
-            throw new KeyNotFoundException($"Column '{columnName}' not found.");
-        // Field beyond row length = missing value
-        if (index >= _fields.Length)
-            return HandleMissing<T>(columnName);
-        return CoerceValue<T>(_fields[index], columnName);
+            throw RowValue.MissingColumn(columnName);
+        if (TryRead<T>(index, out var value))
+            return value;
+
+        if (!IsMissing(index))
+            throw new InvalidCastException(
+                $"Column '{columnName}' holds the text '{_fields[index]}' in a column of type " +
+                $"{Schema.Columns[index].Type.ClrType.Name}, which cannot be read as {typeof(T).Name}.");
+        if (_options.MissingValuePolicy == MissingValuePolicy.Error)
+            throw new InvalidOperationException($"Missing value in column '{columnName}'.");
+        throw new InvalidCastException(
+            $"Column '{columnName}' has a missing value, which cannot be read as {typeof(T).Name}.");
     }
 
     public bool TryGetValue<T>(string columnName, out T value) where T : allows ref struct
     {
         int index = GetColumnIndex(columnName);
-        if (index < 0)
-        {
-            value = default!;
-            return false;
-        }
-        if (index >= _fields.Length)
-        {
-            value = HandleMissing<T>(columnName);
-            return true;
-        }
-
-        try
-        {
-            value = CoerceValue<T>(_fields[index], columnName);
-            return true;
-        }
-        catch
-        {
-            value = default!;
-            return false;
-        }
+        if (index >= 0)
+            return TryRead(index, out value);
+        value = default!;
+        return false;
     }
 
     private int GetColumnIndex(string name)
@@ -129,81 +120,54 @@ internal sealed class CsvRow : IRow
         return -1;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private T CoerceValue<T>(string raw, string columnName) where T : allows ref struct
+    /// <summary>A blank field, or one beyond the end of a short line.</summary>
+    private bool IsMissing(int index)
+        => index >= _fields.Length || string.IsNullOrWhiteSpace(_fields[index]);
+
+    private bool TryRead<T>(int index, out T value) where T : allows ref struct
     {
-        if (string.IsNullOrWhiteSpace(raw))
-            return HandleMissing<T>(columnName);
-
-        var targetType = typeof(T);
-        raw = raw.Trim();
-
-        // Fast paths for common types
-        if (targetType == typeof(string)) return Unsafe.As<string, T>(ref raw);
-        if (targetType == typeof(float)) { var v = float.Parse(raw, System.Globalization.CultureInfo.InvariantCulture); return Unsafe.As<float, T>(ref v); }
-        if (targetType == typeof(double)) { var v = double.Parse(raw, System.Globalization.CultureInfo.InvariantCulture); return Unsafe.As<double, T>(ref v); }
-        if (targetType == typeof(int)) { var v = int.Parse(raw); return Unsafe.As<int, T>(ref v); }
-        if (targetType == typeof(long)) { var v = long.Parse(raw); return Unsafe.As<long, T>(ref v); }
-        if (targetType == typeof(bool)) { var v = bool.Parse(raw); return Unsafe.As<bool, T>(ref v); }
-
-        // For object (used by Materialize), box the value using the schema's column type
-        if (targetType == typeof(object))
-        {
-            var col = Schema.FindByName(columnName);
-            if (col is not null)
-            {
-                object boxed = CoerceToType(raw, col.Type.ClrType);
-                return Unsafe.As<object, T>(ref boxed);
-            }
-            object str = raw;
-            return Unsafe.As<object, T>(ref str);
-        }
-
-        var converted = Convert.ChangeType(raw, targetType);
-        return Unsafe.As<object, T>(ref converted);
+        var type = Schema.Columns[index].Type.ClrType;
+        if (IsMissing(index))
+            return TryReadMissing(type, out value);
+        if (TryParse(_fields[index].Trim(), type, out var parsed))
+            return RowValue.TryConvert(parsed, out value);
+        value = default!;
+        return false;
     }
 
-    private static object CoerceToType(string raw, Type type)
+    private bool TryReadMissing<T>(Type type, out T value) where T : allows ref struct
     {
-        if (type == typeof(string)) return raw;
-        if (type == typeof(int)) return int.Parse(raw);
-        if (type == typeof(long)) return long.Parse(raw);
-        if (type == typeof(float)) return float.Parse(raw, System.Globalization.CultureInfo.InvariantCulture);
-        if (type == typeof(double)) return double.Parse(raw, System.Globalization.CultureInfo.InvariantCulture);
-        if (type == typeof(bool)) return bool.Parse(raw);
-        return Convert.ChangeType(raw, type);
-    }
-
-    private T HandleMissing<T>(string columnName) where T : allows ref struct
-    {
+        value = default!;
         if (_options.MissingValuePolicy == MissingValuePolicy.Error)
-            throw new InvalidOperationException($"Missing value in column '{columnName}'.");
+            return false;
 
-        if (_options.MissingValuePolicy == MissingValuePolicy.NaN)
-        {
-            if (typeof(T) == typeof(float)) { var v = float.NaN; return Unsafe.As<float, T>(ref v); }
-            if (typeof(T) == typeof(double)) { var v = double.NaN; return Unsafe.As<double, T>(ref v); }
+        bool useNaN = _options.MissingValuePolicy == MissingValuePolicy.NaN;
+        object? missing =
+            useNaN && type == typeof(float) ? float.NaN
+            : useNaN && type == typeof(double) ? double.NaN
+            : type.IsValueType ? Activator.CreateInstance(type)
+            : null;
+        if (!RowValue.TryConvert(missing, out value))
+            return false;
 
-            // When T is object (Materialize path), check schema column type
-            if (typeof(T) == typeof(object))
-            {
-                var col = Schema.FindByName(columnName);
-                if (col?.Type.ClrType == typeof(float)) { object v = float.NaN; return Unsafe.As<object, T>(ref v); }
-                if (col?.Type.ClrType == typeof(double)) { object v = double.NaN; return Unsafe.As<object, T>(ref v); }
-            }
-        }
+        // An integer column cannot store NaN, but a caller that reads it as float can still be told.
+        if (useNaN && typeof(T) == typeof(float)) { var nan = float.NaN; value = Unsafe.As<float, T>(ref nan); }
+        if (useNaN && typeof(T) == typeof(double)) { var nan = double.NaN; value = Unsafe.As<double, T>(ref nan); }
+        return true;
+    }
 
-        // For object type with value-type schema, return typed default
-        if (typeof(T) == typeof(object))
-        {
-            var col = Schema.FindByName(columnName);
-            if (col?.Type.ClrType.IsValueType == true)
-            {
-                object v = Activator.CreateInstance(col.Type.ClrType)!;
-                return Unsafe.As<object, T>(ref v);
-            }
-        }
+    private static bool TryParse(string text, Type type, out object? value)
+    {
+        const NumberStyles real = NumberStyles.Float | NumberStyles.AllowThousands;
 
-        return default!;
+        value = null;
+        if (type == typeof(string)) value = text;
+        else if (type == typeof(int)) { if (int.TryParse(text, out var v)) value = v; }
+        else if (type == typeof(long)) { if (long.TryParse(text, out var v)) value = v; }
+        else if (type == typeof(float)) { if (float.TryParse(text, real, CultureInfo.InvariantCulture, out var v)) value = v; }
+        else if (type == typeof(double)) { if (double.TryParse(text, real, CultureInfo.InvariantCulture, out var v)) value = v; }
+        else if (type == typeof(bool)) { if (bool.TryParse(text, out var v)) value = v; }
+        else value = TextValue.ParseOther(text, type);
+        return value is not null;
     }
 }

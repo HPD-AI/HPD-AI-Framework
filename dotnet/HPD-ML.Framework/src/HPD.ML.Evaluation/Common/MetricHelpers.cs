@@ -7,11 +7,10 @@ using HPD.ML.Abstractions;
 /// </summary>
 internal static class MetricHelpers
 {
-    /// <summary>Convert a row value to bool, handling bool/float/double/int/uint.</summary>
+    /// <summary>Convert a row value to bool: a real number is a probability, cut at 0.5; any non-zero integer is true.</summary>
     internal static bool ToBool(IRow row, string column)
     {
-        // Get raw object to avoid DictionaryRow's Convert.ToBoolean coercion
-        // which treats any non-zero numeric as true
+        // Row access has no conversion to bool, because this choice belongs to the reader.
         var raw = row.GetValue<object>(column);
         return raw switch
         {
@@ -22,24 +21,6 @@ internal static class MetricHelpers
             uint u => u != 0,
             _ => Convert.ToBoolean(raw)
         };
-    }
-
-    /// <summary>Convert a row value to double, handling float/double/int/uint.</summary>
-    internal static double ToDouble(IRow row, string column)
-    {
-        // Get raw object: Row.TryGetValue<double> reinterprets the bytes of a float or
-        // integer column instead of converting them.
-        return Convert.ToDouble(row.GetValue<object>(column));
-    }
-
-    /// <summary>Convert a row value to int.</summary>
-    internal static int ToInt(IRow row, string column)
-    {
-        if (row.TryGetValue<int>(column, out var i)) return i;
-        if (row.TryGetValue<uint>(column, out var u)) return (int)u;
-        if (row.TryGetValue<float>(column, out var f)) return (int)f;
-        if (row.TryGetValue<double>(column, out var d)) return (int)d;
-        return Convert.ToInt32(row.GetValue<object>(column));
     }
 
     /// <summary>Read a double metric value from a single-row metrics DataHandle.</summary>

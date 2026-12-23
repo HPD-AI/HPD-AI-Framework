@@ -37,6 +37,6 @@ internal static class TrainingDataLoader
         if (outputSize != 1)
             throw new ArgumentException($"Scalar labels can only train single-output networks.");
 
-        return [Convert.ToSingle(row.GetValue<object>(labelColumn))];
+        return [row.GetValue<float>(labelColumn)];
     }
 }

@@ -43,20 +43,10 @@ public sealed class MulticlassMetricsTransform : ITransform
         using var cursor = input.GetCursor([_labelColumn, _predictedLabelColumn, _scoreColumn]);
         while (cursor.MoveNext())
         {
-            labels.Add(MetricHelpers.ToInt(cursor.Current, _labelColumn));
-            predictions.Add(MetricHelpers.ToInt(cursor.Current, _predictedLabelColumn));
+            labels.Add(cursor.Current.GetValue<int>(_labelColumn));
+            predictions.Add(cursor.Current.GetValue<int>(_predictedLabelColumn));
 
-            try
-            {
-                if (cursor.Current.TryGetValue<float[]>(_scoreColumn, out var sv))
-                    scoreVectors.Add(sv);
-                else
-                    scoreVectors.Add(null);
-            }
-            catch
-            {
-                scoreVectors.Add(null);
-            }
+            scoreVectors.Add(cursor.Current.TryGetValue<float[]>(_scoreColumn, out var scores) ? scores : null);
         }
 
         int n = labels.Count;

@@ -94,9 +94,9 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
         while (cursor.MoveNext())
         {
             labels.Add(MetricHelpers.ToBool(cursor.Current, _labelColumn));
-            scores.Add(MetricHelpers.ToDouble(cursor.Current, _scoreColumn));
+            scores.Add(cursor.Current.GetValue<double>(_scoreColumn));
 
-            double probability = MetricHelpers.ToDouble(cursor.Current, _probabilityColumn);
+            double probability = cursor.Current.GetValue<double>(_probabilityColumn);
             if (probability is not (>= 0 and <= 1))
                 throw new InvalidOperationException(
                     $"Column '{_probabilityColumn}' must hold probabilities between 0 and 1, but row {probabilities.Count} is {probability}.");

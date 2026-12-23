@@ -60,7 +60,7 @@ internal static class DatasetBuilder
         }
     }
 
-    private static (float[] matrix, float[] labels, float[]? weights, int[]? groups,
+    internal static (float[] matrix, float[] labels, float[]? weights, int[]? groups,
                      int nRows, int nCols) Materialize(
         IDataHandle data,
         string featureColumn,
@@ -92,19 +92,8 @@ internal static class DatasetBuilder
             else
                 featureRows.Add([row.GetValue<float>(featureColumn)]);
 
-            // Label — try float directly, fallback to double → float
-            if (row.TryGetValue<float>(labelColumn, out var label))
-                labelList.Add(label);
-            else
-                labelList.Add((float)row.GetValue<double>(labelColumn));
-
-            if (weightList is not null)
-            {
-                if (row.TryGetValue<float>(weightColumn!, out var w))
-                    weightList.Add(w);
-                else
-                    weightList.Add((float)row.GetValue<double>(weightColumn!));
-            }
+            labelList.Add(row.GetValue<float>(labelColumn));
+            weightList?.Add(row.GetValue<float>(weightColumn!));
 
             if (groupList is not null)
             {

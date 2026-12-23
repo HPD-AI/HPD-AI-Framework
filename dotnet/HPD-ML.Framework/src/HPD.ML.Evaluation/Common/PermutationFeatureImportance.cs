@@ -1,7 +1,6 @@
 namespace HPD.ML.Evaluation;
 
 using System.Numerics.Tensors;
-using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
@@ -185,40 +184,12 @@ internal sealed class ShuffledRow : IRow
     public ISchema Schema => _inner.Schema;
 
     public T GetValue<T>(string columnName) where T : allows ref struct
-    {
-        if (columnName == _shuffleColumn && _position < _shuffledValues.Length)
-        {
-            var val = _shuffledValues[_position];
-            if (typeof(T) == typeof(object))
-                return Unsafe.As<object, T>(ref val);
-            if (!typeof(T).IsValueType && val is T)
-                return Unsafe.As<object, T>(ref val);
-            // Delegate to inner row's coercion for value types
-            return _inner.GetValue<T>(columnName);
-        }
-        return _inner.GetValue<T>(columnName);
-    }
+        => columnName == _shuffleColumn
+            ? RowValue.Convert<T>(_shuffledValues[_position], columnName)
+            : _inner.GetValue<T>(columnName);
 
     public bool TryGetValue<T>(string columnName, out T value) where T : allows ref struct
-    {
-        if (columnName == _shuffleColumn && _position < _shuffledValues.Length)
-        {
-            var val = _shuffledValues[_position];
-            if (typeof(T) == typeof(object))
-            {
-                value = Unsafe.As<object, T>(ref val);
-                return true;
-            }
-            if (!typeof(T).IsValueType && val is T)
-            {
-                value = Unsafe.As<object, T>(ref val);
-                return true;
-            }
-            // For value types, create a DictionaryRow for coercion
-            var dict = new Dictionary<string, object> { [columnName] = val };
-            var tempRow = new DictionaryRow(_inner.Schema, dict);
-            return tempRow.TryGetValue(columnName, out value);
-        }
-        return _inner.TryGetValue(columnName, out value);
-    }
+        => columnName == _shuffleColumn
+            ? RowValue.TryConvert(_shuffledValues[_position], out value)
+            : _inner.TryGetValue(columnName, out value);
 }

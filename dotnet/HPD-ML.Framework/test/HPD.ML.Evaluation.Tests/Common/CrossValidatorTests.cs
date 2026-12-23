@@ -22,7 +22,7 @@ public class CrossValidatorTests
             using var cursor = input.TrainData.GetCursor(["Label"]);
             while (cursor.MoveNext())
             {
-                sum += MetricHelpers.ToDouble(cursor.Current, "Label");
+                sum += cursor.Current.GetValue<double>("Label");
                 count++;
             }
             double mean = count > 0 ? sum / count : 0;
@@ -59,7 +59,7 @@ public class CrossValidatorTests
             using var cursor = input.GetCursor(["Label"]);
             int i = 0;
             while (cursor.MoveNext() && i < n)
-                labels[i++] = MetricHelpers.ToDouble(cursor.Current, "Label");
+                labels[i++] = cursor.Current.GetValue<double>("Label");
 
             return InMemoryDataHandle.FromColumns(
                 ("Label", labels),

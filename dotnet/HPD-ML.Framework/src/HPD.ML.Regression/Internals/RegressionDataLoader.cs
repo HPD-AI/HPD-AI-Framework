@@ -5,7 +5,7 @@ using HPD.ML.Abstractions;
 /// <summary>
 /// Shared helper that extracts regression training data into typed arrays.
 /// Handles both float[] vector features and scalar float features.
-/// Labels are always float (continuous target).
+/// Labels are any numeric column.
 /// </summary>
 internal static class RegressionDataLoader
 {
@@ -20,7 +20,7 @@ internal static class RegressionDataLoader
         while (cursor.MoveNext())
         {
             var row = cursor.Current;
-            labels.Add(Convert.ToDouble(row.GetValue<object>(labelColumn)));
+            labels.Add(row.GetValue<double>(labelColumn));
 
             if (row.TryGetValue<float[]>(featureColumn, out var vector))
             {

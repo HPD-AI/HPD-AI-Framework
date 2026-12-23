@@ -31,8 +31,8 @@ public class PermutationFeatureImportanceTests
             using var cursor = input.GetCursor(["Label", "F1"]);
             while (cursor.MoveNext())
             {
-                labels.Add(MetricHelpers.ToDouble(cursor.Current, "Label"));
-                f1Vals.Add(MetricHelpers.ToDouble(cursor.Current, "F1"));
+                labels.Add(cursor.Current.GetValue<double>("Label"));
+                f1Vals.Add(cursor.Current.GetValue<double>("F1"));
             }
 
             return InMemoryDataHandle.FromColumns(
