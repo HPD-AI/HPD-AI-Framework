@@ -13,8 +13,9 @@ namespace HPD.ML.NeuralNetworks.SourceGenerator;
 /// <summary>A class that inherits from Module.</summary>
 /// <param name="SavedName">What Type.FullName gives when the program runs. A saved model names its network this way.</param>
 /// <param name="PartPrefix">Keeps the parts of a derived network apart from equally named ones of its base.</param>
+/// <param name="SettingsText">The types and names of the settings, such as "int size, bool deep". Saved with their values.</param>
 internal sealed record Network(
-    string? Namespace, string Name, string SavedName, bool CanBeCreated, bool HasBase, string PartPrefix,
+    string? Namespace, string Name, string SavedName, bool CanBeCreated, bool HasBase, string PartPrefix, string SettingsText,
     Many<Setting> Settings, Many<Part> Parts, Many<LayerCall> Calls, Many<string> Columns);
 
 /// <summary>A parameter after the class name. Name is as written in code, SavedAs is the field that keeps its first value.
@@ -35,7 +36,7 @@ internal sealed record Holder(HolderKind Kind, Many<Part> Inside)
 }
 
 /// <summary>The method Hidden(x) for the layer field 'hidden'.</summary>
-internal sealed record LayerCall(string Access, string Method, string Returns, string Parameters, string Target, string Arguments);
+internal sealed record LayerCall(string Method, string Returns, string Parameters, string Target, string Arguments);
 
 /// <summary>A mistake in the code. A Location would keep the whole compilation alive, so only its numbers are kept.</summary>
 internal sealed record Problem(DiagnosticDescriptor Rule, string Path, TextSpan Span, LinePositionSpan Lines, Many<string> Arguments)

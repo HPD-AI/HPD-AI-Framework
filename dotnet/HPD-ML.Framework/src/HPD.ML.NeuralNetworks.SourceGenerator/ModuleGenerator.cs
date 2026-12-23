@@ -20,7 +20,7 @@ public sealed class ModuleGenerator : IIncrementalGenerator
         context.RegisterSourceOutput(found.SelectMany((f, _) => f.Problems.ToImmutableArray()), (output, problem) => output.ReportDiagnostic(problem.ToDiagnostic()));
 
         var networks = found.Where(f => f.Network is not null).Select((f, _) => f.Network!).WithTrackingName("Networks");
-        context.RegisterSourceOutput(networks, (output, network) => output.AddSource(network.SavedName + ".g.cs", NetworkWriter.Write(network)));
+        context.RegisterSourceOutput(networks, (output, network) => output.AddSource(FileName(network.SavedName), NetworkWriter.Write(network)));
 
         var references = context.CompilationProvider.Select(ReadReferences).WithTrackingName("References");
         context.RegisterSourceOutput(networks.Where(n => n.CanBeCreated).Collect().Combine(references), (output, both) =>
@@ -30,6 +30,9 @@ public sealed class ModuleGenerator : IIncrementalGenerator
                 output.AddSource($"HPD.Generated.Networks_{others.AssemblyId}.g.cs", NetworkWriter.WriteRegistration(own, others));
         });
     }
+
+    /// <summary>File names of generated code must differ in more than case, so 'RNN' and 'Rnn' also get a different number.</summary>
+    private static string FileName(string network) => $"{network}.{network.Aggregate(2166136261u, (hash, c) => unchecked((hash ^ c) * 16777619)):x8}.g.cs";
 
     private static References ReadReferences(Compilation compilation, CancellationToken cancel)
     {
