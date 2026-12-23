@@ -104,6 +104,8 @@ public sealed class JsonDataHandle : IDataHandle
     private static Schema InferSchema(string path, JsonOptions options, bool isJsonLines)
     {
         var properties = new Dictionary<string, Type?>(); // null until a value decides
+        var valueCounts = new Dictionary<string, int>(); // the records that have a value
+        var record = new Dictionary<string, Type?>();
         int scanned = 0;
         int limit = options.InferenceScanRows > 0 ? options.InferenceScanRows : int.MaxValue;
 
@@ -114,7 +116,7 @@ public sealed class JsonDataHandle : IDataHandle
             {
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 using var doc = JsonDocument.Parse(line);
-                CollectProperties(doc.RootElement, properties, "", options.MaxFlattenDepth, 0);
+                AddRecord(doc.RootElement);
                 scanned++;
             }
         }
@@ -125,7 +127,7 @@ public sealed class JsonDataHandle : IDataHandle
             foreach (var element in doc.RootElement.EnumerateArray())
             {
                 if (scanned >= limit) break;
-                CollectProperties(element, properties, "", options.MaxFlattenDepth, 0);
+                AddRecord(element);
                 scanned++;
             }
         }
@@ -140,11 +142,25 @@ public sealed class JsonDataHandle : IDataHandle
             var columnName = options.PropertyMapping?.TryGetValue(name, out var mapped) == true
                 ? mapped : name;
             var finalType = options.TypeHints?.TryGetValue(columnName, out var hinted) == true
-                ? hinted : type ?? typeof(string);
+                ? hinted
+                : MissingValue.ColumnType(options.MissingValuePolicy, type, valueCounts.GetValueOrDefault(name) < scanned);
             builder.AddColumn(columnName, new FieldType(finalType));
         }
 
         return builder.Build();
+
+        void AddRecord(JsonElement element)
+        {
+            record.Clear();
+            CollectProperties(element, record, "", options.MaxFlattenDepth, 0);
+            foreach (var (name, type) in record)
+            {
+                var known = properties.GetValueOrDefault(name);
+                properties[name] = known is null || type is null ? known ?? type : WidenType(known, type);
+                if (type is not null)
+                    valueCounts[name] = valueCounts.GetValueOrDefault(name) + 1;
+            }
+        }
     }
 
     internal static void CollectProperties(

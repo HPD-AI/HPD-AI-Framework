@@ -129,6 +129,7 @@ public sealed class CsvDataHandle : IDataHandle
             lines = lines.Take(options.InferenceScanRows);
 
         Type?[] types = [];    // null until a field decides
+        bool[] hasMissing = [];
         List<int> undecided = []; // the columns another row can still change
         if (names is not null)
             Start(names);
@@ -143,7 +144,11 @@ public sealed class CsvDataHandle : IDataHandle
             {
                 int column = undecided[u];
                 var field = column < fields.Length ? fields[column].AsSpan().Trim() : [];
-                if (field.IsEmpty) continue;
+                if (field.IsEmpty)
+                {
+                    hasMissing[column] = true;
+                    continue;
+                }
 
                 types[column] = WidenType(types[column], field);
                 if (types[column] == typeof(string))
@@ -159,12 +164,13 @@ public sealed class CsvDataHandle : IDataHandle
 
         var builder = new SchemaBuilder();
         for (int i = 0; i < names.Length; i++)
-            builder.AddColumn(names[i], new FieldType(types[i] ?? typeof(string)));
+            builder.AddColumn(names[i], new FieldType(MissingValue.ColumnType(options.MissingValuePolicy, types[i], hasMissing[i])));
         return builder.Build();
 
         void Start(string[] columns)
         {
             types = new Type?[columns.Length];
+            hasMissing = new bool[columns.Length];
             for (int i = 0; i < columns.Length; i++)
             {
                 if (options.TypeHints?.TryGetValue(columns[i], out var hinted) == true)

@@ -10,7 +10,11 @@ public enum MissingValuePolicy
 {
     /// <summary>Use default(T) for value types, null for nullable/string.</summary>
     DefaultValue,
-    /// <summary>Treat missing values as NaN for floating-point columns.</summary>
+    /// <summary>
+    /// Use NaN for numbers. A column of whole numbers cannot hold NaN, so if a value is missing in the rows
+    /// scanned, its type is inferred as double. A type you give yourself is kept: use float or double.
+    /// Columns that are not numbers read as with <see cref="DefaultValue"/>.
+    /// </summary>
     NaN,
     /// <summary>Throw on missing values.</summary>
     Error
@@ -19,6 +23,12 @@ public enum MissingValuePolicy
 /// <summary>The one way to read a missing value, for every file format.</summary>
 internal static class MissingValue
 {
+    /// <summary>The type of a column, from the type its values need (null if it has none).</summary>
+    public static Type ColumnType(MissingValuePolicy policy, Type? inferred, bool hasMissing)
+        => policy == MissingValuePolicy.NaN && hasMissing && (inferred == typeof(int) || inferred == typeof(long))
+            ? typeof(double)
+            : inferred ?? typeof(string);
+
     /// <summary>Reads a missing value of a column of the given type. False if the policy or T does not allow it.</summary>
     public static bool TryRead<T>(MissingValuePolicy policy, Type type, out T value) where T : allows ref struct
     {
