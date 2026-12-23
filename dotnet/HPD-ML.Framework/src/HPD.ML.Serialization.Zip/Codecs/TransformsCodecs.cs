@@ -1,0 +1,133 @@
+namespace HPD.ML.Serialization.Zip;
+
+using HPD.ML.Transforms;
+
+/// <summary>Codecs for HPD.ML.Transforms. Constructor arguments are read in the order they were written.</summary>
+internal static class TransformsCodecs
+{
+    public static void Register(ZipSerializer s)
+    {
+        // ── Categorical ────────────────────────────────────────
+        s.Transform<OneHotEncodeTransform>("hpd.ml.one-hot-encode",
+            (t, w) => { w.Write(t.ColumnName); w.WriteMap(t.KeyMapping); w.Write(t.OutputColumnName); },
+            r => new OneHotEncodeTransform(r.ReadString(), r.ReadInt32Map(), r.ReadString()));
+        s.Transform<ValueToKeyTransform>("hpd.ml.value-to-key",
+            (t, w) => { w.Write(t.ColumnName); w.WriteMap(t.Mapping); w.WriteOptional(t.OutputColumnName); },
+            r => new ValueToKeyTransform(r.ReadString(), r.ReadInt32Map(), r.ReadOptionalString()));
+        s.Transform<KeyToValueTransform>("hpd.ml.key-to-value",
+            (t, w) => { w.Write(t.ColumnName); w.WriteArray([.. t.KeyValues]); w.WriteOptional(t.OutputColumnName); },
+            r => new KeyToValueTransform(r.ReadString(), r.ReadStringArray(), r.ReadOptionalString()));
+
+        // ── Normalization ──────────────────────────────────────
+        s.Transform<MinMaxNormalizeTransform>("hpd.ml.min-max-normalize",
+            (t, w) =>
+            {
+                w.Write(t.ColumnName);
+                w.Write(t.DataMin);
+                w.Write(t.DataMax);
+                w.Write(t.ScaleMin);
+                w.Write(t.ScaleMax);
+                w.WriteOptional(t.OutputColumnName);
+            },
+            r => new MinMaxNormalizeTransform(
+                r.ReadString(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadOptionalString()));
+        s.Transform<MeanVarianceNormalizeTransform>("hpd.ml.mean-variance-normalize",
+            (t, w) => { w.Write(t.ColumnName); w.Write(t.Mean); w.Write(t.StdDev); w.WriteOptional(t.OutputColumnName); },
+            r => new MeanVarianceNormalizeTransform(r.ReadString(), r.ReadDouble(), r.ReadDouble(), r.ReadOptionalString()));
+        s.Transform<BinNormalizeTransform>("hpd.ml.bin-normalize",
+            (t, w) => { w.Write(t.ColumnName); w.WriteArray([.. t.BinEdges]); w.WriteOptional(t.OutputColumnName); },
+            r => new BinNormalizeTransform(r.ReadString(), r.ReadSingleArray(), r.ReadOptionalString()));
+
+        // ── Missing values ─────────────────────────────────────
+        s.Transform<MissingValueReplaceTransform>("hpd.ml.missing-value-replace",
+            (t, w) => { w.Write(t.ColumnName); w.WriteScalar(t.Replacement.Value); },
+            r => new MissingValueReplaceTransform(r.ReadString(), new ReplacementValue(r.ReadScalar())));
+        s.Transform<MissingValueIndicateTransform>("hpd.ml.missing-value-indicate",
+            (t, w) => { w.Write(t.ColumnName); w.Write(t.IndicatorColumnName); },
+            r => new MissingValueIndicateTransform(r.ReadString(), r.ReadString()));
+        s.Transform<MissingValueDropTransform>("hpd.ml.missing-value-drop",
+            (t, w) => w.WriteArray([.. t.ColumnNames]),
+            r => new MissingValueDropTransform(r.ReadStringArray()));
+
+        // ── Conversion ─────────────────────────────────────────
+        s.Transform<HashTransform>("hpd.ml.hash",
+            (t, w) => { w.Write(t.ColumnName); w.Write(t.NumBits); w.Write(t.Seed); w.WriteOptional(t.OutputColumnName); },
+            r => new HashTransform(r.ReadString(), r.ReadInt32(), r.ReadUInt32(), r.ReadOptionalString()));
+        s.Transform<TypeConvertTransform>("hpd.ml.type-convert",
+            (t, w) => { w.Write(t.ColumnName); w.WriteScalarType(t.TargetType); },
+            r => new TypeConvertTransform(r.ReadString(), r.ReadScalarType()));
+
+        // ── Image ──────────────────────────────────────────────
+        s.Transform<ImageLoadTransform>("hpd.ml.image-load",
+            (t, w) => { w.Write(t.PathColumn); w.Write(t.OutputColumn); },
+            r => new ImageLoadTransform(r.ReadString(), r.ReadString()));
+        s.Transform<ImageResizeTransform>("hpd.ml.image-resize",
+            (t, w) => { w.Write(t.ImageColumn); w.Write(t.Width); w.Write(t.Height); w.Write((int)t.Mode); },
+            r => new ImageResizeTransform(r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadEnum<ResizeMode>()));
+        s.Transform<ImagePixelExtractTransform>("hpd.ml.image-pixel-extract",
+            (t, w) =>
+            {
+                w.Write(t.ImageColumn);
+                w.Write(t.Channels);
+                w.Write(t.Height);
+                w.Write(t.Width);
+                w.Write(t.Normalize);
+                w.Write(t.OutputColumn);
+            },
+            r => new ImagePixelExtractTransform(
+                r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadBoolean(), r.ReadString()));
+
+        // ── Text and feature selection ─────────────────────────
+        s.Transform<TextFeaturizeTransform>("hpd.ml.text-featurize",
+            (t, w) =>
+            {
+                w.Write(t.ColumnName);
+                w.Write(t.OutputColumnName);
+                w.WriteMap(t.FeatureIndex);
+                w.WriteArray([.. t.IdfWeights]);
+                w.Write(t.Options.CaseNormalize);
+                w.Write(t.Options.RemoveStopWords);
+                w.Write(t.Options.NgramMin);
+                w.Write(t.Options.NgramMax);
+                w.Write(t.Options.MaxFeatures);
+                w.Write(new string(t.Options.Separators));
+            },
+            r => new TextFeaturizeTransform(
+                r.ReadString(), r.ReadString(), r.ReadInt32Map(), r.ReadDoubleArray(),
+                new TextFeaturizeOptions
+                {
+                    CaseNormalize = r.ReadBoolean(),
+                    RemoveStopWords = r.ReadBoolean(),
+                    NgramMin = r.ReadInt32(),
+                    NgramMax = r.ReadInt32(),
+                    MaxFeatures = r.ReadInt32(),
+                    Separators = r.ReadString().ToCharArray()
+                }));
+        s.Transform<MutualInfoFeatureSelectionTransform>("hpd.ml.mutual-info-feature-selection",
+            (t, w) => { w.Write(t.LabelColumn); w.WriteArray([.. t.SelectedColumns]); },
+            r => new MutualInfoFeatureSelectionTransform(r.ReadString(), r.ReadStringArray()));
+
+        // ── Learned parameters ─────────────────────────────────
+        s.Parameters<OneHotParameters>("hpd.ml.one-hot-parameters",
+            (p, w) => w.WriteMap(p.KeyMapping),
+            r => new OneHotParameters(r.ReadInt32Map()));
+        s.Parameters<NormalizationParameters>("hpd.ml.min-max-parameters",
+            (p, w) => { w.Write(p.Min); w.Write(p.Max); },
+            r => new NormalizationParameters(r.ReadSingle(), r.ReadSingle()));
+        s.Parameters<MeanVarianceParameters>("hpd.ml.mean-variance-parameters",
+            (p, w) => { w.Write(p.Mean); w.Write(p.StdDev); },
+            r => new MeanVarianceParameters(r.ReadDouble(), r.ReadDouble()));
+        s.Parameters<BinParameters>("hpd.ml.bin-parameters",
+            (p, w) => w.WriteArray(p.Edges),
+            r => new BinParameters(r.ReadSingleArray()));
+        s.Parameters<MissingValueParameters>("hpd.ml.missing-value-parameters",
+            (p, w) => w.Write(p.Replacement),
+            r => new MissingValueParameters(r.ReadSingle()));
+        s.Parameters<TextFeaturizeParameters>("hpd.ml.text-featurize-parameters",
+            (p, w) => { w.WriteMap(p.FeatureIndex); w.WriteArray(p.IdfWeights); },
+            r => new TextFeaturizeParameters(r.ReadInt32Map(), r.ReadDoubleArray()));
+        s.Parameters<MutualInfoParameters>("hpd.ml.mutual-info-parameters",
+            (p, w) => w.WriteMap(p.FeatureScores),
+            r => new MutualInfoParameters(r.ReadDoubleMap()));
+    }
+}

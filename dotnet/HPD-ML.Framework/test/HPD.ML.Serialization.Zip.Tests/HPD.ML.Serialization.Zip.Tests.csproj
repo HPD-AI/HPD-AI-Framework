@@ -24,6 +24,9 @@
     <ProjectReference Include="..\..\src\HPD.ML.Serialization.Zip\HPD.ML.Serialization.Zip.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.Core\HPD.ML.Core.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.DeepLearning\HPD.ML.DeepLearning.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.Backends\HPD.ML.Backends.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.DataSources\HPD.ML.DataSources.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.Evaluation\HPD.ML.Evaluation.csproj" />
   </ItemGroup>
 
 </Project>

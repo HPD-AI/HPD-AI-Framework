@@ -1,6 +1,5 @@
 namespace HPD.ML.Serialization.Zip.Tests;
 
-using System.Text.Json;
 using HPD.ML.Abstractions;
 
 /// <summary>Simple test parameters for round-trip testing.</summary>
@@ -10,41 +9,35 @@ internal sealed class TestParameters : ILearnedParameters
     public double Bias { get; init; }
 }
 
-/// <summary>Test parameter writer that uses BinaryWriter/BinaryReader.</summary>
-internal sealed class TestParameterWriter : IParameterWriter<TestParameters>
+/// <summary>What a user writes for parameters of their own.</summary>
+internal sealed class TestParameterCodec(string typeId = "test.parameters", int version = 1) : IModelCodec<TestParameters>
 {
-    public string TypeName => nameof(TestParameters);
+    public string TypeId => typeId;
+    public int Version => version;
 
-    public void WriteWeights(TestParameters parameters, Stream destination)
+    public void Write(TestParameters value, ModelWriter writer)
     {
-        using var writer = new BinaryWriter(destination, System.Text.Encoding.UTF8, leaveOpen: true);
-        writer.Write(parameters.Weights.Length);
-        foreach (var w in parameters.Weights)
-            writer.Write(w);
-        writer.Write(parameters.Bias);
+        writer.WriteArray(value.Weights);
+        writer.Write(value.Bias);
     }
 
-    public void WriteMetadata(TestParameters parameters, Stream destination, JsonSerializerOptions options)
-    {
-        JsonSerializer.Serialize(destination, new { parameters.Weights.Length }, options);
-    }
-
-    public TestParameters ReadModel(Stream weights, Stream metadata, JsonSerializerOptions options)
-    {
-        using var reader = new BinaryReader(weights, System.Text.Encoding.UTF8, leaveOpen: true);
-        int count = reader.ReadInt32();
-        var w = new double[count];
-        for (int i = 0; i < count; i++)
-            w[i] = reader.ReadDouble();
-        var bias = reader.ReadDouble();
-        return new TestParameters { Weights = w, Bias = bias };
-    }
+    public TestParameters Read(ModelReader reader)
+        => new() { Weights = reader.ReadDoubleArray(), Bias = reader.ReadDouble() };
 }
 
-/// <summary>Simple passthrough transform for testing topology serialization.</summary>
-internal sealed class TestTransform : ITransform
+/// <summary>Passthrough transform that carries a name, to tell instances apart.</summary>
+internal sealed class TestTransform(string name = "") : ITransform
 {
+    public string Name => name;
     public TransformProperties Properties => new() { PreservesRowCount = true };
     public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
     public IDataHandle Apply(IDataHandle input) => input;
+}
+
+internal sealed class TestTransformCodec : IModelCodec<TestTransform>
+{
+    public string TypeId => "test.transform";
+    public int Version => 1;
+    public void Write(TestTransform value, ModelWriter writer) => writer.Write(value.Name);
+    public TestTransform Read(ModelReader reader) => new(reader.ReadString());
 }

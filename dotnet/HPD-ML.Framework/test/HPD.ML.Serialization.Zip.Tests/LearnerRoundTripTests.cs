@@ -1,0 +1,111 @@
+namespace HPD.ML.Serialization.Zip.Tests;
+
+using HPD.ML.Abstractions;
+using HPD.ML.BinaryClassification;
+using HPD.ML.Clustering;
+using HPD.ML.Core;
+using HPD.ML.DeepLearning;
+using HPD.ML.LightGBM;
+using HPD.ML.Regression;
+using HPD.ML.TimeSeries;
+using HPD.ML.Transforms;
+
+/// <summary>
+/// Every learner: fit, save, load with a new serializer, and get the same schema and the same values.
+/// All of them use column names that differ from the defaults.
+/// </summary>
+public class LearnerRoundTripTests
+{
+    private static readonly IDataHandle Train = Data.Table(200, seed: 1);
+    private static readonly IDataHandle Validation = Data.Table(80, seed: 2);
+    private static readonly IDataHandle Test = Data.Table(120, seed: 3);
+
+    private static readonly (string Name, Type Learner, Func<IModel> Fit)[] Cases =
+    [
+        Case("LogisticRegression", new LogisticRegressionLearner("IsPositive", "Inputs")),
+        Case("Sdca", new SdcaLearner("IsPositive", "Inputs", new SdcaOptions { Seed = 1 })),
+        Case("AveragedPerceptron", new AveragedPerceptronLearner("IsPositive", "Inputs")),
+        Case("AveragedPerceptron, calibrated", new AveragedPerceptronLearner("IsPositive", "Inputs"), Validation),
+        Case("LinearSvm", new LinearSvmLearner("IsPositive", "Inputs", new LinearSvmOptions { Seed = 1 })),
+        Case("LinearSvm, calibrated", new LinearSvmLearner("IsPositive", "Inputs", new LinearSvmOptions { Seed = 1 }), Validation),
+
+        Case("OrdinaryLeastSquares", new OrdinaryLeastSquaresLearner("Target", "Inputs")),
+        Case("SdcaRegression", new SdcaRegressionLearner("Target", "Inputs", new SdcaRegressionOptions { Seed = 1 })),
+        Case("OnlineGradientDescent", new OnlineGradientDescentLearner("Target", "Inputs")),
+        Case("PoissonRegression", new PoissonRegressionLearner("Count", "Inputs")),
+
+        Case("KMeans", new KMeansLearner("Inputs", new KMeansOptions { NumberOfClusters = 4, Seed = 1 })),
+        Case("MiniBatchKMeans", new MiniBatchKMeansLearner("Inputs", new MiniBatchKMeansOptions { NumberOfClusters = 4, Seed = 1 })),
+
+        Case("SsaSpike", new SsaAnomalyLearner("X", new SsaAnomalyOptions
+        {
+            WindowSize = 12, ErrorFunction = ErrorFunction.AbsoluteDifference, Threshold = 0.05,
+            Side = AnomalySide.PositiveOnly, Martingale = MartingaleType.Mixture, ScoreWindowSize = 30
+        })),
+        Case("SsaChangePoint", new SsaAnomalyLearner("X", new SsaAnomalyOptions
+        {
+            IsChangePoint = true, Alerting = AlertingMode.MartingaleScore, Threshold = 2, Martingale = MartingaleType.Power
+        })),
+        Case("SsaForecasting", new SsaForecastingLearner("X", new SsaForecastOptions { Horizon = 3, ConfidenceLevel = 0.8f })),
+
+        Case("MinMaxNormalize", new MinMaxNormalizeLearner("X", -1f, 2f, "Scaled")),
+        Case("MinMaxNormalize, in place", new MinMaxNormalizeLearner("X")),
+        Case("MeanVarianceNormalize", new MeanVarianceNormalizeLearner("X", "Scaled")),
+        Case("BinNormalize", new BinNormalizeLearner("X", 7, "Bin")),
+        Case("OneHotEncode", new OneHotEncodeLearner("Colour", outputColumnName: "Encoded")),
+        Case("OneHotEncode, unknown categories", new OneHotEncodeLearner("Colour", maxCategories: 2)),
+        Case("MissingValueReplace, mean", new MissingValueReplaceLearner("Gaps")),
+        Case("MissingValueReplace, median", new MissingValueReplaceLearner("Gaps", ReplacementStrategy.Median)),
+        Case("MissingValueReplace, mode", new MissingValueReplaceLearner("Gaps", ReplacementStrategy.Mode)),
+        Case("TextFeaturize", new TextFeaturizeLearner("Text", "Tokens")),
+        Case("TextFeaturize, options", new TextFeaturizeLearner("Text", "Tokens", new TextFeaturizeOptions
+        {
+            CaseNormalize = false, RemoveStopWords = false, NgramMin = 2, NgramMax = 3, MaxFeatures = 25, Separators = [' ', 'o']
+        })),
+        Case("MutualInfoFeatureSelection", new MutualInfoFeatureSelectionLearner("Target", ["X", "Count", "Key"], topK: 2)),
+
+        // Training needs a backend or a native library that a test machine may not have.
+        ("NeuralNetwork, hand-made", typeof(NeuralNetworkLearner), Models.NeuralNetwork),
+        ("LightGbm regression, hand-made", typeof(LightGbmLearner), () => Models.Trees(TreeEnsembleScoringTransform.OutputMode.Regression, 1)),
+        ("LightGbm binary, hand-made", typeof(LightGbmLearner), () => Models.Trees(TreeEnsembleScoringTransform.OutputMode.BinaryClassification, 1)),
+        ("LightGbm multiclass, hand-made", typeof(LightGbmLearner), () => Models.Trees(TreeEnsembleScoringTransform.OutputMode.Multiclass, 3)),
+    ];
+
+    private static (string, Type, Func<IModel>) Case(string name, ILearner learner, IDataHandle? validation = null)
+        => (name, learner.GetType(), () => learner.Fit(new LearnerInput(Train, validation)));
+
+    public static TheoryData<string> CaseNames => [.. Cases.Select(c => c.Name)];
+
+    [Theory]
+    [MemberData(nameof(CaseNames))]
+    public void LoadedModel_GivesTheSameOutput(string name)
+    {
+        var model = Cases.Single(c => c.Name == name).Fit();
+        RoundTrip.AssertSame(model, RoundTrip.SaveAndLoad(model), Test);
+    }
+
+    [Theory]
+    [MemberData(nameof(CaseNames))]
+    public void LoadedModel_GivesTheSameOutput_AfterAnotherStep(string name)
+    {
+        var fitted = Cases.Single(c => c.Name == name).Fit();
+        var model = new Model(
+            TransformComposer.Compose(new ColumnCopyTransform("X", "Kept"), fitted.Transform), fitted.Parameters);
+        RoundTrip.AssertSame(model, RoundTrip.SaveAndLoad(model), Test);
+    }
+
+    [Fact]
+    public void EveryLearnerIsCovered()
+        => Assert.Equal(
+            CodecCoverageTests.Implementations<ILearner>().Select(t => t.Name).Order(),
+            Cases.Select(c => c.Learner.Name).Distinct().Order());
+
+    [Fact]
+    public void CalibratedSvm_IsACalibratedPipeline()
+    {
+        var model = Cases.Single(c => c.Name == "LinearSvm, calibrated").Fit();
+        var loaded = Assert.IsType<ComposedTransform>(RoundTrip.SaveAndLoad(model).Transform);
+        Assert.IsType<LinearScoringTransform>(loaded.Transforms[0]);
+        Assert.IsType<CalibratorTransform>(loaded.Transforms[1]);
+    }
+}

@@ -1,24 +1,45 @@
 namespace HPD.ML.Serialization.Zip.Tests;
 
-using System.Buffers;
+using System.IO.Compression;
+using System.Text.Json;
 using HPD.ML.Abstractions;
+using HPD.ML.BinaryClassification;
 using HPD.ML.Core;
 using HPD.ML.DeepLearning;
+using HPD.ML.Evaluation;
 
 public class ZipSerializerTests
 {
     private static ZipSerializer CreateSerializer()
     {
         var serializer = new ZipSerializer();
-        serializer.RegisterParameterWriter(new TestParameterWriter());
+        serializer.RegisterParameterCodec(new TestParameterCodec());
+        serializer.RegisterTransformCodec(new TestTransformCodec());
         return serializer;
     }
 
     private static IModel CreateTestModel(double[] weights, double bias)
+        => new Model(new TestTransform(), new TestParameters { Weights = weights, Bias = bias });
+
+    private static MemoryStream Save(IModel model, SaveContent content = SaveContent.All, ZipSerializer? serializer = null)
     {
-        var parameters = new TestParameters { Weights = weights, Bias = bias };
-        var transform = new TestTransform();
-        return new Model(transform, parameters);
+        var stream = new MemoryStream();
+        (serializer ?? CreateSerializer()).Save(model, content, new ZipFormat(), stream);
+        stream.Position = 0;
+        return stream;
+    }
+
+    private static Manifest ReadManifest(Stream stream)
+    {
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+        using var manifest = archive.GetEntry("manifest.json")!.Open();
+        return JsonSerializer.Deserialize(manifest, ManifestJsonContext.Default.Manifest)!;
+    }
+
+    private static string[] EntryNames(Stream stream)
+    {
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+        return [.. archive.Entries.Select(e => e.FullName).Order()];
     }
 
     // ── Save/Load Round-Trip ────────────────────────────────
@@ -26,33 +47,22 @@ public class ZipSerializerTests
     [Fact]
     public void SaveAndLoad_AllContent_RoundTrips()
     {
-        var serializer = CreateSerializer();
-        var model = CreateTestModel([1.0, 2.0, 3.0], 0.5);
+        var model = new Model(new TestTransform("mine"), new TestParameters { Weights = [1.0, 2.0, 3.0], Bias = 0.5 });
 
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.All, new ZipFormat(), stream);
-
-        stream.Position = 0;
-        var loaded = serializer.Load(new ZipFormat(), stream);
+        var loaded = CreateSerializer().Load(new ZipFormat(), Save(model));
 
         var loadedParams = Assert.IsType<TestParameters>(loaded.Parameters);
         Assert.Equal([1.0, 2.0, 3.0], loadedParams.Weights);
         Assert.Equal(0.5, loadedParams.Bias);
+        Assert.Equal("mine", Assert.IsType<TestTransform>(loaded.Transform).Name);
     }
 
     [Fact]
     public void SaveAndLoad_ParametersOnly_RoundTrips()
     {
-        var serializer = CreateSerializer();
-        var model = CreateTestModel([4.0, 5.0], -1.0);
+        var stream = Save(CreateTestModel([4.0, 5.0], -1.0), SaveContent.LearnedParameters);
 
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.LearnedParameters, new ZipFormat(), stream);
-
-        stream.Position = 0;
-        var loaded = serializer.Load(new ZipFormat(), stream);
-
-        var loadedParams = Assert.IsType<TestParameters>(loaded.Parameters);
+        var loadedParams = Assert.IsType<TestParameters>(CreateSerializer().LoadParameters(new ZipFormat(), stream));
         Assert.Equal([4.0, 5.0], loadedParams.Weights);
         Assert.Equal(-1.0, loadedParams.Bias);
     }
@@ -60,95 +70,78 @@ public class ZipSerializerTests
     [Fact]
     public void SaveAndLoad_NeuralNetworkParameters_RoundTripsWithoutExplicitRegistration()
     {
-        var serializer = new ZipSerializer();
-        var definition = new NeuralNetworkDefinition(
-            "features",
-            "label",
-            [
-                new DenseLayerSpec(3, 2, ActivationKind.ReLU),
-                new DenseLayerSpec(2, 1, ActivationKind.Identity)
-            ]);
-        var parameters = new NeuralNetworkParameters(
-            definition,
-            [
-                [0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f],
-                [0.7f, 0.8f]
-            ],
-            [
-                [0.01f, 0.02f],
-                [0.03f]
-            ]);
-        var model = new Model(new IdentityTransform(), parameters);
+        var model = Models.NeuralNetwork();
+        var original = (NeuralNetworkParameters)model.Parameters;
 
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.LearnedParameters, new ZipFormat(), stream);
+        var stream = Save(model, SaveContent.LearnedParameters, new ZipSerializer());
+
+        var loadedParams = Assert.IsType<NeuralNetworkParameters>(new ZipSerializer().LoadParameters(new ZipFormat(), stream));
+        Assert.Equal("Inputs", loadedParams.Definition.FeatureColumn);
+        Assert.Equal("Target", loadedParams.Definition.LabelColumn);
+        Assert.Equal(original.Definition.Layers, loadedParams.Definition.Layers);
+        Assert.Equal(original.Weights, loadedParams.Weights);
+        Assert.Equal(original.Biases, loadedParams.Biases);
+    }
+
+    // ── Partial artifacts are never complete models ─────────
+
+    [Fact]
+    public void Load_ParametersOnly_Throws()
+    {
+        var stream = Save(CreateTestModel([1.0], 0.0), SaveContent.LearnedParameters);
+
+        var ex = Assert.Throws<InvalidOperationException>(() => CreateSerializer().Load(new ZipFormat(), stream));
+        Assert.Contains("without the model's transform", ex.Message);
+        Assert.Contains(nameof(ISerializer.LoadParameters), ex.Message);
 
         stream.Position = 0;
-        var loaded = serializer.Load(new ZipFormat(), stream);
-
-        var loadedParams = Assert.IsType<NeuralNetworkParameters>(loaded.Parameters);
-        Assert.Equal("features", loadedParams.Definition.FeatureColumn);
-        Assert.Equal("label", loadedParams.Definition.LabelColumn);
-        Assert.Equal(2, loadedParams.Definition.Layers.Count);
-        Assert.Equal(ActivationKind.ReLU, loadedParams.Definition.Layers[0].Activation);
-        Assert.Equal(ActivationKind.Identity, loadedParams.Definition.Layers[1].Activation);
-        Assert.Equal([0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f], loadedParams.Weights[0]);
-        Assert.Equal([0.7f, 0.8f], loadedParams.Weights[1]);
-        Assert.Equal([0.01f, 0.02f], loadedParams.Biases[0]);
-        Assert.Equal([0.03f], loadedParams.Biases[1]);
+        Assert.Throws<InvalidOperationException>(() => CreateSerializer().LoadTransform(new ZipFormat(), stream));
     }
 
     [Fact]
-    public void SaveAndLoad_TopologyOnly_ReturnsEmptyParams()
+    public void Load_TopologyOnly_Throws_AndLoadTransformReturnsIt()
     {
-        var serializer = CreateSerializer();
-        var model = CreateTestModel([1.0], 0.0);
+        var model = new Model(new TestTransform("mine"), new TestParameters());
+        var stream = Save(model, SaveContent.PipelineTopology);
 
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.PipelineTopology, new ZipFormat(), stream);
+        var ex = Assert.Throws<InvalidOperationException>(() => CreateSerializer().Load(new ZipFormat(), stream));
+        Assert.Contains("without the model's learned parameters", ex.Message);
+        Assert.Contains(nameof(ISerializer.LoadTransform), ex.Message);
 
         stream.Position = 0;
-        var loaded = serializer.Load(new ZipFormat(), stream);
+        Assert.Throws<InvalidOperationException>(() => CreateSerializer().LoadParameters(new ZipFormat(), stream));
 
-        Assert.IsType<EmptyParameters>(loaded.Parameters);
+        stream.Position = 0;
+        Assert.Equal("mine", Assert.IsType<TestTransform>(CreateSerializer().LoadTransform(new ZipFormat(), stream)).Name);
+    }
+
+    [Fact]
+    public void LoadParameters_FromCompleteModel_DoesNotNeedTheTransformCodec()
+    {
+        var stream = Save(CreateTestModel([1.0], 2.0));
+        var serializer = new ZipSerializer();
+        serializer.RegisterParameterCodec(new TestParameterCodec());
+
+        Assert.Equal(2.0, Assert.IsType<TestParameters>(serializer.LoadParameters(new ZipFormat(), stream)).Bias);
     }
 
     // ── ZIP Archive Structure ───────────────────────────────
 
     [Fact]
     public void Save_AllContent_ContainsExpectedEntries()
-    {
-        var serializer = CreateSerializer();
-        var model = CreateTestModel([1.0], 0.0);
-
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.All, new ZipFormat(), stream);
-
-        stream.Position = 0;
-        using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read);
-
-        Assert.NotNull(archive.GetEntry("manifest.json"));
-        Assert.NotNull(archive.GetEntry("parameters/weights.bin"));
-        Assert.NotNull(archive.GetEntry("parameters/metadata.json"));
-        Assert.NotNull(archive.GetEntry("topology/pipeline.json"));
-        Assert.NotNull(archive.GetEntry("topology/schema.json"));
-    }
+        => Assert.Equal(
+            ["components/0.bin", "components/1.bin", "manifest.json"],
+            EntryNames(Save(CreateTestModel([1.0], 0.0))));
 
     [Fact]
     public void Save_ParametersOnly_NoTopologyEntries()
     {
-        var serializer = CreateSerializer();
-        var model = CreateTestModel([1.0], 0.0);
+        var stream = Save(CreateTestModel([1.0], 0.0), SaveContent.LearnedParameters);
+        Assert.Equal(["components/0.bin", "manifest.json"], EntryNames(new MemoryStream(stream.ToArray())));
 
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.LearnedParameters, new ZipFormat(), stream);
-
-        stream.Position = 0;
-        using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read);
-
-        Assert.NotNull(archive.GetEntry("manifest.json"));
-        Assert.NotNull(archive.GetEntry("parameters/weights.bin"));
-        Assert.Null(archive.GetEntry("topology/pipeline.json"));
+        var manifest = ReadManifest(stream);
+        Assert.Null(manifest.Transform);
+        Assert.Equal("parameters", Assert.Single(manifest.Components!)!.Kind);
     }
 
     // ── Manifest Correctness ────────────────────────────────
@@ -156,26 +149,123 @@ public class ZipSerializerTests
     [Fact]
     public void Save_ManifestHasCorrectContent()
     {
-        var serializer = CreateSerializer();
-        var model = CreateTestModel([1.0, 2.0], 0.5);
+        var before = DateTime.UtcNow;
+        var manifest = ReadManifest(Save(CreateTestModel([1.0, 2.0], 0.5)));
 
+        Assert.Equal("hpd-ml-zip", manifest.FormatId);
+        Assert.Equal(2, manifest.FormatVersion);
+        Assert.InRange(manifest.SavedAtUtc, before, DateTime.UtcNow);
+        Assert.Equal(2, manifest.Components!.Count);
+        var transform = manifest.Components[manifest.Transform!.Value]!;
+        Assert.Equal(("transform", "test.transform", 1), (transform.Kind, transform.TypeId, transform.Version));
+        var parameters = manifest.Components[manifest.Parameters!.Value]!;
+        Assert.Equal(("parameters", "test.parameters", 1), (parameters.Kind, parameters.TypeId, parameters.Version));
+    }
+
+    // ── What cannot be saved leaves the destination untouched ──
+
+    private sealed class UnknownParameters : ILearnedParameters;
+
+    private sealed class CustomFormat(string id) : ISerializationFormat
+    {
+        public string FormatId => id;
+        public bool SupportsContent(SaveContent content) => true;
+    }
+
+    private static string AssertRefused<TException>(IModel model, SaveContent content = SaveContent.All, ISerializationFormat? format = null)
+        where TException : Exception
+    {
         using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.All, new ZipFormat(), stream);
+        stream.Write([1, 2, 3]);
+        var ex = Assert.Throws<TException>(() => new ZipSerializer().Save(model, content, format ?? new ZipFormat(), stream));
+        Assert.Equal([1, 2, 3], stream.ToArray());
+        return ex.Message;
+    }
 
-        stream.Position = 0;
-        using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read);
-        using var manifestStream = archive.GetEntry("manifest.json")!.Open();
-        var manifest = System.Text.Json.JsonSerializer.Deserialize<Manifest>(manifestStream,
-            new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+    [Fact]
+    public void Save_UnknownParameters_ThrowsBeforeWriting()
+    {
+        string message = AssertRefused<InvalidOperationException>(
+            new Model(new ColumnCopyTransform("a", "b"), new UnknownParameters()));
+        Assert.Contains(nameof(UnknownParameters), message);
+        Assert.Contains(nameof(ZipSerializer.RegisterParameterCodec), message);
+    }
 
-        Assert.NotNull(manifest);
-        Assert.Equal("hpd-ml-zip-v1", manifest.FormatId);
-        Assert.Equal(1, manifest.SchemaVersion);
-        Assert.Equal(nameof(TestParameters), manifest.ParameterType);
-        Assert.NotNull(manifest.Pipeline);
+    [Fact]
+    public void Save_UnknownTransformDeepInAPipeline_ThrowsBeforeWriting()
+    {
+        var pipeline = TransformComposer.Compose(
+            new ColumnCopyTransform("a", "b"),
+            TransformComposer.Compose(new ColumnCopyTransform("b", "c"), new TestTransform()));
+        string message = AssertRefused<InvalidOperationException>(new Model(pipeline, new LinearModelParameters([1], 0)));
+        Assert.Contains(nameof(TestTransform), message);
+        Assert.Contains(nameof(ZipSerializer.RegisterTransformCodec), message);
+    }
+
+    [Fact]
+    public void Save_LambdaTransform_ThrowsBeforeWriting()
+    {
+        string message = AssertRefused<InvalidOperationException>(
+            new Model(new LambdaTransform(r => r, s => s), new LinearModelParameters([1], 0)));
+        Assert.Contains(nameof(LambdaTransform), message);
+        Assert.Contains("delegates", message);
+    }
+
+    [Fact]
+    public void Save_MetricsTransform_ThrowsBeforeWriting()
+    {
+        string message = AssertRefused<InvalidOperationException>(
+            new Model(ITransform.BinaryClassificationMetrics(), new LinearModelParameters([1], 0)));
+        Assert.Contains(nameof(BinaryClassificationMetricsTransform), message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    [InlineData(7)]
+    public void Save_UnsupportedContent_ThrowsBeforeWriting(int content)
+        => AssertRefused<ArgumentException>(
+            new Model(new ColumnCopyTransform("a", "b"), new LinearModelParameters([1], 0)), (SaveContent)content);
+
+    [Fact]
+    public void AnotherFormat_IsRefused()
+    {
+        var model = new Model(new ColumnCopyTransform("a", "b"), new LinearModelParameters([1], 0));
+        Assert.Contains("'onnx'", AssertRefused<ArgumentException>(model, format: new CustomFormat("onnx")));
+        Assert.Throws<ArgumentException>(() => new ZipSerializer().Load(new CustomFormat("onnx"), Save(model)));
     }
 
     // ── Error Handling ──────────────────────────────────────
+
+    /// <summary>Rewrites one entry of a valid archive. A null result removes it.</summary>
+    private static MemoryStream Tamper(IModel model, string entryName, Func<byte[], byte[]?> change)
+    {
+        var stream = new MemoryStream();
+        stream.Write(Save(model).ToArray());
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = archive.GetEntry(entryName)!;
+            using var content = new MemoryStream();
+            using (var source = entry.Open())
+                source.CopyTo(content);
+            entry.Delete();
+            if (change(content.ToArray()) is { } changed)
+                using (var target = archive.CreateEntry(entryName).Open())
+                    target.Write(changed);
+        }
+        stream.Position = 0;
+        return stream;
+    }
+
+    private static Func<byte[], byte[]?> Replace(string oldText, string newText) => bytes =>
+    {
+        string json = System.Text.Encoding.UTF8.GetString(bytes);
+        Assert.Contains(oldText, json);
+        return System.Text.Encoding.UTF8.GetBytes(json.Replace(oldText, newText));
+    };
+
+    private static string LoadError(Stream stream)
+        => Assert.Throws<InvalidOperationException>(() => CreateSerializer().Load(new ZipFormat(), stream)).Message;
 
     [Fact]
     public void Load_MissingManifest_Throws()
@@ -184,261 +274,206 @@ public class ZipSerializerTests
 
         // Create empty ZIP
         using var zipStream = new MemoryStream();
-        using (var archive = new System.IO.Compression.ZipArchive(zipStream, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create, leaveOpen: true))
         {
             // empty
         }
 
         zipStream.Position = 0;
-        Assert.Throws<InvalidOperationException>(() =>
+        var ex = Assert.Throws<InvalidOperationException>(() =>
             serializer.Load(new ZipFormat(), zipStream));
+        Assert.Contains("missing manifest.json", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("""{"formatId":"wrong-format","formatVersion":2}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip-v1","schemaVersion":1,"content":7,"parameterType":"NeuralNetworkParameters"}""")] // the old layout
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":1}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":3,"components":"laid out in some future way"}""")]
+    [InlineData("{}")]
+    public void Load_WrongFormat_Throws(string manifest)
+    {
+        var stream = Tamper(CreateTestModel([1.0], 0.0), "manifest.json", _ => System.Text.Encoding.UTF8.GetBytes(manifest));
+        Assert.Contains("Unsupported format", LoadError(stream));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":2}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":2,"transform":0,"parameters":0,"components":[]}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":2,"transform":-1,"parameters":0,"components":[null]}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":2,"transform":0,"parameters":0,"components":[null]}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":2,"transform":0,"parameters":0,"components":[{"kind":"transform"}]}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":2,"transform":0,"parameters":0,"components":[{"kind":"parameters","typeId":"test.parameters","version":1}]}""")]
+    public void Load_MalformedManifest_Throws(string manifest)
+    {
+        var stream = Tamper(CreateTestModel([1.0], 0.0), "manifest.json", _ => System.Text.Encoding.UTF8.GetBytes(manifest));
+        Assert.Contains("manifest.json is malformed", LoadError(stream));
+    }
+
+    [Theory]
+    [InlineData("components/0.bin")]
+    [InlineData("components/1.bin")]
+    public void Load_MissingComponentEntry_Throws(string entry)
+        => Assert.Contains($"missing {entry}", LoadError(Tamper(CreateTestModel([1.0], 0.0), entry, _ => null)));
+
+    [Fact]
+    public void Load_TruncatedComponent_Throws()
+    {
+        var model = new Model(new TestTransform("a name"), new TestParameters { Weights = [1, 2, 3], Bias = 4 });
+        for (int length = 0; length < 36; length++)
+            Assert.Contains("components/1.bin ('test.parameters') is malformed",
+                LoadError(Tamper(model, "components/1.bin", bytes =>
+                {
+                    Assert.Equal(36, bytes.Length);
+                    return bytes[..length];
+                })));
+    }
+
+    /// <summary>Whatever length an entry is cut to, the error is ours, never a stray one from inside a codec.</summary>
+    [Fact]
+    public void Load_TruncatedBuiltInComponents_Throw()
+    {
+        foreach (var model in new[] { Models.NeuralNetwork(), Models.Trees(LightGBM.TreeEnsembleScoringTransform.OutputMode.Regression, 1) })
+        {
+            using var archive = new ZipArchive(Save(model), ZipArchiveMode.Read);
+            foreach (var entry in archive.Entries.Where(e => e.FullName != "manifest.json"))
+                for (int length = 0; length < entry.Length; length++)
+                    Assert.Contains($"{entry.FullName} (", LoadError(Tamper(model, entry.FullName, bytes => bytes[..length])));
+        }
     }
 
     [Fact]
-    public void Load_WrongFormat_Throws()
+    public void Load_TrailingData_Throws()
+        => Assert.Contains("unread data",
+            LoadError(Tamper(CreateTestModel([1.0], 0.0), "components/0.bin", bytes => [.. bytes, 0])));
+
+    [Fact]
+    public void Load_AnotherCodecVersion_Throws()
     {
-        var serializer = CreateSerializer();
+        string message = LoadError(Tamper(CreateTestModel([1.0], 0.0), "manifest.json", Replace("\"version\": 1", "\"version\": 9")));
+        Assert.Contains("version 9 of 'test.transform'", message);
+        Assert.Contains("reads version 1", message);
+    }
 
-        using var zipStream = new MemoryStream();
-        using (var archive = new System.IO.Compression.ZipArchive(zipStream, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
-        {
-            var entry = archive.CreateEntry("manifest.json");
-            using var writer = new StreamWriter(entry.Open());
-            writer.Write("""{"formatId":"wrong-format","schemaVersion":1,"content":0}""");
-        }
-
-        zipStream.Position = 0;
-        var ex = Assert.Throws<InvalidOperationException>(() =>
-            serializer.Load(new ZipFormat(), zipStream));
-        Assert.Contains("Unsupported format", ex.Message);
+    [Fact]
+    public void Load_UndefinedEnumValue_Throws()
+    {
+        var model = new Model(new Transforms.ImageResizeTransform("a", 1, 1), new TestParameters());
+        Assert.Contains("77 is not a value of", LoadError(Tamper(model, "components/0.bin", bytes => [.. bytes[..^4], 77, 0, 0, 0])));
     }
 
     [Fact]
     public void Load_UnregisteredParameterType_Throws()
     {
-        // Save with writer, then load without it
-        var saveSerializer = CreateSerializer();
-        var model = CreateTestModel([1.0], 0.0);
+        // Save with a codec, then load without it
+        var stream = Save(CreateTestModel([1.0], 0.0), SaveContent.LearnedParameters);
 
-        using var stream = new MemoryStream();
-        saveSerializer.Save(model, SaveContent.LearnedParameters, new ZipFormat(), stream);
-
-        stream.Position = 0;
-        var loadSerializer = new ZipSerializer(); // no writer registered
         var ex = Assert.Throws<InvalidOperationException>(() =>
-            loadSerializer.Load(new ZipFormat(), stream));
-        Assert.Contains("No parameter writer registered", ex.Message);
-    }
-
-    // ── Inference State ─────────────────────────────────────
-
-    [Fact]
-    public void Save_WithInferenceState_CreatesStateEntry()
-    {
-        var serializer = CreateSerializer();
-        var model = CreateTestModel([1.0], 0.0);
-        var state = new { Value = 42, Name = "test" };
-
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.All, new ZipFormat(), stream, inferenceState: state);
-
-        stream.Position = 0;
-        using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read);
-        Assert.NotNull(archive.GetEntry("state/state.bin"));
+            new ZipSerializer().LoadParameters(new ZipFormat(), stream));
+        Assert.Contains("'test.parameters', which is not registered", ex.Message);
     }
 
     [Fact]
-    public void Save_WithoutInferenceState_NoStateEntry()
+    public void Load_UnregisteredTransformType_Throws()
     {
-        var serializer = CreateSerializer();
-        var model = CreateTestModel([1.0], 0.0);
+        var stream = Save(CreateTestModel([1.0], 0.0));
 
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.All, new ZipFormat(), stream);
-
-        stream.Position = 0;
-        using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read);
-        Assert.Null(archive.GetEntry("state/state.bin"));
+        var ex = Assert.Throws<InvalidOperationException>(() => new ZipSerializer().Load(new ZipFormat(), stream));
+        Assert.Contains("'test.transform', which is not registered", ex.Message);
     }
-
-    // ── No Parameters Fallback ──────────────────────────────
-
-    [Fact]
-    public void Save_NoWriter_UsesJsonFallback()
-    {
-        var serializer = new ZipSerializer(); // no writer
-        var model = CreateTestModel([1.0, 2.0], 0.5);
-
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.LearnedParameters, new ZipFormat(), stream);
-
-        stream.Position = 0;
-        using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read);
-
-        // Uses JSON fallback path
-        Assert.NotNull(archive.GetEntry("parameters/parameters.json"));
-        Assert.Null(archive.GetEntry("parameters/weights.bin"));
-    }
-
-    // ── Empty Weights ───────────────────────────────────────
-
-    [Fact]
-    public void SaveAndLoad_EmptyWeights_RoundTrips()
-    {
-        var serializer = CreateSerializer();
-        var model = CreateTestModel([], 0.0);
-
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.All, new ZipFormat(), stream);
-
-        stream.Position = 0;
-        var loaded = serializer.Load(new ZipFormat(), stream);
-        var loadedParams = Assert.IsType<TestParameters>(loaded.Parameters);
-        Assert.Empty(loadedParams.Weights);
-        Assert.Equal(0.0, loadedParams.Bias);
-    }
-
-    // ── ComposedTransform Topology ──────────────────────────
-
-    [Fact]
-    public void Save_ComposedTransform_DecomposesChildren()
-    {
-        var serializer = CreateSerializer();
-        var composed = new ComposedTransform([new TestTransform(), new TestTransform()]);
-        var model = new Model(composed, new TestParameters { Weights = [1.0], Bias = 0.0 });
-
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.All, new ZipFormat(), stream);
-
-        stream.Position = 0;
-        using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read);
-
-        using var pipelineStream = archive.GetEntry("topology/pipeline.json")!.Open();
-        using var reader = new StreamReader(pipelineStream);
-        var json = reader.ReadToEnd();
-
-        // Should contain two TestTransform entries
-        Assert.Contains("TestTransform", json);
-    }
-
-    // ── Large Weight Array ──────────────────────────────────
-
-    [Fact]
-    public void SaveAndLoad_LargeWeightArray_RoundTrips()
-    {
-        var serializer = CreateSerializer();
-        var weights = new double[10_000];
-        for (int i = 0; i < weights.Length; i++)
-            weights[i] = i * 0.001;
-        var model = CreateTestModel(weights, -99.9);
-
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.LearnedParameters, new ZipFormat(), stream);
-
-        stream.Position = 0;
-        var loaded = serializer.Load(new ZipFormat(), stream);
-        var loadedParams = Assert.IsType<TestParameters>(loaded.Parameters);
-        Assert.Equal(10_000, loadedParams.Weights.Length);
-        Assert.Equal(-99.9, loadedParams.Bias);
-        for (int i = 0; i < 10_000; i++)
-            Assert.Equal(i * 0.001, loadedParams.Weights[i]);
-    }
-
-    // ── Inference State Manifest Flag ───────────────────────
-
-    [Fact]
-    public void Save_InferenceState_ManifestHasFlag()
-    {
-        var serializer = CreateSerializer();
-        var model = CreateTestModel([1.0], 0.0);
-
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.All, new ZipFormat(), stream, inferenceState: new { X = 1 });
-
-        stream.Position = 0;
-        using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read);
-        using var manifestStream = archive.GetEntry("manifest.json")!.Open();
-        var manifest = System.Text.Json.JsonSerializer.Deserialize<Manifest>(manifestStream,
-            new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
-
-        Assert.NotNull(manifest);
-        Assert.True(manifest.HasInferenceState);
-    }
-
-    // ── Format ID Preserved ─────────────────────────────────
-
-    [Fact]
-    public void SaveAndLoad_FormatIdPreserved()
-    {
-        var serializer = CreateSerializer();
-        var model = CreateTestModel([1.0], 0.0);
-
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.All, new ZipFormat(), stream);
-
-        stream.Position = 0;
-        using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read);
-        using var manifestStream = archive.GetEntry("manifest.json")!.Open();
-        var manifest = System.Text.Json.JsonSerializer.Deserialize<Manifest>(manifestStream,
-            new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
-
-        Assert.Equal("hpd-ml-zip-v1", manifest!.FormatId);
-        Assert.Equal(1, manifest.SchemaVersion);
-    }
-
-    // ── Registry Overwrite ──────────────────────────────────
-
-    [Fact]
-    public void Register_OverwritesPreviousWriter()
-    {
-        var serializer = new ZipSerializer();
-        serializer.RegisterParameterWriter(new TestParameterWriter());
-        serializer.RegisterParameterWriter(new TestParameterWriter()); // re-register
-
-        var model = CreateTestModel([1.0, 2.0], 0.5);
-
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.LearnedParameters, new ZipFormat(), stream);
-
-        stream.Position = 0;
-        var loaded = serializer.Load(new ZipFormat(), stream);
-        var loadedParams = Assert.IsType<TestParameters>(loaded.Parameters);
-        Assert.Equal([1.0, 2.0], loadedParams.Weights);
-    }
-
-    // ── Nested ComposedTransform ────────────────────────────
-
-    [Fact]
-    public void Save_NestedComposedTransform_FlattensAll()
-    {
-        var serializer = CreateSerializer();
-        var inner = new ComposedTransform([new TestTransform(), new TestTransform()]);
-        var outer = new ComposedTransform([inner, new TestTransform()]);
-        var model = new Model(outer, new TestParameters { Weights = [1.0], Bias = 0.0 });
-
-        using var stream = new MemoryStream();
-        serializer.Save(model, SaveContent.PipelineTopology, new ZipFormat(), stream);
-
-        stream.Position = 0;
-        using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read);
-        using var pipelineStream = archive.GetEntry("topology/pipeline.json")!.Open();
-        var entries = System.Text.Json.JsonSerializer.Deserialize<List<TransformEntry>>(pipelineStream,
-            new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
-
-        // Inner has 2 + outer has 1 = 3 flattened entries
-        Assert.NotNull(entries);
-        Assert.Equal(3, entries.Count);
-        Assert.All(entries, e => Assert.Equal("TestTransform", e.TypeName));
-    }
-
-    // ── Corrupted ZIP ───────────────────────────────────────
 
     [Fact]
     public void Load_CorruptedZip_Throws()
     {
         var serializer = CreateSerializer();
         using var stream = new MemoryStream([0x00, 0x01, 0x02, 0x03]);
-        Assert.ThrowsAny<Exception>(() =>
+        var ex = Assert.Throws<InvalidOperationException>(() =>
             serializer.Load(new ZipFormat(), stream));
+        Assert.Contains("not a ZIP archive", ex.Message);
+    }
+
+    [Fact]
+    public void Load_TruncatedZip_Throws()
+        => LoadError(new MemoryStream(Save(CreateTestModel([1.0], 0.0)).ToArray()[..^30]));
+
+    // ── Weight arrays ───────────────────────────────────────
+
+    [Fact]
+    public void SaveAndLoad_EmptyWeights_RoundTrips()
+    {
+        var loaded = CreateSerializer().Load(new ZipFormat(), Save(CreateTestModel([], 0.0)));
+        var loadedParams = Assert.IsType<TestParameters>(loaded.Parameters);
+        Assert.Empty(loadedParams.Weights);
+        Assert.Equal(0.0, loadedParams.Bias);
+    }
+
+    [Fact]
+    public void SaveAndLoad_LargeWeightArray_RoundTrips()
+    {
+        var weights = new double[10_000];
+        for (int i = 0; i < weights.Length; i++)
+            weights[i] = i * 0.001;
+
+        var loaded = CreateSerializer().Load(new ZipFormat(), Save(CreateTestModel(weights, -99.9)));
+        var loadedParams = Assert.IsType<TestParameters>(loaded.Parameters);
+        Assert.Equal(weights, loadedParams.Weights);
+        Assert.Equal(-99.9, loadedParams.Bias);
+    }
+
+    // ── Registration ────────────────────────────────────────
+
+    [Fact]
+    public void Register_Twice_Throws()
+    {
+        var serializer = CreateSerializer();
+        var ex = Assert.Throws<InvalidOperationException>(() => serializer.RegisterParameterCodec(new TestParameterCodec()));
+        Assert.Contains("'test.parameters' is already registered", ex.Message);
+        ex = Assert.Throws<InvalidOperationException>(() => serializer.RegisterTransformCodec(new TestTransformCodec()));
+        Assert.Contains("'test.transform' is already registered", ex.Message);
+    }
+
+    [Fact]
+    public void Register_BuiltInId_Throws()
+        => Assert.Throws<InvalidOperationException>(() =>
+            new ZipSerializer().RegisterParameterCodec(new TestParameterCodec("hpd.ml.linear-parameters")));
+
+    // ── Composition ─────────────────────────────────────────
+
+    [Fact]
+    public void SaveAndLoad_ComposedTransform_KeepsOrderAndNesting()
+    {
+        // As a user composes it, not through the constructor
+        var pipeline = TransformComposer.Compose(
+            new TestTransform("1"),
+            TransformComposer.Compose(new TestTransform("2"), new TestTransform("3")),
+            new TestTransform("4"));
+
+        var loaded = CreateSerializer().Load(new ZipFormat(), Save(new Model(pipeline, new TestParameters())));
+
+        var outer = Assert.IsType<ComposedTransform>(loaded.Transform).Transforms;
+        Assert.Equal(3, outer.Count);
+        Assert.Equal("1", Assert.IsType<TestTransform>(outer[0]).Name);
+        var inner = Assert.IsType<ComposedTransform>(outer[1]).Transforms;
+        Assert.Equal(["2", "3"], inner.Select(t => Assert.IsType<TestTransform>(t).Name));
+        Assert.Equal("4", Assert.IsType<TestTransform>(outer[2]).Name);
+    }
+
+    [Fact]
+    public void SaveAndLoad_SharedParameters_AreStoredOnceAndStayShared()
+    {
+        var parameters = new LinearModelParameters([1, 2], 3);
+        var model = new Model(
+            TransformComposer.Compose(new LinearScoringTransform(parameters), new CalibratorTransform(-1, 0)), parameters);
+
+        var stream = Save(model);
+        Assert.Single(ReadManifest(new MemoryStream(stream.ToArray())).Components!, c => c!.Kind == "parameters");
+
+        var loaded = CreateSerializer().Load(new ZipFormat(), stream);
+        var scoring = Assert.IsType<LinearScoringTransform>(Assert.IsType<ComposedTransform>(loaded.Transform).Transforms[0]);
+        Assert.Same(loaded.Parameters, scoring.Parameters);
     }
 }
