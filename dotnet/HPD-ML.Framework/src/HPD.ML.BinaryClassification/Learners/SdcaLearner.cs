@@ -6,8 +6,11 @@ using HPD.ML.Core;
 /// <summary>
 /// Stochastic Dual Coordinate Ascent for binary classification.
 ///
-/// SDCA works on the dual formulation of the regularized loss.
-/// For logistic loss: updates dual variables α_i and primal weights w simultaneously.
+/// Minimizes P(w, b) = (1/n) Σ log(1 + exp(-yᵢ(w·xᵢ + b))) + (λ/2)(‖w‖² + b²), with yᵢ = ±1.
+/// The bias is the weight of a constant feature of 1, so it is regularized like any other weight.
+///
+/// The dual is D(α) = (1/n) Σ H(αᵢ) - (λ/2)(‖w‖² + b²), where αᵢ ∈ [0, 1], H is the binary entropy
+/// and (w, b) = (1/(λn)) Σ αᵢyᵢ(xᵢ, 1). Each step maximizes D exactly over one αᵢ.
 ///
 /// Unlike L-BFGS, SDCA doesn't need to hold the full gradient in memory —
 /// it updates one dual variable at a time, making it efficient for large datasets.
@@ -43,11 +46,29 @@ public sealed class SdcaLearner : ILearner
             input.TrainData, _featureColumn, _labelColumn);
         int n = features.Count;
         double lambda = _options.L2Regularization;
+        // The primal weights are α/(λn): without regularization there is no dual to ascend.
+        if (!(lambda > 0))
+            throw new ArgumentOutOfRangeException(
+                nameof(SdcaOptions.L2Regularization), lambda, "SDCA requires L2Regularization > 0.");
+        double scaling = 1.0 / (lambda * n);
 
         // Initialize primal (w) and dual (alpha) variables
         var w = new double[featureCount];
         var bias = 0.0;
-        var alpha = new double[n]; // dual variables
+        var alpha = new double[n]; // dual variables, in [0, 1]
+
+        // Curvature of the quadratic term in each coordinate: ‖(xᵢ, 1)‖² / (λn)
+        var curvature = new double[n];
+        for (int i = 0; i < n; i++)
+            curvature[i] = scaling * (1.0 + features[i].Sum(v => v * v));
+
+        double Score(double[] x)
+        {
+            double score = bias;
+            for (int j = 0; j < featureCount; j++)
+                score += w[j] * x[j];
+            return score;
+        }
 
         var rng = _options.Seed.HasValue ? new Random(_options.Seed.Value) : Random.Shared;
 
@@ -57,35 +78,30 @@ public sealed class SdcaLearner : ILearner
             var order = Enumerable.Range(0, n).ToArray();
             rng.Shuffle(order);
 
-            double epochLoss = 0;
-
             foreach (int i in order)
             {
                 var x = features[i];
                 double y = labels[i] ? 1.0 : -1.0;
 
-                // Compute w·x + b
-                double wx = bias;
+                double newAlpha = MaximizeDual(y * Score(x), alpha[i], curvature[i]);
+                double step = (newAlpha - alpha[i]) * y * scaling;
+                alpha[i] = newAlpha;
+
+                // Keep (w, b) = (1/(λn)) Σ αᵢyᵢ(xᵢ, 1)
                 for (int j = 0; j < featureCount; j++)
-                    wx += w[j] * x[j];
+                    w[j] += step * x[j];
+                bias += step;
+            }
 
-                // Compute optimal dual update for log-loss
-                double p = 1.0 / (1.0 + Math.Exp(-wx));
-                double dualUpdate = (y > 0 ? p - 1.0 : p) - alpha[i];
-
-                // Scale by step size
-                double scaling = 1.0 / (lambda * n);
-                dualUpdate *= scaling;
-
-                // Update dual
-                alpha[i] += dualUpdate;
-
-                // Update primal: w += dualUpdate * x
-                for (int j = 0; j < featureCount; j++)
-                    w[j] += dualUpdate * x[j];
-                bias += dualUpdate;
-
-                epochLoss += Math.Log(1.0 + Math.Exp(-y * wx));
+            // Duality gap P(w, b) - D(α). It bounds how far the objective is from its minimum.
+            // Because (w, b) is derived from α, it splits into one non-negative term per row.
+            double epochLoss = 0, gap = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double margin = (labels[i] ? 1.0 : -1.0) * Score(features[i]);
+                double loss = LogLoss(margin);
+                epochLoss += loss;
+                gap += loss - Entropy(alpha[i]) + alpha[i] * margin;
             }
 
             _progress.OnNext(new ProgressEvent
@@ -95,8 +111,7 @@ public sealed class SdcaLearner : ILearner
                 MetricName = "LogLoss"
             });
 
-            // Check convergence
-            if (epoch > 0 && epochLoss / n < _options.ConvergenceTolerance)
+            if (gap / n < _options.ConvergenceTolerance)
                 break;
         }
 
@@ -107,14 +122,54 @@ public sealed class SdcaLearner : ILearner
         return new Model(transform, parameters);
     }
 
+    /// <summary>
+    /// Returns the α that maximizes H(α) - (α - current)·margin - (α - current)²·curvature/2.
+    /// Setting the derivative to zero and substituting α = 1/(1 + exp(u)), where u is the margin
+    /// after the update, gives u - margin - curvature·(α(u) - current) = 0. The left side increases
+    /// in u with slope ≥ 1, so there is one root, found by Newton steps kept inside a bracket.
+    /// </summary>
+    private static double MaximizeDual(double margin, double current, double curvature)
+    {
+        double lo = margin - curvature * current;
+        double hi = margin + curvature * (1.0 - current);
+        double u = margin;
+
+        for (int iter = 0; iter < 100; iter++)
+        {
+            double a = 1.0 / (1.0 + Math.Exp(u));
+            double g = u - margin - curvature * (a - current);
+            if (g > 0) hi = u; else lo = u;
+
+            double next = u - g / (1.0 + curvature * a * (1.0 - a));
+            if (next < lo || next > hi)
+                next = 0.5 * (lo + hi);
+
+            double change = Math.Abs(next - u);
+            u = next;
+            if (change <= 1e-12 * (1.0 + Math.Abs(u)))
+                break;
+        }
+
+        return 1.0 / (1.0 + Math.Exp(u));
+    }
+
+    /// <summary>log(1 + exp(-margin)) without overflow.</summary>
+    private static double LogLoss(double margin)
+        => Math.Max(-margin, 0) + Math.Log(1.0 + Math.Exp(-Math.Abs(margin)));
+
+    private static double Entropy(double a)
+        => a is <= 0 or >= 1 ? 0 : -a * Math.Log(a) - (1.0 - a) * Math.Log(1.0 - a);
+
     public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
         => Task.Run(() => Fit(input), ct);
 }
 
 public sealed record SdcaOptions
 {
+    /// <summary>λ in the objective. Must be positive.</summary>
     public double L2Regularization { get; init; } = 1e-4;
     public int NumberOfIterations { get; init; } = 20;
+    /// <summary>Training stops once the duality gap, an upper bound on P(w, b) - min P, is below this.</summary>
     public double ConvergenceTolerance { get; init; } = 1e-4;
     public int? Seed { get; init; }
 }
