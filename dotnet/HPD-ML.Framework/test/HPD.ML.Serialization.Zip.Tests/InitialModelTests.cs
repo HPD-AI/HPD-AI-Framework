@@ -14,6 +14,7 @@ public class InitialModelTests
     {
         ["AveragedPerceptronLearner"] = "continues from it",
         ["OnlineGradientDescentLearner"] = "continues from it",
+        ["NeuralNetworkLearner"] = "continues from it; tested in its own tests",
         ["PipelineLearner"] = "continues from it; tested in Core",
     };
 
