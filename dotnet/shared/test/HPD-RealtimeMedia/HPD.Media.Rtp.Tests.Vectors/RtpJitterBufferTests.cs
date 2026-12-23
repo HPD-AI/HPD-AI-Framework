@@ -275,6 +275,51 @@ public sealed class RtpJitterBufferTests
         Assert.Equal(0, run.Buffer.Statistics.ConcealedFrames);
     }
 
+    [Theory]
+    [InlineData(100, 80)]
+    [InlineData(100, 120)]
+    [InlineData(100, 180)]
+    [InlineData(30, 180)]
+    [InlineData(1000, 180)]
+    public void SenderStall_ThatNeverCatchesUp_DelaysTheAudioInsteadOfDroppingIt(int at, int stallMs)
+    {
+        // The timestamps run on across the stall, so it is no transmission gap: every later packet is just later.
+        int count = at + 200;
+        List<Packet> packets = Stream(count, (i, _) => (i * FrameMs) + 25 + (i >= at ? stallMs : 0));
+
+        Run run = Simulate(new RtpJitterBufferOptions(), packets, endMs: (count * FrameMs) + 1000);
+
+        RtpJitterBufferStatistics stats = run.Buffer.Statistics;
+        Assert.Equal(0, stats.LatePackets);
+        Assert.InRange(stats.DiscardedPackets, 0, 1); // at most one step back towards the target
+        Assert.Equal(count, stats.PlayedPackets + stats.DiscardedPackets);
+        List<int> played = [.. run.Items.Where(x => x.Kind == RtpPlayoutKind.Packet).Select(x => x.Index)];
+        Assert.Equal(played.Order(), played);
+        Assert.InRange(run.LastDelayMs, 0, 200 + FrameMs);
+    }
+
+    [Theory]
+    [InlineData(120)]
+    [InlineData(180)]
+    public void SenderStall_ThenABurst_PlaysTheBurstAndReturnsTowardsTheTarget(int stallMs)
+    {
+        const int at = 100;
+        const int count = at + 200;
+        double resumeMs = (at * FrameMs) + 25 + stallMs;
+        List<Packet> packets = Stream(count, (i, _) =>
+            i < at ? (i * FrameMs) + 25 : Math.Max((i * FrameMs) + 25, resumeMs + ((i - at) * 0.1)));
+
+        Run run = Simulate(new RtpJitterBufferOptions(), packets, endMs: (count * FrameMs) + 1000);
+
+        // Nothing is dropped as late. The delay the stall added is worked off one packet per 200 ms at most, down to
+        // 60 ms above the target.
+        RtpJitterBufferStatistics stats = run.Buffer.Statistics;
+        Assert.Equal(0, stats.LatePackets);
+        Assert.Equal(count, stats.PlayedPackets + stats.DiscardedPackets);
+        Assert.True(stats.DiscardedPackets * FrameMs < stallMs, $"discarded {stats.DiscardedPackets}");
+        Assert.True(run.LastDelayMs <= run.LastTargetMs + 60 + FrameMs, $"delay {run.LastDelayMs}, target {run.LastTargetMs}");
+    }
+
     [Fact]
     public void PacketArrivingAfterItsLossStep_IsLate()
     {
