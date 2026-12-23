@@ -49,10 +49,12 @@ internal static class WebCheck
             await app.UseAsync("switching a tab", "tab Week", new ActSelect { Find = AppCheck.Find("tab", "Week") });
             await app.ConfirmAsync("opening a dropdown", new ActExpand { Find = AppCheck.Find("combobox", "Region") });
             await app.ConfirmAsync("closing a dropdown", new ActCollapse { Find = AppCheck.Find("combobox", "Region") });
+            // Windows calls a dropdown's options options, and a button that opens something a menu button.
+            var (option, disclosure) = OperatingSystem.IsWindows() ? ("option", "menubutton") : ("menuitem", "button");
             // On macOS the options exist only while the dropdown is open.
-            ActStep choose = new ActSelect { Find = AppCheck.Find("menuitem", "West") };
+            ActStep choose = new ActSelect { Find = AppCheck.Find(option, "West") };
             await app.UseAsync("choosing a dropdown's option", "region West", OperatingSystem.IsMacOS() ? [new ActExpand { Find = AppCheck.Find("combobox", "Region") }, choose] : [choose]);
-            await app.UseAsync("pressing an option of an open dropdown", "region South", new ActExpand { Find = AppCheck.Find("combobox", "Region") }, new ActPress { Find = AppCheck.Find("menuitem", "South") });
+            await app.UseAsync("pressing an option of an open dropdown", "region South", new ActExpand { Find = AppCheck.Find("combobox", "Region") }, new ActPress { Find = AppCheck.Find(option, "South") });
             app.Check(await app.OneAsync("combobox", "Region") is { } box && !box.States.Contains("expanded"), "the dropdown is closed again", string.Join(", ", (await app.OneAsync("combobox", "Region"))?.States ?? ["not found"]));
             app.Check((await app.OneAsync("combobox", "Region"))?.Value == "South", "a dropdown's value is its chosen option", (await app.OneAsync("combobox", "Region"))?.Value ?? "none");
             await app.UseAsync("choosing an option by its name", "region North", new ActSelect { Find = AppCheck.Find("combobox", "Region"), Option = "North" });
@@ -60,13 +62,15 @@ internal static class WebCheck
             app.Check(none.Steps.FirstOrDefault()?.Error is { Code: "option_not_found" } e && e.Message.Contains("South", StringComparison.Ordinal), "an option that is not there is refused with the names", AppCheck.Show(none));
             await app.UseAsync("choosing in a dropdown the page draws itself", "country Norway", new ActSelect { Find = new ActQuery { Name = "Country" }, Option = "Norway" });
             await app.UseAsync("setting a date", "delivery 2027-03-14", new ActSetValue { Find = AppCheck.Find("textbox", "Delivery"), Value = "2027-03-14" });
-            await app.UseAsync("setting a time", "alarm 14:05", new ActSetValue { Find = AppCheck.Find("textbox", "Alarm"), Value = "14:05" });
+            // A time field is a field in one browser and a group in another.
+            var alarm = await app.OneAsync("textbox", "Alarm") is null ? "group" : "textbox";
+            await app.UseAsync("setting a time", "alarm 14:05", new ActSetValue { Find = AppCheck.Find(alarm, "Alarm"), Value = "14:05" });
             await app.UseAsync("typing into a field", "city Oslo", new ActType { Find = AppCheck.Find("textbox", "City"), Text = "Oslo" }, new ActKeys { Keys = "tab" });
             // Chrome lets nobody set a field through accessibility on Linux: the refusal has to name the way that works.
             var set = await app.Act(new ActSetValue { Find = AppCheck.Find("textbox", "City"), Value = "Rome" });
             app.Check(set.Ok || set.Steps.FirstOrDefault()?.Error?.Message?.Contains("mode replace", StringComparison.Ordinal) == true, "a field that cannot be set says to type instead", AppCheck.Show(set));
             await app.UseAsync("replacing a field's text by typing", "city Rome", new ActType { Find = AppCheck.Find("textbox", "City"), Text = "Rome", Mode = "replace" }, new ActKeys { Keys = "tab" });
-            var more = await app.Act(new ActExpand { Find = AppCheck.Find("button", "More") });
+            var more = await app.Act(new ActExpand { Find = AppCheck.Find(disclosure, "More") });
             app.Check(more.Ok && await app.OneAsync(null, text: "Hidden words") is not null, "opening a disclosure", AppCheck.Show(more));
 
             await app.MoveAsync("scrolling a region down", "log at ", new ActScroll { Find = new ActQuery { Name = "Log" }, Direction = "down" });

@@ -72,11 +72,23 @@ internal static class Choices
 
         IReadOnlyList<string> now = [];
         // A label of its own may only contain the option ("City: Lisbon"): it proves the choice when it did not before.
-        var shows = await UntilAsync(async () =>
+        async Task<bool> ShowsAsync() => await UntilAsync(async () =>
         {
             now = await ShownAsync(a11y, holder, deadline, ct).ConfigureAwait(false);
             return now.Contains(name) || now.Any(s => s.Contains(name, StringComparison.Ordinal)) && !before.Any(s => s.Contains(name, StringComparison.Ordinal));
         }, deadline, ct).ConfigureAwait(false);
+        var shows = await ShowsAsync().ConfigureAwait(false);
+        // A list the page draws can mark the option selected and not tell the page, which waits for a click: then it is pressed.
+        if (!shows && now.SequenceEqual(before) && await a11y.ResolveAsync(option.Identity, deadline, ct).ConfigureAwait(false) is { IsKnown: true } still)
+        {
+            var pressed = await a11y.PerformAsync(still.Value!, new AccessibleActionRequest(AccessibleAction.Press), deadline, CancellationToken.None).ConfigureAwait(false);
+            if (pressed.Delivery == Delivery.DeliveryUncertain) return pressed;
+            if (pressed.Effect != ActionEffect.Refused)
+            {
+                chosen = pressed with { Route = $"{chosen.Route}+{pressed.Route}" };
+                shows = await ShowsAsync().ConfigureAwait(false);
+            }
+        }
         if (await NodeAsync(a11y, id, deadline, ct).ConfigureAwait(false) is { } after && after.States.Present.Contains(State.Expanded) && !holder.States.Present.Contains(State.Expanded))
             await CloseAsync(a11y, input, id, allowed, deadline, ct).ConfigureAwait(false);
         if (shows)

@@ -21,6 +21,7 @@ public sealed partial class UiaBackend
         if (ProcessStart(pid) != start)
             return new SearchResult(window, [], 0, false, "the window's process exited or was restarted", "native");
 
+        await PageAsync(pid, start, hwnd, deadline, cancellationToken).ConfigureAwait(false);
         var found = await UiaCall.Run(() =>
         {
             var scope = search.Root is { } root ? RootElement(window, hwnd, root) : _automation.ElementFromHandleBuildCache(new HWND(hwnd), _cache);

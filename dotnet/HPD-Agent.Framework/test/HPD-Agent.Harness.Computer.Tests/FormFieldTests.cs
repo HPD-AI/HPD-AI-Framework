@@ -189,6 +189,16 @@ public class FormFieldTests
     }
 
     [Fact]
+    public async Task An_option_whose_selection_the_app_ignores_is_pressed()
+    {
+        var (desk, host) = await DropdownDesk();
+        desk.OnPerform = () => { if (desk.Performed[^1] == "n7:press") desk.Values["n5"] = "Large"; };
+        var picked = await ActRunnerTests.Run(host, null, "w1", new ActSelect { Find = new ActQuery { Role = "combobox", Name = "Size" }, Option = "Large" });
+        picked.Steps[0].Effect.Should().Be("confirmed");
+        desk.Performed.Should().Equal("n7:select", "n7:press");
+    }
+
+    [Fact]
     public async Task An_option_that_is_not_there_is_refused_with_the_names_and_the_list_is_closed()
     {
         var (desk, host) = await DropdownDesk();

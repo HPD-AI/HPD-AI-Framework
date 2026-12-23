@@ -131,6 +131,8 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         if (ProcessStart(pid) != start)
             return new ObservedTree(window, [], false, "the window's process exited or was restarted");
 
+        await PageAsync(pid, start, hwnd, deadline, cancellationToken).ConfigureAwait(false);
+
         // A subtree starts at the root's index path; a root that is gone is unknown, never an empty subtree.
         var rootRead = await UiaCall.Run(() => query.Root is { } r ? RootElement(window, hwnd, r) : _automation.ElementFromHandleBuildCache(new HWND(hwnd), _cache), deadline, cancellationToken).ConfigureAwait(false);
         if (query.Root is not null && (rootRead.IsAbsent || rootRead is { IsKnown: true, Value: null })) return new ObservedTree(window, [], false, TreeQuery.StaleRoot);

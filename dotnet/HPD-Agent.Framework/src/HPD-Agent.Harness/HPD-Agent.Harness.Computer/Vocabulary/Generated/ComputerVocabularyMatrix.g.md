@@ -48,8 +48,8 @@ Generated from the pinned vocabularies. A count is the number of native rules or
 | `splitter` | container | — | 1 | 1 |
 | `separator` | content | 1 | 1 | 1 |
 | `handle` | content | 1 | — | 2 |
-| `document` | container | 1 | 7 | 1* |
-| `webarea` | container | — | 1 | 1* |
+| `document` | container | 2 | 7 | 1* |
+| `webarea` | container | 2* | 1 | 1* |
 | `group` | container | 6 | 23 | 11* |
 | `text` | content | 1 | 9 | 1 |
 | `heading` | content | 1* | 1 | 1* |

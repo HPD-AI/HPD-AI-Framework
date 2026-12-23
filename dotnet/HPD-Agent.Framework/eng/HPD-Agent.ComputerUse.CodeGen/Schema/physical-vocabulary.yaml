@@ -737,6 +737,7 @@ act:
       - "An option is chosen by its name on what holds it: a dropdown, a menu button that opens a list, a list. The list is opened only when the option is not in the tree while it is closed, and closed again when nothing was chosen."
       - "A list can open outside its dropdown (a web page's own list, a popup window): only options that were not there before it opened count."
       - "What proves the choice is the dropdown itself, showing the option. The option is usually gone by then."
+      - "When the dropdown looks as before and the option is still there, the option is pressed: a page's own list can take the selection without telling the page (Firefox)."
       - "A name matches exactly; without an exact match, a single one that differs only in case. A list's own mark before the name (Firefox: \"• Norway\") is not part of it."
     option_roles: [option, listitem, menuitem, radio, treeitem, tab, row, cell]
     popup_roles: [option, listitem, menuitem, radio, treeitem]   # what a list that opened may hold; a page's other rows and tabs are not options

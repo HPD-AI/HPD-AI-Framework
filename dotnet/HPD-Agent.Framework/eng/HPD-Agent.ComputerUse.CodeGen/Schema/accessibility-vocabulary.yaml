@@ -400,7 +400,9 @@ roles:
 
   document:
     kind: container
-    uia:   [{ control_type: Document, unless: [{ pattern: Value }] }]
+    uia:
+      - { control_type: Document, unless: [{ pattern: Value }] }
+      - { control_type: Document, when: [{ pattern: Value }, { property_equals: { ValueIsReadOnly: true } }], unless: [{ property_equals: { FrameworkId: Chrome } }, { property_equals: { FrameworkId: Gecko } }] }
     atspi:
       - { role: TEXT, unless: [{ state: EDITABLE }] }
       - { role: DOCUMENT_FRAME }
@@ -414,7 +416,9 @@ roles:
   webarea:
     kind: container
     note: "Root of rendered web content; tells the harness a browser/DOM route may exist."
-    uia:   []
+    uia:
+      - { control_type: Document, when: [{ pattern: Value }, { property_equals: { ValueIsReadOnly: true } }, { property_equals: { FrameworkId: Chrome } }], note: "Its value is the page's address (live Chrome run, ledger O132)" }
+      - { control_type: Document, when: [{ pattern: Value }, { property_equals: { ValueIsReadOnly: true } }, { property_equals: { FrameworkId: Gecko } }], verify: true }
     atspi: [{ role: DOCUMENT_WEB }]
     ax:    [{ role: AXWebArea, verify: true }]
 
