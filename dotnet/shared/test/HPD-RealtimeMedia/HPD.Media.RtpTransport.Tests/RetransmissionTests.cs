@@ -13,11 +13,10 @@ public sealed class RetransmissionTests
 
     private static byte[] Packet(ushort seq) => Wire.Rtp(Wire.LocalSsrc, seq, seq * 960u, payloadLength: 10, fill: (byte)seq);
 
-    /// <summary>Keeps a packet and records that it went out, as the egress loop does.</summary>
+    /// <summary>Keeps a packet that went out, as the egress loop does.</summary>
     private static void StoreSent(RtpRetransmissionStore store, ushort seq, ulong extended, byte[] packet, in RtpExtensionValues values, long now)
     {
-        store.Store(seq, extended, packet, values, now);
-        Assert.True(store.RecordTransmission(seq, RtpHeaderExtensionMap.Empty, default, 0));
+        store.Store(seq, extended, packet, values, RtpHeaderExtensionMap.Empty, default, now);
     }
 
     private static RetransmissionLookup Take(RtpRetransmissionStore store, ushort seq, long now, ulong latest, out byte[] packet, out RtpExtensionValues values)

@@ -53,10 +53,28 @@ internal struct PacerItem
     public RtpHeaderExtensionMap? PinnedMap;
 
     /// <summary>
-    /// The sender that keeps this packet for resending, which hears the transport values the packet went out with, or null
-    /// when the sender keeps nothing.
+    /// The sender that queued the packet, or null for a packet the transport built (padding and probes, numbered when they are built). The send loop asks it
+    /// to number the packet when it takes it (<see cref="RtpSender.TryRelease"/>) and to keep it for resending once it is protected (<see cref="RtpSender.Keep"/>).
     /// </summary>
-    public RtpSender? Recorder;
+    public RtpSender? Sender;
+
+    /// <summary>The sender's stream when the packet was queued: a packet of an earlier stream (a replaced SSRC, a removed sender) is not sent.</summary>
+    public int Epoch;
+
+    /// <summary>
+    /// The sequence numbers to leave out before this one (design V-S4 section 3.2, rule 1): the new media packets of its lane that were dropped from the queue
+    /// ahead of it, so the peer sees them as lost. The pacer sets it.
+    /// </summary>
+    public int Skip;
+
+    /// <summary>The sequence number with its rollover cycles, set when a new media packet is numbered.</summary>
+    public ulong ExtendedSequenceNumber;
+
+    /// <summary>Whether the sender's padding goes on the media SSRC (no RTX): then a probe cluster waits while its video is inside a frame.</summary>
+    public bool PadsOnMedia;
+
+    /// <summary>Whether the packet is new media: not a resend and not padding the transport built. Only its loss before sending leaves a gap.</summary>
+    public readonly bool IsNewMedia => !Retransmission && !Generated;
 }
 
 /// <summary>What <see cref="RtpPacer.TryDequeue"/> decided.</summary>
@@ -109,6 +127,15 @@ internal enum PacerOutcome
 /// runs, schedules each probe packet at <c>sent bytes / cluster rate</c> (up to 1 ms early), and discards a cluster that starts more than
 /// <see cref="ProbeClusterConfig.MaxStartLateness"/> late.
 /// </para>
+/// <para>
+/// <b>Drops leave gaps.</b> Packets are numbered when they leave, so a new media packet dropped from the queue would leave no trace: its lane remembers it, and the
+/// next packet of the lane carries one number to skip (design V-S4 section 3.2, rule 1), whether the oldest packet was dropped or the new one refused. Dropped
+/// resends and RTX packets skip nothing, and <see cref="Discard"/> and <see cref="Clear"/> end streams, so they leave nothing behind. The pacer never calls a sender.
+/// </para>
+/// <para>
+/// <b>Frames.</b> A video lane is inside a frame from a release without the marker to the next release with it; a frame whose marker was dropped ends with the next one. Padding on a media SSRC and a probe
+/// cluster that would need it wait for the end of the frame (design V-S4 section 3.2, rule 2); a waiting cluster holds nothing and does not age.
+/// </para>
 /// <para>Time is the caller's: <see cref="TryDequeue"/> takes a <see cref="TimeProvider"/> timestamp, so the pacer is deterministic on fake time. Thread-safe; the lock is a leaf.</para>
 /// </remarks>
 internal sealed class RtpPacer
@@ -135,6 +162,12 @@ internal sealed class RtpPacer
     private const int MaxLanesPerClass = 128;
     private const int MaxPendingClusters = CongestionController.MaxPendingProbeClusters;
     private const int MaxPacketsPerCluster = 512;
+
+    /// <summary>
+    /// The most numbers one packet skips. Any gap tells the peer of the loss; one of 2^15 or more would make the SRTP index of the packet ambiguous
+    /// (RFC 3711 section 3.3.1).
+    /// </summary>
+    internal const int MaxSkip = 1 << 14;
 
     private readonly object gate = new();
     private readonly ClassState[] classes = new ClassState[ClassCount];
@@ -189,6 +222,20 @@ internal sealed class RtpPacer
         public Queue<PacerItem> Queue { get; } = new();
 
         public long Bytes { get; set; }
+
+        /// <summary>Numbers to skip before the packet at the head, or before the next one queued when the lane is empty.</summary>
+        public int HeadSkip { get; set; }
+
+        /// <summary>Numbers to skip after the packet at the tail: refused packets that were newer than everything queued.</summary>
+        public int TailSkip { get; set; }
+
+        /// <summary>Whether the lane carries new video media.</summary>
+        public bool Video { get; set; }
+
+        public bool PadsOnMedia { get; set; }
+
+        /// <summary>Whether the last video packet released did not end its frame.</summary>
+        public bool MidFrame { get; set; }
     }
 
     private sealed class ClassState
@@ -414,20 +461,24 @@ internal sealed class RtpPacer
         lock (gate)
         {
             ClassState state = classes[index];
-            if (item.Length > state.Limit)
+
+            // There is a lane for every live SSRC: a class holds more lanes than the transport has senders, and Discard removes those of an ended stream.
+            Lane? lane = FindOrCreateLane(state, item.Ssrc, item.Kind == RtpMediaKind.Audio);
+            if (lane is not null && item.IsNewMedia && item.Kind == RtpMediaKind.Video)
             {
-                accepted = false;
-                droppedBytes = item.Length;
-                ReturnBuffer(item);
-                state.Dropped++;
-                return 1;
+                lane.Video = true;
+                lane.PadsOnMedia = item.PadsOnMedia;
             }
 
-            Lane? lane = FindOrCreateLane(state, item.Ssrc, item.Kind == RtpMediaKind.Audio);
-            if (lane is null)
+            if (lane is null || item.Length > state.Limit)
             {
                 accepted = false;
                 droppedBytes = item.Length;
+                if (lane is not null && item.IsNewMedia)
+                {
+                    Refused(lane, item);
+                }
+
                 ReturnBuffer(item);
                 state.Dropped++;
                 return 1;
@@ -441,6 +492,8 @@ internal sealed class RtpPacer
 
             PacerItem queued = item;
             queued.EnqueuedAt = now;
+            queued.Skip = lane.TailSkip;
+            lane.TailSkip = 0;
             lane.Queue.Enqueue(queued);
             lane.Bytes += item.Length;
             state.Bytes += item.Length;
@@ -472,7 +525,7 @@ internal sealed class RtpPacer
             if (audio.Count > 0)
             {
                 Lane lane = PickLane(audio, null)!;
-                item = Take(audio, lane);
+                item = Release(audio, lane);
                 tokens = Math.Max(tokens - item.Length, -DebtLimit());
                 return PacerOutcome.Released;
             }
@@ -518,7 +571,7 @@ internal sealed class RtpPacer
                 return PacerOutcome.Wait;
             }
 
-            item = Take(next, from);
+            item = Release(next, from);
             tokens -= item.Length;
             nonAudioCount--;
             nonAudioBytes -= item.Length;
@@ -585,6 +638,70 @@ internal sealed class RtpPacer
         }
     }
 
+    /// <summary>
+    /// Drops everything queued for <paramref name="ssrc"/> and <paramref name="otherSsrc"/> and forgets their lanes: their stream ended (a replaced SSRC, a
+    /// removed sender, an RTX stream that moved or went). Nothing is skipped.
+    /// </summary>
+    /// <param name="ssrc">The SSRC.</param>
+    /// <param name="otherSsrc">A second SSRC, or 0.</param>
+    /// <param name="droppedBytes">The bytes dropped, by class.</param>
+    /// <returns>How many packets were dropped.</returns>
+    public int Discard(uint ssrc, uint otherSsrc, Span<long> droppedBytes)
+    {
+        int count = 0;
+        droppedBytes.Clear();
+        lock (gate)
+        {
+            for (int i = 0; i < ClassCount; i++)
+            {
+                ClassState state = classes[i];
+                for (int index = state.Lanes.Count - 1; index >= 0; index--)
+                {
+                    Lane lane = state.Lanes[index];
+                    if (lane.Ssrc != ssrc && (otherSsrc == 0 || lane.Ssrc != otherSsrc))
+                    {
+                        continue;
+                    }
+
+                    while (lane.Queue.Count > 0)
+                    {
+                        PacerItem item = Take(state, lane);
+                        droppedBytes[i] += item.Length;
+                        Forget(i, item);
+                        ReturnBuffer(item);
+                        count++;
+                    }
+
+                    state.Lanes.RemoveAt(index);
+                    state.Cursor = 0;
+                }
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>Says whether the video of <paramref name="ssrc"/> is inside a frame: released without its end.</summary>
+    /// <param name="ssrc">The media SSRC.</param>
+    public bool IsMidFrame(uint ssrc)
+    {
+        lock (gate)
+        {
+            foreach (ClassState state in classes)
+            {
+                foreach (Lane lane in state.Lanes)
+                {
+                    if (lane.Ssrc == ssrc && lane.MidFrame)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+    }
+
     /// <summary>Drops everything queued outside the audio class, as when the transport ends.</summary>
     /// <returns>How many packets were dropped.</returns>
     public int ClearNonAudio()
@@ -646,9 +763,10 @@ internal sealed class RtpPacer
                 count++;
             }
 
-            lane.Bytes = 0;
         }
 
+        state.Lanes.Clear();
+        state.Cursor = 0;
         state.Bytes = 0;
         state.Count = 0;
         return count;
@@ -675,10 +793,13 @@ internal sealed class RtpPacer
         // The lanes of SSRCs that ended are empty: one of them serves the new SSRC.
         foreach (Lane existing in state.Lanes)
         {
-            if (existing.Queue.Count == 0)
+            if (existing.Queue.Count == 0 && existing.HeadSkip == 0 && existing.TailSkip == 0)
             {
                 existing.Ssrc = ssrc;
                 existing.Audio = audio;
+                existing.Video = false;
+                existing.PadsOnMedia = false;
+                existing.MidFrame = false;
                 return existing;
             }
         }
@@ -733,14 +854,77 @@ internal sealed class RtpPacer
         PacerItem dropped = Take(state, oldest);
         droppedBytes += dropped.Length;
         state.Dropped++;
+        Forget(index, dropped);
+
+        // What was to be skipped before the dropped packet is skipped before the one that follows it, and new media adds one for itself.
+        oldest.HeadSkip = Math.Min(oldest.HeadSkip + dropped.Skip + (dropped.IsNewMedia ? 1 : 0), MaxSkip);
+
+        ReturnBuffer(dropped);
+    }
+
+    /// <summary>Takes a packet that left the queue without being released out of the queue-time sums.</summary>
+    private void Forget(int index, in PacerItem item)
+    {
         if (index != (int)RtpPacketPriority.Audio)
         {
             nonAudioCount--;
-            nonAudioBytes -= dropped.Length;
-            enqueuedSum -= dropped.EnqueuedAt;
+            nonAudioBytes -= item.Length;
+            enqueuedSum -= item.EnqueuedAt;
+        }
+    }
+
+    /// <summary>Notes a new media packet that was not queued: it is newer than everything in its lane, so its gap follows the last one there.</summary>
+    private static void Refused(Lane lane, in PacerItem item)
+    {
+        if (lane.Queue.Count == 0)
+        {
+            lane.HeadSkip = Math.Min(lane.HeadSkip + 1, MaxSkip);
+        }
+        else
+        {
+            lane.TailSkip = Math.Min(lane.TailSkip + 1, MaxSkip);
+        }
+    }
+
+    /// <summary>Takes the head of a lane to be sent: it carries the numbers to skip ahead of it.</summary>
+    private static PacerItem Release(ClassState state, Lane lane)
+    {
+        PacerItem item = Take(state, lane);
+        item.Skip = Math.Min(item.Skip + lane.HeadSkip, MaxSkip);
+        lane.HeadSkip = 0;
+        if (item.IsNewMedia && item.Kind == RtpMediaKind.Video)
+        {
+            lane.MidFrame = (item.Buffer[1] & 0x80) == 0;
         }
 
-        ReturnBuffer(dropped);
+        return item;
+    }
+
+    /// <summary>
+    /// Whether no video sender could pad now: every video lane that needs its media SSRC for padding is inside a frame, and there is no other.
+    /// </summary>
+    private bool ProbeMustWait()
+    {
+        bool inside = false;
+        foreach (ClassState state in classes)
+        {
+            foreach (Lane lane in state.Lanes)
+            {
+                if (!lane.Video)
+                {
+                    continue;
+                }
+
+                if (!lane.MidFrame || !lane.PadsOnMedia)
+                {
+                    return false;
+                }
+
+                inside = true;
+            }
+        }
+
+        return inside;
     }
 
     private double DebtLimit() => bytesPerSecond * MaxDebt.TotalSeconds;
@@ -804,6 +988,12 @@ internal sealed class RtpPacer
             ref ProbeState cluster = ref clusters[clusterHead];
             if (!cluster.Started)
             {
+                if (ProbeMustWait())
+                {
+                    // Not started, so it does not age: media goes on, and the cluster starts after the frame (design V-S4 section 3.2, rule 2).
+                    return PacerOutcome.Empty;
+                }
+
                 cluster.Started = true;
                 cluster.StartTicks = now;
             }

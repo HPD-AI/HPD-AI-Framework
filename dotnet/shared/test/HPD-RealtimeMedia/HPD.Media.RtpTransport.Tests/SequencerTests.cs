@@ -102,6 +102,7 @@ public sealed class SequencerTests
             await kit.SendAsync(i * 960);
         }
 
+        await kit.Path.WaitForSentAsync(3);
         ushort lostSequence = Wire.Sequence(kit.Path.Sent[1]);
         kit.Time.Advance(TimeSpan.FromMilliseconds(500));
         int before = kit.Path.SentCount;

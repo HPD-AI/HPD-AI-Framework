@@ -6,7 +6,7 @@ One `RtpTransport` serves one media path: a BUNDLE group, or one SIP media secti
 and nothing that belongs to one codec or one signaling protocol:
 
 - **Senders and receivers.** `RtpSender` writes the RTP header around each payload and owns the SSRC and the per-SSRC
-  sequence numbers; `RtpReceiver` queues the packets routed to it as leases. The model follows W3C WebRTC (`getParameters`,
+  sequence numbers, which a packet gets when it leaves the pacer; `RtpReceiver` queues the packets routed to it as leases. The model follows W3C WebRTC (`getParameters`,
   `setParameters`, encodings) and refuses what this release does not carry: video, simulcast, scalability modes. A sender says
   whether it sends the audio level (`SendsAudioLevel`) and which codec it was applied with (`NegotiatedCodec`).
 - **Header extensions** (RFC 8285): one identifier space for the bundle, the one-byte form by default, the two-byte form
@@ -22,10 +22,12 @@ and nothing that belongs to one codec or one signaling protocol:
   maximum bitrate and when the breaker arms.
 - **The pacer.** Audio is released at once, ahead of everything else, and its bytes count against the budget.
   Retransmissions, video, and padding go through a leaky bucket at the estimate's rate, in that order, round-robin by SSRC,
-  each queue bounded by bytes; `MaxQueueTime` bounds how long the queue may take to drain. A transport with audio senders only
-  sends no padding or probes.
-- **Retransmission and repair.** A generic NACK (RFC 4585) is answered from a store of plaintext packets, sized by time and
-  count, written and protected again on the way out, at most once per round trip each and within a budget of the target rate
+  each queue bounded by bytes; `MaxQueueTime` bounds how long the queue may take to drain. A media packet dropped from a
+  full queue leaves a gap in its stream's numbers, so the peer sees the loss; a replaced SSRC or a removed sender discards
+  what it has queued. Without RTX, padding and probes go on the media SSRC only between frames. A transport with audio senders
+  only sends no padding or probes.
+- **Retransmission and repair.** A generic NACK (RFC 4585) is answered from a store of the plaintext packets that were sent,
+  sized by time (counted from sending) and count, written and protected again on the way out, at most once per round trip each and within a budget of the target rate
   times 500 ms; with RTX negotiated the resend is an RTX packet (RFC 4588). A receiver whose codec negotiated `nack` asks for
   what it misses (`RepairHorizon`), and PLI and FIR key frame requests have their sending and serving rules
   (`RequestKeyFrame`, `RequestDecoderRefresh`, `KeyFrameNeeded`).

@@ -20,6 +20,8 @@ public sealed class FeedbackInTests
             await kit.SendAsync(i * 960);
         }
 
+        // A packet has its number once it left the pacer.
+        await SendPathTests.WaitUntilAsync(() => kit.Transport.Statistics.SentRtpPackets >= count);
         return kit;
     }
 

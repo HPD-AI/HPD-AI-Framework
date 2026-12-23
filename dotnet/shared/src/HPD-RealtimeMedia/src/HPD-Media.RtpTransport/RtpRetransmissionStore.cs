@@ -11,12 +11,12 @@ namespace HPD.Media.RtpTransport;
 /// rtx-time)</c>, design section 3.5). Each packet is resent at most once per round trip, so a NACK storm cannot multiply the stream's bandwidth.
 /// </summary>
 /// <remarks>
-/// A slot keeps the packet as the sender wrote it, header and payload without header extensions, with the sender's extension
-/// values. When the egress loop has sent the packet it also records what the packet went out with: the extension map and the
-/// transport values (design 3.1 and 3.5). A resend on the media SSRC runs through the pacer, the egress writer and SRTP again
-/// with exactly those, so the packet on the wire is byte for byte the original: the same key and SRTP index with a changed
-/// header would reuse an AEAD nonce under another authenticated header (RFC 7714 section 8.1). A packet that has not gone out
-/// yet is not resent. Buffers come from the shared array pool and are reused slot by slot, so the steady state allocates
+/// The egress loop keeps a packet once it took its SRTP index, so a packet still queued in the pacer is not here, and its age
+/// counts from sending. A slot holds the packet's header and payload without header extensions, the sender's extension values,
+/// and what the packet went out with: the extension map and the transport values (design 3.1 and 3.5). A resend on the media
+/// SSRC runs through the pacer, the egress writer and SRTP again with exactly those, so the packet on the wire is byte for byte
+/// the original: the same key and SRTP index with a changed header would reuse an AEAD nonce under another authenticated header
+/// (RFC 7714 section 8.1). Buffers come from the shared array pool and are reused slot by slot, so the steady state allocates
 /// nothing. Not thread-safe; the sender serializes access.
 /// </remarks>
 internal sealed class RtpRetransmissionStore : IDisposable
@@ -35,13 +35,22 @@ internal sealed class RtpRetransmissionStore : IDisposable
     /// <summary>Gets the configured maximum age, in timestamp ticks: the least a packet is kept (the sender raises it with the round trip and <c>rtx-time</c>).</summary>
     public long ConfiguredMaxAgeTicks { get; }
 
-    /// <summary>Keeps one plaintext packet (header and payload) under its sequence number.</summary>
+    /// <summary>Keeps one plaintext packet (header and payload) that was sent, under its sequence number.</summary>
     /// <param name="sequenceNumber">The sequence number.</param>
     /// <param name="extendedSequenceNumber">The sequence number with its rollover cycles, which bounds how far back the packet can be protected again.</param>
     /// <param name="packet">The packet.</param>
     /// <param name="values">The packet's extension values.</param>
-    /// <param name="now">The time, in <see cref="TimeProvider"/> timestamp ticks.</param>
-    public void Store(ushort sequenceNumber, ulong extendedSequenceNumber, ReadOnlySpan<byte> packet, in RtpExtensionValues values, long now)
+    /// <param name="map">The extension map the packet was written with.</param>
+    /// <param name="transport">The transport values the packet was written with.</param>
+    /// <param name="sentAt">When the packet was sent, in <see cref="TimeProvider"/> timestamp ticks: its age counts from here, and a request for it within one measured round trip of it is skipped (libwebrtc <c>rtp_packet_history.cc</c>).</param>
+    public void Store(
+        ushort sequenceNumber,
+        ulong extendedSequenceNumber,
+        ReadOnlySpan<byte> packet,
+        in RtpExtensionValues values,
+        RtpHeaderExtensionMap map,
+        in RtpTransportValues transport,
+        long sentAt)
     {
         ref Slot slot = ref slots[sequenceNumber % slots.Length];
         if (slot.Buffer is null || slot.Buffer.Length < packet.Length)
@@ -59,47 +68,22 @@ internal sealed class RtpRetransmissionStore : IDisposable
         slot.SequenceNumber = sequenceNumber;
         slot.ExtendedSequenceNumber = extendedSequenceNumber;
         slot.Values = values;
-        slot.StoredAt = now;
-        slot.Valid = true;
-        slot.LastResent = long.MinValue;
-        slot.Transmitted = false;
-        slot.Map = null;
-        slot.Transport = default;
-    }
-
-    /// <summary>
-    /// Records what the egress loop wrote into a packet that went out, so a resend repeats it. Ignored when the slot no longer
-    /// holds that packet (overwritten, or cleared by a new SSRC) or already has a record.
-    /// </summary>
-    /// <param name="sequenceNumber">The packet's sequence number.</param>
-    /// <param name="map">The extension map the packet was written with.</param>
-    /// <param name="transport">The transport values the packet was written with.</param>
-    /// <param name="sentAt">When the packet was sent, in timestamp ticks: a request for it within one measured round trip of that is skipped (libwebrtc <c>rtp_packet_history.cc</c>).</param>
-    /// <returns>True when the record was kept.</returns>
-    public bool RecordTransmission(ushort sequenceNumber, RtpHeaderExtensionMap map, in RtpTransportValues transport, long sentAt)
-    {
-        ref Slot slot = ref slots[sequenceNumber % slots.Length];
-        if (!slot.Valid || slot.SequenceNumber != sequenceNumber || slot.Transmitted)
-        {
-            return false;
-        }
-
         slot.Map = map;
         slot.Transport = transport;
-        slot.Transmitted = true;
         slot.SentAt = sentAt;
-        return true;
+        slot.Valid = true;
+        slot.LastResent = long.MinValue;
     }
 
     /// <summary>
     /// Says whether the packet with <paramref name="sequenceNumber"/> can be resent now, without taking it: it is still kept (not older than
-    /// <paramref name="maxAgeTicks"/>), went out, was not resent within <paramref name="minResendTicks"/>, and, for a resend on the media SSRC, can be
+    /// <paramref name="maxAgeTicks"/>), was not resent within <paramref name="minResendTicks"/>, and, for a resend on the media SSRC, can be
     /// protected again (<see cref="CanProtectAgain"/>) and its extensions read the same under <paramref name="currentMap"/>. An RTX packet writes fresh
     /// extensions under its own SSRC and sequence space, so those two conditions do not bind it.
     /// </summary>
     /// <param name="sequenceNumber">The requested sequence number.</param>
     /// <param name="now">The time, in <see cref="TimeProvider"/> timestamp ticks.</param>
-    /// <param name="maxAgeTicks">How long a packet is kept after it was stored.</param>
+    /// <param name="maxAgeTicks">How long a packet is kept after it was sent.</param>
     /// <param name="minResendTicks">The shortest time between two resends of one packet: one round trip.</param>
     /// <param name="minSinceSendTicks">The shortest time between the send of the original and a resend: one measured round trip, or zero while none is known.</param>
     /// <param name="viaRtx">True when the resend is an RTX packet.</param>
@@ -122,15 +106,9 @@ internal sealed class RtpRetransmissionStore : IDisposable
         length = 0;
         payloadType = 0;
         ref Slot slot = ref slots[sequenceNumber % slots.Length];
-        if (!slot.Valid || slot.SequenceNumber != sequenceNumber || now - slot.StoredAt > maxAgeTicks)
+        if (!slot.Valid || slot.SequenceNumber != sequenceNumber || now - slot.SentAt > maxAgeTicks)
         {
             return RetransmissionLookup.NotStored;
-        }
-
-        if (!slot.Transmitted)
-        {
-            // Never went out (still queued, or dropped before SRTP): nobody can have lost it, and a resend would race its original.
-            return RetransmissionLookup.NotSent;
         }
 
         if (!viaRtx)
@@ -211,13 +189,13 @@ internal sealed class RtpRetransmissionStore : IDisposable
     }
 
     /// <summary>
-    /// Says whether the packet with <paramref name="sequenceNumber"/> is kept, went out, and is not older than <paramref name="maxAgeTicks"/>, and how big it is:
+    /// Says whether the packet with <paramref name="sequenceNumber"/> is kept and is not older than <paramref name="maxAgeTicks"/>, and how big it is:
     /// the lookup of payload padding (design section 3.5), which does not count as a resend.
     /// </summary>
     public bool TryMeasure(ushort sequenceNumber, long now, long maxAgeTicks, out int length, out byte payloadType)
     {
         ref Slot slot = ref slots[sequenceNumber % slots.Length];
-        if (!slot.Valid || slot.SequenceNumber != sequenceNumber || !slot.Transmitted || now - slot.StoredAt > maxAgeTicks)
+        if (!slot.Valid || slot.SequenceNumber != sequenceNumber || now - slot.SentAt > maxAgeTicks)
         {
             length = 0;
             payloadType = 0;
@@ -285,8 +263,6 @@ internal sealed class RtpRetransmissionStore : IDisposable
         public RtpExtensionValues Values;
         public RtpHeaderExtensionMap? Map;
         public RtpTransportValues Transport;
-        public bool Transmitted;
-        public long StoredAt;
         public bool Valid;
         public long LastResent;
         public long SentAt;
@@ -304,9 +280,6 @@ internal enum RetransmissionLookup
 
     /// <summary>The packet was resent within the last round trip.</summary>
     Throttled,
-
-    /// <summary>The packet is kept but has not gone out yet (it is queued, or was dropped before SRTP), so there is nothing to repeat.</summary>
-    NotSent,
 
     /// <summary>The extensions were renegotiated so that an identifier the packet carries moved or went; only RTX, which writes fresh extensions, can repair it.</summary>
     MapChanged,

@@ -106,6 +106,7 @@ public sealed class RtcpReportTests
             await kit.SendAsync(i * 960, length: 40);
         }
 
+        await SendPathTests.WaitUntilAsync(() => kit.Transport.Statistics.SentRtpPackets == 5);    // a report counts what left
         kit.Time.Advance(TimeSpan.FromSeconds(2.2));
         List<Packet> report = Parse(await NextReportAsync(kit, 0));
 
@@ -135,6 +136,7 @@ public sealed class RtcpReportTests
         RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
         transport.Apply(TransportKit.Parameters(sender, receiver));
         await sender.SendAsync(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 5 });
+        await path.WaitForSentAsync(1);                                            // a sender reports once a packet left
 
         time.Advance(TimeSpan.FromSeconds(2.2));
         await SendPathTests.WaitUntilAsync(() => path.Sent.Any(Wire.IsRtcp));
@@ -193,6 +195,7 @@ public sealed class RtcpReportTests
     {
         await using TransportKit kit = TransportKit.Create();
         await kit.SendAsync(0);
+        await kit.Path.WaitForSentAsync(1);                                        // it sent once the packet left
 
         await AdvanceAsync(kit, TimeSpan.FromSeconds(2.2));
         await NextReportAsync(kit, 0);
@@ -244,6 +247,7 @@ public sealed class RtcpReportTests
         });
         await kit.SendAsync(0);
         await second.SendAsync(new RtpOutgoingPayload { Payload = new byte[30], Timestamp = 10 });
+        await kit.Path.WaitForSentAsync(2);                                        // a sender reports once a packet left
         kit.Process(Wire.Rtp(Wire.PeerSsrc, 1, 960));
         kit.Process(Wire.Rtp(Wire.PeerSsrc, 2, 1920));
 
@@ -324,6 +328,7 @@ public sealed class RtcpReportTests
             ]
         });
         await kit.SendAsync(0);
+        await kit.Path.WaitForSentAsync(1);                                        // the report counts what left
 
         await kit.Transport.DisposeAsync();
 
@@ -356,6 +361,7 @@ public sealed class RtcpReportTests
         await using TransportKit kit = TransportKit.Create();
         kit.Transport.Apply(TransportKit.Parameters(kit.Sender, kit.Receiver, reducedSize: true));
         await kit.SendAsync(0);
+        await kit.Path.WaitForSentAsync(1);                                        // the report counts what left
 
         await kit.Transport.DisposeAsync();
 
@@ -368,6 +374,7 @@ public sealed class RtcpReportTests
     {
         await using TransportKit kit = TransportKit.Create();
         await kit.SendAsync(0);
+        await kit.Path.WaitForSentAsync(1);                                        // the report counts what left
 
         await kit.Transport.DisposeAsync();
 

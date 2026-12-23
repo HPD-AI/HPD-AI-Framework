@@ -94,6 +94,25 @@ public sealed partial class RtpTransport
         signal.Set();
     }
 
+    /// <summary>Drops what the pacer holds for an ended stream (<see cref="RtpPacer.Discard"/>). The caller holds the sender's lock: sender before pacer.</summary>
+    internal void DiscardFromPacer(uint ssrc, uint otherSsrc)
+    {
+        Span<long> bytes = stackalloc long[4];
+        int count = pacer.Discard(ssrc, otherSsrc, bytes);
+        for (int i = (int)RtpPacketPriority.Retransmission; i < 4; i++)
+        {
+            if (bytes[i] > 0)
+            {
+                metrics.PacerQueueBytes.Add(-bytes[i], RtpTransportMetrics.Tag((RtpPacketPriority)i));
+            }
+        }
+
+        if (count > 0)
+        {
+            Interlocked.Add(ref sendDropped, count);
+        }
+    }
+
     /// <summary>Queues a plaintext RTCP packet in a leased buffer for the egress loop to protect and send.</summary>
     /// <param name="leased">The buffer; the egress loop returns it to where it came from.</param>
     /// <param name="length">The packet's length.</param>
@@ -284,7 +303,8 @@ public sealed partial class RtpTransport
     }
 
     /// <summary>
-    /// The egress step for one packet: the sequencer, header extensions, SRTP protection, then the path. Every packet except a same-SSRC
+    /// The egress step for one packet: its sender numbers it, then the sequencer, header extensions, SRTP protection, then the path. The RTP number is
+    /// taken before anything here can fail, so a packet lost to missing keys, protection or the path leaves a gap the peer sees. Every packet except a same-SSRC
     /// resend takes the next transport-wide number (design section 3.3) and, once the path accepted it, is reported to the congestion sink;
     /// one that took a number and did not leave is reported as not sent, so the peer's gap for it is not counted as loss.
     /// </summary>
@@ -295,6 +315,14 @@ public sealed partial class RtpTransport
         bool reported = false;
         try
         {
+            long sendTicks = time.GetTimestamp();
+            if (item.Sender is { } owner && !owner.TryRelease(ref item, sendTicks))
+            {
+                // Its stream ended while the send loop held it.
+                Interlocked.Increment(ref sendDropped);
+                return;
+            }
+
             KeyState? keys = Volatile.Read(ref keyState);
             if (keys is null)
             {
@@ -314,7 +342,6 @@ public sealed partial class RtpTransport
             // A resend on the media SSRC is written with the map and values of its original, so its header is the original's: it takes
             // no new number and is no new send to the controller. Everything else is numbered and stamped here, at the moment of sending.
             RtpHeaderExtensionMap map = item.PinnedMap ?? ExtensionMap;
-            long sendTicks = time.GetTimestamp();
             if (item.PinnedMap is null)
             {
                 sequence = sequencer.Next();
@@ -347,7 +374,10 @@ public sealed partial class RtpTransport
 
             // The packet took its SRTP index: from here a resend must repeat exactly these header bytes.
             ushort rtpSequence = BinaryPrimitives.ReadUInt16BigEndian(item.Buffer.AsSpan(2, 2));
-            item.Recorder?.RecordTransmission(item.Ssrc, rtpSequence, map, item.Transport, sendTicks);
+            if (item.IsNewMedia)
+            {
+                item.Sender?.Keep(in item, map, sendTicks);
+            }
 
             if (await SendOnPathAsync(scratch.AsMemory(0, protectedLength), rtcp: false, cancellationToken).ConfigureAwait(false))
             {
