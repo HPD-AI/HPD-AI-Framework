@@ -26,15 +26,20 @@ public abstract class Stored
     internal float[]? Data { get; set; }
 
     /// <summary>The numbers in this shape, which must be the same every time.</summary>
+    /// <exception cref="InvalidOperationException">No step is being recorded: a wrong call must not decide the shape.</exception>
     public Tensor Of(params int[] shape)
     {
+        var recording = Recording.Need("A layer");
         if (Leaf is null)
         {
+            if (shape.Any(size => size < 1))
+                throw new ArgumentException(
+                    $"A layer asks for numbers of {Tensor.Describe(shape)}, but every size must be at least 1. Check its settings, such as 0 in Dense(0).");
             Leaf = new Tensor(Op.Weight, [.. shape]);
-            Recording.Current?.Shaped(this);
+            recording.Shaped(this);
         }
         return Leaf.Sizes.SequenceEqual(shape)
-            ? Recording.Current?.Read(this) ?? Leaf
+            ? recording.Read(this)
             : throw new InvalidOperationException(
                 $"These numbers are {Leaf}, but the layer now asks for {Tensor.Describe(shape)}. " +
                 "The inputs of a layer must always have the same sizes, except for the number of rows.");
@@ -61,7 +66,10 @@ public abstract class Stored
     internal void Load(string name, int[] shape, float[] data)
     {
         Leaf ??= new Tensor(Op.Weight, shape);
-        if (!Leaf.Sizes.SequenceEqual(shape) || data.Length != Leaf.Length)
+        if (data.Length != Tensor.Count(shape))
+            throw new InvalidDataException(
+                $"'{name}' was saved as {Tensor.Describe(shape)}, but with {data.Length} numbers. The file is damaged: copy or save it again.");
+        if (!Leaf.Sizes.SequenceEqual(shape))
             throw new InvalidDataException(
                 $"'{name}' is {Leaf} now, but was saved as {Tensor.Describe(shape)}. Change the network back, or train it again.");
         Data = data;

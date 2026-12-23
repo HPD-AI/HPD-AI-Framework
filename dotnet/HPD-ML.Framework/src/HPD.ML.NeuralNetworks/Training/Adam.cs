@@ -1,11 +1,19 @@
 namespace HPD.ML.NeuralNetworks;
 
 /// <summary>The ordinary optimizer: every number gets steps of its own size, about rate or smaller.</summary>
-/// <param name="rate">The size of the steps.</param>
+/// <param name="rate">The size of the steps, 0 or more.</param>
 /// <param name="slow">How much of the earlier direction each step keeps, from 0 to below 1.</param>
 public sealed class Adam(float rate = 0.01f, float slow = 0.9f) : Optimizer
 {
     private const float SlowSize = 0.999f;
+
+    private readonly float rate = rate >= 0 && float.IsFinite(rate)
+        ? rate
+        : throw new ArgumentOutOfRangeException(nameof(rate), rate, "The size of the steps cannot be negative or NaN. 0.01 is usual.");
+
+    private readonly float slow = slow is >= 0 and < 1
+        ? slow
+        : throw new ArgumentOutOfRangeException(nameof(slow), slow, "Adam keeps a part from 0 to below 1. 0.9 is usual.");
 
     protected override Tensor Next(Tensor weight, Tensor gradient, Memory memory)
     {

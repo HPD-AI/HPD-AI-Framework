@@ -16,8 +16,9 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
         Network = network;
         Signature = signature;
         Numbers = [.. network.Numbers().Select(n => (n.Name, n.Stored.Leaf, n.Stored.Data))];
-        Parameters = parameters ?? new(Numbers.Where(n => n.Data is not null).ToDictionary(n => n.Name, n => (float[])[.. n.Data!]));
-        _weights = [.. Numbers.Where(n => n is { Leaf: not null, Data: not null }).DistinctBy(n => n.Leaf).Select(n => (n.Leaf!, n.Data!))];
+        Parameters = parameters ?? new(
+            Numbers.Where(n => n.Data is not null).ToDictionary(n => n.Name, IReadOnlyList<float> (n) => Array.AsReadOnly(n.Data!)).AsReadOnly());
+        _weights = [.. Numbers.Where(n => n is { Leaf: not null, Data: not null }).Select(n => (n.Leaf!, n.Data!))];
     }
 
     public Module Network { get; }
@@ -33,7 +34,11 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
         => Signature.Features.Select(f => new ColumnRequirement(f.Name));
 
     public ISchema GetOutputSchema(ISchema inputSchema)
-        => Signature.OutputSchema(inputSchema, Signature.Answer, Signature.Outputs);
+    {
+        foreach (var feature in Signature.Features)
+            Feature.Find(inputSchema, feature.Name);
+        return Signature.OutputSchema(inputSchema, Signature.Answer, Signature.Outputs);
+    }
 
     public IDataHandle Apply(IDataHandle input)
     {
@@ -49,7 +54,7 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
             input.Ordering);
     }
 
-    /// <summary>What the network gives for each of these rows: for classes, their probabilities.</summary>
+    /// <summary>What the network gives for each of these rows: for classes, their probabilities, and for amounts, the units of the label.</summary>
     public float[][] Predict(IReadOnlyList<float[][]> rows)
     {
         // Rows of one shape go together. A list of words is only filled up as far as it would be alone, because a
@@ -90,6 +95,6 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
         recording.Complete();
         return Engine.Current.Compile(new(
             [.. inputs, .. _weights.Select(w => w.Leaf)],
-            [Signature.Answer == Answer.Class ? Tensor.Softmax(output) : output]));
+            [Signature.Answer == Answer.Class ? Tensor.Softmax(output) : Signature.Scaling?.ToLabel(output) ?? output]));
     }
 }

@@ -63,7 +63,7 @@ public sealed class Gradients
         var steps = Graph.Order(targets, Links, loss);
         var needed = new HashSet<Tensor>();
         foreach (var step in steps)
-            if (targets.Contains(step) || (step.Op != Op.IsPositive || step.Custom is not null) && Links(step).Any(needed.Contains))
+            if (targets.Contains(step) || (step.Op != Op.IsPositive && Links(step).Any(needed.Contains)))
                 needed.Add(step);
 
         var totals = new Dictionary<Tensor, Tensor> { [loss] = Tensor.Fill(1, loss.Sizes) };

@@ -20,6 +20,8 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
         string label, Func<Module> create, int? classes, NetworkOptions options, string[] features,
         Action<Module, TrainingData>? train = null)
     {
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(create, "network");
         options.Check();
         if (classes < 2)
             throw new ArgumentException($"classes is {classes}, but there must be at least two. Leave it out for yes/no or an amount.");
@@ -87,27 +89,33 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
         if (network.Numbers().Any(n => n.Stored.Data is not null))
             throw new InvalidOperationException(
                 $"The network was already trained. Create a new one for every fit: () => new {network.GetType().Name}(...). " +
-                "To go on from an earlier model, give that model to Fit.");
+                "To go on from an earlier model, use Fit(data, from: model).");
         signature.Settle(network);
 
-        var rows = new RowTable(input.TrainData, _label, signature, "training", ThrowIfCancelled);
+        var rows = new RowTable(input.TrainData, _label, signature, "training", checkSize: _train is null, ThrowIfCancelled);
         var validation = input.ValidationData is { } data
-            ? new RowTable(data, _label, signature, "validation", ThrowIfCancelled)
+            ? new RowTable(data, _label, signature, "validation", checkSize: false, ThrowIfCancelled)
             : null;
 
         int seed = _options.Seed ?? input.Environment?.Seed ?? Random.Shared.Next();
         var random = new Random(seed);
-        foreach (var stored in network.Numbers().Select(n => n.Stored).Distinct().Where(s => s.Leaf is not null))
+        foreach (var stored in network.Numbers().Select(n => n.Stored).Where(s => s.Leaf is not null))
             stored.Initialize(random);
+        if (signature.Scaling is not null && _train is null)
+            signature.Scaling = Scaling.Of(rows.Targets);
         if (input.InitialModel is not null)
             InitialNetwork.CopyTo(network, signature, input.InitialModel);
+        if (_train is not null && signature.Scaling is { IsNone: false })
+            throw new InvalidOperationException(
+                "The model given as 'from:' was trained by the ordinary loop, which scales amounts, but your own loop gets them " +
+                "unscaled. Continue it without 'train:', or fit without 'from:'.");
 
         var training = new TrainingData(
             rows, validation, network, _options.EarlyStoppingRounds ?? UsualEarlyStoppingRounds, seed, _progress.OnNext, ThrowIfCancelled);
         if (_train is not null)
             _train(network, training);
         else
-            Train(network, training, signature, seed);
+            Train(network, training, signature, seed, continued: input.InitialModel is not null);
         ThrowIfCancelled();
         training.RestoreBest();
 
@@ -133,10 +141,19 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
     }
 
     /// <summary>The ordinary loop. It uses nothing that your own loop could not.</summary>
-    private void Train(Module network, TrainingData data, Signature signature, int seed)
+    private void Train(Module network, TrainingData data, Signature signature, int seed, bool continued)
     {
-        var trainer = new Trainer(signature.Answer, _options.Optimizer?.Invoke() ?? new Adam(_options.LearningRate));
-        var learn = new Step(x => [network.CallTrainStep(signature.Columns(x), x[^1], trainer)], seed: seed);
+        var trainer = new Trainer(signature, CreateOptimizer());
+        var learn = new Step(
+            x =>
+            {
+                var loss = network.CallTrainStep(signature.Columns(x), x[^1], trainer);
+                return Recording.Current!.ChangesWeights
+                    ? [loss]
+                    : throw new InvalidOperationException(
+                        $"The TrainStep of {network.GetType().Name} changes no weight. Call trainer.Update(Gradients.Of(loss)) in it.");
+            },
+            seed: seed);
         var check = new Step(
             x => [trainer.LossOf(network, network.Forward(signature.Columns(x)), x[^1])], training: false, seed: seed);
 
@@ -153,6 +170,10 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
             return sum / rows;
         }
 
+        // The model that training goes on from may stay the best one.
+        if (continued && data.HasValidation && _options.EarlyStoppingRounds != 0)
+            data.KeepBest(Run(check, data.Validation(_options.BatchSize)));
+
         for (int epoch = 0; epoch < _options.Epochs; epoch++)
         {
             double loss = Run(learn, data.Batches(_options.BatchSize));
@@ -166,4 +187,10 @@ internal sealed class NeuralNetworkLearner : ILearner, IRequiresColumns
                 break;
         }
     }
+
+    private Optimizer CreateOptimizer()
+        => _options.Optimizer is not { } create
+            ? new Adam(_options.LearningRate)
+            : create() ?? throw new InvalidOperationException(
+                "The Optimizer function in the options gave null. Write () => new MyOptimizer(), or leave it out for Adam.");
 }

@@ -214,6 +214,146 @@ public class GradientTests
     }
 
     [Fact]
+    public void YourOwnGradient_InALoop_ReachesValuesFromOutside()
+    {
+        var results = new Step(x =>
+        {
+            // One round, and then two rounds of two.
+            var once = While([x[0]], _ => 1f, s => [WithGradient(s[0] * 2f, x[1], g => g * 5f)], max: 1)[0];
+            var nested = While([x[0]], _ => 1f,
+                s => [While([s[0]], _ => 1f, r => [WithGradient(r[0] * 1f, x[1], g => g * 5f) + r[0]], max: 2)[0]], max: 2)[0];
+            // What the gradient goes to may be computed in the loop for that alone.
+            var alone = While([x[0]], _ => 1f, s => [WithGradient(x[1], s[0] * x[0], g => g * 5f)], max: 1)[0];
+            return [Gradients.Of(Sum(alone), x[0]), Gradients.Of(Sum(once) + x[1], x[1]), Gradients.Of(Sum(nested), x[1]), Gradients.Of(Sum(nested), x[0])];
+        }).Run(3f, 4f);
+
+        // In the nested loops x[1] gets 5 times 1 + 1 + 1 + 1, because the ways back through r count 1 each.
+        Assert.Equal([30, 6, 20, 1], results.Select(r => (float)r));
+    }
+
+    /// <summary>Written by hand or not, the first and the second gradient must be the same.</summary>
+    [Theory]
+    [InlineData("the value itself", 2)]
+    [InlineData("a value from outside", 2)]
+    [InlineData("a value from outside that only the gradient uses", 2)]
+    public void YourOwnGradient_InALoop_HasAGradientItself(string uses, int depth)
+    {
+        var results = new Step(x =>
+        {
+            Tensor w = x[1], two = x[2];
+            (Func<Tensor, Tensor> ByHand, Func<Tensor, Tensor> Plain) = uses switch
+            {
+                "the value itself" => ((Func<Tensor, Tensor>)(s => WithGradient(s * s * s, s, g => g * s * s * 3f)), (Func<Tensor, Tensor>)(s => s * s * s)),
+                "a value from outside" => (s => WithGradient(s * s * w, s, g => g * s * w * 2f), s => s * s * w),
+                _ => (s => WithGradient(s * s, s, g => g * s * two), s => s * s)
+            };
+            Tensor Loss(Func<Tensor, Tensor> function)
+            {
+                Tensor Loop(Tensor start, int left) => While([start * 0.9f], _ => 1f, s => [left > 1 ? Loop(s[0], left - 1) : function(s[0]) + 0.1f], max: 2)[0];
+                return Mixed(Loop(x[0], depth));
+            }
+
+            return [.. new[] { ByHand, Plain }.SelectMany(function =>
+            {
+                var first = Gradients.Of(Loss(function), x[0]);
+                return new[] { first, Gradients.Of(Mixed(first), x[0]) };
+            })];
+        }).Run(new Values([0.7f, 0.8f, 0.9f, 1], 2, 2), 1.1f, 2f);
+
+        for (int i = 0; i < 2; i++)
+            Assert.All(results[i].Data.Zip(results[i + 2].Data), p => Assert.Equal(1, p.First / p.Second, 1e-4f));
+    }
+
+    [Fact]
+    public void Relu_HasNoSlopeAtZero_AndKeepsNaN()
+    {
+        float[] numbers = [-1, 0, 2, float.NaN, float.NegativeInfinity, float.PositiveInfinity];
+        var results = new Step(x => [Relu(x[0]), Gradients.Of(Sum(Relu(x[0][..3])), x[0])]).Run(new Values(numbers, 6));
+        Assert.Equal([0, 0, 2, float.NaN, 0, float.PositiveInfinity], results[0].Data);
+        Assert.Equal([0, 0, 1, 0, 0, 0], results[1].Data);
+        CheckSlopes(v => Mixed(Relu(v[0])), [Apart(2, 3)]);
+        CheckSlopes(v => Slopes(Mixed(Relu(v[0])), v), [Apart(2, 3)]);
+    }
+
+    [Fact]
+    public void Clamp_RescuesInfinity_ButNotNaN()
+    {
+        var result = new Step(x => [Clamp(x[0], 1)]).Run(new Values([float.NegativeInfinity, -0.5f, float.PositiveInfinity, float.NaN, -7, 1], 6));
+        Assert.Equal([-1, -0.5f, 1, float.NaN, -1, 1], result[0].Data);
+        CheckSlopes(v => Mixed(Clamp(v[0], 0.45f)), [Apart(2, 3)]);
+    }
+
+    [Fact]
+    public void Clip_CutsEveryNumber()
+    {
+        var network = new Linear();
+        new Step(x =>
+        {
+            new Plain().Update(Gradients.Of(Sum(network.Forward(x[0]))).Clip(0.5f));
+            return [];
+        }).Run(new Values([3, -0.25f, -8], 1, 3));
+        Assert.Equal([-0.5f, 0.25f, 0.5f], network.Numbers()[0].Stored.Data);
+    }
+
+    [Fact]
+    public void TheLargestNumbers_ShareTheGradient()
+        => Assert.Equal([0.5f, 0, 0.5f, 0, 1, 0], new Step(x => [Gradients.Of(Sum(Max(x[0], 1)), x[0])]).Run(new Values([4, 1, 4, 1, 2, 0], 2, 3))[0].Data);
+
+    [Fact]
+    public void AfterAnUpdate_TheGradientIsForTheNewWeight()
+    {
+        var weight = new Weight(Start.Ones);
+        var results = new Step(_ =>
+        {
+            var rule = new Plain(0.25f);
+            for (int i = 0; i < 2; i++)
+                rule.Update(Gradients.Of(Sum(weight.Of(1) * weight.Of(1))));
+            return [weight.Of(1)];
+        }).Run();
+        // The gradient is twice the weight: 1 becomes 0.5, and that becomes 0.25.
+        Assert.Equal(0.25f, (float)results[0]);
+    }
+
+    public static TheoryData<string> Layers => ["LayerNorm", "BatchNorm", "Dense"];
+
+    /// <summary>For the inputs and the weights, in training, with the running averages of BatchNorm changing beside it.</summary>
+    [Theory]
+    [MemberData(nameof(Layers))]
+    public void Layers_HaveTheMeasuredSlopes(string name)
+    {
+        Module layer = name switch { "LayerNorm" => new LayerNorm(), "BatchNorm" => new BatchNorm(), _ => new Dense(3) };
+        var weights = new List<Weight>();
+        var step = new Step(x =>
+        {
+            var loss = Mixed(layer.Forward(x[0]));
+            var gradients = Gradients.Of(loss, layer).ByWeight;
+            weights = [.. gradients.Keys];
+            return [loss, Gradients.Of(loss, x[0]), .. gradients.Values];
+        });
+        var (sizes, numbers) = Around0(4, 3);
+        float[][] computed = [.. step.Run(new Values(numbers, sizes)).Skip(1).Select(v => v.Data)];
+        Assert.Equal(2, weights.Count);
+
+        double Loss() => (float)step.Run(new Values(numbers, sizes))[0];
+        float[][] at = [numbers, .. weights.Select(w => w.Data!)];
+        for (int k = 0; k < at.Length; k++)
+        for (int i = 0; i < at[k].Length; i++)
+        {
+            float here = at[k][i];
+            double Slope(float nudge)
+            {
+                at[k][i] = here + nudge;
+                double up = Loss();
+                at[k][i] = here - nudge;
+                double down = Loss();
+                at[k][i] = here;
+                return (up - down) / (2 * nudge);
+            }
+            Assert.Equal((4 * Slope(0.01f) - Slope(0.02f)) / 3, computed[k][i], 0.02 * Math.Max(1, computed.Max(c => c.Max(MathF.Abs))));
+        }
+    }
+
+    [Fact]
     public void AVeryLongComputation_DoesNotOverflowTheStack()
     {
         var results = new Step(x =>

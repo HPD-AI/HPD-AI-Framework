@@ -6,7 +6,7 @@ using HPD.ML.Abstractions;
 internal static class InitialNetwork
 {
     /// <summary>
-    /// Copies the numbers of a model to a new network, or throws an error with the first difference between them.
+    /// Copies the numbers of a model to a new network and keeps its scaling, or throws an error with the first difference between them.
     /// </summary>
     public static void CopyTo(Module network, Signature signature, IModel model)
     {
@@ -41,6 +41,7 @@ internal static class InitialNetwork
         if (!old.Network.Options().SequenceEqual(network.Options()))
             throw Different($"the settings after the class name {network.GetType().Name} have other values");
 
+        signature.Scaling = old.Signature.Scaling;
         foreach (var ((_, stored), (name, leaf, data)) in numbers.Zip(old.Numbers))
             if (leaf is not null && data is not null)
                 stored.Load(name, leaf.Sizes, [.. data]);
@@ -59,5 +60,5 @@ internal static class InitialNetwork
     private static string Describe(string name, Tensor? leaf) => $"'{name}' of {leaf?.ToString() ?? "unknown shape"}";
 
     private static InvalidOperationException Different(string difference)
-        => new($"Training cannot continue from the InitialModel: {difference}. Use the same network, settings and columns, or train without it.");
+        => new($"Training cannot continue from the model given as 'from:', because {difference}. Use the same network, settings and columns, or fit without 'from:'.");
 }

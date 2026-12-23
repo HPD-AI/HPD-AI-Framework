@@ -16,8 +16,10 @@ public sealed class Batch
     /// </summary>
     public Values Target { get; }
 
+    /// <summary>How many rows are in it.</summary>
     public int Rows => Target.Shape[0];
 
+    /// <summary>The numbers of a column in 'features'.</summary>
     public Values this[string column]
         => _columns.TryGetValue(column, out var values)
             ? values

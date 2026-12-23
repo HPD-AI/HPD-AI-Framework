@@ -34,6 +34,7 @@ public abstract class Optimizer
 
         internal Memory(Weight weight) => _weight = weight;
 
+        /// <summary>What was last set under this name, or 0.</summary>
         public Tensor this[string name]
         {
             get => Get(name).Of(_weight.Leaf!.Sizes);

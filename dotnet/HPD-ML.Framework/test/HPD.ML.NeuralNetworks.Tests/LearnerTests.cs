@@ -74,9 +74,21 @@ public class LearnerTests
     [Fact]
     public void ALoopInsideANetwork_LearnsTheRule_NotTheLength()
     {
-        // Five rounds are enough to learn 0.8 and 0.5, and then any number of rounds works.
-        var model = ILearner.NeuralNetwork("End", () => new Repeater(), options: new() { Epochs = 40, LearningRate = 0.02f, Seed = 1 })
-            .Fit(Made.Rounds(200, 1, 5, 1));
+        // Five rounds are enough to learn 0.8 and 0.5, and then any number of rounds works. The loop starts with a
+        // feature and ends with the label, so both must be in the same units: that takes a training loop of your own.
+        var model = ILearner.NeuralNetwork("End", () => new Repeater(), options: new() { Seed = 1 }, train: (network, data) =>
+        {
+            var rule = new Adam(0.02f);
+            var learn = new Step(x =>
+            {
+                var loss = Losses.Amount(network.Forward(x[0]), x[1]);
+                rule.Update(Gradients.Of(loss));
+                return [loss];
+            });
+            for (int epoch = 0; epoch < 40; epoch++)
+                foreach (var batch in data.Batches(32))
+                    learn.Run(batch["Features"], batch.Target);
+        }).Fit(Made.Rounds(200, 1, 5, 1));
         var longer = Made.Rounds(50, 9, 30, 2);
         Assert.All(Made.Scores(model.Apply(longer)).Zip(Made.Read<float>(longer, "End")), p => Assert.Equal(p.Second, p.First, 0.1f));
     }
@@ -239,6 +251,65 @@ public class LearnerTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => learner.FitAsync(input, throughTheCall ? source.Token : default));
         Assert.Equal(3, batches);
         Assert.Equal(["OperationCanceledException"], observer.Ends);
+    }
+
+    private static LearnerInput Cancelled(IDataHandle data, CancellationTokenSource source)
+        => new(data, Environment: new DefaultExecutionEnvironment(cancellationToken: source.Token));
+
+    [Fact]
+    public void Cancelling_WorksBeforeTheFirstRow_WhileReading_AndAfterYourOwnLoop()
+    {
+        var rows = Made.Amounts(100, 1);
+        int read = 0, created = 0;
+        using var source = new CancellationTokenSource();
+        var data = new CursorDataHandle(rows.Schema, columns => new Counting(rows.GetCursor(columns), () =>
+        {
+            if (++read == 10)
+                source.Cancel();
+        }));
+        ILearner Learner(Action<ChurnNet, TrainingData>? train = null) => ILearner.NeuralNetwork("Amount", () =>
+        {
+            created++;
+            return new ChurnNet(4);
+        }, train: train);
+
+        // The tenth is read, and no more.
+        Assert.Throws<OperationCanceledException>(() => Learner().Fit(Cancelled(data, source)));
+        Assert.Equal((10, 1), (read, created));
+
+        Assert.Throws<OperationCanceledException>(() => Learner().Fit(Cancelled(data, source)));
+        Assert.Equal((10, 1), (read, created));
+
+        using var late = new CancellationTokenSource();
+        Assert.Throws<OperationCanceledException>(() => Learner((_, _) => late.Cancel()).Fit(Cancelled(rows, late)));
+    }
+
+    private sealed class Counting(IRowCursor inner, Action onRow) : IRowCursor
+    {
+        public IRow Current => inner.Current;
+
+        public bool MoveNext()
+        {
+            onRow();
+            return inner.MoveNext();
+        }
+
+        public void Dispose() => inner.Dispose();
+    }
+
+    [Fact]
+    public void AnObserver_MayLeaveInTheMiddleOfAFit()
+    {
+        var learner = Fits.Amounts(new() { Epochs = 5 });
+        int seen = 0;
+        IDisposable? subscription = null;
+        subscription = learner.Progress.Subscribe(new Observer(_ =>
+        {
+            if (++seen == 2)
+                subscription!.Dispose();
+        }));
+        learner.Fit(Made.Amounts(10, 1));
+        Assert.Equal(2, seen);
     }
 
     [Fact]

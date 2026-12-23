@@ -9,6 +9,8 @@ using HPD.ML.Core;
 /// </summary>
 internal sealed record Feature(string Name, int[] Shape)
 {
+    private const float MostSize = 1000;
+
     private readonly int _count = Tensor.Count(Shape);
 
     public bool IsWords => Shape is [-1];
@@ -21,7 +23,7 @@ internal sealed record Feature(string Name, int[] Shape)
             return new(name, [-1]);
         if (type.Dimensions is { Count: > 0 } sizes && sizes.All(s => s > 0))
             return new(name, [.. sizes]);
-        return new(name, [first.TryGetValue<float[]>(name, out var numbers) && numbers is not null ? numbers.Length : 1]);
+        return new(name, [ListOf(first.GetValue<object?>(name))?.Length ?? 1]);
     }
 
     /// <summary>The type of a column, or an error if it is missing or no network can read it.</summary>
@@ -29,10 +31,10 @@ internal sealed record Feature(string Name, int[] Shape)
     {
         var type = Find(schema, name).Type;
         var element = Element(type);
-        if (IsWordList(type) || element == typeof(object) || (IsList(type) ? element == typeof(float) : IsNumber(element)))
+        if (IsWordList(type) || element == typeof(object) || (IsList(type) ? element == typeof(float) || element == typeof(double) : IsNumber(element)))
             return type;
         throw new InvalidOperationException(
-            $"The network cannot read '{name}', which holds {Describe(type)}. It reads numbers, float[] and, for words, int[]. " +
+            $"The network cannot read '{name}', which holds {Describe(type)}. It reads numbers, float[], double[] and, for words, int[]. " +
             (element == typeof(string) ? "Use OneHotEncode if the text is one of a few kinds." : "Convert the column first."));
     }
 
@@ -57,39 +59,53 @@ internal sealed record Feature(string Name, int[] Shape)
 
     private static bool IsWordList(IFieldType type) => IsList(type) && Element(type) == typeof(int);
 
-    /// <param name="number">The number of the row from 1, for the errors.</param>
     /// <param name="lines">How many lines the table has in which the network looks these numbers up, if it does.</param>
-    public float[] Read(IRow row, long number, int? lines)
+    public float[] Read(IRow row, RowPlace place, int? lines)
     {
-        var numbers = Read(row, number);
+        var numbers = Read(row, place);
         if (lines is { } count && Array.FindIndex(numbers, n => !Tensor.IsLine(n, count)) is >= 0 and var wrong)
             throw new InvalidOperationException(
-                $"'{Name}' has the number {numbers[wrong]} in row {number}, but the network looks it up in a table of {count} " +
+                $"'{Name}' has the number {numbers[wrong]} in {place}, but the network looks it up in a table of {count} " +
                 "lines, numbered from 0. Give the Embedding as many words as there are, or check the numbers.");
-        // Most networks would hide it: Relu makes 0 of NaN, and the answer looks like any other.
         if (Array.FindIndex(numbers, n => !float.IsFinite(n)) is >= 0 and var missing)
             throw new InvalidOperationException(
-                $"'{Name}' has {numbers[missing]} in row {number}, and a network cannot work with that. " +
-                "Replace missing values first, for example with MissingValueReplace, or drop the row.");
+                $"'{Name}' has {numbers[missing]} in {place}, and a network cannot work with that. " +
+                "Before the columns are joined, use ReplaceMissing on each of them, or drop the row with DropMissing.");
         return numbers;
     }
 
-    private float[] Read(IRow row, long number)
+    private float[] Read(IRow row, RowPlace place)
     {
         var stored = row.GetValue<object?>(Name);
         if (IsWords)
             return stored is int[] words ? Array.ConvertAll(words, w => (float)w) : throw Unreadable("an int[]");
-        if (stored is float[] list)
+        if (ListOf(stored) is { } list)
             return list.Length == _count ? list : throw new InvalidOperationException(
-                $"'{Name}' has {list.Length} numbers in row {number}, but the network was made for {_count}. Every row must have as many.");
+                $"'{Name}' has {list.Length} numbers in {place}, but the network was made for {_count}. Every row must have as many.");
         return _count == 1 && RowValue.TryConvert<float>(stored, out var single)
             ? [single]
             : throw Unreadable(_count == 1 ? "a number" : $"a float[] of {_count}");
 
         InvalidOperationException Unreadable(string needed) => new(
-            $"'{Name}' holds {(stored is null ? "null" : "a " + stored.GetType().Name)} in row {number}, but the network needs {needed}. " +
-            (stored is null ? "Replace missing values first, or drop the row." : "Convert the column first."));
+            $"'{Name}' holds {(stored is null ? "null" : "a " + stored.GetType().Name)} in {place}, but the network needs {needed}. " +
+            (stored is null ? "Use ReplaceMissing on the column first, or drop the row with DropMissing." : "Convert the column first."));
     }
+
+    /// <summary>Refuses numbers so large that a network hardly learns from them.</summary>
+    public void CheckSize(float[] numbers, RowPlace place)
+    {
+        if (Array.FindIndex(numbers, n => MathF.Abs(n) > MostSize) is >= 0 and var large)
+            throw new InvalidOperationException(
+                $"'{Name}' has {numbers[large]} in {place}. A network learns badly from numbers above {MostSize}, because it starts " +
+                "with weights near 1. Before the columns are joined, use MinMaxNormalize or MeanVarianceNormalize on the large ones.");
+    }
+
+    private static float[]? ListOf(object? stored) => stored switch
+    {
+        float[] list => list,
+        double[] list => Array.ConvertAll(list, n => (float)n),
+        _ => null
+    };
 
     /// <summary>
     /// How long a list becomes when it is filled up with 0: a power of two, so that there are few shapes to compile.

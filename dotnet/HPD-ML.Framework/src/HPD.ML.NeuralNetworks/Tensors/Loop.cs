@@ -15,14 +15,14 @@ internal sealed record Loop(Graph Going, Graph Body, int Max)
         var (go, next) = Recording.InLoop(() => (going(list), body(list)));
 
         var inside = new HashSet<Tensor> { list };
-        foreach (var tensor in Graph.Order([list], t => t.Inputs, go, next))
-            if (tensor.Inputs.Any(inside.Contains))
+        foreach (var tensor in Graph.Order([list], t => t.Links, go, next))
+            if (tensor.Links.Any(inside.Contains))
                 inside.Add(tensor);
 
         // Whatever does not depend on the round is computed once, before the loop.
         Tensor[] outside =
         [
-            .. inside.Where(t => t != list).SelectMany(t => t.Inputs).Append(go).Append(next)
+            .. inside.Where(t => t != list).SelectMany(t => t.Links).Append(go).Append(next)
                 .Where(t => !inside.Contains(t) && t.Op is not (Op.Fill or Op.Constant)).Distinct()
         ];
         return new(Op.While, start.Sizes, [start, .. outside])
@@ -90,7 +90,12 @@ internal sealed record Loop(Graph Going, Graph Body, int Max)
     private static (Tensor Rounds, Tensor Count) Remember(Tensor loop, Func<Tensor, Dictionary<Tensor, Tensor>> at)
     {
         var (going, body, max) = loop.Loop!;
-        int length = loop.Length, kept = checked(max * length);
+        int length = loop.Length;
+        if ((long)max * length + length > Array.MaxLength)
+            throw new ArgumentException(
+                $"A gradient through While remembers every round, and max is {max}: with {length} numbers per round, that is more " +
+                "than memory can hold. Make max smaller.");
+        int kept = max * length;
 
         // The list: a line for every possible round, then the list of the loop itself, which ends with its count.
         var all = Run(Tensor.Concat(0, Tensor.Fill(0, kept), loop.Inputs[0]), max,

@@ -4,7 +4,7 @@ public sealed partial class Tensor
 {
     /// <summary>Fixed numbers, which training leaves alone.</summary>
     public static Tensor Constant(float[] values, params int[] shape)
-        => Count(shape) == values.Length
+        => Count(Checked(shape)) == values.Length
             ? new(Op.Constant, shape) { Data = [.. values] }
             : throw new ArgumentException(
                 $"{values.Length} numbers do not fill {Describe(shape)}, which takes {Count(shape)}.");
@@ -21,36 +21,47 @@ public sealed partial class Tensor
     // HPD-ML draws them and passes them in, so that all engines get the same ones.
     private static Tensor Draw(IReadOnlyList<int> shape, bool normal, string what)
     {
-        var numbers = new Tensor(Op.Input, [.. shape]);
+        var numbers = new Tensor(Op.Input, Checked(shape));
         Recording.NeedOutsideLoop(what).Randoms.Add((numbers, normal));
         return numbers;
     }
 
+    /// <summary>e to the power of each number.</summary>
     public static Tensor Exp(Tensor x) => Each(Op.Exp, x);
+    /// <summary>The natural logarithm of each number, which must be above 0.</summary>
     public static Tensor Log(Tensor x) => Each(Op.Log, x);
+    /// <summary>The square root of each number, which must not be below 0. Its slope at 0 is infinite.</summary>
     public static Tensor Sqrt(Tensor x) => Each(Op.Sqrt, x);
+    /// <summary>Squeezes each number to between 0 and 1. 0 becomes 0.5.</summary>
     public static Tensor Sigmoid(Tensor x) => Each(Op.Sigmoid, x);
+    /// <summary>Squeezes each number to between -1 and 1. 0 stays 0.</summary>
     public static Tensor Tanh(Tensor x) => Each(Op.Tanh, x);
 
-    /// <summary>x where it is above 0, and 0 elsewhere.</summary>
-    public static Tensor Relu(Tensor x) => Where(x, x, 0f);
+    /// <summary>x where it is above 0, and 0 elsewhere. NaN stays NaN.</summary>
+    public static Tensor Relu(Tensor x)
+    {
+        // Asks for "below 0", so that NaN is not taken for a small number. At 0 the slope must be 0 all the same.
+        var value = Where(-x, 0f, x);
+        return Named(nameof(Relu), WithGradient(value, x, g => Where(x, g, 0f)));
+    }
 
     /// <summary>Log(1 + Exp(x)), also where Exp(x) would be too large.</summary>
     public static Tensor Softplus(Tensor x)
     {
         var size = x * ((x > 0f) * 2f - 1f);
-        return Relu(x) + Log(1f + Exp(-size));
+        return Named(nameof(Softplus), Relu(x) + Log(1f + Exp(-size)));
     }
 
-    /// <summary>Cuts everything to between -limit and limit.</summary>
+    private static Tensor Named(string function, Tensor x) => new(x.Op, x.Sizes, x.Inputs, x.Args, x.Value) { Custom = x.Custom, Function = function };
+
+    /// <summary>Cuts everything to between -limit and limit. NaN stays NaN.</summary>
     public static Tensor Clamp(Tensor x, float limit)
-    {
-        Tensor above = x > limit, below = x < -limit;
-        return x * (1f - above - below) + (above - below) * limit;
-    }
+        => limit >= 0
+            ? Where(x > limit, limit, Where(x < -limit, -limit, x))
+            : throw new ArgumentOutOfRangeException(nameof(limit), limit, "Clamp and Clip cut to between -limit and limit, so limit must be 0 or more.");
 
     /// <summary>Turns the numbers along the last axis into parts of 1.</summary>
-    public static Tensor Softmax(Tensor x) => Exp(LogSoftmax(x));
+    public static Tensor Softmax(Tensor x) => Named(nameof(Softmax), Exp(LogSoftmax(x)));
 
     /// <summary>The logarithm of <see cref="Softmax"/>, without its rounding errors.</summary>
     public static Tensor LogSoftmax(Tensor x)
@@ -83,8 +94,8 @@ public sealed partial class Tensor
     /// <summary>The same numbers in another shape. One size may be -1: whatever is left.</summary>
     public static Tensor Reshape(Tensor x, params int[] sizes)
     {
-        int known = Count(sizes.Where(s => s != -1));
-        int[] full = [.. sizes.Select(s => s == -1 && known > 0 ? x.Length / known : s)];
+        int known = Count(Checked([.. sizes.Where(s => s != -1)]));
+        int[] full = [.. sizes.Select(s => s == -1 ? x.Length / known : s)];
         return sizes.Count(s => s == -1) < 2 && Count(full) == x.Length
             ? new(Op.Reshape, full, [x])
             : throw new ArgumentException(
@@ -237,6 +248,8 @@ public sealed partial class Tensor
             throw new ArgumentException("A loop needs at least one value to start with.");
         if (max < 1)
             throw new ArgumentException($"max is {max}, but a loop must be allowed at least one round.");
+        if (max > 1 << 24)
+            throw new ArgumentException($"max is {max}, but rounds are counted as float, which only works up to {1 << 24}. Make max smaller.");
 
         // An engine sees one list of numbers: all values one after another, and the number of rounds so far.
         int[][] shapes = [.. start.Select(x => x.Sizes)];

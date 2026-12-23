@@ -16,6 +16,7 @@ public sealed partial class Tensor
         Length = Count(sizes);
     }
 
+    /// <summary>How many numbers it has on each axis: for a table, rows and columns.</summary>
     public IReadOnlyList<int> Shape => Sizes;
 
     internal Op Op { get; }
@@ -31,20 +32,34 @@ public sealed partial class Tensor
     internal float[]? Data { get; private init; }
     internal Loop? Loop { get; init; }
 
+    /// <summary>The function that made it, for some that are more than one operation.</summary>
+    internal string? Function { get; private init; }
+
     /// <summary>A gradient written by hand: what it belongs to, and how to get it.</summary>
     internal (Tensor[] Of, Func<Tensor, Tensor[]> Back)? Custom { get; init; }
+
+    /// <summary>Everything it is connected with: what it is computed from, and what its own gradient goes to.</summary>
+    internal IEnumerable<Tensor> Links => Custom is { } custom ? Inputs.Concat(custom.Of) : Inputs;
 
     internal Tensor With(Tensor[] inputs, (Tensor[], Func<Tensor, Tensor[]>)? custom)
         => new(Op, Sizes, inputs, Args, Value) { Data = Data, Loop = Loop, Custom = custom };
 
+    /// <summary>One fixed number.</summary>
     public static implicit operator Tensor(float value) => Fill(value);
 
+    /// <summary>Each number plus its partner. An axis of size 1 is repeated to fit: this holds for all of + - * /.</summary>
     public static Tensor operator +(Tensor a, Tensor b) => Pair(Op.Add, a, b);
+    /// <summary>Each number minus its partner.</summary>
     public static Tensor operator -(Tensor a, Tensor b) => Pair(Op.Subtract, a, b);
+    /// <summary>Each number times its partner. For the product of two matrices, use <see cref="MatMul"/>.</summary>
     public static Tensor operator *(Tensor a, Tensor b) => Pair(Op.Multiply, a, b);
+    /// <summary>Each number divided by its partner.</summary>
     public static Tensor operator /(Tensor a, Tensor b) => Pair(Op.Divide, a, b);
+    /// <summary>Every number times b.</summary>
     public static Tensor operator *(Tensor a, float b) => Each(Op.Scale, a, b);
+    /// <summary>Every number times a.</summary>
     public static Tensor operator *(float a, Tensor b) => b * a;
+    /// <summary>Every number with the other sign.</summary>
     public static Tensor operator -(Tensor a) => a * -1f;
 
     /// <summary>1 where it holds and 0 elsewhere.</summary>
@@ -70,7 +85,9 @@ public sealed partial class Tensor
             var x = this;
             for (int axis = 0; axis < parts.Length; axis++)
             {
-                var (start, length) = parts[axis].GetOffsetAndLength(Sizes[axis]);
+                int size = Sizes[axis], start = parts[axis].Start.GetOffset(size), length = parts[axis].End.GetOffset(size) - start;
+                if (start < 0 || length < 1 || start + length > size)
+                    throw new ArgumentException($"There is no part {parts[axis]} on axis {axis} of {this}, which has the size {size}.");
                 if (length != Sizes[axis])
                     x = Slice(x, axis, start, length);
             }
@@ -83,7 +100,20 @@ public sealed partial class Tensor
     internal static string Describe(IEnumerable<int> sizes) => $"[{string.Join(", ", sizes)}]";
 
     /// <summary>How many numbers a shape holds.</summary>
-    internal static int Count(IEnumerable<int> sizes) => sizes.Aggregate(1, (a, b) => checked(a * b));
+    internal static int Count(IReadOnlyCollection<int> sizes)
+    {
+        long count = 1;
+        foreach (int size in sizes)
+            if ((count *= size) > Array.MaxLength)
+                throw new ArgumentException($"{Describe(sizes)} is more numbers than fit in memory. Make a layer or the batch smaller.");
+        return (int)count;
+    }
+
+    /// <summary>Refuses sizes that hold nothing.</summary>
+    internal static int[] Checked(IReadOnlyCollection<int> sizes)
+        => sizes.All(size => size >= 1)
+            ? [.. sizes]
+            : throw new ArgumentException($"A shape cannot be {Describe(sizes)}. Every size must be at least 1, so leave out a batch without rows.");
 
     internal static Tensor Fill(float value, params int[] sizes) => new(Op.Fill, sizes, value: value);
 

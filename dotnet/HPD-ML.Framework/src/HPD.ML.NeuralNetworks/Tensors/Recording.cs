@@ -31,6 +31,9 @@ internal sealed class Recording : IDisposable
     /// <summary>Every value a stored one has had in this step, oldest first.</summary>
     public List<(Stored Owner, Tensor Value)> History { get; } = [];
 
+    /// <summary>Whether the step changes any weight.</summary>
+    public bool ChangesWeights => Now.Any(n => n.Key is Weight && n.Value != n.Key.Leaf);
+
     public static Recording Need(string what)
         => _current ?? throw new InvalidOperationException(
             $"{what} only works inside a network or a Step. Call it there, not in the code around it.");

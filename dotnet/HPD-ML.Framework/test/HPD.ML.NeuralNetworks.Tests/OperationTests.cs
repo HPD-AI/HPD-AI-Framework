@@ -222,6 +222,15 @@ public class OperationTests
         }
     }
 
+    [Fact]
+    public void ALongSum_DoesNotDrift()
+    {
+        var x = new Tensor(Op.Input, [10_000_000]);
+        float[] tenths = new float[10_000_000];
+        Array.Fill(tenths, 0.1f);
+        Assert.Equal(0.1f, Run(Tensor.Mean(x), (x, tenths))[0], 1e-6f);
+    }
+
     private static void Near(IEnumerable<float> expected, float[] actual)
     {
         float[] numbers = [.. expected];

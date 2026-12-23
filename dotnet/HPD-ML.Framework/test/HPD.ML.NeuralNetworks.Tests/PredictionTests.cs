@@ -63,14 +63,19 @@ public class PredictionTests
     }
 
     /// <summary>A source without an end, that counts what is taken from it.</summary>
-    private sealed class Endless(int? badRow = null) : IRowCursor
+    private sealed class Endless(int size = 3, int? badRow = null) : IRowCursor
     {
-        private static readonly Schema Schema = new([new Column("Features", FieldType.Vector<float>(3))], default);
+        private static readonly Schema Schema = new([new Column("Features", new FieldType(typeof(float[]))), new Column("Other", FieldType.Scalar<int>())], default);
 
         public int Taken { get; private set; }
         public bool Disposed { get; private set; }
-        public IDataHandle Data => new CursorDataHandle(Schema, _ => this);
-        public IRow Current => new DictionaryRow(Schema, new() { ["Features"] = Taken == badRow ? new float[2] : new float[] { Taken, 1, 2 } });
+        public string[] Columns { get; private set; } = [];
+        public IDataHandle Data => new CursorDataHandle(Schema, columns =>
+        {
+            Columns = [.. columns];
+            return this;
+        });
+        public IRow Current => new DictionaryRow(Schema, new() { ["Features"] = Taken == badRow ? new float[2] : [Taken, .. new float[size - 1]] });
 
         public bool MoveNext()
         {
@@ -96,6 +101,36 @@ public class PredictionTests
             Assert.InRange(source.Taken, 1001, 1001 + 256);
         }
         Assert.True(source.Disposed);
+        // The network needs its column, even if nobody asked for it, and nothing else.
+        Assert.Equal(["Features"], source.Columns);
+    }
+
+    [Fact]
+    public void LargeRows_AreTakenFewAtATime()
+    {
+        const int Size = 1 << 14;
+        var one = Made.Table(("Features", FieldType.Vector<float>(Size), new[] { new float[Size] }), ("Amount", FieldType.Scalar<float>(), new[] { 1f }));
+        var source = new Endless(Size);
+        using var cursor = ILearner.NeuralNetwork("Amount", () => new Linear(), options: Short).Fit(one).Apply(source.Data).GetCursor(["Score"]);
+        Assert.True(cursor.MoveNext());
+        Assert.InRange(source.Taken, 2, 4);
+    }
+
+    [Fact]
+    public void NumbersTooLargeToComputeWith_GiveNoAnswer()
+    {
+        var learner = ILearner.NeuralNetwork("Left", () => new ChurnNet(4), options: Short);
+        IDataHandle Rows(params float[] ages) => Made.Table(
+            ("Features", FieldType.Scalar<float>(), ages), ("Left", FieldType.Scalar<bool>(), ages.Select(a => a > 0).ToArray()));
+        using var cursor = learner.Fit(Rows(1, -1)).Apply(Rows(1, 2, float.MaxValue, 3)).GetCursor(["Score", "PredictedLabel"]);
+        Assert.True(cursor.MoveNext());
+        Assert.True(cursor.MoveNext());
+        for (int i = 0; i < 2; i++)
+        {
+            string message = Assert.Throws<InvalidOperationException>(() => cursor.MoveNext()).Message;
+            Assert.Contains("gives no number for row 3", message);
+            Assert.Contains("normalize", message);
+        }
     }
 
     [Fact]
@@ -139,7 +174,6 @@ public class PredictionTests
     [Fact]
     public void ANumberThatIsMissing_IsAnError_NotAnAnswer()
     {
-        // ChurnNet has a Relu, which would make 0 of it.
         var model = Fits.Amounts(Short).Fit(Made.Amounts(5, 1));
         Assert.Contains("'Features' has NaN in row 1", Assert.Throws<InvalidOperationException>(
             () => model.PredictOne(("Features", new[] { 1, float.NaN, 2 }))).Message);

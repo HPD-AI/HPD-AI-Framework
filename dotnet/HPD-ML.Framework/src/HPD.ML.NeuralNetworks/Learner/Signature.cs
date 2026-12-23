@@ -22,8 +22,20 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
     /// <summary>How many numbers the network must give for each row.</summary>
     public int Outputs => outputs;
 
+    /// <summary>For amounts: how the numbers of the network and the label belong together.</summary>
+    public Scaling? Scaling { get; set; } = answer == Answer.Amount ? Scaling.None(outputs) : null;
+
     /// <summary>What a label asks for, or an error if no network can learn it.</summary>
     public static (Answer Answer, int Outputs) Of(ISchema schema, string label, int? classes)
+    {
+        var (answer, outputs) = Read(schema, label, classes);
+        return NewColumns(answer, outputs).Any(c => c.Name == label)
+            ? throw new InvalidOperationException(
+                $"The label is named '{label}', and so is a column that the model adds. Rename the column first, for example to 'Actual{label}'.")
+            : (answer, outputs);
+    }
+
+    private static (Answer Answer, int Outputs) Read(ISchema schema, string label, int? classes)
     {
         var type = Feature.Find(schema, label).Type;
         var element = Feature.Element(type);
@@ -51,15 +63,17 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
     }
 
     public static ISchema OutputSchema(ISchema schema, Answer answer, int outputs)
+        => new Schema([.. schema.Columns, .. NewColumns(answer, outputs)], schema.Level);
+
+    private static Column[] NewColumns(Answer answer, int outputs)
     {
         var score = new Column("Score", outputs == 1 ? FieldType.Scalar<float>() : FieldType.Vector<float>(outputs));
-        Column[] more = answer switch
+        return answer switch
         {
-            Answer.YesNo => [new("Probability", FieldType.Scalar<float>()), new("PredictedLabel", FieldType.Scalar<bool>())],
-            Answer.Class => [new("PredictedLabel", FieldType.Scalar<int>())],
-            _ => []
+            Answer.YesNo => [score, new("Probability", FieldType.Scalar<float>()), new("PredictedLabel", FieldType.Scalar<bool>())],
+            Answer.Class => [score, new("PredictedLabel", FieldType.Scalar<int>())],
+            _ => [score]
         };
-        return new Schema([.. schema.Columns, score, .. more], schema.Level);
     }
 
     /// <summary>
@@ -102,11 +116,19 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
         => new(features.Select((f, i) => (f.Name, inputs[i])).ToDictionary());
 
     /// <summary>The numbers of each feature in a row, checked against what the network can take.</summary>
-    public float[][] Read(IRow row, long number)
-        => [.. features.Select((f, i) => f.Read(row, number, _tableSizes[i]))];
+    public float[][] Read(IRow row, RowPlace place)
+        => [.. features.Select((f, i) => f.Read(row, place, _tableSizes[i]))];
 
-    /// <summary>What the network should give for a row.</summary>
-    public float[] ReadTarget(IRow row, string label, long number)
+    /// <summary>Refuses numbers that are too large to learn from, unless they are the numbers of words.</summary>
+    public void CheckSize(float[][] row, RowPlace place)
+    {
+        for (int i = 0; i < features.Length; i++)
+            if (!features[i].IsWords && _tableSizes[i] is null)
+                features[i].CheckSize(row[i], place);
+    }
+
+    /// <summary>The label of a row, in its own units.</summary>
+    public float[] ReadTarget(IRow row, string label, RowPlace place)
     {
         var stored = row.GetValue<object?>(label);
         switch (answer)
@@ -119,7 +141,7 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
                     throw Wrong("a whole number");
                 if (right < 0 || right >= outputs)
                     throw new InvalidOperationException(
-                        $"'{label}' has class {right} in row {number}, but with classes: {outputs} they go from 0 to {outputs - 1}. " +
+                        $"'{label}' has class {right} in {place}, but with classes: {outputs} they go from 0 to {outputs - 1}. " +
                         "Set 'classes' to the number of classes, and number them from 0.");
                 var target = new float[outputs];
                 target[right] = 1;
@@ -131,16 +153,16 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
                     : throw Wrong(outputs == 1 ? "a number" : $"a float[] of {outputs}");
                 if (amounts.Length != outputs)
                     throw new InvalidOperationException(
-                        $"The label '{label}' has {amounts.Length} numbers in row {number}, but {outputs} are declared. Every row must have as many.");
+                        $"The label '{label}' has {amounts.Length} numbers in {place}, but {outputs} are declared. Every row must have as many.");
                 if (Array.FindIndex(amounts, a => !float.IsFinite(a)) is >= 0 and var missing)
                     throw new InvalidOperationException(
-                        $"The label '{label}' has {amounts[missing]} in row {number}, and a network cannot learn from that. " +
+                        $"The label '{label}' has {amounts[missing]} in {place}, and a network cannot learn from that. " +
                         "Drop rows without a label first.");
                 return amounts;
         }
 
         InvalidOperationException Wrong(string needed) => new(
-            $"The label '{label}' holds {(stored is null ? "null" : "a " + stored.GetType().Name)} in row {number}, but must be {needed}. " +
+            $"The label '{label}' holds {(stored is null ? "null" : "a " + stored.GetType().Name)} in {place}, but must be {needed}. " +
             "Convert the column, or drop such rows first.");
     }
 

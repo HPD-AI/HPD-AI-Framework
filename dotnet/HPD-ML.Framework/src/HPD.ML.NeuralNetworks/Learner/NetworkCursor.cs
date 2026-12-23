@@ -30,6 +30,7 @@ internal sealed class NetworkCursor(NetworkTransform transform, ISchema schema, 
     private void ReadAhead()
     {
         _error?.Throw();
+        long before = _read;
         var values = new List<Dictionary<string, object>>();
         var inputs = new List<float[][]>();
         try
@@ -43,23 +44,32 @@ internal sealed class NetworkCursor(NetworkTransform transform, ISchema schema, 
                     break;
                 }
                 var row = source.Current;
-                var input = transform.Signature.Read(row, ++_read);
+                var input = transform.Signature.Read(row, new(++_read));
                 values.Add(Copy(row));
                 inputs.Add(input);
                 numbers += input.Sum(i => i.Length);
             }
         }
-        catch (Exception error) when (inputs.Count > 0)
+        catch (Exception error)
         {
             // The rows before it come out first, as if they had been read one by one.
             _error = ExceptionDispatchInfo.Capture(error);
         }
 
-        foreach (var (row, score) in values.Zip(transform.Predict(inputs)))
+        foreach (var (i, score) in transform.Predict(inputs).Index())
         {
-            AddAnswer(row, score);
-            _ready.Enqueue(new DictionaryRow(schema, row));
+            if (!score.All(float.IsFinite))
+            {
+                _error = ExceptionDispatchInfo.Capture(new InvalidOperationException(
+                    $"The network gives no number for {new RowPlace(before + i + 1)}, but {score.First(s => !float.IsFinite(s))}. " +
+                    "Its values are probably far larger than those it was trained on. Check the row, or normalize the columns before training."));
+                break;
+            }
+            AddAnswer(values[i], score);
+            _ready.Enqueue(new DictionaryRow(schema, values[i]));
         }
+        if (_ready.Count == 0)
+            _error?.Throw();
     }
 
     private Dictionary<string, object> Copy(IRow row)

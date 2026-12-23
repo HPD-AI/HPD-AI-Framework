@@ -11,8 +11,8 @@ internal sealed class Graph
         Steps = Order(known, t => t.Inputs, outputs);
         if (Steps.FirstOrDefault(s => s.Op is Op.Input or Op.Weight && !known.Contains(s)) is { } unknown)
             throw new InvalidOperationException(
-                $"The network uses numbers of {unknown} that are not known here. Keep every layer and weight in a field of its " +
-                "network, and do not use a value outside the step or loop that made it.");
+                $"A value here was made in another step or loop, from numbers of {unknown}. It only exists there. Let that step " +
+                "give it back, and pass it to Run of this one, or let the loop give it back.");
     }
 
     public Tensor[] Inputs { get; }
@@ -66,14 +66,20 @@ internal sealed class Graph
     public static Tensor[] Replace(Dictionary<Tensor, Tensor> values, params Tensor[] roots)
     {
         var done = new Dictionary<Tensor, Tensor>(values);
-        foreach (var tensor in Order([.. values.Keys], t => t.Custom is { } c ? t.Inputs.Concat(c.Of) : t.Inputs, roots))
+        foreach (var tensor in Order([.. values.Keys], t => t.Links, roots))
         {
             if (done.ContainsKey(tensor))
                 continue;
             Tensor[] inputs = [.. tensor.Inputs.Select(i => done[i])];
-            done[tensor] = inputs.SequenceEqual(tensor.Inputs)
-                ? tensor
-                : tensor.With(inputs, tensor.Custom is { } c ? ([.. c.Of.Select(x => done[x])], c.Back) : null);
+            if (tensor.Links.All(x => done[x] == x))
+                done[tensor] = tensor;
+            else if (tensor.Custom is not { } custom)
+                done[tensor] = tensor.With(inputs, null);
+            else
+                // What the gradient uses besides g belongs to the old computation too.
+                done[tensor] = tensor.With(
+                    inputs,
+                    ([.. custom.Of.Select(x => done[x])], g => Replace(new(done) { [g] = g }, custom.Back(g))));
         }
         return [.. roots.Select(r => done[r])];
     }

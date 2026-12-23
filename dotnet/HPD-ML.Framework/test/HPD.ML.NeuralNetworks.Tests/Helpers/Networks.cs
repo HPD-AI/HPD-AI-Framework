@@ -79,3 +79,100 @@ internal sealed partial class Mistaken(string mistake) : Module
         return hidden.Forward;
     }
 }
+
+/// <summary>The ordinary loss for amounts, but written as a loss of its own.</summary>
+internal sealed partial class SquaredByHand : Module
+{
+    private readonly Dense hidden = new(16), output = new(1);
+
+    public override Tensor Forward(Tensor x) => x | hidden | Relu | output;
+
+    protected override Tensor Loss(Tensor predicted, Tensor target) => Losses.Amount(predicted, target);
+}
+
+/// <summary>No batch may change much.</summary>
+internal sealed partial class Clipped : Module
+{
+    private readonly Dense hidden = new(16), output = new(1);
+
+    public override Tensor Forward(Tensor x) => x | hidden | Relu | output;
+
+    protected override Tensor TrainStep(Columns x, Tensor target, Trainer trainer)
+    {
+        var loss = trainer.LossOf(this, Forward(x), target);
+        trainer.Update(Gradients.Of(loss).Clip(0.05f));
+        return loss;
+    }
+}
+
+/// <summary>Ends in the function of this name.</summary>
+internal sealed partial class Ending(int size, string function) : Module
+{
+    private readonly Dense output = new(size);
+
+    public override Tensor Forward(Tensor x)
+    {
+        x |= output;
+        return function switch
+        {
+            "Sigmoid" => Sigmoid(x) | Flatten,
+            "Softmax" => Softmax(x),
+            "LogSoftmax" => LogSoftmax(x),
+            "Relu" => Relu(x) | Flatten,
+            "Softplus" => Softplus(x),
+            "Exp" => Exp(x),
+            "Tanh" => Tanh(x),
+            _ => x
+        };
+    }
+}
+
+/// <summary>Its loss expects how likely it is, not the score.</summary>
+internal sealed partial class OwnSigmoid : Module
+{
+    private readonly Dense output = new(1);
+
+    public override Tensor Forward(Tensor x) => x * 0.01f | output | Sigmoid;
+
+    protected override Tensor Loss(Tensor predicted, Tensor target) => Losses.Amount(predicted, target);
+}
+
+internal sealed partial class ManyWords : Module
+{
+    private readonly Embedding meaning = new(5000, 2);
+    private readonly Dense output = new(1);
+
+    public override Tensor Forward(Tensor x) => Mean(x | meaning, 1) | Flatten | output;
+}
+
+/// <summary>Forgets the update.</summary>
+internal sealed partial class NeverUpdates : Module
+{
+    private readonly Dense output = new(1);
+
+    public override Tensor Forward(Tensor x) => x | output;
+
+    protected override Tensor TrainStep(Columns x, Tensor target, Trainer trainer) => trainer.LossOf(this, Forward(x), target);
+}
+
+/// <summary>One layer under two names.</summary>
+internal sealed partial class Tied : Module
+{
+    private readonly Dense first, again, output = new(1);
+
+    public Tied() => first = again = new(3);
+
+    public override Tensor Forward(Tensor x) => x | first | Tanh | again | output;
+}
+
+/// <summary>A class that is changed between saving and loading.</summary>
+internal sealed partial class Changing : Module
+{
+    [ThreadStatic]
+    internal static bool HasExtra, UsesExtra;
+
+    private readonly Dense output = new(1);
+    private readonly Dense? extra = HasExtra ? new(1) : null;
+
+    public override Tensor Forward(Tensor x) => UsesExtra ? (x | output) + (x | extra!) : x | output;
+}

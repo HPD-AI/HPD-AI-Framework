@@ -1,5 +1,6 @@
 namespace HPD.ML.NeuralNetworks;
 
+using System.Security.Cryptography;
 using System.Text;
 
 /// <summary>
@@ -16,8 +17,11 @@ public static class ModuleFiles
         {
             // Asked for first, so that a network that cannot be saved does not leave an empty file.
             var (options, numbers) = (network.Options(), network.Numbers());
-            using var writer = new BinaryWriter(File.Create(path), Encoding.UTF8);
+            using var file = File.Create(path);
+            using var writer = new BinaryWriter(file, Encoding.UTF8);
             writer.Write(Format);
+            long start = file.Position;
+            writer.Write(new byte[SHA256.HashSizeInBytes]);
             writer.Write(network.GetType().FullName!);
             writer.Write(options.Length);
             writer.Write(options);
@@ -35,6 +39,12 @@ public static class ModuleFiles
                 foreach (float number in data)
                     writer.Write(number);
             }
+
+            writer.Flush();
+            file.Position = start + SHA256.HashSizeInBytes;
+            byte[] check = SHA256.HashData(file);
+            file.Position = start;
+            writer.Write(check);
         }
     }
 
@@ -43,15 +53,9 @@ public static class ModuleFiles
         /// <summary>Loads a network that was saved with Save. The program must have the same class.</summary>
         public static T Load<T>(string path) where T : Module
         {
-            using var reader = new BinaryReader(File.OpenRead(path), Encoding.UTF8);
-            try
-            {
-                return Read<T>(reader, path);
-            }
-            catch (EndOfStreamException error)
-            {
-                throw new InvalidDataException($"'{path}' ends too early. Copy or save it again.", error);
-            }
+            using var file = File.OpenRead(path);
+            using var reader = new BinaryReader(file, Encoding.UTF8);
+            return Read<T>(reader, path);
         }
     }
 
@@ -62,6 +66,13 @@ public static class ModuleFiles
         if (!reader.ReadBytes(format.Length).SequenceEqual(format))
             throw new InvalidDataException(
                 $"'{path}' is not a network saved with network.Save. A whole model is loaded with IModel.Load.");
+
+        // Checked before anything is read: a wrong size could ask for all memory.
+        byte[] check = reader.ReadBytes(SHA256.HashSizeInBytes);
+        long start = reader.BaseStream.Position;
+        if (!check.SequenceEqual(SHA256.HashData(reader.BaseStream)))
+            throw new InvalidDataException($"'{path}' is damaged: it does not hold what was saved. Copy it again, or save the network again.");
+        reader.BaseStream.Position = start;
 
         string type = reader.ReadString();
         var created = ModuleTypes.Create(type, reader.ReadBytes(reader.ReadInt32()));

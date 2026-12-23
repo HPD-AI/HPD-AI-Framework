@@ -20,7 +20,7 @@ public sealed record NetworkOptions
 
     /// <summary>
     /// Stops when the validation loss has not improved for this many epochs, and keeps the weights of the best epoch,
-    /// also when it never stopped early. If null, that is 10 when there is validation data. 0 trains all epochs and
+    /// also when it never stopped early. With <c>from:</c>, the weights it starts from may be the best. If null, that is 10 when there is validation data. 0 trains all epochs and
     /// keeps the last weights: the validation loss is then only reported.
     /// </summary>
     public int? EarlyStoppingRounds { get; init; }

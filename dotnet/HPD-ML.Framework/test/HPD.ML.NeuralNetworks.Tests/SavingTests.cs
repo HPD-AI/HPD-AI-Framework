@@ -111,11 +111,79 @@ public class SavingTests
         void Says(string expected, byte[] old, byte[] now) => Assert.Contains(expected, LoadError(model, Replace(old, now)));
 
         Says("which this program does not know. Reference the project", Text(type), Text("CustomerNet.LostNet"));
-        Says("The settings after the class name of 'CustomerNet.ChurnNet' are not the ones", [.. Text(type), .. Numbers(4, 8)], [.. Text(type), .. Numbers(8, 8, 8)]);
-        Says("The settings after the class name of 'CustomerNet.ChurnNet' are not the ones", [.. Text(type), .. Numbers(4, 8)], [.. Text(type), .. Numbers(0)]);
-        Says("'hidden.weights' is [3, 9] now, but was saved as [3, 8]", [.. Text(type), .. Numbers(4, 8)], [.. Text(type), .. Numbers(4, 9)]);
+        byte[] bias = BitConverter.GetBytes(((NetworkParameters)model.Parameters).Weights["output.bias"][0]);
+        byte[] settings = new ChurnNet(8).Options();
+        byte[] Settings(byte[] saved) => [.. Text(type), .. Numbers(saved.Length), .. saved];
+        Says("The settings after the class name of 'CustomerNet.ChurnNet' are not the ones", Settings(settings), Settings([.. settings, .. settings]));
+        Says("The settings after the class name of 'CustomerNet.ChurnNet' are not the ones", Settings(settings), Settings([]));
+        Says("'hidden.weights' is [3, 9] now, but was saved as [3, 8]", Settings(settings), Settings(new ChurnNet(9).Options()));
+        Says("'output.bias' was saved as [1], but with 2 numbers", [.. Text("output.bias"), .. Numbers(1), .. bias], [.. Text("output.bias"), .. Numbers(2), .. bias, .. bias]);
         Says("was 'hiddex.weights', and now it is 'hidden.weights'", [.. Text("hidden.weights"), .. Numbers(2)], [.. Text("hiddex.weights"), .. Numbers(2)]);
-        Says("must give [1, 2], but it gives [1, 1]", [.. Numbers(4, 8), .. Numbers(0, 1, 1)], [.. Numbers(4, 8), .. Numbers(0, 2, 1)]);
+
+        // Five classes, of which this network knows four.
+        model = ILearner.NeuralNetwork("Kind", () => new PhotoNet(4), 4, Short, features: "Photo").Fit(Made.Photos(5, 1));
+        byte[] photo = Text("Photo");
+        Says("must give [1, 5], but it gives [1, 4]", [.. Numbers((int)Answer.Class, 4, 1), .. photo], [.. Numbers((int)Answer.Class, 5, 1), .. photo]);
+    }
+
+    /// <summary>The same class with one layer more or less, or that uses one it did not use.</summary>
+    [Fact]
+    public void AClassWithOtherLayers_IsAClearError() => WithFile(path =>
+    {
+        var data = Made.Amounts(5, 1);
+        void SaveAs(bool has, bool uses)
+        {
+            (Changing.HasExtra, Changing.UsesExtra) = (has, uses);
+            ILearner.NeuralNetwork("Amount", () => new Changing(), options: Short).Fit(data).Save(path);
+        }
+        string LoadAs(bool has, bool uses)
+        {
+            (Changing.HasExtra, Changing.UsesExtra) = (has, uses);
+            return Assert.ThrowsAny<Exception>(() => IModel.Load(path)).ToString();
+        }
+
+        try
+        {
+            SaveAs(has: true, uses: true);
+            Assert.Contains("number 3 of its weights was 'extra.weights', and now it is missing", LoadAs(has: false, uses: false));
+            SaveAs(has: false, uses: false);
+            Assert.Contains("number 3 of its weights was missing, and now it is 'extra.weights'", LoadAs(has: true, uses: true));
+            SaveAs(has: true, uses: false);
+            Assert.Contains("it now uses 'extra.weights', which was not used and not saved", LoadAs(has: true, uses: true));
+
+            new Changing().Save(path);
+            (Changing.HasExtra, Changing.UsesExtra) = (false, false);
+            Assert.Contains("number 3 of its weights is 'nothing' now, but was 'extra.weights'", Assert.Throws<InvalidDataException>(() => Module.Load<Changing>(path)).Message);
+        }
+        finally
+        {
+            (Changing.HasExtra, Changing.UsesExtra) = (false, false);
+        }
+    });
+
+    [Fact]
+    public void ALayerWithTwoNames_StaysOneLayer()
+    {
+        var data = Made.Amounts(30, 1);
+        ILearner Learner() => ILearner.NeuralNetwork("Amount", () => new Tied(), options: Short);
+        var model = Learner().Fit(data);
+        var weights = ((NetworkParameters)model.Parameters).Weights;
+        Assert.Equal(weights["first.weights"], weights["again.weights"]);
+
+        var loaded = Fits.SaveAndLoad(model);
+        Assert.Equal(Made.Bits(model.Apply(data)), Made.Bits(loaded.Apply(data)));
+        Assert.Equal(Made.Bits(Learner().Fit(data, from: model).Apply(data)), Made.Bits(Learner().Fit(data, from: loaded).Apply(data)));
+    }
+
+    [Fact]
+    public void TheWeightsOfAModel_CannotBeChanged()
+    {
+        var model = Fits.Amounts(Short).Fit(Made.Amounts(5, 1));
+        foreach (var weights in new[] { model, Fits.SaveAndLoad(model) }.Select(m => ((NetworkParameters)m.Parameters).Weights))
+        {
+            Assert.Throws<NotSupportedException>(() => ((IList<float>)weights["output.bias"])[0] = 5);
+            Assert.Throws<NotSupportedException>(() => ((IDictionary<string, IReadOnlyList<float>>)weights)["output.bias"] = [5]);
+        }
     }
 
     /// <summary>Two projects may each have a class of the same name, and their registrations run at start-up.</summary>
@@ -138,7 +206,7 @@ public class SavingTests
     public void WeightsAreStoredOnce()
     {
         var model = Fits.Photos(Short).Fit(Made.Photos(20, 1));
-        int numbers = ((NetworkParameters)model.Parameters).Weights.Values.Sum(w => w.Length);
+        int numbers = ((NetworkParameters)model.Parameters).Weights.Values.Sum(w => w.Count);
         string path = Path.GetTempFileName();
         try
         {
@@ -181,9 +249,34 @@ public class SavingTests
         Assert.NotEqual(Predict(network), Predict(new PhotoNet(3)));
 
         Assert.Contains("holds a CustomerNet.PhotoNet, not a ChurnNet", Assert.Throws<InvalidDataException>(() => Module.Load<ChurnNet>(path)).Message);
+    });
+
+    [Fact]
+    public void ADamagedFile_IsOneClearError() => WithFile(path =>
+    {
+        var network = new ReviewNet(12, 2);
+        new Step(x => [network.Forward(x[0])]).Run(new Values([1, 2, 3, 0], 1, 4));
+        network.Save(path);
         byte[] bytes = File.ReadAllBytes(path);
-        File.WriteAllBytes(path, bytes[..^1]);
-        Assert.Contains("ends too early", Assert.Throws<InvalidDataException>(() => Module.Load<PhotoNet>(path)).Message);
+        int name = "hpd-ml-network-1".Length + 1; // another one there makes it a file of another kind
+
+        void IsDamaged(byte[] changed)
+        {
+            File.WriteAllBytes(path, changed);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Contains("is damaged", Assert.Throws<InvalidDataException>(() => Module.Load<ReviewNet>(path)).Message);
+            Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1_000_000);
+        }
+
+        for (int i = name; i < bytes.Length; i++)
+        {
+            byte[] changed = [.. bytes];
+            changed[i] ^= 0x7F;
+            IsDamaged(changed);
+        }
+        IsDamaged(bytes[..^1]);
+        IsDamaged(bytes[..name]);
+        IsDamaged([.. bytes, 0]);
     });
 
     [Fact]

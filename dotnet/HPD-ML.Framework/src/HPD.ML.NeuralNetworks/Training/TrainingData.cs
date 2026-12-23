@@ -57,6 +57,7 @@ public sealed class TrainingData
 
     /// <summary>
     /// Call it after every epoch with the validation loss. It remembers the best weights, and the fit ends with them.
+    /// Call it before the first epoch too if you continue with <c>from:</c>, so that the old weights may stay the best.
     /// If <see cref="NetworkOptions.EarlyStoppingRounds"/> is 0, it does nothing.
     /// </summary>
     /// <returns>True when it is time to stop, because the loss has not improved for that many calls.</returns>

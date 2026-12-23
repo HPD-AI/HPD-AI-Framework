@@ -5,10 +5,11 @@ using HPD.ML.Core;
 
 public class EarlyStoppingTests
 {
-    // The training rows ask for a weight of 2 and the validation rows for 1. The weight is 2 - 2 * 0.9^epochs, so the
-    // validation loss is lowest after 7 epochs, and then rises.
-    private static readonly IDataHandle Train = Line(2);
-    private static readonly IDataHandle Check = Line(1);
+    // The training rows ask for a weight of 1 and the validation rows for 0.5. The weight is 1 - 0.9^epochs, so the
+    // validation loss is lowest after 7 epochs, and then rises. The label has the average 0 and the spread 1, so that
+    // scaling changes nothing.
+    private static readonly IDataHandle Train = Line(1);
+    private static readonly IDataHandle Check = Line(0.5f);
     private const int Best = 7;
 
     private static IDataHandle Line(float weight) => Made.Table(
@@ -18,7 +19,7 @@ public class EarlyStoppingTests
     private static ILearner Learner(NetworkOptions options) => ILearner.NeuralNetwork(
         "Amount", () => new Linear(), options: options with { Optimizer = () => new Plain(0.05f) });
 
-    private static double WeightAfter(int epochs) => 2 - 2 * Math.Pow(0.9, epochs);
+    private static double WeightAfter(int epochs) => 1 - Math.Pow(0.9, epochs);
 
     private static float WeightOf(IModel model) => ((NetworkParameters)model.Parameters).Weights["weights"][0];
 
@@ -37,7 +38,7 @@ public class EarlyStoppingTests
         Assert.Equal(WeightAfter(Math.Min(Best, epochs)), WeightOf(model), 1e-4);
         Assert.Equal(run, events.Metric("Loss").Length);
         Assert.Equal(run, events.Metric("ValidationLoss").Length);
-        Assert.Equal(Enumerable.Range(1, run).Select(e => Math.Pow(WeightAfter(e) - 1, 2)), events.Metric("ValidationLoss"), (a, b) => Math.Abs(a - b) < 1e-4);
+        Assert.Equal(Enumerable.Range(1, run).Select(e => Math.Pow(WeightAfter(e) - 0.5, 2)), events.Metric("ValidationLoss"), (a, b) => Math.Abs(a - b) < 1e-4);
         Assert.Equal(Enumerable.Range(0, run).SelectMany(e => new int?[] { e, e }), events.Select(e => e.Epoch));
     }
 
@@ -130,6 +131,38 @@ public class EarlyStoppingTests
             options: new() { Epochs = 3, Seed = 1, EarlyStoppingRounds = 0 })).Fit(train, validation: check);
 
         Assert.Equal(Made.Bits(Fit(null).Apply(train)), Made.Bits(Fit(strange).Apply(train)));
+    }
+
+    // ── Continuing ─────────────────────────────
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(2, true)]
+    [InlineData(0, false)]
+    public void TheWeightsItStartsFrom_MayStayTheBest(int? rounds, bool stay)
+    {
+        // It already fits the validation rows, and the training rows lead away from there.
+        var old = Learner(new() { Epochs = 200 }).Fit(Check);
+        var learner = Learner(new() { Epochs = 5, EarlyStoppingRounds = rounds });
+        var events = Fits.Follow(learner);
+        var next = learner.Fit(Train, validation: Check, from: old);
+
+        Assert.Equal(stay, WeightOf(next) == WeightOf(old));
+        Assert.Equal(rounds == 2 ? 2 : 5, events.Metric("ValidationLoss").Length);
+    }
+
+    [Fact]
+    public void YourOwnLoop_CanLetTheOldWeightsTakePart()
+    {
+        var old = OwnLoop((_, learn, _) => learn.Run(new Values([1, -1], 2, 1), new Values([1, -1], 2, 1))).Fit(Train);
+        var next = OwnLoop((data, learn, check) =>
+        {
+            float Loss() => check.Run(data.Validation(2).Single()["Features"], data.Validation(2).Single().Target)[0];
+            Assert.False(data.KeepBest(Loss()));
+            learn.Run(new Values([1, -1], 2, 1), new Values([-5, 5], 2, 1));
+            data.KeepBest(Loss());
+        }).Fit(Train, validation: Check, from: old);
+        Assert.Equal(WeightOf(old), WeightOf(next));
     }
 
     // ── In a loop of your own ─────────────────────────────

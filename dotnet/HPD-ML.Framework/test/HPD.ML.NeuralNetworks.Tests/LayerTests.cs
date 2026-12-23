@@ -42,6 +42,22 @@ public class LayerTests
     }
 
     [Fact]
+    public void BatchNorm_LearnsNothingFromASingleNumberPerChannel()
+    {
+        var layer = new BatchNorm();
+        var x = new Values([1, 10, 3, 30], 2, 2);
+        Run(layer, x, training: true);
+        var before = Run(layer, x, training: false);
+        Run(layer, new([500, 500], 1, 2), training: true);
+        Assert.Equal(before, Run(layer, x, training: false));
+        // One photo has many numbers per channel, so it counts.
+        var photos = new BatchNorm();
+        Run(photos, new([1, 2, 3, 4], 1, 1, 2, 2), training: true);
+        Values photo = new([1, 2, 3, 4], 1, 1, 2, 2);
+        Assert.NotEqual(Run(new BatchNorm(), photo, training: false), Run(photos, photo, training: false));
+    }
+
+    [Fact]
     public void BatchNorm_OfPhotos_TakesAllPlacesOfAChannelTogether()
         => Near(
             [-1.3416f, -0.4472f, 0.4472f, 1.3416f, 0, 0, 0, 0],

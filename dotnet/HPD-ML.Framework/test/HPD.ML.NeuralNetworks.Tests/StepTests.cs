@@ -80,6 +80,70 @@ public class StepTests
     }
 
     [Fact]
+    public void Adam_CountsEveryUpdate_AlsoTwoInOneStep()
+    {
+        static float[] Weights(int perStep)
+        {
+            var network = new Linear();
+            var rule = new Adam(0.1f);
+            var step = new Step(x =>
+            {
+                for (int i = 0; i < perStep; i++)
+                    rule.Update(Gradients.Of(Sum(network.Forward(x[0]) * network.Forward(x[0]) + network.Forward(x[0]))));
+                return [];
+            });
+            for (int i = 0; i < 4 / perStep; i++)
+                step.Run(Column(1));
+            return network.Numbers()[0].Stored.Data!;
+        }
+        Assert.Equal(Weights(1), Weights(2));
+    }
+
+    [Fact]
+    public void AConstant_IsACopy()
+    {
+        float[] numbers = [1, 2];
+        var step = new Step(_ =>
+        {
+            var constant = Constant(numbers, 2);
+            numbers[0] = 99;
+            return [constant];
+        });
+        Assert.Equal([1, 2], step.Run()[0].Data);
+        numbers[1] = 99;
+        Assert.Equal([1, 2], step.Run()[0].Data);
+    }
+
+    [Fact]
+    public async Task TwoThreads_MayBeTheFirstToUseANetwork()
+    {
+        // The first one fails, which takes back the shapes it decided. The second must not be using them by then.
+        var network = new Dense(1);
+        using ManualResetEventSlim first = new(), second = new(), failed = new();
+        var failing = Task.Run(() =>
+        {
+            Assert.Throws<InvalidOperationException>(() => new Step(x =>
+            {
+                network.Forward(x[0]);
+                first.Set();
+                second.Wait(300);
+                throw new InvalidOperationException("Mine.");
+            }).Run(new Values([1, 2, 3], 1, 3)));
+            failed.Set();
+        });
+        first.Wait();
+        var result = new Step(x =>
+        {
+            var y = network.Forward(x[0]);
+            second.Set();
+            failed.Wait(3000);
+            return [y];
+        }).Run(new Values([1, 2], 1, 2))[0];
+        await failing;
+        Assert.Equal([1, 1], result.Shape);
+    }
+
+    [Fact]
     public void AStep_IsRecordedOnce_ForEveryInputShape()
     {
         int recorded = 0;
@@ -271,17 +335,92 @@ public class StepTests
         Assert.Contains("Use Mean or Sum", Fails<ArgumentException>(x => { Gradients.Of(network.Forward(x)); return x; }, 2));
         Assert.Contains("does not change with this", Fails<ArgumentException>(x => Gradients.Of(Sum(StopGradient(x)), x)));
         Assert.Contains("must have the same shape", Fails<ArgumentException>(x => Gradients.Of(Sum(WithGradient(x, x, g => Sum(g))), x), 2));
-        Assert.Contains("in a field of its network", Fails<InvalidOperationException>(x => x + new Tensor(Op.Input, [1, 1])));
+        Assert.Contains("made in another step or loop", Fails<InvalidOperationException>(x => x + new Tensor(Op.Input, [1, 1])));
         Assert.Contains("the layer now asks for", Fails<InvalidOperationException>(x => { weight.Of(2); return weight.Of(3); }));
 
         Assert.Contains("Use Data", Assert.Throws<InvalidOperationException>(() => (float)Column(1, 2)).Message);
         Assert.Contains("do not fill [2, 2]", Assert.Throws<ArgumentException>(() => new Values([1, 2, 3], 2, 2)).Message);
 
         var embedding = new Embedding(4, 2);
-        var look = new Step(x => [embedding.Forward(x[0])]);
+        var look = new Step(x => [embedding.Forward(Transpose(Reshape(x[0], 1, -1)))]);
         look.Run(Column(0, 3));
         Assert.All([4f, -1f, 0.5f, float.NaN], id =>
-            Assert.Contains("table of 4 lines", Assert.Throws<ArgumentException>(() => look.Run(Column(0, id))).Message));
+            Assert.Contains("Input 0 has the number", Assert.Throws<ArgumentException>(() => look.Run(Column(0, id))).Message));
+    }
+
+    [Fact]
+    public void StepsThatDoNotFitTheirRun_SaySo()
+    {
+        Assert.Contains("Run got 1 input(s)", Assert.Throws<ArgumentException>(() => new Step(x => [x[0] + x[1]]).Run(1f)).Message);
+        foreach (var body in new Func<Tensor[], Tensor[]>[] { _ => null!, _ => [null!] })
+            Assert.Contains("gives null", Assert.Throws<InvalidOperationException>(() => new Step(body).Run()).Message);
+
+        Tensor? kept = null;
+        new Step(x => [kept = x[0] * 2f]).Run(1f);
+        Assert.Contains("pass it to Run", Assert.Throws<InvalidOperationException>(() => new Step(x => [x[0] + kept!]).Run(1f)).Message);
+    }
+
+    [Fact]
+    public void ALayer_OutsideAStep_DoesNotDecideItsShape()
+    {
+        var layer = new Dense(1);
+        Assert.Contains("inside a network or a Step", Assert.Throws<InvalidOperationException>(() => layer.Forward(Constant([1, 2], 1, 2))).Message);
+        Assert.Equal([1, 1], new Step(x => [layer.Forward(x[0])]).Run(new Values([1, 2, 3], 1, 3))[0].Shape);
+    }
+
+    [Fact]
+    public void Losses_RefuseATargetOfAnotherShape()
+    {
+        foreach (var loss in new Func<Tensor, Tensor, Tensor>[] { Losses.YesNo, Losses.Amount })
+            Assert.Contains("prediction is [4, 1], but the target [4]", Fails<ArgumentException>(x => loss(x, Reshape(x, 4)), 4));
+        Assert.Contains("not the number of the class", Fails<ArgumentException>(x => Losses.Classes(x, x[.., ..1]), 4, 3));
+    }
+
+    [Fact]
+    public void SizesBelow1_AreErrors()
+    {
+        void Says(string text, Action use) => Assert.Contains(text, Assert.ThrowsAny<ArgumentException>(use).Message);
+
+        Says("leave out a batch without rows", () => new Values([], 0, 3));
+        Says("[-2, -3]", () => new Values(new float[6], -2, -3));
+        Says("[-1, 3]", () => new Values(new float[6], -1, 3));
+        Says("at least 1", () => Constant([], 0));
+        Says("at least 1", () => Reshape(Constant([1, 2], 2), 0, -1));
+        Says("at least 1", () => Reshape(Constant([1, 2], 2), -2, -1));
+        Says("more numbers than fit", () => new Values([], 100_000, 100_000));
+        Says("0", () => MaxPool(Constant([1], 1, 1, 1, 1), 0));
+
+        void InStep(string text, Func<Tensor, Tensor> use) => Assert.Contains(text, Fails<ArgumentException>(use, 1, 1));
+        InStep("at least 1", _ => Tensor.Random([0, 2]));
+        InStep("at least 1", _ => RandomNormal([-1]));
+        foreach (var layer in new Module[] { new Dense(0), new Embedding(0, 2), new Embedding(2, 0), new Conv2D(0), new Conv2D(1, size: 0), new Conv2D(1, size: -1), new Conv2D(1, stride: 0) })
+            InStep("at least 1", x => layer.Forward(layer is Conv2D ? Reshape(x, 1, 1, 1, 1) : x));
+    }
+
+    [Fact]
+    public void Loops_ThatAreTooLong_AreErrors()
+    {
+        Tensor Loop(Tensor x, int max) => While([x], _ => 0f, s => s, max)[0];
+        Assert.Contains("up to 16777216", Fails<ArgumentException>(x => Loop(x, (1 << 24) + 1)));
+        Loops(1 << 24);
+        Assert.Contains("remembers every round", Fails<ArgumentException>(x => Gradients.Of(Sum(Loop(x, 1 << 24)), x), 200));
+
+        void Loops(int max) => new Step(x => [Loop(x[0], max)]).Run(1f);
+    }
+
+    [Fact]
+    public void NumbersThatCannotWork_AreErrors()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Adam(-0.1f));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Adam(float.NaN));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Adam(slow: 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Adam(slow: -0.1f));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Clamp(1f, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Clamp(1f, float.NaN));
+        var (norm, dense) = (new BatchNorm(), new Dense(1));
+        Assert.Contains("rows and channels, not [2]", Fails<ArgumentException>(x => norm.Forward(Reshape(x, 2)), 2));
+        Assert.Contains("rows and columns, not [2]", Fails<ArgumentException>(x => dense.Forward(Reshape(x, 2)), 2));
+        Assert.Contains("rows and columns, not []", Fails<ArgumentException>(x => dense.Forward(Reshape(Sum(x))), 2));
     }
 
     [Fact]
@@ -296,6 +435,8 @@ public class StepTests
         Says("Cannot reshape [2, 3] to [4, -1]", x => Reshape(x, 4, -1));
         Says("There is no axis 2 in [2, 3]", x => Sum(x, 2));
         Says("on axis 1 of [2, 3]", x => Slice(x, 1, 2, 2));
+        Says("There is no part 0..10 on axis 1 of [2, 3]", x => x[.., ..10]);
+        Says("There is no part 2..1", x => x[2..1]);
         Says("Use Slice", x => Pad(x, 0, -1, 0));
         Says("Name every axis", x => Permute(x, 0, 0));
         Says("All other sizes must be the same", x => Concat(0, x, Sum(x, 1)));

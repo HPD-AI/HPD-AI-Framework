@@ -220,6 +220,14 @@ internal static class SimpleOperations
             TensorPrimitives.Add(sums, line, sums);
             return;
         }
+        if (step == 0)
+        {
+            // In double, because a float that is already large loses most of what is added to it.
+            double sum = target[at];
+            for (int i = 0; i < line.Length; i++) sum += line[i];
+            target[at] = (float)sum;
+            return;
+        }
         for (int i = 0; i < line.Length; i++)
             target[at + i * step] += line[i];
     }

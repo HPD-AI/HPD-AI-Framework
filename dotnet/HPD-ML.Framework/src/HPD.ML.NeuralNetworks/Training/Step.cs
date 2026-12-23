@@ -6,23 +6,32 @@ using System.Globalization;
 /// Something done again and again with a network. The code in it runs once for every new input shape: it is recorded,
 /// compiled, and then repeated without looking at C# variables again.
 /// </summary>
-/// <remarks>Run a step from one thread at a time.</remarks>
+/// <remarks>
+/// Run a step from one thread at a time. Several steps may use one network at once, as long as none of them changes it.
+/// </remarks>
 /// <param name="body">Takes the inputs of Run, and gives what Run gives back.</param>
 /// <param name="training">False to predict: layers such as <see cref="Dropout"/> then do nothing.</param>
-/// <param name="seed">For the random numbers, and for weights that have no numbers yet.</param>
+/// <param name="seed">
+/// For the random numbers, and for weights that have no numbers yet. It is 0 unless you give another, so two equal networks
+/// start with equal weights. To train several and combine them, give each its own seed.
+/// </param>
 public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, int seed = 0)
 {
+    // Two threads may be the first to use a network, and only one may decide the shapes and the first weights.
+    private static readonly Lock OneRecording = new();
+
     private readonly Dictionary<string, Recorded> _recorded = [];
     private readonly Random _random = new(seed);
 
     /// <summary>
-    /// Runs it with these numbers. When it is done, weights and states hold what the step gave them.
+    /// Runs it with these numbers, which the body gets in the same order. When it is done, weights and states hold what the step gave them.
     /// </summary>
     public Values[] Run(params Values[] inputs)
     {
         string shapes = string.Join(";", inputs.Select(v => string.Join(",", v.Shape)));
         if (!_recorded.TryGetValue(shapes, out var step))
-            _recorded[shapes] = step = Record(inputs);
+            lock (OneRecording)
+                _recorded[shapes] = step = Record(inputs);
 
         foreach (var (input, lines) in step.TableSizes)
         {
@@ -54,7 +63,7 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
     {
         using var recording = new Recording(training);
         Tensor[] x = [.. inputs.Select(v => new Tensor(Op.Input, [.. v.Shape]))];
-        Tensor[] outputs = [.. body(x), .. recording.Prints.Select(p => p.Value)];
+        Tensor[] outputs = [.. Body(x), .. recording.Prints.Select(p => p.Value)];
         Stored[] used = [.. recording.Now.Keys];
         Stored[] changed = [.. used.Where(s => recording.Now[s] != s.Leaf)];
         var graph = new Graph(
@@ -74,6 +83,23 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
             [.. recording.Prints.Select(p => p.Name)],
             [.. outputs.Select(o => o.Sizes)],
             [.. x.Index().Where(i => tableSizes.ContainsKey(i.Item)).Select(i => (i.Index, tableSizes[i.Item]))]);
+    }
+
+    private Tensor[] Body(Tensor[] x)
+    {
+        Tensor[]? outputs;
+        try
+        {
+            outputs = body(x);
+        }
+        catch (IndexOutOfRangeException error)
+        {
+            throw new ArgumentException(
+                $"Run got {x.Length} input(s), and the step probably reads more of them. Give Run a value for every x[...] in the step.", error);
+        }
+        return outputs is not null && outputs.All(o => o is not null)
+            ? outputs
+            : throw new InvalidOperationException("The step gives null. Return the tensors you want to have, or [] if there are none.");
     }
 
     private float[] Draw(int count, bool normal)

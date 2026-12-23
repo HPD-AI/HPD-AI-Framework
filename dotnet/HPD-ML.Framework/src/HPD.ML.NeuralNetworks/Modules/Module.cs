@@ -24,11 +24,16 @@ public abstract class Module
 
     /// <summary>
     /// Override to train on something else. The target always has the shape of the prediction. If this gives null, as
-    /// it does unless overridden, the loss is the one that suits the label: yes/no, classes or amounts.
+    /// it does unless overridden, the loss is the one that suits the label: yes/no, classes or amounts. Amounts are in
+    /// the units of the label, such as euros, in both.
     /// </summary>
     protected virtual Tensor? Loss(Tensor predicted, Tensor target) => null;
 
     /// <summary>One training step, which gives the loss. Override to change what happens to the gradients.</summary>
+    /// <remarks>
+    /// Get the loss from trainer.LossOf. For amounts, Forward gives scaled numbers, in which 0 is the average label, and
+    /// the target is in the units of the label, so the two cannot be compared directly.
+    /// </remarks>
     protected virtual Tensor TrainStep(Columns x, Tensor target, Trainer trainer)
     {
         var loss = trainer.LossOf(this, Forward(x), target);
