@@ -160,6 +160,14 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         });
         dtlsView = new DtlsView(this, sctp is null ? DtlsViewCapacity : DtlsViewDataCapacity);
         ArmGatheringBackstop(gatheringGeneration);
+
+        // The factory gathered its host candidates as it was created. They are taken here, not by the pump: the first offer can be
+        // written before the pump gets a thread, and would go out without them.
+        while (ice.TryReadGatheredCandidate(out IceCandidateEvent gatheredAlready))
+        {
+            OnCandidateEvent(gatheredAlready);
+        }
+
         candidatePump = PumpCandidatesAsync();
     }
 
@@ -594,24 +602,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         {
             while (await ice.ReadCandidateEventAsync(closing).ConfigureAwait(false) is { } candidateEvent)
             {
-                switch (candidateEvent.Kind)
-                {
-                    case IceCandidateEventKind.LocalCandidateDiscovered:
-                        AddLocalCandidate(candidateEvent.Candidate, candidateEvent.SignalingCandidate.Candidate);
-                        break;
-                    case IceCandidateEventKind.LocalCandidateGatheringComplete:
-                        CompleteGathering(Volatile.Read(ref gatheringGeneration));
-                        break;
-                    case IceCandidateEventKind.LocalCandidateRemoved:
-                        RemoveLocalCandidate(candidateEvent.Candidate);
-                        Raise(new WebRtcPeerConnectionEvent
-                        {
-                            Kind = WebRtcPeerConnectionEventKind.LocalCandidateRemoved,
-                            Candidate = SignalingCandidate(candidateEvent.SignalingCandidate.Candidate ?? FormatCandidate(candidateEvent.Candidate)),
-                            Message = candidateEvent.Message
-                        });
-                        break;
-                }
+                OnCandidateEvent(candidateEvent);
             }
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
@@ -620,6 +611,29 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         finally
         {
             CompleteGathering(Volatile.Read(ref gatheringGeneration));
+        }
+    }
+
+    /// <summary>One event of the ICE factory: from the constructor for those reported before it, then from the pump.</summary>
+    private void OnCandidateEvent(in IceCandidateEvent candidateEvent)
+    {
+        switch (candidateEvent.Kind)
+        {
+            case IceCandidateEventKind.LocalCandidateDiscovered:
+                AddLocalCandidate(candidateEvent.Candidate, candidateEvent.SignalingCandidate.Candidate);
+                break;
+            case IceCandidateEventKind.LocalCandidateGatheringComplete:
+                CompleteGathering(Volatile.Read(ref gatheringGeneration));
+                break;
+            case IceCandidateEventKind.LocalCandidateRemoved:
+                RemoveLocalCandidate(candidateEvent.Candidate);
+                Raise(new WebRtcPeerConnectionEvent
+                {
+                    Kind = WebRtcPeerConnectionEventKind.LocalCandidateRemoved,
+                    Candidate = SignalingCandidate(candidateEvent.SignalingCandidate.Candidate ?? FormatCandidate(candidateEvent.Candidate)),
+                    Message = candidateEvent.Message
+                });
+                break;
         }
     }
 

@@ -5241,6 +5241,9 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
         return inner.ReadCandidateEventAsync(cancellationToken);
     }
 
+    /// <summary>Takes a candidate event already reported, without starting the server gathering: the host candidates, from creation on.</summary>
+    internal bool TryReadGatheredCandidate(out IceCandidateEvent candidateEvent) => inner.TryReadCandidateEvent(out candidateEvent);
+
     /// <inheritdoc />
     public ValueTask<IcePathEvent?> ReadPathEventAsync(CancellationToken cancellationToken = default)
     {
