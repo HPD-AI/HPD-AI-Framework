@@ -4,7 +4,7 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// All-in-one text featurization: tokenize, lowercase, remove stopwords, n-grams, TF-IDF.
+/// All-in-one text featurization: tokenize, lowercase, n-grams, TF-IDF, and removal of stop words if asked for.
 /// </summary>
 public sealed class TextFeaturizeLearner : ILearner, IRequiresColumns
 {

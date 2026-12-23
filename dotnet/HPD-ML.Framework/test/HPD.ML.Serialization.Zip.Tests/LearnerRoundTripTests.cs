@@ -84,6 +84,40 @@ public class LearnerRoundTripTests
 
     public static TheoryData<string> CaseNames => [.. Cases.Select(c => c.Name)];
 
+    /// <summary>A pipeline inside a learner of your own is one step, so its parameters are nested.</summary>
+    [Fact]
+    public void AWrappedPipeline_KeepsItsNestedParameters_AndContinues()
+    {
+        var pipeline = new MinMaxNormalizeLearner("X")
+            | new Wrapping(new MeanVarianceNormalizeLearner("X") | new AveragedPerceptronLearner("IsPositive", "Inputs"));
+        var model = pipeline.Fit(Train);
+
+        var loaded = RoundTrip.SaveAndLoad(model);
+
+        RoundTrip.AssertSame(model, loaded, Test);
+        static (NormalizationParameters, MeanVarianceParameters, LinearModelParameters) Parts(IModel m)
+        {
+            var outer = Assert.IsType<PipelineParameters>(m.Parameters).Learners;
+            var inner = Assert.IsType<PipelineParameters>(outer[1]).Learners;
+            Assert.Equal((2, 2), (outer.Count, inner.Count));
+            return ((NormalizationParameters)outer[0], (MeanVarianceParameters)inner[0], (LinearModelParameters)inner[1]);
+        }
+        var (range, statistics, linear) = Parts(model);
+        var (range2, statistics2, linear2) = Parts(loaded);
+        Assert.Equal((range.Min[0], range.Max[0]), (range2.Min[0], range2.Max[0]));
+        Assert.Equal((statistics.Mean[0], statistics.StdDev[0]), (statistics2.Mean[0], statistics2.StdDev[0]));
+        Assert.Equal(linear.Weights, linear2.Weights);
+        RoundTrip.AssertSame(pipeline.Fit(Train, from: model), pipeline.Fit(Train, from: loaded), Test);
+    }
+
+    private sealed class Wrapping(ILearner inner) : ILearner
+    {
+        public IObservable<ProgressEvent> Progress => inner.Progress;
+        public ISchema GetOutputSchema(ISchema inputSchema) => inner.GetOutputSchema(inputSchema);
+        public IModel Fit(LearnerInput input) => inner.Fit(input);
+        public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default) => inner.FitAsync(input, ct);
+    }
+
     [Theory]
     [MemberData(nameof(CaseNames))]
     public void LoadedModel_GivesTheSameOutput(string name)
