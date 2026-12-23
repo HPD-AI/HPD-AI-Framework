@@ -103,7 +103,7 @@ public sealed partial class UiaBackend
     private async Task<ObservedNode?> NodeAsync(WindowId window, nint hwnd, IUIAutomationElement el, UiaNodeFacts f, IReadOnlySet<Property>? properties, bool needPath, Deadline d, CancellationToken ct)
     {
         if (f.NativeRole is null) return null;
-        var role = RoleResolver.Resolve(AccessibilityPlatform.Uia, f);
+        var role = RoleOf(f);
         var states = States(role.Role, f);
         var props = properties is { Count: > 0 } wanted ? await ReadPropertiesAsync(el, f, wanted, d, ct).ConfigureAwait(false) : NoProperties;
         var identity = Identity(window, f, "");

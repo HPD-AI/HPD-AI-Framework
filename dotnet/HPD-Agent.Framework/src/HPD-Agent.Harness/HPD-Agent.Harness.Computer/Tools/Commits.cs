@@ -22,11 +22,15 @@ internal static class Commits
         if (where is not { } place)
             return Unproven(set, "the field was not found in its window's walk, so it is not proven outside web content: nothing sent to end the edit");
         if (place.Node.States.Present.Contains(State.Secure)) return Unproven(set, "a secure field is never read back");
-        if (CommitRules.For(place.Node.Role.Role, place.Node.Role.Variant) is not { } rule) return set; // a slider, a checkbox: no edit to end
+        // A value of several lines is in a field of several lines, whether its app says so or not.
+        var variant = place.Node.Role is { Role: Role.TextBox, Variant: null } && requested.Contains('\n', StringComparison.Ordinal) ? "multiline" : place.Node.Role.Variant;
+        if (CommitRules.For(place.Node.Role.Role, variant) is not { } rule) return set; // a slider, a checkbox: no edit to end
         if (place.InWebContent)
             return Unproven(set, "the field is web content: an end-of-edit key there can accept a suggestion, so none was sent");
         if (app is { } name && CommitRules.BrowserApps.Any(b => name.Contains(b, StringComparison.OrdinalIgnoreCase)))
             return Unproven(set, $"a field of {name}, a browser: an end-of-edit key there can accept a suggestion, so none was sent");
+        if (CommitRules.Nudges(a11y.Platform, place.Node.Role.Role, variant))
+            return input is null ? Unproven(set, "no key can be sent here to have the app notice the text") : await NudgeAsync(a11y, input, field, requested, set, allowed, deadline, ct).ConfigureAwait(false);
         if (rule.Gesture.Length == 0) return Unproven(set, rule.Reason);
 
         string? used = null;
@@ -60,6 +64,12 @@ internal static class Commits
         var now = await ValueAsync(a11y, field, deadline, ct).ConfigureAwait(false);
         var route = $"{set.Route}+commit:{used}";
         if (!now.IsKnown) return Unproven(set with { Route = route }, $"the value could not be read after {used} ({now.Reason})");
+        if (used == KeyInfo.Token(Key.Tab) && now.Value!.Contains('\t', StringComparison.Ordinal) && !requested.Contains('\t', StringComparison.Ordinal))
+        {
+            // Tab was text here, and may have replaced what was set.
+            var again = await a11y.PerformAsync(field, new AccessibleActionRequest(AccessibleAction.SetValue, requested), deadline, CancellationToken.None).ConfigureAwait(false);
+            if (again.Effect == ActionEffect.Confirmed) return Unproven(set, "the field takes a tab as text, so there is no key that ends its edit; the value was set once more");
+        }
         return Same(now.Value!, requested)
             ? set with { Route = route, Committed = CommitState.Committed, Evidence = [.. set.Evidence, new("commit_readback", $"the value held after {used}")] }
             : set with
@@ -68,6 +78,32 @@ internal static class Commits
                 Evidence = [.. set.Evidence, new("commit_readback", $"after {used} the field shows \"{TextUnits.Slice(now.Value!, 0, 200)}\"")],
                 Hint = $"The app did not keep the value: after {used} the field shows something else. Read it, then type the value or pick it from the field's own list.",
             };
+    }
+
+    /// <summary>
+    /// Types something and takes it back at the start of the text (<see cref="CommitRules.Nudge"/>): only typing tells the
+    /// app that its document changed. Then the caret goes to the end, where setting the text leaves it.
+    /// </summary>
+    private static async Task<Outcome> NudgeAsync(IAccessibilityBackend a11y, IInputBackend input, LiveElement field, string requested, Outcome set, Effect allowed, Deadline deadline, CancellationToken ct)
+    {
+        const string Unheard = "the text is set, but the app may not count it as an edit (nothing to undo or save)";
+        var focus = await a11y.PerformAsync(field, new AccessibleActionRequest(AccessibleAction.Focus), deadline, CancellationToken.None).ConfigureAwait(false);
+        if (focus.Effect != ActionEffect.Confirmed && !await HasKeyboardAsync(a11y, input, field.Identity, deadline, ct).ConfigureAwait(false))
+            return Unproven(set, $"{Unheard}: nothing shows that the field has the keyboard");
+        // A selection would be typed over.
+        if ((await TextOperations.SetCaretAsync(a11y, field, 0, deadline, CancellationToken.None).ConfigureAwait(false)).Effect != ActionEffect.Confirmed)
+            return Unproven(set, $"{Unheard}: the caret could not be placed");
+        foreach (var key in CommitRules.Nudge)
+            if ((await input.SendAsync(new KeyChordInput([], key) { Field = field.Identity }, field.Identity.Window, allowed, deadline, CancellationToken.None).ConfigureAwait(false)).Delivery == Delivery.NotDelivered && key == CommitRules.Nudge[0])
+                return Unproven(set, $"{Unheard}: no key could be sent");
+        await Task.Delay(CommitRules.SettleMs, ct).ConfigureAwait(false);
+        var now = await ValueAsync(a11y, field, deadline, ct).ConfigureAwait(false);
+        await TextOperations.SetCaretAsync(a11y, field, TextUnits.CodePoints(requested), deadline, CancellationToken.None).ConfigureAwait(false);
+        var typed = string.Join(", ", CommitRules.Nudge.Select(KeyInfo.Token));
+        var route = $"{set.Route}+commit:{typed}";
+        return !now.IsKnown ? Unproven(set with { Route = route }, $"the text could not be read after {typed} ({now.Reason})")
+            : Same(now.Value!, requested) ? set with { Route = route, Committed = CommitState.Committed, Evidence = [.. set.Evidence, new("commit_readback", $"the app took {typed} as an edit and the text is as set")] }
+            : set with { Route = route, Committed = CommitState.NotCommitted, Evidence = [.. set.Evidence, new("commit_readback", $"after {typed} the field shows \"{TextUnits.Slice(now.Value!, 0, 200)}\"")], Hint = "The text is not as it was set. Read it and correct it by typing." };
     }
 
     private static async Task<bool> HasKeyboardAsync(IAccessibilityBackend a11y, IInputBackend input, ElementIdentity id, Deadline deadline, CancellationToken ct)

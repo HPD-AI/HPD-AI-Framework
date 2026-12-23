@@ -414,6 +414,41 @@ public sealed class ActRunnerTests
     }
 
     [Fact]
+    public async Task A_field_that_takes_a_tab_as_text_keeps_what_was_set()
+    {
+        var (desk, host) = await StartAsync(d => d.OnKey = key => { if (key == "tab") d.Values["n3"] = "\t"; });
+        var set = await Run(host, null, "w1", new ActSetValue { Target = "e3", Value = "a long note" });
+        desk.Values["n3"].Should().Be("a long note");
+        set.Steps[0].Committed.Should().Be("unproven");
+
+        desk.Sent.Clear();
+        await Run(host, null, "w1", new ActSetValue { Target = "e3", Value = "two\nlines" });
+        desk.Sent.Should().BeEmpty("a value of several lines has no key that ends its edit");
+    }
+
+    [Fact]
+    public async Task A_long_text_set_on_macOS_gets_an_edit_that_leaves_it_as_it_was()
+    {
+        static ObservedNode Long(ObservedNode n) => n with { Role = n.Role with { Variant = "multiline" } };
+        var (desk, host) = await StartAsync(d => { d.Platform = AccessibilityPlatform.Ax; d.Carets = []; d.Nodes[2] = Long(d.Nodes[2]); });
+        var held = await Run(host, null, "w1", new ActSetValue { Target = "e3", Value = "one\ntwo" });
+        held.Steps[0].Committed.Should().Be("committed");
+        held.Steps[0].Route.Should().EndWith("+commit:space, backspace");
+        desk.Sent.Should().Equal("keys:space@n3", "keys:backspace@n3");
+        desk.Carets.Should().Equal([0, 7], "the edit is made before the first word, and the caret ends where setting the text leaves it");
+
+        desk.OnKey = key => { if (key == "space") desk.Values["n3"] = " " + desk.Values["n3"]; };
+        var left = await Run(host, null, "w1", new ActSetValue { Target = "e3", Value = "three" });
+        left.Steps[0].Committed.Should().Be("not_committed", "the space was not taken back");
+
+        desk.Sent.Clear();
+        desk.Carets = null;
+        var blind = await Run(host, null, "w1", new ActSetValue { Target = "e3", Value = "four" });
+        blind.Steps[0].Committed.Should().Be("unproven");
+        desk.Sent.Should().BeEmpty("without a caret at the start a key could change the text");
+    }
+
+    [Fact]
     public async Task No_end_of_edit_key_goes_to_web_content_a_browser_or_a_value_that_needs_none()
     {
         var (desk, host) = await StartAsync(d =>
@@ -737,7 +772,9 @@ public sealed class ActRunnerTests
 
         public ValueTask<ChangeFeed?> Subscribe(CancellationToken ct) => new(_feed);
 
-        public AccessibilityPlatform Platform => AccessibilityPlatform.Atspi;
+        public AccessibilityPlatform Platform { get; set; } = AccessibilityPlatform.Atspi;
+        /// <summary>Where the caret was put; null when the fields' text cannot be reached.</summary>
+        public List<int>? Carets;
         public BackendCapabilities Capabilities { get; } = new(new HashSet<AccessibleAction>(), new HashSet<string>());
         public IReadOnlyList<InputRoute> AvailableRoutes => [];
 
@@ -874,12 +911,23 @@ public sealed class ActRunnerTests
             new(Evidence<IReadOnlyList<string>>.Absent());
 
         public ValueTask<Evidence<TextAnswer>> TextAsync(LiveElement element, TextOperation operation, TextTarget target, Deadline deadline, CancellationToken ct = default) =>
-            new(Runs is null ? Evidence<TextAnswer>.Absent() : operation switch
+            new(Carets is not null && Values.TryGetValue(element.Identity.NativeId, out var text) ? Evidence<TextAnswer>.Known(CaretAnswer(text, operation, target)) : Runs is null ? Evidence<TextAnswer>.Absent() : operation switch
             {
                 TextOperation.Length => Evidence<TextAnswer>.Known(new TextAnswer(Length: Runs.Sum(r => r.Length))),
                 TextOperation.ReadFormat => Evidence<TextAnswer>.Known(new TextAnswer { Pieces = Runs }),
                 _ => Evidence<TextAnswer>.Absent(),
             });
+
+        private TextAnswer CaretAnswer(string text, TextOperation operation, TextTarget target)
+        {
+            if (operation == TextOperation.SetCaret) Carets!.Add(target.Start);
+            return operation switch
+            {
+                TextOperation.Length => new(Length: text.Length),
+                TextOperation.ReadRange => new(text.Substring(target.Start, target.Length)),
+                _ => new(Start: Carets!.LastOrDefault(), Route: "fake"),
+            };
+        }
 
         /// <summary>A sheet whose cells say whether they are selected.</summary>
         public Grid? Sheet;

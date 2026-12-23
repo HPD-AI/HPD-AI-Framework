@@ -6,6 +6,7 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary.Native;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.System.Threading;
+using Windows.Win32.Graphics.Dwm;
 using Windows.Win32.UI.Accessibility;
 using Windows.Win32.UI.WindowsAndMessaging;
 
@@ -81,45 +82,46 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
 
     public async ValueTask<WindowInventory> ListWindowsAsync(Deadline deadline, CancellationToken cancellationToken = default)
     {
-        var tops = await UiaCall.Run(() =>
-        {
-            var root = _automation.GetRootElement();
-            var list = new List<(UiaNodeFacts Facts, nint Hwnd)>();
-            for (var w = _walker.GetFirstChildElementBuildCache(root, _cache); w is not null; w = _walker.GetNextSiblingElementBuildCache(w, _cache))
-                list.Add((UiaNodeFacts.FromCache(w, null), Hwnd(w)));
-            // UI Automation shows an owned window, such as a dialog, inside its owner only. It is a window of its own: it has
-            // the focus, and input is sent to it.
-            foreach (var hwnd in OwnedWindows().Except(list.Select(l => l.Hwnd)).ToList())
-                try { list.Add((UiaNodeFacts.FromCache(_automation.ElementFromHandleBuildCache(new HWND(hwnd), _cache), null), hwnd)); }
-                catch (COMException) { } // it closed since
-            return list;
-        }, deadline, cancellationToken).ConfigureAwait(false);
+        // From the window manager, not from UI Automation: that asks every app, and one that does not answer (a button's call
+        // that waits for its dialog holds up the app's accessibility) would hide every window, the dialog included.
+        var tops = await UiaCall.Run(TopWindows, deadline, cancellationToken).ConfigureAwait(false);
         if (!tops.IsKnown) return new WindowInventory([], false, [$"desktop: {tops}"]);
-
         nint foreground; unsafe { foreground = (nint)PInvoke.GetForegroundWindow().Value; }
         var windows = new List<WindowInfo>();
-        var issues = new List<string>();
-        foreach (var (f, hwnd) in tops.Value!)
-        {
-            var pid = f.Number("ProcessId");
-            if (hwnd == 0 || !pid.IsKnown) { issues.Add($"top-level element without a window handle or process id ({f.Name})"); continue; }
-            var start = ProcessStart((int)pid.Value);
-            windows.Add(new WindowInfo(EncodeWindow((int)pid.Value, start, hwnd), (int)pid.Value, f.Name, f.Bounds, Evidence<bool>.Known(hwnd == foreground), ProcessName((int)pid.Value)));
-        }
-        return new WindowInventory(windows, issues.Count == 0, issues);
+        foreach (var (hwnd, pid, title, bounds) in tops.Value!)
+            windows.Add(new WindowInfo(EncodeWindow(pid, ProcessStart(pid), hwnd), pid, Evidence<string>.Known(title), bounds, Evidence<bool>.Known(hwnd == foreground), ProcessName(pid)));
+        return new WindowInventory(windows, true, []);
     }
 
-    /// <summary>The visible windows with a title bar that another window owns, front to back. A menu, tooltip or drop-down has none.</summary>
-    private static unsafe List<nint> OwnedWindows()
+    /// <summary>
+    /// The windows on the desktop, front to back. One that another window owns is a window of its own when it has a title bar,
+    /// as a dialog does: it has the focus, and input is sent to it. A tooltip or drop-down has none.
+    /// </summary>
+    private static unsafe List<(nint Hwnd, int Pid, string Title, Evidence<Rect> Bounds)> TopWindows()
     {
         const int Limit = 5000; // the order can change while it is read
-        var owned = new List<nint>();
+        var found = new List<(nint, int, string, Evidence<Rect>)>();
+        var had = new HashSet<nint>();
         var seen = 0;
+        var text = new char[1024];
         for (var w = PInvoke.GetTopWindow(default); !w.IsNull && seen < Limit; w = PInvoke.GetWindow(w, GET_WINDOW_CMD.GW_HWNDNEXT), seen++)
-            if (PInvoke.IsWindowVisible(w) && !PInvoke.GetWindow(w, GET_WINDOW_CMD.GW_OWNER).IsNull
-                && ((uint)PInvoke.GetWindowLong(w, WINDOW_LONG_PTR_INDEX.GWL_STYLE) & (uint)WINDOW_STYLE.WS_CAPTION) == (uint)WINDOW_STYLE.WS_CAPTION
-                && !owned.Contains((nint)w.Value)) owned.Add((nint)w.Value);
-        return owned;
+        {
+            if (!PInvoke.IsWindowVisible(w) || !had.Add((nint)w.Value)) continue;
+            if (!PInvoke.GetWindow(w, GET_WINDOW_CMD.GW_OWNER).IsNull && Win32InputBackend.ClassOf(w) != "#32768" // a menu
+                && ((uint)PInvoke.GetWindowLong(w, WINDOW_LONG_PTR_INDEX.GWL_STYLE) & (uint)WINDOW_STYLE.WS_CAPTION) != (uint)WINDOW_STYLE.WS_CAPTION) continue;
+            // An app from the store that is suspended, or a window on another virtual desktop, is visible and yet not shown.
+            int cloaked = 0;
+            if (PInvoke.DwmGetWindowAttribute(w, DWMWINDOWATTRIBUTE.DWMWA_CLOAKED, &cloaked, sizeof(int)).Succeeded && cloaked != 0) continue;
+            uint pid;
+            if (PInvoke.GetWindowThreadProcessId(w, &pid) == 0) continue; // it closed since
+            int n;
+            fixed (char* p = text) n = PInvoke.GetWindowText(w, p, text.Length);
+            var bounds = !PInvoke.GetWindowRect(w, out var r) ? Evidence<Rect>.Unknown("the window rect is unreadable")
+                : r.right <= r.left || r.bottom <= r.top ? Evidence<Rect>.Absent("empty bounds")
+                : Evidence<Rect>.Known(new Rect(r.left, r.top, r.right - r.left, r.bottom - r.top));
+            found.Add(((nint)w.Value, (int)pid, new string(text, 0, Math.Max(0, n)), bounds));
+        }
+        return found;
     }
 
     // ---------------------------------------------------------------- tree
@@ -150,7 +152,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             if (deadline.Expired) { incomplete = "deadline"; break; }
             var (el, parent, depth, parentRole, index) = stack.Pop();
             var f = UiaNodeFacts.FromCache(el, parentRole);
-            var role = RoleResolver.Resolve(AccessibilityPlatform.Uia, f);
+            var role = RoleOf(f);
             var states = States(role.Role, f);
             var me = nodes.Count;
             var props = query.Properties is { Count: > 0 } wanted
@@ -197,11 +199,25 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         return list;
     }
 
+    /// <summary>
+    /// The role from the generated rules. UI Automation does not say whether an edit control takes several lines; the
+    /// control's own window style does (spec textbox.uia).
+    /// </summary>
+    private static RoleResolution RoleOf(UiaNodeFacts f)
+    {
+        const int EsMultiline = 0x0004;
+        var role = RoleResolver.Resolve(AccessibilityPlatform.Uia, f);
+        if (role is not { Role: Role.TextBox, Variant: null } || f.Number("NativeWindowHandle") is not { IsKnown: true, Value: not 0 } handle) return role;
+        var hwnd = new HWND((nint)(long)handle.Value);
+        return Win32InputBackend.ClassOf(hwnd).Contains("EDIT", StringComparison.OrdinalIgnoreCase)
+            && (PInvoke.GetWindowLong(hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE) & EsMultiline) != 0 ? role with { Variant = "multiline" } : role;
+    }
+
     /// <summary>States from the generated UIA rules; the spec has no hand-written UIA hooks.</summary>
     private static StateResolution States(Role role, UiaNodeFacts f) => StateResolver.Resolve(AccessibilityPlatform.Uia, role, f);
 
     /// <summary>Secure, or not known not to be, through the generated rules (<see cref="StateResolution.MayBeSecure"/>).</summary>
-    private static bool SecureOrUnknown(UiaNodeFacts f) => States(RoleResolver.Resolve(AccessibilityPlatform.Uia, f).Role, f).MayBeSecure;
+    private static bool SecureOrUnknown(UiaNodeFacts f) => States(RoleOf(f).Role, f).MayBeSecure;
 
     /// <summary>
     /// Raw native facts kept for diagnostics, conformance recording and the presentation's rules. A fact that could not be
@@ -291,7 +307,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
             return Evidence<LiveElement>.Absent("stale: name changed");
         if (identity.Fields.TryGetValue("automation_id", out var aid) && f.AutomationId.IsKnown && aid != f.AutomationId.Value)
             return Evidence<LiveElement>.Absent("stale: automation id changed");
-        return Evidence<LiveElement>.Known(new UiaElement(identity, el, f, RoleResolver.Resolve(AccessibilityPlatform.Uia, f), hwnd));
+        return Evidence<LiveElement>.Known(new UiaElement(identity, el, f, RoleOf(f), hwnd));
     }
 
     /// <summary>
@@ -373,7 +389,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         {
             var e = _walker.GetParentElementBuildCache(option.Element, _cache);
             for (var up = 0; e is not null && up < 6; up++, e = _walker.GetParentElementBuildCache(e, _cache))
-                if (UiaNodeFacts.FromCache(e, null) is var f && RoleResolver.Resolve(AccessibilityPlatform.Uia, f) is var role && role.Role == box)
+                if (UiaNodeFacts.FromCache(e, null) is var f && RoleOf(f) is var role && role.Role == box)
                     return new UiaElement(option.Identity, e, f, role, option.Window);
             return null;
         }, deadline, ct).ConfigureAwait(false);
@@ -414,6 +430,14 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
         switch (step.Target, step.Call)
         {
             case ("Invoke", "Invoke"):
+                // Windows Forms runs the button's handler inside the call. When that asks a question, the call returns, and the
+                // app's accessibility answers again, only once it is answered. The same click as a message does not wait.
+                if (f.Number("NativeWindowHandle") is { IsKnown: true, Value: not 0 } own && new HWND((nint)(long)own.Value) is var button
+                    && Win32InputBackend.ClassOf(button) is var cls && cls.StartsWith("WindowsForms", StringComparison.Ordinal) && cls.Contains(".BUTTON.", StringComparison.OrdinalIgnoreCase))
+                    return ("BM_CLICK", () =>
+                    {
+                        if (!PInvoke.PostMessage(button, PInvoke.BM_CLICK, 0, 0)) Pattern<IUIAutomationInvokePattern>(e, UIA_PATTERN_ID.UIA_InvokePatternId).Invoke();
+                    });
                 return ("Invoke", () => Pattern<IUIAutomationInvokePattern>(e, UIA_PATTERN_ID.UIA_InvokePatternId).Invoke());
             case ("Toggle", "Toggle"):
                 return ("Toggle", () => Pattern<IUIAutomationTogglePattern>(e, UIA_PATTERN_ID.UIA_TogglePatternId).Toggle());

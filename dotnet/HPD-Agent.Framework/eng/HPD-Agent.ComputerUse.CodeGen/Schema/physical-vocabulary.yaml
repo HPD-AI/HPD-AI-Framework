@@ -684,6 +684,12 @@ commit:
   settle_ms: 120
   no_gesture_inside: [document]
   browser_apps: [chrome, chromium, google-chrome, msedge, firefox, safari, brave, opera, vivaldi, arc]
+  nudge:   # text set through accessibility that the app's own editing does not hear of: one net-zero edit by keys, before the first word so nothing is corrected
+    platforms: [ax]
+    roles: [textbox]
+    variant: multiline
+    keys: [space, backspace]
+    note: "macOS NSTextView: AXValue changes the text without an undo step or a changed document, so TextEdit neither autosaves it nor asks when its window closes."
   gestures:   # first matching rule; a rule names roles and, optionally, a variant
     - { roles: [textbox], variant: multiline, gesture: [], reason: "a multi-line field has no end-of-edit gesture: Return and Tab are text there" }
     - { roles: [textbox], variant: search, gesture: [{ key: enter }], reason: "a search field ends its edit on Return" }

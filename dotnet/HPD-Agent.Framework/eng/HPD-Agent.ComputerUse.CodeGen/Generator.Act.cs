@@ -228,6 +228,13 @@ internal sealed partial class Generator
         b.Append("    public static readonly Role[] NoGestureInside = [").Append(string.Join(", ", commit.List("no_gesture_inside").Select(Role))).AppendLine("];\n");
         b.AppendLine("    /// <summary>Apps whose own fields get no gesture (a key can accept a suggestion there), matched against the window's app name.</summary>");
         b.Append("    public static readonly string[] BrowserApps = ").Append(Arr(commit.List("browser_apps"))).AppendLine(";\n");
+        var nudge = commit.Map("nudge") ?? throw new InvalidOperationException("physical-vocabulary.yaml needs commit.nudge");
+        b.AppendLine("    /// <summary>Keys that type and take back, after a set_value the app's own editing did not hear of.</summary>");
+        b.Append("    public static readonly Key[] Nudge = [").Append(string.Join(", ", nudge.List("keys").Select(k => keys.TryGetValue(k, out var member) ? "Key." + member : throw new InvalidOperationException($"commit: '{k}' is not a key")))).AppendLine("];\n");
+        b.AppendLine("    /// <summary>Whether a set_value of this role on this platform needs <see cref=\"Nudge\"/>.</summary>");
+        b.Append("    public static bool Nudges(AccessibilityPlatform platform, Role role, string? variant) => ")
+         .Append(string.Join(" || ", nudge.List("platforms").Select(p => "platform == AccessibilityPlatform." + Pascal(p)))).Append(" && Array.IndexOf<Role>([")
+         .Append(string.Join(", ", nudge.List("roles").Select(Role))).Append("], role) >= 0 && variant == ").Append(Q(nudge.Str("variant")!)).AppendLine(";\n");
         b.AppendLine("    public static readonly CommitRule[] All =\n    [");
         foreach (var rule in commit.Get("gestures").Items())
         {

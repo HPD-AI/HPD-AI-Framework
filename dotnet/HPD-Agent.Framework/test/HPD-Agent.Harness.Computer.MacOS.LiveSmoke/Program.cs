@@ -29,7 +29,7 @@ internal static class Main
             await using var censusBackend = AxBackend.Connect();
             return await CensusRun.RunAsync(censusBackend, "macos census, CI runner console session", censusApp, toolkit, outDir, command);
         }
-        string? scroll = null;
+        string? scroll = null, acts = null;
         var web = new List<string>();
         // What a real editor shows and writes around a save (SaveProbe).
         if (args is ["--save-probe", .. var editor] && editor.Length > 0)
@@ -49,6 +49,7 @@ internal static class Main
                 case "--record": record = args[++i]; break;
                 case "--host-desktop": hostHelper = args[++i]; break;
                 case "--scroll": scroll = args[++i]; break;
+                case "--acts": acts = args[++i]; break;
                 case "--web": web.Add(args[++i]); break;
                 case "--account": account = args[++i]; break;
                 case "--outside": outside = args[++i]; break;
@@ -61,7 +62,7 @@ internal static class Main
             if (fixture is null || account is null) { Console.Error.WriteLine("--host-desktop needs --fixture and --account"); return 2; }
             return await HostDesktop.RunAsync(hostHelper, fixture, account, outside, record);
         }
-        if (scroll is not null || web.Count > 0)
+        if (scroll is not null || acts is not null || web.Count > 0)
         {
             // Apps used through the tools' own code, as an agent would.
             await using var a11y = AxBackend.Connect();
@@ -70,6 +71,7 @@ internal static class Main
             await using var system = new AppKitWindowSystem();
             var failed = new List<string>();
             if (scroll is not null && await ScrollCheck.RunAsync(a11y, keys, system, screen, scroll) is { } s) failed.Add(s);
+            if (acts is not null && await ActsCheck.RunAsync(a11y, keys, system, screen, acts, "com.apple.keylayout.French") is { } a) failed.Add(a);
             foreach (var browser in web)
             {
                 Console.WriteLine($"  -- {Path.GetFileName(browser)}");

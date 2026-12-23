@@ -111,8 +111,24 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
     /// <summary>Process ids that own an on-screen window in the normal layer (CGWindowList).</summary>
     private static List<int> WindowOwners()
     {
+        var pids = WindowOwners(CG.OnScreenOnly);
+        // An app with every window minimized or hidden has none on screen. So have the many processes that keep a window
+        // never shown: only an app in the Dock (activation policy regular, 0) is asked for its windows.
+        var pool = ObjC.PoolPush();
+        try
+        {
+            foreach (var pid in WindowOwners(0))
+                if (!pids.Contains(pid) && ObjC.Send(ObjC.Class("NSRunningApplication"), "runningApplicationWithProcessIdentifier:", pid) is var app && app != 0 && ObjC.Send(app, "activationPolicy") == 0)
+                    pids.Add(pid);
+        }
+        finally { ObjC.PoolPop(pool); }
+        return pids;
+    }
+
+    private static List<int> WindowOwners(uint option)
+    {
         var pids = new List<int>();
-        var info = CG.CGWindowListCopyWindowInfo(CG.OnScreenOnly | CG.ExcludeDesktopElements, 0);
+        var info = CG.CGWindowListCopyWindowInfo(option | CG.ExcludeDesktopElements, 0);
         if (info == 0) return pids;
         try
         {
@@ -401,6 +417,11 @@ public sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityEve
         var before = Snapshot(el, el.Facts, proof).Value!;
         if (verify is null && Readback.AlreadyDone(request, route, before) is { } done) return done;
         if (Readback.Disabled(request, AccessibilityPlatform.Ax, el.Role.Role, route, before) is { } disabled) return disabled;
+
+        // A file's name in a list only shows it: written, the text changes and reads back changed, and the file keeps its name.
+        if (request.Action == AccessibleAction.SetValue && !el.Facts.Is("AXFocused", "true")
+            && await AxCall.Run(() => AxCall.CopyText(el.Facts.Element.Ptr, "AXFilename"), deadline, cancellationToken).ConfigureAwait(false) is { IsKnown: true, Value.Length: > 0 })
+            return Outcome.Refused(RefusalCode.ActionUnsupported, route, "This text shows a file's name: setting it would change what is shown, not the file. Rename the file the way the app does it: select it, press enter, type the name, press enter.");
 
         if (request.Action == AccessibleAction.Scroll) return await ScrollAsync(el, request, route, ladder, deadline, cancellationToken).ConfigureAwait(false);
 

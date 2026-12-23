@@ -53,6 +53,7 @@ env:
 jobs:
   framework-linux:
     name: Framework (Linux, AT-SPI backend, GTK fixture)
+    if: "!contains(github.event.head_commit.message, '[acts-only]')"
     timeout-minutes: 45
     runs-on: ubuntu-24.04
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
@@ -125,6 +126,7 @@ jobs:
 
   framework-windows:
     name: Framework (Windows, UIA backend, WinForms fixture)
+    if: "!contains(github.event.head_commit.message, '[acts-only]')"
     timeout-minutes: 45
     runs-on: windows-latest
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
@@ -163,8 +165,6 @@ jobs:
         if: always() && contains(github.event.head_commit.message, '[calc]')
         run: |
           choco install libreoffice-fresh -y --no-progress | tail -3
-          dotnet run --project test/calcprobe-tmp -c Release -- "C:\\Program Files\\LibreOffice\\program\\soffice.exe" & probe=$!
-          for i in $(seq 180); do kill -0 $probe 2>/dev/null || break; sleep 1; done; kill $probe 2>/dev/null; taskkill //F //IM soffice.bin || true
           timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --calc "C:\\Program Files\\LibreOffice\\program\\soffice.exe"
       - name: What Act says of a save in real editors, against what is written on the disk
         if: always() && contains(github.event.head_commit.message, '[save-probe]')
@@ -178,6 +178,34 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: uia-dump, path: "${{ runner.temp }}/uia-dump.json", if-no-files-found: ignore }
+
+  windows-acts-tmp:
+    name: Quick Windows try
+    if: contains(github.event.head_commit.message, '[acts-only]')
+    timeout-minutes: 20
+    runs-on: windows-latest
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "11.0.x" }
+      - name: Build
+        run: |
+          (choco install libreoffice-fresh -y --no-progress > "$RUNNER_TEMP/choco.log" 2>&1 || true) &
+          dotnet publish test/HPD-Agent.Harness.Computer.Windows.Fixture -c Release -o "$RUNNER_TEMP/fixture" -v q
+          dotnet build test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release -v q
+          dotnet build test/calcprobe-tmp -c Release -v q -nowarn:CS8600,CS8602,CS8603,CS8604
+          wait
+      - name: Acts
+        run: timeout 180 test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/bin/Release/net11.0-windows10.0.19041.0/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe --acts "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe"
+      - name: Raw Calc
+        if: always()
+        run: |
+          timeout 150 dotnet run --no-build --project test/calcprobe-tmp -c Release -- "C:\\Program Files\\LibreOffice\\program\\soffice.exe" || true
+          taskkill //F //IM soffice.bin || true
+      - name: Calc
+        if: always()
+        run: timeout 240 test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/bin/Release/net11.0-windows10.0.19041.0/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe --calc "C:\\Program Files\\LibreOffice\\program\\soffice.exe"
 
   framework-windows-session:
     name: Windows agent session (an agent account's own Remote Desktop session)
@@ -287,11 +315,12 @@ jobs:
           dotnet publish "$SMOKE" -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/smoke-aot"
           "$SMOKE/macos-grant-accessibility.sh" "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke"
           "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --fixture "$RUNNER_TEMP/hpd-ax-fixture"
-      - name: Other apps through the tools (AppKit scrolling, Safari and Chrome; Native AOT)
+      - name: Other apps through the tools (AppKit on a French keyboard, scrolling, Safari and Chrome; Native AOT)
         if: always()
         run: |
           swiftc "$SMOKE/fixtures/scroll_fixture.swift" -o "$RUNNER_TEMP/hpd-scroll-fixture"
-          perl -e 'alarm shift; exec @ARGV' 600 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --scroll "$RUNNER_TEMP/hpd-scroll-fixture" --web Safari --web "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          swiftc "$SMOKE/fixtures/acts_fixture.swift" -o "$RUNNER_TEMP/hpd-acts-fixture"
+          perl -e 'alarm shift; exec @ARGV' 600 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --acts "$RUNNER_TEMP/hpd-acts-fixture" --scroll "$RUNNER_TEMP/hpd-scroll-fixture" --web Safari --web "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
       - name: What Act says of a save in real editors, against what is written on the disk
         if: always() && contains(github.event.head_commit.message, '[save-probe]')
         run: |

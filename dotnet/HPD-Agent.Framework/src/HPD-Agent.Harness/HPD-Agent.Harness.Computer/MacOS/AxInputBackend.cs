@@ -256,17 +256,24 @@ public sealed class AxInputBackend : IInputBackend
     {
         ulong flags = 0;
         var mods = new List<ushort>();
-        foreach (var m in chord.Modifiers)
+        var modifiers = chord.Modifiers.ToList();
+        foreach (var m in modifiers)
         {
             if (NativeKeyCodes.MacVirtualKey(m) is not { } vk) return Outcome.Refused(RefusalCode.UnsupportedKey, route, $"no key code for {m}");
             mods.Add(vk);
             flags |= FlagOf(m);
         }
         if (NativeKeyCodes.MacVirtualKey(chord.Key) is not { } key) return Outcome.Refused(RefusalCode.UnsupportedKey, route);
+        // The code is a place on a US keyboard; a shortcut is the character the key there types on the layout in use.
+        if (MacKeyboardLayout.KeyFor(chord.Key, command: (flags & CG.FlagCommand) != 0) is { } live)
+        {
+            key = live.Code;
+            if (live.Shift && (flags & CG.FlagShift) == 0) { modifiers.Add(Modifier.Shift); mods.Add(NativeKeyCodes.MacVirtualKey(Modifier.Shift)!.Value); flags |= CG.FlagShift; }
+        }
         var held = 0UL;
         foreach (var (vk, i) in mods.Select((v, i) => (v, i)))
         {
-            held |= FlagOf(chord.Modifiers[i]);
+            held |= FlagOf(modifiers[i]);
             Key(vk, true, held, pid);
             await Task.Delay(KeyGap, ct).ConfigureAwait(false);
         }
@@ -279,7 +286,7 @@ public sealed class AxInputBackend : IInputBackend
         }
         for (var i = mods.Count - 1; i >= 0; i--)
         {
-            held &= ~FlagOf(chord.Modifiers[i]);
+            held &= ~FlagOf(modifiers[i]);
             await Task.Delay(KeyGap, ct).ConfigureAwait(false);
             Key(mods[i], false, held, pid);
         }

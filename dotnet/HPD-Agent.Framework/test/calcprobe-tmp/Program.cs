@@ -95,6 +95,19 @@ static class P
             Try("hit", () => Tell(uia.ElementFromPoint(new tagPOINT { x = r.left + 150, y = r.top + 30 })));
             Try("hit's parent", () => Tell(w.GetParentElement(uia.ElementFromPoint(new tagPOINT { x = r.left + 150, y = r.top + 30 }))));
         }
+        IUIAutomationGridPattern grid = null;
+        Try("grid of msaa table", () => { grid = (IUIAutomationGridPattern)Uia(table).GetCurrentPattern(10006); return grid is not null; });
+        Try("grid size", () => $"{grid.CurrentRowCount} x {grid.CurrentColumnCount}");
+        IUIAutomationElement cell = null;
+        Try("grid item 1,1", () => Tell(cell = grid.GetItem(1, 1)));
+        Try("grid item 54,1", () => Tell(grid.GetItem(54, 1)));
+        cell ??= Uia((IAccessible)table.get_accChild(16386));
+        Try("cell parent", () => Tell(uia.ControlViewWalker.GetParentElement(cell)));
+        Try("cell previous", () => Tell(uia.ControlViewWalker.GetPreviousSiblingElement(cell)));
+        Try("cell row/col", () => $"{cell.GetCurrentPropertyValue(30064)},{cell.GetCurrentPropertyValue(30065)}");
+        Try("cell patterns", () => string.Join(' ', new[] { 10000, 10002, 10005, 10007, 10010, 10013, 10014, 10015, 10017, 10018 }.Where(p => cell.GetCurrentPattern(p) is not null)));
+        Try("cell SetFocus", () => { cell.SetFocus(); return "done"; });
+        Try("table selection pattern", () => Uia(table).GetCurrentPattern(10001) is not null);
         // What selecting does.
         Try("accSelect(focus+select) B3", () => { ((IAccessible)table.get_accChild(2 * 16384 + 2)).accSelect(3, 0); Thread.Sleep(500); return Say((IAccessible)table.get_accChild(2 * 16384 + 2)); });
         Try("focus now", () => table.accFocus is IAccessible f ? Say(f) : table.accFocus);

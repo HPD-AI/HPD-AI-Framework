@@ -113,6 +113,8 @@ internal static unsafe partial class CF
     [LibraryImport(Lib)] internal static partial nint CFRunLoopGetCurrent();
     [LibraryImport(Lib)] internal static partial void CFRunLoopAddSource(nint runLoop, nint source, nint mode);
     [LibraryImport(Lib)] internal static partial void CFRunLoopRun();
+    internal const int RunLoopRunFinished = 1; // kCFRunLoopRunFinished: the mode has nothing to wait for
+    [LibraryImport(Lib)] internal static partial int CFRunLoopRunInMode(nint mode, double seconds, byte returnAfterSourceHandled);
     [LibraryImport(Lib)] internal static partial void CFRunLoopStop(nint runLoop);
 
     private static readonly nint Handle = NativeLibrary.Load(Lib);

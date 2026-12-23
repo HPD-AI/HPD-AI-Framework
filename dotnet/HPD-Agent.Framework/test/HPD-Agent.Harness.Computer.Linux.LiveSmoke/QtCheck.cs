@@ -32,6 +32,12 @@ internal static class QtCheck
             await app.UseAsync("scrolling an area back up", "terms at 0", new ActScroll { Find = new ActQuery { Name = "Terms" }, Direction = "up", Amount = 5 });
             await app.UseAsync("running a menu item", "opened", new ActMenu { Path = ["File", "Open"] });
             await app.UseAsync("running an item two menus deep", "opened Report.txt", new ActMenu { Path = ["File", "Recent", "Report.txt"] });
+            // Another keyboard layout: characters on other keys, behind AltGr, and on no key at all.
+            await SetLayoutAsync("de");
+            await app.UseAsync("typing on a German keyboard", "city Zyx @{[~]} \u00df\u20ac/?-_ \u014d", new ActType { Find = AppCheck.Find("textbox", "City"), Text = "Zyx @{[~]} \u00df\u20ac/?-_ \u014d", Mode = "replace" }, new ActKeys { Keys = "tab" });
+            // Undo takes back all that was typed; the key a US keyboard has there is y, which would take back nothing.
+            await app.UseAsync("a shortcut on a German keyboard", "city ", new ActType { Find = AppCheck.Find("textbox", "City"), Text = "Oslo", Mode = "replace" }, new ActKeys { Keys = "ctrl+z" }, new ActKeys { Keys = "tab" });
+            await SetLayoutAsync("us");
             if (app.Failed is not null) Console.WriteLine(await app.OutlineAsync());
             return app.Failed;
         }
@@ -39,5 +45,12 @@ internal static class QtCheck
         {
             try { process.Kill(); } catch (InvalidOperationException) { }
         }
+    }
+
+    private static async Task SetLayoutAsync(string layout)
+    {
+        using var set = Process.Start("setxkbmap", [layout]);
+        await set.WaitForExitAsync();
+        await Task.Delay(300);
     }
 }

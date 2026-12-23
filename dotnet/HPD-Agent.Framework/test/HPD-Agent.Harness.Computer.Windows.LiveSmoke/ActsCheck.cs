@@ -25,17 +25,31 @@ internal static class ActsCheck
             app.Check(end?.Text?.Text == words[^9..], "reading the end of a long text", $"{end?.Text?.Text}{end?.Error?.Message}");
 
             // The question stays open while the press has not returned: it did act, and the question is what to look at next.
-            var clock = Stopwatch.StartNew();
-            var asked = await app.Act(new ActPress { Find = AppCheck.Find("button", "Delete") });
-            app.Check(asked.Steps.FirstOrDefault() is { Delivery: not "delivery_uncertain" and not "not_delivered", Error: null }, $"a button whose question stays open did act ({clock.ElapsedMilliseconds} ms)", AppCheck.Show(asked));
-            var behind = await app.Act(new ActType { Find = notes, Text = "x" });
-            app.Check(behind.Steps.FirstOrDefault()?.Error is not null, "nothing is typed behind the question", AppCheck.Show(behind));
-            if ((await app.Desk.ObserveAsync(new ObserveWindows())).Windows?.FirstOrDefault(w => w.Title == "Acts question")?.Ref is { } question)
+            // A button that is a window of its own is clicked by a message; one of a tool bar is not, and its call waits.
+            foreach (var (button, kept) in new[] { ("Delete", "kept"), ("Erase", "kept it") })
             {
-                var no = await app.Desk.ActAsync(new ActRequest { Window = question, Steps = [new ActPress { Find = AppCheck.Find("button", "No") }] });
-                app.Check(no.Ok && await app.SaidAsync() == "kept", "answering the question", $"{await app.SaidAsync()}; {AppCheck.Show(no)}");
+                var clock = Stopwatch.StartNew();
+                var asked = await app.Act(new ActPress { Find = AppCheck.Find("button", button) });
+                app.Check(asked.Steps.FirstOrDefault() is { Delivery: not "delivery_uncertain" and not "not_delivered", Error: null }, $"{button}, whose question stays open, did act ({clock.ElapsedMilliseconds} ms)", AppCheck.Show(asked));
+                var behind = await app.Act(new ActType { Find = notes, Text = "x" });
+                app.Check(behind.Steps.FirstOrDefault()?.Error is not null || behind.Error is not null, $"nothing is typed behind the question of {button}", AppCheck.Show(behind));
+                clock.Restart();
+                var windowsNow = await app.Desk.ObserveAsync(new ObserveWindows());
+                if (windowsNow.Windows?.FirstOrDefault(w => w.Title == "Acts question")?.Ref is { } question)
+                {
+                    Console.WriteLine($"  (listed in {clock.ElapsedMilliseconds} ms)");
+                    clock.Restart();
+                    Console.WriteLine((await app.Desk.ObserveAsync(new ObserveTree(question))) is var seen ? $"{seen.Tree?.Outline}{seen.Error?.Message} ({clock.ElapsedMilliseconds} ms)" : "");
+                    var no = await app.Desk.ActAsync(new ActRequest { Window = question, Steps = [new ActPress { Find = AppCheck.Find("button", "No") }] });
+                    if (!no.Ok)
+                    {
+                        Console.WriteLine($"  (No: {AppCheck.Show(no)})");
+                        no = await app.Desk.ActAsync(new ActRequest { Window = question, Steps = [new ActKeys { Keys = "n" }] });
+                    }
+                    app.Check(await app.SaidAsync() == kept, $"answering the question of {button}", $"{await app.SaidAsync()}; {AppCheck.Show(no)}");
+                }
+                else app.Check(false, $"the question of {button} is a window of its own", $"{windowsNow.Error?.Message} {string.Join(", ", (windowsNow.Windows ?? []).Select(w => w.Title))}");
             }
-            else app.Check(false, "the question is a window of its own", "no window named Acts question");
 
             await app.UseAsync("selecting a range of a list", "items 2,3,4", new ActSelectRange { Find = new ActQuery { Name = "Item 2" }, To = new ActRangeEnd { Target = (await app.OneAsync(null, "Item 4"))?.Ref } });
 

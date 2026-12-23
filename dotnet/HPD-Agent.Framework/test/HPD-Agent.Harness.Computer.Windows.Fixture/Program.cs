@@ -26,6 +26,8 @@ internal static class Program
         var delete = Named(new Button { Text = "Delete", AutoSize = true }, "Delete");
         delete.Click += (_, _) => Say(MessageBox.Show(form, "Delete everything?", "Acts question", MessageBoxButtons.YesNo) == DialogResult.Yes ? "deleted" : "kept");
         flow.Controls.Add(delete);
+        var strip = new ToolStrip { Dock = DockStyle.Top };
+        strip.Items.Add(new ToolStripButton("Erase", null, (_, _) => Say(MessageBox.Show(form, "Erase everything?", "Acts question", MessageBoxButtons.YesNo) == DialogResult.Yes ? "erased" : "kept it")));
 
         var notes = Named(new TextBox { Multiline = true, AcceptsReturn = true, AcceptsTab = true, WordWrap = false, ScrollBars = ScrollBars.Both, MaxLength = 0, Width = 400, Height = 90 }, "Notes");
         notes.TextChanged += (_, _) => Say("notes " + Told(notes.Text));
@@ -46,6 +48,7 @@ internal static class Program
         flow.Controls.Add(pad);
 
         form.Controls.Add(flow);
+        form.Controls.Add(strip);
         return form;
     }
 
