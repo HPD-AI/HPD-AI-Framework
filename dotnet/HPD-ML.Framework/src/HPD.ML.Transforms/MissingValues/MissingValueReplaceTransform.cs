@@ -11,6 +11,9 @@ public sealed class MissingValueReplaceTransform : ITransform
     private readonly string _columnName;
     private readonly ReplacementValue _replacement;
 
+    public string ColumnName => _columnName;
+    public ReplacementValue Replacement => _replacement;
+
     public MissingValueReplaceTransform(string columnName, ReplacementValue replacement)
     {
         _columnName = columnName;

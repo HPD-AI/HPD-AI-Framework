@@ -15,6 +15,10 @@ public sealed class RegressionScoringTransform : ITransform
     private readonly string _featureColumn;
     private readonly bool _applyExp;
 
+    public LinearModelParameters Parameters => _params;
+    public string FeatureColumn => _featureColumn;
+    public bool AppliesExp => _applyExp;
+
     public RegressionScoringTransform(
         LinearModelParameters parameters,
         string featureColumn = "Features",

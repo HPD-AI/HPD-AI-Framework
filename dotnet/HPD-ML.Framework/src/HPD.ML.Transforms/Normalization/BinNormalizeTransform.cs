@@ -13,6 +13,10 @@ public sealed class BinNormalizeTransform : ITransform
     private readonly string? _outputColumnName;
     private readonly float[] _binEdges;
 
+    public string ColumnName => _columnName;
+    public string? OutputColumnName => _outputColumnName;
+    public IReadOnlyList<float> BinEdges => _binEdges;
+
     public BinNormalizeTransform(
         string columnName,
         float[] binEdges,

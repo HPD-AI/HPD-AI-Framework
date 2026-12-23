@@ -11,6 +11,9 @@ public sealed class ColumnCopyTransform : ITransform
     private readonly string _sourceName;
     private readonly string _destinationName;
 
+    public string SourceName => _sourceName;
+    public string DestinationName => _destinationName;
+
     public ColumnCopyTransform(string sourceName, string destinationName)
     {
         _sourceName = sourceName;

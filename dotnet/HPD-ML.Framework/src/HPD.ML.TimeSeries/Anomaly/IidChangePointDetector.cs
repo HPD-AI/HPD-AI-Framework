@@ -17,6 +17,13 @@ public sealed class IidChangePointDetector : IScanTransform<IidAnomalyState>
     private readonly MartingaleType _martingale;
     private readonly int _scoreWindowSize;
 
+    public string InputColumn => _inputColumn;
+    public AlertingMode Alerting => _alerting;
+    public double Threshold => _threshold;
+    public AnomalySide Side => _side;
+    public MartingaleType Martingale => _martingale;
+    public int ScoreWindowSize => _scoreWindowSize;
+
     public IidChangePointDetector(
         string inputColumn = "Value",
         AlertingMode alerting = AlertingMode.MartingaleScore,

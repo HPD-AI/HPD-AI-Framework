@@ -14,6 +14,11 @@ public sealed class ImageResizeTransform : ITransform
     private readonly int _height;
     private readonly ResizeMode _mode;
 
+    public string ImageColumn => _imageColumn;
+    public int Width => _width;
+    public int Height => _height;
+    public ResizeMode Mode => _mode;
+
     public ImageResizeTransform(
         string imageColumn,
         int width,

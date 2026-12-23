@@ -17,6 +17,13 @@ public sealed class ImagePixelExtractTransform : ITransform
     private readonly int _width;
     private readonly bool _normalize;
 
+    public string ImageColumn => _imageColumn;
+    public string OutputColumn => _outputColumn;
+    public int Channels => _channels;
+    public int Height => _height;
+    public int Width => _width;
+    public bool Normalize => _normalize;
+
     public ImagePixelExtractTransform(
         string imageColumn,
         int channels,

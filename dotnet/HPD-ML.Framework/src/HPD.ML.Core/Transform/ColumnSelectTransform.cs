@@ -10,6 +10,9 @@ public sealed class ColumnSelectTransform : ITransform
     private readonly string[] _columns;
     private readonly bool _keep;
 
+    public IReadOnlyList<string> Columns => _columns;
+    public bool KeepsColumns => _keep;
+
     private ColumnSelectTransform(string[] columns, bool keep)
     {
         _columns = columns;

@@ -10,6 +10,8 @@ public sealed class MissingValueDropTransform : ITransform
 {
     private readonly string[] _columnNames;
 
+    public IReadOnlyList<string> ColumnNames => _columnNames;
+
     public MissingValueDropTransform(params string[] columnNames)
         => _columnNames = columnNames;
 

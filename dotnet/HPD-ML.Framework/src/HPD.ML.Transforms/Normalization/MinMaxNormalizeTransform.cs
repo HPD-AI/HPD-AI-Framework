@@ -16,6 +16,13 @@ public sealed class MinMaxNormalizeTransform : ITransform
     private readonly float _scaleMin;
     private readonly float _scaleMax;
 
+    public string ColumnName => _columnName;
+    public string? OutputColumnName => _outputColumnName;
+    public float DataMin => _dataMin;
+    public float DataMax => _dataMax;
+    public float ScaleMin => _scaleMin;
+    public float ScaleMax => _scaleMax;
+
     public MinMaxNormalizeTransform(
         string columnName,
         float dataMin,

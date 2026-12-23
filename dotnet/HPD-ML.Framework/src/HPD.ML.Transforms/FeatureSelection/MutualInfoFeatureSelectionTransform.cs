@@ -14,6 +14,9 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform
     private readonly string _labelColumn;
     private readonly IReadOnlyList<string> _selectedColumns;
 
+    public string LabelColumn => _labelColumn;
+    public IReadOnlyList<string> SelectedColumns => _selectedColumns;
+
     public MutualInfoFeatureSelectionTransform(
         string labelColumn,
         IReadOnlyList<string> selectedColumns)

@@ -13,6 +13,10 @@ public sealed class ValueToKeyTransform : ITransform
     private readonly string? _outputColumnName;
     private readonly IReadOnlyDictionary<string, int> _mapping;
 
+    public string ColumnName => _columnName;
+    public string? OutputColumnName => _outputColumnName;
+    public IReadOnlyDictionary<string, int> Mapping => _mapping;
+
     public ValueToKeyTransform(
         string columnName,
         IReadOnlyDictionary<string, int> mapping,

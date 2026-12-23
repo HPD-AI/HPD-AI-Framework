@@ -16,6 +16,11 @@ public sealed class TreeEnsembleScoringTransform : ITransform
     private readonly OutputMode _mode;
     private readonly int _numberOfClasses;
 
+    public TreeEnsemble Ensemble => _ensemble;
+    public string FeatureColumn => _featureColumn;
+    public OutputMode Mode => _mode;
+    public int NumberOfClasses => _numberOfClasses;
+
     public TreeEnsembleScoringTransform(
         TreeEnsemble ensemble,
         string featureColumn,

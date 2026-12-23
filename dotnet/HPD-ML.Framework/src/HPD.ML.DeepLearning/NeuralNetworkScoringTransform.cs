@@ -7,6 +7,8 @@ public sealed class NeuralNetworkScoringTransform : ITransform
 {
     private readonly NeuralNetworkParameters _parameters;
 
+    public NeuralNetworkParameters Parameters => _parameters;
+
     public NeuralNetworkScoringTransform(NeuralNetworkParameters parameters)
     {
         _parameters = parameters ?? throw new ArgumentNullException(nameof(parameters));

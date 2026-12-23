@@ -13,6 +13,10 @@ public sealed class LinearScoringTransform : ITransform
     private readonly string _featureColumn;
     private readonly double _threshold;
 
+    public LinearModelParameters Parameters => _params;
+    public string FeatureColumn => _featureColumn;
+    public double Threshold => _threshold;
+
     public LinearScoringTransform(
         LinearModelParameters parameters,
         string featureColumn = "Features",

@@ -14,6 +14,10 @@ public sealed class OneHotEncodeTransform : ITransform
     private readonly IReadOnlyDictionary<string, int> _keyMapping;
     private readonly int _categoryCount;
 
+    public string ColumnName => _columnName;
+    public string OutputColumnName => _outputColumnName;
+    public IReadOnlyDictionary<string, int> KeyMapping => _keyMapping;
+
     public OneHotEncodeTransform(
         string columnName,
         IReadOnlyDictionary<string, int> keyMapping,

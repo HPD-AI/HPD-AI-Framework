@@ -9,6 +9,8 @@ public sealed class ColumnRenameTransform : ITransform
 {
     private readonly IReadOnlyDictionary<string, string> _renames; // old -> new
 
+    public IReadOnlyDictionary<string, string> Renames => _renames;
+
     public ColumnRenameTransform(IReadOnlyDictionary<string, string> renames)
         => _renames = renames;
 

@@ -18,6 +18,12 @@ public sealed class SpectralResidualDetector : IScanTransform<SpectralResidualSt
     private readonly int _saliencyAveragingWindow;
     private readonly double _threshold;
 
+    public string InputColumn => _inputColumn;
+    public int WindowSize => _windowSize;
+    public int SpectralAveragingWindow => _spectralAveragingWindow;
+    public int SaliencyAveragingWindow => _saliencyAveragingWindow;
+    public double Threshold => _threshold;
+
     public SpectralResidualDetector(
         string inputColumn = "Value",
         int windowSize = 128,

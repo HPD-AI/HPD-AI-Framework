@@ -11,6 +11,9 @@ public sealed class ImageLoadTransform : ITransform
     private readonly string _pathColumn;
     private readonly string _outputColumn;
 
+    public string PathColumn => _pathColumn;
+    public string OutputColumn => _outputColumn;
+
     public ImageLoadTransform(string pathColumn, string outputColumn = "Image")
     {
         _pathColumn = pathColumn;

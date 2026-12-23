@@ -98,6 +98,12 @@ public sealed class TextFeaturizeTransform : ITransform
     private readonly double[] _idfWeights;
     private readonly TextFeaturizeOptions _options;
 
+    public string ColumnName => _columnName;
+    public string OutputColumnName => _outputColumnName;
+    public IReadOnlyDictionary<string, int> FeatureIndex => _featureIndex;
+    public IReadOnlyList<double> IdfWeights => _idfWeights;
+    public TextFeaturizeOptions Options => _options;
+
     public TextFeaturizeTransform(
         string columnName,
         string outputColumnName,

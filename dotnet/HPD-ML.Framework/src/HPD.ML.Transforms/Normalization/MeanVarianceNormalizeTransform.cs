@@ -14,6 +14,11 @@ public sealed class MeanVarianceNormalizeTransform : ITransform
     private readonly double _mean;
     private readonly double _stdDev;
 
+    public string ColumnName => _columnName;
+    public string? OutputColumnName => _outputColumnName;
+    public double Mean => _mean;
+    public double StdDev => _stdDev;
+
     public MeanVarianceNormalizeTransform(
         string columnName,
         double mean,

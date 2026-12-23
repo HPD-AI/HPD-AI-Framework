@@ -13,6 +13,11 @@ public sealed class HashTransform : ITransform
     private readonly int _numBits;
     private readonly uint _seed;
 
+    public string ColumnName => _columnName;
+    public string? OutputColumnName => _outputColumnName;
+    public int NumBits => _numBits;
+    public uint Seed => _seed;
+
     public HashTransform(string columnName, int numBits = 16, uint seed = 314489979, string? outputColumnName = null)
     {
         _columnName = columnName;

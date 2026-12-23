@@ -11,6 +11,9 @@ public sealed class TypeConvertTransform : ITransform
     private readonly string _columnName;
     private readonly Type _targetType;
 
+    public string ColumnName => _columnName;
+    public Type TargetType => _targetType;
+
     public TypeConvertTransform(string columnName, Type targetType)
     {
         _columnName = columnName;

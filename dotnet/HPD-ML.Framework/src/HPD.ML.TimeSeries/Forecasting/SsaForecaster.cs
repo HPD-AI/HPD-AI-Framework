@@ -14,6 +14,11 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>
     private readonly int _horizon;
     private readonly float _confidenceLevel;
 
+    public SsaModelParameters Parameters => _params;
+    public string InputColumn => _inputColumn;
+    public int Horizon => _horizon;
+    public float ConfidenceLevel => _confidenceLevel;
+
     public SsaForecaster(
         SsaModelParameters parameters,
         string inputColumn = "Value",

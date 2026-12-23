@@ -12,6 +12,9 @@ public sealed class ClusteringScoringTransform : ITransform
     private readonly ClusteringModelParameters _params;
     private readonly string _featureColumn;
 
+    public ClusteringModelParameters Parameters => _params;
+    public string FeatureColumn => _featureColumn;
+
     public ClusteringScoringTransform(ClusteringModelParameters parameters, string featureColumn = "Features")
     {
         _params = parameters;

@@ -11,6 +11,9 @@ public sealed class MissingValueIndicateTransform : ITransform
     private readonly string _columnName;
     private readonly string _indicatorColumnName;
 
+    public string ColumnName => _columnName;
+    public string IndicatorColumnName => _indicatorColumnName;
+
     public MissingValueIndicateTransform(string columnName, string? indicatorColumnName = null)
     {
         _columnName = columnName;

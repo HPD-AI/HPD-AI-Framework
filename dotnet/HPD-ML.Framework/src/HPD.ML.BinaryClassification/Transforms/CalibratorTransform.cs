@@ -17,6 +17,11 @@ public sealed class CalibratorTransform : ITransform
     private readonly string _scoreColumn;
     private readonly double _threshold;
 
+    public double A => _a;
+    public double B => _b;
+    public string ScoreColumn => _scoreColumn;
+    public double Threshold => _threshold;
+
     public CalibratorTransform(double a, double b, string scoreColumn = "Score", double threshold = 0.5)
     {
         _a = a;

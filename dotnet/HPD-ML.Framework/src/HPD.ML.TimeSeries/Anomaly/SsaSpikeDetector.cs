@@ -18,6 +18,15 @@ public sealed class SsaSpikeDetector : IScanTransform<SsaAnomalyState>
     private readonly MartingaleType _martingale;
     private readonly int _scoreWindowSize;
 
+    public SsaModelParameters Parameters => _params;
+    public string InputColumn => _inputColumn;
+    public ErrorFunction ErrorFunction => _errorFunction;
+    public AlertingMode Alerting => _alerting;
+    public double Threshold => _threshold;
+    public AnomalySide Side => _side;
+    public MartingaleType Martingale => _martingale;
+    public int ScoreWindowSize => _scoreWindowSize;
+
     public SsaSpikeDetector(
         SsaModelParameters parameters,
         string inputColumn,

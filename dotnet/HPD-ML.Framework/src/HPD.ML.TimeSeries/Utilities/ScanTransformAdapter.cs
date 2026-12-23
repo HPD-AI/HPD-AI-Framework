@@ -14,6 +14,8 @@ public sealed class ScanTransformAdapter<TState> : ITransform
 {
     private readonly IScanTransform<TState> _scan;
 
+    public IScanTransform<TState> Scan => _scan;
+
     public ScanTransformAdapter(IScanTransform<TState> scan) => _scan = scan;
 
     public TransformProperties Properties => _scan.Properties;
