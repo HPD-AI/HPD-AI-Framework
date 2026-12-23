@@ -623,7 +623,6 @@ public sealed partial class AudioPipeline
             TimeSpan period = PacerPeriod;
             while (await timer.WaitForNextTickAsync().ConfigureAwait(false))
             {
-                TimeSpan next;
                 lock (gate)
                 {
                     if (disposed)
@@ -636,13 +635,14 @@ public sealed partial class AudioPipeline
 
                     // Aim the next tick at the next slot, so packets leave on time rather than on a
                     // fixed 10 ms grid that would round each one to the following tick.
-                    next = NextTickLocked(now, PacerPeriod);
-                }
-
-                if (next != period)
-                {
-                    timer.Period = next;
-                    period = next;
+                    TimeSpan next = NextTickLocked(now, PacerPeriod);
+                    if (next != period)
+                    {
+                        // Under the gate: DisposeAsync marks the sink disposed under it before it disposes
+                        // the timer, and setting the period of a disposed timer throws.
+                        timer.Period = next;
+                        period = next;
+                    }
                 }
             }
         }

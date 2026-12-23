@@ -140,8 +140,7 @@ public sealed class LiveKitReconnectionTests
         await bob.WaitForConnectedAsync().WaitAsync(CallsHarness.Timeout);
         AudioFormat format = bob.Audio.Outbound.PreferredFormat!.Value;
         TimeSpan before = bob.Audio.Playback.Played;
-        Task<AudioPlaybackResult> playing = bob.Audio.PlayAsync(AudioSources.Tone(700, format, TimeSpan.FromSeconds(1)));
-        await Task.Delay(200);
+        TimeSpan length = TimeSpan.FromSeconds(2);
 
         // A full reconnect: the room's media is down until the track is published again.
         await sfu.SendAsync(new SignalResponse { Leave = new LeaveRequest { Action = LeaveRequest.Types.Action.Reconnect, Reason = DisconnectReason.StateMismatch, CanReconnect = true } });
@@ -150,13 +149,19 @@ public sealed class LiveKitReconnectionTests
         replacement.Start();
         JoinResponse join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_bob")));
         join.Participant = FakeRoom.Participant("PA_local2", FakeRoom.LocalIdentity);
+
+        // The old peer connection carries media until the join arrives. The playback starts only now, with the new SFU
+        // peer already built, so that the slow part of the reconnect does not eat into the audio.
+        Task<AudioPlaybackResult> playing = bob.Audio.PlayAsync(AudioSources.Tone(700, format, length));
+        await CallsHarness.EventuallyAsync(() => bob.Audio.Playback.Played > before, "Nothing played before the reconnect.");
+        Task<TimeSpan> paused = PausePointAsync(bob.Audio.Playback);
         await rejoin.SendAsync(new SignalResponse { Join = join });
-        await CallsHarness.EventuallyAsync(() => bob.Audio.Playback.IsPaused, "The playback did not pause while the media was down.");
 
         // Paused, not dropped: the timeline stands still, the playback stays open, and nothing reaches the gap.
-        TimeSpan pausedAt = bob.Audio.Playback.Played;
-        Assert.InRange(pausedAt - before, TimeSpan.Zero, TimeSpan.FromMilliseconds(900));
-        await Task.Delay(1200);
+        TimeSpan pausedAt = await paused.WaitAsync(CallsHarness.Timeout);
+        Assert.True(bob.Audio.Playback.IsPaused);
+        Assert.InRange(pausedAt - before, TimeSpan.FromMilliseconds(1), length - TimeSpan.FromMilliseconds(20));
+        await Task.Delay(length + TimeSpan.FromMilliseconds(200));
         Assert.Equal(pausedAt, bob.Audio.Playback.Played);
         Assert.False(playing.IsCompleted);
         Assert.Equal(TimeSpan.Zero, bob.OutboundAudioDropped);
@@ -167,8 +172,8 @@ public sealed class LiveKitReconnectionTests
         await using AudioPipeline receiving = Media.Start(replacement.TransceiverOf(bob.PublishedTrack!.Mid), heard);
         AudioPlaybackResult result = await playing.WaitAsync(CallsHarness.Timeout);
 
-        Assert.Equal(new AudioPlaybackResult(TimeSpan.FromSeconds(1), AudioPlaybackOutcome.Completed), result);
-        Assert.Equal(before + TimeSpan.FromSeconds(1), bob.Audio.Playback.Played);
+        Assert.Equal(new AudioPlaybackResult(length, AudioPlaybackOutcome.Completed), result);
+        Assert.Equal(before + length, bob.Audio.Playback.Played);
         Assert.False(bob.Audio.Playback.IsPaused);
         Assert.Equal(TimeSpan.Zero, bob.OutboundAudioDropped);
     }
@@ -181,18 +186,18 @@ public sealed class LiveKitReconnectionTests
         LiveKitCall bob = await harness.CallAsync("bob");
         await bob.WaitForConnectedAsync().WaitAsync(CallsHarness.Timeout);
         AudioFormat format = bob.Audio.Outbound.PreferredFormat!.Value;
-        Task<AudioPlaybackResult> playing = bob.Audio.PlayAsync(AudioSources.Tone(700, format, TimeSpan.FromSeconds(2)));
-        await Task.Delay(200);
-
         await sfu.SendAsync(new SignalResponse { Leave = new LeaveRequest { Action = LeaveRequest.Types.Action.Reconnect, Reason = DisconnectReason.StateMismatch, CanReconnect = true } });
         FakeSignalSession rejoin = await harness.Server.AcceptAsync(CallsHarness.Timeout);
         await using var replacement = new ScriptedSfu(rejoin) { HoldPublishes = true, Room = sfu.Room };
         replacement.Start();
         JoinResponse join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_bob")));
         join.Participant = FakeRoom.Participant("PA_local2", FakeRoom.LocalIdentity);
+        // Started once the new SFU peer is built, as in the rejoin test above, so that building it does not count.
+        Task<AudioPlaybackResult> playing = bob.Audio.PlayAsync(AudioSources.Tone(700, format, TimeSpan.FromSeconds(2)));
+        await CallsHarness.EventuallyAsync(() => bob.Audio.Playback.Played > TimeSpan.Zero, "Nothing played before the reconnect.");
+        Task<TimeSpan> paused = PausePointAsync(bob.Audio.Playback);
         await rejoin.SendAsync(new SignalResponse { Join = join });
-        await CallsHarness.EventuallyAsync(() => bob.Audio.Playback.IsPaused, "The playback did not pause while the media was down.");
-        TimeSpan pausedAt = bob.Audio.Playback.Played;
+        TimeSpan pausedAt = await paused.WaitAsync(CallsHarness.Timeout);
         await Task.Delay(500);
         await bob.HangUpAsync();
         AudioPlaybackResult result = await playing.WaitAsync(CallsHarness.Timeout);
@@ -200,5 +205,24 @@ public sealed class LiveKitReconnectionTests
         Assert.Equal(AudioPlaybackOutcome.CallEnded, result.Outcome);
         Assert.True(result.Played < TimeSpan.FromSeconds(1), $"{result.Played} counted as played across a gap.");
         Assert.Equal(pausedAt, bob.Audio.Playback.Played);
+    }
+
+    /// <summary>
+    /// Waits for the next pause and returns where it fell. <see cref="AudioPlayback.IsPaused"/> turns true when a pause is
+    /// asked for, while what was queued is still being taken back and the position can move by a packet; the
+    /// <see cref="AudioPlaybackEventKind.Paused"/> event carries the position once it is final. Call it before whatever
+    /// causes the pause: the events are read from the call on.
+    /// </summary>
+    private static async Task<TimeSpan> PausePointAsync(AudioPlayback playback)
+    {
+        await foreach (AudioPlaybackEvent next in playback.ReadEventsAsync())
+        {
+            if (next.Kind == AudioPlaybackEventKind.Paused)
+            {
+                return next.Position;
+            }
+        }
+
+        throw new InvalidOperationException("The playback ended without pausing.");
     }
 }
