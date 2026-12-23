@@ -73,7 +73,7 @@ public sealed class WhatChangedTests
         var result = await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" });
 
         result.Changes!.Single().Outline.Should().Contain("Slide 1 of 13");
-        host.Observed.Picture.LastAsked("w1")!.Root.Should().Be(list);
+        host.Observed.Told.LastAsked("w1")!.Root.Should().Be(list);
     }
 
     [Fact]

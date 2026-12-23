@@ -1,5 +1,7 @@
 // Stage-1 bindings: Windows UI Automation client and the Win32 calls the backend needs.
 CUIAutomation8
+IUIAutomation5
+IUIAutomationNotificationEventHandler
 IUIAutomation6
 IUIAutomationElement9
 IUIAutomationTreeWalker

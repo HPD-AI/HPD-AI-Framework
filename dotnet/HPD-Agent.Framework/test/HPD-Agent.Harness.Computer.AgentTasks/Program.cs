@@ -22,11 +22,14 @@ using Microsoft.Extensions.AI.Evaluation;
 // --mcp gives the model the manifest's MCP server, run in the desktop, instead of the computer harness;
 // --instructions appends a file to the instructions (such a server's own guide).
 // --osworld runs tasks of the OSWorld benchmark instead of this project's own, by the start of their id; see osworld/setup.sh.
+// --awareness <off|windows|full> tells the agent what changed on its desktop without being asked.
+// --endpoint <url> sends the model's calls there instead: a stand-in that costs nothing.
 // --script <file> runs its calls instead of a model, one per line: {"Observe": {"action": "windows"}}, {"Act": ...}, {"Capture": ...}.
 // --dry starts the desktop and the app, reads its state and calls no model. The key is DEEPSEEK_API_KEY.
-string? script = null, helper = null, mcp = null, guide = null, osworld = null, osworldPython = null, model = "deepseek-flash", outDir = null;
+string? endpoint = null, script = null, helper = null, mcp = null, guide = null, osworld = null, osworldPython = null, model = "deepseek-flash", outDir = null;
 var turns = 25;
 var dry = false;
+var awareness = DesktopAwareness.Off;
 var toolGraph = false;
 var names = new List<string>();
 var compact = new List<string>();
@@ -43,6 +46,8 @@ for (var i = 0; i < args.Length; i++)
         case "--instructions": guide = File.ReadAllText(args[++i]); break;
         case "--osworld": osworld = Path.GetFullPath(args[++i]); break;
         case "--osworld-python": osworldPython = Path.GetFullPath(args[++i]); break;
+        case "--awareness": awareness = Enum.Parse<DesktopAwareness>(args[++i], ignoreCase: true); break;
+        case "--endpoint": endpoint = args[++i]; break;
         case "--dry": dry = true; break;
         case "--script": script = args[++i]; dry = true; break;
         default: names.Add(args[i]); break;
@@ -120,9 +125,9 @@ var report = await RunEvals.ExecuteAsync(
             {
                 runs[evalCase.Name!] = desk.Run;
                 var agent = new AgentConfig { Name = "operator", MaxAgenticIterations = turns }
-                    .WithDeepSeek(model: model)
+                    .WithDeepSeek(model: model, endpoint: endpoint)
                     .WithInstructions(guide is null ? Instructions : $"{Instructions}\n{guide}");
-                agent = mcp is null ? agent.WithToolHarness<ComputerToolHarness>() : agent.WithMcpDesktop(mcp, desk.Unit.Session!);
+                agent = mcp is null ? agent.WithToolHarness<ComputerToolHarness>(o => o.Configure(new ComputerHarnessConfig { DesktopAwareness = awareness })) : agent.WithMcpDesktop(mcp, desk.Unit.Session!);
                 if (toolGraph) agent = agent.WithToolGraph();
                 if (compact.Count > 0) agent = agent.WithToolInputs(t => t.Use(InputSchemaMode.Compact, [.. compact]));
                 var builder = new AgentRuntimeBuilder();

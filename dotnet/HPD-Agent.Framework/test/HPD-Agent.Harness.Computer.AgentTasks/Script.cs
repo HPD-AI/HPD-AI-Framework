@@ -50,6 +50,8 @@ internal static partial class Script
                         if (taken.Capture is not null) await File.WriteAllBytesAsync($"{path}.{++shots}.png", taken.Image.ToArray());
                         answer = JsonSerializer.Serialize(taken with { Image = default }, Json);
                         break;
+                    // What an agent with this setting would be told now: {"Note": "full"}.
+                    case "Note": answer = await desk.NoteAsync(Enum.Parse<DesktopAwareness>(request.GetString()!, ignoreCase: true)) ?? "(nothing)"; break;
                     case "Sleep": await Task.Delay(request.GetInt32()); answer = ""; break;
                     default: throw new InvalidDataException($"no tool '{tool}'");
                 }

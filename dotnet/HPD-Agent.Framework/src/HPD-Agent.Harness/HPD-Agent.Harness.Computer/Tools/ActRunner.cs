@@ -343,9 +343,10 @@ internal static class ActRunner
             var before = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
             foreach (var w0 in before.Windows) _apps[w0.Id] = w0.App.IsKnown ? w0.App.Value : null;
             _looked = before;
+            if (host.Observed.Told.Open is null) host.Observed.Told.SeeAll(before);
 
             // Something to compare with in a window the model has only seen a picture of, or nothing.
-            if (request.Changes && _current is { } unread && host.Observed.Picture.Whole(_refs.Window(unread)) is null)
+            if (request.Changes && _current is { } unread && host.Observed.Told.Whole(_refs.Window(unread)) is null)
                 await ComputerObserver.LookAsync(host.A11y, host.Observed, unread, host.Settings.Observe, deadline, ct).ConfigureAwait(false);
             if (request.Changes) await LookAtFormatsAsync(ct).ConfigureAwait(false);
 
@@ -1135,6 +1136,11 @@ internal static class ActRunner
             var closed = closedKnown ? before.Windows.Where(w => !now.Contains(w.Id)).Select(w => _refs.Window(w.Id)).ToList() : [];
             var focused = after.Windows.FirstOrDefault(w => w.Focused.IsTrue());
             foreach (var w in after.Windows.Where(w => !was.Contains(w.Id) || w.Id == _unknown)) _touched.Add(w.Id);
+            // What this result names, the conversation knows from now on.
+            var told = host.Observed.Told;
+            foreach (var w in after.Windows.Where(w => !was.Contains(w.Id) || w.Id == _unknown)) told.SeeOpened(w);
+            if (closedKnown) foreach (var w in before.Windows.Where(w => !now.Contains(w.Id))) told.SeeClosed(w.Id);
+            told.SeeFront(after);
             return new ActWindows(opened, closed, focused is null ? null : _refs.Window(focused.Id), closedKnown);
         }
 
@@ -1152,11 +1158,11 @@ internal static class ActRunner
             {
                 var reference = _refs.Window(window);
                 var isNew = opened.Contains(reference);
-                if (!isNew && host.Observed.Picture.Whole(reference) is null) continue;
-                var asked = host.Observed.Picture.LastAsked(reference);
+                if (!isNew && host.Observed.Told.Whole(reference) is null) continue;
+                var asked = host.Observed.Told.LastAsked(reference);
                 var read = await ComputerObserver.RunAsync(host.A11y, host.Observed, new ObserveTree(reference) { Changes = true },
                     isNew ? host.Settings.Observe : host.Settings.Observe with { ChangesOnly = true, OutlineMaxChars = Math.Min(host.Settings.Observe.OutlineMaxChars, ActRules.ChangesMaxChars) }, ct).ConfigureAwait(false);
-                if (asked is not null) host.Observed.Picture.Asked(asked);
+                if (asked is not null) host.Observed.Told.Asked(asked);
                 if (read.Tree is not { Changes: { } diff } tree || (diff.Baseline != "used" && !isNew)) continue;
                 moved |= tree.BeyondFocus > 0;
                 changes.Add(new WindowChanges(reference, tree.Outline, diff, tree.Truncated));
@@ -1205,7 +1211,7 @@ internal static class ActRunner
             if (_current is { } c)
             {
                 var reference = _refs.Window(c);
-                return new("Observe", host.Observed.Picture.LastAsked(reference) is { } last ? last with { Changes = true } : new ObserveTree(reference, Interactive: true));
+                return new("Observe", host.Observed.Told.LastAsked(reference) is { } last ? last with { Changes = true } : new ObserveTree(reference, Interactive: true));
             }
             return new("Observe", new ObserveWindows());
         }

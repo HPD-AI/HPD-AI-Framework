@@ -223,8 +223,8 @@ internal sealed class RefNumbers
 internal enum RefLookup { Found, Expired, Unknown }
 
 /// <summary>
-/// What the tools keep for a session: the refs handed out, the picture of the desktop a later read is compared with, and what
-/// the last results and captures showed.
+/// What the tools keep for one conversation: what it was told of the desktop and what its last results showed. The refs and the
+/// picture are the desktop's, shared by every conversation on it.
 /// </summary>
 internal sealed class ObserveState
 {
@@ -232,8 +232,11 @@ internal sealed class ObserveState
 
     public RefTable Refs { get; init; } = new();
 
-    /// <summary>How the desktop looked when last read, and its changes.</summary>
-    public DesktopPicture Picture { get; } = new();
+    /// <summary>What is true of the desktop, and its changes.</summary>
+    public DesktopPicture Picture { get; init; } = new();
+
+    /// <summary>What this conversation knows of it.</summary>
+    public ToldRecord Told { get; } = new();
 
     private string? _worked;
 
@@ -262,20 +265,9 @@ internal sealed class ObserveState
         lock (_gate) return _given.Any(g => g.Contains(reference));
     }
 
-    private readonly OrderedDictionary<string, CaptureOf> _captures = new(StringComparer.Ordinal);
+    /// <summary>What the last call's settings let the conversation hear unasked, and how much a read may take.</summary>
+    public (DesktopAwareness Awareness, ObserveOptions Options)? Notes { get; set; }
 
-    /// <summary>What a capture of this session showed (its zoom shows the same); as many as the capture ledger keeps.</summary>
-    public CaptureOf? CaptureOf(string captureId)
-    {
-        lock (_gate) return _captures.GetValueOrDefault(captureId);
-    }
-
-    public void Captured(string captureId, CaptureOf of, int capacity)
-    {
-        lock (_gate)
-        {
-            _captures[captureId] = of;
-            while (_captures.Count > capacity) _captures.RemoveAt(0);
-        }
-    }
+    /// <summary>What is seen of the desktop while the model thinks.</summary>
+    public DesktopWatch? Watch { get; set; }
 }

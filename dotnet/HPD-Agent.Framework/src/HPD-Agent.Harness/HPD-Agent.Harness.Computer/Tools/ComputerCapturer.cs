@@ -80,7 +80,7 @@ internal static class ComputerCapturer
             double sx = native.Width / width, sy = native.Height / height;
             var crop = new Rect(native.X + zoom.X0 * sx, native.Y + zoom.Y0 * sy, (zoom.X1 - zoom.X0) * sx, (zoom.Y1 - zoom.Y0) * sy);
             target = window is { } w ? new CaptureTarget(CaptureTargetKind.Window, w, Crop: crop) : new CaptureTarget(CaptureTargetKind.Display, Crop: crop);
-            of = state.CaptureOf(zoom.Capture) ?? (window is { } ww ? new CaptureOf(Window: refs.Window(ww)) : new CaptureOf(Display: "primary"));
+            of = state.Picture.CaptureOf(zoom.Capture) ?? (window is { } ww ? new CaptureOf(Window: refs.Window(ww)) : new CaptureOf(Display: "primary"));
             parent = zoom.Capture;
             parentWindowRect = window is not null ? windowRect : null;
         }
@@ -91,7 +91,7 @@ internal static class ComputerCapturer
         // A zoom shows the parent's box only while the window stands where it did: otherwise the box names other content.
         if (parentWindowRect is { } then && capture.Ledger.TryGet(image.CaptureId, out _, out _, out _, out _, out var now) && !Near(now, then))
             return Refused(RefusalCode.LayoutChanged, $"the window moved since {parent} ({then} -> {now}); capture it again and zoom into the new capture");
-        state.Captured(image.CaptureId, of, capture.Ledger.Capacity);
+        state.Picture.Captured(image.CaptureId, of, capture.Ledger.Capacity);
         var b = image.NativeBounds;
         return new CaptureResult
         {

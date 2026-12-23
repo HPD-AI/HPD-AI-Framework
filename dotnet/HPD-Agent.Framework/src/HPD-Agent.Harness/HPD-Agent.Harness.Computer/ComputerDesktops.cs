@@ -59,14 +59,48 @@ public sealed class ComputerDesktops : IAgentMiddleware, IAsyncDisposable
     /// New refs are numbered past the last number saved with the session, and skip every ref the conversation shows. The conversation covers a run that ended before it could save; the saved number covers old results the
     /// conversation no longer shows but the model can still open.
     /// </summary>
-    public Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
+    public async Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         if (context.GetMiddlewareState<ComputerRefState>() is { } saved) _numbers.Past(saved.Windows, saved.Elements);
         Seen(context.Messages);
         var now = new ComputerRefState { Windows = _numbers.Windows, Elements = _numbers.Elements };
         if (now != (context.GetMiddlewareState<ComputerRefState>() ?? new())) context.UpdateMiddlewareState<ComputerRefState>(_ => now);
-        return Task.CompletedTask;
+        if (Listening(context) is not var (a11y, conversation)) return;
+        if (conversation.Watch is { } last) await last.DisposeAsync().ConfigureAwait(false);
+        conversation.Watch = DesktopWatch.Start(a11y, conversation, conversation.Notes!.Value.Awareness, conversation.Notes.Value.Options);
+    }
+
+    /// <summary>
+    /// Tells the model what changed on the desktop since it was last shown it. Here, and not before the next model call: what a
+    /// call is given is collected before those hooks run. Not after the model's last answer either: it would start it again.
+    /// </summary>
+    public async Task AfterIterationAsync(AfterIterationContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (Listening(context) is not var (a11y, conversation)) return;
+        var watch = conversation.Watch;
+        conversation.Watch = null;
+        if (watch is not null) await watch.DisposeAsync().ConfigureAwait(false);
+        if (context.ToolResults.Count == 0) return;
+        var (awareness, options) = conversation.Notes!.Value;
+        string? note;
+        try { note = await DesktopNotes.ComposeAsync(a11y, conversation, awareness, options, watch, cancellationToken).ConfigureAwait(false); }
+        catch (Exception e) when (e is not OperationCanceledException) { return; /* the helper went: the next call says so */ }
+        if (note is not null)
+            await context.NotifyAsync(AgentNotificationSource.ForHarness("computer", "desktop"), new ToolResultPayload(Text: note),
+                new AgentNotificationDelivery { WhenIdle = AgentNotificationWhenIdle.NextTurn }).ConfigureAwait(false);
+    }
+
+    /// <summary>The desktop and this conversation's record of it, when the conversation has used it and is to hear of its changes.</summary>
+    private (IAccessibilityBackend A11y, ObserveState Conversation)? Listening(HookContext context)
+    {
+        if (!context.RuntimeCapabilities.TryGet<ISandboxSession>(out var sandbox)) return null;
+        Task<ComputerSession>? started;
+        lock (_gate) if (!_desktops.TryGetValue(sandbox, out started)) return null;
+        if (started is not { IsCompletedSuccessfully: true, Result: { Desktop: { Closed: null, Accessibility: { } a11y } } session }) return null;
+        var conversation = session.Conversation(context.ThreadId);
+        return conversation.Notes is { Awareness: not DesktopAwareness.Off } ? (a11y, conversation) : null;
     }
 
     internal void Seen(IEnumerable<Microsoft.Extensions.AI.ChatMessage> messages)

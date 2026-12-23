@@ -34,6 +34,7 @@ internal sealed record TaskApp(string Name, string[] Files, Func<string, string[
     }
 
     public static readonly TaskApp Orders = new("orders", [], dir => ["/usr/bin/python3.12", Resource("orders.py"), Path.Combine(dir, "state.json")], Json("state.json"));
+    public static readonly TaskApp Uploads = new("uploads", [], dir => ["/usr/bin/python3.12", Resource("restless.py"), Path.Combine(dir, "state.json")], Json("state.json"));
     public static readonly TaskApp Shop = new("shop", [], dir => ["/usr/bin/python3.12", Resource("shop.py"), Path.Combine(dir, "state.json")], Json("state.json"));
     public static readonly TaskApp Calc = new("calc", ["budget.fods"], dir => Office("--calc", dir, "budget.fods"), dir => Cells(Path.Combine(dir, "budget.fods")));
     public static readonly TaskApp Writer = new("writer", ["report.fodt"], dir => Office("--writer", dir, "report.fodt"), dir => Paragraphs(Path.Combine(dir, "report.fodt")));

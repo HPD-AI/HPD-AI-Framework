@@ -52,6 +52,13 @@ public sealed class ComputerDesk
     public Task<CaptureResult> CaptureAsync(CaptureRequest request, CancellationToken cancellationToken = default) =>
         ComputerCapturer.RunAsync(_a11y, _capture, _observed, request, _options.Timeout, cancellationToken);
 
+    /// <summary>
+    /// What changed on the desktop since this desk last showed it, as an agent is told unasked; null when nothing did, and the
+    /// first time, which is what later ones compare with.
+    /// </summary>
+    public Task<string?> NoteAsync(DesktopAwareness awareness, CancellationToken cancellationToken = default) =>
+        DesktopNotes.ComposeAsync(_a11y, _observed, awareness, _options, null, cancellationToken);
+
     /// <summary>The ref a window has in this desk's results (issued if new).</summary>
     public string WindowRef(WindowId window) => _observed.Refs.Window(window);
 }

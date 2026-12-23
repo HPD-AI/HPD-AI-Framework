@@ -3,7 +3,7 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 namespace HPD.Agent.ToolHarness.Computer.Tests;
 
-/// <summary>The one record of the desktop Observe and Act compare with, and hear its changes through.</summary>
+/// <summary>What is true of the desktop for all, and what one conversation knows of it.</summary>
 public sealed class DesktopPictureTests
 {
     private static readonly ObserveOptions Options = new(TimeSpan.FromSeconds(5), 400);
@@ -13,33 +13,33 @@ public sealed class DesktopPictureTests
     [Fact]
     public void A_window_and_its_narrowed_reads_are_compared_apart()
     {
-        var picture = new DesktopPicture();
+        var told = new ToldRecord();
         var (whole, view, later) = (Tree(), Tree(), Tree());
 
-        picture.SeeWhole("w1", whole).Should().BeNull();
-        picture.SeeView("w1", "e5", view).Should().BeNull();
+        told.SeeWhole("w1", whole).Should().BeNull();
+        told.SeeView("w1", "e5", view).Should().BeNull();
 
-        picture.SeeView("w1", "e5", later).Should().BeSameAs(view);
-        picture.SeeView("w2", "e5", later).Should().BeNull("it is another window");
-        picture.SeeWhole("w1", later).Should().BeSameAs(whole);
-        picture.Whole("w1").Should().BeSameAs(later);
+        told.SeeView("w1", "e5", later).Should().BeSameAs(view);
+        told.SeeView("w2", "e5", later).Should().BeNull("it is another window");
+        told.SeeWhole("w1", later).Should().BeSameAs(whole);
+        told.Whole("w1").Should().BeSameAs(later);
     }
 
     [Fact]
     public void Many_narrowed_reads_do_not_push_out_a_window()
     {
-        var picture = new DesktopPicture { WindowCapacity = 2, ViewCapacity = 2 };
-        picture.SeeWhole("w1", Tree());
-        foreach (var view in (string[])["a", "b", "c"]) picture.SeeView("w1", view, Tree());
+        var told = new ToldRecord { WindowCapacity = 2, ViewCapacity = 2 };
+        told.SeeWhole("w1", Tree());
+        foreach (var view in (string[])["a", "b", "c"]) told.SeeView("w1", view, Tree());
 
-        picture.Whole("w1").Should().NotBeNull();
-        picture.SeeView("w1", "a", Tree()).Should().BeNull("the oldest narrowed read made room");
+        told.Whole("w1").Should().NotBeNull();
+        told.SeeView("w1", "a", Tree()).Should().BeNull("the oldest narrowed read made room");
 
-        picture.SeeWhole("w2", Tree());
-        picture.SeeWhole("w1", Tree());
-        picture.SeeWhole("w3", Tree());
-        picture.Whole("w2").Should().BeNull("it was used longest ago");
-        picture.Whole("w1").Should().NotBeNull();
+        told.SeeWhole("w2", Tree());
+        told.SeeWhole("w1", Tree());
+        told.SeeWhole("w3", Tree());
+        told.Whole("w2").Should().BeNull("it was used longest ago");
+        told.Whole("w1").Should().NotBeNull();
     }
 
     [Fact]
@@ -70,18 +70,20 @@ public sealed class DesktopPictureTests
     }
 
     [Fact]
-    public async Task What_was_seen_outlives_a_helper_and_the_next_one_is_listened_to()
+    public async Task What_a_conversation_knows_outlives_a_helper_and_the_next_one_is_listened_to()
     {
-        var picture = new DesktopPicture();
+        var memory = new DesktopMemory();
         var (first, second) = (new ChangeFeed(), new ChangeFeed());
-        picture.ListenTo(_ => new(first));
-        (await picture.FeedAsync(default)).Should().BeSameAs(first);
+        memory.Picture.ListenTo(_ => new(first));
+        (await memory.Picture.FeedAsync(default)).Should().BeSameAs(first);
         var seen = Tree();
-        picture.SeeWhole("w1", seen);
+        memory.Conversation("a").Told.SeeWhole("w1", seen);
 
-        picture.ListenTo(_ => new(second));
+        memory.Picture.ListenTo(_ => new(second));
 
-        (await picture.FeedAsync(default)).Should().BeSameAs(second);
-        picture.Whole("w1").Should().BeSameAs(seen);
+        (await memory.Picture.FeedAsync(default)).Should().BeSameAs(second);
+        memory.Conversation("a").Told.Whole("w1").Should().BeSameAs(seen);
+        memory.Conversation("b").Told.Whole("w1").Should().BeNull("it is another conversation");
+        memory.Conversation("b").Refs.Should().BeSameAs(memory.Refs, "a ref means the same to both");
     }
 }

@@ -45,6 +45,35 @@ public sealed class AgentNotificationTests
     }
 
     [Fact]
+    public async Task ANotificationSentAfterAnIteration_IsInTheVeryNextRequest_AfterItsResult_AndIsNotKept()
+    {
+        var client = new FakeChatClient();
+        client.EnqueueToolCall("Probe", "call-1");
+        client.EnqueueTextResponse("done");
+        client.EnqueueTextResponse("again");
+        var notifier = new Notifier
+        {
+            AfterIteration = context => context.ToolResults.Count > 0
+                ? context.NotifyAsync(Desktop, new ToolResultPayload(Text: "a dialog opened"), new AgentNotificationDelivery { WhenIdle = AgentNotificationWhenIdle.NextTurn })
+                : ValueTask.CompletedTask
+        };
+        await using var world = await World.BuildAsync(client, notifier);
+
+        await world.RunAsync("go");
+        await world.RunAsync("and now?");
+
+        Assert.Equal(3, client.CapturedRequests.Count);
+        var (_, note) = Assert.Single(Notifications(client.CapturedRequests[1]));
+        Assert.Equal("a dialog opened", ResultText(note));
+        // What was sent before is sent again unchanged, so a provider's cache of it holds.
+        var (first, second) = (client.CapturedRequests[0].ToList(), client.CapturedRequests[1].ToList());
+        Assert.Equal(first.Select(m => (m.Role, m.Text)), second.Take(first.Count).Select(m => (m.Role, m.Text)));
+        Assert.True(second.FindIndex(m => m.Contents.OfType<FunctionResultContent>().Any(r => r.CallId == "call-1")) <
+                    second.FindIndex(m => m.Contents.OfType<FunctionResultContent>().Any(IsNotification)));
+        Assert.Empty(Notifications(client.CapturedRequests[2]));
+    }
+
+    [Fact]
     public async Task NextTurn_IsKeptWhileIdle_AndGivenToTheNextTurnBeforeItsFirstModelCall_WithoutStartingATurn()
     {
         var client = new FakeChatClient();
@@ -303,6 +332,13 @@ public sealed class AgentNotificationTests
 
         public Func<BeforeIterationContext, int, ValueTask>? BeforeIteration { get; init; }
         public Func<AfterMessageTurnContext, int, ValueTask>? AfterTurn { get; init; }
+        public Func<AfterIterationContext, ValueTask>? AfterIteration { get; init; }
+
+        public async Task AfterIterationAsync(AfterIterationContext context, CancellationToken cancellationToken)
+        {
+            if (AfterIteration is not null)
+                await AfterIteration(context);
+        }
 
         public Task BeforeMessageTurnAsync(BeforeMessageTurnContext context, CancellationToken cancellationToken)
         {

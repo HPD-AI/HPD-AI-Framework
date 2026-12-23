@@ -4,10 +4,18 @@ namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>
 /// One change signal: "something in this app may have changed, re-read". It carries no value
-/// from the event payload, on purpose (spec events.rules).
+/// from the event payload, on purpose (spec events.rules), but for an announcement, whose text is the event.
 /// </summary>
+/// <param name="ProcessId">The app it came from, when the backend can tell: null stands for any app.</param>
 /// <param name="Native">The native event, for diagnostics (<c>Object:StateChanged</c>, <c>StructureChanged</c>).</param>
-public sealed record ChangeSignal(EventKind Kind, int? ProcessId, string Native, DateTimeOffset At);
+public sealed record ChangeSignal(EventKind Kind, int? ProcessId, string Native, DateTimeOffset At)
+{
+    /// <summary>What the app announced (<see cref="EventKind.Announcement"/> only).</summary>
+    public string? Text { get; init; }
+}
+
+/// <summary>Something an app announced: a screen reader would have said it.</summary>
+public sealed record Announcement(int? ProcessId, string Text, DateTimeOffset At);
 
 /// <summary>How a wait for the UI to settle ended.</summary>
 public enum SettleResult
@@ -46,6 +54,25 @@ public sealed class ChangeFeed
     /// <summary>Total signals heard (including dropped ones).</summary>
     public long Count { get; private set; }
 
+    private readonly Dictionary<int, DateTimeOffset> _last = [];
+    private DateTimeOffset _lastOfAny;
+    private readonly Queue<Announcement> _said = new();
+
+    /// <summary>
+    /// When the last signal came that may be from this app; null when the app was never heard, which proves nothing: some never
+    /// say anything.
+    /// </summary>
+    public DateTimeOffset? LastFrom(int processId)
+    {
+        lock (_gate) return !_last.TryGetValue(processId, out var own) ? null : own > _lastOfAny ? own : _lastOfAny;
+    }
+
+    /// <summary>The announcements heard after this time, oldest first (the last <see cref="EventInfo.AnnouncementsKept"/> are kept).</summary>
+    public IReadOnlyList<Announcement> SaidSince(DateTimeOffset time)
+    {
+        lock (_gate) return [.. _said.Where(s => s.At > time)];
+    }
+
     public void Publish(ChangeSignal signal)
     {
         ArgumentNullException.ThrowIfNull(signal);
@@ -54,6 +81,13 @@ public sealed class ChangeFeed
         {
             Count++;
             LastChange = signal.At;
+            if (signal.ProcessId is { } process) _last[process] = signal.At;
+            else _lastOfAny = signal.At;
+            if (signal.Text is { Length: > 0 } text)
+            {
+                _said.Enqueue(new Announcement(signal.ProcessId, text, signal.At));
+                if (_said.Count > EventInfo.AnnouncementsKept) _said.Dequeue();
+            }
             if (_queue.Count < _limit) _queue.Add(signal);
             else Overflowed = true;
             wake = _changed;

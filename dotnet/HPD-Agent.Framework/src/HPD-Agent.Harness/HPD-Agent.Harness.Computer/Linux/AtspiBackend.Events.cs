@@ -26,6 +26,13 @@ public sealed partial class AtspiBackend
         }
 
         var feed = new ChangeFeed();
+        // Which app a signal of the whole desktop is from: asked once for each connection.
+        var processes = new System.Collections.Concurrent.ConcurrentDictionary<string, Task<int?>>(StringComparer.Ordinal);
+        Task<int?> ProcessOf(string sender) => pid is not null ? Task.FromResult(pid) : processes.GetOrAdd(sender, s => Task.Run(async () =>
+        {
+            var answer = await AtspiCall.Run(() => _daemon.GetConnectionUnixProcessIDAsync(s), Deadline.After(TimeSpan.FromSeconds(2)), default).ConfigureAwait(false);
+            return answer.IsKnown ? (int?)answer.Value : null;
+        }));
         var registry = new Registry(_a11y, RegistryBus, RegistryPath);
         var registered = new List<string>();
         var matches = new List<IDisposable>();
@@ -51,12 +58,20 @@ public sealed partial class AtspiBackend
                 var rule = new MatchRule { Type = MessageType.Signal, Interface = iface, Member = member, Sender = appBus };
                 var kindsForSignal = forKinds.ToArray();
                 var match = await _a11y.AddMatchAsync(rule,
-                    static (Message m, object? _) => m.SenderAsString ?? "",
-                    (Notification<string> n) =>
+                    member == "Announcement" ? ReadAnnouncement : static (Message m, object? _) => (m.SenderAsString ?? "", null),
+                    (Notification<(string Sender, string? Text)> n) =>
                     {
                         if (!n.HasValue) return; // completion or a reader error: not a change
                         var now = DateTimeOffset.UtcNow;
-                        foreach (var k in kindsForSignal) feed.Publish(new ChangeSignal(k, pid, native, now));
+                        var (sender, text) = n.Value;
+                        var process = ProcessOf(sender);
+                        void Publish()
+                        {
+                            foreach (var k in kindsForSignal) feed.Publish(new ChangeSignal(k, process.IsCompletedSuccessfully ? process.Result : null, native, now) { Text = text });
+                        }
+                        // Until the answer is there a change is any app's; what was said waits for it.
+                        if (text is null || process.IsCompleted) Publish();
+                        else process.ContinueWith(_ => Publish(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                     },
                     emitOnCapturedContext: false, ObserverFlags.None).AsTask().WaitAsync(deadline.Remaining, cancellationToken).ConfigureAwait(false);
                 matches.Add(match);
@@ -68,6 +83,17 @@ public sealed partial class AtspiBackend
             throw;
         }
         return new Subscription(feed, listening, matches, registered, registry, appBus);
+    }
+
+    /// <summary>An announcement's text is the signal's value (<c>detail, detail1, detail2, value, ...</c>).</summary>
+    private static (string Sender, string? Text) ReadAnnouncement(Message message, object? state)
+    {
+        var reader = message.GetBodyReader();
+        reader.ReadString();
+        reader.ReadInt32();
+        reader.ReadInt32();
+        var value = reader.ReadVariantValue();
+        return (message.SenderAsString ?? "", value.Type == VariantValueType.String ? value.GetString() : null);
     }
 
     private sealed class Subscription(ChangeFeed feed, IReadOnlySet<EventKind> listening, List<IDisposable> matches, List<string> registered, Registry registry, string? appBus) : IChangeSubscription

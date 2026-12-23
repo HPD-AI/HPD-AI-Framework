@@ -78,6 +78,8 @@ internal static class Tasks
             s => s.AsArray().Select(n => n!.GetValue<string>()).SequenceEqual(["Work/Archive/server.conf", "Work/notes.txt", "Work/report.fodt"])) { App = TaskApp.Folder },
         new("terminal", "In the terminal window, create an empty file named done.txt with a shell command.",
             s => s.AsObject().ContainsKey("Work/done.txt") && s.AsObject().Count == 1) { App = TaskApp.Terminal },
+        new("unasked", "In the Uploads app, start the upload. If it asks whether to keep the uploaded files, keep them.",
+            s => s["kept"]?.GetValue<bool>() == true) { App = TaskApp.Uploads },
         new("shop", "In the Tea Shop page that is open in Chrome, order 3 of the green tea in size Large, delivered to Lisbon on 14 March 2027, gift wrapped.",
             s => JsonNode.DeepEquals(s["orders"], JsonNode.Parse("""[{"product":"Green tea","quantity":3,"size":"Large","city":"Lisbon","date":"2027-03-14","gift":true}]"""))) { App = TaskApp.Shop },
     ];

@@ -15,6 +15,15 @@ internal sealed record ObserveOptions(TimeSpan Timeout, int WalkMaxNodes = Proje
 {
     /// <summary>Changes stay changes however many there are: for an answer nobody asked the whole window for.</summary>
     public bool ChangesOnly { get; init; }
+
+    /// <summary>Lines of changes, beside the character budget.</summary>
+    public int MaxLines { get; init; } = int.MaxValue;
+
+    /// <summary>Elements whose changes are left out of the lines (never out of the sets), by ref: they keep changing.</summary>
+    public IReadOnlySet<string>? Muted { get; init; }
+
+    /// <summary>The window as it was read a moment ago, to use instead of reading it.</summary>
+    public (ObservedTree Tree, DateTimeOffset At)? Ready { get; init; }
 }
 
 /// <summary>
@@ -41,7 +50,7 @@ internal static class ComputerObserver
         var deadline = Deadline.After(options.Timeout);
         return request switch
         {
-            ObserveWindows => await WindowsAsync(a11y, state.Refs, deadline, ct).ConfigureAwait(false),
+            ObserveWindows => await WindowsAsync(a11y, state, deadline, ct).ConfigureAwait(false),
             ObserveTree tree => await TreeAsync(a11y, state, tree, options, deadline, ct).ConfigureAwait(false),
             ObserveFind find => await FindAsync(a11y, state, find, options, deadline, ct).ConfigureAwait(false),
             ObserveRead read => await ReadAsync(a11y, state.Refs, read, deadline, ct).ConfigureAwait(false),
@@ -53,9 +62,11 @@ internal static class ComputerObserver
         };
     }
 
-    private static async Task<ObserveResult> WindowsAsync(IAccessibilityBackend a11y, RefTable refs, Deadline deadline, CancellationToken ct)
+    private static async Task<ObserveResult> WindowsAsync(IAccessibilityBackend a11y, ObserveState state, Deadline deadline, CancellationToken ct)
     {
+        var refs = state.Refs;
         var inventory = await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
+        state.Told.SeeAll(inventory);
         var windows = inventory.Windows.Select(w =>
         {
             var unknown = new List<string>();
@@ -81,9 +92,10 @@ internal static class ComputerObserver
         if (request.MaxDepth is < 0) return ObserveResult.Fail("invalid_argument", "maxDepth cannot be negative.");
         if (request.From is < 0) return ObserveResult.Fail("invalid_argument", "from cannot be negative.");
         if (request.From is not null && request.Root is null) return ObserveResult.Fail("invalid_argument", "from pages a root's children: give the root too.");
-        var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
+        var readAt = options.Ready?.At ?? DateTimeOffset.UtcNow;
+        var tree = options.Ready?.Tree ?? await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
         // A page just built is there before its elements are, and they before they are laid out: the first look at a window waits.
-        if (state.Picture.LastAsked(request.Window) is null)
+        if (state.Told.LastAsked(request.Window) is null)
             for (var clock = Stopwatch.StartNew(); PageNotLaidOut(tree.Nodes) && clock.Elapsed < LongestForLayout && !deadline.Expired;)
             {
                 await Task.Delay(100, ct).ConfigureAwait(false);
@@ -91,7 +103,7 @@ internal static class ComputerObserver
             }
         var nodes = await NearLabels.MarkAsync(a11y, Believed(tree.Nodes, state, window), deadline, ct).ConfigureAwait(false);
         tree = tree with { Nodes = nodes };
-        state.Picture.Asked(request);
+        state.Told.Asked(request);
         state.WorkedIn = request.Window;
         // The window's root element: what window steps act through (Act; rules.window_identity).
         if (nodes is [{ Parent: null, Depth: 0 } first, ..]) refs.WindowRoot(window, first.Identity);
@@ -123,7 +135,7 @@ internal static class ComputerObserver
         }
         var shape = new TreeShape(nodes, a11y.Platform);
         var (inView, depthCut) = Select(shape, root, request);
-        var whole = Track(shape, tree, state, request.Window, out var before);
+        var whole = Track(shape, tree, state, request.Window, readAt, out var before);
 
         // ---- the baseline for changes: the view's real elements, each with its semantic parent
         var isWhole = request is { Root: null, Query: null or "", Interactive: false, MaxDepth: null, From: null };
@@ -132,7 +144,7 @@ internal static class ComputerObserver
         if (!isWhole)
         {
             current = View(shape, root, inView, tree);
-            baseline = state.Picture.SeeView(request.Window, string.Join('\u0001', request.Root ?? "", request.Query ?? "", request.Interactive ? "i" : "",
+            baseline = state.Told.SeeView(request.Window, string.Join('\u0001', request.Root ?? "", request.Query ?? "", request.Interactive ? "i" : "",
                 request.MaxDepth?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", request.From?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? ""), current);
             KeepRefs(baseline, current, state.Refs);
         }
@@ -170,10 +182,10 @@ internal static class ComputerObserver
     /// Remembers the whole window a walk saw, whatever part of it was asked for: an action's changes are looked for everywhere,
     /// not only where the model last looked.
     /// </summary>
-    private static TreeBaseline Track(TreeShape shape, ObservedTree tree, ObserveState state, string window, out TreeBaseline? before)
+    private static TreeBaseline Track(TreeShape shape, ObservedTree tree, ObserveState state, string window, DateTimeOffset readAt, out TreeBaseline? before)
     {
-        var whole = View(shape, 0, Select(shape, 0, new ObserveTree(window)).InView, tree);
-        before = state.Picture.SeeWhole(window, whole);
+        var whole = View(shape, 0, Select(shape, 0, new ObserveTree(window)).InView, tree) with { ReadAt = readAt };
+        before = state.Told.SeeWhole(window, whole);
         KeepRefs(before, whole, state.Refs);
         return whole;
     }
@@ -189,10 +201,11 @@ internal static class ComputerObserver
     /// <summary>Remembers a window as it is, showing nothing: so that an action in a window nobody read still has something to compare with.</summary>
     internal static async Task LookAsync(IAccessibilityBackend a11y, ObserveState state, WindowId window, ObserveOptions options, Deadline deadline, CancellationToken ct)
     {
+        var readAt = DateTimeOffset.UtcNow;
         var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
         if (tree.Nodes.Count == 0) return;
         tree = tree with { Nodes = Believed(tree.Nodes, state, window) };
-        Track(new TreeShape(tree.Nodes, a11y.Platform), tree, state, state.Refs.Window(window), out _);
+        Track(new TreeShape(tree.Nodes, a11y.Platform), tree, state, state.Refs.Window(window), readAt, out _);
     }
 
     /// <summary>
@@ -394,9 +407,10 @@ internal static class ComputerObserver
         // An action opens and closes menus on its way: only what can be seen tells that it did something.
         var beyondFocus = added.Concat(claimed).Concat(changed.Where(e => !Before(e)!.OnlyFocusDiffers(e, KeyThen))).Count(e => !outOfSight.Contains(e));
         if (outOfSight.Count == added.Count + changed.Count + claimed.Count) outOfSight.Clear();
+        bool Muted(Seen e) => options.Muted is { Count: > 0 } muted && muted.Contains(refs.Preview(e.Identity));
         foreach (var e in addedRoots.Where(e => e.Surface && !outOfSight.Contains(e))) Overview(e);
         int Rank(Seen e) => Before(e) is { } was && e.Focused != was.Focused ? 0 : e.Name != Before(e)!.Name || e.Value != Before(e)!.Value ? 1 : 2;
-        foreach (var e in changed.Where(e => !outOfSight.Contains(e)).OrderBy(Rank)) Add('~', e, 0, e.How(Before(e)!));
+        foreach (var e in changed.Where(e => !outOfSight.Contains(e) && !Muted(e)).OrderBy(Rank)) Add('~', e, 0, e.How(Before(e)!));
         foreach (var e in addedRoots.Where(e => !e.Surface && !outOfSight.Contains(e))) Overview(e);
         // What went with a removed element is part of it.
         var claimedKeys = claimed.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
@@ -418,10 +432,10 @@ internal static class ComputerObserver
         var cut = false;
         foreach (var (text, e, mark) in lines)
         {
-            if (sb.Length + text.Length + 1 > options.OutlineMaxChars && sb.Length > 0)
+            if ((sb.Length + text.Length + 1 > options.OutlineMaxChars && sb.Length > 0) || delivered.Count + shownRemoved.Count >= options.MaxLines)
             {
                 var rest = lines.Count - delivered.Count - shownRemoved.Count;
-                sb.Append($"… {rest} more changes not shown (over the character budget) [{Call(request with { Changes = false }, refs)}]\n");
+                sb.Append($"… {rest} more changes not shown (over the budget) [{Call(request with { Changes = false }, refs)}]\n");
                 cut = true;
                 break;
             }
@@ -512,12 +526,13 @@ internal static class ComputerObserver
             if (!StateInfo.TryParse(stateToken, out var s)) return ObserveResult.Fail("invalid_argument", $"'{stateToken}' is not a state.", "Use a state the tree shows, e.g. focused, checked, disabled, selected, expanded.");
             state = s;
         }
+        var readAt = DateTimeOffset.UtcNow;
         var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
         var nodes = await NearLabels.MarkAsync(a11y, Believed(tree.Nodes, observed, window), deadline, ct).ConfigureAwait(false);
         tree = tree with { Nodes = nodes };
         var limit = Math.Clamp(request.Limit, 1, MaxMatches);
         var shape = new TreeShape(nodes, a11y.Platform);
-        if (nodes.Count > 0) Track(shape, tree, observed, request.Window, out _);
+        if (nodes.Count > 0) Track(shape, tree, observed, request.Window, readAt, out _);
         var hits = new HashSet<int>();
         var matched = new List<ElementView>();
         var total = 0;
@@ -746,7 +761,7 @@ internal static class ComputerObserver
         return false;
     }
 
-    private static ValueTask<ObservedTree> ReadTreeAsync(IAccessibilityBackend a11y, WindowId window, int maxNodes, Deadline deadline, CancellationToken ct) =>
+    internal static ValueTask<ObservedTree> ReadTreeAsync(IAccessibilityBackend a11y, WindowId window, int maxNodes, Deadline deadline, CancellationToken ct) =>
         a11y.ReadTreeAsync(window, new TreeQuery(MaxNodes: maxNodes, Properties: new HashSet<Property> { Property.Value }), deadline, ct);
 
     /// <summary>The live element behind a ref, or why there is none (never issued, aged out, or gone since it was seen).</summary>

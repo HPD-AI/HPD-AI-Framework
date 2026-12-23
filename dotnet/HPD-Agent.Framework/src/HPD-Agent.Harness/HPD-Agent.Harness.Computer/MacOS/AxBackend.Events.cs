@@ -67,7 +67,7 @@ public sealed partial class AxBackend
                 foreach (var pid in pids)
                 {
                     nint observer;
-                    if (AX.AXObserverCreate(pid, &OnNotification, &observer) != AXError.Success) continue;
+                    if (AX.AXObserverCreateWithInfoCallback(pid, &OnNotification, &observer) != AXError.Success) continue;
                     var app = App(pid);
                     var added = new List<string>();
                     foreach (var (name, forKinds) in _byNotification)
@@ -88,7 +88,7 @@ public sealed partial class AxBackend
         }
 
         [UnmanagedCallersOnly]
-        private static void OnNotification(nint observer, nint element, nint notification, nint refcon)
+        private static unsafe void OnNotification(nint observer, nint element, nint notification, nint info, nint refcon)
         {
             try
             {
@@ -96,7 +96,10 @@ public sealed partial class AxBackend
                 var name = CF.ToStr(notification);
                 if (name is null || !loop._byNotification.TryGetValue(name, out var kinds)) return;
                 var now = DateTimeOffset.UtcNow;
-                foreach (var k in kinds) loop.Feed.Publish(new ChangeSignal(k, null, name, now));
+                int pid;
+                int? process = AX.AXUIElementGetPid(element, &pid) == AXError.Success ? pid : null;
+                var said = name == "AXAnnouncementRequested" && info != 0 ? CF.ToStr(CF.CFDictionaryGetValue(info, CF.Str("AXAnnouncementKey"))) : null;
+                foreach (var k in kinds) loop.Feed.Publish(new ChangeSignal(k, process, name, now) { Text = said });
             }
             catch (Exception)
             {

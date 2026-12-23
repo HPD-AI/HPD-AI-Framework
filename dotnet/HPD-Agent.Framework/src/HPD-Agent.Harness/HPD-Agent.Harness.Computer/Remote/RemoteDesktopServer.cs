@@ -346,7 +346,7 @@ public sealed class RemoteDesktopServer
             {
                 var signals = sub.Feed.Drain(out var overflowed);
                 if (signals.Count == 0 && !overflowed) continue;
-                var payload = new WireOut().Bool(overflowed).List(signals.ToArray(), (w, s) => w.Int((int)s.Kind).NInt(s.ProcessId).Str(s.Native)).ToArray();
+                var payload = new WireOut().Bool(overflowed).List(signals.ToArray(), (w, s) => w.Int((int)s.Kind).NInt(s.ProcessId).Str(s.Native).Str(s.Text ?? "")).ToArray();
                 await Frames.WriteAsync(output, _writeGate, FrameKind.Event, id, Op.Subscribe, payload, ct).ConfigureAwait(false);
             }
         }

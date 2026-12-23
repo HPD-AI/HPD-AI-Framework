@@ -21,6 +21,7 @@ with no model: it is free, takes about a minute, and shows the bug itself.
    ```
 
    `@window:Budget` is the window whose title contains "Budget", `@capture` the last capture's id, and `{"Sleep": 500}` waits.
+   `{"Note": "full"}` prints what an agent with that `DesktopAwareness` would be told at that moment.
    Refs (`e65`) depend on the calls before them: run the script once, read the refs from its answers, and put those in. Do that
    again after changing an earlier line.
 3. **Run it** on the same task, so that the app and its files are the same:

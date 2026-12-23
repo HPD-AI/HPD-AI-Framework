@@ -50,6 +50,13 @@ public sealed partial record ComputerHarnessConfig
     /// </summary>
     public partial ImmutableArray<string> AllowEffects { get; init; } = [];
 
+    /// <summary>
+    /// What the agent is told of its desktop without asking, between its steps, once it has used a computer tool:
+    /// <see cref="ToolHarness.Computer.DesktopAwareness.Off"/> (the default), <c>Windows</c> or <c>Full</c>. The text goes to
+    /// the model and is not kept in the conversation.
+    /// </summary>
+    public partial DesktopAwareness DesktopAwareness { get; init; } = DesktopAwareness.Off;
+
     /// <summary>The effects input may have, or why the settings name none.</summary>
     internal (Vocabulary.Effect Allowed, ComputerError? Error) Effects()
     {
@@ -116,9 +123,9 @@ public partial class ComputerToolHarness
         var settings = _config.For(context);
         var (allowed, invalid) = settings.Effects();
         if (invalid is not null) return new ObserveResult { Ok = false, Error = invalid };
-        var (session, _, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
+        var (session, observed, _, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
         if (session is null) return new ObserveResult { Ok = false, Error = error };
-        return await ComputerObserver.RunAsync(session.Desktop.Accessibility, session.Observed, request, settings.ToObserveOptions(), cancellationToken, session.Act,
+        return await ComputerObserver.RunAsync(session.Desktop.Accessibility, observed!, request, settings.ToObserveOptions(), cancellationToken, session.Act,
             new ObserveDesk(session.Desktop.Windows, allowed)).ConfigureAwait(false);
     }
 
@@ -151,14 +158,14 @@ public partial class ComputerToolHarness
         var (allowed, invalid) = settings.Effects();
         if (invalid is not null)
             return new ActResult { Ok = false, Completed = 0, Total = total, NotAttempted = total, InputEmitted = false, Steps = [], Error = invalid };
-        var (session, sandbox, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
+        var (session, observed, sandbox, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
         if (session is null || session.Desktop.Accessibility is not { } a11y)
             return new ActResult
             {
                 Ok = false, Completed = 0, Total = total, NotAttempted = total, InputEmitted = false, Steps = [],
                 Error = error ?? new ComputerError("no_accessibility", "The desktop's helper offers no accessibility backend."),
             };
-        var host = new ActHost(a11y, session.Desktop.Input, session.Desktop.Windows, session.Observed, session.Act,
+        var host = new ActHost(a11y, session.Desktop.Input, session.Desktop.Windows, observed!, session.Act,
             new ActSettings(allowed, settings.Apps, (command, ct) => SandboxDesktopProcesses.StartAppAsync(sandbox!, command, cancellationToken: ct), settings.ToObserveOptions()),
             session.Desktop.Capture, session.Desktop.Documents, () => context.UserInputWaiting);
         var replayKey = string.IsNullOrEmpty(context.CallId) ? null : $"{context.ThreadId}\u0001{context.CallId}";
@@ -188,10 +195,10 @@ public partial class ComputerToolHarness
         if (WithoutImages(model?.Key.ModelName, model?.Capabilities?.InputModalities) is { } blind)
             return await ContentAsync(blind, static image => new ValueTask<AIContent>(image)).ConfigureAwait(false);
         var settings = _config.For(context);
-        var (session, _, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
+        var (session, observed, _, error) = await SessionAsync(context, settings, cancellationToken).ConfigureAwait(false);
         var result = session is null
             ? new CaptureResult { Ok = false, Error = error }
-            : await ComputerCapturer.RunAsync(session.Desktop.Accessibility, session.Desktop.Capture, session.Observed, request, settings.ObserveTimeout, cancellationToken).ConfigureAwait(false);
+            : await ComputerCapturer.RunAsync(session.Desktop.Accessibility, session.Desktop.Capture, observed!, request, settings.ObserveTimeout, cancellationToken).ConfigureAwait(false);
         // The image is stored (the thread keeps a reference) and given to the provider at each request; only the newest
         // few screenshots are sent (ToolOutputSettings.MaxModelMedia).
         return await ContentAsync(result, image => context.Outputs.OffloadAsync(image, cancellationToken)).ConfigureAwait(false);
@@ -213,21 +220,25 @@ public partial class ComputerToolHarness
         return [json, await offload(new DataContent(result.Image, c.MediaType) { Name = c.Id }).ConfigureAwait(false)];
     }
 
-    /// <summary>The run's computer session, or why there is none (no sandbox, no harness resource, the helper did not start).</summary>
-    private static async Task<(ComputerSession? Session, ISandboxSession? Sandbox, ComputerError? Error)> SessionAsync(FunctionExecutionContext context, ComputerHarnessConfig settings, CancellationToken ct)
+    /// <summary>The run's computer session and what is kept for this conversation, or why there is none (no sandbox, no harness resource, the helper did not start).</summary>
+    private static async Task<(ComputerSession? Session, ObserveState? Observed, ISandboxSession? Sandbox, ComputerError? Error)> SessionAsync(FunctionExecutionContext context, ComputerHarnessConfig settings, CancellationToken ct)
     {
         if (context.GetAgentResource<ComputerDesktops>() is not { } desktops)
-            return (null, null, new ComputerError("not_configured", "The computer harness's desktop resource is not registered for this agent."));
+            return (null, null, null, new ComputerError("not_configured", "The computer harness's desktop resource is not registered for this agent."));
         if (!context.RuntimeCapabilities.TryGet<ISandboxSession>(out var sandbox))
-            return (null, null, new ComputerError("no_sandbox", "This run has no sandbox, so it has no desktop.",
+            return (null, null, null, new ComputerError("no_sandbox", "This run has no sandbox, so it has no desktop.",
                 "The host configures one with WithSandbox(...) and a desktop request (SandboxDesktop.WithLinuxDesktop or WithHostDesktop)."));
         try
         {
-            return (await desktops.GetSessionAsync(sandbox, settings.ToBindingOptions(), ct).ConfigureAwait(false), sandbox, null);
+            var session = await desktops.GetSessionAsync(sandbox, settings.ToBindingOptions(), ct).ConfigureAwait(false);
+            var conversation = session.Conversation(context.ThreadId);
+            conversation.Notes = (settings.DesktopAwareness, settings.ToObserveOptions());
+            if (conversation.Watch is { } watch) await watch.StopAsync().ConfigureAwait(false);
+            return (session, conversation, sandbox, null);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            return (null, sandbox, new ComputerError("helper_unavailable", $"The desktop's helper did not start: {e.Message}",
+            return (null, null, sandbox, new ComputerError("helper_unavailable", $"The desktop's helper did not start: {e.Message}",
                 "The next call tries again; if it keeps failing, the sandbox's desktop is not ready."));
         }
     }

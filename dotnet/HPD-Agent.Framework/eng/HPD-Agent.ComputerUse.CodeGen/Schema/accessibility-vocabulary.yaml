@@ -1357,7 +1357,17 @@ events:
   settle:
     quiet_ms: 400
     backlog_limit: 2000  # more queued signals than this: mark every app dirty instead of trusting a partial count
+  awareness:               # the note about what changed on the desktop (Proposal/DesktopAwareness.Middleware.Proposal.md 4.3)
+    note_max_chars: 1500
+    note_max_lines: 12
+    repeats: 3             # an element that changed in this many notes in a row is left out until it stops
+    read_gap_ms: 1000      # a window read this recently is not read again for a note
+    watch_limit_ms: 120000 # the longest one model call is watched
+    announcements_kept: 64
   rules:
+    - >
+      The one exception to the next rule is an announcement: its text is the event, and there is nothing to read
+      afterwards. It is shown as what the app said, never as proof.
     - "An event is a dirty bit, not data: it means \"something in this app may have changed, re-read\". Never update a value from an event payload; some apps change properties without an event on the changed object."
     - "If the event backlog cannot be drained within budget, mark every app dirty rather than trust a partial count."
     - "A repaint is not readiness: a changed frame ends a sleep early but never proves the UI is ready."

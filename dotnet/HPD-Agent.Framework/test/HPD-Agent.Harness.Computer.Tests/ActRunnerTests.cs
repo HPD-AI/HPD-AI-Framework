@@ -539,7 +539,7 @@ public sealed class ActRunnerTests
         var dialog = result.Changes!.Single(c => c.Window == "w2");
         dialog.Changes.Baseline.Should().Be("none");
         dialog.Outline.Should().Contain("Format: PDF").And.MatchRegex(@"e\d+");
-        host.Observed.Picture.LastAsked("w2").Should().NotBeNull("the next step's changes compare with what was shown");
+        host.Observed.Told.LastAsked("w2").Should().NotBeNull("the next step's changes compare with what was shown");
     }
 
     [Fact]
@@ -656,6 +656,11 @@ public sealed class ActRunnerTests
             (_otherFront, _otherOpen) = (true, true);
             _feed.Publish(new ChangeSignal(EventKind.WindowOpened, 7, "fake", DateTimeOffset.UtcNow));
         }
+        public void Say(string text, int process = 7) => _feed.Publish(new ChangeSignal(EventKind.Announcement, process, "fake", DateTimeOffset.UtcNow) { Text = text });
+        /// <summary>The app says something changed, without saying what.</summary>
+        public void Stir(int process = 7) => _feed.Publish(new ChangeSignal(EventKind.PropertyChanged, process, "fake", DateTimeOffset.UtcNow));
+        public void ToFront(bool other) => _otherFront = other;
+        public int TreesRead;
         private volatile bool _otherFront;
         public int OtherProcess = 7, Listed;
         public string OtherApp = "Editor";
@@ -695,6 +700,7 @@ public sealed class ActRunnerTests
 
         public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default)
         {
+            if (query.Root is null) TreesRead++;
             var nodes = Of(window);
             if (query.Root is { } root)
             {

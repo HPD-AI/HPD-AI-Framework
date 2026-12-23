@@ -3,97 +3,50 @@ using HPD.Agent.ToolHarness.Computer.Vocabulary;
 namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>
-/// The one record of how a session's desktop looked when it was last read, and the one place its changes are heard: what
-/// Observe and Act compare a new read with. It outlives a helper; <see cref="ListenTo(IAccessibilityBackend)"/> follows the
-/// next one. It never answers in place of a read: an app may change without an event, so silence proves nothing.
+/// What is true of a session's desktop, whichever conversation asks: the one place its changes are heard, what its elements'
+/// keyboard claims are worth, and what its captures showed. It outlives a helper;
+/// <see cref="ListenTo(IAccessibilityBackend)"/> follows the next one. It never answers in place of a read: an app may change
+/// without an event, so silence proves nothing. What a conversation knows of the desktop is its <see cref="ToldRecord"/>.
 /// </summary>
-/// <remarks>Windows are named by their refs, which stay the same for a window found again after a restart.</remarks>
 internal sealed class DesktopPicture
 {
-    private readonly OrderedDictionary<string, WindowPicture> _windows = new(StringComparer.Ordinal);
     private readonly object _gate = new();
+    private readonly OrderedDictionary<string, IReadOnlySet<string>> _doubted = new(StringComparer.Ordinal);
+    private readonly OrderedDictionary<string, CaptureOf> _captures = new(StringComparer.Ordinal);
     private Func<CancellationToken, ValueTask<ChangeFeed?>>? _subscribe;
     private Task<ChangeFeed?>? _feed;
 
-    /// <summary>Windows remembered; past this the one read longest ago is forgotten (its next read has nothing to compare with).</summary>
-    public int WindowCapacity { get; init; } = 64;
-
-    /// <summary>Narrowed reads remembered for each window, beside the whole of it.</summary>
-    public int ViewCapacity { get; init; } = 16;
-
-    // ------------------------------------------------------------------ what was seen
-
-    /// <summary>The whole window as last read, whatever part of it the read asked for; null when it was never read.</summary>
-    public TreeBaseline? Whole(string window)
-    {
-        lock (_gate) return _windows.GetValueOrDefault(window)?.Whole;
-    }
-
-    /// <summary>Remembers the whole window, and gives what was remembered before.</summary>
-    public TreeBaseline? SeeWhole(string window, TreeBaseline now)
-    {
-        lock (_gate)
-        {
-            var picture = Of(window);
-            var before = picture.Whole;
-            picture.Whole = now;
-            return before;
-        }
-    }
-
-    /// <summary>Remembers a narrowed read of a window (<paramref name="view"/>: its root and filters), and gives what it showed before.</summary>
-    public TreeBaseline? SeeView(string window, string view, TreeBaseline now)
-    {
-        lock (_gate)
-        {
-            var views = Of(window).Views;
-            views.Remove(view, out var before);
-            views.Add(view, now);
-            while (views.Count > ViewCapacity) views.RemoveAt(0);
-            return before;
-        }
-    }
-
-    /// <summary>The last tree read of a window, as the model asked for it.</summary>
-    public ObserveTree? LastAsked(string window)
-    {
-        lock (_gate) return _windows.GetValueOrDefault(window)?.Asked;
-    }
-
-    public void Asked(ObserveTree request)
-    {
-        lock (_gate) Of(request.Window).Asked = request with { Changes = false };
-    }
+    private const int WindowCapacity = 64;
 
     /// <summary>Remembers which elements of a window said they have the keyboard and were not believed, as last read.</summary>
     public void Doubt(string window, IReadOnlySet<string> elements)
     {
-        lock (_gate) Of(window).Doubted = elements;
+        lock (_gate)
+        {
+            _doubted.Remove(window);
+            _doubted.Add(window, elements);
+            while (_doubted.Count > WindowCapacity) _doubted.RemoveAt(0);
+        }
     }
 
     public bool Doubted(string window, string element)
     {
-        lock (_gate) return _windows.GetValueOrDefault(window)?.Doubted.Contains(element) == true;
+        lock (_gate) return _doubted.GetValueOrDefault(window)?.Contains(element) == true;
     }
 
-    /// <summary>The window's record, as the one used last.</summary>
-    private WindowPicture Of(string window)
+    /// <summary>What a capture of this session showed (its zoom shows the same); as many as the capture ledger keeps.</summary>
+    public CaptureOf? CaptureOf(string captureId)
     {
-        if (!_windows.Remove(window, out var picture)) picture = new WindowPicture();
-        _windows.Add(window, picture);
-        while (_windows.Count > WindowCapacity) _windows.RemoveAt(0);
-        return picture;
+        lock (_gate) return _captures.GetValueOrDefault(captureId);
     }
 
-    private sealed class WindowPicture
+    public void Captured(string captureId, CaptureOf of, int capacity)
     {
-        public TreeBaseline? Whole { get; set; }
-
-        public OrderedDictionary<string, TreeBaseline> Views { get; } = new(StringComparer.Ordinal);
-
-        public ObserveTree? Asked { get; set; }
-
-        public IReadOnlySet<string> Doubted { get; set; } = new HashSet<string>();
+        lock (_gate)
+        {
+            _captures[captureId] = of;
+            while (_captures.Count > capacity) _captures.RemoveAt(0);
+        }
     }
 
     // ------------------------------------------------------------------ what is heard
@@ -110,6 +63,12 @@ internal sealed class DesktopPicture
 
     /// <summary>Starts to listen, when it has not, without waiting for it.</summary>
     public void Listen() => _ = Started();
+
+    /// <summary>The changes heard since listening began, as far as it has begun; does not wait for it.</summary>
+    public ChangeFeed? Feed
+    {
+        get { lock (_gate) return _feed is { IsCompletedSuccessfully: true } feed ? feed.Result : null; }
+    }
 
     /// <summary>The changes heard since listening began; null when the desktop offers no change events.</summary>
     public async ValueTask<ChangeFeed?> FeedAsync(CancellationToken ct)
@@ -130,8 +89,3 @@ internal sealed class DesktopPicture
         }
     }
 }
-
-/// <summary>The elements a tree read saw, by identity, and whether that read saw everything it was asked for.</summary>
-/// <param name="Stopped">The walk stopped before the end (node budget, deadline): nothing missing from it is known gone.</param>
-/// <param name="Cuts">Keys of the elements whose children the walk did not read: what is under them is unknown.</param>
-internal sealed record TreeBaseline(IReadOnlyDictionary<string, Seen> Elements, bool Stopped, IReadOnlySet<string> Cuts);

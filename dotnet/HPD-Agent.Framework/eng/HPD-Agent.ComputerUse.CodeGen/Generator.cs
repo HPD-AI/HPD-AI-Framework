@@ -339,8 +339,9 @@ internal sealed partial class Generator(string schemaDir, string header)
         var events = _a11y.Map("events")!;
         var kinds = events.Map("kinds")!.Entries().ToList();
         var settle = events.Map("settle") ?? throw new InvalidOperationException("events.settle is required.");
-        int Positive(string key) => int.TryParse(settle.Str(key), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n) && n > 0
-            ? n : throw new InvalidOperationException($"events.settle.{key}: a positive integer is required.");
+        var awareness = events.Map("awareness") ?? throw new InvalidOperationException("events.awareness is required.");
+        int Positive(string key, YamlDotNet.RepresentationModel.YamlMappingNode? of = null) => int.TryParse((of ?? settle).Str(key), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n) && n > 0
+            ? n : throw new InvalidOperationException($"events.{(of is null ? "settle" : "awareness")}.{key}: a positive integer is required.");
 
         var b = Begin(PublicNs);
         b.AppendLine("/// <summary>Canonical change signals. An event is a dirty bit, never data: re-read on it (spec events.rules).</summary>");
@@ -357,6 +358,14 @@ internal sealed partial class Generator(string schemaDir, string header)
         b.Append("    public static readonly TimeSpan SettleQuiet = TimeSpan.FromMilliseconds(").Append(Positive("quiet_ms")).AppendLine(");\n");
         b.AppendLine("    /// <summary>More queued signals than this: every app is marked dirty instead of trusting a partial count (spec events.settle.backlog_limit).</summary>");
         b.Append("    public static readonly int BacklogLimit = ").Append(Positive("backlog_limit")).AppendLine(";\n");
+        void Awareness(string doc, string type, string name, string value) =>
+            b.Append("    /// <summary>").Append(doc).AppendLine(" (spec events.awareness).</summary>").Append("    public ").Append(type).Append(' ').Append(name).Append(" = ").Append(value).AppendLine(";\n");
+        Awareness("The most characters a note about the desktop holds", "const int", "NoteMaxChars", Positive("note_max_chars", awareness).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Awareness("The most lines a note about the desktop holds", "const int", "NoteMaxLines", Positive("note_max_lines", awareness).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Awareness("An element that changed in this many notes in a row is left out until it stops", "const int", "NoteRepeats", Positive("repeats", awareness).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Awareness("Announcements remembered until every conversation was told", "const int", "AnnouncementsKept", Positive("announcements_kept", awareness).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Awareness("A window read this recently is not read again for a note", "static readonly TimeSpan", "ReadGap", $"TimeSpan.FromMilliseconds({Positive("read_gap_ms", awareness)})");
+        Awareness("The longest the desktop is watched during one model call", "static readonly TimeSpan", "WatchLimit", $"TimeSpan.FromMilliseconds({Positive("watch_limit_ms", awareness)})");
         b.AppendLine("    /// <summary>The native events behind each kind, per OS.</summary>");
         // AT-SPI: Object:StateChanged -> signal interface org.a11y.atspi.Event.Object, member StateChanged,
         // registry registration object:state-changed (Focus:Focus registers as focus:).

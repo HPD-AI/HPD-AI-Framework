@@ -40,7 +40,7 @@ public sealed partial class UiaBackend
         return new UiaSubscription(this, sink, registered.Value!);
     }
 
-    private sealed record Registration(IUIAutomationElement Element, List<UIA_EVENT_ID> Events, bool Property, bool Structure, bool Focus, HashSet<EventKind> Listening);
+    private sealed record Registration(IUIAutomationElement Element, List<UIA_EVENT_ID> Events, bool Property, bool Structure, bool Focus, bool Notification, HashSet<EventKind> Listening);
 
     private unsafe Registration Register(UiaEventSink sink, SinkPlan plan, nint hwnd)
     {
@@ -49,8 +49,17 @@ public sealed partial class UiaBackend
         var scope = hwnd != 0 ? TreeScope.TreeScope_Subtree : TreeScope.TreeScope_Element | TreeScope.TreeScope_Children;
         var listening = new HashSet<EventKind>();
         var events = new List<UIA_EVENT_ID>();
+        var notification = false;
         foreach (var (id, forKinds) in plan.Automation)
-            try { _automation.AddAutomationEventHandler(id, element, scope, null!, sink); events.Add(id); listening.UnionWith(forKinds); }
+            try
+            {
+                // Any element may announce, and few do: these are heard from the whole subtree.
+                var from = forKinds.Contains(EventKind.Announcement) ? TreeScope.TreeScope_Subtree : scope;
+                // A notification carries its text, and comes through an interface of its own.
+                if (id == UIA_EVENT_ID.UIA_NotificationEventId) { ((IUIAutomation5)_automation).AddNotificationEventHandler(element, from, null!, sink); notification = true; }
+                else { _automation.AddAutomationEventHandler(id, element, from, null!, sink); events.Add(id); }
+                listening.UnionWith(forKinds);
+            }
             catch (Exception) { /* not supported on this Windows version: not listening */ }
 
         var property = false;
@@ -78,12 +87,13 @@ public sealed partial class UiaBackend
             focus = true;
             listening.UnionWith(plan.FocusKinds);
         }
-        return new Registration(element, events, property, structure, focus, listening);
+        return new Registration(element, events, property, structure, focus, notification, listening);
     }
 
     private void Unregister(UiaEventSink sink, Registration r)
     {
         foreach (var id in r.Events) Try(() => _automation.RemoveAutomationEventHandler(id, r.Element, sink));
+        if (r.Notification) Try(() => ((IUIAutomation5)_automation).RemoveNotificationEventHandler(r.Element, sink));
         if (r.Property) Try(() => _automation.RemovePropertyChangedEventHandler(r.Element, sink));
         if (r.Structure) Try(() => _automation.RemoveStructureChangedEventHandler(r.Element, sink));
         if (r.Focus) Try(() => _automation.RemoveFocusChangedEventHandler(sink));
@@ -155,19 +165,37 @@ public sealed partial class UiaBackend
 [GeneratedComClass]
 [SupportedOSPlatform("windows10.0")]
 internal sealed partial class UiaEventSink(ChangeFeed feed, int? pid, UiaBackend.SinkPlan plan) :
-    IUIAutomationEventHandler, IUIAutomationPropertyChangedEventHandler, IUIAutomationStructureChangedEventHandler, IUIAutomationFocusChangedEventHandler
+    IUIAutomationEventHandler, IUIAutomationPropertyChangedEventHandler, IUIAutomationStructureChangedEventHandler, IUIAutomationFocusChangedEventHandler,
+    IUIAutomationNotificationEventHandler
 {
     public ChangeFeed Feed { get; } = feed;
 
-    private void Publish(IEnumerable<EventKind> kinds, string native)
+    private void Publish(IEnumerable<EventKind> kinds, string native, string? said = null, int? from = null)
     {
         var now = DateTimeOffset.UtcNow;
-        foreach (var k in kinds) Feed.Publish(new ChangeSignal(k, pid, native, now));
+        foreach (var k in kinds) Feed.Publish(new ChangeSignal(k, pid ?? from, native, now) { Text = k == EventKind.Announcement ? said : null });
+    }
+
+    public void HandleNotificationEvent(IUIAutomationElement sender, NotificationKind notificationKind, NotificationProcessing notificationProcessing, BSTR displayString, BSTR activityId)
+    {
+        if (plan.Automation.TryGetValue(UIA_EVENT_ID.UIA_NotificationEventId, out var kinds)) Publish(kinds, "Notification", displayString.ToString(), ProcessOf(sender));
+    }
+
+    private static int? ProcessOf(IUIAutomationElement sender)
+    {
+        try { return sender.get_CurrentProcessId(); }
+        catch (Exception) { return null; }
     }
 
     public void HandleAutomationEvent(IUIAutomationElement sender, UIA_EVENT_ID eventId)
     {
-        if (plan.Automation.TryGetValue(eventId, out var kinds)) Publish(kinds, eventId.ToString());
+        if (!plan.Automation.TryGetValue(eventId, out var kinds)) return;
+        if (!kinds.Contains(EventKind.Announcement)) { Publish(kinds, eventId.ToString()); return; }
+        // A live region or an alert: what it says is its name now.
+        string? said = null;
+        try { said = sender.get_CurrentName().ToString(); }
+        catch (Exception) { /* gone already */ }
+        Publish(kinds, eventId.ToString(), said, ProcessOf(sender));
     }
 
     public void HandlePropertyChangedEvent(IUIAutomationElement sender, UIA_PROPERTY_ID propertyId, ComVariant newValue)

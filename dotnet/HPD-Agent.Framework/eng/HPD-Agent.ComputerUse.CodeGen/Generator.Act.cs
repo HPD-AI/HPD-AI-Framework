@@ -201,7 +201,7 @@ internal sealed partial class Generator
         var actions = _a11y.Map("actions")!.Entries().Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
         var keys = ExpandKeys().ToDictionary(k => k.Token, k => k.Member, StringComparer.Ordinal);
         string Role(string r) => roles.Contains(r) ? "Role." + Pascal(r) : throw new InvalidOperationException($"commit: '{r}' is not a role");
-        var editor = _phys.Map("text")!.Get("cell_editor").List("roles");
+        var editor = _phys.Map("text")!.Get("cell_editor")!.List("roles");
         if (editor.Count == 0) throw new InvalidOperationException("physical-vocabulary.yaml needs text.cell_editor.roles");
         b.AppendLine("/// <summary>How typed text is read back (physical-vocabulary.yaml <c>text</c>).</summary>");
         b.AppendLine("public static partial class TypingRules\n{");

@@ -152,7 +152,7 @@ public sealed class RemoteDesktop : IAsyncDisposable
                     var r = new WireIn(payload);
                     var overflowed = r.Bool();
                     // Stamped on arrival: a guest's clock is not this one, and settle compares against now.
-                    foreach (var s in r.List(x => new ChangeSignal((EventKind)x.Int(), x.NInt(), x.Str(), DateTimeOffset.UtcNow))) feed.Publish(s);
+                    foreach (var s in r.List(x => new ChangeSignal((EventKind)x.Int(), x.NInt(), x.Str(), DateTimeOffset.UtcNow) { Text = x.Str() is { Length: > 0 } text ? text : null })) feed.Publish(s);
                     if (overflowed) feed.Publish(new ChangeSignal(EventKind.StructureChanged, null, "remote backlog overflowed", DateTimeOffset.UtcNow));
                 }
             }

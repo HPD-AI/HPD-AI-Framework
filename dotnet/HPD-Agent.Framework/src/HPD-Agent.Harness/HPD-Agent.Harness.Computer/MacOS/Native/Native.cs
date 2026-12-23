@@ -72,7 +72,7 @@ internal static unsafe partial class AX
     [LibraryImport(Lib)] internal static partial AXValueType AXValueGetType(nint value);
     [LibraryImport(Lib)] internal static partial byte AXValueGetValue(nint value, AXValueType type, void* valuePtr);
     [LibraryImport(Lib)] internal static partial nint AXValueCreate(AXValueType type, void* valuePtr);
-    [LibraryImport(Lib)] internal static partial AXError AXObserverCreate(int pid, delegate* unmanaged<nint, nint, nint, nint, void> callback, nint* observer);
+    [LibraryImport(Lib)] internal static partial AXError AXObserverCreateWithInfoCallback(int pid, delegate* unmanaged<nint, nint, nint, nint, nint, void> callback, nint* observer);
     [LibraryImport(Lib)] internal static partial AXError AXObserverAddNotification(nint observer, nint element, nint notification, nint refcon);
     [LibraryImport(Lib)] internal static partial AXError AXObserverRemoveNotification(nint observer, nint element, nint notification);
     [LibraryImport(Lib)] internal static partial nint AXObserverGetRunLoopSource(nint observer);
