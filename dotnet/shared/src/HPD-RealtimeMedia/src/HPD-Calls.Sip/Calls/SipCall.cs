@@ -809,6 +809,32 @@ public sealed partial class SipCall : RtpCall
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The session records a BYE or CANCEL before this call reads its end from the session's events. A transfer in flight,
+    /// or an end this side already decided on, settles the reason instead, as in <c>OnSessionTerminatedAsync</c>.
+    /// </remarks>
+    protected override CallEnd? RemoteEnd
+    {
+        get
+        {
+            if (Volatile.Read(ref activeTransfer) is not null || Volatile.Read(ref intended) is not null ||
+                session.Termination is not { EndedBy: SipSessionEndedBy.Remote } termination)
+            {
+                return null;
+            }
+
+            if (incomingTransferAccepted && termination.Cause == SipSessionEndCause.RemoteBye)
+            {
+                return CallEnd.Transferred;
+            }
+
+            // A failed end also fails the call, which the event does; only a plain remote end is settled here.
+            (CallEnd end, CallFailure? failure) = SipCallOutcomes.Classify(termination);
+            return failure is null ? end : null;
+        }
+    }
+
+    /// <inheritdoc />
     protected override async ValueTask OnClosingAsync()
     {
         lifetime.Cancel();

@@ -122,8 +122,8 @@ internal interface ISipServerTransaction
     CancellationToken Cancelled { get; }
 
     /// <summary>
-    /// Gets the CANCEL that cancelled the INVITE (its <c>Reason</c>, RFC 3326, tells why), set before <see cref="Cancelled"/>
-    /// fires; null until then and for other methods.
+    /// Gets the CANCEL that cancelled the INVITE (its <c>Reason</c>, RFC 3326, tells why), set before the 200 to it and the
+    /// 487 to the INVITE are sent, and so before <see cref="Cancelled"/> fires; null until then and for other methods.
     /// </summary>
     SipRequest? CancelRequest { get; }
 

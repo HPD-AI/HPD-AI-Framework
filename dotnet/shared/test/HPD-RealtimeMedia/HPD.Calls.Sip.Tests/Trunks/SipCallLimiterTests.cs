@@ -128,10 +128,14 @@ public sealed class SipCallLimiterTests
         Task<SipCallLease> next = limiter.AcquireAsync().AsTask();
         Assert.False(next.IsCompleted);
 
-        // 3 per second: the interval is 1/3 s, rounded up to a whole tick.
+        // 3 per second: the interval is 1/3 s. Timers count whole milliseconds, so the wait is rounded up, never down: one
+        // tick short of 1/3 s the timer is still pending, and it has fired by the next millisecond. The pending timer is
+        // what shows it has not fired; the task completes on another thread, so it may lag behind a fired one.
         clock.Advance(TimeSpan.FromTicks(TimeSpan.TicksPerSecond / 3));
+        Assert.Equal(1, clock.PendingTimers);
         Assert.False(next.IsCompleted);
-        clock.Advance(TimeSpan.FromTicks(1));
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Equal(0, clock.PendingTimers);
         await next.WaitAsync(Timeout);
     }
 

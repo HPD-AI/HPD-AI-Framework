@@ -472,14 +472,17 @@ public abstract partial class Call : IAsyncDisposable
         ended.Task.WaitAsync(cancellationToken);
 
     /// <summary>Ends the call: stops media and releases its network resources. Later calls return the same task.</summary>
-    /// <param name="reason">Why the call ends; kept only when the call has no reason yet.</param>
+    /// <param name="reason">
+    /// Why the call ends; kept only when the call has no reason yet, and the far side has not ended it already
+    /// (<see cref="RemoteEnd"/>).
+    /// </param>
     /// <param name="cancellationToken">Not used to stop the teardown, which always completes.</param>
     public ValueTask HangUpAsync(CallEnd reason = CallEnd.HungUp, CancellationToken cancellationToken = default)
     {
         Task task;
         lock (gate)
         {
-            end ??= reason;
+            end ??= RemoteEnd ?? reason;
             closing ??= CloseAsync();
             task = closing;
         }
@@ -490,6 +493,13 @@ public abstract partial class Call : IAsyncDisposable
 
     /// <summary>Hangs up with <see cref="CallEnd.HungUp"/>.</summary>
     public ValueTask DisposeAsync() => HangUpAsync();
+
+    /// <summary>
+    /// Gets why the far side has ended the call, when it has and the call kind has not yet acted on it; otherwise null. A
+    /// hang-up that arrives in that gap, such as the host stopping just after the peer hung up, keeps this reason rather than
+    /// its own. It is read under the call's lock: a call kind returns what it has already recorded, and calls nothing else.
+    /// </summary>
+    protected virtual CallEnd? RemoteEnd => null;
 
     /// <summary>Stops the kind's media and signaling. Runs once, when the call ends.</summary>
     protected abstract ValueTask OnClosingAsync();

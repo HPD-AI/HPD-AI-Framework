@@ -24,12 +24,21 @@ using Xunit.Abstractions;
 
 namespace HPD.RealtimeMedia.AspNetCore.Tests;
 
+[CollectionDefinition(nameof(PhoneBridgeIntegrationTests), DisableParallelization = true)]
+public sealed class PhoneBridgeCollection;
+
 /// <summary>
 /// A phone call and a browser call bridged on one host: the emulated Twilio drives a carrier call
 /// through <c>AddTwilio</c> and <c>MapCalls</c> with signed webhooks and a signed media socket, a
 /// loopback <see cref="WebRtcCall"/> stands in for the browser through <c>AddWebRtc</c> with
 /// Opus, and the application's handler pairs the two with <see cref="AudioBridge.RunAsync"/>.
+/// <para>
+/// Both ends send and hear audio in real time and its quality is measured, so the tests run alone: beside the rest of the
+/// assembly, which starts many hosts and peer connections at once, the thread pool that paces both senders and runs both
+/// legs falls 100 ms and more behind, and the audio has gaps that say nothing about the bridge.
+/// </para>
 /// </summary>
+[Collection(nameof(PhoneBridgeIntegrationTests))]
 public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
 {
     private const string WebhookUrl = "http://localhost/phone/twilio";

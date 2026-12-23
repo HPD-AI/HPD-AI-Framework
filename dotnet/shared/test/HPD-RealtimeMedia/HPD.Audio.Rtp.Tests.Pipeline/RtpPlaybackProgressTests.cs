@@ -4,6 +4,7 @@ using HPD.Media.TestSupport;
 using HPD.Media.RtpTransport;
 using HPD.Calls.Rtp;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using HPD.Calls;
@@ -109,18 +110,26 @@ public sealed class RtpPlaybackProgressTests
         await using var pair = await Pair.StartAsync(paced: true);
         call.Attach(pair.Sender);
         call.Open();
+        long writing = Stopwatch.GetTimestamp();
         for (int i = 0; i < 50; i++)
         {
             Assert.True(call.Audio.Outbound.TryWrite(Tone(i)));
         }
 
         AudioPlaybackMark end = call.Audio.Playback.Mark();
-        await Task.Delay(300);
+
+        // Cut midway: once the peer holds 10 of the 50 packets, however long that took.
+        await WaitUntilAsync(() => pair.Peer.ReceivedRtpPackets >= 10);
 
         AudioPlaybackClear cut = await call.Audio.ClearAsync();
+        TimeSpan elapsed = Stopwatch.GetElapsedTime(writing);
 
         Assert.Equal(Frame * 50, cut.PlayedAt + cut.Discarded);
-        Assert.InRange(cut.PlayedAt, Frame * 10, Frame * 20);
+
+        // What was sent is at least what arrived. It is at most real time plus two packets: a packet counts as played when
+        // it is sent, and the pacer may send it up to three quarters of its duration early (SendDueLocked).
+        Assert.InRange(cut.PlayedAt, Frame * 10, elapsed + (Frame * 2));
+        Assert.True(cut.Discarded > TimeSpan.Zero, "The clear came after everything was sent.");
         Assert.Equal(0, cut.PlayedAt.Ticks % Frame.Ticks);
         Assert.Equal(AudioPlaybackMarkOutcome.Cleared, await end.Reached.WaitAsync(Timeout));
         await Task.Delay(200);

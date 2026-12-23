@@ -97,6 +97,10 @@ public sealed partial class CallHost : IAsyncDisposable
     private readonly TimeProvider time;
     private readonly ConcurrentDictionary<string, Running> calls = new(StringComparer.Ordinal);
     private readonly HashSet<string> reserved = new(StringComparer.Ordinal);
+
+    // Runs that have not reported their call's end yet. A run leaves `calls` as soon as its call ends, freeing the id and the
+    // slot, and stays here until the end is logged, counted and given to CallEnded.
+    private readonly HashSet<Running> unreported = [];
     private readonly object gate = new();
     private int creating;
     private TaskCompletionSource? created;
@@ -180,6 +184,9 @@ public sealed partial class CallHost : IAsyncDisposable
         return false;
     }
 
+    /// <summary>Creates a group for one front end's calls, to end them together (<see cref="CallGroup"/>).</summary>
+    public CallGroup CreateGroup() => new(this);
+
     /// <summary>
     /// Creates a call and runs the handler for it. The id and capacity are reserved before <paramref name="create"/> runs,
     /// and <paramref name="create"/> runs outside the host's lock; when it throws, the reservation is released. A call
@@ -211,7 +218,11 @@ public sealed partial class CallHost : IAsyncDisposable
     /// <exception cref="CallException">The host is full (<see cref="CallFailure.Busy"/>) or already runs or creates a call with the id (<see cref="CallFailure.InvalidState"/>).</exception>
     /// <exception cref="ObjectDisposedException">The host is disposed.</exception>
     /// <exception cref="InvalidOperationException">The created call has another id; it is disposed.</exception>
-    public async Task<TCall> AdmitAsync<TCall>(string id, string route, Func<CancellationToken, Task<TCall>> create, CallHandler? handler, CancellationToken cancellationToken = default)
+    public Task<TCall> AdmitAsync<TCall>(string id, string route, Func<CancellationToken, Task<TCall>> create, CallHandler? handler, CancellationToken cancellationToken = default)
+        where TCall : Call =>
+        AdmitAsync(id, route, create, handler, group: null, cancellationToken);
+
+    internal async Task<TCall> AdmitAsync<TCall>(string id, string route, Func<CancellationToken, Task<TCall>> create, CallHandler? handler, CallGroup? group, CancellationToken cancellationToken)
         where TCall : Call
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
@@ -222,6 +233,7 @@ public sealed partial class CallHost : IAsyncDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(group is { Closed: true }, typeof(CallGroup));
             if (calls.ContainsKey(id) || reserved.Contains(id))
             {
                 throw new CallException(CallFailure.InvalidState, $"A call '{id}' is already running.");
@@ -235,6 +247,10 @@ public sealed partial class CallHost : IAsyncDisposable
             {
                 reserved.Add(id);
                 creating++;
+                if (group is not null)
+                {
+                    group.Creating++;
+                }
             }
         }
 
@@ -257,11 +273,11 @@ public sealed partial class CallHost : IAsyncDisposable
         }
         catch
         {
-            Release(id, admitted: null);
+            Release(id, admitted: null, group);
             throw;
         }
 
-        var running = new Running(call, admittedAt) { Handler = handler };
+        var running = new Running(call, admittedAt) { Handler = handler, Group = group };
         StartSetup(running);
         metrics.ActiveCalls.Add(1, running.RouteTag, running.DirectionTag);
         metrics.AdmittedCalls.Add(1, running.RouteTag, running.DirectionTag);
@@ -272,25 +288,40 @@ public sealed partial class CallHost : IAsyncDisposable
 
         // The run exists before the call is visible, so EndAsync and DisposeAsync always wait for a real run.
         running.Run = RunAsync(running);
-        Release(id, running);
+        Release(id, running, group);
         running.Registered.TrySetResult();
         return call;
     }
 
-    /// <summary>Ends a call and waits until the host has removed it. Does nothing for an unknown id.</summary>
+    /// <summary>
+    /// Ends a call and waits until the host has removed it and reported its end (<see cref="CallHostOptions.CallEnded"/>). A
+    /// call that is already ending is waited for and keeps its reason. Does nothing for an unknown id.
+    /// </summary>
     public async ValueTask EndAsync(string id, CallEnd reason)
     {
         ArgumentNullException.ThrowIfNull(id);
         if (calls.TryGetValue(id, out Running? running))
         {
             await running.Call.HangUpAsync(reason).ConfigureAwait(false);
+        }
+        else
+        {
+            lock (gate)
+            {
+                running = unreported.FirstOrDefault(ending => string.Equals(ending.Call.Id, id, StringComparison.Ordinal));
+            }
+        }
+
+        if (running is not null)
+        {
             await running.Run.ConfigureAwait(false);
         }
     }
 
     /// <summary>
     /// Ends every call with <see cref="CallEnd.HostStopped"/>; no call is admitted afterwards. Calls still being created
-    /// are waited for and then ended the same way.
+    /// are waited for and then ended the same way. It returns once every admitted call's end has been reported, including
+    /// calls that were already ending.
     /// </summary>
     public async ValueTask DisposeAsync()
     {
@@ -314,21 +345,79 @@ public sealed partial class CallHost : IAsyncDisposable
         {
             await EndAsync(id, CallEnd.HostStopped).ConfigureAwait(false);
         }
+
+        // Calls that left `calls` on their own and are still being reported.
+        Task[] ending;
+        lock (gate)
+        {
+            ending = [.. unreported.Select(static running => running.Run)];
+        }
+
+        await Task.WhenAll(ending).ConfigureAwait(false);
     }
+
+    internal int CountActive(CallGroup group)
+    {
+        lock (gate)
+        {
+            return unreported.Count(running => running.Group == group && IsActive(running));
+        }
+    }
+
+    /// <summary><see cref="CallGroup.EndAsync"/>.</summary>
+    internal async ValueTask EndAsync(CallGroup group, CallEnd reason)
+    {
+        Task? pending = null;
+        lock (gate)
+        {
+            group.Closed = true;
+            if (group.Creating > 0)
+            {
+                group.Created ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                pending = group.Created.Task;
+            }
+        }
+
+        if (pending is not null)
+        {
+            await pending.ConfigureAwait(false);
+        }
+
+        Running[] own;
+        lock (gate)
+        {
+            own = [.. unreported.Where(running => running.Group == group)];
+        }
+
+        await Task.WhenAll(own.Select(async running =>
+        {
+            // A call that has left `calls` is ending already: it is only waited for.
+            if (IsActive(running))
+            {
+                await running.Call.HangUpAsync(reason).ConfigureAwait(false);
+            }
+
+            await running.Run.ConfigureAwait(false);
+        })).ConfigureAwait(false);
+    }
+
+    private bool IsActive(Running running) => calls.TryGetValue(running.Call.Id, out Running? active) && ReferenceEquals(active, running);
 
     private static Func<Call, (CallHandler, IAsyncDisposable?)> Single(CallHandler handler) =>
         _ => (handler, null);
 
     /// <summary>Ends a reservation: the call is registered when it exists, and a dispose waiting for creations is released.</summary>
-    private void Release(string id, Running? admitted)
+    private void Release(string id, Running? admitted, CallGroup? group)
     {
         TaskCompletionSource? drained = null;
+        TaskCompletionSource? groupDrained = null;
         lock (gate)
         {
             reserved.Remove(id);
             if (admitted is not null)
             {
                 calls[id] = admitted;
+                unreported.Add(admitted);
             }
 
             creating--;
@@ -336,9 +425,15 @@ public sealed partial class CallHost : IAsyncDisposable
             {
                 drained = created;
             }
+
+            if (group is not null && --group.Creating == 0)
+            {
+                groupDrained = group.Created;
+            }
         }
 
         drained?.TrySetResult();
+        groupDrained?.TrySetResult();
     }
 
     private void StartSetup(Running running)
@@ -450,9 +545,19 @@ public sealed partial class CallHost : IAsyncDisposable
                 }
             }
 
-            await call.HangUpAsync(reason).ConfigureAwait(false);
-            await running.Connected.ConfigureAwait(false);
-            Ended(running);
+            try
+            {
+                await call.HangUpAsync(reason).ConfigureAwait(false);
+                await running.Connected.ConfigureAwait(false);
+                Ended(running);
+            }
+            finally
+            {
+                lock (gate)
+                {
+                    unreported.Remove(running);
+                }
+            }
 
             if (handled is null)
             {
@@ -587,6 +692,9 @@ public sealed partial class CallHost : IAsyncDisposable
         public Task<bool> Connected { get; set; } = Task.FromResult(false);
 
         public Task Run { get; set; } = Task.CompletedTask;
+
+        /// <summary>The front end's group that admitted the call, or null.</summary>
+        public CallGroup? Group { get; init; }
 
         /// <summary>The handler the front end gave this call, or null for the host's.</summary>
         public CallHandler? Handler { get; init; }

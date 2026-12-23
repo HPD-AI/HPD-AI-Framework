@@ -68,6 +68,7 @@ public sealed partial class SipEndpoint : IAsyncDisposable, ICallDialer
     private static readonly TimeSpan CallTeardownWait = TimeSpan.FromSeconds(15);
 
     private readonly CallHost host;
+    private readonly CallGroup group;
     private readonly SipEndpointOptions options;
     private readonly SipTrunkMatcher matcher;
     private readonly TrunkState[] trunkStates;
@@ -105,6 +106,7 @@ public sealed partial class SipEndpoint : IAsyncDisposable, ICallDialer
         options.Validate();
         options = SipPublicAddress.Apply(options);
         this.host = host;
+        group = host.CreateGroup();
         this.options = options;
         name = options.Name;
         ILoggerFactory loggerFactory = options.LoggerFactory ?? NullLoggerFactory.Instance;
@@ -280,6 +282,17 @@ public sealed partial class SipEndpoint : IAsyncDisposable, ICallDialer
         if (!calls.IsEmpty)
         {
             await EndCallsAsync([.. calls.Values]).ConfigureAwait(false);
+        }
+
+        // Every call's end reported, also of those that ended just before the stop and are no longer in `calls`: a route
+        // stopped after this one then has its calls reported after these.
+        try
+        {
+            await group.EndAsync(CallEnd.HostStopped).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            SipEndpointLog.CallsEndedUncleanly(logger, exception, name);
         }
 
         var unregistering = new List<Task>();

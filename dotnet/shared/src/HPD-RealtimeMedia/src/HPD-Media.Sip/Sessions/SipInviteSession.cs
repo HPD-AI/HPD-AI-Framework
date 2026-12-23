@@ -238,8 +238,8 @@ public sealed class SipIncomingInvite
     public CancellationToken Cancelled => transaction.Cancelled;
 
     /// <summary>
-    /// Gets the peer's CANCEL once <see cref="Cancelled"/> fired, with its <c>Reason</c> header (RFC 3326), or null. Set
-    /// before the token fires.
+    /// Gets the peer's CANCEL once it took effect, with its <c>Reason</c> header (RFC 3326), or null. Set before the 200 to
+    /// it and the 487 to the INVITE are sent, and so before <see cref="Cancelled"/> fires.
     /// </summary>
     public SipRequest? CancelRequest => transaction.CancelRequest;
 
@@ -586,8 +586,23 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
     /// <summary>Gets the early dialogs (user agent client: one per fork that sent a provisional with a To tag and no 2xx yet).</summary>
     public IReadOnlyList<SipDialog> EarlyDialogs => set.EarlyDialogs;
 
-    /// <summary>Gets why the session ended, or null while it lasts.</summary>
-    public SipSessionTermination? Termination => Volatile.Read(ref termination);
+    /// <summary>
+    /// Gets why the session ended, or null while it lasts. An end the peer brought about (BYE, CANCEL) is here before the
+    /// peer has the response that confirms it, and so possibly before <see cref="State"/> is Terminated.
+    /// </summary>
+    public SipSessionTermination? Termination => Volatile.Read(ref termination) ?? PeerCancellation();
+
+    // The transaction layer takes a CANCEL, and answers it, without waiting for this session's executor: the transaction
+    // says the INVITE was cancelled from then on.
+    private SipSessionTermination? PeerCancellation() =>
+        inviteServerTransaction?.CancelRequest is { } cancel
+            ? new SipSessionTermination(SipSessionEndCause.RemoteCancel, SipSessionEndedBy.Remote)
+            {
+                StatusCode = 487,
+                Reason = ReasonOf(cancel),
+                Request = cancel
+            }
+            : null;
 
     /// <summary>Gets the INVITE: as last sent (user agent client) or as received.</summary>
     public SipRequest Request => Volatile.Read(ref initialRequest);
@@ -2119,13 +2134,7 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
         }
 
         // The CANCEL's Reason (RFC 3326 section 2) tells why the caller gave up (a call completed elsewhere, for one).
-        SipRequest? cancel = inviteServerTransaction?.CancelRequest;
-        Terminate(new SipSessionTermination(SipSessionEndCause.RemoteCancel, SipSessionEndedBy.Remote)
-        {
-            StatusCode = 487,
-            Reason = cancel is null ? null : ReasonOf(cancel),
-            Request = cancel
-        });
+        Terminate(PeerCancellation() ?? new SipSessionTermination(SipSessionEndCause.RemoteCancel, SipSessionEndedBy.Remote) { StatusCode = 487 });
         return ValueTask.CompletedTask;
     }
 
@@ -2695,13 +2704,19 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
     private async ValueTask HandleByeAsync(SipDialog target, ISipServerTransaction transaction, CancellationToken token)
     {
         SipRequest bye = transaction.Request;
-        await RespondAsync(target, transaction, 200, SipSessionRequestKind.Bye, null, token).ConfigureAwait(false);
         if (Role == SipRole.Uac && !ReferenceEquals(target, Dialog))
         {
             // BYE in one early dialog of ours ends that fork only.
+            await RespondAsync(target, transaction, 200, SipSessionRequestKind.Bye, null, token).ConfigureAwait(false);
             target.Terminate(SipDialogTerminationReason.Ended);
             return;
         }
+
+        // Recorded before the 200: once the peer has it, this session says the peer ended it (Termination), even to a
+        // local end that is asked for before the session has finished terminating.
+        var end = new SipSessionTermination(SipSessionEndCause.RemoteBye, SipSessionEndedBy.Remote) { Reason = ReasonOf(bye), Request = bye };
+        Volatile.Write(ref termination, end);
+        await RespondAsync(target, transaction, 200, SipSessionRequestKind.Bye, null, token).ConfigureAwait(false);
 
         if (Role == SipRole.Uas && !finalSent)
         {
@@ -2716,7 +2731,7 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
         }
 
         EndInviteUsage(target);
-        Terminate(new SipSessionTermination(SipSessionEndCause.RemoteBye, SipSessionEndedBy.Remote) { Reason = ReasonOf(bye), Request = bye });
+        Terminate(end);
     }
 
     private async ValueTask HandleReinviteAsync(SipDialog target, ISipServerTransaction transaction, CancellationToken token)

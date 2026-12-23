@@ -116,7 +116,18 @@ public sealed class RtpCallSessionTests
         Assert.Null(call.Pipeline);
         Assert.Null(call.Detach());
         Assert.Equal(default, call.Statistics);
-        long received = pair.Peer.ReceivedRtpPackets;
+
+        // The 25 frames written above each left as one packet before the write returned, but the peer may still be
+        // reading the last of them: the tone check needs only 20. Count from a settled peer.
+        const long received = 25;
+        using (var arrival = new CancellationTokenSource(Timeout))
+        {
+            while (pair.Peer.ReceivedRtpPackets < received)
+            {
+                await Task.Delay(5, arrival.Token);
+            }
+        }
+
         for (int i = 0; i < 10; i++)
         {
             Assert.True(call.Audio.Outbound!.TryWrite(Frame(Pcm8k, Tone(8000, 1000, 160, i * 160))));

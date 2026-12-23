@@ -299,7 +299,9 @@ internal sealed class SipServerTransaction : ISipServerTransaction, ISipTimerOwn
     /// can slip in between the check and the send.
     /// </summary>
     /// <returns>Whether the response was admitted.</returns>
-    private bool TrySendFromLayer(SipResponse response, bool onlyWhileProceeding)
+    /// <param name="cancel">The CANCEL this response answers the INVITE for: recorded under the lock that admits it.</param>
+    /// <param name="admitted">Runs once the response is admitted, before it is sent.</param>
+    private bool TrySendFromLayer(SipResponse response, bool onlyWhileProceeding, SipRequest? cancel = null, Action? admitted = null)
     {
         if (layer.Options.UserAgent is { } agent && !response.Headers.Contains(SipHeaderNames.Server))
         {
@@ -314,9 +316,15 @@ internal sealed class SipServerTransaction : ISipServerTransaction, ISipTimerOwn
             {
                 return false;
             }
+
+            if (cancel is not null)
+            {
+                Volatile.Write(ref cancelRequest, cancel);
+            }
         }
 
         AfterPrepare(final);
+        admitted?.Invoke();
         _ = SendAndReportAsync(bytes, final);
         return true;
     }
@@ -418,21 +426,25 @@ internal sealed class SipServerTransaction : ISipServerTransaction, ISipTimerOwn
     }
 
     /// <summary>
-    /// Handles a matched CANCEL after its 200 went out: 487 to the INVITE when it has no final response yet, then the
-    /// <see cref="Cancelled"/> token fires (RFC 3261 section 9.2).
+    /// Handles a matched CANCEL (RFC 3261 section 9.2): its 200, then 487 to the INVITE when it has no final response yet,
+    /// then the <see cref="Cancelled"/> token fires.
     /// </summary>
-    /// <param name="request">The CANCEL, exposed as <see cref="CancelRequest"/> before the token fires.</param>
-    internal void OnCancel(SipRequest request)
+    /// <param name="request">
+    /// The CANCEL. When it takes effect it is exposed as <see cref="CancelRequest"/> before either response is sent, so
+    /// once the peer has one, this side already says the peer cancelled.
+    /// </param>
+    /// <param name="answerCancel">Sends the 200 to the CANCEL.</param>
+    internal void OnCancel(SipRequest request, Action answerCancel)
     {
         // The 487 is admitted atomically with the Proceeding check: a 2xx the transaction user sends at the same moment
         // either goes first (the CANCEL then has no effect, RFC 3261 section 9.2, and the token never fires) or is refused
         // because the 487 went first. The INVITE never gets both.
-        if (!TrySendFromLayer(CreateResponse(487), onlyWhileProceeding: true))
+        if (!TrySendFromLayer(CreateResponse(487), onlyWhileProceeding: true, request, answerCancel))
         {
+            answerCancel();
             return;
         }
 
-        Volatile.Write(ref cancelRequest, request);
         try
         {
             cancellation?.Cancel();

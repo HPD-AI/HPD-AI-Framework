@@ -497,6 +497,101 @@ public sealed class CallHostTests
         Assert.Equal(0, host.ActiveCalls);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACallAlreadyEnding_IsReportedBeforeEndAsyncAndDisposeReturn(bool dispose)
+    {
+        using var reporting = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var host = new CallHost(
+            (call, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct),
+            new CallHostOptions
+            {
+                CallEnded = _ =>
+                {
+                    reporting.Set();
+                    release.Wait(Timeout);
+                }
+            });
+        TestCall call = await host.AdmitAsync("c1", "test", _ => Task.FromResult(new TestCall("c1")));
+        call.Connect();
+
+        // The call ends on its own: the host frees its slot at once, and the report is still under way.
+        _ = call.HangUpAsync(CallEnd.RemoteHungUp).AsTask();
+        Assert.True(reporting.Wait(Timeout));
+        Assert.Equal(0, host.ActiveCalls);
+
+        Task waiting = dispose ? host.DisposeAsync().AsTask() : host.EndAsync("c1", CallEnd.HostStopped).AsTask();
+        Assert.False(waiting.IsCompleted);
+        release.Set();
+        await waiting.WaitAsync(Timeout);
+        Assert.Equal(CallEnd.RemoteHungUp, call.End);
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task EndingAGroup_EndsItsCallsOnly_AndReturnsOnceEachIsReported()
+    {
+        using var reporting = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var host = new CallHost(
+            (call, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct),
+            new CallHostOptions
+            {
+                CallEnded = call =>
+                {
+                    if (call.Id == "gone")
+                    {
+                        reporting.Set();
+                        release.Wait(Timeout);
+                    }
+                }
+            });
+        CallGroup group = host.CreateGroup();
+        TestCall gone = await group.AdmitAsync("gone", "test", _ => Task.FromResult(new TestCall("gone")));
+        TestCall running = await group.AdmitAsync("running", "test", _ => Task.FromResult(new TestCall("running")));
+        TestCall other = await host.AdmitAsync("other", "test", _ => Task.FromResult(new TestCall("other")));
+        var creating = new TaskCompletionSource<TestCall>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<TestCall> late = group.AdmitAsync("late", "test", _ => creating.Task);
+        gone.Connect();
+        _ = gone.HangUpAsync(CallEnd.RemoteHungUp).AsTask();
+        Assert.True(reporting.Wait(Timeout));
+        Assert.Equal(1, group.ActiveCalls);
+
+        Task ending = group.EndAsync(CallEnd.HostStopped).AsTask();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => group.AdmitAsync("refused", "test", _ => Task.FromResult(new TestCall("refused"))));
+        creating.SetResult(new TestCall("late"));
+        TestCall admitted = await late.WaitAsync(Timeout);
+        await admitted.WaitForEndAsync().WaitAsync(Timeout);
+        await running.WaitForEndAsync().WaitAsync(Timeout);
+        // Everything left to wait for is the report under way; a second is far longer than ending without it takes.
+        try
+        {
+            Assert.NotSame(ending, await Task.WhenAny(ending, Task.Delay(TimeSpan.FromSeconds(1))));
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await ending.WaitAsync(Timeout);
+        Assert.Equal(CallEnd.RemoteHungUp, gone.End);
+        Assert.Equal(CallEnd.HostStopped, running.End);
+        Assert.Equal(CallEnd.HostStopped, admitted.End);
+        Assert.Null(other.End);
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task HangingUpACallTheFarSideEnded_KeepsTheFarSidesReason()
+    {
+        var call = new TestCall("c1") { FarEnd = CallEnd.RemoteHungUp };
+        await call.HangUpAsync(CallEnd.HostStopped);
+        Assert.Equal(CallEnd.RemoteHungUp, call.End);
+    }
+
     [Fact]
     public async Task EndAsync_UsesTheGivenReason_AndDisposingTheHostStopsTheRest()
     {

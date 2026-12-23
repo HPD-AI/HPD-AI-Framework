@@ -1006,8 +1006,7 @@ internal sealed class SipTransactionLayer : ISipTransactionLayer, ISipTransportS
 
         // 200 to the CANCEL first, then 487 to the INVITE when it has no final response, then the transaction user learns
         // through the INVITE's Cancelled token (sg/sip/transaction_server_tx_fsm.go:296-316).
-        transaction.SendFromLayer(transaction.CreateResponse(200));
-        invite.OnCancel(cancel);
+        invite.OnCancel(cancel, () => transaction.SendFromLayer(transaction.CreateResponse(200)));
     }
 
     private void ReceiveAck(SipRequest ack, SipMessageKeys keys, SipServerTransaction? byKey)

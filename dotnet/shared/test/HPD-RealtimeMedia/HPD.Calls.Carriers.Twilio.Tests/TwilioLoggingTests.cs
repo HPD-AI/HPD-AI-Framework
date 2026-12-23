@@ -123,6 +123,10 @@ public sealed partial class TwilioLoggingTests
         const string forgedSignature = "Zm9yZ2VkLXNpZ25hdHVyZS12YWx1ZQ==";
         Assert.Equal(403, (await harness.Endpoint.HandleExtraWebhookAsync("twilio", "status", TwilioCarrierTests.Webhook(forgedForm, url: "https://example.ngrok.app/phone/twilio/status", signature: forgedSignature))).Status);
 
+        // The host logs the call as connected (1001) and ended (1002) on its own tasks, which the media stream does not
+        // wait for: the scan is of the whole flow only once both are there.
+        await TestAudio.WaitUntilAsync(() => logs.WithId(1001).Count == 1 && logs.WithId(1002).Count == 1, message: "The host did not log the call's connection and end.");
+
         string all = logs.AllText;
         Assert.True(logs.Entries.Count >= 10, $"Only {logs.Entries.Count} events were logged; the scan saw too little.");
         string[] secrets =

@@ -124,6 +124,7 @@ public sealed partial class WebRtcCallJsonContext : JsonSerializerContext;
 public sealed class WebRtcCallEndpoint : IAsyncDisposable
 {
     private readonly CallHost host;
+    private readonly CallGroup group;
     private readonly WebRtcCallOptions options;
     private readonly ILogger logger;
     private readonly ConcurrentDictionary<string, byte> admitted = new(StringComparer.Ordinal);
@@ -138,6 +139,7 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
     public WebRtcCallEndpoint(CallHost host, WebRtcCallOptions options)
     {
         this.host = host ?? throw new ArgumentNullException(nameof(host));
+        group = host.CreateGroup();
         this.options = options ?? throw new ArgumentNullException(nameof(options));
         logger = (options.LoggerFactory ?? NullLoggerFactory.Instance).CreateLogger(WebRtcLog.EndpointCategory);
     }
@@ -317,21 +319,9 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
             await drained.ConfigureAwait(false);
         }
 
-        string[] ids = [.. admitted.Keys];
+        int running = group.ActiveCalls;
         admitted.Clear();
-        int running = 0;
-        var ends = new List<Task>(ids.Length);
-        foreach (string id in ids)
-        {
-            if (host.TryGetCall(id, out _))
-            {
-                running++;
-            }
-
-            ends.Add(host.EndAsync(id, CallEnd.HostStopped).AsTask());
-        }
-
-        await Task.WhenAll(ends).ConfigureAwait(false);
+        await group.EndAsync(CallEnd.HostStopped).ConfigureAwait(false);
         WebRtcLog.EndpointStopped(logger, running);
     }
 
@@ -358,7 +348,7 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
         }
 
         string pcId = request.PcId ?? WebRtcCall.NewId();
-        WebRtcCall call = await host.AdmitAsync(
+        WebRtcCall call = await group.AdmitAsync(
             pcId,
             WebRtcCall.RouteName,
             ct => WebRtcCall.AnswerAsync(request.Sdp, options, pcId, from: caller, to: null, ct),
