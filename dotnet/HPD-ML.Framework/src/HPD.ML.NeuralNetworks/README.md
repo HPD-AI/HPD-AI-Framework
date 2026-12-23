@@ -217,7 +217,8 @@ There are two kinds of values. Mixing them up is the most common mistake:
 | `Values` | Goes into `Run` and comes out. Real numbers, on which ordinary C# works. |
 
 **The code in a step runs once.** It is recorded, and only the recording runs again. So a variable that changes later, like `strength`
-here, has to go through `Run`. Read directly inside the step, it would stay 0.1 forever. The build warns about that (`HPDNN006`).
+here, has to go through `Run`. Read directly inside the step, it would stay 0.1 forever. The build warns about the usual form of this
+mistake (`HPDNN006`): a loop that both runs the step and changes the variable. It does not look into other methods.
 
 With `train:` your own loop takes the place of the ordinary one in a pipeline:
 
@@ -249,6 +250,11 @@ loads it needs a reference to the project with your network. It does not have to
 
 If you change the layers or the settings of a network, its old files no longer fit. Loading then says so. Train again.
 
+Only the settings after the class name and the weights are saved, not other values of the class. The build refuses a value that can be
+set later and that the network computes with (`HPDNN011`). It cannot see everything: when a method changes what is *inside* an array or
+another object, or a base class from another project changes its own fields, the loaded model does not have that change. Keep numbers
+that change in a `State`.
+
 ## Messages while building
 
 | | What is wrong | What to do |
@@ -258,11 +264,17 @@ If you change the layers or the settings of a network, its old files no longer f
 | `HPDNN003` | A setting is in another place, such as `public int Size { get; set; }` | Write it after the class name: `partial class Net(int size) : Module` |
 | `HPDNN004` | The class is generic, `file`, or inside another class | Make it an ordinary class |
 | `HPDNN005` | There is no `Forward` | Write `public override Tensor Forward(Tensor x)`, or one with a parameter for each column |
-| `HPDNN006` | A warning: a step, a network or an optimizer uses a variable that changes. It only sees the first value | Give the variable to `Run`, or keep the number in a `State` |
-| `HPDNN007` | A field hides layers, for example in a class that is not a `Module` | Use fields, arrays, lists and dictionaries, or make that class a `Module` |
+| `HPDNN006` | A warning: a loop runs a step and changes a variable that the step reads. The step only sees the first value | Give the variable to `Run` |
+| `HPDNN007` | The type of a field says that it holds layers, but not where, such as `Lazy<Dense>`, a set, or a class of yours that is not a `Module` | Use fields, arrays, lists and dictionaries, or make that class a `Module` |
 | `HPDNN008` | A layer is `static` | Remove `static` |
 | `HPDNN009` | A layer is created while the network computes, so its weights would be lost | Create it in a field |
 | `HPDNN010` | `Mean(x)` could be your layer `mean` or the function | Write `mean.Forward(x)` or `Tensor.Mean(x)` |
+| `HPDNN011` | The network computes with a value that can be set after it is created. A loaded model would not have it | Make it `readonly`, and let a setting after the class name decide |
+
+Some layers only show up while the program runs. For a list of layers in a field of type `object`, training in a pipeline and `network.Save`
+stop with an error. For a layer inside an object of yours that you only know by its interface or base type, or one that a function has
+captured, only training in a pipeline does. **With a loop of your own, `network.Save` does not notice those**, and the loaded network starts
+there with new random weights. So keep layers in fields of their own.
 
 The build cannot see that a network gives the wrong number of answers, because sizes come from the data. You hear about that when training
 starts.

@@ -108,14 +108,17 @@ public class SavingTests
     {
         var model = Fits.Amounts(Short).Fit(Made.Amounts(10, 1)); // ChurnNet(8), 3 features
         string type = "CustomerNet.ChurnNet";
+        // What the build writes for the settings: how many bytes, their types and names, and the value.
+        byte[] Settings(int size) => [.. Numbers(13), 8, .. "int size"u8, .. Numbers(size)];
         void Says(string expected, byte[] old, byte[] now) => Assert.Contains(expected, LoadError(model, Replace(old, now)));
 
         Says("which this program does not know. Reference the project", Text(type), Text("CustomerNet.LostNet"));
-        Says("The settings after the class name of 'CustomerNet.ChurnNet' are not the ones", [.. Text(type), .. Numbers(4, 8)], [.. Text(type), .. Numbers(8, 8, 8)]);
-        Says("The settings after the class name of 'CustomerNet.ChurnNet' are not the ones", [.. Text(type), .. Numbers(4, 8)], [.. Text(type), .. Numbers(0)]);
-        Says("'hidden.weights' is [3, 9] now, but was saved as [3, 8]", [.. Text(type), .. Numbers(4, 8)], [.. Text(type), .. Numbers(4, 9)]);
+        Says("The settings after the class name of 'CustomerNet.ChurnNet' are not the ones", [.. Text(type), .. Settings(8)], [.. Text(type), .. Numbers(17), 8, .. "int size"u8, .. Numbers(8, 8)]);
+        Says("The settings after the class name of 'CustomerNet.ChurnNet' are not the ones", [.. Text(type), .. Settings(8)], [.. Text(type), .. Numbers(0)]);
+        Assert.DoesNotContain("malformed", LoadError(model, Replace([.. Text(type), .. Settings(8)], [.. Text(type), .. Numbers(0)])));
+        Says("'hidden.weights' is [3, 9] now, but was saved as [3, 8]", [.. Text(type), .. Settings(8)], [.. Text(type), .. Settings(9)]);
         Says("was 'hiddex.weights', and now it is 'hidden.weights'", [.. Text("hidden.weights"), .. Numbers(2)], [.. Text("hiddex.weights"), .. Numbers(2)]);
-        Says("must give [1, 2], but it gives [1, 1]", [.. Numbers(4, 8), .. Numbers(0, 1, 1)], [.. Numbers(4, 8), .. Numbers(0, 2, 1)]);
+        Says("must give [1, 2], but it gives [1, 1]", [.. Settings(8), .. Numbers(0, 1, 1)], [.. Settings(8), .. Numbers(0, 2, 1)]);
     }
 
     /// <summary>Two projects may each have a class of the same name, and their registrations run at start-up.</summary>

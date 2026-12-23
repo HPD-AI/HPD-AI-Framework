@@ -12,7 +12,7 @@ internal sealed class HolderReader(KnownTypes known)
     {
         if (known.IsPart(type)) return Holder.One;
         if (type is IArrayTypeSymbol array) return Wrap(HolderKind.List, Read(array.ElementType));
-        if (type.TypeKind == TypeKind.Dynamic || type.SpecialType is SpecialType.System_Object or SpecialType.System_Array) return Holder.Unclear;
+        if (type.TypeKind == TypeKind.Dynamic || type.SpecialType == SpecialType.System_Object) return Holder.Perhaps;
         if (type is not INamedTypeSymbol named) return null;
         if (named.IsTupleType) return ReadTuple(named);
         // A class of the project can hold more than the list it inherits from.
@@ -24,10 +24,13 @@ internal sealed class HolderReader(KnownTypes known)
             // Only collections with an order that stays the same: a set could mix up the weights when a model is loaded.
             if (Implements(named, "System.Collections.Generic.IList<T>", "System.Collections.Generic.IReadOnlyList<T>") is { } list)
                 return Wrap(HolderKind.List, Read(list.TypeArguments[0]));
+            // ArrayList, Array, IEnumerable<object>: only the program itself can see what is in there.
+            var elements = Implements(named, "System.Collections.Generic.IEnumerable<T>");
+            if (elements is null ? Implements(named, "System.Collections.IEnumerable") is not null : elements.TypeArguments[0].SpecialType == SpecialType.System_Object)
+                return Holder.Perhaps;
         }
         if (Contains(named)) return Holder.Unclear;
         string place = named.ContainingNamespace?.ToDisplayString() ?? "";
-        if (place == "System.Collections") return Holder.Unclear;
         return named.TypeKind == TypeKind.Interface && place != "System" && !place.StartsWith("System.") ? Holder.Perhaps : null;
     }
 

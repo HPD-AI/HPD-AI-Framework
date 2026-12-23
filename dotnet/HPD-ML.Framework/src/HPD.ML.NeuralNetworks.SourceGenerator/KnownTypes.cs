@@ -12,23 +12,31 @@ internal sealed class KnownTypes
     public INamedTypeSymbol Tensor { get; }
     public INamedTypeSymbol Columns { get; }
     public INamedTypeSymbol Step { get; }
-    public INamedTypeSymbol Optimizer { get; }
 
-    private KnownTypes(INamedTypeSymbol module, INamedTypeSymbol stored, INamedTypeSymbol tensor, INamedTypeSymbol columns, INamedTypeSymbol step, INamedTypeSymbol optimizer)
-        => (Module, Stored, Tensor, Columns, Step, Optimizer) = (module, stored, tensor, columns, step, optimizer);
+    private KnownTypes(INamedTypeSymbol module, INamedTypeSymbol stored, INamedTypeSymbol tensor, INamedTypeSymbol columns, INamedTypeSymbol step)
+        => (Module, Stored, Tensor, Columns, Step) = (module, stored, tensor, columns, step);
 
     /// <summary>Null when the project does not use the library.</summary>
     public static KnownTypes? From(Compilation compilation)
     {
         INamedTypeSymbol? Get(string name) => compilation.GetTypeByMetadataName($"{Library}.{name}");
         return Get("Module") is { } module && Get("Stored") is { } stored && Get("Tensor") is { } tensor
-            && Get("Columns") is { } columns && Get("Step") is { } step && Get("Optimizer") is { } optimizer
-            ? new(module, stored, tensor, columns, step, optimizer) : null;
+            && Get("Columns") is { } columns && Get("Step") is { } step
+            ? new(module, stored, tensor, columns, step) : null;
     }
 
     /// <summary>A layer, a network, a Weight or a State.</summary>
     public bool IsPart(ITypeSymbol? type) => type.Inherits(Module) || type.Inherits(Stored);
     public bool IsTensor(ITypeSymbol type) => type.Is(Tensor);
+
+    /// <summary>Code that takes or gives a Tensor describes a computation, and runs again for every new input shape.</summary>
+    public bool Computes(ISymbol? code) => code switch
+    {
+        IMethodSymbol method => IsComputed(method.ReturnType) || method.Parameters.Any(p => IsComputed(p.Type)),
+        IPropertySymbol property => IsComputed(property.Type),
+        _ => false
+    };
+    private bool IsComputed(ITypeSymbol type) => IsTensor(type) || type.Is(Columns) || type is IArrayTypeSymbol array && IsComputed(array.ElementType);
 }
 
 internal static class SymbolExtensions
