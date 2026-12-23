@@ -38,6 +38,31 @@ public class LbfgsOptimizerTests
     }
 
     [Fact]
+    public void Minimize_LearnsTheCurve_AndNeedsFewRounds()
+    {
+        // One direction is a thousand times steeper than another, which straight down takes thousands of rounds for.
+        const int Size = 10;
+        double[] steepness = [.. Enumerable.Range(0, Size).Select(i => Math.Pow(1000, i / (Size - 1.0)))];
+        var progress = new ProgressSubject();
+        int rounds = 0, evaluations = 0;
+        progress.Subscribe(new Observer<ProgressEvent>(_ => rounds++));
+
+        var result = new LbfgsOptimizer(l2Regularization: 0, maxIterations: 1000).Minimize(
+            p =>
+            {
+                evaluations++;
+                return (steepness.Select((k, i) => k * (p[i] - i) * (p[i] - i) / 2).Sum(), [.. steepness.Select((k, i) => k * (p[i] - i))]);
+            },
+            new double[Size], rowCount: 1, progress);
+
+        for (int i = 0; i < Size; i++)
+            Assert.Equal(i, result[i], 1e-6);
+        Assert.InRange(rounds, 2, 60);
+        // The step that is taken was already evaluated.
+        Assert.InRange(evaluations, rounds, rounds * 3 / 2);
+    }
+
+    [Fact]
     public void Minimize_Rosenbrock_Converges()
     {
         var optimizer = new LbfgsOptimizer(l2Regularization: 0, maxIterations: 200, tolerance: 1e-10);

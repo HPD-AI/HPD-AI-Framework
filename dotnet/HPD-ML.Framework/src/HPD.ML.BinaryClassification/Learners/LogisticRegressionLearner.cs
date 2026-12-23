@@ -47,33 +47,13 @@ public sealed class LogisticRegressionLearner : ILearner, IRequiresColumns
             input.TrainData, _featureColumn, _labelColumn);
         int n = features.Count;
 
-        (double Loss, double[] Gradient) MeanLoss(double[] parameters)
+        var loss = new LinearLoss(features, featureCount, (row, logit) =>
         {
-            int d = featureCount;
-            var totalLoss = 0.0;
-            var gradient = new double[d + 1];
-
-            for (int i = 0; i < n; i++)
-            {
-                var logit = parameters[d];
-                for (int j = 0; j < d; j++)
-                    logit += parameters[j] * features[i][j];
-
-                var y = labels[i];
-                totalLoss += y ? LogOnePlusExp(-logit) : LogOnePlusExp(logit);
-
-                var probability = Sigmoid(logit);
-                var error = probability - (y ? 1.0 : 0.0);
-                for (int j = 0; j < d; j++)
-                    gradient[j] += error * features[i][j];
-                gradient[d] += error;
-            }
-
-            for (int i = 0; i < gradient.Length; i++)
-                gradient[i] /= n;
-
-            return (totalLoss / n, gradient);
-        }
+            // Log(1 + Exp(x)) and the sigmoid need only Exp(-|x|), which is never too large.
+            double small = Math.Exp(-Math.Abs(logit)), probability = logit >= 0 ? 1 / (1 + small) : small / (1 + small);
+            bool wrong = labels[row] == (logit < 0);
+            return (Math.Log(1 + small) + (wrong ? Math.Abs(logit) : 0), probability - (labels[row] ? 1 : 0));
+        });
 
         var initial = new double[featureCount + 1];
 
@@ -84,7 +64,7 @@ public sealed class LogisticRegressionLearner : ILearner, IRequiresColumns
             l1Regularization: _options.L1Regularization,
             l2Regularization: _options.L2Regularization);
 
-        var optimized = optimizer.Minimize(MeanLoss, initial, n, _progress);
+        var optimized = optimizer.Minimize(loss.At, initial, n, _progress);
         var weights = optimized[..featureCount];
         var bias = optimized[featureCount];
 
@@ -97,12 +77,6 @@ public sealed class LogisticRegressionLearner : ILearner, IRequiresColumns
 
     public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
         => Task.Run(() => Fit(input), ct);
-
-    private static double LogOnePlusExp(double x) =>
-        x > 0 ? x + Math.Log(1.0 + Math.Exp(-x)) : Math.Log(1.0 + Math.Exp(x));
-
-    private static double Sigmoid(double x) =>
-        x >= 0 ? 1.0 / (1.0 + Math.Exp(-x)) : Math.Exp(x) / (1.0 + Math.Exp(x));
 }
 
 public sealed record LogisticRegressionOptions

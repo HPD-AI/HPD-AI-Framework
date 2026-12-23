@@ -68,15 +68,33 @@ internal sealed record Feature(string Name, int[] Shape)
         if (stored is LateValue late)
             stored = Late(late.Read, place);
         var numbers = Read(stored, place);
-        if (lines is { } count && Array.FindIndex(numbers, n => !Tensor.IsLine(n, count)) is >= 0 and var wrong)
+        if (lines is { } count && FirstOutside(numbers, count) is >= 0 and var wrong)
             throw new InvalidOperationException(
                 $"'{Name}' has the number {numbers[wrong]} in {place}, but the network looks it up in a table of {count} " +
                 "lines, numbered from 0. Give the Embedding as many words as there are, or check the numbers.");
-        if (Array.FindIndex(numbers, n => !float.IsFinite(n)) is >= 0 and var missing)
+        if (FirstMissing(numbers) is >= 0 and var missing)
             throw new InvalidOperationException(
                 $"'{Name}' has {numbers[missing]} in {place}, and a network cannot work with that. " +
                 "Before the columns are joined, use ReplaceMissing on each of them, or drop the row with DropMissing.");
         return numbers;
+    }
+
+    // Plain loops, because they go over every number that is predicted.
+    /// <summary>Where the first one is that is infinite or not a number, or -1.</summary>
+    public static int FirstMissing(ReadOnlySpan<float> numbers)
+    {
+        for (int i = 0; i < numbers.Length; i++)
+            if (!float.IsFinite(numbers[i]))
+                return i;
+        return -1;
+    }
+
+    private static int FirstOutside(ReadOnlySpan<float> numbers, int lines)
+    {
+        for (int i = 0; i < numbers.Length; i++)
+            if (!Tensor.IsLine(numbers[i], lines))
+                return i;
+        return -1;
     }
 
     /// <summary>
@@ -87,10 +105,11 @@ internal sealed record Feature(string Name, int[] Shape)
         var stored = LateValue.Of(row, Name);
         if (IsWords || stored is not LateValue late)
             return Read(stored, place, lines);
-        if (check)
-            Late<object?>(() => { late.Check(); return null; }, place);
-        return late;
+        return check ? Checked(late, place) : late;
     }
+
+    // On its own, because a method with a lambda makes something new at every call.
+    private LateValue Checked(LateValue late, RowPlace place) => Late(() => { late.Check(); return late; }, place);
 
     private T Late<T>(Func<T> use, RowPlace place)
     {
@@ -140,15 +159,6 @@ internal sealed record Feature(string Name, int[] Shape)
     /// How long a list becomes when it is filled up with 0: a power of two, so that there are few shapes to compile.
     /// </summary>
     public static int FilledLength(int length) => (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(1, length));
-
-    /// <summary>The values of some rows, one after another.</summary>
-    public Values Batch(IReadOnlyList<float[]> rows)
-    {
-        var batch = Empty(rows.Count, Width(rows.Max(r => r.Length)));
-        for (int i = 0; i < rows.Count; i++)
-            Fill(batch, i, rows[i]);
-        return batch;
-    }
 
     /// <summary>How many numbers a row gets in a batch whose longest one has this many.</summary>
     public int Width(int longest) => IsWords ? FilledLength(longest) : _count;

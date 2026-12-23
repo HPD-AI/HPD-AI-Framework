@@ -54,15 +54,20 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
             input.Ordering);
     }
 
-    /// <summary>What the network gives for each of these rows: for classes, their probabilities, and for amounts, the units of the label.</summary>
-    public float[][] Predict(IReadOnlyList<float[][]> rows)
+    /// <summary>
+    /// What the network gives for these rows, one after another: for classes, their probabilities, and for amounts, the
+    /// units of the label.
+    /// </summary>
+    public float[] Predict(ArraySegment<float[][]> rows)
     {
         // Rows of one shape go together. A list of words is only filled up as far as it would be alone, because a
         // network that does not skip the zeros gives other results with more of them.
-        var shapes = Enumerable.Range(0, rows.Count).GroupBy(row => string.Join(",",
+        var all = Enumerable.Range(0, rows.Count);
+        IEnumerable<IEnumerable<int>> shapes = !Signature.Features.Any(f => f.IsWords) ? [all] : all.GroupBy(row => string.Join(",",
             rows[row].Where((_, i) => Signature.Features[i].IsWords).Select(words => Feature.FilledLength(words.Length))));
 
-        var answers = new float[rows.Count][];
+        int outputs = Signature.Outputs;
+        var answers = new float[rows.Count * outputs];
         foreach (var shape in shapes)
         {
             int[] together = [.. shape];
@@ -70,10 +75,10 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
             for (int at = 0, count; at < together.Length; at += count)
             {
                 count = 1 << int.Log2(together.Length - at);
-                var part = together.AsSpan(at, count).ToArray();
-                float[] numbers = Run(Signature.Batch([.. part.Select(row => rows[row])]));
+                var part = together.AsSpan(at, count);
+                float[] numbers = Run(Signature.Batch(rows, part));
                 for (int i = 0; i < count; i++)
-                    answers[part[i]] = numbers[(i * Signature.Outputs)..((i + 1) * Signature.Outputs)];
+                    numbers.AsSpan(i * outputs, outputs).CopyTo(answers.AsSpan(part[i] * outputs));
             }
         }
         return answers;

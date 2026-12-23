@@ -72,30 +72,11 @@ public sealed class PoissonRegressionLearner : ILearner, IRequiresColumns
                     $"Poisson regression requires non-negative labels. Found {labels[i]} at row {i}.");
         }
 
-        (double Loss, double[] Gradient) MeanLoss(double[] parameters)
+        var loss = new LinearLoss(features, d, (row, score) =>
         {
-            var totalLoss = 0.0;
-            var gradient = new double[d + 1];
-
-            for (int i = 0; i < n; i++)
-            {
-                var linearScore = parameters[d];
-                for (int j = 0; j < d; j++)
-                    linearScore += parameters[j] * features[i][j];
-
-                var rate = Math.Exp(Math.Clamp(linearScore, -50.0, 50.0));
-                totalLoss += rate - labels[i] * linearScore;
-                var error = rate - labels[i];
-                for (int j = 0; j < d; j++)
-                    gradient[j] += error * features[i][j];
-                gradient[d] += error;
-            }
-
-            for (int i = 0; i < gradient.Length; i++)
-                gradient[i] /= n;
-
-            return (totalLoss / n, gradient);
-        }
+            var rate = Math.Exp(Math.Clamp(score, -50.0, 50.0));
+            return (rate - labels[row] * score, rate - labels[row]);
+        });
 
         var optimizer = new LbfgsOptimizer(
             memorySize: _options.MemorySize,
@@ -105,7 +86,7 @@ public sealed class PoissonRegressionLearner : ILearner, IRequiresColumns
             l2Regularization: _options.L2Regularization);
 
         var initial = new double[d + 1];
-        var optimized = optimizer.Minimize(MeanLoss, initial, n, _progress);
+        var optimized = optimizer.Minimize(loss.At, initial, n, _progress);
 
         var weights = optimized[..d];
         var bias = optimized[d];

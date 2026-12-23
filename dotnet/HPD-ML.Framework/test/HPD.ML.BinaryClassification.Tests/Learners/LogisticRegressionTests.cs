@@ -1,6 +1,7 @@
 namespace HPD.ML.BinaryClassification.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 public class LogisticRegressionTests
 {
@@ -18,6 +19,37 @@ public class LogisticRegressionTests
         var accuracy = TestHelper.Accuracy(predictions);
 
         Assert.True(accuracy >= 0.85, $"Accuracy was {accuracy}");
+    }
+
+    [Fact]
+    public void Fit_FindsTheWeightsThatMadeTheLabels()
+    {
+        // Without L2, the slope of the loss is zero at the best weights: the mean probability is the part that is true.
+        var random = new Random(1);
+        var rows = Enumerable.Range(0, 5000).Select(_ => new[] { random.NextSingle() * 4 - 2, random.NextSingle() * 40 - 20 }).ToArray();
+        var labels = rows.Select(r => random.NextDouble() < 1 / (1 + Math.Exp(-(2 * r[0] - 0.1 * r[1] + 0.5)))).ToArray();
+        var data = InMemoryDataHandle.FromColumns(("Features", rows), ("Label", labels));
+
+        var model = new LogisticRegressionLearner(options: new() { L2Regularization = 0 }).Fit(new LearnerInput(data));
+
+        var p = (LinearModelParameters)model.Parameters;
+        Assert.Equal(2, p.Weights[0], 0.2);
+        Assert.Equal(-0.1, p.Weights[1], 0.02);
+        Assert.Equal(0.5, p.Bias, 0.15);
+        double Chance(float[] r) => 1 / (1 + Math.Exp(-(p.Weights[0] * r[0] + p.Weights[1] * r[1] + p.Bias)));
+        Assert.Equal(labels.Count(l => l) / 5000.0, rows.Average(Chance), 1e-6);
+    }
+
+    [Fact]
+    public void Fit_VeryLargeNumbers_StayNumbers()
+    {
+        // The scores are far beyond what Exp can hold.
+        var data = InMemoryDataHandle.FromColumns(
+            ("Features", new[] { new[] { 1e6f }, new[] { -1e6f }, new[] { 2e6f }, new[] { -3e6f } }), ("Label", new[] { true, false, true, false }));
+        var model = new LogisticRegressionLearner().Fit(new LearnerInput(data));
+        var p = (LinearModelParameters)model.Parameters;
+        Assert.True(double.IsFinite(p.Weights[0]) && double.IsFinite(p.Bias) && p.Weights[0] > 0);
+        Assert.Equal(1.0, TestHelper.Accuracy(model.Transform.Apply(data)));
     }
 
     [Fact]

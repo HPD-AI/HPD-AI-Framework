@@ -118,7 +118,12 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
     /// <summary>What to keep of each feature in a row: numbers, or a <see cref="LateValue"/> to give to <see cref="Read(object, int, RowPlace)"/>.</summary>
     /// <param name="check">Whether to find out now if a late value can be read.</param>
     public object[] Keep(IRow row, RowPlace place, bool check)
-        => [.. features.Select((f, i) => f.Keep(row, place, _tableSizes[i], check))];
+    {
+        var kept = new object[features.Length];
+        for (int i = 0; i < kept.Length; i++)
+            kept[i] = features[i].Keep(row, place, _tableSizes[i], check);
+        return kept;
+    }
 
     /// <summary>The numbers of one feature, from what was kept of a row.</summary>
     public float[] Read(object kept, int feature, RowPlace place)
@@ -170,7 +175,19 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
             "Convert the column, or drop such rows first.");
     }
 
-    /// <summary>The inputs for some rows together.</summary>
-    public Values[] Batch(IReadOnlyList<float[][]> rows)
-        => [.. features.Select((f, i) => f.Batch([.. rows.Select(r => r[i])]))];
+    /// <summary>The inputs for some of the rows together.</summary>
+    public Values[] Batch(ArraySegment<float[][]> rows, ReadOnlySpan<int> part)
+    {
+        var batch = new Values[features.Length];
+        for (int f = 0; f < batch.Length; f++)
+        {
+            int longest = 0;
+            foreach (int row in part)
+                longest = Math.Max(longest, rows[row][f].Length);
+            batch[f] = features[f].Empty(part.Length, features[f].Width(longest));
+            for (int i = 0; i < part.Length; i++)
+                Feature.Fill(batch[f], i, rows[part[i]][f]);
+        }
+        return batch;
+    }
 }

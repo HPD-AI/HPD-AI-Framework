@@ -46,14 +46,9 @@ internal sealed class LbfgsOptimizer
         var yHistory = new Queue<double[]>(_memorySize);
         var rhoHistory = new Queue<double>(_memorySize);
 
-        double[]? previousGradient = null;
-        double[]? previousParameters = null;
-
+        var (loss, gradient) = EvaluateRegularized(meanLoss, l2, parameters);
         for (int iter = 0; iter < _maxIterations; iter++)
         {
-            var (loss, gradient) = EvaluateRegularized(meanLoss, l2, parameters);
-            var gradientNorm = Norm(gradient);
-
             progress?.OnNext(new ProgressEvent
             {
                 Epoch = iter,
@@ -61,40 +56,41 @@ internal sealed class LbfgsOptimizer
                 MetricName = "Loss"
             });
 
-            if (gradientNorm < _tolerance)
+            if (Norm(gradient) < _tolerance)
                 break;
 
             var direction = ComputeDirection(gradient, sHistory, yHistory, rhoHistory);
-            var step = LineSearch(meanLoss, l2, parameters, direction, loss, gradient);
-
-            var newParameters = new double[n];
-            for (int i = 0; i < n; i++)
-                newParameters[i] = parameters[i] + step * direction[i];
-
-            if (previousGradient is not null && previousParameters is not null)
+            var next = LineSearch(meanLoss, l2, parameters, direction, loss, gradient, isFirst: sHistory.Count == 0);
+            if (next is null && sHistory.Count > 0)
             {
-                var s = Subtract(newParameters, previousParameters);
-                var y = Subtract(gradient, previousGradient);
-                var ys = Dot(y, s);
+                // What it remembers may no longer fit. Straight down is the last thing to try.
+                sHistory.Clear();
+                yHistory.Clear();
+                rhoHistory.Clear();
+                next = LineSearch(meanLoss, l2, parameters, Scale(gradient, -1.0), loss, gradient, isFirst: true);
+            }
+            if (next is not var (newParameters, newLoss, newGradient))
+                break; // no step makes the loss smaller, so this is as exact as it gets
 
-                if (ys > 1e-20)
+            // How far this one step went, and how much the slope changed on it.
+            var s = Subtract(newParameters, parameters);
+            var y = Subtract(newGradient, gradient);
+            var ys = Dot(y, s);
+            if (ys > 1e-16 * Norm(y) * Norm(s))
+            {
+                if (sHistory.Count >= _memorySize)
                 {
-                    if (sHistory.Count >= _memorySize)
-                    {
-                        sHistory.Dequeue();
-                        yHistory.Dequeue();
-                        rhoHistory.Dequeue();
-                    }
-
-                    sHistory.Enqueue(s);
-                    yHistory.Enqueue(y);
-                    rhoHistory.Enqueue(1.0 / ys);
+                    sHistory.Dequeue();
+                    yHistory.Dequeue();
+                    rhoHistory.Dequeue();
                 }
+
+                sHistory.Enqueue(s);
+                yHistory.Enqueue(y);
+                rhoHistory.Enqueue(1.0 / ys);
             }
 
-            previousGradient = gradient;
-            previousParameters = parameters;
-            parameters = newParameters;
+            (parameters, loss, gradient) = (newParameters, newLoss, newGradient);
         }
 
         if (_l1Regularization > 0)
@@ -175,32 +171,34 @@ internal sealed class LbfgsOptimizer
         return r;
     }
 
-    private double LineSearch(
+    /// <summary>The first step, of ever smaller ones, that makes the loss smaller by enough, with the loss and the gradient there. Null if none does.</summary>
+    private (double[] Parameters, double Loss, double[] Gradient)? LineSearch(
         Func<double[], (double Loss, double[] Gradient)> meanLoss,
         double l2,
         double[] parameters,
         double[] direction,
         double currentLoss,
-        double[] gradient)
+        double[] gradient,
+        bool isFirst)
     {
         const double c = 1e-4;
-        var step = 1.0;
+        const int mostHalvings = 60;
+        // Without a memory of the curve, the length of the gradient says nothing about how far to go.
+        var step = isFirst ? Math.Min(1.0, 1.0 / Norm(gradient)) : 1.0;
         var dirGrad = Dot(gradient, direction);
-        var trial = new double[parameters.Length];
 
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < mostHalvings; i++, step *= 0.5)
         {
+            var trial = new double[parameters.Length];
             for (int j = 0; j < parameters.Length; j++)
                 trial[j] = parameters[j] + step * direction[j];
 
-            var (trialLoss, _) = EvaluateRegularized(meanLoss, l2, trial);
-            if (trialLoss <= currentLoss + c * step * dirGrad)
-                return step;
-
-            step *= 0.5;
+            var (loss, slope) = EvaluateRegularized(meanLoss, l2, trial);
+            if (loss <= currentLoss + c * step * dirGrad)
+                return (trial, loss, slope);
         }
 
-        return step;
+        return null;
     }
 
     private static double Dot(ReadOnlySpan<double> a, ReadOnlySpan<double> b)

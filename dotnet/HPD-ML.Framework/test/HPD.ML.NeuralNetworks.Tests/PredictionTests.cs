@@ -106,6 +106,62 @@ public class PredictionTests
     }
 
     [Fact]
+    public void ManyRows_GiveWhatFewGive_AndAreNotTakenFarAhead()
+    {
+        const int Count = 12_000;
+        var model = Fits.Amounts(Short).Fit(Made.Amounts(5, 1));
+        var source = new Endless();
+        using var cursor = model.Apply(source.Data).GetCursor(["Score"]);
+        var scores = new float[Count];
+        for (int i = 0; i < Count; i++)
+        {
+            Assert.True(cursor.MoveNext());
+            Assert.InRange(source.Taken, i + 1, i + 1 + Math.Max(256, i / 4));
+            scores[i] = cursor.Current.GetValue<float>("Score");
+        }
+
+        for (int at = 0; at < Count; at += 100)
+        {
+            var few = Made.Table(("Features", FieldType.Vector<float>(3), Enumerable.Range(at + 1, 100).Select(i => new float[] { i, 0, 0 }).ToArray()));
+            Assert.Equal(Made.Scores(model.Apply(few)), scores[at..(at + 100)]);
+        }
+    }
+
+    [Theory]
+    [InlineData(float.NaN, "has NaN in row 11000")]
+    [InlineData(float.MaxValue, "gives no number for row 11000")]
+    public void ABadRowAmongMany_FailsAfterTheRowsBeforeIt(float bad, string expected)
+    {
+        var rows = Enumerable.Range(1, 12_000).Select(i => i == 11_000 ? new[] { bad, bad, bad } : [i % 7, 1, 0]).ToArray();
+        var model = Fits.Amounts(Short).Fit(Made.Amounts(5, 1));
+        Assert.Throws<InvalidOperationException>(() => model.PredictOne(("Features", rows[10_999])));
+        var output = model.Apply(Made.Table(("Features", FieldType.Vector<float>(3), rows)));
+        using var cursor = output.GetCursor(["Score"]);
+        for (int i = 1; i < 11_000; i++)
+            Assert.True(cursor.MoveNext());
+        for (int i = 0; i < 2; i++)
+            Assert.Contains(expected, Assert.Throws<InvalidOperationException>(() => cursor.MoveNext()).Message);
+    }
+
+    [Fact]
+    public void ARow_StaysAsItWas_WhenTheCursorGoesOn()
+    {
+        var output = Fits.Amounts(Short).Fit(Made.Amounts(5, 1)).Apply(new Endless().Data);
+        using var cursor = output.GetCursor(["Features", "Score"]);
+        Assert.True(cursor.MoveNext());
+        var first = cursor.Current;
+        float score = first.GetValue<float>("Score");
+        for (int i = 0; i < 600; i++)
+            Assert.True(cursor.MoveNext());
+
+        Assert.Equal((1f, score), (first.GetValue<float[]>("Features")[0], first.GetValue<float>("Score")));
+        Assert.Equal((double)score, first.GetValue<double>("Score"));
+        Assert.False(first.TryGetValue<string>("Score", out _));
+        Assert.Contains("'Score' holds", Assert.Throws<InvalidCastException>(() => first.GetValue<string>("Score")).Message);
+        Assert.Throws<KeyNotFoundException>(() => first.GetValue<float>("Nothing"));
+    }
+
+    [Fact]
     public void LargeRows_AreTakenFewAtATime()
     {
         const int Size = 1 << 14;

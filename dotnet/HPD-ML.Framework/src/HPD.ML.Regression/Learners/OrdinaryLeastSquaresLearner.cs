@@ -63,29 +63,11 @@ public sealed class OrdinaryLeastSquaresLearner : ILearner, IRequiresColumns
         int n = features.Count;
         int d = featureCount;
 
-        (double Loss, double[] Gradient) MeanLoss(double[] parameters)
+        var loss = new LinearLoss(features, d, (row, score) =>
         {
-            var totalLoss = 0.0;
-            var gradient = new double[d + 1];
-
-            for (int i = 0; i < n; i++)
-            {
-                var score = parameters[d];
-                for (int j = 0; j < d; j++)
-                    score += parameters[j] * features[i][j];
-
-                var diff = score - labels[i];
-                totalLoss += diff * diff;
-                for (int j = 0; j < d; j++)
-                    gradient[j] += diff * features[i][j];
-                gradient[d] += diff;
-            }
-
-            for (int i = 0; i < gradient.Length; i++)
-                gradient[i] /= n;
-
-            return (totalLoss / (2.0 * n), gradient);
-        }
+            var diff = score - labels[row];
+            return (0.5 * diff * diff, diff);
+        });
 
         var optimizer = new LbfgsOptimizer(
             memorySize: _options.MemorySize,
@@ -95,7 +77,7 @@ public sealed class OrdinaryLeastSquaresLearner : ILearner, IRequiresColumns
             l2Regularization: _options.L2Regularization);
 
         var initial = new double[d + 1];
-        var optimized = optimizer.Minimize(MeanLoss, initial, n, _progress);
+        var optimized = optimizer.Minimize(loss.At, initial, n, _progress);
 
         var weights = optimized[..d];
         var bias = optimized[d];
