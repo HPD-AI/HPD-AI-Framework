@@ -68,6 +68,9 @@ var answer = model.PredictOne(("Age", 42f), ("City", "Paris"));
 Console.WriteLine($"Leaves: {answer.GetValue<bool>("PredictedLabel")}, how likely: {answer.GetValue<float>("Probability"):P0}");
 ```
 
+- `MinMaxNormalize` brings `Age` to between 0 and 1. A network starts with small random weights and changes them in small steps, so it
+  learns well from numbers near 1 and badly from numbers like 45,000. Use `MinMaxNormalize` or `MeanVarianceNormalize` on every column of
+  numbers. If you forget it, training tells you about values above 1,000, but 80 beside 0.5 is not good either.
 - `Split` keeps a fifth of the rows apart. The network does not learn from them. They show whether it also does well on rows it has
   not seen. Training stops when that no longer gets better, and the best weights are kept.
 - Always write `() => new ChurnNet()`. Every fit needs a new network, or it would remember what it learned before.
@@ -80,6 +83,14 @@ Console.WriteLine($"Leaves: {answer.GetValue<bool>("PredictedLabel")}, how likel
 | `int`, and you say `classes: 5` | `Dense(5)` | `Score` (how likely each class is), `PredictedLabel` |
 | any other number | `Dense(1)` | `Score` |
 | `float[]` of 3 numbers | `Dense(3)` | `Score` (3 numbers) |
+
+End the network with the plain `Dense`:
+
+- For yes/no and for classes, do not add `Sigmoid` or `Softmax`. They turn scores into probabilities, and that is done for you.
+- For amounts, do not add `Relu` or anything else that cannot go below 0. Learn a price in euros as it is: the average and the spread of
+  the prices are learned from the training rows, and the network works in between, where 0 is the average price. `Score` is in euros again.
+
+An `int` without `classes` is an amount, also if it is only ever 0 or 1. Use a `bool` for yes/no.
 
 ### Settings of the training
 
@@ -182,6 +193,9 @@ public class Slowing(float rate) : Optimizer
 var slowing = new NetworkOptions { Optimizer = () => new Slowing(0.1f) };
 ```
 
+For amounts, a `Loss` of your own gets both the prediction and the target in the units of the label, such as euros. In a `TrainStep`, get
+the loss from `trainer.LossOf`, as above. It does that for you.
+
 ## Full control
 
 A `Step` is something you do again and again. Inside it you write everything yourself:
@@ -217,7 +231,8 @@ There are two kinds of values. Mixing them up is the most common mistake:
 | `Values` | Goes into `Run` and comes out. Real numbers, on which ordinary C# works. |
 
 **The code in a step runs once.** It is recorded, and only the recording runs again. So a variable that changes later, like `strength`
-here, has to go through `Run`. Read directly inside the step, it would stay 0.1 forever. The build warns about that (`HPDNN006`).
+here, has to go through `Run`. Read directly inside the step, it would stay 0.1 forever. The build warns about the usual form of this
+mistake (`HPDNN006`): a loop that both runs the step and changes the variable. It does not look into other methods.
 
 With `train:` your own loop takes the place of the ordinary one in a pipeline:
 
@@ -237,6 +252,11 @@ var own = ILearner.NeuralNetwork("Left", () => new ChurnNet(), train: (net, tabl
 });
 ```
 
+Your own loop gets everything as it is: amounts are not scaled for it.
+
+A `Step` starts new weights from the seed 0, unless you give it another: `new Step(..., seed: 7)`. So two equal networks start equal. If
+you train several networks to combine their answers, give each step its own seed.
+
 ## Saving
 
 ```csharp
@@ -249,6 +269,11 @@ loads it needs a reference to the project with your network. It does not have to
 
 If you change the layers or the settings of a network, its old files no longer fit. Loading then says so. Train again.
 
+Only the settings after the class name and the weights are saved, not other values of the class. The build refuses a value that can be
+set later and that the network computes with (`HPDNN011`). It cannot see everything: when a method changes what is *inside* an array or
+another object, or a base class from another project changes its own fields, the loaded model does not have that change. Keep numbers
+that change in a `State`.
+
 ## Messages while building
 
 | | What is wrong | What to do |
@@ -258,11 +283,17 @@ If you change the layers or the settings of a network, its old files no longer f
 | `HPDNN003` | A setting is in another place, such as `public int Size { get; set; }` | Write it after the class name: `partial class Net(int size) : Module` |
 | `HPDNN004` | The class is generic, `file`, or inside another class | Make it an ordinary class |
 | `HPDNN005` | There is no `Forward` | Write `public override Tensor Forward(Tensor x)`, or one with a parameter for each column |
-| `HPDNN006` | A warning: a step, a network or an optimizer uses a variable that changes. It only sees the first value | Give the variable to `Run`, or keep the number in a `State` |
-| `HPDNN007` | A field hides layers, for example in a class that is not a `Module` | Use fields, arrays, lists and dictionaries, or make that class a `Module` |
+| `HPDNN006` | A warning: a loop runs a step and changes a variable that the step reads. The step only sees the first value | Give the variable to `Run` |
+| `HPDNN007` | The type of a field says that it holds layers, but not where, such as `Lazy<Dense>`, a set, or a class of yours that is not a `Module` | Use fields, arrays, lists and dictionaries, or make that class a `Module` |
 | `HPDNN008` | A layer is `static` | Remove `static` |
 | `HPDNN009` | A layer is created while the network computes, so its weights would be lost | Create it in a field |
 | `HPDNN010` | `Mean(x)` could be your layer `mean` or the function | Write `mean.Forward(x)` or `Tensor.Mean(x)` |
+| `HPDNN011` | The network computes with a value that can be set after it is created. A loaded model would not have it | Make it `readonly`, and let a setting after the class name decide |
+
+Some layers only show up while the program runs. For a list of layers in a field of type `object`, training in a pipeline and `network.Save`
+stop with an error. For a layer inside an object of yours that you only know by its interface or base type, or one that a function has
+captured, only training in a pipeline does. **With a loop of your own, `network.Save` does not notice those**, and the loaded network starts
+there with new random weights. So keep layers in fields of their own.
 
 The build cannot see that a network gives the wrong number of answers, because sizes come from the data. You hear about that when training
 starts.
@@ -270,6 +301,8 @@ starts.
 ## What it cannot do yet
 
 - **Be fast.** Use it for tables of up to some thousands of rows and small networks. It does not use a graphics card.
+- **Learn a very large vocabulary quickly.** Every training step goes through the whole table of an `Embedding`, also for words that are not
+  in the batch. A table with a million words costs that time and memory in each step. Keep the words that occur often.
 - **Load photos or prepare text.** There are layers for both (`Conv2D`, `Embedding`), but you have to make the columns yourself: a photo as
   `float` channels × height × width, a text as an `int[]` of word numbers.
 - **Start from an existing model** from another library.

@@ -7,6 +7,8 @@
 #
 #   dotnet/eng/nuget/prove-ml-packages.sh
 #
+# It leaves the repository as it was. About 300 MB stay in the work folder.
+#
 # WORK           an empty folder to work in (default: a new temporary one)
 # FRAMEWORKS     default: "net10.0 net11.0"
 # CONSUMER_SDK   a dotnet to use the packages with, when it is not the one that packs, such as an older SDK
@@ -18,6 +20,8 @@ set -euo pipefail
 DOTNET_ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPO_ROOT="$(cd "$DOTNET_ROOT_DIR/.." && pwd)"
 WORK="${WORK:-$(mktemp -d)}"
+mkdir -p "$WORK"
+WORK="$(cd "$WORK" && pwd)"
 FRAMEWORKS="${FRAMEWORKS:-net10.0 net11.0}"
 CONSUMER_SDK="${CONSUMER_SDK:-dotnet}"
 VERSION="0.0.1-proof"
@@ -29,6 +33,10 @@ mkdir -p "$FEED" "$WORK/use"
 
 if [[ "${PACK:-true}" == "true" ]]; then
   echo "== Pack"
+  # Packing rewrites this file. Afterwards it is as before, also when something fails, and with any change that you had made to it.
+  LOCK="$REPO_ROOT/dotnet/shared/src/HPD-Events/packages.lock.json"
+  cp -p "$LOCK" "$WORK/packages.lock.json.before"
+  trap 'cp -p "$WORK/packages.lock.json.before" "$LOCK"' EXIT
   mapfile -t PROJECTS < <(grep -oE '"dotnet/HPD-ML\.Framework/src/[^"]+\.csproj"' "$REPO_ROOT/.github/workflows/publish-ml-nuget.yml" | tr -d '"')
   (cd "$REPO_ROOT" && dotnet/eng/nuget/validate-package-identities.sh "${PROJECTS[@]}")
   # HPD-Events is published by another workflow, but HPD-ML-Core depends on it.
@@ -43,6 +51,8 @@ cd "$WORK/use"
 # Nothing may come from the repository, or from packages of an earlier run.
 export NUGET_PACKAGES="$WORK/packages"
 rm -rf "$NUGET_PACKAGES"/hpd-*
+# Without these, MSBuild would take such files from a folder above.
+for file in Directory.Build.props Directory.Build.targets Directory.Packages.props; do echo "<Project />" > "$file"; done
 echo "{ \"sdk\": { \"version\": \"$SDK_VERSION\" } }" > global.json
 cat > NuGet.config <<EOF
 <configuration>
@@ -208,4 +218,4 @@ EOF
     echo "OK: $framework: the README runs"
   fi
 done
-echo "All good. Packages and projects are in $WORK"
+echo "All good. Packages and projects are in $WORK. They take about 300 MB, so delete the folder when you do not need it."

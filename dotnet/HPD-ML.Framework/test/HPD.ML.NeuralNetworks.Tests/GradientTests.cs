@@ -292,7 +292,7 @@ public class GradientTests
             new Plain().Update(Gradients.Of(Sum(network.Forward(x[0]))).Clip(0.5f));
             return [];
         }).Run(new Values([3, -0.25f, -8], 1, 3));
-        Assert.Equal([-0.5f, 0.25f, 0.5f], network.Numbers()[0].Stored.Data);
+        Assert.Equal([-0.5f, 0.25f, 0.5f], network.Numbers()[0].Stored.Data!);
     }
 
     [Fact]

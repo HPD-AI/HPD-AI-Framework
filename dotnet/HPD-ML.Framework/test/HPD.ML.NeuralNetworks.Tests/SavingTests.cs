@@ -116,6 +116,7 @@ public class SavingTests
         byte[] Settings(byte[] saved) => [.. Text(type), .. Numbers(saved.Length), .. saved];
         Says("The settings after the class name of 'CustomerNet.ChurnNet' are not the ones", Settings(settings), Settings([.. settings, .. settings]));
         Says("The settings after the class name of 'CustomerNet.ChurnNet' are not the ones", Settings(settings), Settings([]));
+        Assert.DoesNotContain("malformed", LoadError(model, Replace(Settings(settings), Settings([]))));
         Says("'hidden.weights' is [3, 9] now, but was saved as [3, 8]", Settings(settings), Settings(new ChurnNet(9).Options()));
         Says("'output.bias' was saved as [1], but with 2 numbers", [.. Text("output.bias"), .. Numbers(1), .. bias], [.. Text("output.bias"), .. Numbers(2), .. bias, .. bias]);
         Says("was 'hiddex.weights', and now it is 'hidden.weights'", [.. Text("hidden.weights"), .. Numbers(2)], [.. Text("hiddex.weights"), .. Numbers(2)]);
@@ -133,12 +134,12 @@ public class SavingTests
         var data = Made.Amounts(5, 1);
         void SaveAs(bool has, bool uses)
         {
-            (Changing.HasExtra, Changing.UsesExtra) = (has, uses);
+            (CodeOfChanging.HasExtra, CodeOfChanging.UsesExtra) = (has, uses);
             ILearner.NeuralNetwork("Amount", () => new Changing(), options: Short).Fit(data).Save(path);
         }
         string LoadAs(bool has, bool uses)
         {
-            (Changing.HasExtra, Changing.UsesExtra) = (has, uses);
+            (CodeOfChanging.HasExtra, CodeOfChanging.UsesExtra) = (has, uses);
             return Assert.ThrowsAny<Exception>(() => IModel.Load(path)).ToString();
         }
 
@@ -152,12 +153,12 @@ public class SavingTests
             Assert.Contains("it now uses 'extra.weights', which was not used and not saved", LoadAs(has: true, uses: true));
 
             new Changing().Save(path);
-            (Changing.HasExtra, Changing.UsesExtra) = (false, false);
+            (CodeOfChanging.HasExtra, CodeOfChanging.UsesExtra) = (false, false);
             Assert.Contains("number 3 of its weights is 'nothing' now, but was 'extra.weights'", Assert.Throws<InvalidDataException>(() => Module.Load<Changing>(path)).Message);
         }
         finally
         {
-            (Changing.HasExtra, Changing.UsesExtra) = (false, false);
+            (CodeOfChanging.HasExtra, CodeOfChanging.UsesExtra) = (false, false);
         }
     });
 

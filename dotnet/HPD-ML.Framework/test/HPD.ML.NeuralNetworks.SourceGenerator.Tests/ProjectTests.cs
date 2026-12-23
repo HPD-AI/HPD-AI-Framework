@@ -19,7 +19,7 @@ public class ProjectTests
         Assert.Empty(app.Messages);
         Assert.DoesNotContain("First.Far", Inside.Registered.Keys);
         Start(app); // Nothing here ever names the network.
-        Assert.Equal("First.Far", Inside.Registered["First.Far"](new(new MemoryStream([7, 0, 0, 0]))).GetType().FullName);
+        Assert.Equal("First.Far", Inside.Registered["First.Far"](new(new MemoryStream([8, .. "int size"u8, 7, 0, 0, 0]))).GetType().FullName);
     }
 
     [Fact]
@@ -38,6 +38,13 @@ public class ProjectTests
         Build.Driver().RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
         Assert.Empty(output.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning));
         Assert.Contains("far::HPD.Generated.Networks_AliasLibrary.Register()", string.Join("", output.SyntaxTrees));
+    }
+
+    [Fact]
+    public void NamesThatDifferOnlyInCaseAreTwoNetworks()
+    {
+        var build = Build.Good($"public partial class RNN : Module {{ readonly Weight a = new(); {Pass} }} public partial class Rnn : Module {{ readonly Weight b = new(); {Pass} }}");
+        Assert.Equal("a b", $"{build.Create("RNN").Parts()[0]} {build.Create("Rnn").Again().Parts()[0]}");
     }
 
     [Fact]

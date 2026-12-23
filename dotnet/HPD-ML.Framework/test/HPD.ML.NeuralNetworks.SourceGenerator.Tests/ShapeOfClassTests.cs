@@ -10,6 +10,11 @@ public class ShapeOfClassTests
     [InlineData("namespace Shop; internal partial class Net : Module { ... }", "Shop.Net")]
     [InlineData("namespace A { namespace @event { sealed partial class @class : Module { ... } } }", "A.event.class")]
     [InlineData("namespace HPD.Generated; public partial class Networks : Module { ... }", "HPD.Generated.Networks")]
+    [InlineData("public partial class @required : Module { ... }", "required")]
+    [InlineData("public partial class @file : Module { ... }", "file")]
+    [InlineData("public partial class @scoped : Module { ... }", "scoped")]
+    [InlineData("public partial class @extension : Module { ... }", "extension")]
+    [InlineData("public partial class @record : Module { ... }", "record")]
     [InlineData("namespace Größe; public partial class Überblick : Module { ... }", "Größe.Überblick")]
     public void AnOrdinaryClassWorks(string code, string name)
         => Assert.Equal(name, Build.Good(code.Replace("...", "readonly Weight w = new(); " + Pass)).Create(name).Again().GetType().FullName);

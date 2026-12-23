@@ -49,6 +49,30 @@ public class CallTests
         Build.Bad("HPDNN010", "public partial class Net : Module { readonly Dense mean = new(3); public override Tensor Forward(Tensor x) => [|Mean|](x); }"));
 
     [Fact]
+    public void ALayerOfABaseClassNamedLikeAFunctionIsAnErrorToo()
+    {
+        const string common = "public abstract partial class Common : Module { protected readonly Dense exp = new(1); }";
+        Assert.Contains("'exp.Forward(...)'", Build.Bad("HPDNN010", common, "public partial class Net : Common { public override Tensor Forward(Tensor x) => [|Exp|](x); }"));
+        // A private one cannot be meant.
+        Build.Good(common.Replace("protected ", ""), "public partial class Net : Common { public override Tensor Forward(Tensor x) => Exp(x); }");
+        Build.TrainsSavesAndLoads(common + " public partial class Net : Common { public override Tensor Forward(Tensor x) => Tensor.Exp(exp.Forward(x)); }", "new Net()");
+    }
+
+    [Theory]
+    [InlineData("readonly Dense math = new(3); public override Tensor Forward(Tensor x) => math.Forward(x) * (float)Math.Sqrt(2);")]
+    [InlineData("readonly Dense head = new(3); public override Tensor Forward(Tensor x) => Kind == Head.One ? head.Forward(x) : x; Head Kind { get; } = Head.One;")]
+    [InlineData("readonly Dense text = new(3); readonly object a = Text.Of(); public override Tensor Forward(Tensor x) => text.Forward(x);")]
+    [InlineData("readonly Dense shop = new(3); readonly Shop.Thing? a = null; public override Tensor Forward(Tensor x) => a is null ? shop.Forward(x) : x;")]
+    public void AMethodDoesNotHideATypeThatTheClassUses(string body)
+        => Net(body, "public enum Head { One, Two } public static class Text { public static object Of() => 3; } namespace Shop { public class Thing; }");
+
+    [Fact]
+    public void ABaseAndADerivedNetworkCanBothHaveHidden() => Build.Good("""
+        public abstract partial class Common : Module { protected readonly Dense hidden = new(3); protected Tensor Start(Tensor x) => Hidden(x); }
+        public partial class Net : Common { Tensor Hidden(Tensor x) => Relu(hidden.Forward(x)); public override Tensor Forward(Tensor x) => Hidden(Start(x)); }
+        """);
+
+    [Fact]
     public void ALayerNamedLikeAFunctionIsFineOtherwise()
         => Net("readonly Dense mean = new(3); public override Tensor Forward(Tensor x) => mean.Forward(x) + Tensor.Mean(x);");
 

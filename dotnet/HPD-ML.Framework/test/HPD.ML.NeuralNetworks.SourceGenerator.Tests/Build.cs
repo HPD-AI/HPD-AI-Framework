@@ -76,6 +76,57 @@ internal sealed class Build
     }
 
     public Module Create(string type, params object?[] settings) => (Module)Activator.CreateInstance(Load().GetType(type, throwOnError: true)!, settings)!;
+
+    /// <summary>Builds networks in the namespace 'place', with code that trains 'create' in a pipeline and saves the model.</summary>
+    public static Build Trainable(string place, string classes, string create) => Good($$"""
+        using HPD.ML.Abstractions;
+        using HPD.ML.Core;
+        using HPD.ML.Serialization.Zip;
+        namespace {{place}}
+        {
+            {{classes}}
+            public static class Shop
+            {
+                static readonly IDataHandle data = InMemoryDataHandle.FromColumns(
+                    ("Features", Enumerable.Range(0, 16).Select(i => new[] { i / 16f, i % 3 }).ToArray()), ("Price", Enumerable.Range(0, 16).Select(i => i / 4f).ToArray()));
+                public static float[] Train(string path)
+                {
+                    var model = ILearner.NeuralNetwork("Price", () => {{create}}, options: new() { Epochs = 3 }).Fit(data);
+                    model.Save(path);
+                    return Scores(model);
+                }
+                public static float[] Load(string path) => Scores(IModel.Load(path));
+                static float[] Scores(IModel model)
+                {
+                    using var rows = model.Transform.Apply(data).GetCursor(["Score"]);
+                    var scores = new List<float>();
+                    while (rows.MoveNext()) scores.Add(rows.Current.GetValue<float>("Score"));
+                    return [.. scores];
+                }
+            }
+        }
+        """);
+
+    /// <summary>Calls Train or Load of a trainable build.</summary>
+    public float[] Shop(string method, string place, string path)
+        => (float[])Load().GetType($"{place}.Shop", throwOnError: true)!.GetMethod(method)!.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [path], null)!;
+
+    /// <summary>Trains, saves and loads, and checks that the loaded model predicts the same.</summary>
+    public static void TrainsSavesAndLoads(string classes, string create)
+    {
+        string place = $"Trained{Interlocked.Increment(ref _count)}", path = Path.GetTempFileName();
+        try
+        {
+            var build = Trainable(place, classes, create);
+            float[] trained = build.Shop("Train", place, path);
+            Assert.True(trained.Distinct().Count() > 1, "A network that always gives the same answer proves nothing.");
+            Assert.Equal(trained, build.Shop("Load", place, path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }
 
 /// <summary>What the library sees of a network. It uses these internals to save and load.</summary>
@@ -106,4 +157,7 @@ internal static class Inside
     /// <summary>What generated code has registered in this program.</summary>
     public static IReadOnlyDictionary<string, Func<BinaryReader, Module>> Registered { get; }
         = (IReadOnlyDictionary<string, Func<BinaryReader, Module>>)typeof(ModuleTypes).GetField("Types", Hidden)!.GetValue(null)!;
+
+    /// <summary>So that a later version of the same class can take its place.</summary>
+    public static void Forget(string network) => ((IDictionary<string, Func<BinaryReader, Module>>)Registered).Remove(network);
 }

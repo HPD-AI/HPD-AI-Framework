@@ -292,9 +292,7 @@ public class StepTests
         var step = new Step(x =>
         {
             var y = network.Forward(x[0]);
-#pragma warning disable HPDNN006 // a step that failed is recorded again
             return fail ? throw new InvalidOperationException("Mine.") : [y];
-#pragma warning restore HPDNN006
         });
         Assert.Throws<InvalidOperationException>(() => step.Run(new Values(new float[3], 1, 3)));
 

@@ -57,6 +57,7 @@ public sealed class PoissonRegressionLearner : ILearner, IRequiresColumns
     public IModel Fit(LearnerInput input)
     {
         input.RefuseInitialModel(this);
+        input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
         var (features, labels, featureCount) = RegressionDataLoader.Load(
             input.TrainData, _featureColumn, _labelColumn);

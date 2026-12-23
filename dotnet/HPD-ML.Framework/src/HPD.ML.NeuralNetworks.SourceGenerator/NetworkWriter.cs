@@ -21,7 +21,7 @@ internal static class NetworkWriter
         if (network.Settings.Count > 0) code.Append('\n');
 
         foreach (var c in network.Calls)
-            code.Append($"    {c.Access} {c.Returns} {c.Method}({c.Parameters}) => {c.Target}.Forward({c.Arguments});\n");
+            code.Append($"    private {c.Returns} {c.Method}({c.Parameters}) => {c.Target}.Forward({c.Arguments});\n");
         if (network.Columns.Count > 0)
             code.Append($"    public override {Library}Tensor Forward({Library}Columns columns) => Forward({string.Join(", ", network.Columns.Select(c => $"columns[\"{c}\"]"))});\n");
         if (network.Calls.Count + network.Columns.Count > 0) code.Append('\n');
@@ -33,10 +33,21 @@ internal static class NetworkWriter
         code.Append("    }\n\n");
 
         code.Append("    public override void WriteOptions(global::System.IO.BinaryWriter writer)\n    {\n");
+        code.Append($"        writer.Write({Quote(network.SettingsText)});\n");
         foreach (var s in network.Settings.Where(s => s.Reader is not null)) code.Append($"        writer.Write({s.SavedAs});\n");
         code.Append("    }\n");
         if (network.CanBeCreated)
-            code.Append($"\n    internal static {Library}Module __Create(global::System.IO.BinaryReader reader) => new {network.Name}({string.Join(", ", network.Settings.Select(s => $"reader.{s.Reader}()"))});\n");
+            code.Append($$"""
+
+                    internal static {{Library}}Module __Create(global::System.IO.BinaryReader reader)
+                    {
+                        string saved = reader.ReadString();
+                        if (saved != {{Quote(network.SettingsText)}})
+                            throw new global::System.InvalidOperationException("The settings of '{{network.SavedName}}' were (" + saved + ") when this was saved, and are ({{network.SettingsText}}) now. Change them back, or train the network again.");
+                        return new {{network.Name}}({{string.Join(", ", network.Settings.Select(s => $"reader.{s.Reader}()"))}});
+                    }
+
+                """);
         return code.Append("}\n").ToString();
     }
 
@@ -58,7 +69,7 @@ internal static class NetworkWriter
         switch (holds.Kind)
         {
             case HolderKind.Perhaps:
-                code.Append($"{indent}if ({value} is {Library}Module part{n}) parts.Add({name}, part{n});\n");
+                code.Append($"{indent}parts.Add({name}, (object){value});\n");
                 break;
             case HolderKind.List:
                 code.Append($"{indent}if ({value} is {{ }} list{n})\n{indent}{{\n{indent}    int index{n} = 0;\n{indent}    foreach (var item{n} in list{n})\n{indent}    {{\n");
@@ -67,12 +78,15 @@ internal static class NetworkWriter
                 break;
             case HolderKind.Dictionary:
                 // In the order of the names, because the order of a dictionary can differ from run to run.
-                code.Append($"{indent}if ({value} is {{ }} list{n})\n{indent}    foreach (var item{n} in global::System.Linq.Enumerable.OrderBy(list{n}, pair => pair.Key.ToString(), global::System.StringComparer.Ordinal))\n{indent}    {{\n");
-                WritePart(code, indent + "        ", $"{name} + \"[\" + item{n}.Key + \"]\"", $"item{n}.Value", holds.Inside[0].Holds, ref number);
+                code.Append($"{indent}if ({value} is {{ }} list{n})\n{indent}    foreach (var item{n} in global::System.Linq.Enumerable.OrderBy(list{n}, pair => {Key("pair")}, global::System.StringComparer.Ordinal))\n{indent}    {{\n");
+                WritePart(code, indent + "        ", $"{name} + \"[\" + {Key($"item{n}")} + \"]\"", $"item{n}.Value", holds.Inside[0].Holds, ref number);
                 code.Append($"{indent}    }}\n");
                 break;
         }
     }
+
+    /// <summary>The same text in every language: 0.5 and not 0,5.</summary>
+    private static string Key(string item) => $"global::System.Convert.ToString((object){item}.Key, global::System.Globalization.CultureInfo.InvariantCulture)";
 
     /// <summary>Code of a library that nothing has used yet does not run by itself, so every project also registers the networks of its references.</summary>
     public static string WriteRegistration(IEnumerable<Network> networks, References references)

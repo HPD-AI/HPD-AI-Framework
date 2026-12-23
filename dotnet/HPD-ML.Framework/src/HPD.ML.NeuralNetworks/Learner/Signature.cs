@@ -31,7 +31,7 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
         var (answer, outputs) = Read(schema, label, classes);
         return NewColumns(answer, outputs).Any(c => c.Name == label)
             ? throw new InvalidOperationException(
-                $"The label is named '{label}', and so is a column that the model adds. Rename the column first, for example to 'Actual{label}'.")
+                $"The label is named '{label}', and so is a column that the model adds. Rename the column first, for example with new ColumnRenameTransform(\"{label}\", \"Actual{label}\").")
             : (answer, outputs);
     }
 

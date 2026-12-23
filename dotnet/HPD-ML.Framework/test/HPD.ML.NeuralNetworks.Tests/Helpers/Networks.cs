@@ -165,14 +165,18 @@ internal sealed partial class Tied : Module
     public override Tensor Forward(Tensor x) => x | first | Tanh | again | output;
 }
 
-/// <summary>A class that is changed between saving and loading.</summary>
-internal sealed partial class Changing : Module
+/// <summary>How the code of <see cref="Changing"/> reads now. A test sets it, as if somebody edited the class.</summary>
+internal static class CodeOfChanging
 {
     [ThreadStatic]
     internal static bool HasExtra, UsesExtra;
+}
 
+/// <summary>A class that is changed between saving and loading.</summary>
+internal sealed partial class Changing : Module
+{
     private readonly Dense output = new(1);
-    private readonly Dense? extra = HasExtra ? new(1) : null;
+    private readonly Dense? extra = CodeOfChanging.HasExtra ? new(1) : null;
 
-    public override Tensor Forward(Tensor x) => UsesExtra ? (x | output) + (x | extra!) : x | output;
+    public override Tensor Forward(Tensor x) => CodeOfChanging.UsesExtra ? (x | output) + (x | extra!) : x | output;
 }
