@@ -35,9 +35,9 @@ public sealed class SipPacketLevelTests
             Assert.Equal(160, rtp[i].Length - 12);
         }
 
-        // RTCP goes to the far end's RTP port + 1 from this side's RTCP port (RFC 3550 section 11), starting with a sender report
-        // and the source description that carries the CNAME (section 6.1: a compound starts with SR or RR, and has an SDES).
-        (byte[] compound, int fromPort) = await far.ReceiveRtcpAsync();
+        // RTCP goes to the far end's RTP port + 1 from this side's RTCP port (RFC 3550 section 11): a sender report and the source
+        // description that carries the CNAME (section 6.1: a compound starts with SR or RR, and has an SDES).
+        (byte[] compound, int fromPort) = await far.ReceiveSenderReportAsync(static compound => compound);
         Assert.Equal(media.LocalAddresses.RtcpPort, fromPort);
         Assert.Equal(media.LocalAddresses.RtpPort + 1, media.LocalAddresses.RtcpPort);
         AssertSenderReportCompound(compound, ssrc);
@@ -71,14 +71,17 @@ public sealed class SipPacketLevelTests
         }
 
         // SRTCP: the compound, then the 31-bit index with the E bit, then the tag (RFC 3711 section 3.4).
-        (byte[] srtcp, int fromPort) = await far.ReceiveRtcpAsync();
-        Assert.Equal(media.LocalAddresses.RtcpPort, fromPort);
         IPacketProtector rtcpIn = factory.Create(PacketProtectionPurpose.Rtcp, PacketDirection.Inbound, ssrc);
-        byte[] plain = (byte[])srtcp.Clone();
-        Assert.Equal(PacketProtectionStatus.Success, rtcpIn.Unprotect(plain, plain.Length, out int plainLength));
-        Assert.Equal(plainLength + 4 + 10, srtcp.Length);
-        Assert.True((BinaryPrimitives.ReadUInt32BigEndian(srtcp.AsSpan(plainLength)) & 0x8000_0000u) != 0, "The SRTCP E bit is not set.");
-        AssertSenderReportCompound(plain.AsSpan(0, plainLength).ToArray(), ssrc);
+        (byte[] compound, int fromPort) = await far.ReceiveSenderReportAsync(srtcp =>
+        {
+            byte[] plain = (byte[])srtcp.Clone();
+            Assert.Equal(PacketProtectionStatus.Success, rtcpIn.Unprotect(plain, plain.Length, out int plainLength));
+            Assert.Equal(plainLength + 4 + 10, srtcp.Length);
+            Assert.True((BinaryPrimitives.ReadUInt32BigEndian(srtcp.AsSpan(plainLength)) & 0x8000_0000u) != 0, "The SRTCP E bit is not set.");
+            return plain.AsSpan(0, plainLength).ToArray();
+        });
+        Assert.Equal(media.LocalAddresses.RtcpPort, fromPort);
+        AssertSenderReportCompound(compound, ssrc);
     }
 
     // The plain layout of an RTP stream of one G.711 source (RFC 3550 section 5.1, RFC 3551 section 4.5.14): version 2, no padding,
@@ -222,12 +225,26 @@ public sealed class SipPacketLevelTests
             return packets;
         }
 
-        public async Task<(byte[] Compound, int FromPort)> ReceiveRtcpAsync()
+        /// <summary>
+        /// Reads RTCP up to the first sender report. The call's first report may fall due before its first RTP packet has left, and is then a receiver
+        /// report (RFC 3550 section 6.4: a sender report only from a participant that has sent). One is possible: the media starts right after the call,
+        /// and the next report is an interval later.
+        /// </summary>
+        public async Task<(byte[] Compound, int FromPort)> ReceiveSenderReportAsync(Func<byte[], byte[]> unprotect)
         {
             using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             byte[] buffer = new byte[2048];
-            SocketReceiveFromResult received = await rtcp.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), cancel.Token);
-            return (buffer.AsSpan(0, received.ReceivedBytes).ToArray(), ((IPEndPoint)received.RemoteEndPoint).Port);
+            for (int reports = 0; ; reports++)
+            {
+                SocketReceiveFromResult received = await rtcp.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), cancel.Token);
+                byte[] compound = unprotect(buffer.AsSpan(0, received.ReceivedBytes).ToArray());
+                if (reports == 0 && compound[1] == 201)
+                {
+                    continue;
+                }
+
+                return (compound, ((IPEndPoint)received.RemoteEndPoint).Port);
+            }
         }
 
         public async Task<bool> ReceivesByeAsync(uint ssrc)
