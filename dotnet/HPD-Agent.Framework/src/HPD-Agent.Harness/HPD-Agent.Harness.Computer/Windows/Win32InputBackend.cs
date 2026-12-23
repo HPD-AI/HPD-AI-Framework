@@ -100,13 +100,29 @@ public sealed class Win32InputBackend : IInputBackend
         if (PInvoke.GetGUIThreadInfo(thread, ref info) && !info.hwndFocus.IsNull &&
             PInvoke.GetAncestor(info.hwndFocus, GET_ANCESTOR_FLAGS.GA_ROOT) == root)
             return info.hwndFocus;
-        if (field?.Fields.TryGetValue("native_window", out var hex) == true &&
-            long.TryParse(hex, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var value) &&
-            new HWND((nint)value) is var control && PInvoke.IsWindow(control) &&
-            PInvoke.GetAncestor(control, GET_ANCESTOR_FLAGS.GA_ROOT) == root)
-            return control;
-        return HWND.Null;
+        return OwnControl(hwnd, field);
     }
+
+    /// <summary>
+    /// The window's thread says which control has its keyboard, also behind other windows. Something drawn without a control
+    /// of its own (a page, WPF) is not known to it. Where nothing has it, <see cref="FocusOf"/> posts to the field itself.
+    /// </summary>
+    public unsafe ValueTask<Evidence<bool>> ReachesAsync(ElementIdentity field, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        if (!TryHwnd(field.Window, out _, out var hwnd)) return new(Evidence<bool>.Unknown("not a UIA window id"));
+        var own = OwnControl(hwnd, field);
+        if (own.IsNull) return new(Evidence<bool>.Unknown("the element has no control of its own"));
+        var focus = FocusOf(hwnd, field);
+        return new(Evidence<bool>.Known(focus == own || PInvoke.IsChild(own, focus)));
+    }
+
+    /// <summary>The control a field is, in the given window; null for one drawn without its own.</summary>
+    private static HWND OwnControl(nint hwnd, ElementIdentity? field) =>
+        field?.Fields.TryGetValue("native_window", out var hex) == true &&
+        long.TryParse(hex, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var value) &&
+        new HWND((nint)value) is var control && PInvoke.IsWindow(control) &&
+        PInvoke.GetAncestor(control, GET_ANCESTOR_FLAGS.GA_ROOT) == PInvoke.GetAncestor(new HWND(hwnd), GET_ANCESTOR_FLAGS.GA_ROOT) ? control : HWND.Null;
 
     /// <summary>Text into a native Edit/RichEdit control as WM_CHAR, one UTF-16 unit each (spec win_wm_char_edit).</summary>
     private static unsafe Outcome WmChar(nint hwnd, string text, ElementIdentity? field, string route, Deadline deadline)

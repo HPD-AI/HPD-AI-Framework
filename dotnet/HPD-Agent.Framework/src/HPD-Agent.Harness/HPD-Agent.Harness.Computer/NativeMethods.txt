@@ -164,3 +164,4 @@ GetWindowLong
 WINDOW_LONG_PTR_INDEX
 GetDesktopWindow
 WINDOW_STYLE
+IsChild

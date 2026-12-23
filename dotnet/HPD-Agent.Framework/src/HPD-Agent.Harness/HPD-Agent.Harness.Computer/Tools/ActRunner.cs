@@ -867,19 +867,22 @@ internal static class ActRunner
 
                 // Not shown to have it. In a window that is not in front no element may say so: bring it there and ask again.
                 var windows = await host.A11y.ListWindowsAsync(deadline, CancellationToken.None).ConfigureAwait(false);
-                if (windows.Windows.FirstOrDefault(w => w.Id == id.Window) is { Focused: { IsKnown: true, Value: false } })
+                if (!activated && windows.Windows.FirstOrDefault(w => w.Id == id.Window) is { Focused: { IsKnown: true, Value: false } })
                 {
-                    if (activated) return null;
                     var front = await WindowOperations.RunAsync(System(), host.Windows, host.A11y, id.Window, new WindowRequest(WindowSubject.Activate, null), host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
-                    // It stays behind (not allowed here, or the desktop declined): the input route decides what can reach it.
-                    if (front.Effect != ActionEffect.Confirmed) return null;
-                    continue;
+                    if (front.Effect == ActionEffect.Confirmed) continue;
+                    // It stays behind (not allowed here, or the desktop declined). Input can reach it there, and lands in
+                    // whichever of its fields has its keyboard: that must be this one.
+                    if (await KeyboardFocus.ProvenAsync(host.A11y, host.Input, id, deadline).ConfigureAwait(false)) return null;
+                    return new(Outcome.Refused(RefusalCode.FocusUnproven, route,
+                        $"{_refs.Window(id.Window)} is behind other windows and could not be brought forward, and nothing shows that its keyboard is in {_refs.Element(id)}; nothing sent. Use an action that needs no keyboard (setValue, press, select), or activate the window."),
+                        Target: _refs.Element(id), Window: id.Window);
                 }
 
                 // The element, something in it (a cell's editor), or what holds it (a sheet) may be what reports the keyboard.
                 var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
                 if (held.IsKnown && (held.Value!.Identity.IsWindowOnly || held.Value.Identity.Key == id.Key
-                    || await HoldsAsync(id, held.Value.Identity).ConfigureAwait(false) || await HoldsAsync(held.Value.Identity, id).ConfigureAwait(false))) return null;
+                    || await KeyboardFocus.HoldsAsync(host.A11y, id, held.Value.Identity, deadline).ConfigureAwait(false) || await KeyboardFocus.HoldsAsync(host.A11y, held.Value.Identity, id, deadline).ConfigureAwait(false))) return null;
                 if (!held.IsKnown && focus.Effect != ActionEffect.SuspectedNoop) return null;
                 var element = _refs.Element(id);
                 var why = focus.Refusal == RefusalCode.ActionUnsupported ? $"{element} cannot be given keyboard focus" : $"The app did not move the keyboard to {element}";
@@ -891,11 +894,6 @@ internal static class ActRunner
                     Target: element, Window: id.Window);
             }
         }
-
-        /// <summary>Whether <paramref name="inner"/> is under <paramref name="outer"/>. False when it cannot be shown.</summary>
-        private async Task<bool> HoldsAsync(ElementIdentity outer, ElementIdentity inner) =>
-            outer.Window == inner.Window
-            && (await host.A11y.ReadTreeAsync(outer.Window, new TreeQuery(Root: outer), deadline, CancellationToken.None).ConfigureAwait(false)).Nodes.Any(n => n.Identity.Key == inner.Key);
 
         /// <summary>
         /// For keys and text without a target: keyboard focus must be shown to be in the current window. Focus in another

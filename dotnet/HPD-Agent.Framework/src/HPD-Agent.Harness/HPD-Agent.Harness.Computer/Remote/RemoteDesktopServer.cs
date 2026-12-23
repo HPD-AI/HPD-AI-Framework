@@ -251,6 +251,13 @@ public sealed class RemoteDesktopServer
                 if (sub is not null) await sub.DisposeAsync().ConfigureAwait(false);
                 break;
             }
+            case Op.Reaches:
+            {
+                if (_input is null) throw new NotSupportedException("no input backend");
+                var field = r.Identity();
+                o.Ev(await _input.ReachesAsync(field, r.Deadline(), ct).ConfigureAwait(false), (w, v) => w.Bool(v));
+                break;
+            }
             case Op.SendInput:
             {
                 if (_input is null) throw new NotSupportedException("no input backend");

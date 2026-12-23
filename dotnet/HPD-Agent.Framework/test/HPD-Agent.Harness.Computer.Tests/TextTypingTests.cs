@@ -18,9 +18,14 @@ public class TextTypingTests
         private string? _old;
         public LiveElement Element { get; } = new RemoteTests.FakeElement(new ElementIdentity(new WindowId("w"), "f", new Dictionary<string, string>()));
 
-        public IReadOnlyList<InputRoute> AvailableRoutes => [];
+        public IReadOnlyList<InputRoute> AvailableRoutes { get; set; } = [];
+        public bool Refuses; // no route could send
+        public int Sets;
+        public ValueTask<Evidence<bool>> ReachesAsync(ElementIdentity field, Deadline deadline, CancellationToken ct = default) => new(Evidence<bool>.Unknown("not in this fake"));
+
         public ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken ct = default)
         {
+            if (Refuses) return new(Outcome.Refused(RefusalCode.BackgroundUnavailable, "fake.type"));
             var t = ((TextInput)request).Text;
             if (IsCell) { Editor = (Editor ?? "") + (Transform?.Invoke(t) ?? t); return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake.type", [])); }
             _old = Value;
@@ -36,6 +41,7 @@ public class TextTypingTests
         public ValueTask<Outcome> PerformAsync(LiveElement element, AccessibleActionRequest request, Deadline deadline, CancellationToken ct = default)
         {
             if (request.Action != AccessibleAction.SetValue || !SetValueWorks) return new(Outcome.Refused(RefusalCode.ActionUnsupported, "fake"));
+            Sets++;
             Value = request.Value ?? "";
             return new(new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, "fake.set_value", [new("readback", "set")]));
         }
@@ -64,6 +70,20 @@ public class TextTypingTests
 
     private static ValueTask<Outcome> Type(Field f, string text, TypingMode mode = TypingMode.Insert) =>
         TextTyping.TypeAsync(f, f, f.Element, new WindowId("w"), text, Effect.FocusSteal, Deadline.After(TimeSpan.FromSeconds(5)), mode: mode);
+
+    [Fact]
+    public async Task A_replace_that_cannot_be_typed_leaves_the_old_text()
+    {
+        var field = new Field("old") { Refuses = true, AvailableRoutes = InputRouteCatalog.All.Where(r => r.Id == InputRouteIds.X11XtestKeymap).ToList() };
+        async Task<Outcome> Replace(Effect allowed) =>
+            await TextTyping.TypeAsync(field, field, field.Element, new WindowId("w"), "new", allowed, Deadline.After(TimeSpan.FromSeconds(5)), mode: TypingMode.Replace);
+
+        (await Replace(Effect.None)).Delivery.Should().Be(Delivery.NotDelivered);
+        field.Sets.Should().Be(0, "no route may be used, so nothing is cleared");
+
+        (await Replace(Effect.FocusSteal)).Hint.Should().Contain("holds its old text again");
+        field.Value.Should().Be("old");
+    }
 
     [Fact]
     public async Task Insert_is_confirmed_when_the_field_holds_the_text()

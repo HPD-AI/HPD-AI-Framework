@@ -61,7 +61,7 @@ public sealed class AxInputBackend : IInputBackend
                         return await ChordAsync(key, r.Id, cancellationToken, pid).ConfigureAwait(false);
                     }
                     default: // mac_cgevent_unicode_pid
-                        if (!HasFocusedElement(pid)) return Outcome.Refused(RefusalCode.FocusUnproven, r.Id, "the app has no focused element");
+                        if (WhyNoFocus(pid, target.Value) is { } why) return Outcome.Refused(RefusalCode.FocusUnproven, r.Id, why);
                         return await TextAsync(pid, ((TextInput)request).Text, r.Id, deadline, cancellationToken).ConfigureAwait(false);
                 }
             }).ConfigureAwait(false);
@@ -317,12 +317,61 @@ public sealed class AxInputBackend : IInputBackend
         return FrontmostPid() == pid;
     }
 
-    private static bool HasFocusedElement(int pid)
+    /// <summary>Why text posted to the app would not land in the window: nothing in the app has the keyboard, or another of its windows does.</summary>
+    private static string? WhyNoFocus(int pid, WindowId target)
     {
-        using var app = CFRef.Own(AX.AXUIElementCreateApplication(pid));
+        using var app = AxBackend.App(pid);
         var focused = AxCall.Copy(app.Ptr, "AXFocusedUIElement");
-        if (focused.IsKnown) focused.Value!.Dispose();
-        return focused.IsKnown;
+        if (!focused.IsKnown) return "the app has no focused element";
+        using var element = focused.Value!;
+        var holder = AxCall.Copy(element.Ptr, "AXWindow");
+        if (!holder.IsKnown) return null;
+        using var has = holder.Value!;
+        var asked = AxBackend.WindowAt(target);
+        if (!asked.IsKnown) return "the window is gone";
+        using var window = asked.Value!;
+        if (CF.CFEqual(has.Ptr, window.Ptr) != 0) return null;
+        // A sheet is no window of the app's own list: only a window that is in it is another one.
+        var windows = AxBackend.Windows(app);
+        if (!windows.IsKnown) return null;
+        var other = windows.Value!.Exists(w => CF.CFEqual(w.Ptr, has.Ptr) != 0);
+        foreach (var w in windows.Value) w.Dispose();
+        return other ? "another window of the app has its keyboard" : null;
+    }
+
+    /// <summary>Text goes to the element the app says has its keyboard, also while the app is behind.</summary>
+    public async ValueTask<Evidence<bool>> ReachesAsync(ElementIdentity field, Deadline deadline, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        if (!TryPid(field.Window, out var pid)) return Evidence<bool>.Unknown("not an AX window id");
+        return await AxCall.Run(() =>
+        {
+            using var wanted = AxElements.Find(field.NativeId);
+            if (wanted is null) return Evidence<bool>.Unknown("the element was not seen by this helper");
+            using var app = AxBackend.App(pid);
+            var focused = AxCall.Copy(app.Ptr, "AXFocusedUIElement");
+            if (!focused.IsKnown) return Evidence<bool>.Unknown("the app has no focused element");
+            using var element = focused.Value!;
+            return Evidence<bool>.Known(Under(element, wanted) || Under(wanted, element));
+        }, deadline, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Whether <paramref name="element"/> is <paramref name="holder"/> or something in it.</summary>
+    private static bool Under(CFRef element, CFRef holder)
+    {
+        var at = CFRef.Retain(element.Ptr);
+        try
+        {
+            for (var up = 0; up < 60; up++)
+            {
+                if (CF.CFEqual(at.Ptr, holder.Ptr) != 0) return true;
+                if (AxCall.Copy(at.Ptr, "AXParent") is not { IsKnown: true } parent) return false;
+                at.Dispose();
+                at = parent.Value!;
+            }
+            return false;
+        }
+        finally { at.Dispose(); }
     }
 
     private static bool TryPid(WindowId id, out int pid) => AxBackend.TryDecodeWindow(id, out pid, out _, out _);

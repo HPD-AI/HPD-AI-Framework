@@ -290,6 +290,30 @@ public sealed class ActRunnerTests
     }
 
     [Fact]
+    public async Task A_window_that_stays_behind_is_typed_into_only_where_its_own_keyboard_is_shown_to_be()
+    {
+        var (desk, host) = await StartAsync();
+        desk.OpenOther();
+        desk.OtherNodes.Add(Desk.Node(2, 0, 1, Role.TextBox, "Name", window: Desk.Other));
+        await ComputerObserver.RunAsync(desk, host.Observed, new ObserveWindows(), Options, default);
+        ActStep[] steps = [new ActType { Text = "a", Mode = "replace", Find = new ActQuery { Name = "Name" } }, new ActKeys { Keys = "enter", Find = new ActQuery { Name = "Name" } }];
+        foreach (var says in new bool?[] { null, false })
+            foreach (var step in steps)
+            {
+                desk.Reaches = says;
+                var refused = await Run(host, null, "w2", step);
+                refused.Steps[0].Error!.Code.Should().Be("focus_unproven");
+                refused.Steps[0].Error!.Message.Should().Contain("w2 is behind other windows").And.Contain("nothing sent");
+            }
+        desk.Sent.Should().BeEmpty();
+        desk.Performed.Should().OnlyContain(p => p.EndsWith(":focus", StringComparison.Ordinal), "nothing is cleared before the refusal");
+
+        desk.Reaches = true;
+        foreach (var step in steps) await Run(host, null, "w2", step);
+        desk.Sent.Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task Keys_and_text_follow_a_click_into_a_place_that_reports_no_focus()
     {
         var (desk, host) = await StartAsync();
@@ -706,6 +730,11 @@ public sealed class ActRunnerTests
                 ? new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake." + token, [])
                 : new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, "fake." + token, [new("state_readback", token)]));
         }
+
+        /// <summary>What the input system says of a window's own keyboard; null when it does not say.</summary>
+        public bool? Reaches;
+        public ValueTask<Evidence<bool>> ReachesAsync(ElementIdentity field, Deadline deadline, CancellationToken ct = default) =>
+            new(Reaches is { } known ? Evidence<bool>.Known(known) : Evidence<bool>.Unknown("not said"));
 
         public ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken ct = default)
         {

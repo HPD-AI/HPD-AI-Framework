@@ -45,6 +45,17 @@ internal static class WindowsCheck
                 if (await ValueAsync(field) != (refused.Contains(field) ? "" : $"for {field}")) return $"windows: text went to another window too: {await ValuesAsync()}";
             Console.WriteLine($"  ok   windows: text reaches the window it names, not the largest{(refused.Count > 0 ? $" (refused as ambiguous: {string.Join(", ", refused)})" : "")}");
 
+            // A window behind, and no leave to bring it forward: nothing is typed anywhere, and nothing is cleared.
+            var quiet = new ComputerDesk(a11y, input, null, TimeSpan.FromSeconds(15), InputRouteCatalog.Allowed("headless"), capture);
+            var front = (await a11y.ListWindowsAsync(D())).Windows.Where(w => w.Focused.IsTrue()).Select(w => w.Id).ToHashSet();
+            var back = All.First(a => a.Title != "Untitled" && !front.Contains(windows[a.Field].Id));
+            var (had, listed) = (await ValuesAsync(), (await quiet.ObserveAsync(new ObserveWindows())).Windows!.Where(w => w.Title == back.Title).ToList());
+            if (listed.Count != 1) return $"windows: {listed.Count} windows titled {back.Title}";
+            var typed = (await quiet.ActAsync(new ActRequest { Window = listed[0].Ref, Steps = [new ActType { Text = "lost", Mode = "replace", Find = new ActQuery { Name = back.Field } }] })).Steps[0];
+            await Task.Delay(300);
+            if (typed.Error is null || typed.Delivery != "not_delivered" || await ValuesAsync() != had) return $"windows: typing into {back.Title} behind another window: {typed.Effect} {typed.Error?.Code} {typed.Error?.Message}; {await ValuesAsync()}";
+            Console.WriteLine($"  ok   windows: a window behind that may not come forward is not typed into ({typed.Error.Message})");
+
             foreach (var (title, field) in All)
             {
                 if (!placed) break; // geometry checks need positions

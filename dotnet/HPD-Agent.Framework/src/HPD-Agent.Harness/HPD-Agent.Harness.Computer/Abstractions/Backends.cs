@@ -310,6 +310,13 @@ public interface IInputBackend : IAsyncDisposable
     IReadOnlyList<InputRoute> AvailableRoutes { get; }
 
     ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether keys and text sent to a window now, front or behind, land in <paramref name="field"/>: it, something in it or
+    /// what holds it has the window's own keyboard focus, or a route delivers straight to it. Unknown when the system does not
+    /// say. Sends nothing.
+    /// </summary>
+    ValueTask<Evidence<bool>> ReachesAsync(ElementIdentity field, Deadline deadline, CancellationToken cancellationToken = default);
 }
 
 // ---------------------------------------------------------------- capture

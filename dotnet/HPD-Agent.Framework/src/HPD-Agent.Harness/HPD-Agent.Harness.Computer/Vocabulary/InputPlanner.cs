@@ -162,9 +162,13 @@ public static class TextTyping
         var before = await ValueAsync(accessibility, field, deadline, ct).ConfigureAwait(false);
         var secure = before.IsAbsent && before.Reason == TextOperations.SecureReason;
         var cleared = false;
+        var original = before;
+        // With no route that may be used the send below is refused: nothing is cleared for it.
+        var routes = input.AvailableRoutes.Where(r => r.Kinds.Contains("text")).ToList();
+        var mayType = routes.Count == 0 || routes.Any(r => (r.Effects & ~allowed) == 0);
         bool? opensEditor = null, number = null;
         var sameNumber = false;
-        if (mode == TypingMode.Replace && !(before.IsKnown && before.Value!.Length == 0))
+        if (mode == TypingMode.Replace && mayType && !(before.IsKnown && before.Value!.Length == 0))
         {
             // A cell that cannot be cleared is replaced by typing into it: the editor's whole text is compared.
             var refused = await ClearAsync(accessibility, field, before, deadline, ct).ConfigureAwait(false);
@@ -175,9 +179,13 @@ public static class TextTyping
         // Typing replaces what is selected, so what it put there shows against the value without the selection.
         var kept = mode == TypingMode.Insert && before.IsKnown && before.Value!.Length > 0 ? await UnselectedAsync(accessibility, field, before.Value, deadline, ct).ConfigureAwait(false) : null;
         var sent = await input.SendAsync(new TextInput(text) { Field = field.Identity }, window, allowed, deadline, ct).ConfigureAwait(false);
-        // A refusal after the field was emptied is not "nothing happened": the old content is gone.
+        // A refusal after the field was emptied: the old content is put back, or said to be gone.
         if (sent.Delivery == Delivery.NotDelivered)
-            return cleared ? sent with { Hint = $"{sent.Hint} The field was emptied first and nothing was typed.".Trim() } : sent;
+        {
+            if (!cleared || (before.IsKnown && original.IsKnown && before.Value == original.Value)) return sent;
+            var restored = original.IsKnown && await accessibility.PerformAsync(field, new AccessibleActionRequest(AccessibleAction.SetValue, original.Value), deadline, CancellationToken.None).ConfigureAwait(false) is { Effect: ActionEffect.Confirmed };
+            return sent with { Hint = $"{sent.Hint} {(restored ? "Nothing was typed; the field holds its old text again." : "The field was emptied first and nothing was typed: its old text is gone.")}".Trim() };
+        }
         if (secure)
             return sent with { Effect = ActionEffect.Unverifiable, Typing = TypingOutcome.Unverifiable, Hint = "Secure field: the value is never read back." };
         var total = TextUnits.CodePoints(text);

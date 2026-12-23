@@ -283,6 +283,18 @@ public sealed class SmokeRunner(SmokeOs os, IAccessibilityBackend backend, int f
             }
         }
 
+        // ---- which field a window's keyboard is in, as the input system says it (what typing into a window behind others rests on)
+        if (input is not null && await Live("Fixture entry") is { IsKnown: true } typed && await Live("Fixture password") is { IsKnown: true } secret)
+        {
+            var d = Deadline.After(TimeSpan.FromSeconds(10));
+            await backend.PerformAsync(typed.Value!, new AccessibleActionRequest(AccessibleAction.Focus), d);
+            // A desktop that is never shown gives no field the keyboard: input is posted to the field itself.
+            var held = (await backend.ReadTreeAsync(window.Id, new TreeQuery(MaxNodes: 1, Root: typed.Value!.Identity), d)).Nodes is [var node, ..] && node.States.Present.Contains(State.Focused);
+            var (here, there) = (await input.ReachesAsync(typed.Value!.Identity, d), await input.ReachesAsync(secret.Value!.Identity, d));
+            Check(os == SmokeOs.Linux ? !here.IsKnown && !there.IsKnown : here is { IsKnown: true, Value: true } && (!held || there is { IsKnown: true, Value: false }),
+                "typed text reaches the field with the keyboard, not the other", $"entry {here}, password {there}, entry focused {held}");
+        }
+
         // ---- pointer: capture, plan a click on the checkbox from its bounds, click, read the state back
         if (input is not null && capture is not null)
         {

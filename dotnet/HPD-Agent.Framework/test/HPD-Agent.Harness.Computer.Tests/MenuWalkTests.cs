@@ -308,6 +308,8 @@ public sealed class MenuWalkTests
             return new(new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, "fake." + AccessibleActionInfo.Token(request.Action), []));
         }
 
+        public ValueTask<Evidence<bool>> ReachesAsync(ElementIdentity field, Deadline deadline, CancellationToken ct = default) => new(Evidence<bool>.Unknown("not in this fake"));
+
         public ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken ct = default)
         {
             if (request is KeyChordInput k) { Sent.Add(KeyInfo.Token(k.Key)); _open.Clear(); }

@@ -58,6 +58,10 @@ public sealed class X11InputBackend : IInputBackend
         return new X11InputBackend(d, routes, ledger, a11y);
     }
 
+    /// <summary>The display server knows windows, not fields: which field has a window's keyboard is the accessibility tree's to say.</summary>
+    public ValueTask<Evidence<bool>> ReachesAsync(ElementIdentity field, Deadline deadline, CancellationToken cancellationToken = default) =>
+        new(Evidence<bool>.Unknown("the display server does not know fields"));
+
     public async ValueTask<Outcome> SendAsync(InputRequest request, WindowId? target, Effect allowed, Deadline deadline, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);

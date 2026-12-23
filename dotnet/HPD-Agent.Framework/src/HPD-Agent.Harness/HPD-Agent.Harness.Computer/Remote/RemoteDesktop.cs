@@ -330,6 +330,12 @@ internal sealed class RemoteInputBackend(RemoteDesktop d, IReadOnlyList<InputRou
         return r?.Outcome() ?? Outcome.Uncertain("remote.input", "the computer helper did not answer");
     }
 
+    public async ValueTask<Evidence<bool>> ReachesAsync(ElementIdentity field, Deadline deadline, CancellationToken ct = default)
+    {
+        var r = await d.CallAsync(Op.Reaches, new WireOut().Identity(field).Deadline(deadline).ToArray(), deadline, ct).ConfigureAwait(false);
+        return r?.Ev(x => x.Bool()) ?? Evidence<bool>.Unknown("the computer helper did not answer");
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 

@@ -46,6 +46,8 @@ internal static class Commits
                 var focus = await a11y.PerformAsync(field, new AccessibleActionRequest(AccessibleAction.Focus), deadline, CancellationToken.None).ConfigureAwait(false);
                 if (focus.Delivery == Delivery.DeliveryUncertain || (focus.Effect == ActionEffect.Refused && focus.Refusal != RefusalCode.ActionUnsupported))
                     return Unproven(set, "the field could not be given focus for its end-of-edit key");
+                if (focus.Effect != ActionEffect.Confirmed && !await HasKeyboardAsync(a11y, input, id, deadline, ct).ConfigureAwait(false))
+                    return Unproven(set, "nothing shows that the field has the keyboard, so no end-of-edit key was sent");
                 var sent = await input.SendAsync(new KeyChordInput([], key) { Field = id }, id.Window, allowed, deadline, CancellationToken.None).ConfigureAwait(false);
                 if (sent.Delivery == Delivery.NotDelivered) continue;
                 used = KeyInfo.Token(key);
@@ -66,6 +68,13 @@ internal static class Commits
                 Evidence = [.. set.Evidence, new("commit_readback", $"after {used} the field shows \"{TextUnits.Slice(now.Value!, 0, 200)}\"")],
                 Hint = $"The app did not keep the value: after {used} the field shows something else. Read it, then type the value or pick it from the field's own list.",
             };
+    }
+
+    private static async Task<bool> HasKeyboardAsync(IAccessibilityBackend a11y, IInputBackend input, ElementIdentity id, Deadline deadline, CancellationToken ct)
+    {
+        var held = await a11y.FocusedAsync(deadline, ct).ConfigureAwait(false);
+        return held.IsKnown && (held.Value!.Identity.Key == id.Key || await KeyboardFocus.HoldsAsync(a11y, id, held.Value.Identity, deadline).ConfigureAwait(false))
+            || await KeyboardFocus.ProvenAsync(a11y, input, id, deadline).ConfigureAwait(false);
     }
 
     /// <summary>For typed text, once focus has left the field: committed if the value held, not_committed if it changed.</summary>
