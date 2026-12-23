@@ -83,7 +83,8 @@ public class InputTests
     {
         var amounts = Made.Amounts(3, 1);
         ILearner Mistake(string what) => ILearner.NeuralNetwork("Amount", () => new Mistaken(what), options: Short);
-        Says(Fails(Mistake("a layer outside a field"), amounts), "in a field");
+        Says(Fails(Mistake("a layer created in Forward"), amounts), "[3, 1] that would not be saved", "in a field");
+        Says(Fails(Mistake("a layer in a local variable"), amounts), "[3, 1] that would not be saved", "in a field");
         Says(Fails(Mistake("random numbers in a loop"), amounts), "Random cannot be used inside While");
         Says(Fails(Mistake("a state in a loop"), amounts), "State.Set cannot be used inside While");
         Assert.Contains("null", Fails(ILearner.NeuralNetwork<Linear>("Amount", () => null!, options: Short), amounts));

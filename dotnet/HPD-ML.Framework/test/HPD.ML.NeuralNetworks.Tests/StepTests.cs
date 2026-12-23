@@ -228,7 +228,9 @@ public class StepTests
         var step = new Step(x =>
         {
             var y = network.Forward(x[0]);
+#pragma warning disable HPDNN006 // a step that failed is recorded again
             return fail ? throw new InvalidOperationException("Mine.") : [y];
+#pragma warning restore HPDNN006
         });
         Assert.Throws<InvalidOperationException>(() => step.Run(new Values(new float[3], 1, 3)));
 
@@ -257,18 +259,20 @@ public class StepTests
     public void Mistakes_SayWhatToDo()
     {
         var network = new Linear();
+        var other = new Dense(1);
+        var weight = new Weight();
         Assert.Contains("training: false", Assert.Throws<InvalidOperationException>(() => new Step(x =>
         {
             new Plain().Update(Gradients.Of(Sum(network.Forward(x[0]))));
             return [];
         }, training: false).Run(Column(1))).Message);
-        Assert.Contains("any weight of Linear", Fails<InvalidOperationException>(x => { Gradients.Of(Sum(new Dense(1).Forward(x)), network); return x; }));
+        Assert.Contains("any weight of Linear", Fails<InvalidOperationException>(x => { Gradients.Of(Sum(other.Forward(x)), network); return x; }));
         Assert.Contains("any weight.", Fails<InvalidOperationException>(x => { Gradients.Of(Sum(network.Forward(x) > 0f)); return x; }));
         Assert.Contains("Use Mean or Sum", Fails<ArgumentException>(x => { Gradients.Of(network.Forward(x)); return x; }, 2));
         Assert.Contains("does not change with this", Fails<ArgumentException>(x => Gradients.Of(Sum(StopGradient(x)), x)));
         Assert.Contains("must have the same shape", Fails<ArgumentException>(x => Gradients.Of(Sum(WithGradient(x, x, g => Sum(g))), x), 2));
         Assert.Contains("in a field of its network", Fails<InvalidOperationException>(x => x + new Tensor(Op.Input, [1, 1])));
-        Assert.Contains("the layer now asks for", Fails<InvalidOperationException>(x => { var w = new Weight(); w.Of(2); return w.Of(3); }));
+        Assert.Contains("the layer now asks for", Fails<InvalidOperationException>(x => { weight.Of(2); return weight.Of(3); }));
 
         Assert.Contains("Use Data", Assert.Throws<InvalidOperationException>(() => (float)Column(1, 2)).Message);
         Assert.Contains("do not fill [2, 2]", Assert.Throws<ArgumentException>(() => new Values([1, 2, 3], 2, 2)).Message);
@@ -285,6 +289,8 @@ public class StepTests
     {
         void Says(string text, Func<Tensor, Tensor> use) => Assert.Contains(text, Fails<ArgumentException>(use, 2, 3));
 
+        var conv = new Conv2D(2);
+
         Says("Cannot combine [2, 3] with [2]", x => x + Constant([1, 2], 2));
         Says("Cannot multiply [2, 3] by [2, 3]", x => MatMul(x, x));
         Says("Cannot reshape [2, 3] to [4, -1]", x => Reshape(x, 4, -1));
@@ -294,7 +300,7 @@ public class StepTests
         Says("Name every axis", x => Permute(x, 0, 0));
         Says("All other sizes must be the same", x => Concat(0, x, Sum(x, 1)));
         Says("has only 2 axes", x => x[.., .., ..1]);
-        Says("rows, channels, height and width", x => new Conv2D(2).Forward(x));
+        Says("rows, channels, height and width", conv.Forward);
         Says("do not fit images of [2, 1, 1, 3]", x => MaxPool(Reshape(x, 2, 1, 1, 3), 2));
         Says("line 2 of a table that has only 2", x => Take(x, Tensor.Range(3)));
     }

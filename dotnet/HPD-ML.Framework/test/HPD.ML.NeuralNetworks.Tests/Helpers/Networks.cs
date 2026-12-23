@@ -52,13 +52,18 @@ internal sealed partial class Mistaken(string mistake) : Module
 {
     private readonly State state = new();
     private readonly Dense output = new(1);
+    private readonly Func<Tensor, Tensor> hiding = Hide();
 
     public override Tensor Forward(Tensor x)
     {
         switch (mistake)
         {
-            case "a layer outside a field":
+#pragma warning disable HPDNN009 // the build finds this one too
+            case "a layer created in Forward":
                 return x | new Dense(1);
+#pragma warning restore HPDNN009
+            case "a layer in a local variable":
+                return hiding(x);
             case "random numbers in a loop":
                 return While([x], _ => 1f, s => [s[0] + Tensor.Random(x.Shape)], max: 2)[0] | output;
             case "a state in a loop":
@@ -66,5 +71,11 @@ internal sealed partial class Mistaken(string mistake) : Module
             default:
                 throw new ArgumentException(mistake);
         }
+    }
+
+    private static Func<Tensor, Tensor> Hide()
+    {
+        var hidden = new Dense(1);
+        return hidden.Forward;
     }
 }
