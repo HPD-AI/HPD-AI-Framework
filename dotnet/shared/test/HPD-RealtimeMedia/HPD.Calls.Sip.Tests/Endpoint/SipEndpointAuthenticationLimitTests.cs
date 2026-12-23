@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Net;
+using System.Net.Sockets;
 using HPD.Calls.Sip.Tests.Calls;
 using HPD.Media.Sip;
 using static HPD.Calls.Sip.Tests.Endpoint.EndpointKit;
@@ -19,9 +20,15 @@ public sealed class SipEndpointAuthenticationLimitTests
     [Fact]
     public async Task FloodFromOneSource_IsLimitedTo403WithoutChallenge_WhileAnotherSourceIsChallengedAndConnects()
     {
+        // The limits are per source address, so the two sources need two addresses: two IPv4 loopback ones, or ::1 for the second.
+        IPAddress otherSource = SecondLoopbackSource();
+        bool otherIsIPv6 = otherSource.AddressFamily == AddressFamily.InterNetworkV6;
+        SipListenerOptions[] listeners = otherIsIPv6
+            ? [Listener(SipTransportProtocol.Udp), new SipListenerOptions { Protocol = SipTransportProtocol.Udp, EndPoint = new IPEndPoint(otherSource, 0) }]
+            : [Listener(SipTransportProtocol.Udp)];
         await using EndpointNode callee = await EndpointNode.StartAsync("callee", configure: o => o with
         {
-            Listeners = [Listener(SipTransportProtocol.Udp), new SipListenerOptions { Protocol = SipTransportProtocol.Udp, EndPoint = new IPEndPoint(IPAddress.IPv6Loopback, 0) }],
+            Listeners = [.. listeners],
             Trunks = [AuthenticatedLoopback()],
             AuthenticationLimits = new SipAuthenticationLimits { MaxFailures = 5, Window = TimeSpan.FromSeconds(30) }
         });
@@ -56,12 +63,14 @@ public sealed class SipEndpointAuthenticationLimitTests
         Assert.Equal(HPD.Calls.CallFailure.Declined, await OutcomeAsync(refused));
         Assert.Equal(403, refused.Termination?.StatusCode);
 
-        // Another source (::1) is still challenged, answers, and connects.
-        int ipv6Port = callee.Endpoint.Stack.Listeners.Single(listener => listener.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6).BoundEndPoint.Port;
+        // Another source is still challenged, answers, and connects.
+        string address = otherIsIPv6
+            ? $"[::1]:{callee.Endpoint.Stack.Listeners.Single(listener => listener.AddressFamily == AddressFamily.InterNetworkV6).BoundEndPoint.Port}"
+            : callee.Address;
         await using EndpointNode caller = await EndpointNode.StartAsync("caller", configure: o => o with
         {
-            Listeners = [new SipListenerOptions { Protocol = SipTransportProtocol.Udp, EndPoint = new IPEndPoint(IPAddress.IPv6Loopback, 0) }],
-            Trunks = [new SipTrunk { Name = "callee", Outbound = new SipOutboundTrunk { Address = $"[::1]:{ipv6Port}", Numbers = ["+15551110000"], Credentials = TrunkCredentials } }]
+            Listeners = [new SipListenerOptions { Protocol = SipTransportProtocol.Udp, EndPoint = new IPEndPoint(otherSource, 0) }],
+            Trunks = [new SipTrunk { Name = "callee", Outbound = new SipOutboundTrunk { Address = address, Numbers = ["+15551110000"], Credentials = TrunkCredentials } }]
         });
         SipCall call = await caller.Endpoint.PlaceCallAsync(Dial("+15552220000"));
         await call.WaitForConnectedAsync().WithTimeout();
@@ -190,6 +199,25 @@ public sealed class SipEndpointAuthenticationLimitTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new SipEndpoint(host, valid with { AuthenticationLimits = new SipAuthenticationLimits { Window = TimeSpan.Zero } }));
         Assert.Throws<ArgumentOutOfRangeException>(() => new SipEndpoint(host, valid with { AuthenticationLimits = new SipAuthenticationLimits { MaxSources = 0 } }));
         Assert.Throws<ArgumentException>(() => new SipEndpoint(host, valid with { AuthenticationLimits = null! }));
+    }
+
+    /// <summary>
+    /// A loopback address other than 127.0.0.1 this machine can bind: 127.0.0.2 (Linux and Windows route all of 127.0.0.0/8 to the
+    /// loopback interface), else ::1 (macOS configures 127.0.0.1 only, and has IPv6).
+    /// </summary>
+    private static IPAddress SecondLoopbackSource()
+    {
+        var second = IPAddress.Parse("127.0.0.2");
+        using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+        try
+        {
+            probe.Bind(new IPEndPoint(second, 0));
+            return second;
+        }
+        catch (SocketException exception) when (exception.SocketErrorCode == SocketError.AddressNotAvailable)
+        {
+            return IPAddress.IPv6Loopback;
+        }
     }
 
     private static SipTrunk AuthenticatedLoopback() =>

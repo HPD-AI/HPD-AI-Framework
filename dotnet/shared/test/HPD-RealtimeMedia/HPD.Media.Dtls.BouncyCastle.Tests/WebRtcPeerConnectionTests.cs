@@ -627,26 +627,34 @@ public sealed partial class WebRtcPeerConnectionTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The median SNR of a tone over ten blocks of the loud stretch of a capture, each a least-squares fit of the tone
-    /// against the rest (as the phone bridge test measures): a playout hiccup on a loaded machine shifts the phase, which
-    /// ruins one fit over the whole stretch but leaves most blocks intact, while audio without the tone fails every block.
+    /// The median SNR of a tone over the loud 20 ms frames of a capture, each a least-squares fit of the tone against the rest, with its
+    /// own phase. The jitter buffer adapts by dropping, concealing, or silencing whole frames, which moves the phase of what follows: on a
+    /// loaded machine it does so every few frames, and a fit across such a step reads near 0 dB (or below) however clean the audio is.
+    /// Within a frame the phase is one, so this measures what arrived; when it was played is the jitter buffer's tests' subject. A capture
+    /// must hold at least a second of loud frames, so audio that mostly did not arrive still fails.
     /// </summary>
     private static double Snr(short[] samples, double frequency)
     {
-        int first = Array.FindIndex(samples, s => Math.Abs((int)s) > 2000);
-        Assert.True(first >= 0, "No audio arrived.");
-        int start = first + (SampleRate / 5);
-        int end = Array.FindLastIndex(samples, s => Math.Abs((int)s) > 2000) - (SampleRate / 10);
-        Assert.True(end - start > SampleRate / 2, $"Only {end - start} loud samples arrived.");
-        int block = (end - start) / 10;
-        double[] snrs = new double[10];
-        for (int i = 0; i < snrs.Length; i++)
+        const int Frame = SampleRate / 50;
+        var snrs = new List<double>();
+        for (int start = 0; start + Frame <= samples.Length; start += Frame)
         {
-            snrs[i] = BlockSnr(samples.AsSpan(start + (i * block), block), frequency);
+            ReadOnlySpan<short> frame = samples.AsSpan(start, Frame);
+            int peak = 0;
+            foreach (short sample in frame)
+            {
+                peak = Math.Max(peak, Math.Abs((int)sample));
+            }
+
+            if (peak > 2000)
+            {
+                snrs.Add(BlockSnr(frame, frequency));
+            }
         }
 
-        Array.Sort(snrs);
-        return (snrs[4] + snrs[5]) / 2;
+        Assert.True(snrs.Count >= 50, $"Only {snrs.Count} loud frames arrived.");
+        snrs.Sort();
+        return snrs[snrs.Count / 2];
     }
 
     private static double BlockSnr(ReadOnlySpan<short> steady, double frequency)

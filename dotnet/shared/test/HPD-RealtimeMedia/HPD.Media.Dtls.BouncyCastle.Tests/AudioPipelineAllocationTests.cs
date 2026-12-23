@@ -226,19 +226,21 @@ public sealed class AudioPipelineAllocationTests
             // A second copy of the same resend is a duplicate.
             await peer.SendAsync(RtpPacket(RtxPayloadType, 5001, 102 * 160, PeerRtxSsrc, rtx));
             await WaitAsync(
-                () => session.JitterBufferStatistics!.Value.PlayedPackets >= 5,
+                () => session.JitterBufferStatistics!.Value.PlayedPackets >= 5 && sink.FrameCount >= 5,
                 "the five packets are not played: " + session.JitterBufferStatistics + " " + session.Receiver.Statistics + " received " + session.Pipeline.ReceivedRtpPackets + " dropped " + session.Pipeline.DroppedRtpPackets);
 
             RtpJitterBufferStatistics statistics = session.JitterBufferStatistics!.Value;
             // The transport unwrapped both copies; the second is the jitter buffer's duplicate to drop, once.
             Assert.Equal(2, session.Receiver.Statistics.RecoveredPackets);
-            Assert.Equal(0, statistics.ConcealedFrames);
             Assert.Equal(0, statistics.LatePackets);
             Assert.Equal(5, statistics.PlayedPackets);
 
             // The duplicate was counted and dropped, not played a second time.
             Assert.Equal(1, session.Pipeline.DroppedRtpPackets);
-            Assert.All(sink.Snapshot().Frames, frame => Assert.Equal(AudioRecoveryKind.None, frame.Recovery));
+            // The five packets play as five frames, none concealed: the resend filled the gap. Nothing follows 104, so what the
+            // buffer plays after those five is its stretch at the end of the stream (concealment), as often as the test's own
+            // delay lets it run.
+            Assert.All(sink.Snapshot().Frames[..5], frame => Assert.Equal(AudioRecoveryKind.None, frame.Recovery));
             await Task.Delay(100);
             Assert.Equal(5, session.JitterBufferStatistics!.Value.PlayedPackets);
         }

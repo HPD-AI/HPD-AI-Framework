@@ -57,13 +57,12 @@ public sealed partial class WebRtcPeerConnectionTests
             await far.Sender.SendAsync(Pcmu(sequence, RtpAudioLevel.None));
         }
 
-        using (RtpIncomingPacket atFar = await ReceiveRtpAsync(far.Receiver))
+        // All twenty each way: the bridge's counts below are of what crossed it, so they are read only once it has all arrived.
+        for (int i = 0; i < 20; i++)
         {
+            using RtpIncomingPacket atFar = await ReceiveRtpAsync(far.Receiver);
             Assert.Equal(local.Sender.Ssrc, atFar.Header.Ssrc);
-        }
-
-        using (RtpIncomingPacket atLocal = await ReceiveRtpAsync(local.Receiver))
-        {
+            using RtpIncomingPacket atLocal = await ReceiveRtpAsync(local.Receiver);
             Assert.Equal(far.Sender.Ssrc, atLocal.Header.Ssrc);
         }
 

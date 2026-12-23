@@ -328,10 +328,11 @@ public sealed class MediaSessionInboundTests(ITestOutputHelper output)
             }
         }
 
-        // One stretch of at least seven frames per digit (a loopback underrun next to it, from a late timer tick, can
-        // lengthen it); any shorter stretch is such an underrun on its own.
+        // One stretch per digit, of the seven frames the sender suppressed, or six: a buffer holding more delay than it wants takes a
+        // frame out where nobody hears it, in a gap, and at most one per gap (it waits 200 ms between two). A loopback underrun next
+        // to a gap can lengthen it; a stretch of less than six frames is such an underrun on its own.
         output.WriteLine($"{gaps.Count} concealed stretches: " + string.Join(", ", gaps.Select(gap => $"{gap.Start * 1000.0 / sampleRate:F0} ms +{(gap.End - gap.Start) * 1000.0 / sampleRate:F0} ms")));
-        (int Start, int End)[] digitGaps = [.. gaps.Where(gap => gap.End - gap.Start >= 7 * frameSamples)];
+        (int Start, int End)[] digitGaps = [.. gaps.Where(gap => gap.End - gap.Start >= 6 * frameSamples)];
         Assert.Equal(Digits.Length, digitGaps.Length);
         Assert.All(digitGaps, gap =>
         {

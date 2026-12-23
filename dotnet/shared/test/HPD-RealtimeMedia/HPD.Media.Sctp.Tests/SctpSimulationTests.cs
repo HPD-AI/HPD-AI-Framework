@@ -351,12 +351,14 @@ public sealed class SctpSimulationTests
         Assert.False(pending.IsCompleted);
 
         var received = new List<int>();
+        // Reading lets the sender's buffer fall to its limit, which releases the waiting send. The send then finishes on a pool
+        // thread, so it is awaited, not polled: 20 minutes of simulated time pass in well under a second of real time.
         Assert.True(sim.RunUntil(() =>
         {
             Drain(b, received);
-            return pending.IsCompleted;
+            return pending.IsCompleted || a.BufferedAmount <= a.BufferedAmountHighWater;
         }, Long));
-        await pending;
+        await pending.AsTask().WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(sim.RunUntil(() =>
         {
             Drain(b, received);

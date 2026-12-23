@@ -158,8 +158,10 @@ public sealed class RtxSendRtcpTests
         Assert.Equal(oldRtx, BinaryPrimitives.ReadUInt32BigEndian(bye.Bytes.AsSpan(4, 4)));
 
         // The next RTX packet goes out on the new SSRC with a sequence number of the new stream.
+        // The count is read before the NACK: the egress loop may send the resend before Process returns.
+        int before = kit.Path.SentCount;
         kit.Process(NackOf(Wire.Sequence(original[1])));
-        IReadOnlyList<byte[]> sent = await kit.Path.WaitForSentAsync(kit.Path.SentCount + 1);
+        IReadOnlyList<byte[]> sent = await kit.Path.WaitForSentAsync(before + 1);
         Assert.Equal(newRtx, Wire.Ssrc(sent[^1]));
     }
 
