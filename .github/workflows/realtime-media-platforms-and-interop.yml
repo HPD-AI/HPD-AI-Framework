@@ -285,15 +285,24 @@ jobs:
         # As in the suite job: the smoke runs calls, whose timers the runner's background QoS would batch.
         run: sudo sysctl -w kern.timer.coalescing_enabled=0
 
+      # The smoke covers every stack, and the WebRTC and LiveKit calls need Opus: stage libopus as the suite job does.
+      - name: Build libopus (AOT smoke)
+        if: matrix.aot
+        working-directory: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native
+        run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid ${{ matrix.rid }}
+
       - name: Native AOT smoke with libvpx
         if: matrix.aot
         shell: bash
         run: |
+          opus=libopus.so; [ "$RUNNER_OS" = "macOS" ] && opus=libopus.dylib
+          export HPD_LIBOPUS_PATH="$GITHUB_WORKSPACE/dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/obj/OpusPack/runtimes/${{ matrix.rid }}/native/$opus"
           export HPD_LIBVPX_PATH="$GITHUB_WORKSPACE/$VPX_NATIVE/obj/VpxPack/runtimes/${{ matrix.rid }}/native/${{ matrix.lib }}"
           dotnet publish "$AOT_SMOKE" -c Release -r ${{ matrix.rid }} -f net10.0 -p:PublishAot=true -o aot 2>&1 | tee video-aot.log
           if grep -E "warning (IL|AOT)[0-9]+" video-aot.log; then echo "::error::AOT warnings"; exit 1; fi
           ./aot/HPD.Media.AotSmoke.App 2>&1 | tee video-aot-run.log
           grep -q "^VP8 smoke: " video-aot-run.log || { echo "::error::the VP8 smoke did not run"; exit 1; }
+          grep -q "^libopus smoke: " video-aot-run.log || { echo "::error::the libopus smoke did not run"; exit 1; }
 
       - name: Upload
         if: always()
