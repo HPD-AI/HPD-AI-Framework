@@ -15,7 +15,7 @@ public class LbfgsOptimizerTests
                 var diff = p[0] - 3.0;
                 return (diff * diff, [2.0 * diff]);
             },
-            [0.0]);
+            [0.0], rowCount: 1);
 
         Assert.Equal(3.0, result[0], 0.01);
     }
@@ -31,7 +31,7 @@ public class LbfgsOptimizerTests
                 var dy = p[1] - 2.0;
                 return (dx * dx + dy * dy, [2.0 * dx, 2.0 * dy]);
             },
-            [0.0, 0.0]);
+            [0.0, 0.0], rowCount: 1);
 
         Assert.Equal(1.0, result[0], 0.05);
         Assert.Equal(2.0, result[1], 0.05);
@@ -52,26 +52,31 @@ public class LbfgsOptimizerTests
                     a * a + 100.0 * b * b,
                     [-2.0 * a - 400.0 * x * b, 200.0 * b]);
             },
-            [-1.0, -1.0]);
+            [-1.0, -1.0], rowCount: 1);
 
         Assert.Equal(1.0, result[0], 0.1);
         Assert.Equal(1.0, result[1], 0.1);
     }
 
-    [Fact]
-    public void Minimize_WithL2_ShrinksWeights()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public void Minimize_WithL2_ShrinksWeightsByL2OverRowCount_NotBias(int rowCount)
     {
         var optimizer = new LbfgsOptimizer(l2Regularization: 5.0, maxIterations: 50);
         var result = optimizer.Minimize(
             p =>
             {
-                var diff = p[0] - 10.0;
-                return (diff * diff, [2.0 * diff]);
+                var weight = p[0] - 10.0;
+                var bias = p[1] - 10.0;
+                return (weight * weight + bias * bias, [2.0 * weight, 2.0 * bias]);
             },
-            [0.0]);
+            [0.0, 0.0],
+            rowCount);
 
-        Assert.True(result[0] < 10.0);
-        Assert.True(result[0] > 0.0);
+        // 2(w - 10) + (5 / rowCount) * w = 0
+        Assert.Equal(20.0 / (2.0 + 5.0 / rowCount), result[0], 1e-4);
+        Assert.Equal(10.0, result[1], 1e-4);
     }
 
     [Fact]
@@ -85,7 +90,7 @@ public class LbfgsOptimizerTests
                 var d2 = p[1] - 5.0;
                 return (d1 * d1 + d2 * d2, [2.0 * d1, 2.0 * d2]);
             },
-            [0.0, 0.0]);
+            [0.0, 0.0], rowCount: 1);
 
         Assert.Equal(0.0, result[0], 0.01);
         Assert.True(Math.Abs(result[1]) > 1.0);
@@ -105,7 +110,7 @@ public class LbfgsOptimizerTests
                 var diff = p[0] - 1.0;
                 return (diff * diff, [2.0 * diff]);
             },
-            [0.0],
+            [0.0], rowCount: 1,
             progress);
 
         Assert.True(events.Count >= 1);
@@ -126,7 +131,7 @@ public class LbfgsOptimizerTests
                 var diff = p[0];
                 return (diff * diff, [2.0 * diff]);
             },
-            [0.001],
+            [0.001], rowCount: 1,
             progress);
 
         Assert.True(events.Count < 10);
@@ -142,7 +147,7 @@ public class LbfgsOptimizerTests
         var optimizer = new LbfgsOptimizer(l2Regularization: 0, maxIterations: 100, tolerance: 1e-5);
         var result = optimizer.Minimize(
             p => (p[0] * p[0], [2.0 * p[0]]),
-            [0.0],
+            [0.0], rowCount: 1,
             progress);
 
         Assert.Equal(0.0, result[0], 0.001);

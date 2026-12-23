@@ -7,7 +7,14 @@ using HPD.ML.Core;
 public sealed record OlsOptions
 {
     public float L1Regularization { get; init; } = 0f;
+
+    /// <summary>
+    /// L2 penalty strength relative to the sum of the per-row losses: training minimizes
+    /// Σ ½(w·x + b - y)² + ½·L2·|w|². Equivalent to scikit-learn Ridge with alpha = L2.
+    /// The penalty's influence therefore fades as rows are added. The bias is not penalized. 0 disables it.
+    /// </summary>
     public float L2Regularization { get; init; } = 1f;
+
     public int MemorySize { get; init; } = 20;
     public double OptimizationTolerance { get; init; } = 1e-7;
     public int MaxIterations { get; init; } = 100;
@@ -15,7 +22,7 @@ public sealed record OlsOptions
 
 /// <summary>
 /// Ordinary Least Squares regression via L-BFGS with analytic gradients.
-/// Minimizes (1/2n) Σ (w·x + b - y)² + regularization.
+/// Minimizes (Σ ½(w·x + b - y)² + ½·L2·|w|²) / n.
 /// </summary>
 public sealed class OrdinaryLeastSquaresLearner : ILearner
 {
@@ -50,7 +57,7 @@ public sealed class OrdinaryLeastSquaresLearner : ILearner
         int n = features.Count;
         int d = featureCount;
 
-        (double Loss, double[] Gradient) Objective(double[] parameters)
+        (double Loss, double[] Gradient) MeanLoss(double[] parameters)
         {
             var totalLoss = 0.0;
             var gradient = new double[d + 1];
@@ -82,7 +89,7 @@ public sealed class OrdinaryLeastSquaresLearner : ILearner
             l2Regularization: _options.L2Regularization);
 
         var initial = new double[d + 1];
-        var optimized = optimizer.Minimize(Objective, initial, _progress);
+        var optimized = optimizer.Minimize(MeanLoss, initial, n, _progress);
 
         var weights = optimized[..d];
         var bias = optimized[d];

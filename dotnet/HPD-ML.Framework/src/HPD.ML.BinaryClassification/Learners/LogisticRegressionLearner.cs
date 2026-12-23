@@ -6,7 +6,7 @@ using HPD.ML.Core;
 /// <summary>
 /// Logistic regression via L-BFGS optimization.
 ///
-/// Loss function: -Σ[y·log(σ(w·x+b)) + (1-y)·log(1-σ(w·x+b))] / n
+/// Objective: (-Σ[y·log(σ(w·x+b)) + (1-y)·log(1-σ(w·x+b))] + ½·L2·|w|²) / n
 ///
 /// L-BFGS uses analytic gradients and gradient history to approximate the inverse Hessian.
 /// </summary>
@@ -41,7 +41,7 @@ public sealed class LogisticRegressionLearner : ILearner
             input.TrainData, _featureColumn, _labelColumn);
         int n = features.Count;
 
-        (double Loss, double[] Gradient) Objective(double[] parameters)
+        (double Loss, double[] Gradient) MeanLoss(double[] parameters)
         {
             int d = featureCount;
             var totalLoss = 0.0;
@@ -78,7 +78,7 @@ public sealed class LogisticRegressionLearner : ILearner
             l1Regularization: _options.L1Regularization,
             l2Regularization: _options.L2Regularization);
 
-        var optimized = optimizer.Minimize(Objective, initial, _progress);
+        var optimized = optimizer.Minimize(MeanLoss, initial, n, _progress);
         var weights = optimized[..featureCount];
         var bias = optimized[featureCount];
 
@@ -102,7 +102,14 @@ public sealed class LogisticRegressionLearner : ILearner
 public sealed record LogisticRegressionOptions
 {
     public float L1Regularization { get; init; } = 0f;
+
+    /// <summary>
+    /// L2 penalty strength relative to the sum of the per-row losses: training minimizes
+    /// Σ logloss + ½·L2·|w|². Equivalent to scikit-learn with C = 1 / L2.
+    /// The penalty's influence therefore fades as rows are added. The bias is not penalized. 0 disables it.
+    /// </summary>
     public float L2Regularization { get; init; } = 1f;
+
     public int MemorySize { get; init; } = 20;
     public double OptimizationTolerance { get; init; } = 1e-7;
     public int MaxIterations { get; init; } = 100;

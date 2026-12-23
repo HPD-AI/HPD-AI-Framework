@@ -7,7 +7,14 @@ using HPD.ML.Core;
 public sealed record PoissonRegressionOptions
 {
     public float L1Regularization { get; init; } = 0f;
+
+    /// <summary>
+    /// L2 penalty strength relative to the sum of the per-row losses: training minimizes
+    /// Σ (exp(w·x + b) - y·(w·x + b)) + ½·L2·|w|². Equivalent to scikit-learn PoissonRegressor with alpha = L2 / n.
+    /// The penalty's influence therefore fades as rows are added. The bias is not penalized. 0 disables it.
+    /// </summary>
     public float L2Regularization { get; init; } = 1f;
+
     public int MemorySize { get; init; } = 20;
     public double OptimizationTolerance { get; init; } = 1e-7;
     public int MaxIterations { get; init; } = 100;
@@ -59,7 +66,7 @@ public sealed class PoissonRegressionLearner : ILearner
                     $"Poisson regression requires non-negative labels. Found {labels[i]} at row {i}.");
         }
 
-        (double Loss, double[] Gradient) Objective(double[] parameters)
+        (double Loss, double[] Gradient) MeanLoss(double[] parameters)
         {
             var totalLoss = 0.0;
             var gradient = new double[d + 1];
@@ -92,7 +99,7 @@ public sealed class PoissonRegressionLearner : ILearner
             l2Regularization: _options.L2Regularization);
 
         var initial = new double[d + 1];
-        var optimized = optimizer.Minimize(Objective, initial, _progress);
+        var optimized = optimizer.Minimize(MeanLoss, initial, n, _progress);
 
         var weights = optimized[..d];
         var bias = optimized[d];

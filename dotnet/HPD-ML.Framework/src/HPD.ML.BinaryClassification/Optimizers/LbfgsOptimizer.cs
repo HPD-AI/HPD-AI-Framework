@@ -4,8 +4,11 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// Limited-memory BFGS optimizer for numeric ML objectives.
-/// The objective returns the loss and gradient for the provided parameter vector.
+/// Limited-memory BFGS optimizer for linear models trained on a mean per-row loss.
+/// The parameter vector is the feature weights followed by the bias.
+/// Minimizes meanLoss + (L2 / rowCount) * |w|^2 / 2, which has the same minimizer as
+/// sum of losses + L2 * |w|^2 / 2. The bias is never L2-penalized.
+/// L1 is a soft threshold applied once to every parameter, bias included, after optimization.
 /// </summary>
 internal sealed class LbfgsOptimizer
 {
@@ -30,12 +33,14 @@ internal sealed class LbfgsOptimizer
     }
 
     public double[] Minimize(
-        Func<double[], (double Loss, double[] Gradient)> objective,
+        Func<double[], (double Loss, double[] Gradient)> meanLoss,
         ReadOnlySpan<double> initial,
+        int rowCount,
         ProgressSubject? progress = null)
     {
         int n = initial.Length;
         var parameters = initial.ToArray();
+        var l2 = _l2Regularization / rowCount;
 
         var sHistory = new Queue<double[]>(_memorySize);
         var yHistory = new Queue<double[]>(_memorySize);
@@ -46,7 +51,7 @@ internal sealed class LbfgsOptimizer
 
         for (int iter = 0; iter < _maxIterations; iter++)
         {
-            var (loss, gradient) = EvaluateRegularized(objective, parameters);
+            var (loss, gradient) = EvaluateRegularized(meanLoss, l2, parameters);
             var gradientNorm = Norm(gradient);
 
             progress?.OnNext(new ProgressEvent
@@ -60,7 +65,7 @@ internal sealed class LbfgsOptimizer
                 break;
 
             var direction = ComputeDirection(gradient, sHistory, yHistory, rhoHistory);
-            var step = LineSearch(objective, parameters, direction, loss, gradient);
+            var step = LineSearch(meanLoss, l2, parameters, direction, loss, gradient);
 
             var newParameters = new double[n];
             for (int i = 0; i < n; i++)
@@ -105,23 +110,24 @@ internal sealed class LbfgsOptimizer
     }
 
     private (double Loss, double[] Gradient) EvaluateRegularized(
-        Func<double[], (double Loss, double[] Gradient)> objective,
+        Func<double[], (double Loss, double[] Gradient)> meanLoss,
+        double l2,
         double[] parameters)
     {
-        var (loss, gradient) = objective(parameters);
+        var (loss, gradient) = meanLoss(parameters);
 
-        if (_l2Regularization <= 0)
+        if (l2 <= 0)
             return (loss, gradient);
 
         var regularizedGradient = gradient.ToArray();
-        var l2 = 0.0;
-        for (int i = 0; i < parameters.Length; i++)
+        var squaredNorm = 0.0;
+        for (int i = 0; i < parameters.Length - 1; i++)
         {
-            l2 += parameters[i] * parameters[i];
-            regularizedGradient[i] += _l2Regularization * parameters[i];
+            squaredNorm += parameters[i] * parameters[i];
+            regularizedGradient[i] += l2 * parameters[i];
         }
 
-        return (loss + 0.5 * _l2Regularization * l2, regularizedGradient);
+        return (loss + 0.5 * l2 * squaredNorm, regularizedGradient);
     }
 
     private double[] ComputeDirection(
@@ -170,7 +176,8 @@ internal sealed class LbfgsOptimizer
     }
 
     private double LineSearch(
-        Func<double[], (double Loss, double[] Gradient)> objective,
+        Func<double[], (double Loss, double[] Gradient)> meanLoss,
+        double l2,
         double[] parameters,
         double[] direction,
         double currentLoss,
@@ -186,7 +193,7 @@ internal sealed class LbfgsOptimizer
             for (int j = 0; j < parameters.Length; j++)
                 trial[j] = parameters[j] + step * direction[j];
 
-            var (trialLoss, _) = EvaluateRegularized(objective, trial);
+            var (trialLoss, _) = EvaluateRegularized(meanLoss, l2, trial);
             if (trialLoss <= currentLoss + c * step * dirGrad)
                 return step;
 

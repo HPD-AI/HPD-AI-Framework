@@ -249,4 +249,92 @@ public class LogisticRegressionTests
         var probs = TestHelper.CollectFloat(predictions, "Probability");
         Assert.All(probs, p => Assert.InRange(p, 0f, 1f));
     }
+
+    [Fact]
+    public void Fit_DefaultOptions_LearnsLinearBoundary()
+    {
+        var model = new LogisticRegressionLearner().Fit(new LearnerInput(UnitSquareData(n: 400, seed: 42)));
+        var accuracy = TestHelper.Accuracy(model.Transform.Apply(UnitSquareData(n: 400, seed: 99)));
+
+        Assert.True(accuracy >= 0.95, $"Held-out accuracy was {accuracy}");
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(5)]
+    public void Fit_DuplicatedData_WithL2ScaledByCopies_GivesSameSolution(int copies)
+    {
+        // k * sum(loss) + 0.5 * (k * L2) * |w|^2 has the same minimizer as sum(loss) + 0.5 * L2 * |w|^2
+        var single = FitParameters(UnitSquareData(n: 100, seed: 42), l2: 1f);
+        var duplicated = FitParameters(UnitSquareData(n: 100, seed: 42, copies), l2: copies);
+
+        Assert.Equal(single.Weights[0], duplicated.Weights[0], 1e-3);
+        Assert.Equal(single.Weights[1], duplicated.Weights[1], 1e-3);
+        Assert.Equal(single.Bias, duplicated.Bias, 1e-3);
+    }
+
+    [Fact]
+    public void Fit_L2_IsStationaryPointOfSummedLossPlusWeightPenalty()
+    {
+        const float l2 = 3f;
+        var (features, labels) = UnitSquare(n: 100, seed: 42);
+        var p = FitParameters(TestHelper.Data(("Features", features), ("Label", labels)), l2);
+
+        // Gradient of sum(loss) + 0.5 * L2 * |w|^2, computed independently of the learner.
+        double g0 = l2 * p.Weights[0], g1 = l2 * p.Weights[1], gBias = 0;
+        for (int i = 0; i < features.Length; i++)
+        {
+            var logit = p.Bias + p.Weights[0] * features[i][0] + p.Weights[1] * features[i][1];
+            var error = 1.0 / (1.0 + Math.Exp(-logit)) - (labels[i] ? 1.0 : 0.0);
+            g0 += error * features[i][0];
+            g1 += error * features[i][1];
+            gBias += error;
+        }
+
+        Assert.Equal(0.0, g0, 1e-3);
+        Assert.Equal(0.0, g1, 1e-3);
+        Assert.Equal(0.0, gBias, 1e-3);
+    }
+
+    [Fact]
+    public void Fit_LargeL2_ImbalancedData_DoesNotShrinkBias()
+    {
+        // 90% positive: with the weights forced to ~0, the unpenalized bias is the log-odds ln(9).
+        var (features, _) = UnitSquare(n: 200, seed: 42);
+        var labels = Enumerable.Range(0, 200).Select(i => i % 10 != 0).ToArray();
+
+        var p = FitParameters(TestHelper.Data(("Features", features), ("Label", labels)), l2: 1e5f);
+
+        Assert.True(TestHelper.WeightNorm(p) < 0.01, $"Weight norm was {TestHelper.WeightNorm(p)}");
+        Assert.Equal(Math.Log(9), p.Bias, 0.01);
+    }
+
+    private static LinearModelParameters FitParameters(IDataHandle data, float l2)
+        => (LinearModelParameters)new LogisticRegressionLearner(options: new LogisticRegressionOptions
+        {
+            L2Regularization = l2
+        }).Fit(new LearnerInput(data)).Parameters;
+
+    private static IDataHandle UnitSquareData(int n, int seed, int copies = 1)
+    {
+        var (features, labels) = UnitSquare(n, seed);
+        return TestHelper.Data(
+            ("Features", Enumerable.Repeat(features, copies).SelectMany(f => f).ToArray()),
+            ("Label", Enumerable.Repeat(labels, copies).SelectMany(l => l).ToArray()));
+    }
+
+    /// <summary>Two uniform [0, 1] features, positive where a + b > 1.</summary>
+    private static (float[][] Features, bool[] Labels) UnitSquare(int n, int seed)
+    {
+        var rng = new Random(seed);
+        var features = new float[n][];
+        var labels = new bool[n];
+        for (int i = 0; i < n; i++)
+        {
+            features[i] = [(float)rng.NextDouble(), (float)rng.NextDouble()];
+            labels[i] = features[i][0] + features[i][1] > 1f;
+        }
+
+        return (features, labels);
+    }
 }
