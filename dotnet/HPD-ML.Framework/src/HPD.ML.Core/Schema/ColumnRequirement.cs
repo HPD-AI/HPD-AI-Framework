@@ -23,8 +23,8 @@ public enum ColumnKind
     /// <summary>One number, or a <c>float[]</c>.</summary>
     Features,
     Text,
-    /// <summary>A <c>byte[]</c>.</summary>
-    Bytes
+    /// <summary>The name of a file, or a <c>byte[]</c> with what is in it.</summary>
+    File
 }
 
 /// <summary>A column that must exist and hold values of a kind.</summary>
@@ -55,7 +55,7 @@ public sealed record ColumnRequirement(string Name, ColumnKind Kind = ColumnKind
             ColumnKind.Number => !isVector && IsNumber(clr),
             ColumnKind.Features => isVector ? element == typeof(float) : IsNumber(clr),
             ColumnKind.Text => !isVector && clr == typeof(string),
-            ColumnKind.Bytes => isVector && element == typeof(byte),
+            ColumnKind.File => isVector ? element == typeof(byte) : clr == typeof(string),
             _ => throw new InvalidOperationException($"Unknown column kind '{Kind}'.")
         };
     }
@@ -65,7 +65,7 @@ public sealed record ColumnRequirement(string Name, ColumnKind Kind = ColumnKind
         ColumnKind.Number => "a number",
         ColumnKind.Features => "a number or a float[]",
         ColumnKind.Text => "text",
-        _ => "a byte[]"
+        _ => "the name of a file or a byte[]"
     };
 
     private static bool IsNumber(Type type)

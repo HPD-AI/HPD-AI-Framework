@@ -112,7 +112,7 @@ internal sealed class IndexedDataHandle : IDataHandle
                 int outputPos = sortedOrder[scanIdx];
                 if (srcRow == _indices[outputPos])
                 {
-                    values[outputPos] = cursor.Current.GetValue<object?>(col.Name);
+                    values[outputPos] = LateValue.Of(cursor.Current, col.Name);
                     scanIdx++;
                 }
                 srcRow++;

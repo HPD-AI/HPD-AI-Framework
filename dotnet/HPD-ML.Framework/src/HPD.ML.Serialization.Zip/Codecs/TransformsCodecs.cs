@@ -62,26 +62,6 @@ internal static class TransformsCodecs
             (t, w) => { w.Write(t.ColumnName); w.WriteScalarType(t.TargetType); },
             r => new TypeConvertTransform(r.ReadString(), r.ReadScalarType()));
 
-        // ── Image ──────────────────────────────────────────────
-        s.Transform<ImageLoadTransform>("hpd.ml.image-load",
-            (t, w) => { w.Write(t.PathColumn); w.Write(t.OutputColumn); },
-            r => new ImageLoadTransform(r.ReadString(), r.ReadString()));
-        s.Transform<ImageResizeTransform>("hpd.ml.image-resize",
-            (t, w) => { w.Write(t.ImageColumn); w.Write(t.Width); w.Write(t.Height); w.Write((int)t.Mode); },
-            r => new ImageResizeTransform(r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadEnum<ResizeMode>()));
-        s.Transform<ImagePixelExtractTransform>("hpd.ml.image-pixel-extract",
-            (t, w) =>
-            {
-                w.Write(t.ImageColumn);
-                w.Write(t.Channels);
-                w.Write(t.Height);
-                w.Write(t.Width);
-                w.Write(t.Normalize);
-                w.Write(t.OutputColumn);
-            },
-            r => new ImagePixelExtractTransform(
-                r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadBoolean(), r.ReadString()));
-
         // ── Text and feature selection ─────────────────────────
         s.Transform<TextFeaturizeTransform>("hpd.ml.text-featurize",
             (t, w) =>

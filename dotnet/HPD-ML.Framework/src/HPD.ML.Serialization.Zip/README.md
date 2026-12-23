@@ -44,6 +44,9 @@ sealed class LogScaleCodec : IModelCodec<LogScaleTransform>
 }
 ```
 
+A model with a step from `HPD-ML-Images` or `HPD-ML-Text` needs that package in the program that loads it too. If it is
+missing, loading says which one to add.
+
 ## Not saved
 
 - `LambdaTransform` runs arbitrary delegates and cannot be saved. Metric transforms are not part of a model.

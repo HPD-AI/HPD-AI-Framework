@@ -718,6 +718,11 @@
       "review_status": "unreviewed"
     },
     {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Images/HPD.ML.Images.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../HPD-ML.Framework/src/HPD.ML.LightGBM/HPD.ML.LightGBM.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
@@ -739,6 +744,11 @@
     },
     {
       "project": "../HPD-ML.Framework/src/HPD.ML.Studio/HPD.ML.Studio.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Text/HPD.ML.Text.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },

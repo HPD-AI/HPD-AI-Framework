@@ -92,7 +92,7 @@ public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
 
         var values = new Dictionary<string, object>();
         foreach (var col in row.Schema.Columns)
-            values[col.Name] = row.GetValue<object>(col.Name);
+            values[col.Name] = LateValue.Of(row, col.Name)!;
 
         switch (_mode)
         {

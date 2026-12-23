@@ -1,9 +1,8 @@
-namespace HPD.ML.Transforms;
+namespace HPD.ML.Core;
 
 using HPD.ML.Abstractions;
-using HPD.ML.Core;
 
-/// <summary>A row with one column added or replaced.</summary>
+/// <summary>A row with one column added or replaced. The value may be a <see cref="LateValue"/>.</summary>
 internal sealed class ReplacedColumnRow(IRow inner, ISchema schema, string column, object value) : IRow
 {
     public ISchema Schema => schema;

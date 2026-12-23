@@ -13,6 +13,9 @@ public static class RowValue
     /// <summary>Reads a stored value as <typeparamref name="T"/>, or returns false if they are incompatible.</summary>
     public static bool TryConvert<T>(object? stored, out T value) where T : allows ref struct
     {
+        if (stored is LateValue late && typeof(T) != typeof(LateValue))
+            stored = late.Read();
+
         if (typeof(T).IsValueType)
         {
             if (stored is null)
@@ -71,6 +74,11 @@ public static class RowValue
         else if (column is object?[] references)
         {
             return TryConvert(references[index], out value);
+        }
+        else if (typeof(T) == typeof(LateValue))
+        {
+            value = default!; // a column of plain numbers has none, so do not box one to find out
+            return false;
         }
 
         return TryConvert(column.GetValue(index), out value);

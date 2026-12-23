@@ -7,6 +7,7 @@ using HPD.ML.Core;
 using HPD.ML.NeuralNetworks;
 using HPD.ML.LightGBM;
 using HPD.ML.Regression;
+using HPD.ML.Text;
 using HPD.ML.TimeSeries;
 using HPD.ML.Transforms;
 
@@ -60,6 +61,7 @@ public class LearnerRoundTripTests
         Case("MissingValueReplace, mean", new MissingValueReplaceLearner("Gaps")),
         Case("MissingValueReplace, median", new MissingValueReplaceLearner("Gaps", ReplacementStrategy.Median)),
         Case("MissingValueReplace, mode", new MissingValueReplaceLearner("Gaps", ReplacementStrategy.Mode)),
+        Case("Words", new WordsLearner("Text", 8, "Numbers")),
         Case("TextFeaturize", new TextFeaturizeLearner("Text", "Tokens")),
         Case("TextFeaturize, options", new TextFeaturizeLearner("Text", "Tokens", new TextFeaturizeOptions
         {

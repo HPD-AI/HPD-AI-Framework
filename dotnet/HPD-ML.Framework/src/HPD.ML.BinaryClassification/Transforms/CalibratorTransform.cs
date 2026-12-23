@@ -55,7 +55,7 @@ public sealed class CalibratorTransform : ITransform, IRequiresColumns
                         {
                             "Probability" => calibrated,
                             "PredictedLabel" => calibrated >= _threshold,
-                            _ => row.GetValue<object>(col.Name)
+                            _ => LateValue.Of(row, col.Name)!
                         };
                     }
                     return new DictionaryRow(input.Schema, values);

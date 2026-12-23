@@ -20,7 +20,7 @@ internal static class Materializer
                 beforeEachRow?.Invoke();
                 var row = cursor.Current;
                 for (int i = 0; i < names.Length; i++)
-                    values[i].Add(row.GetValue<object?>(names[i]));
+                    values[i].Add(LateValue.Of(row, names[i]));
             }
         }
 

@@ -81,42 +81,6 @@ public class TransformRoundTripTests
         => Assert.Equal(0.7, Assert.IsType<SpectralResidualDetector>(
             RoundTrip.SaveAndLoad(new SpectralResidualDetector("X", threshold: 0.7))).Threshold);
 
-    // ── Images: only loading works without a platform library ────
-
-    [Fact]
-    public void ImageLoad_RoundTrips()
-    {
-        string path = Path.GetTempFileName();
-        try
-        {
-            File.WriteAllBytes(path, [1, 2, 250]);
-            var data = InMemoryDataHandle.FromColumns(("File", new[] { path }));
-            var transform = new ImageLoadTransform("File", "Bytes");
-            RoundTrip.AssertSame(transform, RoundTrip.SaveAndLoad(transform), data);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-    }
-
-    [Fact]
-    public void ImageResize_RoundTrips()
-    {
-        var loaded = Assert.IsType<ImageResizeTransform>(
-            RoundTrip.SaveAndLoad(new ImageResizeTransform("Photo", 32, 16, ResizeMode.Pad)));
-        Assert.Equal(("Photo", 32, 16, ResizeMode.Pad), (loaded.ImageColumn, loaded.Width, loaded.Height, loaded.Mode));
-    }
-
-    [Fact]
-    public void ImagePixelExtract_RoundTrips()
-    {
-        var loaded = Assert.IsType<ImagePixelExtractTransform>(
-            RoundTrip.SaveAndLoad(new ImagePixelExtractTransform("Photo", 3, 16, 32, false, "Tensor")));
-        Assert.Equal(("Photo", 3, 16, 32, false, "Tensor"),
-            (loaded.ImageColumn, loaded.Channels, loaded.Height, loaded.Width, loaded.Normalize, loaded.OutputColumn));
-    }
-
     // ── Values of an open type ───────────────────────────────────
 
     public static TheoryData<object> Replacements =>

@@ -38,7 +38,7 @@ public sealed class MissingValueReplaceTransform : ITransform, IRequiresColumns
                     var values = new Dictionary<string, object>();
                     foreach (var col in input.Schema.Columns)
                     {
-                        var val = row.GetValue<object>(col.Name);
+                        var val = LateValue.Of(row, col.Name)!;
                         if (col.Name == _columnName && IsMissing(val))
                             values[col.Name] = _replacement.Value;
                         else

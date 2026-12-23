@@ -359,8 +359,8 @@ public class ZipSerializerTests
     [Fact]
     public void Load_UndefinedEnumValue_Throws()
     {
-        var model = new Model(new Transforms.ImageResizeTransform("a", 1, 1), new TestParameters());
-        Assert.Contains("77 is not a value of", LoadError(Tamper(model, "components/0.bin", bytes => [.. bytes[..^4], 77, 0, 0, 0])));
+        var model = new Model(new TimeSeries.IidSpikeDetector("a"), new TestParameters());
+        Assert.Contains("77 is not a value of", LoadError(Tamper(model, "components/0.bin", bytes => [.. bytes[..^8], 77, 0, 0, 0, .. bytes[^4..]])));
     }
 
     [Fact]

@@ -39,6 +39,27 @@ internal static class Cores
                 work.Do(places, part);
     }
 
+    /// <summary>
+    /// Does something large, such as reading a photo, for every number below count. If some fail, gives the error of
+    /// the lowest one, and its number.
+    /// </summary>
+    public static (int At, Exception Error)? ForEach(int count, Action<int> action)
+    {
+        var errors = new Exception?[count];
+        Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = Count }, i =>
+        {
+            try
+            {
+                action(i);
+            }
+            catch (Exception error)
+            {
+                errors[i] = error;
+            }
+        });
+        return Array.FindIndex(errors, e => e is not null) is >= 0 and var first ? (first, errors[first]!) : null;
+    }
+
     // It is used again, so that sharing work makes nothing new.
     private sealed class Job : IThreadPoolWorkItem
     {

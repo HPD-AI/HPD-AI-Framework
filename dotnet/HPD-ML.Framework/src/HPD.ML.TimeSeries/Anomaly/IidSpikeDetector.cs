@@ -80,7 +80,7 @@ public sealed class IidSpikeDetector : IScanTransform<IidAnomalyState>, IRequire
         var schema = GetOutputSchema(input.Schema);
         var values = new Dictionary<string, object>();
         foreach (var col in input.Schema.Columns)
-            values[col.Name] = input.GetValue<object>(col.Name);
+            values[col.Name] = LateValue.Of(input, col.Name)!;
         values["Alert"] = alert;
         values["RawScore"] = (float)rawScore;
         values["PValue"] = (float)pValue;

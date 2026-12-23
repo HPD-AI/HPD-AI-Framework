@@ -51,6 +51,9 @@ internal sealed class CodecRegistry<TBase>(string kind, string registerMethod) w
                   $"Register one with {nameof(ZipSerializer)}.{registerMethod}.");
 
     public string MissingIdMessage(string typeId)
-        => $"The archive needs the {kind} codec '{typeId}', which is not registered. " +
+        => PackageCodecs.PackageOf(typeId) is { } package
+            ? $"This model has a step ('{typeId}') from the package {package}, which this program does not have. " +
+              $"Add it with: dotnet add package {package}"
+            : $"The archive needs the {kind} codec '{typeId}', which is not registered. " +
            $"Register it with {nameof(ZipSerializer)}.{registerMethod} before loading.";
 }

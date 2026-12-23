@@ -64,7 +64,7 @@ public sealed class LinearScoringTransform : ITransform, IRequiresColumns
 
                     var values = new Dictionary<string, object>();
                     foreach (var col in input.Schema.Columns)
-                        values[col.Name] = row.GetValue<object>(col.Name);
+                        values[col.Name] = LateValue.Of(row, col.Name)!;
                     values["Score"] = (float)score;
                     values["Probability"] = (float)probability;
                     values["PredictedLabel"] = probability >= _threshold;

@@ -370,8 +370,10 @@ public class PipelineLearnerTests
     [InlineData(typeof(double), ColumnKind.Features, true)]
     [InlineData(typeof(string), ColumnKind.Text, true)]
     [InlineData(typeof(int), ColumnKind.Text, false)]
-    [InlineData(typeof(byte[]), ColumnKind.Bytes, true)]
-    [InlineData(typeof(byte), ColumnKind.Bytes, false)]
+    [InlineData(typeof(byte[]), ColumnKind.File, true)]
+    [InlineData(typeof(string), ColumnKind.File, true)]
+    [InlineData(typeof(byte), ColumnKind.File, false)]
+    [InlineData(typeof(string[]), ColumnKind.File, false)]
     [InlineData(typeof(Guid), ColumnKind.Any, true)]
     public void ColumnKinds_FollowWhatRowsCanRead(Type type, ColumnKind kind, bool accepted)
     {

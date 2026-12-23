@@ -121,6 +121,17 @@ var houses = ILearner.NeuralNetwork("Price", () => new HouseNet(), features: ["P
 
 `Look(...)` is written by the build, for the layer in the field `look`. Use it where a network branches and `|` is not enough.
 
+### Photos and texts
+
+Each has a package of its own, with a complete example:
+
+| | The step | The column that the network reads |
+| --- | --- | --- |
+| [HPD-ML-Images](https://www.nuget.org/packages/HPD-ML-Images) | `ITransform.LoadImage("File", width: 64, height: 64)` | Red, green and blue × height × width, for `Conv2D` |
+| [HPD-ML-Text](https://www.nuget.org/packages/HPD-ML-Text) | `ILearner.Words("Review", max: 10_000)` | An `int[]` with the numbers of the words, for `Embedding` |
+
+`RandomFlip` is a layer that mirrors half of the photos while the network trains, and does nothing when it predicts.
+
 ## A layer of your own
 
 A layer is a `Module` too. Put numbers that training improves in a `Weight`. Put numbers that the layer keeps by itself, such as an
@@ -303,6 +314,4 @@ starts.
 - **Use a graphics card.** It uses all cores of the processor, which is enough for tables and small photos, but not for large networks.
 - **Learn a very large vocabulary quickly.** Every training step goes through the whole table of an `Embedding`, also for words that are not
   in the batch. A table with a million words costs that time and memory in each step. Keep the words that occur often.
-- **Load photos or prepare text.** There are layers for both (`Conv2D`, `Embedding`), but you have to make the columns yourself: a photo as
-  `float` channels × height × width, a text as an `int[]` of word numbers.
 - **Start from an existing model** from another library.

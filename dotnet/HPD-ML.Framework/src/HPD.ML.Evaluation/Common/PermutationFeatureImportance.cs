@@ -141,7 +141,7 @@ internal sealed class ShuffledCursor : IRowCursor
         int idx = 0;
         while (cursor.MoveNext() && idx < values.Length)
         {
-            values[idx] = cursor.Current.GetValue<object>(column);
+            values[idx] = LateValue.Of(cursor.Current, column)!;
             idx++;
         }
 

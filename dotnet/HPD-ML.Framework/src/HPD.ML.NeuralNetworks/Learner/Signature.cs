@@ -115,16 +115,20 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
     public Columns Columns(IReadOnlyList<Tensor> inputs)
         => new(features.Select((f, i) => (f.Name, inputs[i])).ToDictionary());
 
-    /// <summary>The numbers of each feature in a row, checked against what the network can take.</summary>
-    public float[][] Read(IRow row, RowPlace place)
-        => [.. features.Select((f, i) => f.Read(row, place, _tableSizes[i]))];
+    /// <summary>What to keep of each feature in a row: numbers, or a <see cref="LateValue"/> to give to <see cref="Read(object, int, RowPlace)"/>.</summary>
+    /// <param name="check">Whether to find out now if a late value can be read.</param>
+    public object[] Keep(IRow row, RowPlace place, bool check)
+        => [.. features.Select((f, i) => f.Keep(row, place, _tableSizes[i], check))];
+
+    /// <summary>The numbers of one feature, from what was kept of a row.</summary>
+    public float[] Read(object kept, int feature, RowPlace place)
+        => features[feature].Read(kept, place, _tableSizes[feature]);
 
     /// <summary>Refuses numbers that are too large to learn from, unless they are the numbers of words.</summary>
-    public void CheckSize(float[][] row, RowPlace place)
+    public void CheckSize(float[] numbers, int feature, RowPlace place)
     {
-        for (int i = 0; i < features.Length; i++)
-            if (!features[i].IsWords && _tableSizes[i] is null)
-                features[i].CheckSize(row[i], place);
+        if (!features[feature].IsWords && _tableSizes[feature] is null)
+            features[feature].CheckSize(numbers, place);
     }
 
     /// <summary>The label of a row, in its own units.</summary>

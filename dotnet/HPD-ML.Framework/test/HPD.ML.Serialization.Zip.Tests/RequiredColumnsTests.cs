@@ -4,9 +4,11 @@ using HPD.ML.Abstractions;
 using HPD.ML.BinaryClassification;
 using HPD.ML.Clustering;
 using HPD.ML.Core;
+using HPD.ML.Images;
 using HPD.ML.LightGBM;
 using HPD.ML.NeuralNetworks;
 using HPD.ML.Regression;
+using HPD.ML.Text;
 using HPD.ML.TimeSeries;
 using HPD.ML.Transforms;
 
@@ -67,7 +69,8 @@ public class RequiredColumnsTests
         (new HashTransform("Text"), [("Text", null)]),
         (new TypeConvertTransform("Key", typeof(float)), [("Key", null)]),
         (new KeyToValueTransform("Key", ["a"]), [("Key", "Text")]),
-        (new ImageLoadTransform("Text"), [("Text", "X")]),
+        (ITransform.LoadImage("Text", 4, 4), [("Text", "X")]),
+        (ILearner.Words("Text", max: 10), [("Text", "X")]),
         (ColumnSelectTransform.Keep("X", "Key"), [("X", null), ("Key", null)]),
     ];
 

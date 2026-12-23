@@ -35,7 +35,9 @@ internal sealed record Feature(string Name, int[] Shape)
             return type;
         throw new InvalidOperationException(
             $"The network cannot read '{name}', which holds {Describe(type)}. It reads numbers, float[], double[] and, for words, int[]. " +
-            (element == typeof(string) ? "Use OneHotEncode if the text is one of a few kinds." : "Convert the column first."));
+            (element == typeof(string)
+                ? "Use OneHotEncode if the text is one of a few kinds, ILearner.Words if it is sentences, or ITransform.LoadImage if it names a photo."
+                : "Convert the column first."));
     }
 
     public static IColumn Find(ISchema schema, string name)
@@ -60,9 +62,12 @@ internal sealed record Feature(string Name, int[] Shape)
     private static bool IsWordList(IFieldType type) => IsList(type) && Element(type) == typeof(int);
 
     /// <param name="lines">How many lines the table has in which the network looks these numbers up, if it does.</param>
-    public float[] Read(IRow row, RowPlace place, int? lines)
+    /// <param name="stored">What a row holds for this feature.</param>
+    public float[] Read(object? stored, RowPlace place, int? lines)
     {
-        var numbers = Read(row, place);
+        if (stored is LateValue late)
+            stored = Late(late.Read, place);
+        var numbers = Read(stored, place);
         if (lines is { } count && Array.FindIndex(numbers, n => !Tensor.IsLine(n, count)) is >= 0 and var wrong)
             throw new InvalidOperationException(
                 $"'{Name}' has the number {numbers[wrong]} in {place}, but the network looks it up in a table of {count} " +
@@ -74,9 +79,33 @@ internal sealed record Feature(string Name, int[] Shape)
         return numbers;
     }
 
-    private float[] Read(IRow row, RowPlace place)
+    /// <summary>
+    /// What to keep of a row: its numbers, or, if they are to be read later, where they come from.
+    /// </summary>
+    public object Keep(IRow row, RowPlace place, int? lines, bool check)
     {
-        var stored = row.GetValue<object?>(Name);
+        var stored = LateValue.Of(row, Name);
+        if (IsWords || stored is not LateValue late)
+            return Read(stored, place, lines);
+        if (check)
+            Late<object?>(() => { late.Check(); return null; }, place);
+        return late;
+    }
+
+    private T Late<T>(Func<T> use, RowPlace place)
+    {
+        try
+        {
+            return use();
+        }
+        catch (Exception error)
+        {
+            throw new InvalidOperationException($"'{Name}' cannot be read in {place}: {error.Message}", error);
+        }
+    }
+
+    private float[] Read(object? stored, RowPlace place)
+    {
         if (IsWords)
             return stored is int[] words ? Array.ConvertAll(words, w => (float)w) : throw Unreadable("an int[]");
         if (ListOf(stored) is { } list)

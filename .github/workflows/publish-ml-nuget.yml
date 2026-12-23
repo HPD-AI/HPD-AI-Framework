@@ -74,9 +74,11 @@ jobs:
             "dotnet/HPD-ML.Framework/src/HPD.ML.Clustering/HPD.ML.Clustering.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.DataSources/HPD.ML.DataSources.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Evaluation/HPD.ML.Evaluation.csproj"
+            "dotnet/HPD-ML.Framework/src/HPD.ML.Images/HPD.ML.Images.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.LightGBM/HPD.ML.LightGBM.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Regression/HPD.ML.Regression.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Serialization.Zip/HPD.ML.Serialization.Zip.csproj"
+            "dotnet/HPD-ML.Framework/src/HPD.ML.Text/HPD.ML.Text.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.TimeSeries/HPD.ML.TimeSeries.csproj"
             "dotnet/HPD-ML.Framework/src/HPD.ML.Transforms/HPD.ML.Transforms.csproj"
           )

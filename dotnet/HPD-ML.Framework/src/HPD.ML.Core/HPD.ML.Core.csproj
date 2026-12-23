@@ -11,6 +11,9 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="HPD.ML.Core.Tests" />
+    <InternalsVisibleTo Include="HPD.ML.Transforms" />
+    <InternalsVisibleTo Include="HPD.ML.Images" />
+    <InternalsVisibleTo Include="HPD.ML.Text" />
   </ItemGroup>
 
   <ItemGroup>

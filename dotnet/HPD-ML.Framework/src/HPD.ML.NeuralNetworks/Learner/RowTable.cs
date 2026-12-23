@@ -1,38 +1,57 @@
 namespace HPD.ML.NeuralNetworks;
 
+using System.Runtime.ExceptionServices;
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
-/// <summary>Rows to learn from, read into memory and checked.</summary>
+/// <summary>
+/// Rows to learn from, checked and in memory, except for what comes as a <see cref="LateValue"/>, such as photos.
+/// Those are read when a batch needs them, and stay in memory only if there is plenty of room for all of them.
+/// </summary>
 internal sealed class RowTable
 {
     private readonly Signature _signature;
-    private readonly List<float[][]> _rows = [];
+    private readonly string _purpose;
+    private readonly bool _checkSize;
+    private readonly List<object[]> _rows = []; // for each feature a float[], or a LateValue
     private readonly List<float[]> _targets = [];
     private readonly List<Batch> _used = []; // one of each shape, to fill again
+    private readonly bool _hasLate, _keepLate;
 
     /// <param name="purpose">Which data this is, for the errors.</param>
     /// <param name="checkSize">Whether features that are too large to learn from are an error.</param>
     public RowTable(IDataHandle data, string label, Signature signature, string purpose, bool checkSize, Action throwIfCancelled)
     {
-        _signature = signature;
+        (_signature, _purpose, _checkSize) = (signature, purpose, checkSize);
         string[] columns = [.. signature.Features.Select(f => f.Name), label];
         foreach (string column in columns)
             Feature.Find(data.Schema, column);
 
+        long lateBytes = 0;
         using var cursor = data.GetCursor(columns);
         while (cursor.MoveNext())
         {
             throwIfCancelled();
-            var place = new RowPlace(_rows.Count + 1, purpose);
-            var row = signature.Read(cursor.Current, place);
-            if (checkSize)
-                signature.CheckSize(row, place);
+            var place = Place(_rows.Count);
+            var row = signature.Keep(cursor.Current, place, check: true);
+            for (int f = 0; f < row.Length; f++)
+            {
+                if (row[f] is not float[] numbers)
+                    lateBytes += Tensor.Count(signature.Features[f].Shape) * (long)sizeof(float);
+                else if (checkSize)
+                    signature.CheckSize(numbers, f, place);
+            }
             _rows.Add(row);
             _targets.Add(signature.ReadTarget(cursor.Current, label, place));
         }
         if (_rows.Count == 0)
             throw NoRows(purpose);
+        _hasLate = lateBytes > 0;
+        _keepLate = lateBytes <= MostKept;
     }
+
+    /// <summary>How many bytes of late values stay in memory. The tests change it.</summary>
+    internal static long MostKept { get; set; } = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8;
 
     public int Count => _rows.Count;
 
@@ -57,20 +76,42 @@ internal sealed class RowTable
                 _used.Add(batch);
         }
 
-        for (int i = 0; i < rows.Count; i++)
-        {
-            for (int f = 0; f < _signature.Features.Length; f++)
-                Feature.Fill(batch[_signature.Features[f].Name], i, _rows[rows[i]][f]);
-            Feature.Fill(batch.Target, i, _targets[rows[i]]);
-        }
+        if (!_hasLate)
+            for (int i = 0; i < rows.Count; i++)
+                Fill(batch, i, rows[i]);
+        else if (Cores.ForEach(rows.Count, i => Fill(batch, i, rows[i])) is { } failed)
+            ExceptionDispatchInfo.Throw(failed.Error);
         return batch;
 
         int Width(int feature)
         {
             int width = 0;
-            foreach (int row in rows)
-                width = Math.Max(width, _rows[row][feature].Length);
+            if (_signature.Features[feature].IsWords)
+                foreach (int row in rows)
+                    width = Math.Max(width, ((float[])_rows[row][feature]).Length);
             return _signature.Features[feature].Width(width);
         }
     }
+
+    private void Fill(Batch batch, int place, int row)
+    {
+        for (int f = 0; f < _signature.Features.Length; f++)
+            Feature.Fill(batch[_signature.Features[f].Name], place, Numbers(row, f));
+        Feature.Fill(batch.Target, place, _targets[row]);
+    }
+
+    private float[] Numbers(int row, int feature)
+    {
+        if (_rows[row][feature] is float[] ready)
+            return ready;
+
+        var numbers = _signature.Read(_rows[row][feature], feature, Place(row));
+        if (_checkSize)
+            _signature.CheckSize(numbers, feature, Place(row));
+        if (_keepLate)
+            _rows[row][feature] = numbers;
+        return numbers;
+    }
+
+    private RowPlace Place(int row) => new(row + 1, _purpose);
 }

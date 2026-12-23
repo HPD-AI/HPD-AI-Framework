@@ -162,7 +162,7 @@ public sealed class TextFeaturizeTransform : ITransform, IRequiresColumns
 
                     var values = new Dictionary<string, object>();
                     foreach (var col in input.Schema.Columns)
-                        values[col.Name] = row.GetValue<object>(col.Name);
+                        values[col.Name] = LateValue.Of(row, col.Name)!;
                     values[_outputColumnName] = vector;
 
                     return new DictionaryRow(outputSchema, values);

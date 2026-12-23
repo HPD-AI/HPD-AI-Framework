@@ -9,6 +9,7 @@ public static class CsvWriter
 {
     public static void Write(IDataHandle data, string path, CsvOptions? options = null)
     {
+        CheckColumns(data.Schema);
         options ??= new CsvOptions();
         using var writer = new StreamWriter(path, false, options.Encoding);
         var columns = data.Schema.Columns;
@@ -30,6 +31,7 @@ public static class CsvWriter
     public static async Task WriteAsync(
         IDataHandle data, string path, CsvOptions? options = null, CancellationToken ct = default)
     {
+        CheckColumns(data.Schema);
         options ??= new CsvOptions();
         await using var writer = new StreamWriter(path, false, options.Encoding);
         var columns = data.Schema.Columns;
@@ -45,6 +47,13 @@ public static class CsvWriter
                 EscapeField(row.GetValue<object>(c.Name)?.ToString() ?? "", options));
             await writer.WriteLineAsync(string.Join(options.Separator, fields));
         }
+    }
+
+    private static void CheckColumns(ISchema schema)
+    {
+        if (schema.Columns.FirstOrDefault(c => c.Type.IsVector || c.Type.ClrType.IsArray) is { } list)
+            throw new InvalidOperationException(
+                $"Column '{list.Name}' holds a list in each row, which does not fit in a CSV file. Leave it out first, with ColumnSelectTransform.");
     }
 
     private static string EscapeField(string field, CsvOptions options)

@@ -86,7 +86,7 @@ public static class PipelineExtensions
 
         /// <summary>
         /// Predicts one row. Each column has the CLR type of its value; the label is not needed.
-        /// The returned row is a copy that holds all output columns.
+        /// The returned row is a copy that holds all output columns. A photo in it is read again if you ask for it.
         /// </summary>
         /// <exception cref="NotSupportedException">The model is stateful: its output depends on earlier rows.</exception>
         /// <exception cref="InvalidOperationException">The model does not give exactly one row for this row.</exception>
@@ -130,7 +130,7 @@ public static class PipelineExtensions
             var result = new Dictionary<string, object>(outputNames.Length);
             foreach (var name in outputNames)
             {
-                var value = row.GetValue<object>(name);
+                var value = LateValue.Of(row, name)!;
                 result[name] = value is Array array ? array.Clone() : value;
             }
 

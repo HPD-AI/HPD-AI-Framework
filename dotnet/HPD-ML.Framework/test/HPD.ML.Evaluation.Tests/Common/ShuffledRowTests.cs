@@ -17,6 +17,20 @@ public sealed class ShuffledRowTests : BoxedRowContractTests
     }
 
     [Fact]
+    public void PhotosAreNotRead_WhenTheyAreOnlyMoved()
+    {
+        var data = new ShuffledColumnDataHandle(TestHelper.Data(("X", new LateValue[] { new Unreadable() })), "X", seed: 1);
+        using var cursor = data.GetCursor(["X"]);
+        Assert.True(cursor.MoveNext());
+        Assert.True(cursor.Current.TryGetValue<LateValue>("X", out _));
+    }
+
+    private sealed class Unreadable : LateValue
+    {
+        public override object Read() => throw new InvalidOperationException("It was read.");
+    }
+
+    [Fact]
     public void ScalarColumn_ReadsTheShuffledValueAsAnyNumericType()
     {
         int n = 50;

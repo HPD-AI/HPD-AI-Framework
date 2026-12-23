@@ -48,19 +48,6 @@ public static class TransformExtensions
 
         public static ITransform ConvertType(string columnName, Type targetType)
             => new TypeConvertTransform(columnName, targetType);
-
-        // ── Image ──────────────────────────────────────────────
-        public static ITransform LoadImage(string pathColumn, string outputColumn = "Image")
-            => new ImageLoadTransform(pathColumn, outputColumn);
-
-        public static ITransform ResizeImage(
-            string imageColumn, int width, int height, ResizeMode mode = ResizeMode.ScaleToFit)
-            => new ImageResizeTransform(imageColumn, width, height, mode);
-
-        public static ITransform ExtractPixels(
-            string imageColumn, int channels, int height, int width,
-            bool normalize = true, string outputColumn = "Pixels")
-            => new ImagePixelExtractTransform(imageColumn, channels, height, width, normalize, outputColumn);
     }
 
     extension(ILearner)

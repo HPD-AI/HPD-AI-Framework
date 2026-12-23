@@ -44,7 +44,7 @@ public sealed class MissingValueIndicateTransform : ITransform, IRequiresColumns
                 {
                     var values = new Dictionary<string, object>();
                     foreach (var col in input.Schema.Columns)
-                        values[col.Name] = row.GetValue<object>(col.Name);
+                        values[col.Name] = LateValue.Of(row, col.Name)!;
 
                     var val = row.GetValue<object>(_columnName);
                     values[_indicatorColumnName] = MissingValueReplaceTransform.IsMissing(val);

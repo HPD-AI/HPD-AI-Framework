@@ -67,7 +67,7 @@ public sealed class ValueToKeyTransform : ITransform, IRequiresColumns
                         }
                         else
                         {
-                            values[col.Name] = row.GetValue<object>(col.Name);
+                            values[col.Name] = LateValue.Of(row, col.Name)!;
                         }
                     }
                     return new DictionaryRow(outputSchema, values);

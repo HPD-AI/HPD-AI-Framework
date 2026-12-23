@@ -24,6 +24,7 @@ public sealed class ZipSerializer : ISerializer
         TimeSeriesCodecs.Register(this);
         NeuralNetworkCodecs.Register(this);
         LightGbmCodecs.Register(this);
+        PackageCodecs.Register(this);
     }
 
     /// <summary>Registers a codec for a transform type. Throws if its id or type already has one.</summary>

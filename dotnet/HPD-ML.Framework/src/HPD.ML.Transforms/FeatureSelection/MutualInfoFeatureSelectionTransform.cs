@@ -50,7 +50,7 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform, IRequiresC
                 {
                     var values = new Dictionary<string, object>();
                     foreach (var col in outputSchema.Columns)
-                        values[col.Name] = row.GetValue<object>(col.Name);
+                        values[col.Name] = LateValue.Of(row, col.Name)!;
                     return new DictionaryRow(outputSchema, values);
                 }),
             input.RowCount,

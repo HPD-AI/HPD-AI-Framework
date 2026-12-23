@@ -35,6 +35,8 @@ public class CodecCoverageTests
         typeof(SsaForecaster).Assembly,
         typeof(NetworkTransform).Assembly,
         typeof(LightGBM.TreeEnsembleParameters).Assembly,
+        typeof(Images.LoadImageTransform).Assembly,
+        typeof(Text.WordsTransform).Assembly,
         typeof(BinaryClassificationMetricsTransform).Assembly,
         typeof(ZipSerializer).Assembly,
         Assembly.Load("HPD.ML.DataSources"),
@@ -103,11 +105,9 @@ public class CodecCoverageTests
             hpd.ml.hash
             hpd.ml.iid-change-point-detector
             hpd.ml.iid-spike-detector
-            hpd.ml.image-load
-            hpd.ml.image-pixel-extract
-            hpd.ml.image-resize
             hpd.ml.key-to-value
             hpd.ml.linear-scoring
+            hpd.ml.load-image
             hpd.ml.mean-variance-normalize
             hpd.ml.min-max-normalize
             hpd.ml.missing-value-drop
@@ -126,9 +126,11 @@ public class CodecCoverageTests
             hpd.ml.ssa-forecaster
             hpd.ml.ssa-spike-detector
             hpd.ml.text-featurize
+            hpd.ml.tokenize
             hpd.ml.tree-ensemble-scoring
             hpd.ml.type-convert
             hpd.ml.value-to-key
+            hpd.ml.words
             """.Split('\n', StringSplitOptions.TrimEntries),
             serializer.Transforms.Entries.Select(e => e.TypeId).Order(StringComparer.Ordinal));
         Assert.Equal(
@@ -146,6 +148,7 @@ public class CodecCoverageTests
             hpd.ml.ssa-parameters
             hpd.ml.text-featurize-parameters
             hpd.ml.tree-ensemble-parameters
+            hpd.ml.word-list
             """.Split('\n', StringSplitOptions.TrimEntries),
             serializer.Parameters.Entries.Select(e => e.TypeId).Order(StringComparer.Ordinal));
         // Everything that is not here is at version 1.
@@ -171,7 +174,7 @@ public class CodecCoverageTests
         Check(AnomalySide.TwoSided, AnomalySide.PositiveOnly, AnomalySide.NegativeOnly);
         Check(MartingaleType.None, MartingaleType.Power, MartingaleType.Mixture);
         Check(Answer.Amount, Answer.YesNo, Answer.Class);
-        Check(ResizeMode.ScaleToFit, ResizeMode.Crop, ResizeMode.Pad);
+        Check(Text.TextTokenizer.Kind.Bert, Text.TextTokenizer.Kind.SentencePiece, Text.TextTokenizer.Kind.Bpe);
         Check(LightGBM.TreeEnsembleScoringTransform.OutputMode.Regression,
             LightGBM.TreeEnsembleScoringTransform.OutputMode.BinaryClassification,
             LightGBM.TreeEnsembleScoringTransform.OutputMode.Multiclass,
