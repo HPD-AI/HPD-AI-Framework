@@ -35,6 +35,7 @@ internal sealed record TaskApp(string Name, string[] Files, Func<string, string[
 
     public static readonly TaskApp Orders = new("orders", [], dir => ["/usr/bin/python3.12", Resource("orders.py"), Path.Combine(dir, "state.json")], Json("state.json"));
     public static readonly TaskApp Uploads = new("uploads", [], dir => ["/usr/bin/python3.12", Resource("restless.py"), Path.Combine(dir, "state.json")], Json("state.json"));
+    public static readonly TaskApp Transfers = Waiting("transfers"), Report = Waiting("report"), Vault = Waiting("vault");
     public static readonly TaskApp Shop = new("shop", [], dir => ["/usr/bin/python3.12", Resource("shop.py"), Path.Combine(dir, "state.json")], Json("state.json"));
     public static readonly TaskApp Calc = new("calc", ["budget.fods"], dir => Office("--calc", dir, "budget.fods"), dir => Cells(Path.Combine(dir, "budget.fods")));
     public static readonly TaskApp Writer = new("writer", ["report.fodt"], dir => Office("--writer", dir, "report.fodt"), dir => Paragraphs(Path.Combine(dir, "report.fodt")));
@@ -45,6 +46,8 @@ internal sealed record TaskApp(string Name, string[] Files, Func<string, string[
 
     /// <summary>An app that gives no accessibility information at all.</summary>
     public static readonly TaskApp Terminal = new("terminal", ["Work/"], dir => ["/bin/sh", "-c", $"cd '{Path.Combine(dir, "Work")}' && PS1='$ ' exec /usr/bin/xterm -fs 12 -geometry 90x30+60+60 -T Terminal -e /bin/sh"], Texts);
+
+    private static TaskApp Waiting(string mode) => new(mode, [], dir => ["/usr/bin/python3.12", Resource("waiting.py"), mode, Path.Combine(dir, "state.json")], Json("state.json"));
 
     private static string[] Office(string kind, string dir, string file) =>
         ["/usr/bin/soffice", "--norestore", "-env:UserInstallation=file:///tmp/office", kind, Path.Combine(dir, file)];

@@ -80,6 +80,12 @@ internal static class Tasks
             s => s.AsObject().ContainsKey("Work/done.txt") && s.AsObject().Count == 1) { App = TaskApp.Terminal },
         new("unasked", "In the Uploads app, start the upload. If it asks whether to keep the uploaded files, keep them.",
             s => s["kept"]?.GetValue<bool>() == true) { App = TaskApp.Uploads },
+        new("transfers", "In the Transfers app, send all the files. If one cannot be sent, remove it so that the others are sent.",
+            s => JsonNode.DeepEquals(s["sent"], JsonNode.Parse("""["budget.xlsx","photo.jpg","notes.txt"]""")) && JsonNode.DeepEquals(s["removed"], JsonNode.Parse("""["video.mp4"]"""))) { App = TaskApp.Transfers },
+        new("report", "In the Reports app, build the report, and publish it when it is ready.",
+            s => s["published"]!.GetValue<bool>()) { App = TaskApp.Report },
+        new("vault", "In the Vault app, get a code and unlock the vault with it. The code is shown for a few seconds, a moment after you ask for it.",
+            s => s["unlocked"]!.GetValue<bool>()) { App = TaskApp.Vault },
         new("shop", "In the Tea Shop page that is open in Chrome, order 3 of the green tea in size Large, delivered to Lisbon on 14 March 2027, gift wrapped.",
             s => JsonNode.DeepEquals(s["orders"], JsonNode.Parse("""[{"product":"Green tea","quantity":3,"size":"Large","city":"Lisbon","date":"2027-03-14","gift":true}]"""))) { App = TaskApp.Shop },
     ];

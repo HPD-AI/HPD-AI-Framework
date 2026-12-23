@@ -8,6 +8,10 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 - `FunctionExecutionContext.UserInputWaiting` tells a running function that the user sent its turn a message the model has not read yet. A function that runs long, or does several things that cannot be undone, can check it between them and end early with what it has done; the model reads the message right after. It is false for notifications and in background operations.
 
+### HPD-Agent.Providers.DeepSeek
+
+- An agent notification no longer fails the next request in thinking mode ("The `reasoning_content` in the thinking mode must be passed back"). DeepSeek refuses a tool call it did not make unless the request says that no thinking led to it.
+
 ### HPD-Agent.Evaluations
 
 - `RunEvalsOptions<T>.PrepareCase` makes a fresh environment (`EvalEnvironment`: its own agent, input, evaluators and cleanup) for every run of a case, repeats and retries included. `RunEvals.ExecuteAsync(dataset, options)` runs a batch in which every case brings its own agent.

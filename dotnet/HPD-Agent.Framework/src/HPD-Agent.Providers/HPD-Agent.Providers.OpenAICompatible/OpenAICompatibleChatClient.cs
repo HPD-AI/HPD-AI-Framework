@@ -410,6 +410,12 @@ public class OpenAICompatibleChatClient : IChatClient
                     Arguments = SerializeFunctionArguments(call.Arguments)
                 }
             }).ToList();
+
+            if (_options.RequestProfile.EmptyReasoningOnAddedToolCalls &&
+                message.GetSource() == AgentMessageSource.BackgroundNotification)
+            {
+                requestMessage.ReasoningContent = string.Empty;
+            }
         }
 
         requestMessages.Add(requestMessage);

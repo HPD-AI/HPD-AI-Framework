@@ -94,6 +94,10 @@ public sealed class OpenAICompatibleRequestMessage
 
     [JsonPropertyName("tool_call_id")]
     public string? ToolCallId { get; set; }
+
+    /// <summary>The thinking that led to an assistant message; empty when there was none.</summary>
+    [JsonPropertyName("reasoning_content")]
+    public string? ReasoningContent { get; set; }
 }
 
 public sealed class OpenAICompatibleRequestToolCall

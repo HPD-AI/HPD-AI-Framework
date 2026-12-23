@@ -15,6 +15,13 @@ namespace HPD.Agent.Providers.OpenAICompatible;
 /// </remarks>
 public sealed class OpenAICompatibleRequestProfile
 {
+    /// <summary>
+    /// Gets or initializes whether a tool call the model did not make itself, such as a notification's, must say that no
+    /// thinking led to it. Such a provider refuses the request otherwise. The model's own calls are left as they are: the
+    /// provider remembers their thinking, and an empty value would make it forget.
+    /// </summary>
+    public bool EmptyReasoningOnAddedToolCalls { get; init; }
+
     /// <summary>Gets or initializes whether <c>temperature</c> is supported.</summary>
     public bool Temperature { get; init; }
 
