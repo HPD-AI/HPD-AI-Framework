@@ -101,6 +101,7 @@ public sealed record LiveKitRoomOptions
     /// <summary>
     /// Gets how long the peer connection may stay disconnected (ICE consent failing) before the session is resumed with an
     /// ICE restart. Two seconds by default. A peer connection that fails outright is replaced by a full rejoin at once.
+    /// Data channels the server closed wait as long before the rejoin, so that a leave request on its way ends the membership.
     /// </summary>
     public TimeSpan ResumeAfter { get; init; } = TimeSpan.FromSeconds(2);
 

@@ -425,6 +425,21 @@ public sealed class RtcpReportTests
         Assert.InRange(statistics.RoundTripTime!.Value.TotalSeconds, 0.19, 0.21);
     }
 
+    [Theory]
+    [InlineData(0.10)] // DLSR says the peer held the report for as long as it was away: a round trip of zero.
+    [InlineData(0.105)] // The peer's clock overstates DLSR: the difference is negative.
+    public async Task ReceivedReportBlock_OnAPathShorterThanThePeersClockError_GivesARoundTripOfOneMillisecond(double delay)
+    {
+        await using TransportKit kit = TransportKit.Create();
+        await kit.SendAsync(0);
+        kit.Time.Advance(TimeSpan.FromSeconds(10));
+        uint nowCompact = (uint)(RtpRtcpScheduler.ToNtp(kit.Transport.Rtcp.Now) >> 16);
+
+        kit.Process(Wire.ReceiverReport(Wire.PeerSsrc, Wire.Block(Wire.LocalSsrc, lastSr: nowCompact - (uint)(0.10 * 65536), delay: (uint)(delay * 65536))));
+
+        Assert.Equal(TimeSpan.FromMilliseconds(1), kit.Sender.Statistics.RoundTripTime);
+    }
+
     [Fact]
     public async Task ReceivedReportBlock_AboutAnotherSsrc_IsIgnored_AndOneWithoutAnLsrGivesNoRoundTrip()
     {

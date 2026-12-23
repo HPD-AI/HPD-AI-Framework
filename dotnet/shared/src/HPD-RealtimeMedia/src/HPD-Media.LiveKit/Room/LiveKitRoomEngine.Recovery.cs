@@ -13,7 +13,9 @@ namespace HPD.Media.LiveKit;
 /// <list type="bullet">
 /// <item><b>Triggers.</b> The signal connection closed or its keepalive timed out; the peer connection stayed disconnected
 /// longer than <see cref="LiveKitRoomOptions.ResumeAfter"/>; the server asked to resume (<c>LeaveRequest RESUME</c>): a
-/// resume. The peer connection failed (it cannot be restarted), the server asked to reconnect (<c>RECONNECT</c>, for
+/// resume. A data channel the server closed: a full rejoin, but only after <see cref="LiveKitRoomOptions.ResumeAfter"/>
+/// (a server that ends the session, as when the room is deleted, closes its transport and sends its leave request on the
+/// signal connection, and the two arrive in either order). The peer connection failed (it cannot be restarted), the server asked to reconnect (<c>RECONNECT</c>, for
 /// example <c>STATE_MISMATCH</c>), moved the participant (<c>RoomMovedResponse</c>), or the RFC 8083 circuit breaker stopped the peer
 /// connection's RTP (final for its transport, and no route restarts on the same 5-tuple, so never a resume; the rejoin waits at
 /// least the trip's triggering interval): a full rejoin. <c>DISCONNECT</c>
@@ -44,6 +46,7 @@ internal sealed partial class LiveKitRoomEngine
     private readonly Dictionary<string, HashSet<string>> unsentUnsubscribes = new(StringComparer.Ordinal);
     private Recovery? recovery;
     private ITimer? mediaDownTimer;
+    private ITimer? dataDownTimer;
     private bool mediaUp;
     private WebRtcPeerConnection? breakerStoppedPeer;
 
@@ -248,6 +251,8 @@ internal sealed partial class LiveKitRoomEngine
         DeferData();
         mediaDownTimer?.Dispose();
         mediaDownTimer = null;
+        dataDownTimer?.Dispose();
+        dataDownTimer = null;
         var started = new Recovery(options.TimeProvider.GetTimestamp(), reason)
         {
             RejoinNext = kind == LiveKitReconnectKind.Rejoin,
@@ -279,7 +284,11 @@ internal sealed partial class LiveKitRoomEngine
             FailAttemptAsync(timedOut.Recovery, timedOut.Attempt, $"it did not settle within {SettleTimeout.TotalSeconds:0} s (answer, tracks and media)", rejoinNext: true),
         DeadlineInput deadline when recovery == deadline.Recovery => GiveUpAsync(deadline.Recovery),
         MediaDownInput down when ReferenceEquals(down.Peer, peer) && !mediaUp && state == LiveKitRoomConnectionState.Connected =>
-            BeginRecoveryAsync(LiveKitReconnectKind.Resume, ReconnectReason.RrPublisherFailed, $"media was disconnected for {options.ResumeAfter.TotalSeconds:0.#} s"),
+            // Data channels that closed need fresh ones, which only a rejoin brings: a resume of that transport would not settle.
+            BeginRecoveryAsync(dataChannels is { Closed: true } ? LiveKitReconnectKind.Rejoin : LiveKitReconnectKind.Resume,
+                ReconnectReason.RrPublisherFailed, $"media was disconnected for {options.ResumeAfter.TotalSeconds:0.#} s"),
+        DataDownInput down when ReferenceEquals(down.Generation, dataChannels) && state == LiveKitRoomConnectionState.Connected =>
+            BeginRecoveryAsync(LiveKitReconnectKind.Rejoin, ReconnectReason.RrPublisherFailed, down.Why),
         SimulatedLeaveInput leave when state != LiveKitRoomConnectionState.Disconnected => OnServerLeaveAsync(leave.Leave),
         _ => ValueTask.CompletedTask
     };
@@ -840,6 +849,8 @@ internal sealed partial class LiveKitRoomEngine
     {
         mediaDownTimer?.Dispose();
         mediaDownTimer = null;
+        dataDownTimer?.Dispose();
+        dataDownTimer = null;
         if (recovery is not { } target)
         {
             return;
@@ -1037,6 +1048,13 @@ internal sealed partial class LiveKitRoomEngine
     private sealed class MediaDownInput(WebRtcPeerConnection peer) : RecoveryInput
     {
         public WebRtcPeerConnection Peer { get; } = peer;
+    }
+
+    private sealed class DataDownInput(DataGeneration generation, string why) : RecoveryInput
+    {
+        public DataGeneration Generation { get; } = generation;
+
+        public string Why { get; } = why;
     }
 
     private sealed class SimulatedLeaveInput(LeaveRequest leave) : RecoveryInput

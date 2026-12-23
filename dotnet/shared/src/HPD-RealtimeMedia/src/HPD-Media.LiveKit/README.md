@@ -125,6 +125,7 @@ A lost session is recovered rather than ended (`LiveKitRoomConnectionState.Recon
 | --- | --- |
 | Signal connection closed or keepalive timed out; media disconnected longer than `ResumeAfter` (2 s); server `LeaveRequest{RESUME}` | **Resume**: `JoinRequest{reconnect, participant_sid, reconnect_reason}` with the latest token → `ReconnectResponse` (anything before it is dropped) → its ICE servers → `SyncState` (last offer and answer, subscriptions, published tracks) → ICE restart offer. Media keeps flowing on the old pair while it works. |
 | Peer connection failed; resume refused or not settled within 15 s; server `LeaveRequest{RECONNECT}` (for example `STATE_MISMATCH`); `RoomMovedResponse` | **Full rejoin**: new signal and peer connections and a new participant id; participants matched by identity; every track published again with its cid on a new transceiver (`LiveKitLocalTrackRepublishedEvent`); subscriptions and permissions rebuilt. |
+| A data channel closed by the server | **Full rejoin** after `ResumeAfter`, unless a `LeaveRequest` arrives first: a server ending the session (a deleted room) closes its transport and sends the request in either order. Reliable packets are queued meanwhile. |
 | Server `LeaveRequest{DISCONNECT}` | The membership ends. |
 
 Attempts back off 0, 0.3, 1.2, 2.7 and 4.8 s, then every 7 s, each with ±20 % jitter (`LiveKitReconnectingEvent` per

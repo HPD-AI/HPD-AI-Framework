@@ -374,6 +374,8 @@ jobs:
             line=$(grep -E "Passed!|Failed!" "test-logs/pbx-$pbx.log" | tail -1)
             echo "PBX $pbx: $line" | tee -a "$GITHUB_STEP_SUMMARY"
             grep -E "^\s+(Failed|Skipped) [A-Za-z]" "test-logs/pbx-$pbx.log" | head -40
+            # Each failure with its message, so a flake can be diagnosed from the job log (secrets never reach test output).
+            grep -E -A12 "^\s+Failed [A-Za-z]" "test-logs/pbx-$pbx.log" | grep -v -E "^\s+at " | head -80 || true
           done
           exit $failed
 

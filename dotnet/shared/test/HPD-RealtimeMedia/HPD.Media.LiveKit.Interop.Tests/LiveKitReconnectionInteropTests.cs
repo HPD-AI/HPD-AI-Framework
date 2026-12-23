@@ -45,6 +45,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         await alice.Call.WaitForConnectedAsync().WaitAsync(Timeout);
         await WaitForAsync(() => alice.Call.State == CallState.Connected, "the call to connect again");
         Assert.Null(alice.Call.End);
+        await WaitForAsync(() => states.Contains(CallState.Disconnected), "the call's disconnection to be read");
         Assert.Contains(CallState.Disconnected, states);
 
         // Media stayed on the old pair; the ICE restart moves it to the new one.
@@ -91,6 +92,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         await WaitForAsync(() => agent.Log.Count(5725) >= 1, "the ICE restart to select a new pair");
         await WaitForAsync(() => alice.Call.State == CallState.Connected, "the call to connect again");
         Assert.Null(alice.Call.End);
+        await WaitForAsync(() => states.Contains(CallState.Disconnected), "the call's disconnection to be read");
         Assert.Contains(CallState.Disconnected, states);
 
         // alice's own session was lost too and recovers; then her echo is clear again.
@@ -119,6 +121,7 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         await WaitForAsync(() => alice.Call.State == CallState.Connected, "the call to connect again");
         Assert.Null(alice.Call.End);
         Assert.Same(alice.Call, await agent.CallAsync("alice"));
+        await WaitForAsync(() => states.Contains(CallState.Disconnected), "the call's disconnection to be read");
         Assert.Contains(CallState.Disconnected, states);
         Assert.NotEqual(participantSid, agent.Connection.LocalParticipant.Sid);
         Assert.NotEqual(trackSid, alice.Call.PublishedTrack!.Sid);

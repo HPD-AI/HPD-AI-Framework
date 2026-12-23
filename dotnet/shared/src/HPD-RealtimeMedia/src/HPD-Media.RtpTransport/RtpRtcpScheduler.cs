@@ -334,7 +334,11 @@ internal sealed class RtpRtcpScheduler : IDisposable
         disposing?.Dispose();
     }
 
-    /// <summary>The RTT of RFC 3550 section 6.4.1: A - LSR - DLSR, in 1/65536 s of the compact NTP clock.</summary>
+    /// <summary>
+    /// The RTT of RFC 3550 section 6.4.1: A - LSR - DLSR, in 1/65536 s of the compact NTP clock; null without an LSR. At least
+    /// 1 ms: DLSR is measured on the peer's clock, so on a path shorter than that clock's granularity the difference comes out
+    /// zero or negative. libwebrtc clamps it the same way (<c>CompactNtpRttToTimeDelta</c>).
+    /// </summary>
     public TimeSpan? RoundTripTime(in RtcpReceptionReportBlock block)
     {
         if (block.LastSenderReport == 0)
@@ -344,7 +348,7 @@ internal sealed class RtpRtcpScheduler : IDisposable
 
         uint arrival = (uint)(ToNtp(Now) >> 16);
         int units = unchecked((int)(arrival - block.LastSenderReport - block.DelaySinceLastSenderReport));
-        return units >= 0 ? TimeSpan.FromTicks((long)(units * (TimeSpan.TicksPerSecond / 65536.0))) : null;
+        return TimeSpan.FromTicks(Math.Max((long)(units * (TimeSpan.TicksPerSecond / 65536.0)), TimeSpan.TicksPerMillisecond));
     }
 
     private void OnTimer()
