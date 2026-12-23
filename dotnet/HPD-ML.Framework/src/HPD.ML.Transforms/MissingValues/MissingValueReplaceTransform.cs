@@ -88,6 +88,8 @@ public sealed class MissingValueReplaceLearner : ILearner, IRequiresColumns
 
     public IModel Fit(LearnerInput input)
     {
+        input.RefuseInitialModel(this);
+
         var values = new List<float>();
         using var cursor = input.TrainData.GetCursor([_columnName]);
         while (cursor.MoveNext())

@@ -90,6 +90,8 @@ public sealed class BinNormalizeLearner : ILearner, IRequiresColumns
 
     public IModel Fit(LearnerInput input)
     {
+        input.RefuseInitialModel(this);
+
         List<float>[]? sorted = null;
         foreach (var values in ColumnNormalizer.ReadTrainingRows(input.TrainData, _columnName))
         {

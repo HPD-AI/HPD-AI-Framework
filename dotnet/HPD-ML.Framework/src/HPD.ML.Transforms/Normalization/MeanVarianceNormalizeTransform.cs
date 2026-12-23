@@ -76,6 +76,8 @@ public sealed class MeanVarianceNormalizeLearner : ILearner, IRequiresColumns
 
     public IModel Fit(LearnerInput input)
     {
+        input.RefuseInitialModel(this);
+
         double[]? mean = null, squares = null; // squares: the sum of squared distances to the mean
         long[]? count = null;
         foreach (var values in ColumnNormalizer.ReadTrainingRows(input.TrainData, _columnName))

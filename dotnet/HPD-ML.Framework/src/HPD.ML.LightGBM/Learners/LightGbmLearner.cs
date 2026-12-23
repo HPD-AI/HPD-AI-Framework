@@ -59,13 +59,16 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
     /// data, the model is the one of the round with the best validation metric.
     /// </summary>
     /// <exception cref="NotSupportedException">There is an InitialModel.</exception>
+    /// <exception cref="InvalidOperationException">Early stopping is on without validation data.</exception>
     public IModel Fit(LearnerInput input) => Fit(input, CancellationToken.None);
 
     private IModel Fit(LearnerInput input, CancellationToken ct)
     {
-        if (input.InitialModel is not null)
-            throw new NotSupportedException(
-                "LightGBM training cannot continue from an InitialModel. Train on all the data without one.");
+        input.RefuseInitialModel(this);
+        if (_options.EarlyStoppingRounds > 0 && input.ValidationData is null)
+            throw new InvalidOperationException(
+                $"EarlyStoppingRounds is {_options.EarlyStoppingRounds}, but there is no ValidationData to decide when to stop. " +
+                "Pass some in the LearnerInput, or set EarlyStoppingRounds to 0.");
 
         NativeHelper.EnsureLibraryLoads();
 
@@ -99,7 +102,7 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
                 NativeHelper.Check(LightGbmApi.BoosterAddValidData(booster.Handle, validDataset.Handle));
 
             // ── Training loop ──
-            bool stopsEarly = _options.EarlyStoppingRounds > 0 && validDataset is not null;
+            bool stopsEarly = _options.EarlyStoppingRounds > 0;
             // Ranking is measured by NDCG, every other objective by its loss.
             bool higherIsBetter = _options.Objective == LightGbmObjective.Ranking;
             double bestScore = higherIsBetter ? double.NegativeInfinity : double.PositiveInfinity;

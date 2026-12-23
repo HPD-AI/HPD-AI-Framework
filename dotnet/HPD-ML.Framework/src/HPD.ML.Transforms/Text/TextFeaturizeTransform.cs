@@ -36,6 +36,8 @@ public sealed class TextFeaturizeLearner : ILearner, IRequiresColumns
 
     public IModel Fit(LearnerInput input)
     {
+        input.RefuseInitialModel(this);
+
         var docFreq = new Dictionary<string, int>();
         int totalDocs = 0;
 

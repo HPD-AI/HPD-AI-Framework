@@ -101,6 +101,8 @@ public sealed class MinMaxNormalizeLearner : ILearner, IRequiresColumns
 
     public IModel Fit(LearnerInput input)
     {
+        input.RefuseInitialModel(this);
+
         float[]? min = null, max = null;
         foreach (var values in ColumnNormalizer.ReadTrainingRows(input.TrainData, _columnName))
         {

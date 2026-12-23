@@ -54,6 +54,8 @@ public sealed class SsaAnomalyLearner : ILearner, IRequiresColumns
 
     public IModel Fit(LearnerInput input)
     {
+        input.RefuseInitialModel(this);
+
         var series = SsaTrainer.MaterializeSeries(input.TrainData, _inputColumn);
         var ssaParams = SsaTrainer.Train(
             series,

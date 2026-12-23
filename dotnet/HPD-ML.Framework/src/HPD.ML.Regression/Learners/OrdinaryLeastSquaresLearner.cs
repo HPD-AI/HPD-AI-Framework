@@ -55,6 +55,8 @@ public sealed class OrdinaryLeastSquaresLearner : ILearner, IRequiresColumns
 
     public IModel Fit(LearnerInput input)
     {
+        input.RefuseInitialModel(this);
+
         var (features, labels, featureCount) = RegressionDataLoader.Load(
             input.TrainData, _featureColumn, _labelColumn);
         int n = features.Count;

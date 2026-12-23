@@ -32,7 +32,7 @@ public class RequiredColumnsTests
     }
 
     /// <summary>A step, and for each column it needs, a type that it cannot read (or null if it reads any type).</summary>
-    private static readonly (object Step, (string Column, string? WrongColumn)[] Needs)[] Cases =
+    internal static readonly (object Step, (string Column, string? WrongColumn)[] Needs)[] Cases =
     [
         (new LogisticRegressionLearner("IsPositive", "Inputs"), [("Inputs", "Text"), ("IsPositive", "Text")]),
         (new SdcaLearner("IsPositive", "Inputs"), [("Inputs", "Text"), ("IsPositive", "Text")]),

@@ -93,6 +93,8 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
 
     public IModel Fit(LearnerInput input)
     {
+        input.RefuseInitialModel(this);
+
         // Collect all feature + label values
         var featureValues = _featureColumns.ToDictionary(c => c, _ => new List<float>());
         var labelValues = new List<float>();

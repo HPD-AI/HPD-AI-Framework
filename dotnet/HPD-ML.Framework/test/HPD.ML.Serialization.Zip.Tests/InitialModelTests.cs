@@ -1,0 +1,46 @@
+namespace HPD.ML.Serialization.Zip.Tests;
+
+using HPD.ML.Abstractions;
+using HPD.ML.Core;
+
+/// <summary>
+/// A learner continues from an InitialModel or refuses it, but never ignores it. It is here because this
+/// project knows every library.
+/// </summary>
+public class InitialModelTests
+{
+    /// <summary>The learners that are not checked here, and why.</summary>
+    private static readonly Dictionary<string, string> Others = new()
+    {
+        ["AveragedPerceptronLearner"] = "continues from it",
+        ["OnlineGradientDescentLearner"] = "continues from it",
+        ["PipelineLearner"] = "refuses it with a message of its own; tested in Core",
+        ["NeuralNetworkLearner"] = "ignores it; not decided yet",
+    };
+
+    private static ILearner[] Learners
+        => [.. RequiredColumnsTests.Cases.Select(c => c.Step).OfType<ILearner>()
+            .Where(l => !Others.ContainsKey(l.GetType().Name)).DistinctBy(l => l.GetType())];
+
+    [Fact]
+    public void EveryLearnerIsChecked()
+        => Assert.Equal(
+            CodecCoverageTests.Implementations<ILearner>().Select(t => t.Name).Order(),
+            Learners.Select(l => l.GetType().Name).Concat(Others.Keys).Order());
+
+    [Fact]
+    public async Task AnInitialModel_IsRefusedBeforeTheDataIsRead()
+    {
+        var unreadable = new CursorDataHandle(
+            Data.Table(1, seed: 1).Schema, _ => throw new InvalidOperationException("The data was read."));
+        var initial = new Model(ColumnSelectTransform.Drop("X"), new PipelineParameters([]));
+        var input = new LearnerInput(unreadable, InitialModel: initial);
+
+        foreach (var learner in Learners)
+        {
+            string name = learner.GetType().Name;
+            Assert.StartsWith($"{name} cannot continue", Assert.Throws<NotSupportedException>(() => learner.Fit(input)).Message);
+            Assert.StartsWith($"{name} cannot continue", (await Assert.ThrowsAsync<NotSupportedException>(() => learner.FitAsync(input))).Message);
+        }
+    }
+}

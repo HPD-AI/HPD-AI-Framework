@@ -59,6 +59,8 @@ public sealed class SdcaRegressionLearner : ILearner, IRequiresColumns
 
     public IModel Fit(LearnerInput input)
     {
+        input.RefuseInitialModel(this);
+
         var (features, labels, dim) = RegressionDataLoader.Load(
             input.TrainData, _featureColumn, _labelColumn);
         int n = features.Count;

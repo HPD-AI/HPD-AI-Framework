@@ -191,6 +191,16 @@ public class TrainingColumnTests
         await Assert.ThrowsAsync<NotSupportedException>(() => new LightGbmLearner().FitAsync(input));
     }
 
+    [Fact]
+    public void EarlyStopping_WithoutValidationData_IsRefused()
+    {
+        var error = FitError<InvalidOperationException>(
+            Regression with { EarlyStoppingRounds = 5 }, TrainingData.Create(LightGbmObjective.Regression));
+
+        Assert.Contains("EarlyStoppingRounds is 5", error.Message);
+        Assert.Contains("ValidationData", error.Message);
+    }
+
     private sealed class Observer(Action<ProgressEvent> onNext) : IObserver<ProgressEvent>
     {
         public void OnNext(ProgressEvent value) => onNext(value);

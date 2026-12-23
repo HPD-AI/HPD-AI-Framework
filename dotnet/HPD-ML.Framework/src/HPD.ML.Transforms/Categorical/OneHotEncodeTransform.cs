@@ -113,6 +113,8 @@ public sealed class OneHotEncodeLearner : ILearner, IRequiresColumns
 
     public IModel Fit(LearnerInput input)
     {
+        input.RefuseInitialModel(this);
+
         var mapping = new Dictionary<string, int>();
         using var cursor = input.TrainData.GetCursor([_columnName]);
         while (cursor.MoveNext())

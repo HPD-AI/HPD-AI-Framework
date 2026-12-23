@@ -43,6 +43,8 @@ public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
 
     public IModel Fit(LearnerInput input)
     {
+        input.RefuseInitialModel(this);
+
         var rng = SeededRandom.Create(_options.Seed);
         var (data, dim) = ClusteringDataLoader.Load(input.TrainData, _featureColumn);
         int n = data.Length;

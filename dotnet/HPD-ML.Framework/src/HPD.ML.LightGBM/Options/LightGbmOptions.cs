@@ -93,6 +93,9 @@ public sealed record LightGbmOptions
     public bool UseZeroAsMissing { get; init; } = false;
 
     // ── Early stopping ──
+    /// <summary>
+    /// Stops after this many rounds without a better validation metric. It needs ValidationData. Default: 0, which is off.
+    /// </summary>
     public int EarlyStoppingRounds { get; init; } = 0;
 
     // ── Tweedie specific ──
