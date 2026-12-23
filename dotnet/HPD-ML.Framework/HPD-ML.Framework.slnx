@@ -45,5 +45,6 @@
     <Project Path="test/HPD.ML.Serialization.Zip.Tests/HPD.ML.Serialization.Zip.Tests.csproj" />
     <Project Path="test/HPD.ML.Evaluation.Tests/HPD.ML.Evaluation.Tests.csproj" />
     <Project Path="test/HPD.ML.LightGBM.Tests/HPD.ML.LightGBM.Tests.csproj" />
+    <Project Path="test/HPD.ML.EndToEnd.Tests/HPD.ML.EndToEnd.Tests.csproj" />
   </Folder>
 </Solution>
