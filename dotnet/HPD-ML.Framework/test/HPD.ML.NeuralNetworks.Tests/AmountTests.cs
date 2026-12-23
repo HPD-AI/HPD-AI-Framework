@@ -61,7 +61,7 @@ public class AmountTests
     {
         var learner = ILearner.NeuralNetwork("Amount", () => new CountsZeros(), options: new() { Epochs = 1 });
         var events = Fits.Follow(learner);
-        learner.Fit(Table([[1], [1], [1], [1]], [0, 0, 0.1f, 333_333.3f]));
+        learner.Fit(Table([[1], [1], [1], [1]], [0, 0, 1, 23])); // scaled back and forth, this 0 would be -5e-7
         Assert.Equal(0.5, events.Metric("Loss")[0]);
     }
 
