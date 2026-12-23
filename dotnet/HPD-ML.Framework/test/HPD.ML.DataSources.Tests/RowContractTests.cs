@@ -90,7 +90,6 @@ public sealed class JsonRowContractTests : RowContractTests
     [Theory]
     [InlineData("\"abc\"")]
     [InlineData("\"4\"")]
-    [InlineData("null")]
     [InlineData("2.5")]
     [InlineData("[1]")]
     public void ValueThatDoesNotFitTheColumn_IsIncompatible(string json)
@@ -122,12 +121,11 @@ public sealed class JsonRowContractTests : RowContractTests
     }
 
     [Fact]
-    public void PathThroughAScalar_IsAMissingColumn()
+    public void PathThroughAScalar_IsAMissingValue()
     {
         var schema = new SchemaBuilder().AddColumn<int>("a.b").Build();
         var row = new JsonRow(schema, JsonDocument.Parse("{\"a\":1}").RootElement, new JsonOptions());
 
-        Assert.False(row.TryGetValue<int>("a.b", out _));
-        Assert.Throws<KeyNotFoundException>(() => row.GetValue<int>("a.b"));
+        Assert.Equal(0, row.GetValue<int>("a.b"));
     }
 }

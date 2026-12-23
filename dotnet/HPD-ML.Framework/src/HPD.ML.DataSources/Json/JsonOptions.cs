@@ -29,6 +29,11 @@ public sealed record JsonOptions
     /// </summary>
     public int InferenceScanRows { get; init; }
 
+    /// <summary>
+    /// How to read a property that is null or absent in a record. A value of the wrong type is an error, not missing.
+    /// </summary>
+    public MissingValuePolicy MissingValuePolicy { get; init; } = MissingValuePolicy.DefaultValue;
+
     /// <summary>Maximum depth to flatten nested objects. Default: 1 (top-level only).</summary>
     public int MaxFlattenDepth { get; init; } = 1;
 

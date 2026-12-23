@@ -43,13 +43,3 @@ public sealed record CsvOptions
     /// <summary>Maximum rows to read. Default: null (all rows).</summary>
     public int? MaxRows { get; init; }
 }
-
-public enum MissingValuePolicy
-{
-    /// <summary>Use default(T) for value types, null for nullable/string.</summary>
-    DefaultValue,
-    /// <summary>Treat missing values as NaN for floating-point columns.</summary>
-    NaN,
-    /// <summary>Throw on missing values.</summary>
-    Error
-}

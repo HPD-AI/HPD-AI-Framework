@@ -103,7 +103,7 @@ public sealed class JsonDataHandle : IDataHandle
 
     private static Schema InferSchema(string path, JsonOptions options, bool isJsonLines)
     {
-        var properties = new Dictionary<string, Type>();
+        var properties = new Dictionary<string, Type?>(); // null until a value decides
         int scanned = 0;
         int limit = options.InferenceScanRows > 0 ? options.InferenceScanRows : int.MaxValue;
 
@@ -133,10 +133,14 @@ public sealed class JsonDataHandle : IDataHandle
         var builder = new SchemaBuilder();
         foreach (var (name, type) in properties)
         {
+            // An object that is null in some records is known by its flattened columns, not by a column of its own.
+            if (type is null && properties.Keys.Any(other => other.StartsWith(name + ".", StringComparison.Ordinal)))
+                continue;
+
             var columnName = options.PropertyMapping?.TryGetValue(name, out var mapped) == true
                 ? mapped : name;
             var finalType = options.TypeHints?.TryGetValue(columnName, out var hinted) == true
-                ? hinted : type;
+                ? hinted : type ?? typeof(string);
             builder.AddColumn(columnName, new FieldType(finalType));
         }
 
@@ -144,7 +148,7 @@ public sealed class JsonDataHandle : IDataHandle
     }
 
     internal static void CollectProperties(
-        JsonElement element, Dictionary<string, Type> properties,
+        JsonElement element, Dictionary<string, Type?> properties,
         string prefix, int maxDepth, int currentDepth)
     {
         foreach (var prop in element.EnumerateObject())
@@ -154,6 +158,10 @@ public sealed class JsonDataHandle : IDataHandle
             if (prop.Value.ValueKind == JsonValueKind.Object && currentDepth < maxDepth)
             {
                 CollectProperties(prop.Value, properties, name, maxDepth, currentDepth + 1);
+            }
+            else if (prop.Value.ValueKind == JsonValueKind.Null)
+            {
+                properties.TryAdd(name, null);
             }
             else
             {
@@ -166,10 +174,7 @@ public sealed class JsonDataHandle : IDataHandle
                     _ => typeof(string)
                 };
 
-                if (properties.TryGetValue(name, out var existing) && existing != type)
-                    properties[name] = WidenType(existing, type);
-                else
-                    properties[name] = type;
+                properties[name] = properties.GetValueOrDefault(name) is { } existing ? WidenType(existing, type) : type;
             }
         }
     }

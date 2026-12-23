@@ -1,6 +1,5 @@
 namespace HPD.ML.DataSources;
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
@@ -54,7 +53,7 @@ internal sealed class JsonCursor : IRowCursor
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 _currentLineDoc?.Dispose();
                 _currentLineDoc = JsonDocument.Parse(line);
-                _current = new JsonRow(_schema, _currentLineDoc.RootElement, _options);
+                _current = NewRow(_currentLineDoc.RootElement);
                 return true;
             }
             return false;
@@ -62,13 +61,19 @@ internal sealed class JsonCursor : IRowCursor
 
         if (_arrayElements is not null && _arrayIndex < _arrayElements.Count)
         {
-            _current = new JsonRow(_schema, _arrayElements[_arrayIndex], _options);
+            _current = NewRow(_arrayElements[_arrayIndex]);
             _arrayIndex++;
             return true;
         }
 
         return false;
     }
+
+    /// <summary>Refuses a record that is not an object, which would otherwise look like one with every value missing.</summary>
+    private JsonRow NewRow(JsonElement record)
+        => record.ValueKind == JsonValueKind.Object
+            ? new JsonRow(_schema, record, _options)
+            : throw new InvalidDataException($"A JSON record must be an object, but one is {record.ValueKind}.");
 
     public void Dispose()
     {
@@ -97,36 +102,54 @@ internal sealed class JsonRow : IRow
 
     public T GetValue<T>(string columnName) where T : allows ref struct
     {
-        if (!TryFind(columnName, out var element, out var type))
-            throw RowValue.MissingColumn(columnName);
-        return TryParse(element, type, out var parsed) && RowValue.TryConvert<T>(parsed, out var value)
-            ? value
-            : throw new InvalidCastException(
-                $"Column '{columnName}' holds the JSON {element.ValueKind} {element.GetRawText()} in a column of type " +
-                $"{type.Name}, which cannot be read as {typeof(T).Name}.");
+        var type = ColumnType(columnName) ?? throw RowValue.MissingColumn(columnName);
+        bool found = TryFind(_element, ResolvePropertyPath(columnName), out var element);
+        if (TryRead<T>(found, element, type, out var value))
+            return value;
+        if (!found)
+            throw MissingValue.Unreadable<T>(_options.MissingValuePolicy, columnName);
+        throw new InvalidCastException(
+            $"Column '{columnName}' holds the JSON {element.ValueKind} {element.GetRawText()} in a column of type " +
+            $"{type.Name}, which cannot be read as {typeof(T).Name}.");
     }
 
     public bool TryGetValue<T>(string columnName, out T value) where T : allows ref struct
     {
-        if (TryFind(columnName, out var element, out var type) && TryParse(element, type, out var parsed))
+        value = default!;
+        return ColumnType(columnName) is { } type
+            && TryRead(TryFind(_element, ResolvePropertyPath(columnName), out var element), element, type, out value);
+    }
+
+    private Type? ColumnType(string columnName) => Schema.FindByName(columnName)?.Type.ClrType;
+
+    private bool TryRead<T>(bool found, JsonElement element, Type type, out T value) where T : allows ref struct
+    {
+        if (!found)
+            return MissingValue.TryRead(_options.MissingValuePolicy, type, out value);
+        if (TryParse(element, type, out var parsed))
             return RowValue.TryConvert(parsed, out value);
         value = default!;
         return false;
     }
 
-    /// <summary>Finds a column that is in the schema and present in this record.</summary>
-    private bool TryFind(string columnName, out JsonElement element, [NotNullWhen(true)] out Type? type)
+    /// <summary>
+    /// Finds the value at a flattened path. False if it is null or absent. A dot may separate two levels or be
+    /// part of a property's own name.
+    /// </summary>
+    private static bool TryFind(JsonElement parent, string path, out JsonElement element)
     {
-        element = _element;
-        type = Schema.FindByName(columnName)?.Type.ClrType;
-        if (type is null) return false;
+        element = default;
+        if (parent.ValueKind != JsonValueKind.Object)
+            return false;
+        if (parent.TryGetProperty(path, out element))
+            return element.ValueKind != JsonValueKind.Null;
 
-        foreach (var segment in ResolvePropertyPath(columnName).Split('.'))
+        for (int dot = path.IndexOf('.'); dot >= 0; dot = path.IndexOf('.', dot + 1))
         {
-            if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(segment, out element))
-                return false;
+            if (parent.TryGetProperty(path[..dot], out var child) && TryFind(child, path[(dot + 1)..], out element))
+                return true;
         }
-        return true;
+        return false;
     }
 
     private string ResolvePropertyPath(string columnName)

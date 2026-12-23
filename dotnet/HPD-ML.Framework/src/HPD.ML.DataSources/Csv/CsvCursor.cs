@@ -1,7 +1,6 @@
 namespace HPD.ML.DataSources;
 
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
@@ -74,10 +73,7 @@ internal sealed class CsvRow : IRow
             throw new InvalidCastException(
                 $"Column '{columnName}' holds the text '{_fields[index]}' in a column of type " +
                 $"{Schema.Columns[index].Type.ClrType.Name}, which cannot be read as {typeof(T).Name}.");
-        if (_options.MissingValuePolicy == MissingValuePolicy.Error)
-            throw new InvalidOperationException($"Missing value in column '{columnName}'.");
-        throw new InvalidCastException(
-            $"Column '{columnName}' has a missing value, which cannot be read as {typeof(T).Name}.");
+        throw MissingValue.Unreadable<T>(_options.MissingValuePolicy, columnName);
     }
 
     public bool TryGetValue<T>(string columnName, out T value) where T : allows ref struct
@@ -106,32 +102,11 @@ internal sealed class CsvRow : IRow
     {
         var type = Schema.Columns[index].Type.ClrType;
         if (IsMissing(index))
-            return TryReadMissing(type, out value);
+            return MissingValue.TryRead(_options.MissingValuePolicy, type, out value);
         if (TryParse(_fields[index].Trim(), type, out var parsed))
             return RowValue.TryConvert(parsed, out value);
         value = default!;
         return false;
-    }
-
-    private bool TryReadMissing<T>(Type type, out T value) where T : allows ref struct
-    {
-        value = default!;
-        if (_options.MissingValuePolicy == MissingValuePolicy.Error)
-            return false;
-
-        bool useNaN = _options.MissingValuePolicy == MissingValuePolicy.NaN;
-        object? missing =
-            useNaN && type == typeof(float) ? float.NaN
-            : useNaN && type == typeof(double) ? double.NaN
-            : type.IsValueType ? Activator.CreateInstance(type)
-            : null;
-        if (!RowValue.TryConvert(missing, out value))
-            return false;
-
-        // An integer column cannot store NaN, but a caller that reads it as float can still be told.
-        if (useNaN && typeof(T) == typeof(float)) { var nan = float.NaN; value = Unsafe.As<float, T>(ref nan); }
-        if (useNaN && typeof(T) == typeof(double)) { var nan = double.NaN; value = Unsafe.As<double, T>(ref nan); }
-        return true;
     }
 
     private static bool TryParse(string text, Type type, out object? value)
