@@ -104,7 +104,7 @@ internal sealed class IndexedDataHandle : IDataHandle
         var columns = new Dictionary<string, Array>();
         foreach (var col in Schema.Columns)
         {
-            var array = Array.CreateInstance(col.Type.ClrType, _indices.Length);
+            var values = new object?[_indices.Length];
             using var cursor = _source.GetCursor([col.Name]);
             int srcRow = 0;
             int scanIdx = 0;
@@ -114,15 +114,15 @@ internal sealed class IndexedDataHandle : IDataHandle
                 int outputPos = sortedOrder[scanIdx];
                 if (srcRow == _indices[outputPos])
                 {
-                    array.SetValue(cursor.Current.GetValue<object>(col.Name), outputPos);
+                    values[outputPos] = cursor.Current.GetValue<object?>(col.Name);
                     scanIdx++;
                 }
                 srcRow++;
             }
 
-            columns[col.Name] = array;
+            columns[col.Name] = Materializer.ToArray(col.Type, values);
         }
-        return new InMemoryDataHandle((Schema)_source.Schema, columns);
+        return Materializer.Create(_source.Schema, columns);
     }
 
     public async IAsyncEnumerable<IRow> StreamRows(

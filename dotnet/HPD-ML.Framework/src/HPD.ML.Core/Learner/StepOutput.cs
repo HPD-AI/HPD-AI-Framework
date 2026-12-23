@@ -5,9 +5,8 @@ using System.Numerics.Tensors;
 using HPD.ML.Abstractions;
 
 /// <summary>
-/// The lazy output of pipeline steps, kept in memory from the first read on. Every value stays exactly
-/// what the source gives. (Materialize() converts to the declared type, which turns a missing int into 0
-/// and fails for columns declared as vectors.)
+/// The lazy output of pipeline steps, kept in memory from the first read on. Unlike
+/// <see cref="CachedDataHandle"/>, reading can be cancelled, and the source is let go once read.
 /// </summary>
 internal sealed class StepOutput(IDataHandle source, Action throwIfCancelled) : IDataHandle
 {
@@ -44,47 +43,11 @@ internal sealed class StepOutput(IDataHandle source, Action throwIfCancelled) : 
             {
                 if (_rows is null)
                 {
-                    _rows = Read(_source!);
+                    _rows = Materializer.Read(_source!, throwIfCancelled);
                     _source = null;
                 }
                 return _rows;
             }
         }
-    }
-
-    private InMemoryDataHandle Read(IDataHandle source)
-    {
-        var names = Schema.Columns.Select(c => c.Name).Distinct().ToArray();
-        var values = names.Select(_ => new List<object?>()).ToArray();
-        using (var cursor = source.GetCursor(names))
-        {
-            while (cursor.MoveNext())
-            {
-                throwIfCancelled();
-                var row = cursor.Current;
-                for (int i = 0; i < names.Length; i++)
-                    values[i].Add(row.GetValue<object?>(names[i]));
-            }
-        }
-
-        var columns = new Dictionary<string, Array>(names.Length);
-        for (int i = 0; i < names.Length; i++)
-        {
-            columns[names[i]] = ToArray(values[i]);
-            values[i] = null!;
-        }
-        return new InMemoryDataHandle(Schema as Schema ?? new Schema(Schema.Columns, Schema.Level), columns);
-    }
-
-    /// <summary>An array of the values' own type, or an object array if they are null or of several types.</summary>
-    private static Array ToArray(List<object?> values)
-    {
-        var type = values.Count == 0 ? null : values[0]?.GetType();
-        if (type is null || values.Exists(v => v?.GetType() != type))
-            return values.ToArray();
-
-        var array = Array.CreateInstance(type, values.Count);
-        ((System.Collections.ICollection)values).CopyTo(array, 0);
-        return array;
     }
 }

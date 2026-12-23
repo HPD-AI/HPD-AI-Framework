@@ -192,6 +192,25 @@ public sealed class PipelineJourneyTests : IDisposable
         Assert.IsType<ComposedTransform>(((ComposedTransform)with.Transform).Transforms[^1]);
     }
 
+    /// <summary>A one-hot column is a vector declared by its element type. Each of these copies the rows.</summary>
+    [Fact]
+    public void AOneHotColumn_CanBeCachedSplitShuffledAndCrossValidated()
+    {
+        var data = TestData.Categorical(60, seed: 1);
+        var encoded = ILearner.OneHotEncode("Colour", outputColumn: "Features").Fit(data).Apply(data);
+        var expected = Rows(encoded);
+
+        Assert.Equal(expected, Rows(encoded.Materialize()));
+        Assert.Equal(expected, Rows(new CachedDataHandle(encoded)));
+        Assert.Equal(expected.Order(), Rows(new ShuffledDataHandle(encoded, seed: 1)).Order());
+        var (train, test) = DataHandleSplitter.TrainTestSplit(encoded, seed: 1);
+        Assert.Equal(expected.Order(), Rows(train.Materialize()).Concat(Rows(test.Materialize())).Order());
+
+        var learner = ILearner.LogisticRegression(options: new() { L2Regularization = 0f });
+        var folds = CrossValidator.Evaluate(encoded, learner, ITransform.BinaryClassificationMetrics(), folds: 3, seed: 1).Folds;
+        Assert.All(folds, f => Assert.Equal(1.0, TestData.Column<double>(f.Metrics, "Accuracy").Single()));
+    }
+
     private static List<string> Rows(IDataHandle data, string[]? names = null)
     {
         names ??= [.. data.Schema.Columns.Select(c => c.Name)];

@@ -96,7 +96,7 @@ public sealed class InMemoryDataHandle : IDataHandle
         foreach (var col in schema.Columns)
         {
             var list = columns[col.Name];
-            var array = Array.CreateInstance(col.Type.ClrType, list.Count);
+            var array = Array.CreateInstance(Materializer.ValueType(col.Type), list.Count);
             for (int i = 0; i < list.Count; i++)
                 array.SetValue(list[i], i);
             arrays[col.Name] = array;

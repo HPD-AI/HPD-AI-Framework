@@ -101,6 +101,16 @@ public class LearnerRoundTripTests
 
     [Theory]
     [MemberData(nameof(CaseNames))]
+    public void MaterializedOutput_IsTheLazyOutput(string name)
+    {
+        var output = Cases.Single(c => c.Name == name).Fit().Apply(Test);
+        var copy = output.Materialize();
+        RoundTrip.AssertSameSchema(output.Schema, copy.Schema);
+        Assert.Equal(RoundTrip.Rows(output), RoundTrip.Rows(copy));
+    }
+
+    [Theory]
+    [MemberData(nameof(CaseNames))]
     public void PredictOne_GivesTheBatchResult_OrRefusesAStatefulModel(string name)
     {
         var model = Cases.Single(c => c.Name == name).Fit();

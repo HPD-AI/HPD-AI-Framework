@@ -133,7 +133,7 @@ public class PipelineLearnerTests
     [Fact]
     public void Learners_SeeTheExactValues_OfTheEarlierSteps()
     {
-        // The declared type of each column is not what Materialize() could hold: a missing int, and a vector.
+        // Neither column can be stored as its declared ClrType: a missing int, and a vector.
         var schema = new SchemaBuilder().AddColumn<int>("Count").AddVectorColumn<float>("V", 2).Build();
         object?[] counts = [1, null, 3];
         var vectors = new[] { new[] { 1f, 2f }, [3f, 4f], [5f, 6f] };
