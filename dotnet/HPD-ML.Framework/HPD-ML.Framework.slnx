@@ -39,6 +39,7 @@
     <Project Path="test/HPD.ML.TimeSeries.Tests/HPD.ML.TimeSeries.Tests.csproj" />
     <Project Path="test/HPD.ML.NeuralNetworks.Outside/HPD.ML.NeuralNetworks.Outside.csproj" />
     <Project Path="test/HPD.ML.NeuralNetworks.Tests/HPD.ML.NeuralNetworks.Tests.csproj" />
+    <Project Path="test/HPD.ML.NeuralNetworks.SourceGenerator.Tests/HPD.ML.NeuralNetworks.SourceGenerator.Tests.csproj" />
     <Project Path="test/HPD.ML.Transforms.Tests/HPD.ML.Transforms.Tests.csproj" />
     <Project Path="test/HPD.ML.DataSources.Tests/HPD.ML.DataSources.Tests.csproj" />
     <Project Path="test/HPD.ML.Serialization.Zip.Tests/HPD.ML.Serialization.Zip.Tests.csproj" />
