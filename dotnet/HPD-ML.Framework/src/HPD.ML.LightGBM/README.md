@@ -46,16 +46,28 @@ Set these in `LightGbmOptions`:
 
 ```csharp
 var cities = new Dictionary<string, int> { ["Paris"] = 0, ["Rome"] = 1, ["Oslo"] = 2 };
-var learner = ILearner.Pipeline(
-    ITransform.ValueToKey("City", cities),
-    ITransform.Concatenate("Features", "Age", "Income", "City"),
-    ILearner.LightGbmBinaryClassification("Left", options: new LightGbmOptions
+var learner = ITransform.ValueToKey("City", cities)
+    | ITransform.Concatenate("Features", "Age", "Income", "City")
+    | ILearner.LightGbmBinaryClassification("Left", options: new LightGbmOptions
     {
         WeightColumn = "Importance",
         CategoricalFeatureIndices = [2] // City
-    }));
+    });
 ```
 
 Columns used only for training, such as weights and groups, are not needed to predict.
 
-Training cannot continue from an existing model: a `LearnerInput` with an `InitialModel` throws.
+### Validation and early stopping
+
+```csharp
+var (train, check) = data.Split(0.2, seed: 1);
+var model = learner.Fit(train, validation: check);
+```
+
+| `EarlyStoppingRounds` | With validation data | Without |
+| --- | --- | --- |
+| not set | stops after 10 rounds without a better metric, and keeps the best round | trains every round |
+| above 0 | stops after that many rounds, and keeps the best round | an error |
+| 0 | trains and keeps every round | trains every round |
+
+Training cannot continue from an existing model: `Fit(newData, from: oldModel)` throws.

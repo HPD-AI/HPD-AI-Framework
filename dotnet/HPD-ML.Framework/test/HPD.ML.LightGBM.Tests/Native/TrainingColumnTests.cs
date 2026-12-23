@@ -201,6 +201,15 @@ public class TrainingColumnTests
         Assert.Contains("ValidationData", error.Message);
     }
 
+    [Fact]
+    public void NegativeEarlyStoppingRounds_AreRefused()
+    {
+        var data = TrainingData.Create(LightGbmObjective.Regression);
+        var error = FitError<InvalidOperationException>(Regression with { EarlyStoppingRounds = -1 }, data, data);
+        Assert.Contains("EarlyStoppingRounds is -1", error.Message);
+        Assert.Contains("Use 0", error.Message);
+    }
+
     private sealed class Observer(Action<ProgressEvent> onNext) : IObserver<ProgressEvent>
     {
         public void OnNext(ProgressEvent value) => onNext(value);

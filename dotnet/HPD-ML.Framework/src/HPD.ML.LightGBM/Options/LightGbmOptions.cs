@@ -94,9 +94,11 @@ public sealed record LightGbmOptions
 
     // ── Early stopping ──
     /// <summary>
-    /// Stops after this many rounds without a better validation metric. It needs ValidationData. Default: 0, which is off.
+    /// Stops after this many rounds without a better validation metric, and keeps the model of the best round,
+    /// also when nothing stopped early. It needs validation data. 0 never stops and keeps every round.
+    /// Default: null, which means 10 with validation data and 0 without.
     /// </summary>
-    public int EarlyStoppingRounds { get; init; } = 0;
+    public int? EarlyStoppingRounds { get; init; }
 
     // ── Tweedie specific ──
     public double TweedieVariancePower { get; init; } = 1.5;

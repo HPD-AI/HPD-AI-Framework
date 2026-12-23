@@ -111,19 +111,29 @@ public class NativeTrainingTests
     [NativeTheory]
     [InlineData(LightGbmObjective.Regression, BoostingType.Gbdt)]
     [InlineData(LightGbmObjective.Regression, BoostingType.Dart)]
+    [InlineData(LightGbmObjective.Regression, BoostingType.Goss)]
+    [InlineData(LightGbmObjective.Regression, BoostingType.RandomForest)]
     [InlineData(LightGbmObjective.Binary, BoostingType.Gbdt)]
     [InlineData(LightGbmObjective.Multiclass, BoostingType.Gbdt)]
     [InlineData(LightGbmObjective.Poisson, BoostingType.Gbdt)]
     [InlineData(LightGbmObjective.Ranking, BoostingType.Gbdt)]
-    public void EarlyStopping_KeepsTheBestRound(LightGbmObjective objective, BoostingType boosting)
+    public void EarlyStopping_KeepsTheBestRound_ByDefaultAfter10Worse(LightGbmObjective objective, BoostingType boosting)
+        => AssertKeepsTheBestRound(objective, boosting, rounds: null, patience: 10);
+
+    [NativeFact]
+    public void EarlyStoppingRounds_DecideHowLongToWait()
+        => AssertKeepsTheBestRound(LightGbmObjective.Regression, BoostingType.Gbdt, rounds: 4, patience: 4);
+
+    private static void AssertKeepsTheBestRound(LightGbmObjective objective, BoostingType boosting, int? rounds, int patience)
     {
-        const int patience = 10;
         var random = new Random(3);
         var noisy = TrainingData.Create(TrainingData.Features(200, 1), x => TrainingData.Label(objective, random.Next(2) == 0 ? x : [2 * random.NextSingle(), 5, 0.5f, 3]));
         var validation = TrainingData.Create(objective, rows: 100, seed: 8);
         var options = TrainingData.Options(objective, 300) with
         {
-            EarlyStoppingRounds = patience, LearningRate = 0.3, MinDataInLeaf = 2, Boosting = boosting
+            EarlyStoppingRounds = rounds, LearningRate = 0.3, MinDataInLeaf = 2, Boosting = boosting,
+            BaggingFraction = boosting == BoostingType.RandomForest ? 0.5 : 1,
+            BaggingFrequency = boosting == BoostingType.RandomForest ? 1 : 0
         };
         var learner = new LightGbmLearner(options: options);
         var metrics = new List<double>();
@@ -146,9 +156,39 @@ public class NativeTrainingTests
     [NativeFact]
     public void Validation_WithoutEarlyStopping_KeepsEveryRound()
     {
-        var model = new LightGbmLearner(options: TrainingData.Options(LightGbmObjective.Regression, 30)).Fit(new LearnerInput(
-            TrainingData.Create(LightGbmObjective.Regression), TrainingData.Create(LightGbmObjective.Regression, seed: 8)));
+        // Labels that have nothing to do with the features, so that early stopping would end this at once.
+        var model = Learner(rounds: 0).Fit(TrainingData.Create(LightGbmObjective.Regression), validation: Unrelated);
         Assert.Equal(30, Assert.IsType<TreeEnsembleParameters>(model.Parameters).Ensemble.Trees.Count);
+
+        var stopped = Learner(rounds: null).Fit(TrainingData.Create(LightGbmObjective.Regression), validation: Unrelated);
+        Assert.InRange(Assert.IsType<TreeEnsembleParameters>(stopped.Parameters).Ensemble.Trees.Count, 1, 19);
+
+        static LightGbmLearner Learner(int? rounds)
+            => new(options: TrainingData.Options(LightGbmObjective.Regression, 30) with { EarlyStoppingRounds = rounds });
+    }
+
+    [NativeFact]
+    public void TheBestRound_IsKept_AlsoWhenNothingStoppedEarly()
+    {
+        var metrics = new List<double>();
+        var learner = new LightGbmLearner(options: TrainingData.Options(LightGbmObjective.Regression, 30) with { EarlyStoppingRounds = 100 });
+        learner.Progress.Subscribe(new Observer(e => metrics.Add(e.MetricValue!.Value)));
+
+        var model = learner.Fit(TrainingData.Create(LightGbmObjective.Regression), validation: Unrelated);
+
+        Assert.Equal(30, metrics.Count);
+        int best = metrics.IndexOf(metrics.Min()) + 1;
+        Assert.InRange(best, 1, 29);
+        Assert.Equal(best, Assert.IsType<TreeEnsembleParameters>(model.Parameters).Ensemble.Trees.Count);
+    }
+
+    private static IDataHandle Unrelated
+    {
+        get
+        {
+            var random = new Random(5);
+            return TrainingData.Create(TrainingData.Features(100, 8), _ => 10 * random.NextSingle());
+        }
     }
 
     [NativeFact]

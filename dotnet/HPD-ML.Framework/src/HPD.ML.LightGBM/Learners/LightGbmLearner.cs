@@ -55,20 +55,23 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
     }
 
     /// <summary>
-    /// Trains with the native library. With <see cref="LightGbmOptions.EarlyStoppingRounds"/> and validation
-    /// data, the model is the one of the round with the best validation metric.
+    /// Trains with the native library. With validation data, training stops early and the model is the one of
+    /// the round with the best validation metric. <see cref="LightGbmOptions.EarlyStoppingRounds"/> changes this.
     /// </summary>
     /// <exception cref="NotSupportedException">There is an InitialModel.</exception>
-    /// <exception cref="InvalidOperationException">Early stopping is on without validation data.</exception>
+    /// <exception cref="InvalidOperationException">EarlyStoppingRounds is negative, or above 0 without validation data.</exception>
     public IModel Fit(LearnerInput input) => Fit(input, CancellationToken.None);
 
     private IModel Fit(LearnerInput input, CancellationToken ct)
     {
         input.RefuseInitialModel(this);
+        if (_options.EarlyStoppingRounds < 0)
+            throw new InvalidOperationException(
+                $"EarlyStoppingRounds is {_options.EarlyStoppingRounds}, but it cannot be negative. Use 0 to never stop early.");
         if (_options.EarlyStoppingRounds > 0 && input.ValidationData is null)
             throw new InvalidOperationException(
                 $"EarlyStoppingRounds is {_options.EarlyStoppingRounds}, but there is no ValidationData to decide when to stop. " +
-                "Pass some in the LearnerInput, or set EarlyStoppingRounds to 0.");
+                "Pass some with Fit(train, validation: ...), or leave EarlyStoppingRounds unset.");
 
         NativeHelper.EnsureLibraryLoads();
 
@@ -102,7 +105,7 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
                 NativeHelper.Check(LightGbmApi.BoosterAddValidData(booster.Handle, validDataset.Handle));
 
             // ── Training loop ──
-            bool stopsEarly = _options.EarlyStoppingRounds > 0;
+            int patience = _options.EarlyStoppingRounds ?? (validDataset is null ? 0 : 10);
             // Ranking is measured by NDCG, every other objective by its loss.
             bool higherIsBetter = _options.Objective == LightGbmObjective.Ranking;
             double bestScore = higherIsBetter ? double.NegativeInfinity : double.PositiveInfinity;
@@ -126,7 +129,7 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
                 });
 
                 // Early stopping
-                if (stopsEarly)
+                if (patience > 0)
                 {
                     if (higherIsBetter ? evalScore > bestScore : evalScore < bestScore)
                     {
@@ -140,7 +143,7 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns
                     else
                     {
                         noImprovementCount++;
-                        if (noImprovementCount >= _options.EarlyStoppingRounds)
+                        if (noImprovementCount >= patience)
                             break;
                     }
                 }
