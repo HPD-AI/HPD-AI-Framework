@@ -495,7 +495,7 @@ public sealed class TurnChannelDataTests
         var relayedEndPoint = new IPEndPoint(IPAddress.Parse("203.0.113.80"), 61237);
         var peerEndPoint = new IPEndPoint(IPAddress.Parse("198.51.100.80"), 51347);
         byte[] key = StunMessage.CreateLongTermCredentialKey("user", "example.org", "pass");
-        Task serverTask = RunTurnRelayAllocationLifecycleServerAsync(server, relayedEndPoint, peerEndPoint, key);
+        Task serverTask = RunTurnRelayAllocationLifecycleServerAsync(new ScriptedServer(server), relayedEndPoint, peerEndPoint, key);
         var iceServer = new IceServerOptions
         {
             Uri = new Uri($"turn:127.0.0.1:{serverEndPoint.Port}"),
@@ -529,7 +529,7 @@ public sealed class TurnChannelDataTests
         var relayedEndPoint = new IPEndPoint(IPAddress.Parse("203.0.113.81"), 61238);
         var peerEndPoint = new IPEndPoint(IPAddress.Parse("198.51.100.81"), 51348);
         byte[] key = StunMessage.CreateLongTermCredentialKey("user", "example.org", "pass");
-        Task serverTask = RunTurnRelayChannelDataPathServerAsync(server, relayedEndPoint, peerEndPoint, 0x400A, key);
+        Task serverTask = RunTurnRelayChannelDataPathServerAsync(new ScriptedServer(server), relayedEndPoint, peerEndPoint, 0x400A, key);
         var iceServer = new IceServerOptions
         {
             Uri = new Uri($"turn:127.0.0.1:{serverEndPoint.Port}"),
@@ -559,7 +559,7 @@ public sealed class TurnChannelDataTests
     }
 
     private static async Task RunTurnRelayAllocationLifecycleServerAsync(
-        Socket server,
+        ScriptedServer server,
         IPEndPoint relayedEndPoint,
         IPEndPoint peerEndPoint,
         byte[] longTermCredentialKey)
@@ -671,7 +671,7 @@ public sealed class TurnChannelDataTests
     }
 
     private static async Task RunTurnRelayChannelDataPathServerAsync(
-        Socket server,
+        ScriptedServer server,
         IPEndPoint relayedEndPoint,
         IPEndPoint peerEndPoint,
         ushort channelNumber,
@@ -711,7 +711,7 @@ public sealed class TurnChannelDataTests
     }
 
     private static async Task<IPEndPoint> CompleteTurnAllocateHandshakeAsync(
-        Socket server,
+        ScriptedServer server,
         byte[] request,
         EndPoint remote,
         IPEndPoint relayedEndPoint,
@@ -755,7 +755,7 @@ public sealed class TurnChannelDataTests
     }
 
     private static async Task ExpectCreatePermissionAsync(
-        Socket server,
+        ScriptedServer server,
         byte[] request,
         EndPoint remote,
         IPEndPoint peerEndPoint,
@@ -782,7 +782,7 @@ public sealed class TurnChannelDataTests
     }
 
     private static async Task ExpectChannelBindAsync(
-        Socket server,
+        ScriptedServer server,
         byte[] request,
         EndPoint remote,
         IPEndPoint peerEndPoint,
@@ -812,7 +812,7 @@ public sealed class TurnChannelDataTests
     }
 
     private static async Task ExpectRefreshAsync(
-        Socket server,
+        ScriptedServer server,
         byte[] request,
         EndPoint remote,
         TimeSpan lifetime,
@@ -837,6 +837,44 @@ public sealed class TurnChannelDataTests
             out int responseLength));
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryAppendMessageIntegrity(response, ref responseLength, longTermCredentialKey));
         _ = await server.SendToAsync(response.AsMemory(0, responseLength), SocketFlags.None, result.RemoteEndPoint);
+    }
+
+    /// <summary>
+    /// A server's socket for scripts that expect each request once. The client retransmits a request whose answer takes longer
+    /// than 250 ms (a stalled machine); as RFC 8489 section 6.3.1 asks of a server, a repeated request gets the answer it got
+    /// before, and the script never sees it.
+    /// </summary>
+    private sealed class ScriptedServer(Socket socket)
+    {
+        private readonly Dictionary<string, byte[]> answers = [];
+
+        public async Task<SocketReceiveFromResult> ReceiveFromAsync(byte[] buffer, SocketFlags flags, EndPoint remote)
+        {
+            while (true)
+            {
+                SocketReceiveFromResult result = await socket.ReceiveFromAsync(buffer, flags, remote);
+                if (TransactionOf(buffer.AsSpan(0, result.ReceivedBytes)) is not { } transaction || !answers.TryGetValue(transaction, out byte[]? answer))
+                {
+                    return result;
+                }
+
+                await socket.SendToAsync(answer, flags, result.RemoteEndPoint);
+            }
+        }
+
+        public async Task<int> SendToAsync(ReadOnlyMemory<byte> message, SocketFlags flags, EndPoint remote)
+        {
+            if (TransactionOf(message.Span) is { } transaction)
+            {
+                answers[transaction] = message.ToArray();
+            }
+
+            return await socket.SendToAsync(message, flags, remote);
+        }
+
+        // STUN messages start with two zero bits (ChannelData does not); the transaction id is bytes 8 to 19.
+        private static string? TransactionOf(ReadOnlySpan<byte> message) =>
+            message.Length >= 20 && (message[0] & 0xC0) == 0 ? Convert.ToHexString(message.Slice(8, StunMessage.TransactionIdLength)) : null;
     }
 
     private sealed class InMemoryDatagramPath : IDatagramPath
