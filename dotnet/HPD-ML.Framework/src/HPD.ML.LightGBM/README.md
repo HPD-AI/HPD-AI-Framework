@@ -30,6 +30,6 @@ Scoring, saving and loading a trained model never use the native library, so the
 
 ```csharp
 var learner = ILearner.LightGbmRegression("Label", "Features", new LightGbmOptions { NumberOfIterations = 200 });
-var model = learner.Fit(new LearnerInput(data));
-var predictions = model.Transform.Apply(data);
+var model = learner.Fit(data);
+var predictions = model.Apply(data);
 ```
