@@ -170,6 +170,10 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
             ("NegativeRecall", new double[] { 0 }));
     }
 
+    /// <summary>
+    /// The share of (positive, negative) pairs in which the positive scores higher, where a tie counts half.
+    /// A pair with a NaN score counts nothing.
+    /// </summary>
     internal static double ComputeAuc(List<bool> labels, List<double> scores)
     {
         int positives = labels.Count(l => l);
@@ -177,21 +181,21 @@ public sealed class BinaryClassificationMetricsTransform : ITransform
 
         if (positives == 0 || negatives == 0) return 0.5;
 
-        // Wilcoxon-Mann-Whitney U statistic:
-        // AUC = P(score_pos > score_neg) + 0.5 * P(score_pos == score_neg)
-        double sum = 0;
-        for (int i = 0; i < labels.Count; i++)
+        double[] Sorted(bool label)
+            => [.. scores.Where((score, i) => labels[i] == label && !double.IsNaN(score)).Order()];
+        double[] positiveScores = Sorted(true), negativeScores = Sorted(false);
+
+        // Counted in halves, so that the sum is exact: a win adds 2 and a tie adds 1.
+        long halves = 0;
+        int below = 0, atOrBelow = 0; // negatives that score below, and at most, the current positive
+        foreach (double score in positiveScores)
         {
-            if (!labels[i]) continue;
-            for (int j = 0; j < labels.Count; j++)
-            {
-                if (labels[j]) continue;
-                if (scores[i] > scores[j]) sum += 1.0;
-                else if (scores[i] == scores[j]) sum += 0.5;
-            }
+            while (below < negativeScores.Length && negativeScores[below] < score) below++;
+            while (atOrBelow < negativeScores.Length && negativeScores[atOrBelow] <= score) atOrBelow++;
+            halves += below + (long)atOrBelow;
         }
 
-        return sum / ((double)positives * negatives);
+        return halves / (2.0 * positives * negatives);
     }
 
     private static double ComputeBaselineLogLoss(List<bool> labels)
