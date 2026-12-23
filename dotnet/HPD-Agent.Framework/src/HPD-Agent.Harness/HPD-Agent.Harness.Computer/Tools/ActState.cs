@@ -4,23 +4,15 @@ using HPD.Environment.Contracts;
 namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>
-/// What Act keeps for one sandbox session, beside the refs: the input lock, the replay store, when input was last sent
-/// (a settle wait's baseline), and the change feed waits re-read on.
+/// What Act keeps for one sandbox session, beside the refs: the input lock, the replay store, and when input was last sent
+/// (what a settle wait counts changes from).
 /// </summary>
 internal sealed class ActState
 {
-    private readonly Func<CancellationToken, ValueTask<ChangeFeed?>>? _subscribe;
-    private Task<ChangeFeed?>? _feed;
-    private readonly object _gate = new();
     private long _lastInputTicks = DateTimeOffset.MinValue.UtcTicks;
 
-    /// <param name="subscribe">Starts the session's change subscription (every app, every kind), or null when the desktop has no events.</param>
     /// <param name="replay">The replay store, when it outlives this state (its own by default).</param>
-    public ActState(Func<CancellationToken, ValueTask<ChangeFeed?>>? subscribe = null, ReplayStore? replay = null)
-    {
-        _subscribe = subscribe;
-        Replay = replay ?? new ReplayStore();
-    }
+    public ActState(ReplayStore? replay = null) => Replay = replay ?? new ReplayStore();
 
     /// <summary>Held for the whole of one Act call: a batch runs without another call's input in between.</summary>
     public SemaphoreSlim Input { get; } = new(1, 1);
@@ -45,23 +37,6 @@ internal sealed class ActState
 
     /// <summary>Called with each app Act opened: it stops with the session.</summary>
     public Action<IProcessInvocationHandle>? Opened { get; init; }
-
-    /// <summary>The session's change feed, started on first use; null when the desktop offers no change events.</summary>
-    public async ValueTask<ChangeFeed?> FeedAsync(CancellationToken ct)
-    {
-        if (_subscribe is null) return null;
-        Task<ChangeFeed?> feed;
-        lock (_gate)
-        {
-            // A subscription that failed is tried again by the next wait.
-            if (_feed is null || _feed.IsFaulted || _feed.IsCanceled) _feed = Start();
-            feed = _feed;
-        }
-        try { return await feed.WaitAsync(ct).ConfigureAwait(false); }
-        catch (Exception e) when (e is not OperationCanceledException) { return null; }
-    }
-
-    private async Task<ChangeFeed?> Start() => await _subscribe!(CancellationToken.None).ConfigureAwait(false);
 }
 
 /// <param name="Before">The windows that were there before it asked: the question is in one that was not.</param>

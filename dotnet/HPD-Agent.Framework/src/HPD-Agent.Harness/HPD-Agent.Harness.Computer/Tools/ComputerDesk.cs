@@ -4,7 +4,7 @@ namespace HPD.Agent.ToolHarness.Computer;
 
 /// <summary>
 /// The harness's Observe and Act over a desktop's backends, without an agent: what the tools run, for plans, hosts and
-/// tests that hold the backends themselves. One instance keeps one set of refs, baselines, the input lock and the
+/// tests that hold the backends themselves. One instance keeps one set of refs, one picture of the desktop, the input lock and the
 /// replay store, as one sandbox session does.
 /// </summary>
 public sealed class ComputerDesk
@@ -14,7 +14,7 @@ public sealed class ComputerDesk
     private readonly IWindowSystem? _windows;
     private readonly ObserveOptions _options;
     private readonly ObserveState _observed = new();
-    private readonly ActState _act;
+    private readonly ActState _act = new();
     private readonly IReadOnlyList<DesktopApp> _apps;
     private readonly Effect _allowed;
     private readonly ICaptureBackend? _capture;
@@ -36,9 +36,7 @@ public sealed class ComputerDesk
         _windows = windows;
         _options = new ObserveOptions(observeTimeout ?? TimeSpan.FromSeconds(10));
         _apps = [];
-        _act = new ActState(accessibility is IAccessibilityEvents events
-            ? async ct => (await events.SubscribeAsync(null, new HashSet<EventKind>(EventInfo.All), Deadline.After(TimeSpan.FromSeconds(10)), ct).ConfigureAwait(false)).Feed
-            : null);
+        _observed.Picture.ListenTo(accessibility);
     }
 
     /// <summary>Runs one Observe action, as the tool does.</summary>

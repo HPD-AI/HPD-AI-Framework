@@ -336,12 +336,12 @@ internal static class ActRunner
             else if (request.Window is null && host.Observed.WorkedIn is { } worked && _refs.TryWindow(worked, out var workedId)) (_current, _assumed) = (workedId, true);
             if (_current is { } c0) _touched.Add(c0);
             // Started before the first input, so a settle wait sees the changes that input causes.
-            _feed = await host.State.FeedAsync(ct).ConfigureAwait(false);
+            _feed = await host.Observed.Picture.FeedAsync(ct).ConfigureAwait(false);
             var before = await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
             foreach (var w0 in before.Windows) _apps[w0.Id] = w0.App.IsKnown ? w0.App.Value : null;
 
             // Something to compare with in a window the model has only seen a picture of, or nothing.
-            if (request.Changes && _current is { } unread && host.Observed.Baseline(ObserveState.WholeView(_refs.Window(unread))) is null)
+            if (request.Changes && _current is { } unread && host.Observed.Picture.Whole(_refs.Window(unread)) is null)
                 await ComputerObserver.LookAsync(host.A11y, host.Observed, unread, host.Settings.Observe, deadline, ct).ConfigureAwait(false);
             if (request.Changes) await LookAtFormatsAsync(ct).ConfigureAwait(false);
 
@@ -929,7 +929,7 @@ internal static class ActRunner
         private async Task<bool> FalselyFocusedAsync(ElementIdentity id)
         {
             // Only where the window was seen to say so: nothing more is read for every other app.
-            if (!host.Observed.Doubted(id)) return false;
+            if (!host.Observed.Picture.Doubted(_refs.Window(id.Window), id.Key)) return false;
             var nodes = (await host.A11y.ReadTreeAsync(id.Window, new TreeQuery(), deadline, CancellationToken.None).ConfigureAwait(false)).Nodes;
             var doubted = LookAlikes.Disbelieved(nodes);
             return Enumerable.Range(0, nodes.Count).Any(i => doubted[i] && nodes[i].Identity.Key == id.Key);
@@ -1105,11 +1105,11 @@ internal static class ActRunner
             {
                 var reference = _refs.Window(window);
                 var isNew = opened.Contains(reference);
-                if (!isNew && host.Observed.Baseline(ObserveState.WholeView(reference)) is null) continue;
-                var asked = host.Observed.LastTree(reference);
+                if (!isNew && host.Observed.Picture.Whole(reference) is null) continue;
+                var asked = host.Observed.Picture.LastAsked(reference);
                 var read = await ComputerObserver.RunAsync(host.A11y, host.Observed, new ObserveTree(reference) { Changes = true },
                     isNew ? host.Settings.Observe : host.Settings.Observe with { ChangesOnly = true, OutlineMaxChars = Math.Min(host.Settings.Observe.OutlineMaxChars, ActRules.ChangesMaxChars) }, ct).ConfigureAwait(false);
-                if (asked is not null) host.Observed.ReadTree(asked);
+                if (asked is not null) host.Observed.Picture.Asked(asked);
                 if (read.Tree is not { Changes: { } diff } tree || (diff.Baseline != "used" && !isNew)) continue;
                 moved |= tree.BeyondFocus > 0;
                 changes.Add(new WindowChanges(reference, tree.Outline, diff, tree.Truncated));
@@ -1158,7 +1158,7 @@ internal static class ActRunner
             if (_current is { } c)
             {
                 var reference = _refs.Window(c);
-                return new("Observe", host.Observed.LastTree(reference) is { } last ? last with { Changes = true } : new ObserveTree(reference, Interactive: true));
+                return new("Observe", host.Observed.Picture.LastAsked(reference) is { } last ? last with { Changes = true } : new ObserveTree(reference, Interactive: true));
             }
             return new("Observe", new ObserveWindows());
         }

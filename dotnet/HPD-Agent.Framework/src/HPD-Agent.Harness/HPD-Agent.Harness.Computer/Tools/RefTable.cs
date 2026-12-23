@@ -217,20 +217,18 @@ internal sealed class RefNumbers
 internal enum RefLookup { Found, Expired, Unknown }
 
 /// <summary>
-/// What Observe keeps for a session: the refs, and the last tree delivered for each view (window, root and filters) so a
-/// later read can return only what changed.
+/// What the tools keep for a session: the refs handed out, the picture of the desktop a later read is compared with, and what
+/// the last results and captures showed.
 /// </summary>
 internal sealed class ObserveState
 {
-    private readonly OrderedDictionary<string, TreeBaseline> _baselines = new(StringComparer.Ordinal);
     private readonly object _gate = new();
 
     public RefTable Refs { get; init; } = new();
 
-    /// <summary>Views remembered; past this the oldest is forgotten (a later read of it returns the whole tree).</summary>
-    public int BaselineCapacity { get; init; } = 64;
+    /// <summary>How the desktop looked when last read, and its changes.</summary>
+    public DesktopPicture Picture { get; } = new();
 
-    private readonly Dictionary<string, ObserveTree> _lastTree = new(StringComparer.Ordinal);
     private string? _worked;
 
     /// <summary>The window last read, captured or acted in: where a batch that names no window starts.</summary>
@@ -238,21 +236,6 @@ internal sealed class ObserveState
     {
         get { lock (_gate) return _worked; }
         set { lock (_gate) _worked = value; }
-    }
-
-    /// <summary>The last tree read of a window, as it was asked: Act reports what changed against it.</summary>
-    public ObserveTree? LastTree(string window)
-    {
-        lock (_gate) return _lastTree.GetValueOrDefault(window);
-    }
-
-    public void ReadTree(ObserveTree request)
-    {
-        lock (_gate)
-        {
-            _lastTree[request.Window] = request with { Changes = false };
-            _worked = request.Window;
-        }
     }
 
     private readonly Queue<HashSet<string>> _given = new();
@@ -289,42 +272,4 @@ internal sealed class ObserveState
             while (_captures.Count > capacity) _captures.RemoveAt(0);
         }
     }
-
-    private readonly Dictionary<WindowId, IReadOnlySet<string>> _doubted = [];
-
-    /// <summary>Remembers which elements of a window said they have the keyboard and were not believed, as last seen.</summary>
-    public void Doubt(WindowId window, IReadOnlySet<string> elements)
-    {
-        lock (_gate)
-            if (elements.Count > 0) _doubted[window] = elements;
-            else _doubted.Remove(window);
-    }
-
-    public bool Doubted(ElementIdentity id)
-    {
-        lock (_gate) return _doubted.TryGetValue(id.Window, out var elements) && elements.Contains(id.Key);
-    }
-
-    /// <summary>The whole window as last seen, whatever part of it the read asked for: what Act compares with.</summary>
-    public static string WholeView(string window) => window + "\u0002";
-
-    public TreeBaseline? Baseline(string view)
-    {
-        lock (_gate) return _baselines.GetValueOrDefault(view);
-    }
-
-    public void Remember(string view, TreeBaseline baseline)
-    {
-        lock (_gate)
-        {
-            _baselines.Remove(view);
-            _baselines.Add(view, baseline);
-            while (_baselines.Count > BaselineCapacity) _baselines.RemoveAt(0);
-        }
-    }
 }
-
-/// <summary>The elements a tree read saw, by identity, and whether that read saw everything it was asked for.</summary>
-/// <param name="Stopped">The walk stopped before the end (node budget, deadline): nothing missing from it is known gone.</param>
-/// <param name="Cuts">Keys of the elements whose children the walk did not read: what is under them is unknown.</param>
-internal sealed record TreeBaseline(IReadOnlyDictionary<string, Seen> Elements, bool Stopped, IReadOnlySet<string> Cuts);

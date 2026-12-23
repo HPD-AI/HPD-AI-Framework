@@ -13,8 +13,9 @@ public sealed class ActRunnerTests
         var desk = new Desk();
         setup?.Invoke(desk);
         var observed = new ObserveState();
+        observed.Picture.ListenTo(desk.Subscribe);
         var s = new ActSettings(ActSettings.DefaultAllowed, [], null, Options) { AppearWait = TimeSpan.FromMilliseconds(300) };
-        var host = new ActHost(desk, desk, null, observed, new ActState(desk.Subscribe), settings?.Invoke(s) ?? s);
+        var host = new ActHost(desk, desk, null, observed, new ActState(), settings?.Invoke(s) ?? s);
         await ComputerObserver.RunAsync(desk, observed, new ObserveWindows(), Options, default);
         await ComputerObserver.RunAsync(desk, observed, new ObserveTree("w1"), Options, default);
         return (desk, host);
@@ -538,7 +539,7 @@ public sealed class ActRunnerTests
         var dialog = result.Changes!.Single(c => c.Window == "w2");
         dialog.Changes.Baseline.Should().Be("none");
         dialog.Outline.Should().Contain("Format: PDF").And.MatchRegex(@"e\d+");
-        host.Observed.LastTree("w2").Should().NotBeNull("the next step's changes compare with what was shown");
+        host.Observed.Picture.LastAsked("w2").Should().NotBeNull("the next step's changes compare with what was shown");
     }
 
     [Fact]

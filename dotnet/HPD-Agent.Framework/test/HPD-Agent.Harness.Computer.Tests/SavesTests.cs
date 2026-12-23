@@ -202,8 +202,9 @@ public sealed class SavesTests : IDisposable
         var desk = new ActRunnerTests.Desk { MainTitle = title };
         desk.Focus = desk.Nodes[2];
         var observed = new ObserveState();
+        observed.Picture.ListenTo(desk.Subscribe);
         var options = new ObserveOptions(TimeSpan.FromSeconds(5), 400);
-        var host = new ActHost(desk, desk, null, observed, new ActState(desk.Subscribe), new ActSettings(ActSettings.DefaultAllowed, [], null, options), Documents: files);
+        var host = new ActHost(desk, desk, null, observed, new ActState(), new ActSettings(ActSettings.DefaultAllowed, [], null, options), Documents: files);
         await ComputerObserver.RunAsync(desk, observed, new ObserveWindows(), options, default);
         await ComputerObserver.RunAsync(desk, observed, new ObserveTree("w1"), options, default);
         return (desk, host);

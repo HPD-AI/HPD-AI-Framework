@@ -37,6 +37,7 @@ internal static class ComputerObserver
         if (a11y is null)
             return ObserveResult.Fail("no_accessibility", "The desktop's helper offers no accessibility backend.",
                 "The helper could not reach the desktop's accessibility service (its permission, or the accessibility bus).");
+        state.Picture.Listen();
         var deadline = Deadline.After(options.Timeout);
         return request switch
         {
@@ -46,7 +47,7 @@ internal static class ComputerObserver
             ObserveRead read => await ReadAsync(a11y, state.Refs, read, deadline, ct).ConfigureAwait(false),
             ObserveText text => await TextAsync(a11y, state.Refs, text, deadline, ct).ConfigureAwait(false),
             ObserveTable table => await TableAsync(a11y, state.Refs, table, deadline, ct).ConfigureAwait(false),
-            ObserveWait wait => await WaitAsync(a11y, state.Refs, wait, act, ct).ConfigureAwait(false),
+            ObserveWait wait => await WaitAsync(a11y, state, wait, act, ct).ConfigureAwait(false),
             ObserveClipboard clipboard => await ClipboardAsync(a11y, clipboard, desk, deadline, ct).ConfigureAwait(false),
             _ => ObserveResult.Fail("invalid_argument", $"Unknown observe action '{request.GetType().Name}'."),
         };
@@ -82,7 +83,7 @@ internal static class ComputerObserver
         if (request.From is not null && request.Root is null) return ObserveResult.Fail("invalid_argument", "from pages a root's children: give the root too.");
         var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
         // A page just built is there before its elements are, and they before they are laid out: the first look at a window waits.
-        if (state.LastTree(request.Window) is null)
+        if (state.Picture.LastAsked(request.Window) is null)
             for (var clock = Stopwatch.StartNew(); PageNotLaidOut(tree.Nodes) && clock.Elapsed < LongestForLayout && !deadline.Expired;)
             {
                 await Task.Delay(100, ct).ConfigureAwait(false);
@@ -90,7 +91,8 @@ internal static class ComputerObserver
             }
         var nodes = await NearLabels.MarkAsync(a11y, Believed(tree.Nodes, state, window), deadline, ct).ConfigureAwait(false);
         tree = tree with { Nodes = nodes };
-        state.ReadTree(request);
+        state.Picture.Asked(request);
+        state.WorkedIn = request.Window;
         // The window's root element: what window steps act through (Act; rules.window_identity).
         if (nodes is [{ Parent: null, Depth: 0 } first, ..]) refs.WindowRoot(window, first.Identity);
         if (nodes.Count == 0)
@@ -124,16 +126,15 @@ internal static class ComputerObserver
         var whole = Track(shape, tree, state, request.Window, out var before);
 
         // ---- the baseline for changes: the view's real elements, each with its semantic parent
-        var viewKey = request is { Root: null, Query: null or "", Interactive: false, MaxDepth: null, From: null } ? ObserveState.WholeView(request.Window)
-            : string.Join('\u0001', request.Window, request.Root ?? "", request.Query ?? "", request.Interactive ? "i" : "",
-                request.MaxDepth?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", request.From?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "");
-        var isWhole = viewKey == ObserveState.WholeView(request.Window);
-        var current = isWhole ? whole : View(shape, root, inView, tree);
-        var baseline = isWhole ? before : state.Baseline(viewKey);
+        var isWhole = request is { Root: null, Query: null or "", Interactive: false, MaxDepth: null, From: null };
+        var current = whole;
+        var baseline = before;
         if (!isWhole)
         {
+            current = View(shape, root, inView, tree);
+            baseline = state.Picture.SeeView(request.Window, string.Join('\u0001', request.Root ?? "", request.Query ?? "", request.Interactive ? "i" : "",
+                request.MaxDepth?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", request.From?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? ""), current);
             KeepRefs(baseline, current, state.Refs);
-            state.Remember(viewKey, current);
         }
         if (!request.Changes) baseline = null;
 
@@ -172,9 +173,8 @@ internal static class ComputerObserver
     private static TreeBaseline Track(TreeShape shape, ObservedTree tree, ObserveState state, string window, out TreeBaseline? before)
     {
         var whole = View(shape, 0, Select(shape, 0, new ObserveTree(window)).InView, tree);
-        before = state.Baseline(ObserveState.WholeView(window));
+        before = state.Picture.SeeWhole(window, whole);
         KeepRefs(before, whole, state.Refs);
-        state.Remember(ObserveState.WholeView(window), whole);
         return whole;
     }
 
@@ -182,7 +182,7 @@ internal static class ComputerObserver
     private static IReadOnlyList<ObservedNode> Believed(IReadOnlyList<ObservedNode> nodes, ObserveState state, WindowId window)
     {
         var doubted = LookAlikes.Disbelieved(nodes);
-        state.Doubt(window, Enumerable.Range(0, nodes.Count).Where(i => doubted[i]).Select(i => nodes[i].Identity.Key).ToHashSet(StringComparer.Ordinal));
+        state.Picture.Doubt(state.Refs.Window(window), Enumerable.Range(0, nodes.Count).Where(i => doubted[i]).Select(i => nodes[i].Identity.Key).ToHashSet(StringComparer.Ordinal));
         return LookAlikes.OneFocus(LookAlikes.Mark(nodes));
     }
 
@@ -679,8 +679,9 @@ internal static class ComputerObserver
     /// A wait that only reads: no input lock, safe to replay. Its own budget is the wait's timeout, not ObserveTimeout. A
     /// timeout is an answer ("not yet"), so the result is ok with satisfied false.
     /// </summary>
-    private static async Task<ObserveResult> WaitAsync(IAccessibilityBackend a11y, RefTable refs, ObserveWait request, ActState? act, CancellationToken ct)
+    private static async Task<ObserveResult> WaitAsync(IAccessibilityBackend a11y, ObserveState state, ObserveWait request, ActState? act, CancellationToken ct)
     {
+        var refs = state.Refs;
         if (WaitEngine.Validate(request.Until, request.TimeoutMs, refs) is { } invalid) return new ObserveResult { Ok = false, Error = invalid };
         WindowId? window = null;
         if (request.Window is { } w)
@@ -688,7 +689,7 @@ internal static class ComputerObserver
             if (!refs.TryWindow(w, out var id)) return UnknownRef(w, "window");
             window = id;
         }
-        var feed = act is null ? null : await act.FeedAsync(ct).ConfigureAwait(false);
+        var feed = await state.Picture.FeedAsync(ct).ConfigureAwait(false);
         var timeout = WaitEngine.Timeout(request.TimeoutMs);
         var started = DateTimeOffset.UtcNow;
         var r = await WaitEngine.RunAsync(a11y, refs, request.Until, window, act?.LastInput ?? started, feed, timeout, Deadline.After(timeout), ct).ConfigureAwait(false);

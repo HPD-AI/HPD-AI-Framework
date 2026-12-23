@@ -28,21 +28,19 @@ public sealed class ComputerSession
     {
         Observed = memory.Observed;
         Desktop = desktop;
-        Act = new ActState(desktop.Accessibility is IAccessibilityEvents events
-            ? async ct => (await events.SubscribeAsync(null, new HashSet<EventKind>(EventInfo.All), Deadline.After(TimeSpan.FromSeconds(10)), ct).ConfigureAwait(false)).Feed
-            : null, memory.Replay)
-        { Opened = Opened };
+        Observed.Picture.ListenTo(desktop.Accessibility);
+        Act = new ActState(memory.Replay) { Opened = Opened };
     }
 
     /// <summary>The desktop's accessibility, input and capture, through the helper.</summary>
     public RemoteDesktop Desktop { get; }
 
-    /// <summary>The short refs (<c>w1</c>, <c>e12</c>) the model sees, and the last tree delivered for each view.</summary>
+    /// <summary>The short refs (<c>w1</c>, <c>e12</c>) the model sees, and the picture of the desktop.</summary>
     internal ObserveState Observed { get; }
 
     internal RefTable Refs => Observed.Refs;
 
-    /// <summary>Act's input lock, replay store, last input time and change feed.</summary>
+    /// <summary>Act's input lock, replay store and last input time.</summary>
     internal ActState Act { get; }
 
     /// <summary>Held for the whole of one call that sends input: a batch of steps runs without another call's input in between.</summary>
