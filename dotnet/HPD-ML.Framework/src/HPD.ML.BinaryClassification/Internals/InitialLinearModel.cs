@@ -21,8 +21,9 @@ internal static class InitialLinearModel
             && Steps(model.Transform).OfType<TScoring>().Any(accepts ?? (_ => true))
                 ? parameters
                 : throw new NotSupportedException(
-                    $"{learner.GetType().Name} can only continue from {kind}, but the InitialModel has " +
-                    $"{model.Parameters.GetType().Name} and scores with {string.Join(", ", Steps(model.Transform).Select(t => t.GetType().Name))}.");
+                    $"{learner.GetType().Name} can only continue from {kind}, but the model given (InitialModel, or from:) has " +
+                    $"{model.Parameters.GetType().Name} and scores with {string.Join(", ", Steps(model.Transform).Select(t => t.GetType().Name))}. " +
+                    "Pass such a model, or fit without one.");
     }
 
     /// <exception cref="InvalidOperationException">The model was trained on another number of features.</exception>
@@ -30,7 +31,8 @@ internal static class InitialLinearModel
     {
         if (initial is not null && initial.FeatureCount != featureCount)
             throw new InvalidOperationException(
-                $"The InitialModel was trained on {initial.FeatureCount} features, but '{featureColumn}' has {featureCount}.");
+                $"The model to continue from (InitialModel, or from:) was trained on {initial.FeatureCount} features, but '{featureColumn}' has {featureCount}. " +
+                "Prepare the data as for that model, or fit without it.");
     }
 
     private static IEnumerable<ITransform> Steps(ITransform transform)

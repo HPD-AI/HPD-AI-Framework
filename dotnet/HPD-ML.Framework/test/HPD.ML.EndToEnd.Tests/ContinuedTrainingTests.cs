@@ -93,6 +93,24 @@ public class ContinuedTrainingTests
             => Weights(new Model(model.Transform, ((PipelineParameters)model.Parameters).Learners[^1]));
     }
 
+    /// <summary>The checks cannot see these changes, so the changed step must be the one that is used.</summary>
+    [Fact]
+    public void APipeline_UsesItsOwnTransforms_NotThoseOfTheOldModel()
+    {
+        var data = InMemoryDataHandle.FromColumns(
+            ("City", new[] { "Rome", "Oslo", "Rome", "Oslo" }), ("A", new[] { 1f, 2f, 3f, 4f }), ("B", new[] { 1f, 2f, 3f, 4f }),
+            ("Label", new[] { true, false, true, false }));
+        static ILearner Pipeline(string dropped, int rome) => ColumnSelectTransform.Drop(dropped)
+            | ITransform.ValueToKey("City", new Dictionary<string, int> { ["Rome"] = rome, ["Oslo"] = 1 })
+            | new AveragedPerceptronLearner(featureColumn: "City");
+
+        var output = Pipeline("B", rome: 7).Fit(data, from: SaveAndLoad(Pipeline("A", rome: 0).Fit(data))).Apply(data);
+
+        Assert.NotNull(output.Schema.FindByName("A"));
+        Assert.Null(output.Schema.FindByName("B"));
+        Assert.Equal([7, 1, 7, 1], TestData.Column<int>(output, "City"));
+    }
+
     [Fact]
     public async Task APipeline_WhoseLastLearnerCannotContinue_SaysSo()
     {
@@ -105,7 +123,7 @@ public class ContinuedTrainingTests
         await Assert.ThrowsAsync<NotSupportedException>(() => pipeline.FitAsync(Two, from: old));
     }
 
-    /// <summary>The changed step would otherwise be ignored, because the old one is used.</summary>
+    /// <summary>The weights would otherwise be used for another input.</summary>
     [Fact]
     public void APipeline_WithAChangedColumn_IsAnError()
     {
@@ -138,6 +156,7 @@ public class ContinuedTrainingTests
 
         Assert.StartsWith($"{Continuing(learner).GetType().Name} can only continue from a linear", error.Message);
         Assert.Contains(input.InitialModel!.Parameters.GetType().Name, error.Message);
+        Assert.EndsWith("Pass such a model, or fit without one.", error.Message);
         await Assert.ThrowsAsync<NotSupportedException>(() => Continuing(learner).FitAsync(input));
     }
 
@@ -151,7 +170,7 @@ public class ContinuedTrainingTests
         var error = Assert.Throws<InvalidOperationException>(
             () => Continuing(learner).Fit(new LearnerInput(Data(features), InitialModel: Initial(learner))));
 
-        Assert.Contains($"trained on 2 features, but 'Features' has {features}", error.Message);
+        Assert.Contains($"trained on 2 features, but 'Features' has {features}. Prepare the data", error.Message);
     }
 
     private static IModel SaveAndLoad(IModel model)

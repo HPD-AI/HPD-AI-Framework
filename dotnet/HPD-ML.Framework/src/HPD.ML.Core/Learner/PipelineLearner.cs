@@ -84,16 +84,19 @@ internal sealed class PipelineLearner : ILearner
         for (int i = 0; i < _steps.Length; i++)
         {
             ThrowIfCancelled();
-            // Continued training takes over every step before the last learner as it was fitted.
-            var step = old is not null && i < _lastLearner ? old[i].Transform : _steps[i];
             // Again, because a learner's exact output columns can depend on the data (feature selection).
-            CheckStep(step, train.Schema, "training data", i + 1);
+            CheckStep(_steps[i], train.Schema, "training data", i + 1);
 
-            if (step is not ILearner learner)
+            if (_steps[i] is not ILearner learner)
             {
-                transforms.Add((ITransform)step);
-                if (_steps[i] is ILearner)
-                    parameters.Add(old![i].Parameters!);
+                transforms.Add((ITransform)_steps[i]);
+            }
+            else if (old is not null && i < _lastLearner)
+            {
+                // Continued training reuses what the earlier learners gave.
+                CheckStep(old[i].Transform, train.Schema, "training data", i + 1);
+                transforms.Add(old[i].Transform);
+                parameters.Add(old[i].Parameters!);
             }
             else
             {

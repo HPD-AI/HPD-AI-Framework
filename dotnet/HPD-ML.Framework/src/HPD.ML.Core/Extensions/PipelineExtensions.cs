@@ -25,12 +25,20 @@ using HPD.ML.Abstractions;
 /// <para>The output of the steps before a learner is held in memory once that learner reads it.</para>
 /// <para>The fitted model has a <see cref="ComposedTransform"/> with one transform per step, and
 /// <see cref="PipelineParameters"/>. Fitting <c>from:</c> such a model, also a loaded one, trains only the last
-/// learner further. Every step before it stays as it was fitted then, because what the last learner learned
-/// only means something on the same input. A last learner that cannot continue says so, and a model that does
-/// not come from the same steps is an error.</para>
-/// <para>Progress carries the events of every learner. It completes once per fit, or reports the error
-/// that ended it. An observer stays subscribed for later fits until it is disposed. A Checkpoint is the
-/// model of the learner that reported it, not of the pipeline.</para>
+/// learner further. Every learner before it is not fitted again: the transform it gave in the model is reused,
+/// because what the last learner learned only means something on the same scaling. Transform steps are taken
+/// from the pipeline. A last learner that cannot continue says so.</para>
+/// <para>The model must come from the same steps. An error tells when the number of steps or of learners, the
+/// type of a transform step, or the columns that a step reads differ, as far as the steps declare them with
+/// <see cref="IRequiresColumns"/>. Nothing else is checked. An earlier learner of another kind on the same
+/// columns, or with other settings, is not noticed and has no effect, because its fitted transform is reused; changed settings of a
+/// transform step are not noticed either, and do take effect.</para>
+/// <para>Progress carries the events of every learner. It completes once per fit, or reports the error that
+/// ended it. An observer stays subscribed for later fits until it is disposed. A Checkpoint is the model of the
+/// learner that reported it, not of the pipeline.</para>
+/// <para>Subscribe to the pipeline that is fitted. One that was joined into a longer pipeline gave it its
+/// steps, and reports nothing when the longer one is fitted. Fits that run at the same time, of one pipeline or
+/// of pipelines that share a learner, mix their events.</para>
 /// </remarks>
 public static class PipelineExtensions
 {

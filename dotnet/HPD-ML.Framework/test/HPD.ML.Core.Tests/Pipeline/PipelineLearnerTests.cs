@@ -153,6 +153,32 @@ public class PipelineLearnerTests
         }
     }
 
+    /// <summary>Nothing in a transform step was fitted, so a changed one is used and not dropped without a word.</summary>
+    [Fact]
+    public void From_TakesTransformSteps_FromThePipeline()
+    {
+        var last = new ShiftByMax();
+        var old = (new ShiftByMax() | Add(10) | new ShiftByMax() | Add(1)).Fit(Train);
+
+        var model = (new ShiftByMax() | Add(20) | last | Add(2)).Fit(Train, from: old);
+
+        Assert.Equal([24f, 25f, 26f], last.SeenTrain.Single());  // + 3, + 20
+        Assert.Equal([52f, 53f, 54f], Read(model.Apply(Train))); // + 26, + 2
+    }
+
+    [Fact]
+    public void From_ReusesAFittedTransform_ThatIsAlsoALearner()
+    {
+        var both = new TransformAndLearner();
+        var first = new Spy(_ => { }) { Gives = both };
+        var pipeline = first | new ShiftByMax();
+
+        var model = pipeline.Fit(Validation, from: pipeline.Fit(Train));
+
+        Assert.Same(both, ((ComposedTransform)model.Transform).Transforms[0]);
+        Assert.Equal([new Shift(0), new Shift(200)], ((PipelineParameters)model.Parameters).Learners);
+    }
+
     [Fact]
     public void From_AModelThatNoPipelineGave_IsRefused()
     {
@@ -377,6 +403,21 @@ public class PipelineLearnerTests
     }
 
     [Fact]
+    public void Progress_OfAJoinedPipeline_IsReportedByTheWholeOne()
+    {
+        var part = new ShiftByMax("a") | Add(1);
+        var whole = part | new ShiftByMax("b");
+        Recorder ofPart = new(), ofWhole = new();
+        using var _ = part.Progress.Subscribe(ofPart);
+        using var __ = whole.Progress.Subscribe(ofWhole);
+
+        whole.Fit(Train);
+
+        Assert.Empty(ofPart.Log);
+        Assert.Equal(["a", "b", "completed"], ofWhole.Log);
+    }
+
+    [Fact]
     public void RepeatedFits_AreIndependent()
     {
         var step = new ShiftByMax("a");
@@ -528,14 +569,21 @@ public class PipelineLearnerTests
 
     private class Spy(Action<LearnerInput> onFit) : ILearner
     {
+        public ITransform Gives { get; init; } = PipelineLearnerTests.Add(0);
         public virtual IObservable<ProgressEvent> Progress { get; } = new ProgressSubject();
         public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
         public IModel Fit(LearnerInput input)
         {
             onFit(input);
-            return new Model(PipelineLearnerTests.Add(0), new Shift(0));
+            return new Model(Gives, new Shift(0));
         }
         public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default) => Task.Run(() => Fit(input));
+    }
+
+    private sealed class TransformAndLearner() : Spy(_ => throw new InvalidOperationException("Fitted again.")), ITransform
+    {
+        public TransformProperties Properties => new() { PreservesRowCount = true };
+        public IDataHandle Apply(IDataHandle input) => input;
     }
 
     private sealed class NewSubjectEachTime() : Spy(_ => { })
