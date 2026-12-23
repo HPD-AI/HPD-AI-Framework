@@ -27,6 +27,8 @@
     <!-- The writer of H.264 test units is the codec tests'. -->
     <Compile Include="..\HPD.Video.Codecs.Tests\NalBitWriter.cs" Link="Shared\NalBitWriter.cs" />
     <Compile Include="..\HPD.Video.Codecs.Tests\SpsSpec.cs" Link="Shared\SpsSpec.cs" />
+    <!-- The fake clock of the send half's tests. -->
+    <Compile Include="..\Shared\ManualTimeProvider.cs" Link="Shared\ManualTimeProvider.cs" />
   </ItemGroup>
 
 </Project>

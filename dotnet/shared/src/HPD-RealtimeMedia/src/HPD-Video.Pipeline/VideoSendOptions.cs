@@ -1,0 +1,78 @@
+#nullable enable
+
+using HPD.Media.RtpTransport;
+using HPD.Video.Codecs;
+
+namespace HPD.Video.Pipeline;
+
+/// <summary>
+/// What gives way when the bitrate does not carry the video at its size and frame rate (libwebrtc's
+/// <c>degradationPreference</c>).
+/// </summary>
+public enum VideoDegradationPreference
+{
+    /// <summary>The picture is made smaller and the frame rate kept. The default for <see cref="VideoContentHint.Motion"/>.</summary>
+    MaintainFrameRate = 0,
+
+    /// <summary>
+    /// The frame rate falls, to no less than 5 frames per second, and the size is kept. The default for
+    /// <see cref="VideoContentHint.Detail"/> and <see cref="VideoContentHint.Text"/>.
+    /// </summary>
+    MaintainResolution = 1,
+
+    /// <summary>Neither changes: the encoder drops frames to hold its rate.</summary>
+    MaintainBoth = 2
+}
+
+/// <summary>How a video pipeline sends.</summary>
+public sealed record VideoSendOptions
+{
+    /// <summary>Gets the most frames a second the encoder is given; frames beyond it are dropped before it.</summary>
+    public double MaxFrameRate { get; init; } = 30;
+
+    /// <summary>Gets what the video shows, which tunes the encoder and chooses the default <see cref="Degradation"/>.</summary>
+    public VideoContentHint ContentHint { get; init; } = VideoContentHint.Motion;
+
+    /// <summary>Gets what gives way when the bitrate is low, or null to choose by <see cref="ContentHint"/>.</summary>
+    public VideoDegradationPreference? Degradation { get; init; }
+
+    /// <summary>Gets the frames from one periodic keyframe to the next, or null to make keyframes on demand only.</summary>
+    public int? KeyFrameInterval { get; init; }
+
+    /// <summary>
+    /// Gets the playout delay the receiver is asked to keep, or null to ask for none. It is written when the
+    /// <c>playout-delay</c> extension is negotiated.
+    /// </summary>
+    public RtpPlayoutDelay? PlayoutDelay { get; init; }
+
+    /// <summary>Gets the most queued video the pipeline encodes behind: while the pacer holds more, frames are skipped.</summary>
+    public TimeSpan MaxSendQueue { get; init; } = TimeSpan.FromMilliseconds(250);
+
+    internal VideoDegradationPreference EffectiveDegradation => Degradation ??
+        (ContentHint == VideoContentHint.Motion ? VideoDegradationPreference.MaintainFrameRate : VideoDegradationPreference.MaintainResolution);
+
+    internal void Validate()
+    {
+        if (!(MaxFrameRate > 0) || double.IsPositiveInfinity(MaxFrameRate))
+        {
+            throw new ArgumentOutOfRangeException("options.MaxFrameRate", MaxFrameRate, "The frame rate must be a number above zero.");
+        }
+
+        if (!Enum.IsDefined(ContentHint))
+        {
+            throw new ArgumentOutOfRangeException("options.ContentHint", ContentHint, "The content hint is not defined.");
+        }
+
+        if (Degradation is { } degradation && !Enum.IsDefined(degradation))
+        {
+            throw new ArgumentOutOfRangeException("options.Degradation", degradation, "The degradation preference is not defined.");
+        }
+
+        if (KeyFrameInterval is <= 0)
+        {
+            throw new ArgumentOutOfRangeException("options.KeyFrameInterval", KeyFrameInterval, "The keyframe interval must be above zero.");
+        }
+
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(MaxSendQueue, TimeSpan.Zero, "options.MaxSendQueue");
+    }
+}

@@ -1,0 +1,356 @@
+#nullable enable
+
+using HPD.Video.Codecs;
+using HPD.Video.Primitives;
+
+namespace HPD.Video.Pipeline.Tests;
+
+/// <summary>Capture, repeats and skipping (design sections 6.1 and 6.2), on fake time with the real sender and pacer.</summary>
+public sealed class SendCaptureTests
+{
+    private static TimeSpan Ms(double value) => TimeSpan.FromMilliseconds(value);
+
+    [Fact]
+    public async Task TheFirstFrame_IsAKeyFrame_AndTheNextOnesAreNot()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.SourceAsync(0.5);
+
+        Assert.Equal(15, rig.Frames.Count);
+        Assert.True(rig.IsKeyFrame(rig.Frames[0]));
+        Assert.All(rig.Frames.Skip(1), frame => Assert.False(rig.IsKeyFrame(frame)));
+        Assert.Equal(15, rig.Half.Statistics.FramesSent);
+        Assert.Equal(1, rig.Half.Statistics.KeyFramesEncoded);
+    }
+
+    [Fact]
+    public async Task ANewerFrame_ReplacesTheWaitingOne()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.WriteAsync(level: 1);
+        await rig.RunAsync(40);
+
+        // Three writes before the half runs: only the last is encoded.
+        rig.Write(level: 10);
+        rig.Time.Advance(Ms(40));
+        rig.Write(level: 20);
+        rig.Time.Advance(Ms(40));
+        rig.Write(level: 30);
+        await rig.RunAsync(5);
+
+        Assert.Equal(2, rig.Codecs.Inputs.Count);
+        Assert.Equal(30, rig.Codecs.Inputs[1].FirstSample);
+        Assert.Equal(2, rig.Half.Statistics.FramesSkippedReplaced);
+        Assert.Equal(4, rig.Half.Statistics.FramesCaptured);
+    }
+
+    [Fact]
+    public async Task AStillSource_IsSentAgainAfter200Milliseconds_ThenOnceASecond_WithTheElapsedTimeOnItsTimestamps()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        TimeSpan written = rig.Now;
+        await rig.WriteAsync(level: 7);
+        await rig.RunAsync(3400, tick: 1);
+
+        Assert.Equal(5, rig.Frames.Count);
+        double[] at = [.. rig.Frames.Select(frame => (frame.At - written).TotalMilliseconds)];
+        Assert.InRange(at[1], 200, 202);
+        Assert.InRange(at[2], 1200, 1204);
+        Assert.InRange(at[3], 2200, 2206);
+        Assert.InRange(at[4], 3200, 3208);
+        for (int i = 1; i < 5; i++)
+        {
+            double elapsed = (rig.Frames[i].At - rig.Frames[i - 1].At).TotalMilliseconds;
+            Assert.Equal(elapsed * 90, rig.Frames[i].Timestamp - rig.Frames[i - 1].Timestamp);
+        }
+
+        Assert.All(rig.Codecs.Inputs, input => Assert.Equal(7, input.FirstSample));
+        Assert.Equal(1, rig.KeyFramesSent);
+    }
+
+    [Fact]
+    public async Task AFrameCapturedBeforeARepeat_IsStillSent_WithALaterTimestamp()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        TimeSpan start = TimeSpan.FromSeconds(10);
+        await rig.WriteAsync(capture: start);
+        await rig.RunAsync(250);
+        Assert.Equal(2, rig.Frames.Count);
+
+        // Captured 190 ms after the first, before the repeat was made; written after it.
+        await rig.WriteAsync(capture: start + Ms(190), level: 9);
+
+        Assert.Equal(3, rig.Frames.Count);
+        Assert.Equal(9, rig.Codecs.Inputs[2].FirstSample);
+        Assert.True((int)(rig.Frames[2].Timestamp - rig.Frames[1].Timestamp) > 0);
+        Assert.Equal(0, rig.Half.Statistics.FramesSkippedTimestamp);
+    }
+
+    [Fact]
+    public async Task TheTimestamp_IsTheCaptureTimeAt90Kilohertz_AndACaptureTimeThatDoesNotRise_DropsTheFrame()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        TimeSpan start = TimeSpan.FromSeconds(5);
+        await rig.WriteAsync(capture: start);
+        await rig.RunAsync(40);
+        await rig.WriteAsync(capture: start + TimeSpan.FromTicks(400_111));
+        await rig.RunAsync(40);
+        await rig.WriteAsync(capture: start + TimeSpan.FromTicks(400_111));
+        await rig.WriteAsync(capture: start + Ms(30));
+
+        Assert.Equal(2, rig.Frames.Count);
+        Assert.Equal(3600u, rig.Frames[1].Timestamp - rig.Frames[0].Timestamp);        // 40.0111 ms is 3601 at 90 kHz from 5 s, not rounded to 40 ms
+        Assert.Equal(2, rig.Half.Statistics.FramesSkippedTimestamp);
+    }
+
+    [Theory]
+    [InlineData(-30_000)]
+    [InlineData(30_000)]
+    public async Task ASourceWhoseClockRestarts_GoesOnFromTheLastTimestampPlusTheElapsedTime(int jump)
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        TimeSpan start = TimeSpan.FromSeconds(100);
+        await rig.WriteAsync(capture: start);
+        await rig.RunAsync(40);
+        TimeSpan restarted = start + Ms(jump);
+        await rig.WriteAsync(capture: restarted);
+        await rig.RunAsync(40);
+        await rig.WriteAsync(capture: restarted + Ms(40));
+
+        Assert.Equal(3, rig.Frames.Count);
+        Assert.Equal(3600u, rig.Frames[1].Timestamp - rig.Frames[0].Timestamp);
+        Assert.Equal(3600u, rig.Frames[2].Timestamp - rig.Frames[1].Timestamp);
+        Assert.Equal(0, rig.Half.Statistics.FramesSkippedTimestamp);
+    }
+
+    [Fact]
+    public async Task ForSenderReports_TheHalfGivesTheTimestampOfAnInstant_ByTheSameMapping()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        Assert.False(rig.Half.TryGetRtpTimestamp(rig.Time.GetUtcNow(), out _));
+        DateTimeOffset wrote = rig.Time.GetUtcNow();
+        await rig.WriteAsync(capture: TimeSpan.FromSeconds(3));
+
+        Assert.True(rig.Half.TryGetRtpTimestamp(wrote, out uint then));
+        Assert.True(rig.Half.TryGetRtpTimestamp(wrote + TimeSpan.FromSeconds(2), out uint later));
+        Assert.Equal(rig.Frames[0].Timestamp, then);
+        Assert.Equal(180_000u, later - then);
+    }
+
+    [Theory]
+    [InlineData(60.0, 30)]
+    [InlineData(30.0, 30)]
+    [InlineData(40.0, 30)]
+    public async Task MaxFrameRate_IsHeldByDroppingFramesBeforeTheEncoder(double source, int expected)
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.SourceAsync(2, rate: source);
+
+        Assert.InRange(rig.Codecs.Inputs.Count, (2 * expected) - 2, (2 * expected) + 2);
+        Assert.Equal((long)(2 * source), rig.Half.Statistics.FramesCaptured);
+        Assert.Equal(rig.Half.Statistics.FramesCaptured - rig.Codecs.Inputs.Count, rig.Half.Statistics.FramesSkippedFrameRate);
+    }
+
+    // Design section 6.2, first row: the allocation is paused, or CanSend is false.
+    [Fact]
+    public async Task WhileTheSenderCannotSend_TheNewestFrameIsKept_AndSentOnResumeWithoutAKeyFrame()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.SourceAsync(0.2);
+        int sent = rig.Frames.Count;
+
+        rig.Active(false);
+        await rig.RunAsync(50);
+        await rig.WriteAsync(level: 1);
+        await rig.RunAsync(40);
+        await rig.WriteAsync(level: 2);
+        await rig.RunAsync(3000);
+
+        Assert.Equal(sent, rig.Frames.Count);
+        Assert.Equal(sent, rig.Codecs.Inputs.Count);
+        Assert.Equal(1, rig.Half.Statistics.FramesSkippedPaused);
+
+        rig.Active(true);
+        await rig.RunAsync(200);
+
+        Assert.Equal(sent + 1, rig.Frames.Count);
+        Assert.Equal(2, rig.Codecs.Inputs[^1].FirstSample);
+        Assert.False(rig.IsKeyFrame(rig.Frames[^1]));
+    }
+
+    [Fact]
+    public async Task WhileTheAllocationIsPaused_NothingIsEncoded_AndItResumesWithoutAKeyFrame()
+    {
+        // Audio enforces a minimum that takes the whole rate, so the video, which enforces none, gets nothing.
+        await using SendRig rig = await SendRig.CreateAsync(new RigOptions { FixedRate = 1_000_000, Audio = true });
+        await rig.SourceAsync(0.2);
+        int sent = rig.Frames.Count;
+
+        rig.Audio!.SetAllocationParameters(new Media.RtpTransport.RtpAllocationParameters { MinBitrate = 1_000_000, EnforceMinimum = true, MaxBitrate = 1_000_000 });
+        await rig.RunAsync(200);
+        Assert.True(rig.Half.IsSendPaused);
+        await rig.SourceAsync(1);
+        Assert.Equal(sent, rig.Frames.Count);
+
+        rig.Audio.SetAllocationParameters(new Media.RtpTransport.RtpAllocationParameters { MinBitrate = 6_000, EnforceMinimum = true, MaxBitrate = 64_000 });
+        await rig.RunAsync(300);
+
+        Assert.False(rig.Half.IsSendPaused);
+        Assert.True(rig.Frames.Count > sent);
+        Assert.All(rig.FramesSince(sent), frame => Assert.False(rig.IsKeyFrame(frame)));
+    }
+
+    // Design section 6.2, second row: the pacer holds more than MaxSendQueue.
+    [Fact]
+    public async Task AboveMaxSendQueue_FramesAreSkippedBeforeTheEncoder_UnlessAKeyFrameIsNeeded()
+    {
+        await using SendRig rig = await SendRig.CreateAsync(new RigOptions { FixedRate = 500_000 });
+        rig.Codecs.Size = key => 600;
+        await rig.SourceAsync(0.3);
+        rig.Codecs.Size = key => key ? 3000 : 90_000;     // seconds of queue at this rate
+        await rig.WriteAsync();
+        await rig.RunAsync(40);
+        int encoded = rig.Codecs.Inputs.Count;
+        rig.Codecs.Size = key => key ? 3000 : 600;
+        Assert.True(rig.Sender.QueuedDuration > TimeSpan.FromMilliseconds(250));
+
+        await rig.SourceAsync(0.3);
+
+        Assert.Equal(encoded, rig.Codecs.Inputs.Count);
+        Assert.Equal(9, rig.Half.Statistics.FramesSkippedQueue);
+
+        // A request: the keyframe is made although the queue is long, and the queue is emptied for it.
+        await rig.PliAsync();
+        await rig.WriteAsync();
+        await rig.RunAsync(20);
+
+        Assert.Equal(encoded + 1, rig.Codecs.Inputs.Count);
+        Assert.True(rig.Codecs.Inputs[^1].KeyFrame);
+        Assert.True(rig.Sender.QueuedDuration < TimeSpan.FromMilliseconds(100));
+    }
+
+    [Fact]
+    public async Task ARepeatThatWaitsForTheQueue_DoesNotHoldUpARequestedKeyFrame()
+    {
+        await using SendRig rig = await SendRig.CreateAsync(new RigOptions { FixedRate = 500_000 });
+        rig.Codecs.Size = key => 600;
+        await rig.SourceAsync(0.3);
+        rig.Codecs.Size = key => key ? 3000 : 120_000;    // about two seconds of queue
+        await rig.WriteAsync();
+        await rig.RunAsync(300);                          // the repeat came due and waits for the queue
+        int encoded = rig.Codecs.Inputs.Count;
+        Assert.True(rig.Sender.QueuedDuration > TimeSpan.FromSeconds(1));
+
+        await rig.PliAsync();
+        await rig.RunAsync(150);
+
+        Assert.True(rig.Codecs.Inputs.Count > encoded);
+        Assert.True(rig.Codecs.Inputs[encoded].KeyFrame);
+    }
+
+    [Fact]
+    public async Task AnEncoderThatThrows_CostsAKeyFrame_NotThePipeline()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.SourceAsync(0.3);
+        rig.Codecs.BeforeEncode = static () => throw new InvalidOperationException("from the test");
+        await rig.WriteAsync();
+        await rig.RunAsync(33);
+        int frames = rig.Frames.Count;
+        rig.Codecs.BeforeEncode = null;
+
+        await rig.WriteAsync();
+        await rig.RunAsync(33);
+
+        Assert.True(rig.Frames.Count > frames);
+        Assert.True(rig.Codecs.Inputs[^1].KeyFrame);
+    }
+
+    [Fact]
+    public async Task ACaptureTimeNotGiven_IsTheTimeOfTheWrite()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.WriteAsync();
+        await rig.RunAsync(50);
+        await rig.WriteAsync();
+
+        Assert.Equal(4500u, rig.Frames[1].Timestamp - rig.Frames[0].Timestamp);
+    }
+
+    [Fact]
+    public async Task AnOwnedFrame_IsKeptWithoutACopy_AndDisposedOnce()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        using var pool = new RecyclingVideoFramePool();
+        var format = new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = 320, Height = 180 };
+        OwnedVideoFrame first = pool.Rent(format);
+        first.Frame.Y.Data.Span.Fill(11);
+        Assert.True(rig.Half.TryWrite(first));
+        await rig.RunAsync(40);
+        OwnedVideoFrame second = pool.Rent(format);
+        Assert.True(rig.Half.TryWrite(second));
+        await rig.RunAsync(40);
+
+        // The first went back to the pool when the second took its place.
+        Assert.Throws<ObjectDisposedException>(() => _ = first.Lease.Memory);
+        Assert.Equal(11, rig.Codecs.Inputs[0].FirstSample);
+
+        await rig.Half.DisposeAsync();
+        Assert.Throws<ObjectDisposedException>(() => _ = second.Lease.Memory);
+        OwnedVideoFrame third = pool.Rent(format);
+        Assert.False(rig.Half.TryWrite(third));
+        third.Dispose();
+        Assert.False(rig.Write());
+        Assert.Equal(1, rig.Codecs.Disposed);
+        Assert.Null(rig.Half.Step());
+    }
+
+    [Fact]
+    public async Task AnEncoderThatDropsOrFails_IsCounted_AndAFailureIsFollowedByAKeyFrame()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.SourceAsync(0.2);
+        rig.Codecs.Drops = () => true;
+        await rig.WriteAsync();
+        await rig.RunAsync(40);
+        rig.Codecs.Drops = null;
+        await rig.WriteAsync();
+        Assert.False(rig.IsKeyFrame(rig.Frames[^1]));      // a dropped frame breaks nothing
+        Assert.Equal(1, rig.Half.Statistics.FramesSkippedEncoder);
+
+        rig.Codecs.Status = VideoCodecStatus.InvalidInput;
+        await rig.RunAsync(40);
+        await rig.WriteAsync();
+        rig.Codecs.Status = VideoCodecStatus.Success;
+        int sent = rig.Frames.Count;
+        await rig.RunAsync(40);
+        await rig.WriteAsync();
+
+        Assert.True(rig.IsKeyFrame(rig.Frames[sent]));
+    }
+
+    [Fact]
+    public async Task FramesInNv12_AreConvertedToI420_AndAnOddSideLosesItsLastLine()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.WriteAsync(321, 181, level: 50, format: VideoPixelFormat.Nv12);
+
+        EncodedInput input = Assert.Single(rig.Codecs.Inputs);
+        Assert.Equal((320, 180), (input.Width, input.Height));
+        Assert.Equal(VideoPixelFormat.I420, input.PixelFormat);
+        Assert.Equal(50, input.FirstSample);
+    }
+
+    [Fact]
+    public async Task ASourceBelow16By16_IsRefused()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.WriteAsync(14, 100);
+        await rig.RunAsync(2000);
+
+        Assert.Empty(rig.Codecs.Inputs);
+        Assert.Equal(1, rig.Half.Statistics.FramesSkippedEncoder);
+        await rig.WriteAsync(16, 16);
+        Assert.Single(rig.Codecs.Inputs);
+    }
+}

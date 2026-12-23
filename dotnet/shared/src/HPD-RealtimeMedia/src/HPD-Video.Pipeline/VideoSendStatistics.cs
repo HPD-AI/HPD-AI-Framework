@@ -1,0 +1,86 @@
+#nullable enable
+
+namespace HPD.Video.Pipeline;
+
+/// <summary>Why the video sent is less than it could be (W3C webrtc-stats <c>qualityLimitationReason</c>).</summary>
+public enum VideoQualityLimitationReason
+{
+    /// <summary>Nothing limits it.</summary>
+    None = 0,
+
+    /// <summary>The bitrate lowered the size or the frame rate.</summary>
+    Bandwidth = 1,
+
+    /// <summary>The encoder is slower than the source.</summary>
+    Cpu = 2,
+
+    /// <summary>The peer's limits lowered the size or the frame rate.</summary>
+    Other = 3
+}
+
+/// <summary>The statistics of the sending side of a video pipeline, by the names and definitions of W3C webrtc-stats.</summary>
+public readonly record struct VideoSendStatistics
+{
+    /// <summary>Gets the frames the application wrote.</summary>
+    public long FramesCaptured { get; init; }
+
+    /// <summary>Gets the frames the encoder produced, repeats of a still source included.</summary>
+    public long FramesEncoded { get; init; }
+
+    /// <summary>Gets the keyframes among <see cref="FramesEncoded"/>.</summary>
+    public long KeyFramesEncoded { get; init; }
+
+    /// <summary>Gets the frames of which every packet was queued to be sent.</summary>
+    public long FramesSent { get; init; }
+
+    /// <summary>Gets the encoded frames at least 2.5 times the average size the target bitrate and frame rate give.</summary>
+    public long HugeFramesSent { get; init; }
+
+    /// <summary>Gets the frames a newer one replaced before they were encoded.</summary>
+    public long FramesSkippedReplaced { get; init; }
+
+    /// <summary>Gets the frames a newer one replaced while sending was paused.</summary>
+    public long FramesSkippedPaused { get; init; }
+
+    /// <summary>Gets the frames skipped because the pacer held too much video, or a keyframe had yet to leave it.</summary>
+    public long FramesSkippedQueue { get; init; }
+
+    /// <summary>Gets the frames skipped to hold the frame rate.</summary>
+    public long FramesSkippedFrameRate { get; init; }
+
+    /// <summary>Gets the frames dropped because their capture time was not later than the last one's.</summary>
+    public long FramesSkippedTimestamp { get; init; }
+
+    /// <summary>
+    /// Gets the frames the encoder did not produce: it dropped them to hold its rate, it failed, or the frame is too small to
+    /// encode.
+    /// </summary>
+    public long FramesSkippedEncoder { get; init; }
+
+    /// <summary>Gets the width of the last encoded frame.</summary>
+    public int FrameWidth { get; init; }
+
+    /// <summary>Gets the height of the last encoded frame.</summary>
+    public int FrameHeight { get; init; }
+
+    /// <summary>Gets the rate the encoder was last given, in bit/s.</summary>
+    public long TargetBitrate { get; init; }
+
+    /// <summary>Gets the time spent in the encoder.</summary>
+    public TimeSpan TotalEncodeTime { get; init; }
+
+    /// <summary>Gets what limits the video now.</summary>
+    public VideoQualityLimitationReason QualityLimitationReason { get; init; }
+
+    /// <summary>Gets the time nothing limited the video.</summary>
+    public TimeSpan QualityLimitationNoneDuration { get; init; }
+
+    /// <summary>Gets the time the bitrate limited the video.</summary>
+    public TimeSpan QualityLimitationBandwidthDuration { get; init; }
+
+    /// <summary>Gets the time the encoder's speed limited the video.</summary>
+    public TimeSpan QualityLimitationCpuDuration { get; init; }
+
+    /// <summary>Gets the time the peer's limits limited the video.</summary>
+    public TimeSpan QualityLimitationOtherDuration { get; init; }
+}

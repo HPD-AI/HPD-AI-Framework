@@ -360,6 +360,27 @@ public sealed class RtpSender
     /// </summary>
     public bool SendsAudioLevel => transport.ExtensionMap.CanSend(RtpHeaderExtensionKind.AudioLevel);
 
+    /// <summary>
+    /// Gets a value indicating whether the negotiated header extensions let the sender write the video orientation
+    /// (<c>urn:3gpp:video-orientation</c>): a video pipeline turns the pixels itself when they do not (RFC 7742 section 4).
+    /// </summary>
+    public bool SendsVideoOrientation => transport.ExtensionMap.CanSend(RtpHeaderExtensionKind.VideoOrientation);
+
+    /// <summary>
+    /// Gets the sender's encoding as it is now. Unlike <see cref="GetParameters"/> it does not start a parameters transaction, so a
+    /// video pipeline can read it at every frame without ending the application's.
+    /// </summary>
+    public RtpEncodingParameters CurrentEncoding
+    {
+        get
+        {
+            lock (gate)
+            {
+                return encodings[0];
+            }
+        }
+    }
+
     /// <summary>Gets the sender's statistics.</summary>
     public RtpSenderStatistics Statistics
     {
