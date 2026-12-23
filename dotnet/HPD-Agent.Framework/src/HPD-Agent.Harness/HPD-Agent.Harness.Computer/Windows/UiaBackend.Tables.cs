@@ -139,6 +139,11 @@ public sealed partial class UiaBackend
         }
     }
 
+    /// <summary>What a cell of LibreOffice (VCL is its toolkit) holds now; null for any other element.</summary>
+    private static string? BridgedText(IUIAutomationElement e) =>
+        Current(e, UIA_PROPERTY_ID.UIA_FrameworkIdPropertyId, "FrameworkId") is { IsKnown: true, Value: "VCL" }
+        && e.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridItemPatternId) is not null ? BridgedCell.Text(e) : null;
+
     private static List<IUIAutomationElement> Items(IUIAutomationElementArray? array)
     {
         var list = new List<IUIAutomationElement>();
@@ -158,7 +163,7 @@ public sealed partial class UiaBackend
     /// <summary>The spec's cell text: its value, else its name, else its first named child's.</summary>
     private Evidence<string> CellText(IUIAutomationElement cell) =>
         TableReader.CellTextAsync(
-            () => new(Current(cell, UIA_PROPERTY_ID.UIA_ValueValuePropertyId, "ValueValue")),
+            () => new(BridgedText(cell) is { } text ? Evidence<string>.Known(text) : Current(cell, UIA_PROPERTY_ID.UIA_ValueValuePropertyId, "ValueValue")),
             () => new(Current(cell, UIA_PROPERTY_ID.UIA_NamePropertyId, "Name")),
             () =>
             {

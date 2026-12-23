@@ -56,10 +56,10 @@ internal static class CalcCheck
                 return false;
             }
             app.Check(typed.Ok && await HoldsAsync(2, 1, "42"), "a cell is written with keys", AppCheck.Show(typed));
-            var words = await app.Act(new ActType { Cell = At(5, 2), Text = "forty two", Mode = "replace" });
+            var words = await app.Act(new ActType { Cell = At(5, 2), Text = "forty two", Mode = "replace" }, new ActKeys { Keys = "enter" });
             app.Check(words.Ok && await HoldsAsync(5, 2, "forty two"), "a cell is written with text", AppCheck.Show(words));
             var set = await app.Act(new ActSetValue { Cell = At(6, 0), Value = "17" });
-            Console.WriteLine($"  (setting a cell's value: {AppCheck.Show(set)}; {await HoldsAsync(6, 0, "17")})");
+            app.Check(set.Ok && await HoldsAsync(6, 0, "17"), "a cell's value is set", AppCheck.Show(set));
             var range = await app.Act(new ActSelectRange { Cell = At(1, 1), To = new ActRangeEnd { Cell = At(4, 3) } });
             app.Check(range.Ok && range.Steps[0].Effect == "confirmed", "a block of cells is selected", AppCheck.Show(range));
             return app.Failed;

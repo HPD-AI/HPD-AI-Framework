@@ -203,7 +203,7 @@ internal sealed class UiaNodeFacts : INativeFacts
             && props["LegacyIAccessibleState"] is { IsKnown: true } said && long.TryParse(said.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var state))
         {
             const long Selected = 0x2, Focused = 0x4; // STATE_SYSTEM_SELECTED, STATE_SYSTEM_FOCUSED (oleacc.h)
-            if ((state & Selected) == 0 && ((state & Focused) != 0 || TableCellSelection.Read(el) is true))
+            if ((state & Selected) == 0 && ((state & Focused) != 0 || BridgedCell.Selected(el) is true))
                 props["LegacyIAccessibleState"] = Evidence<string>.Known((state | Selected).ToString(CultureInfo.InvariantCulture));
         }
 

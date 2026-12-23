@@ -604,6 +604,7 @@ public sealed partial class UiaBackend : IAccessibilityBackend, IAccessibilityEv
     /// <summary>The element's value now, whole: a native edit control is asked for its text itself once the value may be cut.</summary>
     private static Evidence<string> LiveValue(IUIAutomationElement e)
     {
+        if (BridgedText(e) is { } text) return Evidence<string>.Known(text);
         var v = e.GetCurrentPropertyValue(UIA_PROPERTY_ID.UIA_ValueValuePropertyId);
         Evidence<string> value;
         try { value = UiaProperties.Render("ValueValue", ref v); }
