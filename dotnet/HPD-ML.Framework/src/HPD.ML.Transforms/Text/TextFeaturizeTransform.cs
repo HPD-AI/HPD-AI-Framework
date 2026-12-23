@@ -175,7 +175,10 @@ public sealed class TextFeaturizeTransform : ITransform, IRequiresColumns
 public sealed record TextFeaturizeOptions
 {
     public bool CaseNormalize { get; init; } = true;
-    public bool RemoveStopWords { get; init; } = true;
+    /// <summary>
+    /// Drops common English words. They include words such as "not", so it can turn a meaning around. Default: false.
+    /// </summary>
+    public bool RemoveStopWords { get; init; }
     public int NgramMin { get; init; } = 1;
     public int NgramMax { get; init; } = 2;
     public int MaxFeatures { get; init; } = 10000;
