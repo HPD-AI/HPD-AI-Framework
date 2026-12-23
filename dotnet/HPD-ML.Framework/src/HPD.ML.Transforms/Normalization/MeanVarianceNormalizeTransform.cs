@@ -4,81 +4,54 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// Normalizes to zero mean and unit variance (z-score normalization).
+/// Normalizes to zero mean and unit variance (z-score normalization). The elements of a float[] column
+/// are each normalized on their own. The output is float.
 /// Formula: (value - mean) / stddev
 /// </summary>
 public sealed class MeanVarianceNormalizeTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string? _outputColumnName;
-    private readonly double _mean;
-    private readonly double _stdDev;
+    private readonly double[] _mean;
+    private readonly double[] _stdDev;
 
     public string ColumnName => _columnName;
     public string? OutputColumnName => _outputColumnName;
-    public double Mean => _mean;
-    public double StdDev => _stdDev;
+    /// <summary>One value per element; a scalar column has one.</summary>
+    public IReadOnlyList<double> Mean => _mean;
+    public IReadOnlyList<double> StdDev => _stdDev;
 
     public MeanVarianceNormalizeTransform(
         string columnName,
-        double mean,
-        double stdDev,
+        IReadOnlyList<double> mean,
+        IReadOnlyList<double> stdDev,
         string? outputColumnName = null)
     {
+        if (mean.Count != stdDev.Count)
+            throw new ArgumentException($"There are {mean.Count} means but {stdDev.Count} standard deviations.", nameof(stdDev));
+
         _columnName = columnName;
         _outputColumnName = outputColumnName;
-        _mean = mean;
-        _stdDev = stdDev == 0 ? 1.0 : stdDev;
+        _mean = [.. mean];
+        _stdDev = [.. stdDev.Select(s => s == 0 ? 1.0 : s)];
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
-        => [new(_columnName, ColumnKind.Number)];
+        => [new(_columnName, ColumnKind.Features)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        if (_outputColumnName is null || _outputColumnName == _columnName)
-            return inputSchema;
-
-        var newCol = new Column(_outputColumnName, FieldType.Scalar<float>());
-        return new Schema(inputSchema.Columns.Append(newCol).ToList(), inputSchema.Level);
-    }
+        => ColumnNormalizer.GetOutputSchema(inputSchema, _columnName, _outputColumnName);
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-        var outCol = _outputColumnName ?? _columnName;
-
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Append(_columnName).Distinct()),
-                row =>
-                {
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in outputSchema.Columns)
-                    {
-                        if (col.Name == outCol)
-                        {
-                            double raw = row.GetValue<float>(_columnName);
-                            double normalized = (raw - _mean) / _stdDev;
-                            values[outCol] = (float)normalized;
-                        }
-                        else
-                        {
-                            values[col.Name] = row.GetValue<object>(col.Name);
-                        }
-                    }
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
-    }
+        => ColumnNormalizer.Apply(
+            input, GetOutputSchema(input.Schema), _columnName, _outputColumnName, _mean.Length,
+            (i, value) => (float)((value - _mean[i]) / _stdDev[i]));
 }
 
 /// <summary>
-/// Fits a MeanVarianceNormalizeTransform by computing column statistics.
+/// Fits a MeanVarianceNormalizeTransform by computing column statistics. NaN is ignored.
 /// </summary>
 public sealed class MeanVarianceNormalizeLearner : ILearner, IRequiresColumns
 {
@@ -96,38 +69,42 @@ public sealed class MeanVarianceNormalizeLearner : ILearner, IRequiresColumns
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
-        => [new(_columnName, ColumnKind.Number)];
+        => [new(_columnName, ColumnKind.Features)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
-        => new MeanVarianceNormalizeTransform(_columnName, 0, 1, _outputColumnName)
-            .GetOutputSchema(inputSchema);
+        => ColumnNormalizer.GetOutputSchema(inputSchema, _columnName, _outputColumnName);
 
     public IModel Fit(LearnerInput input)
     {
-        double sum = 0, sumSq = 0;
-        long count = 0;
-
-        using var cursor = input.TrainData.GetCursor([_columnName]);
-        while (cursor.MoveNext())
+        double[]? mean = null, squares = null; // squares: the sum of squared distances to the mean
+        long[]? count = null;
+        foreach (var values in ColumnNormalizer.ReadTrainingRows(input.TrainData, _columnName))
         {
-            double val = cursor.Current.GetValue<float>(_columnName);
-            sum += val;
-            sumSq += val * val;
-            count++;
+            mean ??= new double[values.Length];
+            squares ??= new double[values.Length];
+            count ??= new long[values.Length];
+            for (int i = 0; i < values.Length; i++)
+            {
+                if (float.IsNaN(values[i])) continue;
+
+                // Welford's method. Subtracting the squared mean from the mean square loses all digits
+                // when the values are large and close together.
+                double distance = values[i] - mean[i];
+                mean[i] += distance / ++count[i];
+                squares[i] += distance * (values[i] - mean[i]);
+            }
         }
 
-        double mean = count > 0 ? sum / count : 0;
-        double variance = count > 0 ? (sumSq / count) - (mean * mean) : 0;
-        double stdDev = Math.Sqrt(variance);
-
+        var stdDev = squares!.Select((sum, i) => count![i] > 0 ? Math.Sqrt(sum / count[i]) : 0).ToArray();
         var transform = new MeanVarianceNormalizeTransform(
-            _columnName, mean, stdDev, _outputColumnName);
+            _columnName, mean!, stdDev, _outputColumnName);
 
-        return new Model(transform, new MeanVarianceParameters(mean, stdDev));
+        return new Model(transform, new MeanVarianceParameters(mean!, stdDev));
     }
 
     public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)
         => Task.FromResult(Fit(input));
 }
 
-public sealed record MeanVarianceParameters(double Mean, double StdDev) : ILearnedParameters;
+/// <summary>One value per element of the column; a scalar column has one.</summary>
+public sealed record MeanVarianceParameters(double[] Mean, double[] StdDev) : ILearnedParameters;

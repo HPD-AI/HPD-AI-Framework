@@ -28,20 +28,20 @@ internal static class TransformsCodecs
             (t, w) =>
             {
                 w.Write(t.ColumnName);
-                w.Write(t.DataMin);
-                w.Write(t.DataMax);
+                w.WriteArray([.. t.DataMin]);
+                w.WriteArray([.. t.DataMax]);
                 w.Write(t.ScaleMin);
                 w.Write(t.ScaleMax);
                 w.WriteOptional(t.OutputColumnName);
             },
             r => new MinMaxNormalizeTransform(
-                r.ReadString(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadOptionalString()));
+                r.ReadString(), r.ReadSingleArray(), r.ReadSingleArray(), r.ReadSingle(), r.ReadSingle(), r.ReadOptionalString()));
         s.Transform<MeanVarianceNormalizeTransform>("hpd.ml.mean-variance-normalize",
-            (t, w) => { w.Write(t.ColumnName); w.Write(t.Mean); w.Write(t.StdDev); w.WriteOptional(t.OutputColumnName); },
-            r => new MeanVarianceNormalizeTransform(r.ReadString(), r.ReadDouble(), r.ReadDouble(), r.ReadOptionalString()));
+            (t, w) => { w.Write(t.ColumnName); w.WriteArray([.. t.Mean]); w.WriteArray([.. t.StdDev]); w.WriteOptional(t.OutputColumnName); },
+            r => new MeanVarianceNormalizeTransform(r.ReadString(), r.ReadDoubleArray(), r.ReadDoubleArray(), r.ReadOptionalString()));
         s.Transform<BinNormalizeTransform>("hpd.ml.bin-normalize",
-            (t, w) => { w.Write(t.ColumnName); w.WriteArray([.. t.BinEdges]); w.WriteOptional(t.OutputColumnName); },
-            r => new BinNormalizeTransform(r.ReadString(), r.ReadSingleArray(), r.ReadOptionalString()));
+            (t, w) => { w.Write(t.ColumnName); WriteEdges(w, t.BinEdges); w.WriteOptional(t.OutputColumnName); },
+            r => new BinNormalizeTransform(r.ReadString(), ReadEdges(r), r.ReadOptionalString()));
 
         // ── Missing values ─────────────────────────────────────
         s.Transform<MissingValueReplaceTransform>("hpd.ml.missing-value-replace",
@@ -117,14 +117,14 @@ internal static class TransformsCodecs
             (p, w) => w.WriteMap(p.KeyMapping),
             r => new OneHotParameters(r.ReadInt32Map()));
         s.Parameters<NormalizationParameters>("hpd.ml.min-max-parameters",
-            (p, w) => { w.Write(p.Min); w.Write(p.Max); },
-            r => new NormalizationParameters(r.ReadSingle(), r.ReadSingle()));
+            (p, w) => { w.WriteArray(p.Min); w.WriteArray(p.Max); },
+            r => new NormalizationParameters(r.ReadSingleArray(), r.ReadSingleArray()));
         s.Parameters<MeanVarianceParameters>("hpd.ml.mean-variance-parameters",
-            (p, w) => { w.Write(p.Mean); w.Write(p.StdDev); },
-            r => new MeanVarianceParameters(r.ReadDouble(), r.ReadDouble()));
+            (p, w) => { w.WriteArray(p.Mean); w.WriteArray(p.StdDev); },
+            r => new MeanVarianceParameters(r.ReadDoubleArray(), r.ReadDoubleArray()));
         s.Parameters<BinParameters>("hpd.ml.bin-parameters",
-            (p, w) => w.WriteArray(p.Edges),
-            r => new BinParameters(r.ReadSingleArray()));
+            (p, w) => WriteEdges(w, p.Edges),
+            r => new BinParameters(ReadEdges(r)));
         s.Parameters<MissingValueParameters>("hpd.ml.missing-value-parameters",
             (p, w) => w.Write(p.Replacement),
             r => new MissingValueParameters(r.ReadSingle()));
@@ -134,5 +134,20 @@ internal static class TransformsCodecs
         s.Parameters<MutualInfoParameters>("hpd.ml.mutual-info-parameters",
             (p, w) => w.WriteMap(p.FeatureScores),
             r => new MutualInfoParameters(r.ReadDoubleMap()));
+    }
+
+    private static void WriteEdges(ModelWriter w, IReadOnlyList<IReadOnlyList<float>> edges)
+    {
+        w.Write(edges.Count);
+        foreach (var element in edges)
+            w.WriteArray([.. element]);
+    }
+
+    private static float[][] ReadEdges(ModelReader r)
+    {
+        var edges = new float[r.ReadCount(sizeof(int))][];
+        for (int i = 0; i < edges.Length; i++)
+            edges[i] = r.ReadSingleArray();
+        return edges;
     }
 }

@@ -127,13 +127,14 @@ public sealed class ScalarFeatureTests : IDisposable
     }
 
     [Fact]
-    public void MinMaxNormalize_OnAVectorColumn_FailsClearly()
+    public void MinMaxNormalize_OnATextColumn_FailsClearly()
     {
+        var data = InMemoryDataHandle.FromColumns(("Name", new[] { "a", "b" }));
         var error = Assert.Throws<InvalidCastException>(
-            () => ILearner.MinMaxNormalize("Features").Fit(new LearnerInput(TestData.Numeric(5, seed: 1))));
+            () => ILearner.MinMaxNormalize("Name").Fit(new LearnerInput(data)));
 
-        Assert.Contains("Features", error.Message);
-        Assert.Contains("Single[]", error.Message);
+        Assert.Contains("Name", error.Message);
+        Assert.Contains("String", error.Message);
     }
 
     private static double MetricOf(IDataHandle metrics, string name)

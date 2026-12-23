@@ -29,11 +29,11 @@ public class TransformRoundTripTests
         ("ValueToKey, in place", new ValueToKeyTransform("Colour", Colours)),
         ("KeyToValue", new KeyToValueTransform("Key", ["zero", "one", "two"], "Name")),
         ("KeyToValue, in place", new KeyToValueTransform("Key", ["zero", "one", "two"])),
-        ("MinMax", new MinMaxNormalizeTransform("X", -3f, 7f, -1f, 2f, "Out")),
-        ("MinMax, infinite range", new MinMaxNormalizeTransform("X", float.NegativeInfinity, float.NaN)),
-        ("MeanVariance", new MeanVarianceNormalizeTransform("X", 0.1, 1.0 / 3, "Out")),
-        ("MeanVariance, NaN", new MeanVarianceNormalizeTransform("X", 0, double.NaN)),
-        ("Bin", new BinNormalizeTransform("X", [-5f, 0.1f, 5f], "Out")),
+        ("MinMax", new MinMaxNormalizeTransform("X", [-3f], [7f], -1f, 2f, "Out")),
+        ("MinMax, infinite range", new MinMaxNormalizeTransform("X", [float.NegativeInfinity], [float.NaN])),
+        ("MeanVariance", new MeanVarianceNormalizeTransform("X", [0.1], [1.0 / 3], "Out")),
+        ("MeanVariance, NaN", new MeanVarianceNormalizeTransform("X", [0], [double.NaN])),
+        ("Bin", new BinNormalizeTransform("X", [[-5f, 0.1f, 5f]], "Out")),
         ("ReplaceMissing", new MissingValueReplaceTransform("Gaps", ReplacementValue.Constant(-0.1f))),
         ("IndicateMissing", new MissingValueIndicateTransform("Gaps", "WasMissing")),
         ("IndicateMissing, default name", new MissingValueIndicateTransform("Gaps")),
@@ -244,10 +244,14 @@ public class TransformRoundTripTests
         T Parameters<T>(T value) where T : ILearnedParameters
             => Assert.IsType<T>(RoundTrip.SaveAndLoad(new Model(new ColumnCopyTransform("a", "b"), value)).Parameters);
 
-        Assert.Equal(new NormalizationParameters(0.1f, 0.7f), Parameters(new NormalizationParameters(0.1f, 0.7f)));
-        Assert.Equal(new MeanVarianceParameters(0.1, 0.7), Parameters(new MeanVarianceParameters(0.1, 0.7)));
+        var range = Parameters(new NormalizationParameters([0.1f, 2f], [0.7f, 3f]));
+        Assert.Equal([0.1f, 2f], range.Min);
+        Assert.Equal([0.7f, 3f], range.Max);
+        var statistics = Parameters(new MeanVarianceParameters([0.1, 2], [0.7, 3]));
+        Assert.Equal([0.1, 2], statistics.Mean);
+        Assert.Equal([0.7, 3], statistics.StdDev);
         Assert.Equal(new MissingValueParameters(0.1f), Parameters(new MissingValueParameters(0.1f)));
-        Assert.Equal([0.1f, 2f], Parameters(new BinParameters([0.1f, 2f])).Edges);
+        Assert.Equal<float[]>([[0.1f, 2f], []], Parameters(new BinParameters([[0.1f, 2f], []])).Edges);
         Assert.Equal(Colours, Parameters(new OneHotParameters(Colours)).KeyMapping);
         Assert.Equal(0.1, Parameters(new MutualInfoParameters(new Dictionary<string, double> { ["x"] = 0.1 })).FeatureScores["x"]);
         var text = Parameters(new TextFeaturizeParameters(Colours, [0.1, 0.2, 0.3]));

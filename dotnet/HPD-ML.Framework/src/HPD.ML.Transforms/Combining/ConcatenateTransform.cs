@@ -61,7 +61,7 @@ public sealed class ConcatenateTransform : ITransform, IRequiresColumns
                 var parts = Parts(input.Schema);
                 return new MappedCursor(
                     input.GetCursor(columns.Where(c => c != _outputColumnName).Concat(_inputColumnNames).Distinct()),
-                    row => new ConcatenatedRow(row, outputSchema, _outputColumnName, Join(row, parts)));
+                    row => new ReplacedColumnRow(row, outputSchema, _outputColumnName, Join(row, parts)));
             },
             input.RowCount,
             input.Ordering);
@@ -134,15 +134,4 @@ public sealed class ConcatenateTransform : ITransform, IRequiresColumns
         }
         return joined;
     }
-}
-
-internal sealed class ConcatenatedRow(IRow inner, ISchema schema, string outputColumn, float[] joined) : IRow
-{
-    public ISchema Schema => schema;
-
-    public T GetValue<T>(string columnName) where T : allows ref struct
-        => columnName == outputColumn ? RowValue.Convert<T>(joined, columnName) : inner.GetValue<T>(columnName);
-
-    public bool TryGetValue<T>(string columnName, out T value) where T : allows ref struct
-        => columnName == outputColumn ? RowValue.TryConvert(joined, out value) : inner.TryGetValue(columnName, out value);
 }

@@ -5,78 +5,67 @@ using HPD.ML.Core;
 
 /// <summary>
 /// Assigns values to bins using equal-density (quantile) binning.
-/// Output is the bin index normalized to [0, 1].
+/// Output is the bin index normalized to [0, 1], as float. NaN stays NaN.
+/// The elements of a float[] column each have their own bins.
 /// </summary>
 public sealed class BinNormalizeTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string? _outputColumnName;
-    private readonly float[] _binEdges;
+    private readonly float[][] _binEdges;
 
     public string ColumnName => _columnName;
     public string? OutputColumnName => _outputColumnName;
-    public IReadOnlyList<float> BinEdges => _binEdges;
+    /// <summary>The ascending edges of each element; a scalar column has one list. A bin includes its upper edge.</summary>
+    public IReadOnlyList<IReadOnlyList<float>> BinEdges => _binEdges;
 
     public BinNormalizeTransform(
         string columnName,
-        float[] binEdges,
+        IReadOnlyList<IReadOnlyList<float>> binEdges,
         string? outputColumnName = null)
     {
         _columnName = columnName;
-        _binEdges = binEdges;
+        _binEdges = [.. binEdges.Select(e => e.ToArray())];
         _outputColumnName = outputColumnName;
     }
 
     public TransformProperties Properties => new() { PreservesRowCount = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
-        => [new(_columnName, ColumnKind.Number)];
+        => [new(_columnName, ColumnKind.Features)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        if (_outputColumnName is null || _outputColumnName == _columnName)
-            return inputSchema;
-
-        var newCol = new Column(_outputColumnName, FieldType.Scalar<float>());
-        return new Schema(inputSchema.Columns.Append(newCol).ToList(), inputSchema.Level);
-    }
+        => ColumnNormalizer.GetOutputSchema(inputSchema, _columnName, _outputColumnName);
 
     public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-        var outCol = _outputColumnName ?? _columnName;
-        int numBins = _binEdges.Length + 1;
+        => ColumnNormalizer.Apply(
+            input, GetOutputSchema(input.Schema), _columnName, _outputColumnName, _binEdges.Length,
+            (i, value) =>
+            {
+                var edges = _binEdges[i];
+                if (float.IsNaN(value)) return value;
+                return edges.Length > 0 ? (float)Bin(edges, value) / edges.Length : 0f;
+            });
 
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(
-                input.GetCursor(columns.Append(_columnName).Distinct()),
-                row =>
-                {
-                    var values = new Dictionary<string, object>();
-                    foreach (var col in outputSchema.Columns)
-                    {
-                        if (col.Name == outCol)
-                        {
-                            float val = row.GetValue<float>(_columnName);
-                            int bin = Array.BinarySearch(_binEdges, val);
-                            if (bin < 0) bin = ~bin;
-                            values[outCol] = numBins > 1 ? (float)bin / (numBins - 1) : 0f;
-                        }
-                        else
-                        {
-                            values[col.Name] = row.GetValue<object>(col.Name);
-                        }
-                    }
-                    return new DictionaryRow(outputSchema, values);
-                }),
-            input.RowCount,
-            input.Ordering);
+    /// <summary>
+    /// The number of edges below the value. Edges repeat when many values are equal, as in a one-hot vector,
+    /// so this cannot be Array.BinarySearch, which finds any one of them.
+    /// </summary>
+    private static int Bin(float[] edges, float value)
+    {
+        int low = 0, high = edges.Length;
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+            if (edges[middle] < value) low = middle + 1;
+            else high = middle;
+        }
+        return low;
     }
 }
 
 /// <summary>
-/// Fits a BinNormalizeTransform by computing quantile boundaries.
+/// Fits a BinNormalizeTransform by computing quantile boundaries. NaN is ignored.
 /// </summary>
 public sealed class BinNormalizeLearner : ILearner, IRequiresColumns
 {
@@ -94,28 +83,32 @@ public sealed class BinNormalizeLearner : ILearner, IRequiresColumns
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
-        => [new(_columnName, ColumnKind.Number)];
+        => [new(_columnName, ColumnKind.Features)];
 
     public ISchema GetOutputSchema(ISchema inputSchema)
-        => new BinNormalizeTransform(_columnName, [], _outputColumnName)
-            .GetOutputSchema(inputSchema);
+        => ColumnNormalizer.GetOutputSchema(inputSchema, _columnName, _outputColumnName);
 
     public IModel Fit(LearnerInput input)
     {
-        var allValues = new List<float>();
-        using var cursor = input.TrainData.GetCursor([_columnName]);
-        while (cursor.MoveNext())
-            allValues.Add(cursor.Current.GetValue<float>(_columnName));
-
-        allValues.Sort();
-
-        var edges = new float[_numBins - 1];
-        for (int i = 0; i < edges.Length; i++)
+        List<float>[]? sorted = null;
+        foreach (var values in ColumnNormalizer.ReadTrainingRows(input.TrainData, _columnName))
         {
-            int idx = (int)((i + 1.0) / _numBins * allValues.Count);
-            idx = Math.Min(idx, allValues.Count - 1);
-            edges[i] = allValues[idx];
+            sorted ??= [.. values.Select(_ => new List<float>())];
+            for (int i = 0; i < values.Length; i++)
+                if (!float.IsNaN(values[i])) sorted[i].Add(values[i]);
         }
+
+        var edges = Array.ConvertAll(sorted!, values =>
+        {
+            values.Sort();
+            var quantiles = new float[_numBins - 1];
+            for (int i = 0; i < quantiles.Length && values.Count > 0; i++)
+            {
+                int idx = (int)((i + 1.0) / _numBins * values.Count);
+                quantiles[i] = values[Math.Min(idx, values.Count - 1)];
+            }
+            return quantiles;
+        });
 
         var transform = new BinNormalizeTransform(_columnName, edges, _outputColumnName);
         return new Model(transform, new BinParameters(edges));
@@ -125,4 +118,5 @@ public sealed class BinNormalizeLearner : ILearner, IRequiresColumns
         => Task.FromResult(Fit(input));
 }
 
-public sealed record BinParameters(float[] Edges) : ILearnedParameters;
+/// <summary>The bin edges of each element of the column; a scalar column has one list.</summary>
+public sealed record BinParameters(float[][] Edges) : ILearnedParameters;

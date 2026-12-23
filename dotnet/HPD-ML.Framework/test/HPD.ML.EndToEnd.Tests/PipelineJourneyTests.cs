@@ -144,8 +144,8 @@ public sealed class PipelineJourneyTests : IDisposable
         var original = (PipelineParameters)((PipelineParameters)model.Parameters).Learners[1];
         var copy = (PipelineParameters)Assert.IsType<PipelineParameters>(loaded.Parameters).Learners[1];
         Assert.Equal(4, copy.Learners.Count);
-        Assert.Equal(original.Learners[0], copy.Learners[0]);
-        Assert.Equal(original.Learners[1], copy.Learners[1]);
+        Assert.Equal(Learned(original.Learners[0]), Learned(copy.Learners[0]));
+        Assert.Equal(Learned(original.Learners[1]), Learned(copy.Learners[1]));
         Assert.Equal(((LinearModelParameters)original.Learners[3]).Weights, ((LinearModelParameters)copy.Learners[3]).Weights);
     }
 
@@ -161,10 +161,10 @@ public sealed class PipelineJourneyTests : IDisposable
         var result = CrossValidator.Evaluate(data, pipeline, ITransform.BinaryClassificationMetrics(), folds: 5, seed: 7);
 
         var splits = DataHandleSplitter.CrossValidationSplit(data, 5, 7);
-        var used = result.Folds.Select(f => ((PipelineParameters)f.Model.Parameters).Learners[0]).ToList();
-        Assert.Equal(splits.Select(s => ILearner.MeanVarianceNormalize("X").Fit(s.Train).Parameters), used);
+        var used = result.Folds.Select(f => ((PipelineParameters)f.Model.Parameters).Learners[0]).Select(Learned).ToList();
+        Assert.Equal(splits.Select(s => Learned(ILearner.MeanVarianceNormalize("X").Fit(s.Train).Parameters)), used);
         Assert.Equal(5, used.Distinct().Count());
-        Assert.DoesNotContain(ILearner.MeanVarianceNormalize("X").Fit(data).Parameters, used);
+        Assert.DoesNotContain(Learned(ILearner.MeanVarianceNormalize("X").Fit(data).Parameters), used);
     }
 
     [Fact]
@@ -178,8 +178,8 @@ public sealed class PipelineJourneyTests : IDisposable
 
         var a = ((PipelineParameters)without.Parameters).Learners;
         var b = ((PipelineParameters)with.Parameters).Learners;
-        Assert.Equal(a[0], b[0]);
-        Assert.Equal(a[1], b[1]);
+        Assert.Equal(Learned(a[0]), Learned(b[0]));
+        Assert.Equal(Learned(a[1]), Learned(b[1]));
         Assert.Equal(((OneHotParameters)a[2]).KeyMapping, ((OneHotParameters)b[2]).KeyMapping);
         // An SVM is calibrated only if it gets validation data.
         Assert.IsType<LinearScoringTransform>(((ComposedTransform)without.Transform).Transforms[^1]);
@@ -204,6 +204,14 @@ public sealed class PipelineJourneyTests : IDisposable
         var folds = CrossValidator.Evaluate(encoded, learner, ITransform.BinaryClassificationMetrics(), folds: 3, seed: 1).Folds;
         Assert.All(folds, f => Assert.Equal(1.0, TestData.Column<double>(f.Metrics, "Accuracy").Single()));
     }
+
+    /// <summary>What a normalizer learned from a scalar column.</summary>
+    private static (double, double) Learned(ILearnedParameters parameters) => parameters switch
+    {
+        NormalizationParameters p => (Assert.Single(p.Min), Assert.Single(p.Max)),
+        MeanVarianceParameters p => (Assert.Single(p.Mean), Assert.Single(p.StdDev)),
+        _ => throw new ArgumentException(parameters.GetType().Name)
+    };
 
     private static List<string> Rows(IDataHandle data, string[]? names = null)
     {

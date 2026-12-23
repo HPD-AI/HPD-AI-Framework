@@ -51,7 +51,7 @@ public class RequiredColumnsTests
         (new SsaForecastingLearner("X"), [("X", "Text")]),
         (new ScanTransformAdapter<IidAnomalyState>(new IidSpikeDetector("X")), [("X", "Text")]),
         (new SpectralResidualDetector("X"), [("X", "Inputs")]),
-        (new MinMaxNormalizeLearner("X"), [("X", "Inputs")]),
+        (new MinMaxNormalizeLearner("X"), [("X", "Text")]),
         (new MeanVarianceNormalizeLearner("X"), [("X", "Text")]),
         (new BinNormalizeLearner("X"), [("X", "Text")]),
         (new OneHotEncodeLearner("Colour"), [("Colour", null)]),
