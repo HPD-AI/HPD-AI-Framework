@@ -2,6 +2,7 @@
 
 using HPD.Calls.Rtp;
 using System.Net;
+using HPD.Media.Rtcp;
 using HPD.Media.RtpTransport;
 using HPD.Audio.Rtp;
 using HPD.Media.Sdes;
@@ -268,7 +269,12 @@ public sealed class PbxInteropTests(ITestOutputHelper output)
         Assert.Null(call.Transport.RemoteRtcpEndPoint);
         TimeSpan? rtt = await WaitForRttAsync(call, cancel.Token);
         output.WriteLine($"{Pbx.Name}: rtcp-mux, RTT {rtt?.TotalMilliseconds:0.0} ms, RTCP received {call.Transport.Statistics.ReceivedRtcpPackets}");
-        Assert.NotNull(rtt);
+
+        // Without a round trip, the last block says which link is missing: no block about our SSRC, one without an LSR, or neither.
+        RtcpReceptionReportBlock? block = call.Pipeline.Sender?.Statistics.RemoteReport;
+        Assert.True(rtt is not null,
+            $"{Pbx.Name}: no RTT. RTCP sent {call.Transport.Statistics.SentRtcpPackets}, received {call.Transport.Statistics.ReceivedRtcpPackets}; " +
+            $"the peer's block about us: {(block is { } b ? $"LSR {b.LastSenderReport}, DLSR {b.DelaySinceLastSenderReport}" : "none")}.");
     }
 
     [PbxFact]
