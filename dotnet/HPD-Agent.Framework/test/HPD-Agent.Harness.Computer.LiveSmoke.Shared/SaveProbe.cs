@@ -109,11 +109,13 @@ internal static class SaveProbe
         async Task SaveAsync(string what)
         {
             if (!await StepAsync(what, 2500, new ActKeys { Keys = "primary+s" }) || await CurrentAsync() is not { } question) return;
-            await StepAsync("its question answered", 2500, new ActKeys { Keys = "enter" });
+            // Answered by its button: Enter goes to what has the keyboard, which can be a "do not show again" checkbox.
+            var buttons = (await desk.ObserveAsync(new ObserveFind(question.Ref, Role: "button"))).Matches ?? [];
+            var keep = buttons.FirstOrDefault(b => b.Name is { } n && Regex.IsMatch(n, "^Keep|Text Format", RegexOptions.IgnoreCase));
+            await StepAsync("its question answered", 2500, keep is null ? new ActKeys { Keys = "enter" } : new ActPress { Target = keep.Ref });
             if (question.Title?.Contains("probe-notes", StringComparison.Ordinal) == true || (await MineAsync()).All(w => w.Ref != question.Ref)) return;
             wrong++;
-            Console.WriteLine($"  FAIL Enter did not answer the question, which shows:\n{(await desk.ObserveAsync(new ObserveTree(question.Ref))).Tree?.Outline}");
-            await StepAsync("its button pressed", 2500, new ActPress { Find = AppCheck.Find("button", "Keep") });
+            Console.WriteLine($"  FAIL the question was not answered, which shows:\n{(await desk.ObserveAsync(new ObserveTree(question.Ref))).Tree?.Outline}");
         }
 
         // Whether the app asked something about a save.

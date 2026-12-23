@@ -27,6 +27,18 @@ public sealed class ComputerObserveTests
     }
 
     [Fact]
+    public async Task The_first_look_waits_for_a_page_that_is_not_laid_out_yet()
+    {
+        var (a11y, refs, reads) = (new Desk(), new ObserveState(), 0);
+        a11y.Nodes.Clear();
+        a11y.Nodes.AddRange([Desk.Node(0, null, 0, Role.Window, "Page"), Desk.Node(1, 0, 1, Role.WebArea, "Page"), Desk.Node(2, 1, 2, Role.Button, "Save", present: [State.Hidden])]);
+        a11y.OnRead = () => { if (++reads == 3) a11y.Nodes[2] = Desk.Node(2, 1, 2, Role.Button, "Save"); };
+        await ComputerObserver.RunAsync(a11y, refs, new ObserveWindows(), Options, default);
+        (await ComputerObserver.RunAsync(a11y, refs, new ObserveTree("w1"), Options, default)).Tree!.Outline.Should().Contain("button \"Save\"");
+        reads.Should().Be(3);
+    }
+
+    [Fact]
     public async Task A_tree_is_an_outline_of_refs_with_evidence_and_the_same_refs_every_time()
     {
         var (a11y, refs) = (new Desk(), new ObserveState());
@@ -471,8 +483,13 @@ public sealed class ComputerObserveTests
 
         public bool Complete { get; set; } = true;
 
-        public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default) =>
-            new(new ObservedTree(window, Nodes.Take(query.MaxNodes).ToList(), Complete && Nodes.Count <= query.MaxNodes, Nodes.Count > query.MaxNodes ? "node limit" : Complete ? null : "timeout"));
+        public Action? OnRead { get; set; }
+
+        public ValueTask<ObservedTree> ReadTreeAsync(WindowId window, TreeQuery query, Deadline deadline, CancellationToken ct = default)
+        {
+            OnRead?.Invoke();
+            return new(new ObservedTree(window, Nodes.Take(query.MaxNodes).ToList(), Complete && Nodes.Count <= query.MaxNodes, Nodes.Count > query.MaxNodes ? "node limit" : Complete ? null : "timeout"));
+        }
 
         public ValueTask<SearchResult> FindAsync(WindowId window, ElementSearch search, Deadline deadline, CancellationToken ct = default) =>
             ElementSearchRunner.WalkAsync(this, window, search, deadline, ct);

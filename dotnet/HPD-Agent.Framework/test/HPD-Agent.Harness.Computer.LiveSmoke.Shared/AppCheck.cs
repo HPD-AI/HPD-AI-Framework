@@ -13,11 +13,11 @@ internal sealed class AppCheck(string kind, ComputerDesk desk, string window)
 
     public string? Failed => _failures.Count == 0 ? null : $"{kind}: {string.Join("; ", _failures)}";
 
-    /// <summary>Waits for a window whose title holds <paramref name="title"/>. Null when none appears within 20 seconds.</summary>
+    /// <summary>Waits for a window whose title holds <paramref name="title"/>. Null when none appears within a minute: a browser's first start on a busy machine is slow.</summary>
     public static async Task<AppCheck?> OpenAsync(string kind, IAccessibilityBackend a11y, IInputBackend? input, IWindowSystem? windows, ICaptureBackend? capture, string title)
     {
         var desk = new ComputerDesk(a11y, input, windows, TimeSpan.FromSeconds(15), InputRouteCatalog.Allowed("headed"), capture);
-        for (var i = 0; i < 80; i++, await Task.Delay(250))
+        for (var i = 0; i < 240; i++, await Task.Delay(250))
             if ((await desk.ObserveAsync(new ObserveWindows())).Windows?.FirstOrDefault(x => x.Title?.Contains(title, StringComparison.Ordinal) == true)?.Ref is { } w)
                 return new AppCheck(kind, desk, w);
         return null;

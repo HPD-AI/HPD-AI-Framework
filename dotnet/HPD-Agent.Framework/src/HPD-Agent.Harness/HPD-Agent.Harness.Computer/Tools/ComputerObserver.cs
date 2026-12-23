@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
@@ -76,6 +77,13 @@ internal static class ComputerObserver
         if (request.From is < 0) return ObserveResult.Fail("invalid_argument", "from cannot be negative.");
         if (request.From is not null && request.Root is null) return ObserveResult.Fail("invalid_argument", "from pages a root's children: give the root too.");
         var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
+        // A page just built is there before it is laid out, all of it hidden: the first look at a window waits for it.
+        if (state.LastTree(request.Window) is null)
+            for (var clock = Stopwatch.StartNew(); PageNotLaidOut(tree.Nodes) && clock.Elapsed < LongestForLayout && !deadline.Expired;)
+            {
+                await Task.Delay(100, ct).ConfigureAwait(false);
+                tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
+            }
         var nodes = LookAlikes.Mark(tree.Nodes);
         tree = tree with { Nodes = nodes };
         state.ReadTree(request);
@@ -577,6 +585,22 @@ internal static class ComputerObserver
         var length = Math.Min(TextOperations.PageSize, total - start);
         var next = start + length < total ? start + length : (int?)null;
         return new ObserveResult { Ok = true, Text = new TextView(TextUnits.Slice(all, start, length), start, total, next) };
+    }
+
+    private static readonly TimeSpan LongestForLayout = TimeSpan.FromSeconds(2);
+
+    /// <summary>Whether a page in view holds elements and every one of them is hidden.</summary>
+    private static bool PageNotLaidOut(IReadOnlyList<ObservedNode> nodes)
+    {
+        static bool Hidden(ObservedNode n) => ProjectionRules.HiddenStates.Any(n.States.Present.Contains);
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            if (nodes[i].Role.Role != Role.WebArea || Hidden(nodes[i]) || nodes[i].States.Present.Contains(State.Offscreen)) continue;
+            var end = i + 1;
+            while (end < nodes.Count && nodes[end].Depth > nodes[i].Depth && Hidden(nodes[end])) end++;
+            if (end > i + 1 && (end == nodes.Count || nodes[end].Depth <= nodes[i].Depth)) return true;
+        }
+        return false;
     }
 
     private static ValueTask<ObservedTree> ReadTreeAsync(IAccessibilityBackend a11y, WindowId window, int maxNodes, Deadline deadline, CancellationToken ct) =>

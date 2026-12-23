@@ -78,7 +78,7 @@ public sealed class Win32InputBackend : IInputBackend
     // ---------------------------------------------------------------- background: window messages
 
     /// <summary>Window classes whose input does not come from posted messages (spec win_postmessage notes).</summary>
-    private static readonly string[] MessageDeaf = ["Chrome_WidgetWin_", "CefBrowser", "HwndWrapper", "TkTopLevel", "TkChild", "gdkWindow", "TApplication", "TForm", "SALFRAME", "SALSUBFRAME", "SALTMPSUBFRAME", "SALOBJECT"];
+    private static readonly string[] MessageDeaf = ["Chrome_WidgetWin_", "CefBrowser", "HwndWrapper", "TkTopLevel", "TkChild", "gdkWindow", "TApplication", "TForm"];
 
     private static unsafe string ClassOf(HWND h)
     {
@@ -131,7 +131,7 @@ public sealed class Win32InputBackend : IInputBackend
 
     /// <summary>
     /// Keys and plain clicks as posted messages to a classic Win32 window (spec win_postmessage): no modifier state can be
-    /// carried, and toolkits that read input elsewhere (Chromium, WPF, Tk, GTK, VCL) are skipped.
+    /// carried, and toolkits that read input elsewhere (Chromium, WPF, Tk, GTK) are skipped.
     /// </summary>
     private async Task<Outcome> PostAsync(nint hwnd, InputRequest request, string route, Effect allowed, CancellationToken ct)
     {
