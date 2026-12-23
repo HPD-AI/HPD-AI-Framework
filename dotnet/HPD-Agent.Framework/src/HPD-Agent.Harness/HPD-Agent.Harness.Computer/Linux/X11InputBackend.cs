@@ -76,9 +76,15 @@ public sealed class X11InputBackend : IInputBackend
         var (match, whyNot) = await WindowMatch.FindAsync(_a11y, id, () => { lock (_gate) return X11Windows.Candidates(_display, id); }, deadline, cancellationToken).ConfigureAwait(false);
         if (match is null) return whyNot is null ? Outcome.Refused(RefusalCode.StaleElement, where, "no X window for the target") : Outcome.Refused(RefusalCode.AmbiguousTarget, where, $"Nothing was sent: {whyNot}.");
         if (!match.Visible) return Outcome.Refused(RefusalCode.ForegroundUnavailable, where, "the window is minimized; restore it first");
-        return await InputPlanner.RunAsync(Platform, kind, allowed, AvailableRoutes, route => new ValueTask<Outcome>(
-            Task.Run(() => route.Id == InputRouteIds.X11Xsendevent ? SendEvent(request, pid, id, match.Id, route.Id) : Send(request, id, match.Id, route.Id, allowed, deadline), cancellationToken)
-                .WaitAsync(deadline.Remaining, cancellationToken))).ConfigureAwait(false);
+        return await InputPlanner.RunAsync(Platform, kind, allowed, AvailableRoutes, async route =>
+        {
+            try
+            {
+                return await Task.Run(() => route.Id == InputRouteIds.X11Xsendevent ? SendEvent(request, pid, id, match.Id, route.Id) : Send(request, id, match.Id, route.Id, allowed, deadline), cancellationToken)
+                    .WaitAsync(deadline.Remaining, cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException) { return Outcome.Uncertain(route.Id, "the time for the step ran out while it was being sent"); }
+        }).ConfigureAwait(false);
     }
 
     // ---------------------------------------------------------------- x11_xsendevent (background)

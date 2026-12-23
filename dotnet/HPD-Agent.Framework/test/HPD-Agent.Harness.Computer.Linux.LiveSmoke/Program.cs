@@ -174,7 +174,9 @@ try
         Console.WriteLine($"LIVE SMOKE FAILED: {windowsFailure}");
         return 1;
     }
-    return await new SmokeRunner(SmokeOs.Linux, backend, app.Id, input, capture, windows: windows, anotherApp: () => X11WindowSystem.TryOpen(), cover: r => CoverWindow.Start(SmokeOs.Linux, r, python)).RunAsync(record);
+    return await new SmokeRunner(SmokeOs.Linux, backend, app.Id, input, capture, windows: windows, anotherApp: () => X11WindowSystem.TryOpen(), 
+        // Without a window manager raising a window puts it over everything, so nothing stays on top of it.
+        cover: openbox ? r => CoverWindow.Start(SmokeOs.Linux, r, python) : null).RunAsync(record);
 }
 finally
 {
