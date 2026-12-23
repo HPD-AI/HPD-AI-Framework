@@ -8,6 +8,13 @@ HPD ML Evaluation package for HPD applications.
 dotnet add package HPD-ML-Evaluation
 ```
 
-## Use When
+## Use
 
-Use this package when you need this HPD ML capability.
+```csharp
+BinaryMetrics metrics = model.Transform.Apply(test).BinaryMetrics("Left");
+Console.WriteLine($"{metrics.Accuracy} {metrics.AUC}");
+```
+
+`MulticlassMetrics`, `RegressionMetrics`, `ClusteringMetrics` and `RankingMetrics` work the same way. The
+transforms behind them, such as `ITransform.BinaryClassificationMetrics("Left")`, return the same numbers as
+a one-row table, which is what `CrossValidator` takes.
