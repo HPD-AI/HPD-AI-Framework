@@ -23,6 +23,7 @@ public class TransformRoundTripTests
         ("Keep", ColumnSelectTransform.Keep("X", "Inputs")),
         ("Drop", ColumnSelectTransform.Drop("X", "Inputs")),
 
+        ("Concatenate", new ConcatenateTransform("Joined", ["Key", "Inputs", "X"])),
         ("OneHotEncode", new OneHotEncodeTransform("Colour", Colours, "Encoded")),
         ("ValueToKey", new ValueToKeyTransform("Colour", Colours, "Id")),
         ("ValueToKey, in place", new ValueToKeyTransform("Colour", Colours)),

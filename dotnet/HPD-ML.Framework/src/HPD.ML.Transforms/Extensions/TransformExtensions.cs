@@ -22,6 +22,14 @@ public static class TransformExtensions
             string columnName, IReadOnlyList<string> keyValues, string? outputColumn = null)
             => new KeyToValueTransform(columnName, keyValues, outputColumn);
 
+        // ── Combining ──────────────────────────────────────────
+        /// <summary>
+        /// Joins numeric or bool scalar columns and float[] vector columns, in the order given, into one
+        /// float[] column. An existing column with the output name is replaced.
+        /// </summary>
+        public static ITransform Concatenate(string outputColumn, params string[] inputColumns)
+            => new ConcatenateTransform(outputColumn, inputColumns);
+
         // ── Missing Values ─────────────────────────────────────
         public static ITransform ReplaceMissing(
             string columnName, ReplacementValue replacement)

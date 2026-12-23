@@ -101,6 +101,7 @@ public class CodecCoverageTests
             hpd.ml.column-rename
             hpd.ml.column-select
             hpd.ml.composed
+            hpd.ml.concatenate
             hpd.ml.hash
             hpd.ml.iid-change-point-detector
             hpd.ml.iid-spike-detector

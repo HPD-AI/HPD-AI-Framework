@@ -18,6 +18,11 @@ internal static class TransformsCodecs
             (t, w) => { w.Write(t.ColumnName); w.WriteArray([.. t.KeyValues]); w.WriteOptional(t.OutputColumnName); },
             r => new KeyToValueTransform(r.ReadString(), r.ReadStringArray(), r.ReadOptionalString()));
 
+        // ── Combining ──────────────────────────────────────────
+        s.Transform<ConcatenateTransform>("hpd.ml.concatenate",
+            (t, w) => { w.Write(t.OutputColumnName); w.WriteArray([.. t.InputColumnNames]); },
+            r => new ConcatenateTransform(r.ReadString(), r.ReadStringArray()));
+
         // ── Normalization ──────────────────────────────────────
         s.Transform<MinMaxNormalizeTransform>("hpd.ml.min-max-normalize",
             (t, w) =>
