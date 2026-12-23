@@ -31,7 +31,7 @@ public class SavingTests
         try
         {
             model.Save(path);
-            Assert.Equal(Made.Bits(model.Transform.Apply(data)), RunSecondProgram(path, name));
+            Assert.Equal(Made.Bits(model.Apply(data)), RunSecondProgram(path, name));
         }
         finally
         {
@@ -116,6 +116,22 @@ public class SavingTests
         Says("'hidden.weights' is [3, 9] now, but was saved as [3, 8]", [.. Text(type), .. Numbers(4, 8)], [.. Text(type), .. Numbers(4, 9)]);
         Says("was 'hiddex.weights', and now it is 'hidden.weights'", [.. Text("hidden.weights"), .. Numbers(2)], [.. Text("hiddex.weights"), .. Numbers(2)]);
         Says("must give [1, 2], but it gives [1, 1]", [.. Numbers(4, 8), .. Numbers(0, 1, 1)], [.. Numbers(4, 8), .. Numbers(0, 2, 1)]);
+    }
+
+    /// <summary>Two projects may each have a class of the same name, and their registrations run at start-up.</summary>
+    [Fact]
+    public void ANameThatTwoNetworksHave_IsAnError_OnlyWhenItIsLoaded()
+    {
+        ModuleTypes.Add("Shared.Net", _ => new Linear());
+        ModuleTypes.Add("Shared.Net", _ => new SizeOfError());
+        Assert.Contains("two projects of this program define a class of that name",
+            Assert.Throws<InvalidOperationException>(() => ModuleTypes.Create("Shared.Net", [])).Message);
+
+        // Registering the same one again is not a clash.
+        Func<BinaryReader, Module> create = _ => new Linear();
+        ModuleTypes.Add("Mine.Net", create);
+        ModuleTypes.Add("Mine.Net", create);
+        Assert.IsType<Linear>(ModuleTypes.Create("Mine.Net", []));
     }
 
     [Fact]
