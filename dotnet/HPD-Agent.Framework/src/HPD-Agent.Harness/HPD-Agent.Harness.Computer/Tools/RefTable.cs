@@ -290,6 +290,21 @@ internal sealed class ObserveState
         }
     }
 
+    private readonly Dictionary<WindowId, IReadOnlySet<string>> _doubted = [];
+
+    /// <summary>Remembers which elements of a window said they have the keyboard and were not believed, as last seen.</summary>
+    public void Doubt(WindowId window, IReadOnlySet<string> elements)
+    {
+        lock (_gate)
+            if (elements.Count > 0) _doubted[window] = elements;
+            else _doubted.Remove(window);
+    }
+
+    public bool Doubted(ElementIdentity id)
+    {
+        lock (_gate) return _doubted.TryGetValue(id.Window, out var elements) && elements.Contains(id.Key);
+    }
+
     /// <summary>The whole window as last seen, whatever part of it the read asked for: what Act compares with.</summary>
     public static string WholeView(string window) => window + "\u0002";
 

@@ -635,7 +635,7 @@ public sealed class ActRunnerTests
         public readonly List<string> Performed = [], Sent = [];
         public ObservedNode? Focus;
         public Func<string, string>? Transform;
-        public Action? OnPerform;
+        public Action? OnPerform, OnClick;
         public Func<bool>? OnList;
         public bool SignalOnPerform;
         public string App = "Editor", MainTitle = "Report - Editor";
@@ -749,6 +749,7 @@ public sealed class ActRunnerTests
                     break;
                 case ClickInput c:
                     Sent.Add($"click:{c.Point.X},{c.Point.Y}/{c.Point.CaptureId}@{target?.Value}");
+                    OnClick?.Invoke();
                     break;
                 case DragInput d:
                     Sent.Add($"drag:{d.Path.Count}@{target?.Value}");

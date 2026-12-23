@@ -116,7 +116,9 @@ public sealed class WhatChangedTests
         (await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" })).Changes!.Single().Outline
             .Should().Be("~ e3 textbox \"Title\" = \"Q4 report\" (was \"Q3 report\")\n… 1 more changed out of sight (closed menus, hidden controls)\n");
         desk.OnPerform = () => desk.Nodes[4] = Item(State.Offscreen, State.Disabled);
-        (await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" })).Changes!.Single().Outline.Should().Contain("\"Undo\"").And.Contain("now disabled");
+        var alone = await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" });
+        alone.Changes!.Single().Outline.Should().Contain("\"Undo\"").And.Contain("now disabled");
+        alone.Steps[^1].Effect.Should().NotBe("change_seen", "nobody can see it");
     }
 
     [Fact]
@@ -143,6 +145,58 @@ public sealed class WhatChangedTests
         };
         (await ActRunnerTests.Run(host, null, "w1", new ActPress { Target = "e2" })).Changes!.Single().Outline
             .Should().Contain("Q4 report").And.EndWith("… 2 more changed out of sight (closed menus, hidden controls)\n").And.NotContain("Bold");
+    }
+
+    /// <summary>A form whose every box says it has the keyboard, until one is clicked.</summary>
+    private static async Task<(ActRunnerTests.Desk Desk, ActHost Host)> FormAsync(double second = 50)
+    {
+        static ObservedNode Box(int i, double y, bool claims) => ActRunnerTests.Desk.Node(i, 0, 1, Role.TextBox, "box " + i) with
+        {
+            Bounds = Evidence<Rect>.Known(new Rect(20, y, 40, 10)),
+            States = new StateResolution(claims ? new HashSet<State> { State.Focused } : new HashSet<State>(), new HashSet<State>(), new HashSet<State>()),
+        };
+        var (desk, host) = await ActRunnerTests.StartAsync(d =>
+        {
+            d.Nodes.Clear();
+            d.Nodes.AddRange([ActRunnerTests.Desk.Node(0, null, 0, Role.Window, "Form"), Box(1, 20, true), Box(2, second, true)]);
+        });
+        desk.OnClick = () => { desk.Focus = null; desk.Nodes[1] = Box(1, 20, false); desk.Nodes[2] = Box(2, second, false); };
+        return (desk, host with { Capture = new Shots() });
+    }
+
+    private sealed class Shots : ICaptureBackend
+    {
+        public IReadOnlyList<InputRoute> AvailableRoutes { get; } = [];
+        public CaptureLedger Ledger { get; } = new();
+        public ValueTask<CaptureShot> CaptureAsync(CaptureTarget target, TimeSpan settle, Deadline deadline, CancellationToken ct = default) =>
+            new(CaptureShot.Taken(new CapturedImage(Ledger.Register(100, 100, new Rect(0, 0, 100, 100), target.Window), "image/png", new byte[] { 1 }, 100, 100, new Rect(0, 0, 100, 100), 1, 1, true)));
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task A_field_that_only_says_it_has_the_keyboard_is_clicked_before_text_is_sent()
+    {
+        var (desk, host) = await FormAsync();
+        var typed = await ActRunnerTests.Run(host, null, "w1", new ActType { Target = "e2", Text = "John" });
+        typed.Ok.Should().BeTrue(typed.ToString());
+        desk.Sent.Should().HaveCount(2).And.HaveElementAt(1, "text@n2");
+        desk.Sent[0].Should().StartWith("click:40,25/", "the middle of the box, as an image point");
+    }
+
+    [Fact]
+    public async Task A_click_for_the_keyboard_is_not_sent_where_it_could_land_elsewhere()
+    {
+        // Both boxes in one place: where they are is not known.
+        var (desk, host) = await FormAsync(second: 20);
+        var typed = await ActRunnerTests.Run(host, null, "w1", new ActType { Target = "e2", Text = "John" });
+        typed.Steps[0].Error!.Code.Should().Be("focus_unproven");
+        desk.Sent.Should().BeEmpty();
+
+        // The click changed nothing: what is typed would land anywhere.
+        (desk, host) = await FormAsync();
+        desk.OnClick = null;
+        (await ActRunnerTests.Run(host, null, "w1", new ActType { Target = "e2", Text = "John" })).Steps[0].Error!.Code.Should().Be("focus_unproven");
+        desk.Sent.Should().ContainSingle().Which.Should().StartWith("click:");
     }
 
     [Fact]

@@ -882,7 +882,8 @@ internal static class ActRunner
                 var focus = await host.A11y.PerformAsync(live, new AccessibleActionRequest(AccessibleAction.Focus), deadline, CancellationToken.None).ConfigureAwait(false);
                 if (focus.Delivery == Delivery.DeliveryUncertain || (focus.Effect == ActionEffect.Refused && focus.Refusal != RefusalCode.ActionUnsupported))
                     return new(focus with { Route = $"{route}/{focus.Route}" }, Target: _refs.Element(id), Window: id.Window);
-                if (focus.Effect == ActionEffect.Confirmed) return null;
+                var doubted = await FalselyFocusedAsync(id).ConfigureAwait(false);
+                if (focus.Effect == ActionEffect.Confirmed && !doubted) return null;
 
                 // Not shown to have it. In a window that is not in front no element may say so: bring it there and ask again.
                 var windows = await host.A11y.ListWindowsAsync(deadline, CancellationToken.None).ConfigureAwait(false);
@@ -900,9 +901,10 @@ internal static class ActRunner
 
                 // The element, something in it (a cell's editor), or what holds it (a sheet) may be what reports the keyboard.
                 var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
-                if (held.IsKnown && (held.Value!.Identity.IsWindowOnly || held.Value.Identity.Key == id.Key
+                if (!doubted && held.IsKnown && (held.Value!.Identity.IsWindowOnly || held.Value.Identity.Key == id.Key
                     || await KeyboardFocus.HoldsAsync(host.A11y, id, held.Value.Identity, deadline).ConfigureAwait(false) || await KeyboardFocus.HoldsAsync(host.A11y, held.Value.Identity, id, deadline).ConfigureAwait(false))) return null;
-                if (!held.IsKnown && focus.Effect != ActionEffect.SuspectedNoop) return null;
+                if (!doubted && !held.IsKnown && focus.Effect != ActionEffect.SuspectedNoop) return null;
+                if (await ClickFieldAsync(id).ConfigureAwait(false)) return null;
                 var element = _refs.Element(id);
                 var why = focus.Refusal == RefusalCode.ActionUnsupported ? $"{element} cannot be given keyboard focus" : $"The app did not move the keyboard to {element}";
                 var where = held.IsKnown
@@ -912,6 +914,51 @@ internal static class ActRunner
                     $"{why}, and {where}; nothing sent. Click it first (Capture its window), or use an action it offers (showMenu, press)."),
                     Target: element, Window: id.Window);
             }
+        }
+
+        /// <summary>Whether an element says it has the keyboard as others beside it do (<see cref="LookAlikes.Disbelieved"/>).</summary>
+        private async Task<bool> FalselyFocusedAsync(ElementIdentity id)
+        {
+            // Only where the window was seen to say so: nothing more is read for every other app.
+            if (!host.Observed.Doubted(id)) return false;
+            var nodes = (await host.A11y.ReadTreeAsync(id.Window, new TreeQuery(), deadline, CancellationToken.None).ConfigureAwait(false)).Nodes;
+            var doubted = LookAlikes.Disbelieved(nodes);
+            return Enumerable.Range(0, nodes.Count).Any(i => doubted[i] && nodes[i].Identity.Key == id.Key);
+        }
+
+        /// <summary>
+        /// Clicks a text field to give it the keyboard (physical-vocabulary.yaml <c>act.focus_click</c>), where the click can only
+        /// land in it: it is on screen, in its window, and nothing beside it claims the same place (an app that does not say where
+        /// things are puts them all in one). True when nothing speaks against the keyboard being there afterwards.
+        /// </summary>
+        private async Task<bool> ClickFieldAsync(ElementIdentity id)
+        {
+            if (host.Input is null || host.Capture is null) return false;
+            var nodes = (await host.A11y.ReadTreeAsync(id.Window, new TreeQuery(), deadline, CancellationToken.None).ConfigureAwait(false)).Nodes;
+            var at = Enumerable.Range(0, nodes.Count).FirstOrDefault(i => nodes[i].Identity.Key == id.Key, -1);
+            if (at < 0 || !ActRules.FocusClickRoles.Contains(nodes[at].Role.Role) || !Shown(nodes[at])) return false;
+            var box = nodes[at].Bounds.Value;
+            double x = box.X + box.Width / 2, y = box.Y + box.Height / 2;
+            bool Under(int i, int above) { for (int? p = nodes[i].Parent; p is { } k && k >= 0; p = nodes[k].Parent) if (k == above) return true; return false; }
+            for (var i = 0; i < nodes.Count; i++)
+                if (i != at && Shown(nodes[i]) && nodes[i].Bounds.Value is var b && x >= b.X && x < b.X + b.Width && y >= b.Y && y < b.Y + b.Height && !Under(at, i) && !Under(i, at)) return false;
+
+            var shot = await host.Capture.CaptureAsync(new CaptureTarget(CaptureTargetKind.Window, id.Window), TimeSpan.Zero, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (shot.Image is not { } image) return false;
+            var native = image.NativeBounds;
+            if (x < native.X || y < native.Y || x >= native.X + native.Width || y >= native.Y + native.Height) return false;
+            var (u, v) = CaptureLedger.ToImage(image, x, y);
+            var clicked = await host.Input.SendAsync(new ClickInput(new ScreenPoint(u, v, image.CaptureId)), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
+            if (clicked.Delivery == Delivery.NotDelivered || clicked.Effect == ActionEffect.Refused) return false;
+            _touched.Add(id.Window);
+            await Task.Delay(ActRules.FocusClickSettleMs, CancellationToken.None).ConfigureAwait(false);
+            if (await FalselyFocusedAsync(id).ConfigureAwait(false)) return false;
+            var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
+            return !held.IsKnown || held.Value!.Identity.IsWindowOnly || held.Value.Identity.Key == id.Key
+                || (held.Value.Identity.Window == id.Window && (await KeyboardFocus.HoldsAsync(host.A11y, id, held.Value.Identity, deadline).ConfigureAwait(false)
+                    || await KeyboardFocus.HoldsAsync(host.A11y, held.Value.Identity, id, deadline).ConfigureAwait(false)));
+
+            static bool Shown(ObservedNode n) => n.Bounds.IsKnown && n.Bounds.Value is { Width: > 1, Height: > 1 } && !n.States.Present.Any(ProjectionRules.VisibilityStates.Contains);
         }
 
         /// <summary>

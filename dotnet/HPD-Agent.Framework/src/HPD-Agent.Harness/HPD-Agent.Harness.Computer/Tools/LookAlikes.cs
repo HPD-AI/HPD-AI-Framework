@@ -48,6 +48,14 @@ internal static class LookAlikes
     /// </summary>
     public static IReadOnlyList<ObservedNode> OneFocus(IReadOnlyList<ObservedNode> nodes)
     {
+        var under = Disbelieved(nodes);
+        return !under.Contains(true) ? nodes : nodes.Select((n, i) => under[i]
+            ? n with { States = n.States with { Present = n.States.Present.Where(s => s != State.Focused).ToHashSet() } } : n).ToList();
+    }
+
+    /// <summary>For each element, whether it says it has the keyboard and is not believed.</summary>
+    public static bool[] Disbelieved(IReadOnlyList<ObservedNode> nodes)
+    {
         // Of each element's children: those that claim it, and those that claim it or hold a believable claim.
         int[] claiming = new int[nodes.Count], holding = new int[nodes.Count];
         var disbelieved = new bool[nodes.Count];
@@ -60,11 +68,9 @@ internal static class LookAlikes
             if (Claims(i)) claiming[p]++;
             if (Claims(i) || (!disbelieved[i] && holding[i] > 0)) holding[p]++;
         }
-        if (!disbelieved.Contains(true)) return nodes;
         var under = new bool[nodes.Count];
         for (var i = 0; i < nodes.Count; i++) under[i] = ParentOf(i) is { } p && (under[p] || disbelieved[p]);
-        return nodes.Select((n, i) => under[i] && Claims(i)
-            ? n with { States = n.States with { Present = n.States.Present.Where(s => s != State.Focused).ToHashSet() } } : n).ToList();
+        return under.Select((u, i) => u && Claims(i)).ToArray();
     }
 
     private static string Text(ObservedNode n) => n.Name.ValueOr("") ?? "";

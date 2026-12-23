@@ -88,7 +88,7 @@ internal static class ComputerObserver
                 await Task.Delay(100, ct).ConfigureAwait(false);
                 tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
             }
-        var nodes = await NearLabels.MarkAsync(a11y, LookAlikes.OneFocus(LookAlikes.Mark(tree.Nodes)), deadline, ct).ConfigureAwait(false);
+        var nodes = await NearLabels.MarkAsync(a11y, Believed(tree.Nodes, state, window), deadline, ct).ConfigureAwait(false);
         tree = tree with { Nodes = nodes };
         state.ReadTree(request);
         // The window's root element: what window steps act through (Act; rules.window_identity).
@@ -178,12 +178,20 @@ internal static class ComputerObserver
         return whole;
     }
 
+    /// <summary>The elements told apart, with only the keyboard claims that can be believed; the others are remembered as doubted.</summary>
+    private static IReadOnlyList<ObservedNode> Believed(IReadOnlyList<ObservedNode> nodes, ObserveState state, WindowId window)
+    {
+        var doubted = LookAlikes.Disbelieved(nodes);
+        state.Doubt(window, Enumerable.Range(0, nodes.Count).Where(i => doubted[i]).Select(i => nodes[i].Identity.Key).ToHashSet(StringComparer.Ordinal));
+        return LookAlikes.OneFocus(LookAlikes.Mark(nodes));
+    }
+
     /// <summary>Remembers a window as it is, showing nothing: so that an action in a window nobody read still has something to compare with.</summary>
     internal static async Task LookAsync(IAccessibilityBackend a11y, ObserveState state, WindowId window, ObserveOptions options, Deadline deadline, CancellationToken ct)
     {
         var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
         if (tree.Nodes.Count == 0) return;
-        tree = tree with { Nodes = LookAlikes.OneFocus(LookAlikes.Mark(tree.Nodes)) };
+        tree = tree with { Nodes = Believed(tree.Nodes, state, window) };
         Track(new TreeShape(tree.Nodes, a11y.Platform), tree, state, state.Refs.Window(window), out _);
     }
 
@@ -375,7 +383,7 @@ internal static class ComputerObserver
         // every new element. (Every change is listed by ref in the sets below, so none is issued in vain.)
         var lines = new List<(string Text, Seen? Element, char Mark)>();
         void Add(char mark, Seen e, int indent, string suffix = "") =>
-            lines.Add((new string(' ', 2 * indent) + mark + " " + Line(e.ViewAs(refs.Element(e.Identity))) + suffix, e, mark));
+            lines.Add((new string(' ', 2 * indent) + mark + " " + Line(e.ViewAs(refs.Element(e.Identity))) + Beside(e.Near, e.Bounds) + suffix, e, mark));
         // What is out of sight before and now (items of closed menus, controls a toolbar has no room for) is a count, and so is
         // what only came into sight or left it, unless nothing else changed.
         static bool Bar(string role) => role is "toolbar" or "menubar" or "menu" or "menuitem";
@@ -383,6 +391,8 @@ internal static class ComputerObserver
             (e.States.Contains("offscreen") && (Bar(e.Role) || e.Ancestors.Any(a => at.Elements.TryGetValue(a, out var held) && Bar(held.Role))));
         var outOfSight = changed.Where(e => (OutOfSight(e, view) && OutOfSight(Before(e)!, baseline)) || Before(e)!.OnlySightDiffers(e, KeyThen))
             .Concat(added.Where(e => OutOfSight(e, view))).Concat(claimed.Where(e => OutOfSight(e, baseline))).ToHashSet();
+        // An action opens and closes menus on its way: only what can be seen tells that it did something.
+        var beyondFocus = added.Concat(claimed).Concat(changed.Where(e => !Before(e)!.OnlyFocusDiffers(e, KeyThen))).Count(e => !outOfSight.Contains(e));
         if (outOfSight.Count == added.Count + changed.Count + claimed.Count) outOfSight.Clear();
         foreach (var e in addedRoots.Where(e => e.Surface && !outOfSight.Contains(e))) Overview(e);
         int Rank(Seen e) => Before(e) is { } was && e.Focused != was.Focused ? 0 : e.Name != Before(e)!.Name || e.Value != Before(e)!.Value ? 1 : 2;
@@ -423,8 +433,6 @@ internal static class ComputerObserver
         if (outOfSight.Count > 0 && !cut) sb.Append($"… {outOfSight.Count} more changed out of sight (closed menus, hidden controls)\n");
         var sets = new TreeChanges("used", "changes", added.Select(a => refs.Element(a.Identity)).ToList(), changed.Select(c => refs.Element(c.Identity)).ToList(),
             claimed.Select(c => refs.Element(c.Identity)).ToList(), removals, unknownUnder.Select(k => refs.Element(now[k].Identity)).ToList());
-
-        var beyondFocus = added.Count + claimed.Count + changed.Count(e => !Before(e)!.OnlyFocusDiffers(e, KeyThen));
 
         // Most of the window changed: the whole outline reads better than a list of changes.
         if (!options.ChangesOnly && full() is var whole && sb.Length > whole.Outline.Length * 6 / 10)
@@ -467,13 +475,16 @@ internal static class ComputerObserver
         _ => r.GetType().Name,
     };
 
+    /// <summary>What tells an unnamed field from the others: <c> near "City" at 40,120</c>.</summary>
+    private static string Beside(string? near, RectView? at) =>
+        near is null ? "" : (near.Length > 0 ? $" near \"{near}\"" : "") + (at is null ? "" : $" at {at.X:0},{at.Y:0}");
+
     /// <summary>One element line with its markers: <c>e12 button "Save" [focused] = "value" (closed: 12 items)</c>.</summary>
     private static string ElementLine(ObservedNode n, string reference, IReadOnlyList<string> suffix)
     {
         var line = Line(ElementOf(n, reference, null));
         // Nothing names it: the words beside it, and where it is, tell it from the others.
-        if (n.Near is { Length: > 0 }) line += $" near \"{n.Near}\"";
-        if (n.Near is not null) line += $" at {n.Bounds.Value.X:0},{n.Bounds.Value.Y:0}";
+        line += Beside(n.Near, n.Near is null ? null : new RectView(n.Bounds.Value.X, n.Bounds.Value.Y, n.Bounds.Value.Width, n.Bounds.Value.Height));
         return suffix.Count == 0 ? line : line + " " + string.Join(' ', suffix);
     }
 
@@ -502,7 +513,7 @@ internal static class ComputerObserver
             state = s;
         }
         var tree = await ReadTreeAsync(a11y, window, options.WalkMaxNodes, deadline, ct).ConfigureAwait(false);
-        var nodes = await NearLabels.MarkAsync(a11y, LookAlikes.OneFocus(LookAlikes.Mark(tree.Nodes)), deadline, ct).ConfigureAwait(false);
+        var nodes = await NearLabels.MarkAsync(a11y, Believed(tree.Nodes, observed, window), deadline, ct).ConfigureAwait(false);
         tree = tree with { Nodes = nodes };
         var limit = Math.Clamp(request.Limit, 1, MaxMatches);
         var shape = new TreeShape(nodes, a11y.Platform);
@@ -844,8 +855,11 @@ internal sealed record Seen(
     public static Seen Of(ObservedNode n, ElementIdentity? parent, IReadOnlyList<string> ancestors, bool underCut)
     {
         var v = ComputerObserver.ElementOf(n, "", null);
-        return new Seen(KeyOf(n.Identity), n.Identity, parent, ancestors, underCut, v.Role, v.Name, v.Value, v.Description, v.States, v.Unknown, v.Bounds, n.Depth);
+        return new Seen(KeyOf(n.Identity), n.Identity, parent, ancestors, underCut, v.Role, v.Name, v.Value, v.Description, v.States, v.Unknown, v.Bounds, n.Depth) { Near = n.Near };
     }
+
+    /// <summary>The words beside it (<see cref="ObservedNode.Near"/>): shown, not compared.</summary>
+    public string? Near { get; init; }
 
     public bool Focused => States.Contains("focused");
 
